@@ -1,0 +1,139 @@
+"""CLI: Hilfe, Aufruffehler, leere Adapter, fehlendes Secret, Ausnahmen, Abbruch, --dry-run."""
+
+import json
+import os
+import secrets
+import subprocess
+import sys
+
+import pytest
+
+from panda_sync import cli
+from panda_sync.ausgabe.fehler import Fehler
+from panda_sync.lauf import Bereich, Zustand
+
+
+@pytest.fixture
+def wurzel(tmp_path, monkeypatch):
+    for name in ("data", "abgaben", "logs", "state", "config"):
+        (tmp_path / name).mkdir()
+    monkeypatch.setenv("PANDA_ROOT", str(tmp_path))
+    monkeypatch.setenv("PANDA_ZUGANG_DATEI", "/dev/null")
+    return tmp_path
+
+
+def _log(wurzel):
+    (datei,) = (wurzel / "logs").iterdir()
+    return [json.loads(z) for z in datei.read_text(encoding="utf-8").splitlines()]
+
+
+def _cli(*argumente, env=None):
+    return subprocess.run(
+        [sys.executable, "-c", "import sys; from panda_sync.cli import main; sys.exit(main())", *argumente],
+        capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=60,
+    )
+
+
+def test_hilfe_exit_0():
+    ergebnis = _cli("--help")
+    assert ergebnis.returncode == 0
+    assert "--quelle {panda,paul,uni-web}" in ergebnis.stdout
+    assert "--dry-run" in ergebnis.stdout
+
+
+def test_unbekannte_option_exit_4_ohne_echo(wurzel):
+    geheim = secrets.token_hex(8)
+    ergebnis = _cli(f"--passwort={geheim}", env={"PANDA_ROOT": str(wurzel)})
+    assert ergebnis.returncode == 4
+    assert ergebnis.stdout == ""
+    assert geheim not in ergebnis.stderr
+    assert "ungueltiger_aufruf" in ergebnis.stderr
+
+
+def test_unbekannte_quelle_exit_4(wurzel):
+    assert cli.main(["--quelle", "moodle"]) == 4
+
+
+def test_uni_web_nicht_umgesetzt_exit_1(wurzel, capsys):
+    assert cli.main(["--quelle", "uni-web"]) == 1
+    zeilen = _log(wurzel)
+    assert any(z.get("fehler") == Fehler.NICHT_UMGESETZT for z in zeilen)
+    assert capsys.readouterr().out == ""
+    assert (wurzel / "state" / "state.json").exists()
+
+
+@pytest.mark.parametrize("quelle", [[], ["--quelle", "panda"], ["--quelle", "paul"]])
+def test_ohne_secret_exit_4_vor_jedem_request(wurzel, quelle, monkeypatch):
+    def kein_netz(*a, **kw):
+        raise AssertionError("Request trotz fehlendem Secret")
+
+    monkeypatch.setattr("panda_sync.netz.transport.Transport.sende", kein_netz)
+    assert cli.main(quelle) == 4
+    assert any(z.get("fehler") == Fehler.ZUGANG_FEHLT for z in _log(wurzel))
+    assert not (wurzel / "state" / "state.json").exists()
+
+
+def test_mit_secret_leere_adapter_exit_1(wurzel, monkeypatch, tmp_path_factory):
+    datei = tmp_path_factory.mktemp("secret") / "uni_zugang"
+    datei.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
+    monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(datei))
+    assert cli.main(["--quelle", "panda"]) == 1
+    assert any(z.get("fehler") == Fehler.NICHT_UMGESETZT and z.get("quelle") == "panda" for z in _log(wurzel))
+
+
+class _Quelle:
+    name = "uni-web"
+    braucht_zugang = False
+
+    def __init__(self, verhalten):
+        self._verhalten = verhalten
+
+    def synchronisiere(self, umgebung):
+        return self._verhalten(umgebung)
+
+
+def _setze_quelle(monkeypatch, verhalten):
+    monkeypatch.setitem(cli.QUELLEN, "uni-web", lambda: _Quelle(verhalten))
+
+
+def test_ausnahme_exit_1_nur_klasse_und_ort(wurzel, monkeypatch, capsys):
+    geheim = secrets.token_hex(10)
+
+    def wirft(umgebung):
+        raise ValueError(geheim)
+
+    _setze_quelle(monkeypatch, wirft)
+    assert cli.main(["--quelle", "uni-web"]) == 1
+    inhalt = next((wurzel / "logs").iterdir()).read_text(encoding="utf-8")
+    assert geheim not in inhalt and geheim not in capsys.readouterr().err
+    assert any(z.get("fehler") == Fehler.INTERNER_FEHLER and z["ort"].endswith(":wirft") for z in _log(wurzel))
+
+
+@pytest.mark.parametrize(
+    "zustand, erwartet", [(Zustand.VOLLSTAENDIG, 0), (Zustand.ZURUECKGESTELLT, 2), (Zustand.UNVOLLSTAENDIG, 1)]
+)
+def test_exit_aus_bereichen(wurzel, monkeypatch, zustand, erwartet):
+    _setze_quelle(monkeypatch, lambda u: [Bereich("uni-web", zustand)])
+    assert cli.main(["--quelle", "uni-web"]) == erwartet
+
+
+@pytest.mark.parametrize("fehler", [Fehler.LOGIN_FEHLGESCHLAGEN, Fehler.PASSWORT_ABGELAUFEN])
+def test_abbruch_exit_1_mit_fehlercode(wurzel, monkeypatch, fehler):
+    def bricht_ab(umgebung):
+        umgebung.kontext.abbrechen(fehler)
+        return [Bereich("uni-web", Zustand.VOLLSTAENDIG)]
+
+    _setze_quelle(monkeypatch, bricht_ab)
+    assert cli.main(["--quelle", "uni-web"]) == 1
+    assert any(z.get("fehler") == fehler for z in _log(wurzel))
+
+
+def test_dry_run_schreibt_nichts(wurzel, monkeypatch):
+    def schreibt(umgebung):
+        umgebung.ablage.schreibe(umgebung.ablage.wurzel / "data" / "x.txt", b"x")
+        return [Bereich("uni-web", Zustand.VOLLSTAENDIG)]
+
+    _setze_quelle(monkeypatch, schreibt)
+    assert cli.main(["--quelle", "uni-web", "--dry-run"]) == 0
+    assert list((wurzel / "data").iterdir()) == []
+    assert list((wurzel / "state").iterdir()) == []
