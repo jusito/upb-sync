@@ -1,0 +1,86 @@
+"""Fester Fehlerkatalog und Code-Stelle (`ort`) für Log und State.
+
+Fehler gehen nur als Code aus diesem Katalog und als `ort` = `modul:funktion`
+in Ausgaben, nie als Freitext oder `str(exc)` (spec.md §7.1).
+"""
+
+from enum import StrEnum
+
+
+class Fehler(StrEnum):
+    # Lauf und Aufruf
+    ZUGANG_FEHLT = "zugang_fehlt"
+    UNGUELTIGER_AUFRUF = "ungueltiger_aufruf"
+    NICHT_UMGESETZT = "nicht_umgesetzt"
+    INTERNER_FEHLER = "interner_fehler"
+    LAUF_ABGEBROCHEN = "lauf_abgebrochen"
+    LOGIN_FEHLGESCHLAGEN = "login_fehlgeschlagen"
+    PASSWORT_ABGELAUFEN = "passwort_abgelaufen"
+    FORUM_PRAEFERENZ = "forum_praeferenz"
+    # Log und Secrets
+    SECRET_GEFILTERT = "secret_gefiltert"
+    SECRET_IN_AUSGABE = "secret_in_ausgabe"
+    LOG_FELD_UNZULAESSIG = "log_feld_unzulaessig"
+    BIBLIOTHEK_LOG = "bibliothek_log"
+    PYTHON_WARNUNG = "python_warnung"
+    # Policy, allgemeine Regeln (request-policy.md §1)
+    POLICY_URL = "policy_url"
+    POLICY_SCHEMA = "policy_schema"
+    POLICY_PORT = "policy_port"
+    POLICY_HOST = "policy_host"
+    POLICY_METHODE = "policy_methode"
+    POLICY_PFAD = "policy_pfad"
+    POLICY_KEINE_REGEL = "policy_keine_regel"
+    POLICY_VERBOTEN = "policy_verboten"
+    PARAMETER_UNBEKANNT = "parameter_unbekannt"
+    PARAMETER_DOPPELT = "parameter_doppelt"
+    PARAMETER_FEHLT = "parameter_fehlt"
+    PARAMETER_WERT = "parameter_wert"
+    PARAMETER_KONFLIKT = "parameter_konflikt"
+    SESSKEY_UNZULAESSIG = "sesskey_unzulaessig"
+    LANG_UNZULAESSIG = "lang_unzulaessig"
+    BODY_UNGUELTIG = "body_ungueltig"
+    BATCH_UNGUELTIG = "batch_ungueltig"
+    HEADER_UNZULAESSIG = "header_unzulaessig"
+    # Policy, Bedingungen
+    NUR_ALS_REDIRECT = "nur_als_redirect"
+    ROLLE_FEHLT = "rolle_fehlt"
+    KURS_ZUORDNUNG = "kurs_zuordnung"
+    A1_FEHLT = "a1_fehlt"
+    HERKUNFT_FEHLT = "herkunft_fehlt"
+    LOGIN_LIMIT = "login_limit"
+    PAUL_SITZUNG = "paul_sitzung"
+    YTDLP_AUFRUF_FEHLT = "ytdlp_aufruf_fehlt"
+    GESPERRT_D42 = "gesperrt_d42"
+    GESPERRT_N27 = "gesperrt_n27"
+    GESPERRT_O6 = "gesperrt_o6"
+    # Weiterleitungen (request-policy.md §1.6)
+    REDIRECT_ZIEL_ABGELEHNT = "redirect_ziel_abgelehnt"
+    REDIRECT_LIMIT = "redirect_limit"
+    # Netz
+    NETZ_TIMEOUT = "netz_timeout"
+    NETZ_FEHLER = "netz_fehler"
+    ANTWORT_ZU_GROSS = "antwort_zu_gross"
+    # Ablage
+    ABGABEN_GESCHUETZT = "abgaben_geschuetzt"
+    PFAD_UNGUELTIG = "pfad_ungueltig"
+    # Unterprozesse
+    UNTERPROZESS_ABGELEHNT = "unterprozess_abgelehnt"
+
+
+UNBEKANNT = "unbekannt:unbekannt"
+
+
+def ort_von(exc: BaseException) -> str:
+    """`modul:funktion` der innersten Stelle des Tracebacks, ohne Text der Ausnahme."""
+    tb = exc.__traceback__
+    if tb is None:
+        return UNBEKANNT
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    return ort_von_frame(tb.tb_frame)
+
+
+def ort_von_frame(frame) -> str:
+    modul = frame.f_globals.get("__name__") or "unbekannt"
+    return f"{modul}:{frame.f_code.co_name}"
