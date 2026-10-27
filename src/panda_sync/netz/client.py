@@ -1,0 +1,206 @@
+"""PolicyClient: prüfen → senden → loggen. Weiterleitungen nur Schritt für Schritt.
+
+Jeder Request wird gebaut, von `policy.pruefe` geprüft und nur als
+`GepruefterRequest` an den Transport gegeben. Cookies hält der Client nur im
+Speicher, je exaktem Host; an Y-Hosts gehen nie Cookies (Policy §1.8). Jeder
+gesendete und jeder abgelehnte Request ergibt genau eine Logzeile (§1.10).
+"""
+
+import time
+from dataclasses import dataclass
+from urllib.parse import urljoin
+
+import httpx
+
+from panda_sync.ausgabe.fehler import Fehler
+from panda_sync.ausgabe.log import Log
+from panda_sync.geheim.register import SecretRegister
+from panda_sync.netz import policy, regeln
+from panda_sync.netz.antwort import Antwort, AntwortZuGross, NetzFehler
+from panda_sync.netz.kontext import Kontext, Ursprung
+from panda_sync.netz.transport import Transport
+
+__all__ = [
+    "PolicyClient", "PolicyAbgelehnt", "NetzFehler", "AntwortZuGross", "Antwort",
+    "KetteBeendet", "ZielNurGelesen", "ZielAbgelehnt",
+]
+
+STANDARD_TIMEOUT = {"connect": 10.0, "read": 60.0, "write": 60.0, "pool": 10.0}
+MAX_SPRUENGE = 5
+_REDIRECT_STATUS = (301, 302, 303, 307, 308)
+_METHODEN = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
+_ENDZIELE = {r.id: (r.hosts[0], r.endziel) for r in regeln.REGELN if r.endziel}
+_MIT_307 = {r.id for r in regeln.REGELN if r.redirect_307}
+
+
+class PolicyAbgelehnt(Exception):
+    """Request nicht gesendet. Trägt nur Fehlercode und Regel-ID."""
+
+    def __init__(self, fehler: Fehler, regel: str | None) -> None:
+        super().__init__(fehler.value)
+        self.fehler = fehler
+        self.regel = regel
+
+
+@dataclass(frozen=True)
+class KetteBeendet:
+    """Ziel ist das Endziel der Regel (z. B. `/my/` bei P2): nicht abgerufen, kein Fehler."""
+
+    regel: str
+
+
+@dataclass(frozen=True)
+class ZielNurGelesen:
+    """Ziel nur als Datum (P5 `url`), nicht abgerufen."""
+
+    url: str
+
+
+@dataclass(frozen=True)
+class ZielAbgelehnt:
+    fehler: Fehler
+
+
+def _timeout(timeout) -> dict:
+    if timeout is None:
+        return dict(STANDARD_TIMEOUT)
+    if isinstance(timeout, (int, float)):
+        return {k: float(timeout) for k in STANDARD_TIMEOUT}
+    return {**STANDARD_TIMEOUT, **timeout}
+
+
+class PolicyClient:
+    def __init__(self, kontext: Kontext, log: Log, register: SecretRegister, transport: Transport,
+                 *, quelle: str | None = None) -> None:
+        self._kontext = kontext
+        self._log = log
+        self._register = register
+        self._transport = transport
+        self._quelle = quelle
+        self._cookies: dict[str, dict[str, str]] = {}
+
+    def _protokolliere(self, *, methode: str, host: str | None, **felder) -> None:
+        self._log.ereignis(
+            quelle=self._quelle,
+            methode=methode if methode in _METHODEN else None,
+            host=host if host and regeln.host_bekannt(host) else None,
+            **felder,
+        )
+
+    def senden(self, methode: str, url: str, *, query=None, form=None, json=None, content=None,
+               headers=None, range=None, kurs=None, ursprung: Ursprung | None = None, timeout=None) -> Antwort:
+        methode = methode.upper()
+        kopf = dict(headers or {})
+        host = None
+        try:
+            ziel = httpx.URL(url)
+            if query:
+                ziel = ziel.copy_merge_params(query)
+            host = ziel.host
+            if not regeln.ist_y_host(host):
+                if any(k.lower() == "cookie" for k in kopf):  # Cookies setzt nur der Client (§1.8)
+                    self._protokolliere(methode=methode, host=host, stufe="warnung",
+                                        fehler=Fehler.HEADER_UNZULAESSIG)
+                    raise PolicyAbgelehnt(Fehler.HEADER_UNZULAESSIG, None)
+                if self._cookies.get(host):
+                    kopf["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
+            if range is not None:
+                start, ende = range
+                kopf["Range"] = f"bytes={start}-{'' if ende is None else ende}"
+            request = httpx.Request(methode, ziel, data=form, json=json, content=content, headers=kopf,
+                                    extensions={"timeout": _timeout(timeout)})
+        except (httpx.InvalidURL, ValueError, TypeError):
+            self._protokolliere(methode=methode, host=host, stufe="warnung", fehler=Fehler.POLICY_URL)
+            raise PolicyAbgelehnt(Fehler.POLICY_URL, None) from None
+
+        ergebnis = policy.pruefe(request, self._kontext, kurs=kurs, ursprung=ursprung, eingabe_url=url)
+        if isinstance(ergebnis, policy.Abgelehnt):
+            self._protokolliere(methode=methode, host=host, stufe="warnung", regel=ergebnis.regel,
+                                fehler=ergebnis.fehler)
+            raise PolicyAbgelehnt(ergebnis.fehler, ergebnis.regel)
+
+        regel = ergebnis.regel
+        self._kontext.vermerke(regel.id, kurs)  # vor dem Senden: zählt auch bei Timeout (N-18)
+        beginn = time.monotonic()
+        art = None
+        try:
+            response = self._transport.sende(ergebnis.request)
+        except httpx.TimeoutException:
+            art = "timeout"
+        except httpx.TransportError:
+            art = "netz"
+        dauer_ms = int((time.monotonic() - beginn) * 1000)
+        if art is not None:  # außerhalb des except-Blocks: kein __context__ mit URL
+            self._protokolliere(methode=methode, host=host, stufe="fehler", regel=regel.id, dauer_ms=dauer_ms,
+                                fehler=Fehler.NETZ_TIMEOUT if art == "timeout" else Fehler.NETZ_FEHLER)
+            raise NetzFehler(art)
+
+        self._uebernimm_cookies(host, response)
+        self._protokolliere(methode=methode, host=host, regel=regel.id, status=response.status_code,
+                            dauer_ms=dauer_ms)
+        return Antwort(response, methode=methode, url=str(request.url), regel=regel.id,
+                       kette=ursprung.kette if ursprung is not None else regel.id, ursprung=ursprung,
+                       ziel_nur_lesen=regel.ziel_nur_lesen)
+
+    def _uebernimm_cookies(self, host: str, response: httpx.Response) -> None:
+        for zeile in response.headers.get_list("set-cookie"):
+            paar, _, attribute = zeile.partition(";")
+            name, sep, wert = paar.strip().partition("=")
+            if not sep or not name:
+                continue
+            self._register.merke(wert)
+            if regeln.ist_y_host(host):
+                continue  # Policy §1.8: an Y-Hosts gehen keine Cookies, also auch keine speichern
+            geloescht = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            jar = self._cookies.setdefault(host, {})
+            if geloescht:
+                jar.pop(name, None)
+            else:
+                jar[name] = wert
+
+    # Weiterleitungen, Policy §1.6
+
+    def redirect(self, antwort: Antwort, *, kurs=None):
+        ort = antwort.kopf.get("location")
+        if antwort.status not in _REDIRECT_STATUS or not ort:
+            return self._abgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, antwort.regel)
+        if antwort.status in (307, 308) and antwort.methode != "GET" and antwort.regel not in _MIT_307:
+            return self._abgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, antwort.regel)
+        return self._folge(antwort, urljoin(antwort.url, ort), "location", kurs)
+
+    def ziel(self, url: str, *, art: str, von: Antwort, kurs=None):
+        """PAUL-`refresh`-Header und JS-Weiterleitungen: neuer, voll geprüfter GET."""
+        if art not in ("refresh", "js"):
+            raise ValueError("art muss refresh oder js sein")
+        return self._folge(von, urljoin(von.url, url), art, kurs)
+
+    def _folge(self, von: Antwort, ziel: str, art: str, kurs):
+        sprung = von.sprung + 1
+        if sprung > MAX_SPRUENGE:
+            return self._abgelehnt(Fehler.REDIRECT_LIMIT, von.regel)
+        if von.kette in _ENDZIELE and self._ist_endziel(ziel, *_ENDZIELE[von.kette]):
+            self._protokolliere(methode="GET", host=None, regel=von.kette, schritt="kette_beendet")
+            return KetteBeendet(von.kette)
+        if von.ziel_nur_lesen:
+            self._protokolliere(methode="GET", host=None, regel=von.regel, schritt="ziel_nur_gelesen")
+            return ZielNurGelesen(ziel)
+        try:
+            return self.senden("GET", ziel, kurs=kurs,
+                               ursprung=Ursprung(regel=von.regel, art=art, kette=von.kette, sprung=sprung))
+        except PolicyAbgelehnt:
+            return ZielAbgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT)
+
+    @staticmethod
+    def _ist_endziel(ziel: str, host: str, pfad: str) -> bool:
+        try:
+            u = httpx.URL(ziel)
+        except httpx.InvalidURL:
+            return False
+        return u.scheme == "https" and u.host == host and u.path == pfad and not u.query and u.port is None
+
+    def _abgelehnt(self, fehler: Fehler, regel: str | None) -> ZielAbgelehnt:
+        self._protokolliere(methode="GET", host=None, stufe="warnung", regel=regel, fehler=fehler)
+        return ZielAbgelehnt(fehler)
+
+    def schliessen(self) -> None:
+        self._transport.schliessen()

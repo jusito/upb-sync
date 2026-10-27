@@ -4,6 +4,7 @@ Netzsperre (autouse): Tests dürfen nur 127.0.0.1 erreichen. Jede andere
 Verbindung, auch eine DNS-Auflösung fremder Namen, schlägt fehl.
 """
 
+import io
 import socket
 
 import pytest
@@ -41,3 +42,51 @@ def netzsperre(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", _gesperrt_connect_ex)
     monkeypatch.setattr(socket, "getaddrinfo", _gesperrt_getaddrinfo)
     yield
+
+
+@pytest.fixture
+def testserver():
+    from hilfen.testserver import Testserver
+
+    server = Testserver()
+    yield server
+    server.stoppen()
+
+
+class NetzUmgebung:
+    """Produktiver PolicyClient mit Test-Transport gegen den lokalen Server."""
+
+    def __init__(self, server, logverzeichnis):
+        from hilfen.policy_faelle import basis
+        from hilfen.testserver import UmbiegenderTransport
+        from panda_sync.ausgabe.log import Log
+        from panda_sync.geheim.register import SecretRegister
+        from panda_sync.netz.client import PolicyClient
+        from panda_sync.netz.kontext import Kontext
+        from panda_sync.netz.transport import Transport
+
+        self.server = server
+        self.register = SecretRegister()
+        self.kontext = Kontext()
+        basis(self.kontext)
+        self.logverzeichnis = logverzeichnis
+        self.log = Log.oeffne(logverzeichnis, self.register, streng=True, stderr=io.StringIO())
+        self.umgebogen = UmbiegenderTransport(server.port)
+        self.client = PolicyClient(self.kontext, self.log, self.register, Transport(self.umgebogen))
+
+    def stand(self):
+        return (self.umgebogen.aufrufe, len(self.server.anfragen))
+
+    def logzeilen(self):
+        import json
+
+        (datei,) = self.logverzeichnis.iterdir()
+        return [json.loads(z) for z in datei.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def netz(testserver, tmp_path):
+    umgebung = NetzUmgebung(testserver, tmp_path / "logs")
+    yield umgebung
+    umgebung.log.schliessen()
+    umgebung.client.schliessen()
