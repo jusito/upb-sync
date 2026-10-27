@@ -47,11 +47,29 @@ def _schreibmodus(aufruf: ast.Call, position: int) -> bool:
     return any(z in modus.value for z in "wax+")
 
 
+def _aliase(baum: ast.AST) -> dict[str, str]:
+    """`import httpx as hx` → {"hx": "httpx"}; `import os.path` → {"os": "os"}."""
+    aliase = {}
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Import):
+            for alias in knoten.names:
+                if alias.asname:
+                    aliase[alias.asname] = alias.name
+                else:
+                    aliase[alias.name.split(".")[0]] = alias.name.split(".")[0]
+    return aliase
+
+
 def verstoesse(wurzel: Path) -> list[str]:
     funde = []
     for datei in sorted(wurzel.rglob("*.py")):
         rel = datei.relative_to(wurzel).as_posix()
         baum = ast.parse(datei.read_text(encoding="utf-8"), filename=rel)
+        aliase = _aliase(baum)
+
+        def aufgeloest(name: ast.expr) -> str | None:
+            return aliase.get(name.id, name.id) if isinstance(name, ast.Name) else None
+
         for knoten in ast.walk(baum):
             art = None
             if isinstance(knoten, ast.Import):
@@ -74,16 +92,23 @@ def verstoesse(wurzel: Path) -> list[str]:
                         and not _erlaubt_schreiben(rel):
                     art = "schreiben"
             elif isinstance(knoten, ast.Attribute) and isinstance(knoten.value, ast.Name):
-                if knoten.value.id == "httpx" and knoten.attr in NETZ_HTTPX:
+                m = aufgeloest(knoten.value)
+                if m == "httpx" and knoten.attr in NETZ_HTTPX:
                     art = "netz"
-                if knoten.value.id == "os" and (knoten.attr in PROZESS_OS or knoten.attr.startswith(("exec", "spawn"))):
+                if m == "os" and (knoten.attr in PROZESS_OS or knoten.attr.startswith(("exec", "spawn"))):
                     art = "prozess"
-                if knoten.value.id == "os" and knoten.attr in SCHREIB_OS and not _erlaubt_schreiben(rel):
+                if m == "os" and knoten.attr in SCHREIB_OS and not _erlaubt_schreiben(rel):
                     art = "schreiben"
+                if m == "importlib" and knoten.attr == "import_module":
+                    art = "dynamisch"
+                if m == "builtins" and knoten.attr == "print" and rel not in ERLAUBT_PRINT:
+                    art = "print"
             elif isinstance(knoten, ast.Call):
                 f = knoten.func
                 if isinstance(f, ast.Name) and f.id == "print" and rel not in ERLAUBT_PRINT:
                     art = "print"
+                if isinstance(f, ast.Name) and f.id == "__import__":
+                    art = "dynamisch"
                 if isinstance(f, ast.Name) and f.id == "open" and _schreibmodus(knoten, 1) and not _erlaubt_schreiben(rel):
                     art = "schreiben"
                 if isinstance(f, ast.Attribute) and not _erlaubt_schreiben(rel):
@@ -122,6 +147,17 @@ def test_erlaubte_stellen_nutzen_ihr_recht():
         ("geheim/zugang.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),
         ("netz/kontext.py", "import os\nos.replace('a', 'b')", "schreiben"),
         ("cli.py", "import shutil", "schreiben"),
+        # Importaliase und dynamische Importe
+        ("netz/client.py", "import httpx as hx\n_x = hx.Client()", "netz"),
+        ("netz/policy.py", "import httpx as hx\n_x = hx.get('https://example.org/')", "netz"),
+        ("quellen/panda.py", "import os as o\no.system('true')", "prozess"),
+        ("quellen/paul.py", "import os as o\no.execv('/bin/true', ['true'])", "prozess"),
+        ("netz/kontext.py", "import os as o\no.replace('a', 'b')", "schreiben"),
+        ("lauf.py", "import builtins as b\nb.print('x')", "print"),
+        ("lauf.py", "import builtins as b\nb.open('/tmp/x', 'w')", "schreiben"),
+        ("quellen/panda.py", "_s = __import__('socket')", "dynamisch"),
+        ("quellen/panda.py", "import importlib\n_s = importlib.import_module('socket')", "dynamisch"),
+        ("quellen/panda.py", "import importlib as il\n_s = il.import_module('subprocess')", "dynamisch"),
     ],
 )
 def test_eingefuegter_verstoss_wird_gemeldet(tmp_path, datei, einschub, art):
