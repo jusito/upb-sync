@@ -63,22 +63,104 @@ def _varianten(roh: bytes) -> set[bytes]:
     return {v for v in varianten if len(v) >= MINDESTLAENGE}
 
 
+_JSON_ESCAPE = re.compile(rb'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])')
+_JSON_EINFACH = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r",
+                 b"t": b"\t"}
+_HTML_OFFEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
+_JSON_OFFEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
+MAX_AUSSTEHEND = 64 * 1024  # längere unvollständige Kodierung am Chunk-Ende: geschlossen scheitern
+
+
+def _json_dekodiert(daten: bytes) -> bytes:
+    def ersetze(m: re.Match) -> bytes:
+        teil = m.group(1)
+        if teil.startswith(b"u"):
+            return chr(int(teil[1:], 16)).encode("utf-8", "surrogatepass")
+        return _JSON_EINFACH[teil]
+
+    return _JSON_ESCAPE.sub(ersetze, daten)
+
+
+def _html_dekodiert(daten: bytes) -> bytes:
+    return html.unescape(daten.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+
+
+def _offen_prozent(daten: bytes) -> int:
+    if daten.endswith(b"%"):
+        return 1
+    if len(daten) >= 2 and daten[-2:-1] == b"%" and daten[-1:] in b"0123456789abcdefABCDEF":
+        return 2
+    return 0
+
+
+def _offen_html(daten: bytes) -> int:
+    anfang = daten.rfind(b"&")
+    return len(daten) - anfang if anfang >= 0 and _HTML_OFFEN.fullmatch(daten, anfang) else 0
+
+
+def _offen_json(daten: bytes) -> int:
+    treffer = _JSON_OFFEN.search(daten)
+    if treffer is None:
+        return 0
+    davor = len(daten[: treffer.start()]) - len(daten[: treffer.start()].rstrip(b"\\"))
+    return len(daten) - treffer.start() if davor % 2 == 0 else 0
+
+
+# Sichten auf die Daten: (Name, am Chunk-Ende zurückzuhalten, Dekodierung)
+_SICHTEN = (
+    ("roh", lambda d: 0, lambda d: d),
+    ("prozent_normalisiert", _offen_prozent, lambda d: _PROZENTCODE.sub(lambda m: m.group(0).upper(), d)),
+    ("prozent", _offen_prozent, unquote_to_bytes),
+    ("prozent_plus", _offen_prozent, lambda d: unquote_to_bytes(d.replace(b"+", b" "))),
+    ("html", _offen_html, _html_dekodiert),
+    ("json", _offen_json, _json_dekodiert),
+)
+
+
 def _sichten(daten: bytes) -> list[bytes]:
-    normalisiert = _PROZENTCODE.sub(lambda m: m.group(0).upper(), daten)
-    text = daten.decode("utf-8", "surrogateescape")
-    return [
-        daten,
-        normalisiert,
-        unquote_to_bytes(daten),
-        unquote_to_bytes(daten.replace(b"+", b" ")),
-        html.unescape(text).encode("utf-8", "surrogateescape"),
-    ]
+    return [dekodiere(daten) for _, _, dekodiere in _SICHTEN]
+
+
+class StromPruefer:
+    """Erkennt Secrets in einem Byte-Strom über Chunk-Grenzen hinweg.
+
+    Jede Sicht dekodiert fortlaufend; eine am Chunk-Ende unvollständige Kodierung
+    (HTML-Entität beliebiger Länge, Prozentcode, JSON-Escape) wird zurückgehalten und
+    mit dem nächsten Chunk dekodiert. Auf der dekodierten Seite reicht dann eine
+    Überlappung von (längste Variante − 1) Bytes.
+    """
+
+    def __init__(self, register: "SecretRegister") -> None:
+        self._register = register
+        self._ueberlappung = max(register.laengste_variante - 1, 0)
+        self._offen = [b""] * len(_SICHTEN)
+        self._rest = [b""] * len(_SICHTEN)
+
+    def _sicht(self, i: int, daten: bytes, schluss: bool) -> bool:
+        _, zurueckhalten, dekodiere = _SICHTEN[i]
+        daten = self._offen[i] + daten
+        anzahl = 0 if schluss else zurueckhalten(daten)
+        if anzahl > MAX_AUSSTEHEND:
+            return True
+        fertig, self._offen[i] = (daten[: len(daten) - anzahl], daten[len(daten) - anzahl:]) if anzahl else (daten, b"")
+        heuhaufen = self._rest[i] + dekodiere(fertig)
+        self._rest[i] = heuhaufen[-self._ueberlappung:] if self._ueberlappung else b""
+        return any(v in heuhaufen for v in self._register._varianten)
+
+    def pruefe(self, chunk: bytes) -> bool:
+        if not self._register._varianten:
+            return False
+        return any([self._sicht(i, bytes(chunk), False) for i in range(len(_SICHTEN))])
+
+    def ende(self) -> bool:
+        if not self._register._varianten:
+            return False
+        return any([self._sicht(i, b"", True) for i in range(len(_SICHTEN))])
 
 
 class SecretRegister:
     def __init__(self) -> None:
         self._varianten: set[bytes] = set()
-        self._laengstes_roh = 0
         self._anzahl = 0
 
     def merke(self, wert: str | bytes) -> None:
@@ -91,7 +173,6 @@ class SecretRegister:
         if not neu <= self._varianten:
             self._anzahl += 1
             self._varianten |= neu
-            self._laengstes_roh = max(self._laengstes_roh, len(roh))
 
     def enthaelt(self, daten: str | bytes) -> bool:
         if not self._varianten:
@@ -117,10 +198,8 @@ class SecretRegister:
     def laengste_variante(self) -> int:
         return max((len(v) for v in self._varianten), default=0)
 
-    @property
-    def ueberlappung(self) -> int:
-        """Bytes, die ein Strom über eine Chunk-Grenze mitführen muss (auch voll prozentkodiert)."""
-        return max(self.laengste_variante, 3 * self._laengstes_roh) - 1 if self._varianten else 0
+    def strompruefer(self) -> StromPruefer:
+        return StromPruefer(self)
 
     def __len__(self) -> int:
         return self._anzahl

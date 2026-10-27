@@ -235,6 +235,17 @@ def test_schreibe_json_prueft_werte_vor_der_serialisierung(ablage, wurzel, regis
     assert json.loads(ziel.read_text(encoding="utf-8")) == {"titel": "frei", "ids": [1, 2]}
 
 
+def test_strom_mit_html_entitaeten_ueber_chunkgrenze(ablage, wurzel, register):
+    geheim = secrets.token_urlsafe(18)  # 24 Byte, kodiert 216 Byte
+    register.merke(geheim)
+    kodiert = "".join(f"&#{ord(z):07d};" for z in geheim).encode()
+    ziel = wurzel / "data" / "k" / "seite.html"
+    with pytest.raises(SecretInAusgabe):
+        ablage.schreibe_strom(ziel, iter([b"<p>" + kodiert[:100], kodiert[100:] + b"</p>"]))
+    assert not ziel.exists()
+    assert _keine_temp(wurzel)
+
+
 def test_strom_mit_voll_prozentkodiertem_secret_ueber_chunkgrenze(ablage, wurzel, register):
     geheim = secrets.token_urlsafe(12)
     register.merke(geheim)

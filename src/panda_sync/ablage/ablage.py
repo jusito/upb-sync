@@ -112,15 +112,15 @@ class Ablage:
         ziel = Path(pfad)
         self._lege_ordner_an(ziel.parent)
         temp = ziel.parent / temp_name
-        ueberlappung = self._register.ueberlappung
-        rest = b""
+        pruefer = self._register.strompruefer()
         try:
             with open(temp, "xb") as datei:
                 for chunk in chunks:
-                    if self._register.enthaelt(rest + chunk):
+                    if pruefer.pruefe(chunk):
                         self._secret_gefunden()
                     datei.write(chunk)
-                    rest = (rest + chunk)[-ueberlappung:] if ueberlappung else b""
+                if pruefer.ende():
+                    self._secret_gefunden()
                 datei.flush()
                 os.fsync(datei.fileno())
             os.replace(temp, ziel)
