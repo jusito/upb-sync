@@ -164,6 +164,11 @@ class YtDlpAufruf:
 
 
 @dataclass(frozen=True)
+class GebundenesA4Ziel:
+    """A4: exakt die URL aus der ReturnUrl, die A3 im selben Lauf gesendet hat."""
+
+
+@dataclass(frozen=True)
 class HoechstensEinmal:
     pass
 
@@ -178,7 +183,7 @@ class PaulSitzung:
 
 Bedingung = (
     NurRedirectVon | RolleStudierend | VorRolleEinmal | KursId | KursCm | A1Erfuellt
-    | PraeferenzOk | AusHerkunft | YtDlpAufruf | HoechstensEinmal | PaulSitzung
+    | PraeferenzOk | AusHerkunft | YtDlpAufruf | HoechstensEinmal | PaulSitzung | GebundenesA4Ziel
 )
 
 
@@ -206,6 +211,7 @@ class Regel:
     ziel_nur_lesen: bool = False
     gleich: tuple[tuple[str, str], ...] = ()
     redirect_307: bool = False
+    bindet_a4: str | None = None  # Body-Feld, dessen Wert das einzige erlaubte A4-Ziel wird
 
     def passt_host(self, host: str) -> bool:
         return any(host == h or (h.startswith("*.") and passt_platzhalter(host, h[2:])) for h in self.hosts)
@@ -401,9 +407,9 @@ REGELN: tuple[Regel, ...] = (
                       CancelUrl=Praefix("/IdentityServer/connect/authorize/callback?"),
                       Username=BELIEBIG, **{"Password": BELIEBIG}, RememberLogin=Fest("false"), button=Fest("login"),
                       __RequestVerificationToken=BELIEBIG),
-          body_art="form", bedingungen=(HoechstensEinmal(),)),
+          body_art="form", bedingungen=(HoechstensEinmal(),), bindet_a4="ReturnUrl"),
     Regel("A4", (HOST_PAUL_DSF,), "GET", "/IdentityServer/connect/authorize/callback", "request-policy.md §2.3 A4",
-          query=None, bedingungen=(NurRedirectVon(frozenset({"A3"})),)),
+          query=None, bedingungen=(NurRedirectVon(frozenset({"A3"})), GebundenesA4Ziel())),
     # PAUL, request-policy.md §2.4
     Regel("C1", (HOST_PAUL,), "GET", _PAUL_PFAD, "request-policy.md §2.4 C1",
           query=schema(APPNAME=Fest("CampusNet"), PRGNAME=Fest("LOGINCHECK"),

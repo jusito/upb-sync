@@ -73,6 +73,7 @@ class GepruefterRequest:
 class Erlaubt:
     regel: R.Regel
     request: GepruefterRequest
+    a4_ziel: str | None = None  # bei A3: das einzige erlaubte A4-Ziel, bindet der Client beim Senden
 
 
 class _Abl(Exception):
@@ -165,11 +166,12 @@ def pruefe(
     ablehnungen = []
     for r in passende:
         try:
-            _pruefe_regel(r, request, kontext, kurs, ursprung, pfad, query_roh)
+            werte = _pruefe_regel(r, request, kontext, kurs, ursprung, pfad, query_roh)
         except _Abl as a:
             ablehnungen.append((a.stufe, r.id, a.fehler))
             continue
-        return Erlaubt(r, GepruefterRequest(_SIEGEL, request, r.id, kurs))
+        a4_ziel = f"https://{R.HOST_PAUL_DSF}{werte[r.bindet_a4]}" if r.bindet_a4 else None
+        return Erlaubt(r, GepruefterRequest(_SIEGEL, request, r.id, kurs), a4_ziel)
     stufe = max(s for s, _, _ in ablehnungen)
     _, regel_id, fehler = next(a for a in ablehnungen if a[0] == stufe)
     return Abgelehnt(regel_id, fehler)
@@ -271,6 +273,7 @@ def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: s
 
     for bedingung in r.bedingungen:
         _pruefe_bedingung(bedingung, r, request, kontext, kurs, ursprung, werte, daten)
+    return werte
 
 
 def _pruefe_header(r: R.Regel, request: httpx.Request) -> None:
@@ -381,6 +384,9 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
         case R.PraeferenzOk():
             if not kontext.praeferenz_ok:
                 nein(Fehler.FORUM_PRAEFERENZ)
+        case R.GebundenesA4Ziel():
+            if kontext.a4_ziel is None or str(request.url) != kontext.a4_ziel:
+                nein(Fehler.HERKUNFT_FEHLT)
         case R.HoechstensEinmal():
             if kontext.anzahl_gesendet(r.id) > 0:
                 nein(Fehler.LOGIN_LIMIT)

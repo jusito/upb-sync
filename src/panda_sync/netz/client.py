@@ -121,6 +121,8 @@ class PolicyClient:
 
         regel = ergebnis.regel
         self._kontext.vermerke(regel.id, kurs)  # vor dem Senden: zählt auch bei Timeout (N-18)
+        if ergebnis.a4_ziel is not None:
+            self._kontext.binde_a4(ergebnis.a4_ziel)
         beginn = time.monotonic()
         art = None
         try:

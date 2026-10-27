@@ -40,6 +40,7 @@ C7_URL = "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.tok
 YT_LINK = f"{YT}/watch?v={VIDEO_A}"
 YT_EMBED_LEHREND = f"{YT}/embed/{VIDEO_B}"
 GV_URL = f"https://rr1---sn-ab5l6nrs.googlevideo.com/videoplayback?expire=1&id=o-{secrets.token_hex(8)}&itag=18"
+A4_URL = f"{A}/IdentityServer/connect/authorize/callback?client_id=ClassicWeb&response_type=code"
 LOGINCHECK = f"{C}?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000001,ids_mode&ids_mode=Y"
 
 
@@ -54,6 +55,7 @@ def basis(k: Kontext) -> None:
     k.setze_a1(105)
     k.setze_praeferenzen(useexperimentalui="0", displaymode="1")
     k.setze_paul_sitzung(SITZUNG)
+    k.binde_a4(A4_URL)
     k.merke_link(P7_URL, Herkunft(regel="P4", kurs=1))
     k.merke_link(P7_URL_KURS2, Herkunft(regel="P4", kurs=2))
     k.merke_link(P7_URL_OHNE_KURS, Herkunft(regel="P11"))
@@ -422,7 +424,10 @@ FAELLE: list[Fall] = [
     nein("A3 RememberLogin=true", "A3", F.PARAMETER_WERT, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": "true"}),
     nein("A3 RememberLogin doppelt", "A3", F.PARAMETER_DOPPELT, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": ["false", "false"]}),
     nein("A3 zweiter Login im Lauf", "A3", F.LOGIN_LIMIT, "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM, vorbereitung=vermerkt("A3")),
-    ok("A4 als Redirect von A3", "A4", "GET", f"{A}/IdentityServer/connect/authorize/callback?client_id=ClassicWeb&response_type=code", ursprung=redirect_von("A3")),
+    ok("A4 als Redirect von A3", "A4", "GET", A4_URL, ursprung=redirect_von("A3")),
+    nein("A4 mit fremdem Parameter", "A4", F.HERKUNFT_FEHLT, "GET", A4_URL + "&fremd=1", ursprung=redirect_von("A3")),
+    nein("A4 mit verändertem Wert", "A4", F.HERKUNFT_FEHLT, "GET", A4_URL.replace("ClassicWeb", "Fremd"), ursprung=redirect_von("A3")),
+    nein("A4 ohne Parameter", "A4", F.HERKUNFT_FEHLT, "GET", f"{A}/IdentityServer/connect/authorize/callback", ursprung=redirect_von("A3")),
     nein("A4 direkt", "A4", F.NUR_ALS_REDIRECT, "GET", f"{A}/IdentityServer/connect/authorize/callback?client_id=ClassicWeb"),
     ok("C1 als Redirect von A4", "C1", "GET", f"{LOGINCHECK}&code=c0de&scope=openid%20DSF&session_state=s1", ursprung=redirect_von("A4")),
     nein("C1 ohne A4", "C1", F.NUR_ALS_REDIRECT, "GET", f"{LOGINCHECK}&code=c0de&scope=openid%20DSF&session_state=s1"),

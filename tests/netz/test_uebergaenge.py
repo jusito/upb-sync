@@ -2,7 +2,7 @@
 
 import pytest
 
-from hilfen.policy_faelle import C, P, P7_URL, P9_FORM, SITZUNG, W, paul
+from hilfen.policy_faelle import A, A3_FORM, C, P, P7_URL, P9_FORM, SITZUNG, W, paul
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.client import KetteBeendet, ZielAbgelehnt, ZielNurGelesen
 from panda_sync.netz.antwort import Antwort
@@ -118,3 +118,20 @@ def test_paul_refresh_und_js(netz):
             ):
                 assert netz.client.ziel(ziel, art="js", von=refresh) == ZielAbgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT)
             assert netz.stand() == vorher
+
+
+@pytest.mark.parametrize("anhang, erlaubt", [("", True), ("&fremd=1", False), ("&client_id=ClassicWeb", False)])
+def test_a4_nur_exakt_die_returnurl_aus_a3(netz, anhang, erlaubt):
+    ziel = A3_FORM["ReturnUrl"] + anhang
+    netz.server.route("POST", "paul-dsf.uni-paderborn.de", "/IdentityServer/Account/Login", status=302,
+                      header={"Location": ziel})
+    with netz.client.senden("POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM) as antwort:
+        vorher = netz.stand()
+        ergebnis = netz.client.redirect(antwort)
+    if erlaubt:
+        assert isinstance(ergebnis, Antwort) and ergebnis.regel == "A4"
+        ergebnis.close()
+        assert netz.server.anfragen[-1].pfad == ziel
+    else:
+        assert ergebnis == ZielAbgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT)
+        assert netz.stand() == vorher

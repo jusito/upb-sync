@@ -98,6 +98,7 @@ class Kontext:
         self._praeferenz_ok = False
         self._links: dict[str, set[Herkunft]] = {}
         self._paul_sitzung: str | None = None
+        self._a4_ziel: str | None = None
         self._aufruf: Aufruf | None = None
         self._aufruf_ids = itertools.count(1)
         self._abbruch: Fehler | None = None
@@ -151,6 +152,14 @@ class Kontext:
     @property
     def paul_sitzung(self) -> str | None:
         return self._paul_sitzung
+
+    # PAUL-Login: A4 ist genau die ReturnUrl, die A3 gesendet hat (Policy §2.3)
+    def binde_a4(self, url: str) -> None:
+        self._a4_ziel = normalisiere(url)
+
+    @property
+    def a4_ziel(self) -> str | None:
+        return self._a4_ziel
 
     # yt-dlp
     def starte_ytdlp(self, start_url: str, kurs: int) -> Aufruf:
