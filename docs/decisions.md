@@ -51,6 +51,7 @@ Herkunft aller Einträge: Nutzer, 2026-10-27, sofern nicht anders vermerkt.
 | D45 | N-58: Boost Union darf die technische Präferenz `theme_boost_union_menu_purgesessioncache` setzen (Menü-Cache-Merker) | entschieden, doppelt bestätigt (Nutzer 2026-10-27: „erlauben“, dann „Bestätigt inkl Regel“) |
 | D46 | Regel des Nutzers (Änderung von AGENTS.md): Rein technische Merker und Zwischenspeicher, die PANDA, PAUL oder ViMP beim normalen Ansehen einer Seite selbst setzen, sind erlaubt, ohne Einzelrückfrage. Verboten bleibt alles, was einer Handlung des Nutzers entspricht oder andere Personen betrifft. Funde werden in `docs/nebenwirkungen.md` und im Log festgehalten | entschieden (Nutzer 2026-10-27) |
 | D47 | N-60: Leere technische Datensätze ohne Inhalt, z. B. `assign_submission` mit Status `new` bei Gruppenaufgaben, gelten als technisch, auch wenn sie der Gruppe gehören. Aufgabenseiten wieder erlaubt (D39 bleibt: nach Bewertung keine Aufgabenseite) | entschieden, doppelt bestätigt (Nutzer 2026-10-27: „A“, dann „Bestätigt.“) |
+| D48 | Exit-Code `4`: Lauf nicht startbar, bevor ein Request rausgeht (ungültiger Aufruf, fehlende oder zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse). `argparse`-Fehler mappen auf 4, weil `2` „Löschungen zurückgestellt“ bedeutet | entschieden (Orchestrator 2026-10-27, Plan AP A, Codex-Plan- und Codereview) |
 
 ## Offene Fragen
 

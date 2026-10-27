@@ -7,3 +7,4 @@ __pycache__/
 /abgaben/
 /logs/
 /state/
+.claude/worktrees/

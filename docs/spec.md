@@ -246,6 +246,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   nur lesend (`fristen-regeln.yaml`, `kurse.yaml`).
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
+  `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
+  zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48).
 - `scripts/live_check.sh`: ein lesender Live-Lauf durch den Nutzer. Der Bericht enthält
   nur Zahlen, Strukturen und Fehlercodes und darf an Agenten gehen.
 
