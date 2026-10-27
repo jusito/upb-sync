@@ -331,3 +331,77 @@ Prüfung in Schritt 1.
 - Schritt 11 zeigt `Europe/Berlin` im Image.
 - In `notes-from-spec.md` §8 auf diesen Plan verwiesen; T-09, T-10, T-11 (PANDA-Teil) als hier
   umgesetzt markiert; `.local/agents/plan.md` aktualisiert.
+
+## 7. Umsetzungshinweise für B und D
+
+- Die Schnittstellen aus §2.1 und §2.2 sind umgesetzt. `zu_json(termine)` und
+  `von_json(dokument)` lesen/schreiben das versionierte Dokument; zusätzlich
+  hat `Termin` entsprechende Methoden für einen einzelnen Datensatz.
+- Der gemeinsame ICS-Leser heißt `ics.lese(bytes)`. Er liefert eine
+  `Komponente` mit `name`, `eigenschaften`, `komponenten`; `eins(name,
+  pflicht=False)` liest eine optionale Eigenschaft und lehnt Duplikate ab.
+  Eine Eigenschaft hat `wert` (unverändert), `text` (TEXT-Escapes aufgelöst)
+  und `parameter`. D prüft `VTIMEZONE` und deutet `CampusNetZeit` selbst.
+- `PandaPlan` enthält `dateien`, `vollstaendig`, `bereiche`, `abrufe` und
+  `kennzahlen`. B übergibt bis AP G `vollstaendig=plan.vollstaendig` und
+  keine Löschfreigabe. Abrufe verändern nur das übergebene State-Objekt;
+  der Aufrufer speichert es. Im Dry-run bleibt auch dieses Objekt unverändert.
+- Bei einem Schreibfehler meldet `schreibe_panda` einen unvollständigen
+  Bereich `panda:termine-schreiben` und führt keine weiteren Schreibphasen
+  oder Abruf-Vermerke aus. Bereits gesicherte State-Kopien bleiben für den
+  Folgelauf nutzbar.
+- Die Fixtures behalten Originalzeitwerte, Kalenderkopf und öffentliche
+  Kurs-Kurznamen; die Herkunft steht in `tests/fixtures/termine/README.md`.
+  Die rekonstruierte Monatsstruktur bleibt bis zum Live-Check in F eine
+  Annahme. Die gemeinsame ignorierte ID-Zuordnung hat die Schlüssel `kurse`
+  und `cmids` (Original-ID als String → synthetische numerische ID).
+- Die schrittweisen Commits aus §3 entfallen in der Implementierungsübergabe:
+  Der Orchestrator erhält einen gestagten Snapshot für Review und Commit.
+
+### Abweichungen und Reviewkorrektur APC-01
+
+Das Code-Review `7a4a94a2` fand einen High-Befund: Ein im Kalender nicht mehr
+geliefertes, vollständig gedecktes altes Event wurde durch ein HTML-Match
+erneut als geliefert eingetragen. Dadurch verdrängte seine alte Zeit
+(28.10.2026, 11:00) die neue HTML-Zeit (29.10.2026, 12:00), obwohl alle
+Teilquellen vollständig und zum Löschen freigegeben waren.
+
+Erst `schreibe_panda` bestimmt deshalb anhand der tatsächlichen
+Löschfreigabe und jeder Datei-Abdeckung die weiterhin zu behaltenden
+Alt-Events. Der HTML-Abgleich erfolgt dort; Zeitabweichungen werden beim
+Schreiben gemeldet. Die interne Trennung der Kalender- und HTML-Termine
+ist unter APC-02 beschrieben. B und D brauchen keine Anpassung ihrer
+Aufrufsignaturen.
+
+Regressionsprüfungen über den vollständigen Schreibpfad sichern sowohl den
+neuen HTML-Termin bei voller Freigabe als auch den alten Event-Termin
+außerhalb der Abdeckung, bei fehlender Monatsquelle, ohne Löschfreigabe und
+bei spätem H4. Ein weiterer Test verwendet denselben vorbereiteten Plan
+zuerst ohne und dann mit Löschfreigabe, ohne den Plan zu verändern.
+
+### Reviewkorrektur APC-02
+
+Das Re-Review `7a4a94a2` bestätigte APC-01, fand aber einen weiteren
+High-Befund: Ein aktuelles Event verbrauchte HTML bereits in der
+Vorbereitung. Damit konnte ein zulässig behaltenes Alt-Event mit gleicher
+Aktivität und exakt passender HTML-Zeit beim späteren Abgleich nicht mehr
+gewinnen. Das aktuelle Event erhielt die HTML-Herkunft fälschlich. Bei
+späterer Kalenderabdeckung und gleichzeitig unvollständigem HTML konnte
+das Alt-Event wegen seiner fehlenden HTML-Herkunft gelöscht werden.
+
+`DateiPlan` erhält deshalb das optionale interne Feld
+`html: tuple[Termin, ...] = ()`. Es enthält die abgebildeten HTML-Termine
+vor jeder Zuordnung zu Events; `neu` enthält nur den ICS-/Monats-Join.
+`schreibe_panda` gleicht HTML einmal gemeinsam gegen aktuell gelieferte
+und anhand der tatsächlichen Löschfreigabe weiterhin zu behaltende Events
+ab. Ein Treffer mit gleicher Zeit geht dadurch vor der kleinsten Event-ID.
+Die B/D-Aufrufsignaturen und bisherigen benötigten Planfelder bleiben
+erhalten; Aufrufer müssen das neue interne Feld nicht selbst befüllen.
+
+Die mehrstufige Regression verwendet ein altes Event am 27.10.2027
+außerhalb der konservativen ICS-Abdeckung, ein aktuelles Event am
+28.10.2026 derselben Aktivität und HTML mit exakt der Altzeit. Eine Woche
+später decken beide Kalenderquellen das alte Event, liefern es aber nicht;
+HTML ist dann unvollständig. Geprüft werden die richtige Herkunft im
+ersten Lauf und der Erhalt im zweiten Lauf. Die Kontrollprobe setzt die
+korrekte HTML-Herkunft manuell und bestätigt denselben Löschschutz.

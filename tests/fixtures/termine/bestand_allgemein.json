@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "termine": [
+    {
+      "id": "paul:sitzung:999000000000001",
+      "quelle": "paul",
+      "herkunft": [
+        "paul-ics"
+      ],
+      "typ": "sonstiges",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2026-10-28",
+        "ende": "2026-10-28"
+      },
+      "verbindlich": true,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z"
+    },
+    {
+      "id": "regeln:WS2026-27:lv-phase-1",
+      "quelle": "regeln",
+      "herkunft": [
+        "regeln"
+      ],
+      "typ": "sonstiges",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2026-10-28",
+        "ende": "2026-10-28"
+      },
+      "verbindlich": false,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z",
+      "geltungsbereich": "allgemein"
+    }
+  ]
+}

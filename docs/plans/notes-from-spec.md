@@ -191,9 +191,9 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 | T-06 | Struktur | Kursseiten-Fixtures (16 Unterabschnitte, verborgener Abschnitt), `get_state` mit lokalisiertem `modname` | Ordnerbaum nach spec.md §4; Typ aus `module` |
 | T-07 | Seiten | Ordner, Assignment, Quiz, Forum mit zwei Seiten, Diskussionsbeiträge per AJAX, Ressource 303 und 200, ViMP | vollständige Inhalte; beide Forumseiten gelesen |
 | T-08 | YouTube | synthetischer Replay-Mock der festen `yt-dlp`-Version (Watch-Seite, Player-API, `videoplayback`-Spuren aus einem synthetischen Clip); dazu Varianten mit Cookie-Forderung, Umleitung auf Fremdhost, Manifesten und wechselndem Validator; echter Verkehr nach O12 im Live-Check | vollständiger Download eines abspielbaren Videos; alle Requests unter Y1–Y3; Varianten abgelehnt bzw. ohne gemischte Versionen |
-| T-09 | Termine | ICS mit Terminen in 1 und in 300 Tagen; Monatsansichten | jedes ICS-Event mit `typ` und `aktivitaet` angereichert; ein nicht zuordenbares Event bekommt `typ: sonstiges` und `zuordnung: offen` |
-| T-10 | Abdeckung | Lauf am 1.11.; ein Termin am 2.11. wird erst danach angelegt; nächster Lauf am 8.11.; Ausfall von 21 Tagen; Erstlauf | November erneut gelesen, Termin erfasst; nichts außerhalb gelesener Intervalle gelöscht |
-| T-11 | Zeit | UTC, `CampusNetZeit`, Profilzeitzone ≠ Berlin, 25.10.2026 02:30, 28.03.2027 02:30, `k.Terminbuchung`, `00:01-23:59` | Ergebnisse nach spec.md §4.3 |
+| T-09 | Termine; offline umgesetzt in [AP C](AP-C.md) | ICS mit Terminen in 1 und in 300 Tagen; Monatsansichten | jedes ICS-Event mit `typ` und `aktivitaet` angereichert; ein nicht zuordenbares Event bekommt `typ: sonstiges` und `zuordnung: offen` |
+| T-10 | Abdeckung; offline umgesetzt in [AP C](AP-C.md) | Lauf am 1.11.; ein Termin am 2.11. wird erst danach angelegt; nächster Lauf am 8.11.; Ausfall von 21 Tagen; Erstlauf | November erneut gelesen, Termin erfasst; nichts außerhalb gelesener Intervalle gelöscht |
+| T-11 | Zeit; PANDA-Teil offline umgesetzt in [AP C](AP-C.md), PAUL-Teil in AP D | UTC, `CampusNetZeit`, Profilzeitzone ≠ Berlin, 25.10.2026 02:30, 28.03.2027 02:30, `k.Terminbuchung`, `00:01-23:59` | Ergebnisse nach spec.md §4.3 |
 | T-12 | PAUL | `EXAMREGISTRATION`, ICS UTF-16LE mit `LOCATION` | Prüfungen und Sitzungen mit `ort`; IDs nach spec.md §4.2 |
 | T-13 | Regeln | Termintabelle, Regeldatei; Phasenbeginn an Samstag und an Feiertag; KW; Prüfung am 09.02.2027 | WS 26/27 ergibt die Beispieldaten; Prüfungsabmeldung als `datum` 2027-02-07 mit `vorbehalt: stichtag-unklar`, ohne Uhrzeit |
 | T-14 | Pfade | Umbenennung, Umsortierung, Verschieben, Semesterwechsel, Kollision | verschoben statt neu geladen |
@@ -240,6 +240,11 @@ Nicht modelliert: Abweichungen von WiWi und ZfS (nur verlinkt), implizite Prüfu
 `M.184.*`/`M.IBS.*`, Hinweis für Erstsemester.
 
 ## 8. Felder von `termine.json` (aus spec.md §4.1)
+
+Gemeinsames Modell, State-Kopie und Offline-Abgleich: [AP C](AP-C.md),
+`panda_sync.termine`. B liefert die Rohdaten; D nutzt dasselbe Modell für
+PAUL, Uni-Web und Regeln. Der JSON-Leser lehnt unbekannte Felder und
+inkonsistente Zeitzonen ab; Löschungen brauchen die Freigabe des Aufrufers.
 
 | Feld | Pflicht | Bedeutung |
 |---|---|---|

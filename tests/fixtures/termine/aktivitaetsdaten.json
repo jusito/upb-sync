@@ -1,0 +1,186 @@
+{
+  "kurs": 980001,
+  "vollstaendig": true,
+  "cmids": [
+    9900001,
+    9900002,
+    9900003,
+    9900004,
+    9900005,
+    9900006,
+    9900007,
+    9900008,
+    9900009,
+    9900010,
+    9900011,
+    9900012,
+    9900013,
+    9900014,
+    9900015,
+    9900016,
+    9900017,
+    9900018,
+    9900019
+  ],
+  "aufgabenseiten": [
+    9900017,
+    9900018,
+    9900019
+  ],
+  "profilzeitzone": "Europa/Berlin",
+  "abgerufen": "2026-10-27T10:00:00Z",
+  "daten": [
+    {
+      "cmid": 9900001,
+      "modul": "assign",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 1",
+      "label": "Fällig:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900002,
+      "modul": "assign",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 2",
+      "label": "Öffnet:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900003,
+      "modul": "quiz",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 3",
+      "label": "Öffnet:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900004,
+      "modul": "quiz",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 4",
+      "label": "Schließt:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900005,
+      "modul": "choice",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 5",
+      "label": "Geöffnet:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900006,
+      "modul": "choice",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 6",
+      "label": "Geschlossen:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900007,
+      "modul": "workshop",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 7",
+      "label": "Abgaben öffnen:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900008,
+      "modul": "workshop",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 8",
+      "label": "Abgaben schließen:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900009,
+      "modul": "workshop",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 9",
+      "label": "Beurteilungen öffnen:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900010,
+      "modul": "workshop",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 10",
+      "label": "Beurteilungen schließen:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900011,
+      "modul": "grouptool",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 11",
+      "label": "Anmeldebeginn:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900012,
+      "modul": "grouptool",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 12",
+      "label": "Anmeldeende:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900013,
+      "modul": "zoom",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 13",
+      "label": "Startet:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900014,
+      "modul": "assign",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 14",
+      "label": "Due:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900015,
+      "modul": "quiz",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 15",
+      "label": "Opens:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900016,
+      "modul": "quiz",
+      "seite": "kurs",
+      "aktivitaet_name": "Aktivität 16",
+      "label": "Closes:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900017,
+      "modul": "assign",
+      "seite": "aufgabe",
+      "aktivitaet_name": "Aktivität 17",
+      "label": "Öffnet:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900018,
+      "modul": "assign",
+      "seite": "aufgabe",
+      "aktivitaet_name": "Aktivität 18",
+      "label": "Fällig:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    },
+    {
+      "cmid": 9900019,
+      "modul": "assign",
+      "seite": "aufgabe",
+      "aktivitaet_name": "Aktivität 19",
+      "label": "Letzte Abgabemöglichkeit:",
+      "wert": "Montag, 19. Oktober 2026, 11:00"
+    }
+  ]
+}
