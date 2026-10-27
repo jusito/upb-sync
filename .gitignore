@@ -3,3 +3,7 @@ panda.examples/
 *.har
 .venv/
 __pycache__/
+/data/
+/abgaben/
+/logs/
+/state/

@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+# Build-Steuerung: Basisimages als Tag plus Digest (Digest per `docker buildx imagetools inspect <tag>`)
+ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:82abc9f53600280b0757126f83c5a7d47088592d2acb6b4c0b9e97f76865508c
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+
+# Nur das uv-Binär; es gelangt nie ins Runtime-Image
+FROM ${UV_IMAGE} AS uv
+
+# Abhängigkeiten aus dem Lockfile; eigene Schicht, ändert sich nur mit uv.lock
+FROM ${PYTHON_IMAGE} AS dependencies
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PYTHON=/usr/local/bin/python3 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+WORKDIR /app
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
+    --mount=type=bind,source=uv.lock,target=/app/uv.lock \
+    set -eux; \
+    uv sync --frozen --no-dev --no-install-project;
+
+# Paket als Wheel in /opt/venv; die Quellen bleiben in dieser Stage
+FROM dependencies AS builder
+COPY pyproject.toml uv.lock README.md /app/
+COPY src/ /app/src/
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    set -eux; \
+    uv sync --frozen --no-dev --no-editable;
+
+# One-shot-Job ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
+FROM ${PYTHON_IMAGE} AS runtime
+RUN set -eux; \
+    groupadd --gid 1000 panda; \
+    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PANDA_ROOT=/srv/panda
+WORKDIR /srv/panda
+USER panda
+ENTRYPOINT ["/opt/venv/bin/panda-sync"]
+CMD []

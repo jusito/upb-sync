@@ -1,4 +1,65 @@
 # panda-sync
 
 Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lokale Ablage.
-Betrieb und Aufruf folgen mit dem Container (AP A, Schritt 11).
+Verbindlich sind [docs/spec.md](docs/spec.md) und [docs/request-policy.md](docs/request-policy.md).
+
+Stand AP A (Gerüst): Netzwerkgrenze, Secret- und Log-Vertrag, Ablage-Bausteine und Container
+sind fertig. Die Quellen-Adapter sind noch leer; jeder Lauf meldet seine Bereiche als
+unvollständig (`nicht_umgesetzt`, Exit 1) und sendet keinen Request.
+
+## Start
+
+```sh
+scripts/deploy/prepare_host_dirs.sh .     # data/ abgaben/ logs/ state/ config/ als eigener Nutzer
+export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"
+export UNI_ZUGANG_DATEI=/pfad/außerhalb/des/repos/uni_zugang
+docker compose build
+docker compose run --rm sync --help
+docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]
+```
+
+Der Container läuft als `SYNC_UID:SYNC_GID` (Standard `1000:1000`), mit schreibgeschütztem
+Dateisystem, ohne Capabilities und ohne Healthcheck (One-shot-Job). Die Bind-Verzeichnisse
+müssen diesem Nutzer gehören; `prepare_host_dirs.sh` legt sie für den aufrufenden Nutzer an.
+Den Zeitplan (sonntags) regelt AP G.
+
+## Secret-Datei
+
+Ein IMT-Account für PANDA und PAUL, als Docker-Secret `uni_zugang` aus einer Datei außerhalb
+des Repos (nie als Umgebungsvariable). UTF-8, für den Container-Nutzer lesbar:
+
+```
+benutzer=<IMT-NUTZERNAME>
+passwort=<PASSWORT>
+```
+
+Ohne `UNI_ZUGANG_DATEI` bindet Compose `/dev/null` ein. Ein leeres oder ungültiges Secret
+beendet einen Lauf, der PANDA oder PAUL braucht, mit Exit 4 (`zugang_fehlt`), bevor ein Request
+rausgeht. Lokal ohne Container: `PANDA_ZUGANG_DATEI=<datei> PANDA_ROOT=<wurzel> uv run panda-sync`.
+
+## Verzeichnisse
+
+| Pfad | Inhalt | Zugriff |
+|---|---|---|
+| `data/` | gespiegelte Kurse und Termine (spec.md §4) | Sync schreibt |
+| `abgaben/` | leere Abgabeordner je Assignment; Inhalt gehört dem Nutzer | Sync legt nur an |
+| `logs/` | ein JSON-Lines-Log je Lauf, nur Felder der Positivliste | Sync schreibt |
+| `state/` | `state.json`: Dateien, Abrufe, Health, letzte Läufe | Sync schreibt |
+| `config/` | `fristen-regeln.yaml`, `kurse.yaml` (ab AP D, G) | nur lesend |
+
+## Exit-Codes
+
+| Code | Bedeutung |
+|---|---|
+| 0 | alle Bereiche vollständig |
+| 1 | Fehler oder ein Bereich unvollständig (auch Abbruch nach Login-Fehlschlag oder abgelaufenem Passwort) |
+| 2 | vollständig, aber Löschungen zurückgestellt (Health-Check H2/H3) |
+| 4 | ungültiger Aufruf oder fehlendes Secret (Ergänzung zu spec.md §6, Plan AP A A-2) |
+
+## Entwicklung
+
+```sh
+uv sync                 # Python 3.14, httpx; pytest in der Gruppe dev
+uv run pytest -q        # offline; Tests erreichen nur 127.0.0.1
+git config core.hooksPath .githooks
+```

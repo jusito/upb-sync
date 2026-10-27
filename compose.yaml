@@ -1,0 +1,32 @@
+# Zeitplan sonntags: AP G (Scheduler-Dienst oder Host-Timer)
+services:
+  sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: panda-sync:local
+    pull_policy: never
+    init: true
+    restart: "no"
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./data:/srv/panda/data
+      - ./abgaben:/srv/panda/abgaben
+      - ./logs:/srv/panda/logs
+      - ./state:/srv/panda/state
+      - ./config:/srv/panda/config:ro
+    secrets:
+      - uni_zugang
+
+secrets:
+  uni_zugang:
+    # Ohne Datei: /dev/null, also ein leeres Secret → Exit 4 (zugang_fehlt) vor jedem Request
+    file: ${UNI_ZUGANG_DATEI:-/dev/null}
