@@ -38,8 +38,9 @@ def staged_additions() -> list[tuple[str, str]]:
 
 
 def main() -> int:
-    root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
-    denylist_file = root / ".local/agents/commit-denylist.txt"
+    # Worktrees share the main checkout's ignored .local/ via the common git dir.
+    common = Path(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, check=True).stdout.strip())
+    denylist_file = common.parent / ".local/agents/commit-denylist.txt"
     names = [n.strip() for n in denylist_file.read_text(encoding="utf-8").splitlines() if n.strip() and not n.startswith("#")] if denylist_file.exists() else []
     findings = []
     for path, text in staged_additions():
