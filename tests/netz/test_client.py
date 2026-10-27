@@ -13,8 +13,9 @@ from panda_sync.netz.antwort import AntwortZuGross
 def _sende(netz, fall: Fall):
     if fall.vorbereitung is not None:
         fall.vorbereitung(netz.kontext)
+    headers = {**fall.headers, "Content-Type": "application/json"} if fall.roh is not None else fall.headers
     return netz.client.senden(
-        fall.methode, fall.url, form=fall.form, json=fall.json, headers=fall.headers,
+        fall.methode, fall.url, form=fall.form, json=fall.json, content=fall.roh, headers=headers,
         kurs=fall.kurs, ursprung=fall.ursprung,
     )
 

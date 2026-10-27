@@ -89,6 +89,7 @@ class Fall:
     url: str
     form: dict | None = None
     json: object = None
+    roh: bytes | None = None  # Body als Rohbytes (application/json), z. B. mit doppelten Schlüsseln
     headers: dict = field(default_factory=dict)
     kurs: int | None = None
     ursprung: Ursprung | None = None
@@ -405,6 +406,18 @@ FAELLE: list[Fall] = [
     nein("P10 Token kein Hex40", "P10", F.PARAMETER_WERT, "GET", f"{P}/calendar/export_execute.php?userid=7&authtoken=xyz&preset_what=all&preset_time=custom", ursprung=redirect_von("P9")),
     # P11
     *_p11_faelle(),
+    ok("P11 Rohbytes gültig", "P11", "POST", f"{P}/lib/ajax/service.php?sesskey={SESSKEY}&info=core_courseformat_get_state",
+       roh=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"courseid":1}}]'),
+    nein("P11 doppelter Schlüssel args", "P11", F.BODY_UNGUELTIG, "POST", f"{P}/lib/ajax/service.php?sesskey={SESSKEY}&info=core_courseformat_get_state",
+         roh=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"lang":"en"},"args":{"courseid":1}}]'),
+    nein("P11 doppelter Schlüssel in args", "P11", F.BODY_UNGUELTIG, "POST", f"{P}/lib/ajax/service.php?sesskey={SESSKEY}&info=core_courseformat_get_state",
+         roh=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"courseid":2,"courseid":1}}]'),
+    nein("P11 doppelter Schlüssel methodname", "P11", F.BODY_UNGUELTIG, "POST", f"{P}/lib/ajax/service.php?sesskey={SESSKEY}&info=core_courseformat_get_state",
+         roh=b'[{"index":0,"methodname":"core_user_update_user_preferences","methodname":"core_courseformat_get_state","args":{"courseid":1}}]'),
+    nein("P11 NaN", "P11", F.BODY_UNGUELTIG, "POST", f"{P}/lib/ajax/service.php?sesskey={SESSKEY}&info=core_courseformat_get_state",
+         roh=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"courseid":NaN}}]'),
+    nein("Y2 doppelter Schlüssel videoId", "Y2", F.BODY_UNGUELTIG, "POST", f"{YT}/youtubei/v1/player",
+         roh=f'{{"videoId":"{VIDEO_B}","videoId":"{VIDEO_A}"}}'.encode(), vorbereitung=ytdlp),
     # P12, C6 gesperrt
     nein("P12 gesperrt", "P12", F.GESPERRT_D42, "GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", kurs=1),
     nein("C6 gesperrt", "C6", F.GESPERRT_O6, "GET", paul("COURSEDETAILS", "000434")),
@@ -521,8 +534,8 @@ def baue_request(fall: Fall):
     kwargs = {"headers": fall.headers}
     if fall.form is not None:
         kwargs["data"] = fall.form
-    if fall.json is not None:
-        kwargs["content"] = json.dumps(fall.json, separators=(",", ":")).encode()
+    if fall.json is not None or fall.roh is not None:
+        kwargs["content"] = fall.roh if fall.roh is not None else json.dumps(fall.json, separators=(",", ":")).encode()
         kwargs["headers"] = {**fall.headers, "Content-Type": "application/json"}
     return httpx.Request(fall.methode, fall.url, **kwargs)
 

@@ -100,6 +100,25 @@ def _parameter(roh: bytes, stufe: int) -> list[tuple[str, str | None]]:
     return paare
 
 
+def _ohne_doppelte_schluessel(paare):
+    objekt = {}
+    for schluessel, wert in paare:
+        if schluessel in objekt:
+            raise ValueError("doppelter Schlüssel")
+        objekt[schluessel] = wert
+    return objekt
+
+
+def _keine_konstante(name):
+    raise ValueError("NaN/Infinity")
+
+
+def _json_streng(body: bytes):
+    """JSON, wie der Server es liest, ohne Mehrdeutigkeit: keine doppelten Schlüssel, kein NaN/Infinity."""
+    return json.loads(body.decode("utf-8"), object_pairs_hook=_ohne_doppelte_schluessel,
+                      parse_constant=_keine_konstante)
+
+
 def _json_schluessel(daten):
     if isinstance(daten, dict):
         for k, v in daten.items():
@@ -240,7 +259,7 @@ def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: s
         form = _parameter(body, _NAMEN)
     else:
         try:
-            daten = json.loads(body)
+            daten = _json_streng(body)
         except (ValueError, UnicodeError):
             raise _Abl(Fehler.BODY_UNGUELTIG, _HEADER)
     namen_q = [n for n, _ in query]
