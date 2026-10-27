@@ -24,6 +24,10 @@ frei und entscheidet über Risiko und Betrieb. Reviews (Spec, Pläne, Code)
 macht Codex: `codex exec -m gpt-6.1-sol -c model_reasoning_effort=high -s
 read-only`. Commits nach Conventional Commits.
 
+Rollen: Der Hauptagent orchestriert (Intent, Aufträge, Prüfung, Merge) und
+implementiert nicht. Spec-Überarbeitungen, Pläne und Code entstehen in
+Subagenten; Codex reviewt.
+
 Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
 `.githooks/pre-commit` blockiert Secrets und Namen aus
 `.local/agents/commit-denylist.txt`. Einmalig je Klon:
