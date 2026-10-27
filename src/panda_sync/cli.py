@@ -29,6 +29,8 @@ from panda_sync.quellen.paul import PaulQuelle
 from panda_sync.quellen.uni_web import UniWebQuelle
 
 QUELLEN = {"panda": PandaQuelle, "paul": PaulQuelle, "uni-web": UniWebQuelle}
+SCHREIBBAR = ("data", "abgaben", "logs", "state")
+LESBAR = ("config",)
 
 EPILOG = """\
 Umgebung:
@@ -39,7 +41,7 @@ Exit-Codes:
   0  alle Bereiche vollständig
   1  Fehler oder ein Bereich unvollständig
   2  vollständig, aber Löschungen zurückgestellt
-  4  ungültiger Aufruf oder fehlendes Secret
+  4  ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet
 """
 
 
@@ -76,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         return ende.code if isinstance(ende.code, int) else EXIT_AUFRUF
 
     wurzel = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+    if not _verzeichnisse_bereit(wurzel, register):
+        return EXIT_AUFRUF
     try:
         log = Log.oeffne(wurzel / "logs", register, streng=False)
     except OSError:
@@ -96,6 +100,25 @@ def main(argv: list[str] | None = None) -> int:
         entzaehme_bibliotheken()
         sys.excepthook, threading.excepthook, warnings.showwarning = alte_kanaele
         log.schliessen()
+
+
+def _verzeichnisse_bereit(wurzel: Path, register: SecretRegister) -> bool:
+    """Vorbereitung durch den Betreiber (prepare_host_dirs.sh, SYNC_UID/SYNC_GID): Exit 4, kein interner Fehler."""
+    meldung = Log.nur_stderr(register, streng=False)
+    bereit = True
+    for name in (*SCHREIBBAR, *LESBAR):
+        pfad = wurzel / name
+        if pfad.is_symlink() or not pfad.is_dir():
+            fehler = Fehler.VERZEICHNIS_FEHLT
+        elif name in SCHREIBBAR and not os.access(pfad, os.W_OK | os.X_OK):
+            fehler = Fehler.VERZEICHNIS_NICHT_BESCHREIBBAR
+        elif not os.access(pfad, os.R_OK | os.X_OK):
+            fehler = Fehler.VERZEICHNIS_NICHT_LESBAR
+        else:
+            continue
+        meldung.ereignis(stufe="fehler", schritt=f"pruefe_{name}", fehler=fehler)
+        bereit = False
+    return bereit
 
 
 def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:

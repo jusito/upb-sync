@@ -1,4 +1,5 @@
 # Zeitplan sonntags: AP G (Scheduler-Dienst oder Host-Timer)
+# Vorher: scripts/deploy/prepare_host_dirs.sh . und SYNC_UID/SYNC_GID = Eigentümer dieser Verzeichnisse (README)
 services:
   sync:
     build:
@@ -17,12 +18,34 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # create_host_path: false — Docker legt fehlende Verzeichnisse nicht als root an
     volumes:
-      - ./data:/srv/panda/data
-      - ./abgaben:/srv/panda/abgaben
-      - ./logs:/srv/panda/logs
-      - ./state:/srv/panda/state
-      - ./config:/srv/panda/config:ro
+      - type: bind
+        source: ./data
+        target: /srv/panda/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./abgaben
+        target: /srv/panda/abgaben
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./logs
+        target: /srv/panda/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state
+        target: /srv/panda/state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./config
+        target: /srv/panda/config
+        read_only: true
+        bind:
+          create_host_path: false
     secrets:
       - uni_zugang
 

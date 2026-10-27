@@ -18,10 +18,26 @@ docker compose run --rm sync --help
 docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]
 ```
 
-Der Container läuft als `SYNC_UID:SYNC_GID` (Standard `1000:1000`), mit schreibgeschütztem
-Dateisystem, ohne Capabilities und ohne Healthcheck (One-shot-Job). Die Bind-Verzeichnisse
-müssen diesem Nutzer gehören; `prepare_host_dirs.sh` legt sie für den aufrufenden Nutzer an.
-Den Zeitplan (sonntags) regelt AP G.
+Der Container läuft mit schreibgeschütztem Dateisystem, ohne Capabilities und ohne
+Healthcheck (One-shot-Job). Den Zeitplan (sonntags) regelt AP G.
+
+### Nutzer und Rechte (UID/GID)
+
+- Der Prozess im Container läuft als `SYNC_UID:SYNC_GID`, Standard `1000:1000` (Image-Nutzer
+  `panda`). Die Werte gelten nur für den Container; im Image ist nichts an den Host gebunden.
+- `prepare_host_dirs.sh` legt `data/ abgaben/ logs/ state/ config/` als **aufrufender Nutzer**
+  mit Modus `0750` an. Darum müssen `SYNC_UID` und `SYNC_GID` genau diesem Nutzer entsprechen:
+  `export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"` in derselben Shell, oder dauerhaft in einer
+  `.env` neben `compose.yaml` (nicht versioniert, ohne Secrets).
+- Ist der Host-Nutzer nicht `1000:1000` und fehlt der Export, kann der Container nicht in die
+  Verzeichnisse schreiben. Der Lauf endet dann mit Exit 4 und
+  `fehler=verzeichnis_nicht_beschreibbar` (bzw. `verzeichnis_nicht_lesbar` für `config/`),
+  `schritt=pruefe_<verzeichnis>` auf stderr.
+- Die Bind-Mounts sind mit `create_host_path: false` deklariert: Fehlt ein Verzeichnis, startet
+  Compose den Container nicht (`bind source path does not exist`), statt es als root anzulegen.
+  Außerhalb von Compose meldet `panda-sync` ein fehlendes Verzeichnis mit Exit 4 und
+  `fehler=verzeichnis_fehlt`.
+- Die Secret-Datei muss für `SYNC_UID` lesbar sein.
 
 ## Secret-Datei
 
@@ -54,7 +70,7 @@ rausgeht. Lokal ohne Container: `PANDA_ZUGANG_DATEI=<datei> PANDA_ROOT=<wurzel> 
 | 0 | alle Bereiche vollständig |
 | 1 | Fehler oder ein Bereich unvollständig (auch Abbruch nach Login-Fehlschlag oder abgelaufenem Passwort) |
 | 2 | vollständig, aber Löschungen zurückgestellt (Health-Check H2/H3) |
-| 4 | ungültiger Aufruf oder fehlendes Secret (Ergänzung zu spec.md §6, Plan AP A A-2) |
+| 4 | ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet (Ergänzung zu spec.md §6, Plan AP A A-2) |
 
 ## Entwicklung
 

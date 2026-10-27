@@ -2,7 +2,7 @@
 
 0 = alle Bereiche vollständig; 1 = Fehler oder ein Bereich unvollständig;
 2 = vollständig, aber Löschungen nach H2/H3 zurückgestellt;
-4 = ungültiger Aufruf oder fehlendes Secret (Ergänzung, Plan A-2).
+4 = ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet (Ergänzung, Plan A-2).
 """
 
 from dataclasses import dataclass

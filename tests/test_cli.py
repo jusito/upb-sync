@@ -137,3 +137,43 @@ def test_dry_run_schreibt_nichts(wurzel, monkeypatch):
     assert cli.main(["--quelle", "uni-web", "--dry-run"]) == 0
     assert list((wurzel / "data").iterdir()) == []
     assert list((wurzel / "state").iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["data", "abgaben", "logs", "state", "config"])
+def test_fehlendes_verzeichnis_ist_vorbereitungsfehler_4(wurzel, capsys, name):
+    (wurzel / name).rmdir()
+    assert cli.main(["--quelle", "uni-web"]) == 4
+    fehler = capsys.readouterr().err
+    assert f"schritt=pruefe_{name}" in fehler and "fehler=verzeichnis_fehlt" in fehler
+    assert "interner_fehler" not in fehler
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignoriert Dateirechte")
+@pytest.mark.parametrize("name", ["data", "abgaben", "logs", "state"])
+def test_nicht_beschreibbares_verzeichnis_ist_vorbereitungsfehler_4(wurzel, capsys, name):
+    (wurzel / name).chmod(0o555)
+    try:
+        assert cli.main(["--quelle", "uni-web"]) == 4
+    finally:
+        (wurzel / name).chmod(0o755)
+    fehler = capsys.readouterr().err
+    assert f"schritt=pruefe_{name}" in fehler and "fehler=verzeichnis_nicht_beschreibbar" in fehler
+    assert "interner_fehler" not in fehler
+
+
+def test_config_darf_nur_lesbar_sein(wurzel):
+    (wurzel / "config").chmod(0o555)
+    try:
+        assert cli.main(["--quelle", "uni-web"]) == 1  # nicht_umgesetzt, kein Vorbereitungsfehler
+    finally:
+        (wurzel / "config").chmod(0o755)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignoriert Dateirechte")
+def test_nicht_lesbares_config_ist_vorbereitungsfehler_4(wurzel, capsys):
+    (wurzel / "config").chmod(0o000)
+    try:
+        assert cli.main(["--quelle", "uni-web"]) == 4
+    finally:
+        (wurzel / "config").chmod(0o755)
+    assert "schritt=pruefe_config fehler=verzeichnis_nicht_lesbar" in capsys.readouterr().err
