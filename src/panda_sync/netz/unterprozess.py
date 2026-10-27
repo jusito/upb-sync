@@ -1,7 +1,11 @@
 """Schnittstellen für Unterprozesse (Policy §1.9, spec.md Garantie 2).
 
-- `ffmpeg` nur mit `-protocol_whitelist file` vor jeder Eingabe und nur mit
-  lokalen Pfaden unter den erlaubten Wurzeln; keine Secrets als Argument.
+- `ffmpeg` nur über die fachlich enge Schnittstelle `FfmpegAufruf`: genau eine
+  lokale Eingabe und eine lokale Ausgabe unter den erlaubten Wurzeln, Audio
+  kopieren oder AAC. Die Argumente baut dieses Modul selbst, immer mit
+  `-protocol_whitelist file` vor der Eingabe; es gibt keine freien Optionen.
+- `fuehre_aus` prüft jeden Aufruf vor dem Start erneut, auch einen direkt
+  gebauten oder nachträglich veränderten.
 - `yt-dlp` läuft nie als Unterprozess, sondern in E als Bibliothek mit einem
   `YtDlpHandler`, der jeden Request an den `PolicyClient` gibt.
 - Jedes andere Programm wird abgelehnt.
@@ -11,6 +15,7 @@ Exit-Code und Dauer. A selbst startet keinen Unterprozess.
 """
 
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -21,6 +26,9 @@ from panda_sync.ausgabe.log import Log
 from panda_sync.geheim.register import SecretRegister
 
 FFMPEG = "ffmpeg"
+AUDIO = {"copy": ("copy",), "aac": ("aac", "-b:a", "128k")}
+# Nur Zeichen, die ffmpeg weder als Protokoll (`:`), Muster (`%`), Pipe (`|`) noch Option deutet
+_LOKALER_PFAD = re.compile(r"/[A-Za-z0-9 ._~+,=@()\[\]/-]{1,4000}")
 
 
 class UnterprozessAbgelehnt(Exception):
@@ -33,61 +41,63 @@ class YtDlpHandler(Protocol):
     def sende(self, methode: str, url: str, *, headers: dict, content: bytes | None): ...
 
 
-def _unter_wurzel(pfad: str, wurzeln: tuple[Path, ...]) -> bool:
-    if not pfad.startswith("/") or ":" in pfad or "\x00" in pfad:
+@dataclass(frozen=True)
+class FfmpegAufruf:
+    eingabe: str
+    ausgabe: str
+    audio: str = "copy"
+
+
+def _lokal_unter_wurzel(pfad, wurzeln: tuple[Path, ...]) -> bool:
+    if not isinstance(pfad, str) or not _LOKALER_PFAD.fullmatch(pfad):
+        return False
+    if any(teil in (".", "..") for teil in pfad.split("/")):
         return False
     aufgeloest = Path(pfad).resolve(strict=False)
     return any(aufgeloest.is_relative_to(Path(w).resolve(strict=False)) for w in wurzeln)
 
 
-@dataclass(frozen=True)
-class FfmpegAufruf:
-    argumente: tuple[str, ...]
+def _pruefe(a: FfmpegAufruf, register: SecretRegister, wurzeln: tuple[Path, ...]) -> None:
+    if type(a) is not FfmpegAufruf or a.audio not in AUDIO or not wurzeln:
+        raise UnterprozessAbgelehnt
+    if not _lokal_unter_wurzel(a.eingabe, wurzeln) or not _lokal_unter_wurzel(a.ausgabe, wurzeln):
+        raise UnterprozessAbgelehnt
+    if Path(a.eingabe).resolve(strict=False) == Path(a.ausgabe).resolve(strict=False):
+        raise UnterprozessAbgelehnt
+    if any(register.enthaelt(t) for t in (a.eingabe, a.ausgabe)):
+        raise UnterprozessAbgelehnt
 
-    def befehl(self) -> list[str]:
-        return [FFMPEG, *self.argumente]
+
+def befehl(a: FfmpegAufruf) -> list[str]:
+    """Feste Argumente nach D12/D20 und Notizen §3; nur Eingabe, Ausgabe und Audiomodus variieren."""
+    return [
+        FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-protocol_whitelist", "file", "-i", a.eingabe,
+        "-map", "0:v:0", "-map", "0:a?",
+        "-c:v", "libx264", "-crf", "27", "-preset", "veryslow",
+        "-c:a", *AUDIO[a.audio],
+        "-f", "mp4", "-y", a.ausgabe,
+    ]
 
 
-def aufruf(programm: str, argumente: list[str], register: SecretRegister, wurzeln: tuple[Path, ...]) -> FfmpegAufruf:
+def aufruf(programm: str, eingabe: str, ausgabe: str, register: SecretRegister, wurzeln: tuple[Path, ...],
+           *, audio: str = "copy") -> FfmpegAufruf:
     """Baut einen erlaubten Aufruf oder wirft `UnterprozessAbgelehnt`."""
-    if programm != FFMPEG or not argumente:
+    if programm != FFMPEG:
         raise UnterprozessAbgelehnt
-    if any(register.enthaelt(a) or "://" in a for a in argumente):
-        raise UnterprozessAbgelehnt
-    whitelist_gesetzt = False
-    eingaben = []
-    i = 0
-    while i < len(argumente):
-        arg = argumente[i]
-        if arg == "-protocol_whitelist":
-            if i + 1 >= len(argumente) or argumente[i + 1] != "file":
-                raise UnterprozessAbgelehnt
-            whitelist_gesetzt = True
-            i += 2
-            continue
-        if arg == "-i":
-            if not whitelist_gesetzt or i + 1 >= len(argumente):
-                raise UnterprozessAbgelehnt
-            eingaben.append(argumente[i + 1])
-            whitelist_gesetzt = False
-            i += 2
-            continue
-        i += 1
-    ausgabe = argumente[-1]
-    if not eingaben or ausgabe in eingaben or ausgabe.startswith("-"):
-        raise UnterprozessAbgelehnt
-    if not all(_unter_wurzel(p, wurzeln) for p in (*eingaben, ausgabe)):
-        raise UnterprozessAbgelehnt
-    return FfmpegAufruf(tuple(argumente))
+    a = FfmpegAufruf(eingabe=eingabe, ausgabe=ausgabe, audio=audio)
+    _pruefe(a, register, wurzeln)
+    return a
 
 
-def fuehre_aus(ffmpeg: FfmpegAufruf, log: Log, *, timeout: float | None = None) -> int:
-    """Startet ffmpeg ohne Eingabe und verwirft stdout/stderr; loggt nur Exit-Code und Dauer."""
-    if type(ffmpeg) is not FfmpegAufruf:
-        raise UnterprozessAbgelehnt
+def fuehre_aus(a: FfmpegAufruf, log: Log, register: SecretRegister, wurzeln: tuple[Path, ...], *,
+               timeout: float | None = None) -> int:
+    """Prüft erneut, startet ffmpeg ohne Eingabe und verwirft stdout/stderr; loggt nur Exit-Code und Dauer."""
+    _pruefe(a, register, wurzeln)
+    argumente = befehl(a)
     beginn = time.monotonic()
     ergebnis = subprocess.run(
-        ffmpeg.befehl(),
+        argumente,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

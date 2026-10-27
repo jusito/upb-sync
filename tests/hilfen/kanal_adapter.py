@@ -107,8 +107,8 @@ class KanalAdapter:
 
         # Unterprozess: Fake-ffmpeg schreibt das Secret auf stdout und stderr
         a.schreibe(kurs / "ein.mp4", b"\x00" * 16)
-        fuehre_aus(aufruf("ffmpeg", ["-nostdin", "-protocol_whitelist", "file", "-i", str(kurs / "ein.mp4"),
-                                     str(kurs / "aus.mp4")], reg, (a.wurzel / "data",)), log)
+        wurzeln = (a.wurzel / "data",)
+        fuehre_aus(aufruf("ffmpeg", str(kurs / "ein.mp4"), str(kurs / "aus.mp4"), reg, wurzeln), log, reg, wurzeln)
 
         # Abbruch mitten in schreibe_strom (langsam, damit der Scan die Temp-Datei sieht)
         def strom():
