@@ -312,6 +312,11 @@ FAELLE: list[Fall] = [
     nein("Authorization an Y1", "Y1", F.HEADER_UNZULAESSIG, "GET", YT_LINK, headers={"Authorization": "Bearer " + secrets.token_hex(8)}, vorbereitung=ytdlp),
     nein("Cookie an Y3", "Y3", F.HEADER_UNZULAESSIG, "GET", GV_URL, headers={"Cookie": "x=" + secrets.token_hex(8)}, vorbereitung=ytdlp_mit_medium()),
     nein("Authorization an PANDA", "P3", F.HEADER_UNZULAESSIG, "GET", f"{P}/my/courses.php", headers={"Authorization": "Basic " + secrets.token_hex(8)}),
+    nein("Host-Header fremd", "P3", F.HEADER_UNZULAESSIG, "GET", f"{P}/my/courses.php", headers={"Host": "evil.example.org"}),
+    nein("Host-Header anderer Uni-Host", "P3", F.HEADER_UNZULAESSIG, "GET", f"{P}/my/courses.php", headers={"Host": "videos.uni-paderborn.de"}),
+    nein("Host-Header mit Port", "P3", F.HEADER_UNZULAESSIG, "GET", f"{P}/my/courses.php", headers={"Host": "panda.uni-paderborn.de:8443"}),
+    nein("Host-Header an Y1", "Y1", F.HEADER_UNZULAESSIG, "GET", YT_LINK, headers={"Host": "example.org"}, vorbereitung=ytdlp),
+    nein("Host-Header an Y3", "Y3", F.HEADER_UNZULAESSIG, "GET", GV_URL, headers={"Host": "rr9---sn-x.googlevideo.com"}, vorbereitung=ytdlp_mit_medium()),
     nein("Range an P4", "P4", F.HEADER_UNZULAESSIG, "GET", f"{P}/course/view.php?id=1", headers={"Range": "bytes=0-"}, kurs=1),
     # §1.11 lang
     nein("lang in Query", "P4", F.LANG_UNZULAESSIG, "GET", f"{P}/course/view.php?id=1&lang=en", kurs=1),

@@ -279,6 +279,8 @@ def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: s
 def _pruefe_header(r: R.Regel, request: httpx.Request) -> None:
     """Policy §1.8: Cookies nie an Y, nie `Authorization`; `Range` nur, wo die Regel es erlaubt."""
     namen = {k.lower() for k in request.headers.keys()}
+    if request.headers.get_list("host") != [request.url.host]:  # Host nur aus der URL
+        raise _Abl(Fehler.HEADER_UNZULAESSIG, _HEADER)
     if any("authorization" in n for n in namen):
         raise _Abl(Fehler.HEADER_UNZULAESSIG, _HEADER)
     if R.ist_y_host(request.url.host):
