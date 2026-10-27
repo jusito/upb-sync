@@ -14,7 +14,7 @@ PATTERNS = {
     "Moodle session cookie": r"MoodleSession\w*=\s*[A-Za-z0-9]{8,}",
     "Moodle sesskey": r"sesskey[\"'=:\s]+[A-Za-z0-9]{10}\b",
     "Moodle export authtoken": r"authtoken=[A-Za-z0-9]{8,}",
-    "PAUL session number": r"-N\d{15}\b",
+    "PAUL session number": r"-N(?!0{14}1\b)\d{15}\b",  # -N000000000000001 is the public anonymous session
     "PAUL cookie cnsc": r"cnsc=\s*[A-Za-z0-9]{8,}",
     "PAUL file transfer link": r"filetransfer\.exe\?[A-Za-z0-9~_\-]{20,}",
     "password assignment": r"(?i)\b(pass(word)?|pwd)\s*[=:]\s*[\"']?[^\s\"'<>]{6,}",

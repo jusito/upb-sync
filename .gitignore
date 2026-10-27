@@ -1,2 +1,3 @@
 .local/
 panda.examples/
+*.har

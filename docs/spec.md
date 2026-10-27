@@ -1,209 +1,333 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: draft 2026-10-27 · Grundlage: [intent.md](intent.md) · Herkunft der
-Befunde: Recherchen vom 2026-10-27 (lokal unter `.local/agents/research/`).
-
-Diese Spec beschreibt, **was** der Dienst tut. Wie er es umsetzt, steht je
-Arbeitspaket unter `docs/plans/`.
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
+[plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
 ## 1. Überblick
 
-Ein Container (`sync`) läuft per Docker Compose auf einem eigenen Server. Er
-startet zeitgesteuert, meldet sich bei den Quellen an, liest den Stand und
-schreibt ihn in die Ablage. Jede Quelle ist ein eigener Adapter.
+Ein Container (`sync`) läuft per Docker Compose auf einem eigenen Server. Er startet
+zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den Stand in die Ablage.
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
-| PANDA | Kurse, Struktur, Dateien, Videos, Anweisungen, Termine, Ankündigungen | sonntags |
-| PAUL | Stundenplan, Prüfungstermine, Anmeldefristen je Veranstaltung | sonntags |
-| Uni-Web | Semester- und Vorlesungszeiten | sonntags |
-| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei im Repo | einmal je Semester von Hand prüfen |
+| PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | sonntags |
+| PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | sonntags |
+| Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | sonntags |
+| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `config/fristen-regeln.yaml` (D21) | je Semester von Hand prüfen |
 
-Ein manueller Lauf ist jederzeit möglich, auch für einzelne Quellen.
+## 2. Garantien
 
-## 2. Unverletzliche Regeln
+1. **Nur lesen.** Verboten sind An- und Abmeldung, Abgaben, Beiträge, Einstellungen und
+   Präferenzen. Ansichts-, Log-, Abschluss- und Gelesen-Markierungen durch reines Lesen sind
+   erlaubt (D31): Der Lauf setzt „angesehen“ und kann Forenbeiträge als gelesen markieren.
+   Wo eine Seite Präferenzen oder mehr schreiben könnte, gilt eine belegte Sperr- oder
+   Vorab-Prüfung (request-policy.md §3.2, §3.4; hier §3.2). Erlaubt ist auch Moodles
+   Neuberechnung der Endnoten beim Lesen (D43). Einzige Ausnahme (D35): Beim Login mit
+   abgelaufenem Passwort setzt Moodle `auth_forcepasswordchange`; der Lauf bricht sofort ab
+   und meldet „Passwort abgelaufen“ (request-policy.md §3.3). Die Funde der
+   Nebenwirkungsprüfung sind entschieden (D44, request-policy.md §3.5): Workshop-Seiten nie,
+   höchstens ein Login-Versuch je Lauf. Rein technische Merker und Zwischenspeicher, die die
+   Systeme beim normalen Ansehen selbst setzen, sind ohne Einzelrückfrage erlaubt (D46, z. B.
+   Boost-Union-Menü-Merker, D45); verboten bleibt, was einer Handlung des Nutzers entspricht
+   oder andere Personen betrifft. Leere technische Datensätze ohne Inhalt, etwa ein leerer
+   Abgabedatensatz einer Gruppe, gelten als technisch (D47). Solche Funde stehen nur im Log und in der Fundtabelle.
+2. **Eine Netzwerkgrenze.** Jeder Request, auch aus `yt-dlp`, wird vor dem Senden gegen
+   [request-policy.md](request-policy.md) geprüft; Standard ist Ablehnen. Die Policy ist Teil
+   des Sicherheitsvertrags, jede Änderung ist reviewpflichtig. `ffmpeg` hat kein Netzwerk;
+   ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht.
+3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, Repo, Fehlermeldungen, Dateinamen
+   oder Konsolenausgabe, auch nicht kodiert (§7.1). Secrets sind: Passwörter, Cookies,
+   `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
+   ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links.
+4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
+   sind `abgaben/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
+5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
+   vollständig gelesenen Bestand fehlt (§5.1).
+6. **Stabile Identität:** Ordner und Termine werden über Quell-IDs erkannt, nie über
+   Namen, Titel oder Zeitpunkte (§4).
 
-1. **Keine dauerhaften Änderungen auf entfernten Systemen.** Der HTTP-Client
-   lässt nur Requests durch, die auf einer Allowlist stehen (§7). Alles
-   andere bricht mit Fehler ab, bevor der Request rausgeht.
-2. **Secrets** (Passwörter, Cookies, `sesskey`, Tokens, Session-Nummern,
-   Export-URLs) erscheinen nie in Logs, Ablage, Repo oder Fehlermeldungen.
-3. **Einwegsynchronisierung:** Die Quellen gewinnen. Lokale Änderungen in
-   der gespiegelten Ablage werden beim nächsten Lauf überschrieben.
-   Ausgenommen ist `abgaben/` (§4).
+## 3. Quellen
 
-## 3. Zugang
+- **PANDA:** Login per Moodle-Formular. Kursliste, Struktur und Forenbeiträge kommen per AJAX,
+  Texte aus Kurs- und Aktivitätsseiten (§3.2), Dateien aus `pluginfile.php`, Termine aus
+  Kalenderexport und Monatsansicht (§5.3). Die Export-URL wird nie gespeichert.
+- **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
+  Stundenplan als ICS-Export je Monat, Prüfungen aus `EXAMREGISTRATION` (D44; An- und
+  Abmeldelinks nie). `COURSEDETAILS` ist gesperrt, bis O6 geklärt ist; bis dahin gelten für
+  LV-Fristen nur die Regeln.
+- **YouTube (D32):** nur einzelne Videos, deren Link in PANDA steht; nur lesend, ohne
+  Login, Konto und Cookies. Erlaubt sind nur YouTube-Hosts, dazu die Medienserver unter
+  `googlevideo.com` (request-policy.md §2.6).
+- **Uni-Web:** Semester- und Vorlesungszeiten aus der Termintabelle. Ändert sich die
+  Fristen-Seite, steht die Warnung „Regeln prüfen“ im Log.
 
-### PANDA (`panda.uni-paderborn.de`, Moodle 4.5)
+### 3.1 Fristen-Regeln
 
-- Der Mobile-Webservice ist abgeschaltet; Webservice-Pfade liefern 403.
-- Login über das Formular `login/index.php` (`logintoken`, Benutzername,
-  Passwort). Danach Session-Cookie und `sesskey`.
-- Lesende AJAX-Funktionen über `lib/ajax/service.php?sesskey=…`. Nur
-  Funktionen mit `ajax => true` sind verfügbar (§7).
-- Seiten als HTML, Dateien über `pluginfile.php` mit Session-Cookie.
-- Termine bevorzugt aus dem Kalenderexport (`calendar/export_execute.php`,
-  ICS, UTC). Die Export-URL ist ein Secret.
-- Videos: MP4-Ressourcen über `pluginfile.php`; ViMP über
-  `videos.uni-paderborn.de` (`media/embed` → `media/playercomm` →
-  `getMedium/<key>.mp4`, eigene Cookies und Tokens); YouTube-Links über
-  `yt-dlp`.
+Jede Regel hat `id`, Geltungsbereich, Thema und Berechnung. Möglich sind: fester Tag und
+Monat; Abstand zu einem Bezugsdatum (Semester- oder Vorlesungsbeginn, Prüfungstermin, andere
+Regel); „nächster Werktag“ mit NRW-Feiertagen; feste Daten je Semester. Das Ergebnis ist ein
+`zeitpunkt`, wenn die Seite eine Uhrzeit nennt, sonst ein `datum` (§4.3).
 
-### PAUL (`paul.uni-paderborn.de`, CampusNet)
+Themen sind LV-An- und -Abmeldung, Prüfungsan- und -abmeldung. Sie gelten allgemein, für die
+Fakultät KW oder für einzelne Lehreinheiten; die Daten (Stand 2026-10-27) stehen in den
+Notizen §7. Abweichungen von WiWi und ZfS sind nicht modelliert.
 
-- Login über OIDC bei `paul-dsf.uni-paderborn.de` (Formular `Username`,
-  `Password`, `__RequestVerificationToken`), danach Session-Nummer in
-  `ARGUMENTS=-N…`. Seiten ohne JavaScript abrufen; das HTML ist CampusNet
-  Classic.
-- Stundenplan: ICS-Export je Monat (`SCHEDULER_EXPORT` →
-  `SCHEDULER_EXPORT_START` → `filetransfer.exe`), UTF-16LE, Zeitzone
-  `CampusNetZeit` = Europe/Berlin.
-- Prüfungstermine: `EXAMREGISTRATION` (Liste). Die Links „Anmelden“
-  (`REGEXAM`) und „Abmelden“ (`EXAMUNREG`) werden **nie** aufgerufen.
-- Anmeldefristen je Veranstaltung: `COURSEDETAILS`, Tabelle
-  „Anmeldefristen“. Die Seite ist öffentlich.
+- **Prüfungsabmeldung bis O11:** Je PAUL-Prüfung mit bekanntem Datum T gilt `datum` T−2
+  mit `vorbehalt: stichtag-unklar`, ohne Uhrzeit. Ohne Prüfungsdatum keine Frist.
+- **Regel gegen PAUL:** Regeltermine sind `verbindlich: false`. Ein PAUL-Termin zu
+  demselben Thema und derselben LV ist maßgeblich und verweist über `bezug` auf die
+  Regel. Die Regel bleibt als allgemeiner Termin bestehen. Für Prüfungsfristen gibt es
+  keine PAUL-Quelle (D24).
+- Berechnet werden das aktuelle Semester und, falls Uni-Web es schon nennt, das nächste.
 
-### Uni-Web
+### 3.2 Rolle, Tests und Assignments (D36–D47)
 
-- Semester- und Vorlesungszeiten: Tabelle unter
-  `https://www.uni-paderborn.de/zv/3-3/studienorganisation/termine/`.
-- An- und Abmeldephasen für Prüfungen stehen nur als Regeltext auf
-  `https://www.uni-paderborn.de/studium/paul-info/fristen-und-termine`. Sie
-  werden als Datei im Repo gepflegt (`config/fristen-regeln.yaml`) und für
-  das jeweilige Semester ausgerechnet, mit NRW-Feiertagen für „nächster
-  Werktag“. Weicht ein konkretes PAUL-Datum ab, gilt PAUL.
+Vorab-Prüfungen laufen über `core_course_check_updates` (AJAX, lesend) und für die Rolle über
+die Bewertungsübersicht (Belege in request-policy.md §3.4). Was nicht vor dem Abruf feststeht, wird nicht abgerufen. Vorhandene
+Exporte bleiben dann (D40).
+
+- **Rolle (D38):** Synchronisiert werden nur Kurse mit **positiv nachgewiesener**
+  Studierendensicht (Weg und Beleg: request-policy.md §3.4 R, Notizen §1). Fehlende
+  Lehrenden-Merkmale beweisen nichts. Lehrende oder Tutor ist, wer für ein `quiz` oder
+  `assign` die Bereiche `userattempts`, `usergrades` oder `usersubmissions` erhält oder den
+  Bearbeiten-Schalter sieht. Ohne positiven Nachweis ist die Rolle unklar. Lehrenden- und
+  unklare Kurse werden übersprungen, im Log gemeldet und nie gelöscht.
+- **Tests (D37, D42):** Test- und Review-Seiten werden nicht abgerufen. Vorher müsste
+  feststehen, dass kein offener Versuch existiert, und das belegt keine lesende Quelle (O17).
+  Tests erscheinen mit Kursseitendaten und Terminen. Gibt es später einen belegten Nachweis,
+  wird je Versuch das Review vollständig exportiert (`review__a<attemptid>.md`, Notizen §1).
+- **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
+  leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
+  Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
+  und eigene Abgabe (`eigene_abgabe/`). Danach kommen Bewertung und Feedback-Text nur aus der
+  Bewertungsübersicht `grade/report/user/index.php?id=<course>` (`bewertung.json`,
+  `feedback.md`), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
+  keine Feedback-Dateien, nichts in `abgaben/`.
+- **Erhalt (D40):** Exportierte Reviews, Bewertungen, Feedback und eigene Abgaben bleiben
+  bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
+  Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert.
+- **Nebenwirkungen (D44–D46, request-policy.md §3.5):** Workshops werden nicht abgerufen,
+  weil der Abruf den Kurs für alle ändern kann; ihre Anleitung und Dateien fehlen.
 
 ## 4. Ablage
 
-Wurzel ist ein per Bind-Mount eingebundenes Verzeichnis (`data/`).
-
 ```
-data/
-  <semester>/                         z. B. WS2026-27, SS2027
-    allgemein/
-      termine.json                    Semester, Vorlesungszeit, An-/Abmeldephasen
-      stundenplan.json                PAUL-Veranstaltungstermine
-    <kurzname>__<courseid>/           z. B. L.079.05705__71763
-      kurs.json                       id, Name, Kurzname, Start, Ende, Quelle, Abrufzeit
-      termine.json                    alle Termine des Kurses
-      anweisungen.md                  Kurs- und Abschnittstexte, Labels in Kursreihenfolge
-      ankuendigungen/<datum>__<id>.md
-      NN_<abschnitt>__<sectionid>/
-        NN_<aktivität>__<cmid>/
-          aktivitaet.json             Typ, URL, Termine, Quell-ETags
-          anweisung.md                Intro bzw. Seiteninhalt
-          <dateien>                   Ressourcen, Ordnerinhalt, Videos
-abgaben/<semester>/<kurzname>__<courseid>/<aktivität>__<cmid>/
-                                      leer angelegt, nie verändert oder gelöscht
-logs/                                 je Lauf eine Datei (§8)
-state/                                ETags, letzte Läufe, Health-Werte; kein Secret
+data/<semester>/                            z. B. WS2026-27, SS2027
+  allgemein/termine.json  stundenplan.json  Semester, Regeln, PAUL-Prüfungen; PAUL-Sitzungen
+  <kurzname>__<courseid>/
+    kurs.json  termine.json  anweisungen.md  ankuendigungen/<datum>__d<discussionid>.md
+    NN_<abschnitt>__s<sectionid>/[NN_<unterabschnitt>__s<sectionid>/]
+      NN_<aktivität>__m<cmid>/  aktivitaet.json  anweisung.md  <dateien>
+        [review__a<attemptid>.md]  [bewertung.json  feedback.md  eigene_abgabe/]
+data/unzugeordnet/<kurzname>__<courseid>/   ohne sichere Semesterzuordnung (§5.4)
+abgaben/<semester>/<kurzname>__<courseid>/<aktivität>__m<cmid>/
+logs/  state/
 ```
 
-- Namen werden für Dateisysteme bereinigt: Steuerzeichen und
-  Mehrfach-Escapes entfernen, `/` ersetzen, Länge begrenzen. IDs im Namen
-  halten Pfade bei Umbenennungen stabil; `NN` ist die Reihenfolge der Quelle.
-- **Semester** eines Kurses: aus seinem Startdatum (WS = Oktober bis März,
-  SS = April bis September).
+- **Pfade:** Jeder Ordner endet auf seine Quell-ID und wird über sie gefunden. Bei neuem
+  Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder Semester wird er in `data/`
+  verschoben, nicht neu geladen. Unterabschnitte liegen im Elternabschnitt an der Stelle
+  ihrer Aktivität; Labels stehen nur in `anweisungen.md`. Bereinigte Namen behalten das
+  ID-Suffix; Pfade sind kollisionsfrei. PAUL-Dateinamen kommen nie aus der Quelle.
+- **Abgabeordner (D33):** Für jedes Assignment legt der Lauf einen leeren Ordner an, wenn
+  unter `abgaben/` noch keiner mit diesem `__m<cmid>` in einem Ordner `__<courseid>`
+  existiert. Nichts unter `abgaben/` wird je umbenannt, verändert oder gelöscht, auch nicht
+  mit dem Kurs (D13).
 
-### `termine.json`
+### 4.1 `termine.json` (auch `stundenplan.json`)
 
-Liste von Objekten, gleich für alle Quellen:
+Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `herkunft`
+(beitragende Teilquellen), `typ` (z. B. `abgabe`, `pruefung`, `anmeldung`, `sonstiges`),
+`titel` (Anzeigetext, kein Schlüssel), `zeit` (§4.3), `verbindlich` (`false` nur bei Regeln),
+`zuordnung` (`sicher` über IDs oder `offen`) und `abgerufen` (UTC). Optional sind `vorbehalt`,
+`geltungsbereich`, `ort` (Raum laut Quelle, z. B. PAUL `LOCATION`), `kurs`, `lv_nummer`,
+`aktivitaet`, `bezug` und `url` (nur nach §7.1). Das ganze Schema steht in den Notizen §8.
 
-| Feld | Pflicht | Bedeutung |
+### 4.2 Termin-Identität
+
+| Herkunft | `id` | bis zur Klärung |
 |---|---|---|
-| `id` | ja | stabil, `<quelle>:<typ>:<quell-id>` |
-| `quelle` | ja | `panda`, `paul`, `uni-web`, `regeln` |
-| `typ` | ja | z. B. `abgabe`, `oeffnet`, `schliesst`, `cutoff`, `pruefung`, `veranstaltung`, `anmeldung_beginn`, `anmeldung_ende`, `abmeldung_ende`, `vorlesungszeit`, `semester` |
-| `titel` | ja | Anzeigetext der Quelle |
-| `start` | ja | ISO 8601 mit Offset, Europe/Berlin |
-| `ende` | nein | ISO 8601 mit Offset |
-| `ganztaegig` | ja | bool |
-| `kurs` | nein | `courseid` bzw. LV-Nummer |
-| `aktivitaet` | nein | `cmid` |
-| `ort` | nein | Raum |
-| `url` | nein | Link zur Quelle, ohne Secrets |
-| `abgerufen` | ja | Zeitpunkt des Abrufs |
+| PANDA-Kalender (ICS, Monatsansicht) | `panda:event:<eventid>` | – |
+| PANDA-Aktivitätsdaten (HTML) | `panda:cm:<cmid>:<typ>` | – |
+| PAUL-Sitzung | `paul:sitzung:<UID>` | ein Monat ersetzt den Monat als Ganzes, auch bei instabiler UID richtig (O4) |
+| PAUL-Prüfung | `paul:pruefung:<prüfungs-id>` | `paul:pruefung:<LV-Nummer>:<Bezeichnung>` mit `vorbehalt: id-vorlaeufig`, später einmalige Umschlüsselung (O5) |
+| Uni-Web, Regel | `uni-web:<semester>:<zeile>`, `regeln:<semester>:<regel-id>[:<prüfungs-id>]` | – |
 
-Termine, die aus dem Fenster des PANDA-Exports fallen (5 Tage zurück),
-bleiben erhalten, solange der Kurs aufbewahrt wird.
+- ICS und Monatsansicht mit gleicher Event-ID sind ein Termin. `typ` und `aktivitaet`
+  kommen aus den Metadaten der Monatsansicht, nie aus dem Anzeigetext; ohne sie gilt
+  `sonstiges` mit `zuordnung: offen`. Ein HTML-Datum mit gleicher `cmid` und gleichem `typ`
+  geht im Event auf; weichen die Zeiten ab, gilt das Event, und das Log warnt.
+- Kurs ↔ PAUL-LV ist nur bei einem eindeutigen Treffer der LV-Nummer im Kurznamen
+  `sicher` [V, O7]. Termine werden nie über Titel zugeordnet.
+
+### 4.3 Zeitmodell
+
+| `art` | Felder | Bedeutung |
+|---|---|---|
+| `zeitpunkt` | `start`, optional `ende`: ISO 8601 mit Offset, Europe/Berlin | exakte Zeit |
+| `datum` | `start`, `ende`: `YYYY-MM-DD`, `ende` inklusive | ganze Tage |
+| `unbekannt` | kein `start`, `rohtext` Pflicht | z. B. `k.Terminbuchung` |
+
+- Uhrzeiten werden nie ergänzt. `rohtext` hält den Anzeigetext der Quelle.
+- UTC (PANDA-ICS) wird mit dem Offset des Zeitpunkts umgerechnet. `CampusNetZeit` gilt als
+  Europe/Berlin, wenn die `VTIMEZONE` dessen Regeln beschreibt, sonst Fehler. HTML-Zeiten
+  gelten nur bei der Profilzeitzone Berlin, sonst `unbekannt` und Fehler.
+- Zeitumstellung: Eine doppelte Ortszeit bekommt den früheren Offset und `mehrdeutig: true`,
+  eine nicht existierende wird `unbekannt`. PAUL `00:01-23:59` bleibt wie angegeben (O11).
 
 ## 5. Synchronisierung
 
-- **Änderungen erkennen:** Dateien über den `ETag` der Quelle. Unverändert
-  heißt: kein erneuter Download. Abgebrochene Downloads werden per Range
-  fortgesetzt.
-- **Überschreiben:** Eine geänderte Quelle überschreibt die lokale Fassung,
-  ohne Verlauf. In der Quelle entfernte Elemente werden lokal entfernt.
-- **Videos:** H.264 (`libx264`), CRF 27, Preset `veryslow`; Audio kopieren,
-  wenn es AAC ist, sonst AAC 128 kbit/s. ETag und Größe der Quelle werden
-  gespeichert, weil die Kodierung nicht mehr vergleichbar ist. Gemessen an
-  einer Probe: Video rund 95 kbit/s statt 1,35 Mbit/s, PSNR 45 dB.
-- **Aufbewahrung:** Behalten wird das aktuelle Semester. Ältere Semester
-  werden gelöscht, außer ein Kurs hat ein Behalten-bis-Datum
-  (`config/aufbewahrung.yaml`, `courseid: YYYY-MM-DD`). `abgaben/` wird nie
-  gelöscht. Löschen zeigt `--dry-run` vorher an.
+### 5.1 Vollständigkeit und Löschen
+
+- **Bereiche** sind: die Kursliste, jeder Kurs, jede Termin-Teilquelle in ihrem gelesenen
+  Intervall, jeder PAUL-Monat, die Prüfungsliste eines Semesters und die Uni-Web-Tabelle.
+- **Vollständig gelesen** ist ein Bereich, wenn alle seine Requests erfolgreich waren, jede
+  Seite als ihr Typ erkannt wurde, alle Seiten einer Liste gelesen sind und weder H1 noch
+  H4 greift (§7.2).
+- Gelöscht wird nur in vollständig gelesenen Bereichen, ohne Zurückstellung nach H2/H3,
+  und erst, wenn alle Bereiche gelesen sind. Sonst bleibt der Bestand. `--dry-run` zeigt
+  alle geplanten Änderungen, ohne sie auszuführen.
+
+### 5.2 Änderungen und Integrität
+
+- **Geändert** ist eine Quelle, wenn ihr `ETag` sich ändert oder, ohne `ETag`, ihre Größe
+  oder `Last-Modified`. Dann wird ohne Verlauf ersetzt. Ohne jede Versionsangabe lädt der
+  Lauf jedes Mal und ersetzt nur bei geändertem Inhalt.
+- Jeder Lauf prüft jede Datei in `data/` per SHA-256 gegen `state/` und stellt geänderte
+  oder gelöschte Dateien aus der Quelle wieder her.
+- Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
+  sichtbar, wenn sie vollständig und geprüft ist.
+- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20).
+  Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
+  erkannt.
+
+### 5.3 Termine: Abdeckung
+
+- `state/` führt je Teilquelle getrennt die **Abrufzeit** und das **abgedeckte
+  Ereignisintervall**. Das PANDA-ICS (`preset_what=all` bis O1) deckt −5 bis +365 Tage ab.
+- Die PANDA-Monatsansicht liest jeder Lauf ab dem Monat der letzten erfolgreichen
+  Abrufzeit (Erstlauf: Beginn des aktuellen Semesters) bis zum Monat am Ende des
+  ICS-Fensters, etwa 13 Monate in einem Batch. So werden angebrochene Monate erneut
+  gelesen, und jedes ICS-Event bekommt seine Metadaten.
+- PANDA-HTML deckt alle Aktivitätsdaten der Kursseite ab, ohne Zeitfenster.
+- Ein Termin wird nur gelöscht, wenn sein Zeitpunkt in einem Intervall liegt, das dieser
+  Lauf vollständig gelesen hat, und keine Teilquelle ihn dort liefert. Fällt er nur aus
+  dem ICS-Fenster, wird er nicht gelöscht.
+- PAUL: Jeder Lauf exportiert die Monate vom aktuellen bis zum Semesterende, und jeder
+  ersetzt den lokalen Monat; vergangene Monate bleiben bis zur Semesterlöschung. Prüfungen
+  kommen für das aktuelle und jedes angebotene spätere Semester.
+- Semestergrenzen kommen aus Uni-Web, sonst gilt WS = Oktober bis März, SS = April bis September.
+
+### 5.4 Semester und Aufbewahrung
+
+**Zuordnung** in dieser Reihenfolge: `semester` in `config/kurse.yaml` → Semesterkürzel im
+Kurznamen (beobachtet `.WS2627`; Form für das SS offen, O7) → `startdate` in einem bekannten
+Semester. Ohne Treffer kommt der Kurs nach `unzugeordnet/`. Die Zuordnung wird jeden Lauf neu
+bestimmt; ändert sie sich, wird der Ordner verschoben.
+
+**Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; `abgaben/` ist nie betroffen.
+
+| # | Bedingung | Ergebnis |
+|---|---|---|
+| 1 | Kursliste dieses Laufs unvollständig | nichts löschen; bekannte Kurse wie bisher |
+| 1a | Lehrenden- oder Tutorrolle, oder Rolle unklar (§3.2) | nicht synchronisieren, nicht löschen; Meldung im Log |
+| 2 | `behalten_bis` ≥ heute in `config/kurse.yaml` | behalten; synchronisieren, solange er in der Kursliste steht, sonst unverändert lassen |
+| 3 | in der Kursliste als `inprogress` | synchronisieren, nicht löschen |
+| 4 | in der Kursliste, Semester aktuell oder später | synchronisieren |
+| 5 | in `unzugeordnet/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
+| 6 | sicher einem älteren Semester zugeordnet oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen |
 
 ## 6. Betrieb
 
-- `docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]`
-  startet einen Lauf. Ein zweiter Dienst oder Host-Timer startet ihn
-  sonntags.
-- Zugangsdaten kommen als Docker-Secret aus einer Datei außerhalb des Repos.
-  Geht die Session verloren, meldet der Lauf sich neu an.
-- Bind-Mounts: `data/`, `abgaben/`, `logs/`, `state/`, `config/` (nur
-  lesend).
-- Exit-Code 0 bei Erfolg, ungleich 0 bei Fehlern; Teilfehler (eine Datei)
-  brechen den Lauf nicht ab, stehen aber im Log und im Exit-Code.
-- `scripts/live_check.sh`: Der Nutzer startet einen lesenden Live-Lauf; der
-  Bericht enthält nur Zahlen, Strukturen und Fehler, keine Inhalte oder
-  Secrets, und darf an Agenten weitergegeben werden.
+- `docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]`; sonntags per Dienst oder Host-Timer.
+- Zugangsdaten kommen als Docker-Secret aus einer Datei außerhalb des Repos, nicht als
+  Umgebungsvariable. Bind-Mounts: `data/`, `abgaben/`, `logs/`, `state/`, dazu `config/`
+  nur lesend (`fristen-regeln.yaml`, `kurse.yaml`).
+- Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
+  unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
+- `scripts/live_check.sh`: ein lesender Live-Lauf durch den Nutzer. Der Bericht enthält
+  nur Zahlen, Strukturen und Fehlercodes und darf an Agenten gehen.
 
-## 7. Allowlist (Durchsetzung von §2.1)
+## 7. Secrets, Logs und Health
 
-Standard ist Ablehnen. Erlaubt sind:
+### 7.1 Secret-Vertrag
 
-| Host | Methode | Erlaubt |
+- Auth-Daten liegen nur im Speicher des Laufs. Es gibt keinen Cookie-Jar auf der Platte,
+  keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
+- Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
+  Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
+  Positivliste (Notizen §4). Für Fehler gibt es dort `ort`, die Code-Stelle.
+- Nie darin: URLs mit Query, Header, Bodies, Antworttexte, rohe Fehlertexte von
+  Bibliotheken, Ausgaben von Unterprozessen.
+- **Jeder ausgegebene Link** (JSON und Markdown): Links auf `*.uni-paderborn.de` und `*.upb.de`
+  werden nur kanonisch neu gebildet, nämlich PANDA `course/view.php?id=<n>`,
+  `mod/<typ>/view.php?id=<n>`, `mod/forum/discuss.php?d=<n>`, `pluginfile.php/…` ohne Query
+  oder ein relativer Pfad zur geladenen Datei. Alle anderen Links dorthin, auch PAUL und ViMP,
+  werden zu „[Link entfernt]“. Links auf andere Hosts bleiben, außer sie enthalten ein Secret.
+
+### 7.2 Health-Check
+
+Er läuft vor dem Löschen und vergleicht je Quelle mit deren letztem erfolgreichen Lauf.
+Kennzahlen: Kurse; je Kurs Abschnitte, Aktivitäten, Dateien, Ankündigungen; Termine je
+Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
+
+| Regel | Bedingung | Folge |
 |---|---|---|
-| `panda.uni-paderborn.de` | GET | Seiten unter `course/`, `mod/*/view.php`, `mod/forum/discuss.php`, `mod/folder/`, `pluginfile.php`, `calendar/export_execute.php`, `login/index.php`; **keine** URL mit `sesskey` außer AJAX; kein `login/logout.php` |
-| `panda.uni-paderborn.de` | POST | `login/index.php`; `lib/ajax/service.php` nur mit Funktionen aus einer festen Liste (Kursliste, `core_courseformat_get_state`, Kalender-Ansichten); `calendar/export.php` für Exportformulare |
-| `videos.uni-paderborn.de` | GET | `media/embed`, `media/playercomm`, `getMedium/` |
-| `paul-dsf.uni-paderborn.de` | GET, POST | nur der Login-Ablauf (`connect/authorize`, Login-Formular) |
-| `paul.uni-paderborn.de` | GET, POST | `mgrqispi.dll` nur mit `PRGNAME` aus einer festen Liste (Login, Startseite, `EXAMREGISTRATION`, `COURSEDETAILS`, `SCHEDULER`, `MONTH`, `SCHEDULER_EXPORT`, `SCHEDULER_EXPORT_START`); `filetransfer.exe`. Nie `REGEXAM`, `EXAMUNREG` oder andere Anmelde-Programme |
-| `www.uni-paderborn.de` | GET | die beiden Seiten aus §3 |
-| YouTube | GET | nur über `yt-dlp` für verlinkte Videos |
+| H1 | Seite nicht als ihr Typ erkannt, Login- oder Fehlerseite, ungültiges ICS | Bereich unvollständig; Exit 1 |
+| H2 | Kennzahl sinkt um ≥ 50 % und um ≥ 3 | Löschungen im Bereich zurückgestellt; Exit 2 |
+| H3 | Kennzahl fällt von > 0 auf 0 | wie H2 |
+| H4 | > 10 % der Requests einer Quelle scheitern (mindestens 3) | alle Bereiche der Quelle unvollständig; Exit 1 |
 
-Jede Erweiterung der Allowlist ist eine Änderung dieser Spec.
+- Bestätigt der nächste vollständige Lauf den Bestand, wird die zurückgestellte Löschung
+  ausgeführt. **Legitimer Nullbestand:** Die Seite ist als ihr Typ erkannt und ausdrücklich
+  leer. Das ist kein H1-Fall; der Übergang von > 0 auf 0 fällt aber unter H3.
+- **Erstlauf:** Es gelten nur H1, H4 und ein Mindestbestand (PANDA ≥ 1 Kurs, Uni-Web
+  ≥ 1 Semesterzeile). Der Erstlauf löscht nichts.
 
-## 8. Logs und Health
+## 8. Abnahme
 
-- Je Lauf eine Datei `logs/<zeitstempel>.log` (JSON Lines) mit Quelle,
-  Schritt, URL ohne Secrets, Status, Dauer und Fehler. Ein Filter schwärzt
-  bekannte Secret-Muster, bevor geschrieben wird.
-- Nach jedem Lauf vergleicht ein deterministischer Health-Check Kennzahlen
-  mit dem letzten Lauf: Kurse, Abschnitte, Aktivitäten, Termine,
-  Ankündigungen und Fehlerquote je Quelle. Fällt eine Zahl auf 0 oder bricht
-  sie stark ein, ist der Lauf fehlgeschlagen und das Log nennt die Kennzahl.
-  Typische Ursache: Moodle- oder PAUL-Update ändert das HTML.
+Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den Notizen §5.
 
-## 9. Abnahme des Durchstichs
-
-1. Ein Lauf gegen das echte PANDA legt für einen Kurs Struktur, Dateien,
-   `anweisungen.md`, Ankündigungen und `termine.json` an; der Nutzer gleicht
-   sie mit der Oberfläche ab.
-2. Ein zweiter Lauf lädt keine unveränderte Datei erneut.
-3. Ein Request außerhalb der Allowlist schlägt im Test fehl, ohne dass er
-   rausgeht.
-4. Logs, Ablage und `state/` enthalten nach einem Live-Lauf kein Secret
-   (Secret-Scan).
-
-## 10. Risiken
-
-| Risiko | Folge | Gegenmaßnahme |
+| Nr. | Garantie bzw. Ergebnis | nachgewiesen, wenn |
 |---|---|---|
-| HTML ändert sich durch ein Moodle- oder PAUL-Update | Parser liefern nichts oder Falsches | Health-Check (§8), Fixtures je Seitentyp |
-| Login ändert sich (MFA, Captcha) | Betrieb ohne Browser bricht | Fehler im Log; dann neue Intent |
-| Allowlist zu weit | Dauerhafte Änderung auf PANDA oder PAUL | Standard Ablehnen, Tests je Regel, Änderung nur über die Spec |
-| Secrets in Logs oder Ablage | Account-Übernahme | Schwärz-Filter, Secret-Scan in Tests und vor dem Commit |
-| Plattenplatz durch Videos | Server voll | Neukodierung (~150 MB je 90 min), Aufbewahrung je Semester |
-| ViMP-Token oder Ablauf ändert sich | Videos fehlen | Fehler je Video im Log, Rest des Laufs läuft weiter |
-| Sonntag ist zu selten für kurzfristige Deadlines | Termin fehlt in der Woche | Manueller Lauf; Takt ist konfigurierbar |
+| S1 | nur Requests nach Policy | jede Regel positiv und negativ geprüft, auch Redirects, Batches, Parameterkonflikte |
+| S2 | keine unerlaubten Präferenzänderungen | die Sperrbedingung blockiert P6 in beiden kritischen Fällen; `mode`, `o`, `userview` und `discuss.php` werden nie gesendet; nur D35- und D45/D46-Merker entstehen |
+| S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links |
+| S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
+| S5 | YouTube unter Policy | Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie- und Fremdhost-Varianten abgelehnt |
+| S6 | Tests und Assignments nur lesend | Testseiten nie (D42); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
+| S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
+| E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
+| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben |
+| E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `zuordnung: offen`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
+| E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
+| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` |
+| E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
+
+**Live** (Nutzer, `scripts/live_check.sh`; Mocks beweisen keine Nebenwirkungsfreiheit fremder
+Endpunkte): Ein Lauf legt alle Kurse an, ein Kurs wird mit je einem Video jeder Quelle gegen die
+Oberfläche geprüft; ein zweiter Lauf lädt nichts Unverändertes; PAUL und Uni-Web stimmen; der
+Bericht enthält kein Secret und beantwortet die Live-Checks aus §9.
+
+## 9. Offene Punkte
+
+Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), stehen in den Notizen §9.
+
+| Nr. | Frage | bis zur Klärung | Klärung |
+|---|---|---|---|
+| O1 | Liefert `preset_what=all` mehr als `courses`? | `all` | Live-Check: Zahlen je Kategorie |
+| O2 | Ist die Monatsansicht vollständig? Zoom und Grouptool fehlen im ICS | Vereinigung aller Teilquellen | Live-Check gegen einen Kurs |
+| O3 | Code von `mod/vimp`; braucht `getMedium` vorher `playercomm`? | P5 `vimp` nur mit `id`; V2 wird gesendet (D44) | Live-Check ohne V2 |
+| O4 | Ist die PAUL-ICS-`UID` stabil? | Monat wird als Ganzes ersetzt | zwei Exporte desselben Monats vergleichen |
+| O5 | stabile Prüfungs-ID im PAUL-Link | vorläufige ID (§4.2) | geschwärzte Kopie analysieren bzw. Live-Check |
+| O6 | Zugang zu `COURSEDETAILS` eigener LVs | gesperrt; nur Regeln | Live-Check bzw. neue geschwärzte Aufzeichnung |
+| O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `zuordnung: offen`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
+| O11 | Prüfungsabmeldung: Stichtag, Uhrzeit; Bedeutung von `00:01-23:59` | §3.1, §4.3 | Prüfungsordnung bzw. ZIM; Nutzer |
+| O12 | Welche Requests macht die feste `yt-dlp`-Version? | nur Y1–Y3, sonst Ablehnung | Aufzeichnung für den Replay-Mock (S5) |
+| O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
+| O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
+| O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden | Review bzw. Bewertungsübersicht mit Bild als Fixture |
+| O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | Recherche; Nutzerentscheidung über einen anderen Nachweis |
+| O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
+| O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | gilt nur zusammen mit O17 | Live-Check |

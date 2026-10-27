@@ -1,0 +1,288 @@
+# Request-Policy
+
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41) · Teil des Sicherheitsvertrags aus
+[spec.md](spec.md) §2 und §7. Jede Änderung dieser Datei ist reviewpflichtig
+wie eine Spec-Änderung. Beleg für Moodle: Code `MOODLE_405_STABLE`.
+**[V]** = Vermutung; Klärung in spec.md §9.
+
+Standard ist Ablehnen. Der Client prüft jeden Request vor dem Senden gegen
+diese Datei; was keine Regel erlaubt, geht nicht raus.
+
+## 1. Allgemeine Regeln
+
+1. Nur `https`, Port 443, Host exakt wie in §2, keine IP-Adressen, keine
+   Zugangsdaten in der URL. Kein Fallback auf `*.upb.de`. Ein Platzhalter
+   `*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>`.
+2. Nur GET und POST.
+3. Pfad exakt nach Normalisierung; kein `..`, kein `//`. Prozentkodierung
+   nur im Dateinamensteil von `pluginfile.php` und `getMedium`.
+4. **Parameter:** Jeder Name ist für seine Regel ausdrücklich erlaubt, kommt
+   höchstens einmal vor und hat einen gültigen Wert (Typ oder Aufzählung).
+   Unbekannte oder doppelte Namen und fehlende Pflichtnamen → ablehnen. Ein
+   Name in Query **und** Body → ablehnen (Moodle liest beide). Ausnahme nur
+   für Y1–Y3 (§2.6).
+5. **`sesskey`** nur im Body von P9 und in der Query von P11. Jeder andere
+   Request mit `sesskey` → ablehnen.
+6. **Redirects** folgt der Client nie automatisch. Jedes Ziel (`Location`,
+   PAUL-`refresh`-Header, JS-Weiterleitung) ist ein neuer Request und wird
+   vollständig geprüft. 301, 302 und 303 → GET ohne Body; 307 und 308 →
+   gleiche Methode und Body, also nur, wenn die Regel das erlaubt. Höchstens
+   5 Sprünge. Ein unerlaubtes Ziel wird nicht abgerufen. Ob der Schritt dann
+   scheitert, regelt die Regel. Wo eine Regel es sagt, wird das Ziel nur als
+   Datum gelesen.
+7. **AJAX-Batches:** Jedes Element wird einzeln geprüft (`index` eindeutig
+   ab 0, `methodname` erlaubt, `args` nach Schema). Ein unzulässiges Element
+   → der ganze Request wird nicht gesendet. `info` = die `methodname`s,
+   kommagetrennt in Reihenfolge.
+8. **Cookies** gehen nur an den Host, der sie gesetzt hat. An Y-Hosts gehen
+   keine Cookies und kein `Authorization`-Header.
+9. **Unterprozesse:** `ffmpeg` ohne Netzwerk. `yt-dlp` nur für Y1–Y3; jeder
+   seiner Requests wird vor dem Senden gegen diese Datei geprüft. Andere
+   Unterprozesse mit Netzwerkzugriff gibt es nicht.
+10. Jeder gesendete und jeder abgelehnte Request wird mit seiner Regel-ID
+    protokolliert.
+11. **`lang`** steht in keinem Request, weder in der Query noch im Body.
+    Links mit `lang` (z. B. `…&lang=en`) werden nie aufgerufen.
+12. **Rolle (D38):** In einem Kurs sind vor der Rollenprüfung (§3.4 R) nur P11
+    `core_courseformat_get_state` und `core_course_check_updates` sowie P13 als
+    Rollennachweis erlaubt. P4–P7 und P12 sind nur in Kursen mit positiv nachgewiesener
+    Rolle „studierend“ erlaubt.
+
+## 2. Regeln
+
+### 2.1 PANDA (`panda.uni-paderborn.de`)
+
+| ID | Methode | Pfad | Parameter |
+|---|---|---|---|
+| P1 | GET | `/login/index.php` | keine, oder `testsession` (int) als Redirect-Ziel |
+| P2 | POST | `/login/index.php` | Body: `username`, `password`, `logintoken`, optional `anchor` (leer). Hat das Formular andere Felder, bricht der Login mit Fehler ab. Das Redirect-Ziel `/my/` wird nicht abgerufen und beendet die Kette |
+| P3 | GET | `/my/courses.php` | keine |
+| P4 | GET | `/course/view.php` | `id` (int) |
+| P5 | GET | `/mod/<typ>/view.php` mit `<typ>` ∈ `resource`, `folder`, `page`, `url`, `assign`, `quiz`, `workshop`, `vimp` | `id` (int); nur bei `resource` zusätzlich `redirect=1`. Bei `url` wird das externe Ziel nur gelesen. Alle P5-Abrufe nur in Kursen mit Rolle „studierend“ (§3.4). `assign` nur, wenn §3.4 A1 im selben Lauf erfüllt ist (D39; Abgabedatensatz N-59/N-60 erlaubt nach D46/D47; Neuberechnung erlaubt nach D43). `quiz` nie (D42), `workshop` nie (D44). `vimp` nur mit `id` |
+| P6 | GET | `/mod/forum/view.php` | `id` (int), optional `p` (int ≥ 0, Seitennummer). Nie `mode`, `o`, `s`, `f`, `page`, `search`, `showall`. Nur nach bestandener Präferenzprüfung (§3.2) |
+| P7 | GET | `/pluginfile.php/<ctx>/<komponente>/<bereich>/…` | `<ctx>` int; `<komponente>` ∈ `course`, `mod_resource`, `mod_folder`, `mod_page`, `mod_label`, `mod_assign`, `mod_quiz`, `mod_forum`, `mod_workshop`, `question`, `grade`, `assignsubmission_file`, `assignsubmission_onlinetext`. Die letzten vier stammen aus dem Moodle-Standard und sind auf PANDA nicht beobachtet (O13, O16); geladen wird nur, was als Link in einer erlaubten Antwort steht. Nie `assignfeedback_*` (D39). Optional `forcedownload=1`; Header `Range` erlaubt |
+| P8 | GET | `/calendar/export.php` | keine |
+| P9 | POST | `/calendar/export.php` | Body: `sesskey`, `_qf__core_calendar_export_form=1`, `events[exportevents]=all`, `period[timeperiod]=custom`, `export=Export` |
+| P10 | GET | `/calendar/export_execute.php` | `userid` (int), `authtoken` (40 Hex), `preset_what=all`, `preset_time=custom`; nur als Redirect-Ziel von P9 im selben Lauf |
+| P11 | POST | `/lib/ajax/service.php` | Query: `sesskey`, `info`. Body: JSON-Batch mit Funktionen aus der Tabelle unten |
+| P12 | GET | `/mod/quiz/review.php` | **derzeit nie (D42).** Für später: genau `attempt` (int), `cmid` (int) und `showall=1`; nur wenn §3.4 Q1–Q3 erfüllt sind und die P5-`quiz`-Seite desselben Laufs einen Review-Link zeigt. Nie `page`, `lang`, `savingflags`; nie POST. Leitet Moodle auf `attempt.php` um (Versuch nicht beendet), wird das Ziel nicht abgerufen; es gilt „kein Review“ |
+| P13 | GET | `/grade/report/user/index.php` | genau `id` (int, Kurs-ID); nie `userid`, `userview`, `group`. Die Neuberechnung ist erlaubt (D43). Einmal je Kurs auch vor der Rollenprüfung als Nachweis R (§3.4) |
+
+| Funktion (P11) | erlaubte `args` |
+|---|---|
+| `core_course_get_enrolled_courses_by_timeline_classification` | `classification` ∈ `all`, `inprogress`, `future`, `past`; `limit`, `offset` (int ≥ 0); optional `sort` ∈ `fullname`, `shortname` |
+| `core_courseformat_get_state` | `courseid` (int) |
+| `core_calendar_get_calendar_monthly_view` | `year`, `month`, `day` (int); `courseid` (int); `includenavigation=false`; `mini=false` |
+| `core_calendar_get_calendar_upcoming_view` | `courseid` (int) |
+| `mod_forum_get_discussion_posts` | `discussionid` (int); `sortby=created`; `sortdirection=ASC`; `includeinlineattachments` (bool) |
+| `core_user_get_user_preferences` | `name` ∈ `forum_displaymode`, `forum_useexperimentalui`; kein `userid` |
+| `core_course_check_updates` | `courseid` (int); `tocheck` = Liste aus `{contextlevel: "module", id: <cmid>, since: 0}` für `quiz` und `assign`; `filter` = genau `["configuration"]`. Ohne diesen Filter würde der Bereich `gradeitems` `grade_get_grades()` aufrufen, und das kann neu berechnen (§3.4) |
+
+Nicht erlaubt sind alle anderen Funktionen, ausdrücklich auch
+`core_user_update_user_preferences`, `core_user_set_user_preferences`, alle
+`core_completion_*`, schreibende `mod_forum_*`, `core_calendar_get_action_events_by_*`,
+`core_course_get_updates_since` und alle `gradereport_*`-Funktionen (die lesenden
+berechnen ebenfalls neu, §3.4). Nicht erlaubt sind auch
+`mod/forum/discuss.php` (Beiträge kommen per AJAX), `login/logout.php`,
+`mod/folder/download_folder.php`, `comment/comment_ajax.php` (lädt der
+Browser auf Assignment-Seiten per POST) und jeder andere Pfad. Für Tests
+ausdrücklich verboten: `mod/quiz/startattempt.php` (Formular auf der Testseite),
+`mod/quiz/attempt.php`, `mod/quiz/processattempt.php`, `mod/quiz/summary.php`,
+POST auf `mod/quiz/review.php` (Formular für Fragen-Markierungen) und
+`question/toggleflag.php`. Für Assignments sind Aufrufe mit `action` verboten,
+auch der Link zu den Abgabekommentaren (`action=…&nonjscomment=1`). Für Bewertungen
+verboten: `grade/report/overview/index.php` (berechnet alle Kurse neu), `grade/report/index.php`,
+`grade/report/grader/…` und P13 mit anderen Parametern als `id`.
+
+### 2.2 ViMP (`videos.uni-paderborn.de`)
+
+
+| ID | Methode | Pfad | Parameter |
+|---|---|---|---|
+| V1 | GET | `/media/embed` | unverändert aus dem Iframe der P5-`vimp`-Antwort; Namen ⊆ `key`, `width`, `height`, `autoplay`, `controls`, `autolightsoff`, `loop`, `chapters`, `playlist`, `related`, `responsive`, `t`, `token` |
+| V2 | GET | `/media/playercomm` | `action=mediaview`, `context=embeded`, `id`, `token`; Werte aus der V1-Antwort |
+| V3 | GET | `/getMedium/<key>.mp4` | unverändert aus der V1/V2-Antwort (beobachtet: `format`, `token`, eine Zahl); `Range` erlaubt |
+
+### 2.3 PAUL-Login (`paul-dsf.uni-paderborn.de`)
+
+| ID | Methode | Pfad | Parameter |
+|---|---|---|---|
+| A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1 |
+| A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?` |
+| A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl`, `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
+| A4 | GET | `/IdentityServer/connect/authorize/callback` | unverändert aus `ReturnUrl` |
+
+### 2.4 PAUL (`paul.uni-paderborn.de`)
+
+Pfad `/scripts/mgrqispi.dll`, immer `APPNAME=CampusNet`. Das erste
+`ARGUMENTS`-Element ist die eigene Session-Nummer `-N<15 Ziffern>`, das
+zweite die Menü-ID. Weitere Elemente stammen nur aus Links oder
+Weiterleitungen zuvor erlaubt geladener PAUL-Seiten oder haben die Form
+`-A<dd.mm.yyyy>`, `-AN`, `-AP` oder `-N<Semester-ID>`.
+
+| ID | Methode | `PRGNAME` | Menü-ID | weitere Parameter |
+|---|---|---|---|---|
+| C1 | GET | `LOGINCHECK` | – | `ARGUMENTS=-N000000000000001,ids_mode`, `ids_mode=Y`, `code`, `scope`, `session_state`; nur als Redirect-Ziel von A4 |
+| C2 | GET | `STARTPAGE_DISPATCH`, `MLSSTART` | `000434` | – |
+| C3 | GET | `EXAMREGISTRATION` | `000534` | optional `-N<Semester-ID>` (D44); Links zur An- und Abmeldung nie |
+| C4 | GET | `SCHEDULER_EXPORT` | `000441` | – |
+| C5 | POST | `SCHEDULER_EXPORT_START` | `000441` | Body genau: `APPNAME`, `PRGNAME`, `ARGUMENTS=sessionno,menuid,date`, `sessionno`, `menuid=000441`, `month=Y<jjjj>M<mm>`, `week=0`, `date` = `month` |
+| C6 | – | `COURSEDETAILS` | – | **gesperrt**, bis O6 geklärt und die Regel hier ergänzt ist |
+| C7 | GET | Pfad `/scripts/filetransfer.exe` | – | Query unverändert aus dem Link der C5-Antwort desselben Laufs |
+
+Nicht erlaubt: `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS` (D24), `ACTION`
+(undurchsichtiger Blob), `COURSEPREP`, `SCHEDULER`, `MONTH`,
+`EXTERNALPAGES`, `LOGOUT` und jeder andere `PRGNAME`.
+
+### 2.5 Uni-Web (`www.uni-paderborn.de`)
+
+| ID | Methode | Pfad | Parameter |
+|---|---|---|---|
+| W1 | GET | `/zv/3-3/studienorganisation/termine/` | keine |
+| W2 | GET | `/studium/paul-info/fristen-und-termine` | keine |
+
+### 2.6 YouTube (D32; nur über `yt-dlp`)
+
+| ID | Methode | Host | Pfad | Bedingung |
+|---|---|---|---|---|
+| Y1 | GET | `www.youtube.com`, `youtube.com`, `m.youtube.com`, `youtu.be` | beliebig, außer `/embed/…`, `/iframe_api`, `/s/_/ytembeds/…`, `/generate_204` | Start-URL ist ein Einzelvideo-Link aus PANDA. Ein Embed (`/embed/<id>`, z. B. in einem Test-Review) wird zu `https://www.youtube.com/watch?v=<id>` umgeschrieben |
+| Y2 | POST | `www.youtube.com` | `/youtubei/v1/player` | JSON-Body ohne Anmeldedaten |
+| Y3 | GET | `*.googlevideo.com` (Medieninfrastruktur von YouTube; Labelgrenze nach Regel 1) | `/videoplayback` | nur Medien-URLs aus dem Abruf des ausgewählten Videos im selben `yt-dlp`-Aufruf; `Range` erlaubt |
+
+- Für Y1–Y3 gilt Regel 4 nicht, weil `yt-dlp` die Parameter selbst bildet.
+  Stattdessen gilt: kein `Cookie`, kein `Authorization`, keine Cookie-Datei,
+  keine Browser-Cookies, kein Konto.
+- Jeder Request an einen anderen Host oder ein anderer POST wird abgelehnt.
+  Andere Google-Domains sind nicht freigegeben. Ausdrücklich abgelehnt wird der
+  Verkehr des Browser-Embeds, wie ihn die geschwärzte Kopie
+  `.local/agents/har-redacted/ueberpruefung.har` zeigt: `/youtubei/v1/log_event`,
+  `/youtubei/v1/embedded_player`, `/youtubei/v1/navigation/resolve_url`,
+  `googleads.g.doubleclick.net` (`/pagead/…`), `jnn-pa.googleapis.com`
+  (`GenerateIT`) und `yt3.ggpht.com`.
+- Die `yt-dlp`-Version ist fest. Ihr aufgezeichneter Verkehr muss vollständig
+  unter Y1–Y3 fallen (Abnahme spec.md §8, S5). Ein Update braucht einen neuen
+  Nachweis.
+
+## 3. Nebenwirkungen erlaubter Abrufe
+
+Geprüft wurden alle Regeln aus §2 (Gesamtprüfung 2026-10-27, Tabelle mit Belegen in
+`docs/nebenwirkungen.md`, N-1 bis N-57). Die Grundlast jedes Requests
+(Zugriffsprotokoll, Sitzung mit Ablauf, Caches) gilt als nicht dauerhaft (Annahme A1, erlaubt
+nach D44). Zugriffszeiten (`user_accesstime_log()`) gehören zu D31.
+
+**Kategorie technische Merker (D46, AGENTS.md):** Rein technische Merker und Zwischenspeicher,
+die PANDA, PAUL oder ViMP beim normalen Ansehen einer Seite selbst setzen, sind ohne
+Einzelrückfrage erlaubt, auch als Präferenz (Beispiel N-58). Nicht dazu gehört, was einer
+Handlung des Nutzers entspricht (Abgabe, An- und Abmeldung, Beitrag, Einstellung, vom Nutzer
+wählbare Anzeige-Präferenz wie `forum_displaymode`) oder andere Personen betrifft (z. B.
+Workshop-Phasenwechsel, N-27); das bleibt verboten. Neue Funde dieser Kategorie werden nur in
+`docs/nebenwirkungen.md` und im Log notiert, nicht in dieser Datei. Leere technische
+Datensätze ohne Inhalt gelten als technisch, auch wenn sie einer Gruppe gehören (D47, z. B.
+`assign_submission` mit Status `new`).
+
+### 3.1 Markierungen (D31)
+
+| Abruf | Nebenwirkung | Status |
+|---|---|---|
+| P2 Login | Anmeldeprotokoll, `lastlogin`/`lastip`, ggf. Hash- und Profilabgleich (`lib/moodlelib.php` Z. 2966 ff., 4012–4016) | erlaubt (AGENTS.md: Login); Benachrichtigung „Neue Anmeldung“ und Fehlversuchszähler erlaubt (D44), Regel in §3.5 |
+| P2 Login, Passwort abgelaufen oder gegen die Richtlinie | `set_user_preference('auth_forcepasswordchange', 1)` (`login/index.php` Z. 266; `lib/moodlelib.php` Z. 3966–3981) | erlaubt als Ausnahme nach D35, danach Abbruch (§3.3) |
+| P3 `my/courses.php` | Log (`my/courses.php` Z. 109) | erlaubt |
+| P4 `course/view.php` | Log `course_viewed` (`course_view()`) | erlaubt |
+| P5 `resource`, `folder`, `page`, `url`, `quiz`, `assign`, `workshop` | Log `course_module_viewed` und Abschluss „angesehen“ (`*_view()` bzw. `set_module_viewed()`) | erlaubt, auch die Folgen des Abschlusses (Badges, Kompetenzen, Kursabschluss; D44); `workshop` nie (D44) |
+| P6 `forum/view.php` | Log und „angesehen“ (`forum_view()`); bei Typ „single“ oder „blog“ mit Tracking werden Beiträge als gelesen markiert | erlaubt |
+| P5 `vimp`, V1–V3 | Drittanbieter-Code, nicht verfügbar; V2 ist wahrscheinlich ein Aufrufzähler, V1 setzt ein Cookie | erlaubt (D44) |
+| P7 `pluginfile.php` | keine Events, kein Abschluss. Ausnahme: fehlende Datei in `mod_resource`/`mod_page` mit aktiven Altdateien → Migration schreibt Datei und Datensatz (`mod/resource/lib.php` Z. 398–407, `mod/page/lib.php` Z. 366–375) | erlaubt (D44) |
+| P5 `quiz/view.php` | bei offenem Versuch mit abgelaufener Zeit `handle_if_time_expired()` (`view.php` Z. 84–89): `process_finish()` gibt den Versuch ab und speichert die Bewertung, `process_abandon()` gibt ihn auf (`quiz_attempt.php` ab Z. 1616) | **keine Markierung**; darum keine Testseiten (D42) |
+| P5 `assign/view.php` | Die Studierendensicht ruft `grade_get_grades()` auf (`view_student_summary()` → `get_assign_feedback_status_renderable()`, `locallib.php` Z. 5643 und 5497). Bei `needsupdate` folgt `grade_regrade_final_grades()` (`lib/gradelib.php` Z. 489 f.) | erlaubt (D43, doppelt bestätigt) |
+| P5 `assign/view.php`, Abgabedatensatz | `get_user_grade($userid, false)` legt beim Versuch `-1` einen leeren `assign_submission` (Status `new`) an: eigenen bei Einzelabgabe, den der Gruppe bei `teamsubmission` (`locallib.php` Z. 3958–3973, 3240–3274, 3853–3887) | erlaubt: Einzelabgabe D46 (N-59), Gruppenabgabe D47 (N-60) |
+| P5 `assign/view.php` mit PDF-Feedback | `assignfeedback_editpdf` `view()` → `get_widget(…, true)` kann Stempeldateien dauerhaft kopieren (`feedback/editpdf/locallib.php` Z. 95–136, 360–384) | **keine Markierung**; darum A1 (§3.4) |
+| P13 Bewertungsübersicht | Log `grade_report_viewed` (`report/user.php` Z. 1192–1201); `grade_regrade_final_grades_if_required()` (`grade/report/user/index.php` Z. 88) berechnet veraltete Endnoten neu und speichert sie; `userview` würde eine Präferenz setzen (Z. 37–41) | erlaubt (D43); `userview` verboten |
+| P12 `quiz/review.php` (GET), derzeit nie (D42) | Log `attempt_reviewed` (`fire_attempt_reviewed_event()`, Z. 139). Flags speichert die Seite nur mit `savingflags` und `sesskey` (Z. 93–99), beides verboten. `update_questions_to_new_version_if_changed()` läuft nur bei der eigenen Vorschau von Lehrenden (Z. 102–104). Keine Präferenz | erlaubt |
+| P9, P10 Export | Token wird aus vorhandenen Werten berechnet, nicht gespeichert | erlaubt (AGENTS.md: Exportformulare) |
+| P11 alle sieben Funktionen | keine Events, kein Schreiben; `core_course_check_updates` nur mit `filter=["configuration"]` (§3.4) | erlaubt |
+| A1–A4, C1, C2 PAUL-Login | Sitzung (`idsrv*`, `cnsc`); Einzelheiten unbelegt | erlaubt (AGENTS.md: Login) |
+| C4, C5, C7 PAUL-Export | [V] temporäre Exportdatei auf dem Server | erlaubt (Exportformular) |
+| W1, W2, Y1–Y3 | anonym, ohne Cookies; `yt-dlp` markiert nur mit Option und Konto als gesehen | erlaubt (D32 für Y) |
+
+### 3.2 Präferenzen
+
+Präferenzen sind nicht von D31 gedeckt und bleiben verboten, außer technischen Merkern nach
+D46 (§3) und dem Login mit abgelaufenem Passwort nach D35 (§3.3); ein gescheiterter Login schreibt
+Fehlversuchszähler (erlaubt nach D44, Regel in §3.5). Die Smart-Menü-Präferenz von Boost
+Union ist ein technischer Merker (D45, D46).
+
+- Geprüft wurden alle Seiten aus P1–P10 und P12 sowie die P11-Funktionen auf
+  `set_user_preference`. `mod/quiz/view.php` und `mod/quiz/review.php`
+  schreiben keine. Ohne verbotene Parameter schreibt nur
+  `mod/forum/view.php` eine Präferenz: `forum_displaymode` wird angeglichen,
+  wenn die gespeicherte Anzeige nicht zur Einstellung
+  `forum_useexperimentalui` passt (Z. 82–102). Mit `o` schreibt die Seite
+  zusätzlich `forum_discussionlistsortorder` (Z. 176–178); `o` ist gesperrt.
+  `discuss.php` hat denselben Randfall und ist deshalb ganz gesperrt.
+- **Sperrbedingung für P6:** Vor dem ersten P6 eines Laufs liest der Lauf
+  `forum_displaymode` und `forum_useexperimentalui` mit
+  `core_user_get_user_preferences`. P6 ist nur erlaubt, wenn
+  `forum_useexperimentalui` fehlt oder falsch ist **und**
+  `forum_displaymode` ≠ `4` (`FORUM_MODE_NESTED_V2`) ist.
+  Begründung im Code: Nur in diesem Fall stimmt die angezeigte Ansicht mit
+  der gespeicherten überein. Der Site-Standard kann nicht `4` sein, weil
+  `forum_get_layout_modes()` ohne Experimental-UI `4` nicht anbietet
+  (`mod/forum/settings.php` Z. 29–30).
+- Ist die Bedingung nicht erfüllt, ruft der Lauf kein P6 ab. Ankündigungen
+  gelten dann als unvollständiger Bereich: Der bisherige Bestand bleibt,
+  Exit-Code 1, Fehlercode `forum_praeferenz`. Der Nutzer kann das beheben,
+  indem er im Browser die Forumsanzeige umstellt.
+- Für `mod/vimp/view.php` ist der Code des Drittanbieters nicht verfügbar
+  (O3). P5 `vimp` ist erlaubt (D44), nur mit `id`.
+
+### 3.3 Ausnahme nach D35: Login mit abgelaufenem Passwort
+
+- Ist das Passwort abgelaufen und verwaltet Moodle den Passwortwechsel selbst,
+  setzt `login/index.php` beim Login-POST die Präferenz
+  `auth_forcepasswordchange`. Das geschieht in der Antwort auf P2 und lässt
+  sich vorher nicht erkennen. Nach dem Passwortwechsel setzt Moodle die
+  Präferenz zurück.
+- Der Nutzer erlaubt diesen Login trotzdem (D35, 2026-10-27).
+- Zeigt die Antwort die Seite zum Passwortwechsel, bricht der Lauf sofort ab.
+  Er sendet keine weiteren Requests, schreibt „Passwort abgelaufen“
+  (Fehlercode `passwort_abgelaufen`) ins Log und endet mit Exit 1.
+- Eine bloße Ablaufwarnung (Passwort noch gültig) schreibt keine Präferenz.
+  Sie steht als Warnung im Log, der Lauf geht weiter.
+
+### 3.4 Vorab-Prüfungen für Tests, Assignments und Rolle (D37–D39, D46)
+
+Quelle ist P11 `core_course_check_updates` mit `since: 0` und
+`filter=["configuration"]`. Der Aufruf schreibt nichts: `course_check_updates()`
+prüft nur `uservisible` und ruft `<mod>_check_updates_since()` auf
+(`course/lib.php`). Für `quiz` und `assign` liest das nur Datensätze des
+Nutzers (`mod/quiz/lib.php`, `mod/assign/lib.php`, `*_check_updates_since`). Den positiven
+Rollennachweis liefert P13 (Prüfung R).
+
+| Prüfung | Bedingung | Beleg |
+|---|---|---|
+| R (Rolle) | **Positiver Nachweis nötig.** Fehlende `user*`-Bereiche beweisen nichts, weil Moodle Bereiche mit `updated=false` nicht ausgibt und der Assignment-Callback bei getrennten Gruppen vorher zurückkehren kann (`course/externallib.php` Z. 3501; `mod/assign/lib.php` Z. 1488–1495). Lehrende oder Tutor ist der Kurs, wenn für ein `quiz` oder `assign` `userattempts`, `usergrades` oder `usersubmissions` zurückkommt oder die Kursseite `form.editmode-switch-form` zeigt (`core_renderer::edit_switch()`). Studierend ist er nur, wenn P13 den Studierendenzweig rendert: Tabelle `table.user-grade` ohne `div.zero-state` und ohne `div.user-navigation`. Diese beiden rendert Moodle nur im Zweig mit `moodle/grade:viewall` (`grade/report/user/index.php` Z. 93–198, Studierendenzweig Z. 199–209). Sonst: unklar | Code; Weg und Grenzen in den Notizen §1 |
+| A1 (Assignment) | Der Bereich `grades` ist leer, es gibt also keinen `assign_grades`-Datensatz des Nutzers. Ohne Datensatz ist `get_user_grade($user->id, false)` leer (`locallib.php` Z. 5494), und `editpdf::view(stdClass $grade)` (Z. 371–382) wird nicht aufgerufen | Code |
+| Q1 (Test bewertet) | Der Bereich `grades` liefert einen `quiz_grades`-Datensatz des Nutzers | Code |
+| Q2 (Test geschlossen) | Der Schließtermin aus ICS bzw. Kursseite liegt in der Vergangenheit | [V] Overrides (O19) |
+| Q3 (kein offener Versuch) | **nicht belegbar.** `attempts` liefert nur IDs, keinen Status; deshalb keine Testseiten (D42) | O17 |
+
+Ist eine Prüfung nicht möglich, wird nichts abgerufen, und vorhandene Exporte
+bleiben (D40). Grenzt eine Rolle den Kurs aus, wird er übersprungen und im Log
+gemeldet.
+
+### 3.5 Entschiedene Funde (D44, D45)
+
+Die Gesamtprüfung (2026-10-27) hat neue Wirkungen gefunden; der Nutzer hat sie in D44
+und D45 entschieden (doppelt bestätigt). Vorhandene Exporte bleiben in jedem Fall (D40).
+
+| Fund | Wirkung | Regel |
+|---|---|---|
+| N-13 | Theme Boost Union und Filter beim Seitenaufbau (Caches) | erlaubt |
+| N-14 | Abschluss „angesehen“ löst Badges, Kompetenz-Belege, Kursabschluss aus | erlaubt |
+| N-17 | P2: Benachrichtigung „Neue Anmeldung“ bei neuer IP | erlaubt |
+| N-18 | P2 gescheitert: Fehlversuchszähler, ggf. Kontosperre | erlaubt mit Regel: höchstens ein P2 je Lauf, kein Wiederholen; nach einem Fehlschlag Abbruch mit `login_fehlgeschlagen`, Exit 1 |
+| N-27 | P5 `workshop`: Phasenwechsel und Zuteilung für den Kurs | **gesperrt**: kein P5 `workshop` |
+| N-28, N-45–N-47 | P5 `vimp`, V1–V3: Aufrufzähler, Cookie | erlaubt |
+| N-31 | P7 bei fehlender Datei: Nachkopie der Altdateien | erlaubt |
+| N-51 | C3 `EXAMREGISTRATION` | erlaubt; An- und Abmeldelinks bleiben verboten (§2.4) |
+| N-58 | Boost-Union-Smart-Menüs setzen bei jedem angemeldeten Seitenaufbau `theme_boost_union_menu_purgesessioncache` (`classes/smartmenu.php` Z. 1112–1170, `smartmenus/menulib.php` Z. 670–683); geschrieben wird nur bei fehlendem oder anderem Wert | erlaubt (D45; technischer Merker nach D46) |

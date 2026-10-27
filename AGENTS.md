@@ -42,7 +42,7 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
 |---|---|
 | `.local/agents/plan.md` | Ziel, Schritte mit Status, **nächster Schritt**, offene Fragen |
 | `.local/agents/bugs.md` | Fehler: Symptom, Reproduktion, Ursache (falls bekannt), Stand |
-| `.local/agents/decisions.md` | Entscheidungen mit Grund; als `provisorisch` oder `entschieden` markiert |
+| `docs/decisions.md` | Entscheidungen mit Grund; als `provisorisch` oder `entschieden` markiert |
 | `.local/agents/research/` | Rechercheergebnisse mit Quellen und Datum |
 
 - Im selben Arbeitsschritt aktualisieren, nicht erst am Ende.
