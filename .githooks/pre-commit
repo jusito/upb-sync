@@ -20,7 +20,7 @@ PATTERNS = {
     "password assignment": r"(?i)\b(pass(word)?|pwd)\s*[=:]\s*[\"']?[^\s\"'<>]{6,}",
     "bearer or JWT": r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+",
 }
-ALLOWED_PLACEHOLDERS = re.compile(r"\[REDACTED\]|<[A-Z_]+>|\$\{?[A-Z_]+\}?|example|changeme", re.I)
+ALLOWED_PLACEHOLDERS = re.compile(r"\[REDACTED\]|<[A-Z_]+>|\$\{?[A-Z_]+\}?|example|changeme|[=:]\s*(None|null)\b", re.I)
 
 
 def staged_additions() -> list[tuple[str, str]]:

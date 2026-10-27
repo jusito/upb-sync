@@ -198,7 +198,9 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
   oder gelöschte Dateien aus der Quelle wieder her.
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist.
-- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20).
+- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20), im Container
+  MP4 mit `faststart`. `ffmpeg` schreibt in eine Datei im Arbeitsspeicher (Obergrenze konfigurierbar,
+  Standard 2 GiB); ihr Inhalt wird vor dem Schreiben auf die Platte geprüft (§7.1).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt.
 
@@ -297,19 +299,20 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S2 | keine unerlaubten Präferenzänderungen | die Sperrbedingung blockiert P6 in beiden kritischen Fällen; `mode`, `o`, `userview` und `discuss.php` werden nie gesendet; nur D35- und D45/D46-Merker entstehen |
 | S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links |
 | S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
-| S5 | YouTube unter Policy | Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie- und Fremdhost-Varianten abgelehnt |
+| S5 | YouTube unter Policy | synthetischer Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie-, Fremdhost- und Manifest-Varianten abgelehnt; echter Verkehr nach O12 |
 | S6 | Tests und Assignments nur lesend | Testseiten nie (D42); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
 | E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben |
 | E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `zuordnung: offen`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
-| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` |
+| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow`; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s) |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 
 **Live** (Nutzer, `scripts/live_check.sh`; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Ein Lauf legt alle Kurse an, ein Kurs wird mit je einem Video jeder Quelle gegen die
-Oberfläche geprüft; ein zweiter Lauf lädt nichts Unverändertes; PAUL und Uni-Web stimmen; der
+Oberfläche geprüft; diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und
+zurück und synchronem Ton; ein zweiter Lauf lädt nichts Unverändertes; PAUL und Uni-Web stimmen; der
 Bericht enthält kein Secret und beantwortet die Live-Checks aus §9.
 
 ## 9. Offene Punkte
@@ -326,7 +329,7 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O6 | Zugang zu `COURSEDETAILS` eigener LVs | gesperrt; nur Regeln | Live-Check bzw. neue geschwärzte Aufzeichnung |
 | O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `zuordnung: offen`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
 | O11 | Prüfungsabmeldung: Stichtag, Uhrzeit; Bedeutung von `00:01-23:59` | §3.1, §4.3 | Prüfungsordnung bzw. ZIM; Nutzer |
-| O12 | Welche Requests macht die feste `yt-dlp`-Version? | nur Y1–Y3, sonst Ablehnung | Aufzeichnung für den Replay-Mock (S5) |
+| O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`scripts/live_check.sh`): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
 | O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
 | O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden | Review bzw. Bewertungsübersicht mit Bild als Fixture |
