@@ -336,6 +336,12 @@ def _pruefe_batch(daten, info, kontext: Kontext, kurs) -> None:
         raise ungueltig
     for element in daten:  # Policy §1.12: Rolle für kursgebundene Funktionen
         funktion = R.P11_FUNKTIONEN[element["methodname"]]
+        if funktion.module_aus is not None:  # nur bekannte Module dieses Kurses und Typs
+            kurs_arg, liste, typen = funktion.module_aus
+            kurs_id = element["args"][kurs_arg]
+            if not all(kontext.kurs_von_cm(e["id"]) == kurs_id and kontext.typ_von_cm(e["id"]) in typen
+                       for e in element["args"][liste]):
+                raise _Abl(Fehler.KURS_ZUORDNUNG, _BEDINGUNG)
         if funktion.vor_rolle:
             continue
         if funktion.kurs_arg is not None:

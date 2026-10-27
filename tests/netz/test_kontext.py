@@ -44,9 +44,12 @@ def test_rolle_und_cm_zuordnung():
     k = Kontext()
     assert k.rolle(1) is None
     k.setze_rolle(1, Rolle.STUDIEREND)
-    k.ordne_cm_zu(10, 1)
+    k.ordne_cm_zu(10, 1, "quiz")
+    k.ordne_cm_zu(12, 1)
     assert k.rolle(1) is Rolle.STUDIEREND
     assert k.kurs_von_cm(10) == 1
+    assert k.typ_von_cm(10) == "quiz"
+    assert k.typ_von_cm(12) is None
     assert k.kurs_von_cm(11) is None
 
 

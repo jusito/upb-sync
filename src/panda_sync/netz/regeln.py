@@ -265,6 +265,7 @@ class P11Funktion:
     vor_rolle: bool = False  # Policy §1.12: vor der Rollenprüfung erlaubt
     kurs_arg: str | None = None  # Kurs-ID in args (SITEID 1 = alle Kurse)
     kurs_aus_aufruf: bool = False  # Kurs nur über `kurs` im senden-Aufruf
+    module_aus: tuple[str, str, frozenset[str]] | None = None  # (Kurs-Arg, Liste, Modultypen) bekannt im Kontext
 
 
 def _args(**a) -> Mapping[str, tuple[Callable, bool]]:
@@ -291,7 +292,7 @@ P11_FUNKTIONEN: Mapping[str, P11Funktion] = MappingProxyType({
     "core_user_get_user_preferences": P11Funktion(_args(name=j_aus("forum_displaymode", "forum_useexperimentalui"))),
     "core_course_check_updates": P11Funktion(_args(
         courseid=j_int, tocheck=_tocheck, filter=j_fest(["configuration"]),
-    ), vor_rolle=True),
+    ), vor_rolle=True, module_aus=("courseid", "tocheck", frozenset({"quiz", "assign"}))),
 })
 
 

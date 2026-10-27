@@ -44,14 +44,21 @@ A4_URL = f"{A}/IdentityServer/connect/authorize/callback?client_id=ClassicWeb&re
 LOGINCHECK = f"{C}?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000001,ids_mode&ids_mode=Y"
 
 
+MODULE_KURS1 = {101: "resource", 102: "folder", 103: "page", 104: "url", 105: "assign", 106: "vimp",
+                107: "forum", 108: "assign", 109: "quiz", 110: "workshop"}
+
+
 def basis(k: Kontext) -> None:
     """Typischer Laufzustand: Kurs 1 studierend, 2 lehrend, 3 unklar, 4 noch ohne Rolle."""
     k.setze_rolle(1, Rolle.STUDIEREND)
     k.setze_rolle(2, Rolle.LEHREND)
     k.setze_rolle(3, Rolle.UNKLAR)
-    for cmid in (101, 102, 103, 104, 105, 106, 107, 108, 109, 110):
-        k.ordne_cm_zu(cmid, 1)
-    k.ordne_cm_zu(201, 2)
+    for cmid, typ in MODULE_KURS1.items():
+        k.ordne_cm_zu(cmid, 1, typ)
+    k.ordne_cm_zu(201, 2, "forum")
+    k.ordne_cm_zu(205, 2, "assign")
+    k.ordne_cm_zu(401, 4, "quiz")
+    k.ordne_cm_zu(402, 4, "assign")
     k.setze_a1(105)
     k.setze_praeferenzen(useexperimentalui="0", displaymode="1")
     k.setze_paul_sitzung(SITZUNG)
@@ -172,6 +179,12 @@ P11_ABGELEHNT = [
 ]
 
 
+def _check_updates(kurs, *cmids):
+    return ("core_course_check_updates", {
+        "courseid": kurs, "tocheck": [{"contextlevel": "module", "id": c, "since": 0} for c in cmids],
+        "filter": ["configuration"]})
+
+
 def _p11_faelle():
     faelle = []
     for name, args in P11_ERLAUBT:
@@ -179,6 +192,17 @@ def _p11_faelle():
         faelle.append(ok(f"P11 {name}", "P11", "POST", url, json=body, kurs=1 if name == "mod_forum_get_discussion_posts" else None))
     url, body = batch(GET_STATE, CHECK_UPDATES)
     faelle.append(ok("P11 Batch aus zwei erlaubten", "P11", "POST", url, json=body))
+    url, body = batch(_check_updates(4, 401, 402))
+    faelle.append(ok("P11 check_updates quiz und assign des Kurses", "P11", "POST", url, json=body))
+    for name, kurs, cmids in (
+        ("unbekanntes Modul", 4, (401, 999)),
+        ("Modul aus anderem Kurs", 4, (401, 105)),
+        ("Modul vom Typ resource", 1, (105, 101)),
+        ("Modul vom Typ forum", 2, (201,)),
+        ("Kurs passt nicht", 1, (401,)),
+    ):
+        url, body = batch(_check_updates(kurs, *cmids))
+        faelle.append(nein(f"P11 check_updates {name}", "P11", F.KURS_ZUORDNUNG, "POST", url, json=body))
     for name, args in P11_ABGELEHNT:
         url, body = batch((name, args))
         faelle.append(nein(f"P11 abgelehnt {name} {sorted(args)}", "P11", F.BATCH_UNGUELTIG, "POST", url, json=body))

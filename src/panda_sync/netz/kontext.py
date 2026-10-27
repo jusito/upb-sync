@@ -94,6 +94,7 @@ class Kontext:
     def __init__(self) -> None:
         self._rollen: dict[int, Rolle] = {}
         self._cm: dict[int, int] = {}
+        self._cm_typ: dict[int, str] = {}
         self._a1: set[int] = set()
         self._praeferenz_ok = False
         self._links: dict[str, set[Herkunft]] = {}
@@ -111,11 +112,19 @@ class Kontext:
     def rolle(self, kurs: int | None) -> Rolle | None:
         return self._rollen.get(kurs) if kurs is not None else None
 
-    def ordne_cm_zu(self, cmid: int, kurs: int) -> None:
+    def ordne_cm_zu(self, cmid: int, kurs: int, typ: str | None = None) -> None:
+        """Adapterfakt aus `core_courseformat_get_state`: Modul, Kurs und technischer Typ (`module`)."""
         self._cm[cmid] = kurs
+        if typ is not None:
+            self._cm_typ[cmid] = typ
+        else:
+            self._cm_typ.pop(cmid, None)
 
     def kurs_von_cm(self, cmid: int) -> int | None:
         return self._cm.get(cmid)
+
+    def typ_von_cm(self, cmid: int) -> str | None:
+        return self._cm_typ.get(cmid)
 
     def setze_a1(self, cmid: int) -> None:
         self._a1.add(cmid)
