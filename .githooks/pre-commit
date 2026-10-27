@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Block commits whose staged additions contain secrets or listed personal names.
+
+Patterns cover PANDA/PAUL session material. Names to block (other people,
+real account data) go one per line into the untracked file
+.local/agents/commit-denylist.txt.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PATTERNS = {
+    "Moodle session cookie": r"MoodleSession\w*=\s*[A-Za-z0-9]{8,}",
+    "Moodle sesskey": r"sesskey[\"'=:\s]+[A-Za-z0-9]{10}\b",
+    "Moodle export authtoken": r"authtoken=[A-Za-z0-9]{8,}",
+    "PAUL session number": r"-N\d{15}\b",
+    "PAUL cookie cnsc": r"cnsc=\s*[A-Za-z0-9]{8,}",
+    "PAUL file transfer link": r"filetransfer\.exe\?[A-Za-z0-9~_\-]{20,}",
+    "password assignment": r"(?i)\b(pass(word)?|pwd)\s*[=:]\s*[\"']?[^\s\"'<>]{6,}",
+    "bearer or JWT": r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+",
+}
+ALLOWED_PLACEHOLDERS = re.compile(r"\[REDACTED\]|<[A-Z_]+>|\$\{?[A-Z_]+\}?|example|changeme", re.I)
+
+
+def staged_additions() -> list[tuple[str, str]]:
+    diff = subprocess.run(
+        ["git", "diff", "--cached", "--unified=0", "--no-color", "--diff-filter=AM"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    lines, current = [], "?"
+    for line in diff.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+        elif line.startswith("+") and not line.startswith("+++"):
+            lines.append((current, line[1:]))
+    return lines
+
+
+def main() -> int:
+    root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
+    denylist_file = root / ".local/agents/commit-denylist.txt"
+    names = [n.strip() for n in denylist_file.read_text(encoding="utf-8").splitlines() if n.strip() and not n.startswith("#")] if denylist_file.exists() else []
+    findings = []
+    for path, text in staged_additions():
+        if path == ".githooks/pre-commit":
+            continue
+        for label, pattern in PATTERNS.items():
+            for m in re.finditer(pattern, text):
+                if not ALLOWED_PLACEHOLDERS.search(m.group(0)):
+                    findings.append(f"{path}: {label}")
+        for name in names:
+            if name.lower() in text.lower():
+                findings.append(f"{path}: denylisted name (see commit-denylist.txt)")
+    if findings:
+        print("pre-commit: blocked, possible secrets or personal data (values not shown):", file=sys.stderr)
+        for f in sorted(set(findings)):
+            print(f"  {f}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

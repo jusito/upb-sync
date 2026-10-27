@@ -1,0 +1,55 @@
+# Intent: Uni-Stand lokal spiegeln
+
+Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27.
+
+## Problem
+
+Was man fürs Studium wissen und haben muss, liegt verteilt in mehreren
+Uni-Systemen: PANDA (Moodle) mit Dateien, Videos, Aufgabentexten, Deadlines
+und Ankündigungen; PAUL mit Stundenplan und Prüfungsterminen; die
+Uni-Webseite mit Vorlesungszeiten sowie An- und Abmeldephasen. Nichts davon
+kommt von selbst auf die eigenen Geräte oder in einen Kalender. Termine und
+Dateien muss man manuell und je Kurs zusammensuchen.
+
+## Gewünschtes Ergebnis
+
+Ein Dienst auf einem eigenen Server spiegelt regelmäßig und einseitig den
+Stand dieser Systeme in eine lokale, sauber strukturierte Ablage: je Semester
+und Kurs Dateien, Videos, Anweisungen, Termine und Ankündigungen, dazu ein
+allgemeiner Teil mit Semester- und Fristenterminen. Andere Werkzeuge
+(Syncthing, Kalender über Radicale/ICS, später S3 oder Paperless) lesen aus
+dieser Ablage. Die Ablage hängt von keinem dieser Werkzeuge ab.
+
+Erster Durchstich: Die Ablage ist lokal vollständig und korrekt, inklusive
+Termine und Anweisungen. Die Anbindung der Werkzeuge folgt danach.
+
+## Betroffene Nutzer und Systeme
+
+- Nutzer: ein Student mit eigenem IMT-Account.
+- Quellen, nur lesend: PANDA (`panda.uni-paderborn.de`, Moodle 4.5, ViMP
+  unter `videos.uni-paderborn.de`), PAUL (`paul.uni-paderborn.de`), die
+  Uni-Webseiten zu Terminen und Fristen, YouTube für verlinkte Videos.
+- Laufzeit: eigener Server mit Docker Compose.
+
+## Randbedingungen
+
+- Nur lesen: Auf den entfernten Systemen ändert der Dienst nichts dauerhaft.
+  Ausnahme nur, wenn der Nutzer die konkrete Änderung ausdrücklich zweimal
+  bestätigt hat.
+- Zugangsdaten nur als Secret beim Start, nie in Repo, Logs oder Ablage.
+- Der Mobile-Webservice von PANDA ist abgeschaltet; Zugang über die normale
+  Web-Session.
+- Die Quellen sind Einwegquelle: Änderungen dort überschreiben lokal.
+  Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum. Eigene
+  Abgaben werden nie gelöscht.
+- Videos als H.264 mit CRF 27 und Preset `veryslow`.
+- Schonender Abruf: wenige Requests; PANDA und PAUL laufen jeden Sonntag.
+- Jeder Lauf schreibt Logs in ein per Bind-Mount eingebundenes Verzeichnis
+  `logs/`, damit Fehler direkt daraus untersucht werden können.
+
+## Geklärte Fragen
+
+- Automatisierter Zugriff mit dem eigenen Account ist erlaubt (Nutzer).
+- Der Login kommt ohne MFA und Captcha aus (Nutzer).
+- Fehler werden über die Logs unter `logs/` und den Exit-Code des Laufs
+  sichtbar; eine aktive Benachrichtigung ist vorerst nicht nötig.

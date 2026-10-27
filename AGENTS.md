@@ -16,6 +16,19 @@ läuft später auf einem Server (Docker Compose).
    iCal/webcal), Syncthing, S3, Paperless. Die Ablage bleibt
    consumer-unabhängig; Consumer lesen aus ihr.
 
+## Ablauf: Übergaben als Dateien in Git
+
+`docs/intent.md` → `docs/spec.md` → `docs/plans/<AP>.md` → Code mit Tests
+(Test zuerst) → Review → Merge nach `main`. Der Nutzer gibt Intent und Spec
+frei und entscheidet über Risiko und Betrieb. Reviews (Spec, Pläne, Code)
+macht Codex: `codex exec -m gpt-6.1-sol -c model_reasoning_effort=high -s
+read-only`. Commits nach Conventional Commits.
+
+Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
+`.githooks/pre-commit` blockiert Secrets und Namen aus
+`.local/agents/commit-denylist.txt`. Einmalig je Klon:
+`git config core.hooksPath .githooks`.
+
 ## Arbeitsstand in `.local/agents/` — grundsätzlich
 
 Jeder Agent und jeder Chat muss jederzeit übernehmen können, ohne den
