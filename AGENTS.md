@@ -21,7 +21,10 @@ läuft später auf einem Server (Docker Compose).
 `docs/intent.md` → `docs/spec.md` → `docs/plans/<AP>.md` → Code mit Tests
 (Test zuerst) → Review → Merge nach `main`. Der Nutzer gibt Intent und Spec
 frei und entscheidet über Risiko und Betrieb. Reviews (Spec, Pläne, Code)
-macht Codex: `codex exec -m gpt-6.1-sol -c model_reasoning_effort=high -s
+macht Codex über Paseo (`create_agent`, Provider `codex/gpt-6.1-sol`,
+Thinking `high`, Feature `plan_mode` an, damit Codex nur liest; danach `git status`
+prüfen).
+Ausweichweg: `codex exec -m gpt-6.1-sol -c model_reasoning_effort=high -s
 read-only`. Commits nach Conventional Commits.
 
 Rollen: Der Hauptagent orchestriert (Intent, Aufträge, Prüfung, Merge) und
