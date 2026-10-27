@@ -121,13 +121,21 @@ def _sichten(daten: bytes) -> list[bytes]:
     return [dekodiere(daten) for _, _, dekodiere in _SICHTEN]
 
 
+class SecretImStrom(Exception):
+    """Ein Secret steht im Strom. Trägt keinen Wert."""
+
+
 class StromPruefer:
-    """Erkennt Secrets in einem Byte-Strom über Chunk-Grenzen hinweg.
+    """Erkennt Secrets in einem Byte-Strom über Chunk-Grenzen hinweg und gibt nur Geprüftes frei.
 
     Jede Sicht dekodiert fortlaufend; eine am Chunk-Ende unvollständige Kodierung
     (HTML-Entität beliebiger Länge, Prozentcode, JSON-Escape) wird zurückgehalten und
     mit dem nächsten Chunk dekodiert. Auf der dekodierten Seite reicht dann eine
     Überlappung von (längste Variante − 1) Bytes.
+
+    `freigeben(chunk)` liefert nur Bytes, die jede Sicht schon dekodiert und geprüft hat;
+    den zurückgehaltenen Rest gibt erst ein späterer Aufruf bzw. `abschliessen()` frei.
+    Wer schreibt, bekommt so nie ungeprüfte Bytes in die Hand.
     """
 
     def __init__(self, register: "SecretRegister") -> None:
@@ -135,6 +143,7 @@ class StromPruefer:
         self._ueberlappung = max(register.laengste_variante - 1, 0)
         self._offen = [b""] * len(_SICHTEN)
         self._rest = [b""] * len(_SICHTEN)
+        self._zurueckgehalten = b""
 
     def _sicht(self, i: int, daten: bytes, schluss: bool) -> bool:
         _, zurueckhalten, dekodiere = _SICHTEN[i]
@@ -156,6 +165,24 @@ class StromPruefer:
         if not self._register._varianten:
             return False
         return any([self._sicht(i, b"", True) for i in range(len(_SICHTEN))])
+
+    def freigeben(self, chunk: bytes) -> bytes:
+        """Prüft den Chunk und liefert die geprüften Bytes; wirft `SecretImStrom` bei einem Treffer."""
+        chunk = bytes(chunk)
+        if self.pruefe(chunk):
+            raise SecretImStrom
+        self._zurueckgehalten += chunk
+        halten = max(len(offen) for offen in self._offen)
+        frei = self._zurueckgehalten[: len(self._zurueckgehalten) - halten]
+        self._zurueckgehalten = self._zurueckgehalten[len(frei):]
+        return frei
+
+    def abschliessen(self) -> bytes:
+        """Prüft den zurückgehaltenen Rest am Stromende und liefert ihn; wirft `SecretImStrom`."""
+        if self.ende():
+            raise SecretImStrom
+        frei, self._zurueckgehalten = self._zurueckgehalten, b""
+        return frei
 
 
 class SecretRegister:

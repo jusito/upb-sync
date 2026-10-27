@@ -394,7 +394,10 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
     - Ströme: `StromPruefer` dekodiert jede Sicht fortlaufend (roh, Prozentcodes, HTML-Entitäten,
       JSON-Escapes) und hält unvollständige Kodierungen am Chunk-Ende zurück; ein fester
       Rohbyte-Puffer reichte nicht (HTML-Entitäten mit führenden Nullen sind unbegrenzt lang).
-      Eine offene Kodierung über 64 KiB scheitert geschlossen.
+      Eine offene Kodierung über 64 KiB scheitert geschlossen. Nach Re-Review 2 gibt
+      `StromPruefer.freigeben()` nur geprüfte Bytes zum Schreiben frei; den zurückgehaltenen Rest
+      schreibt die Ablage erst nach der Prüfung (nächster Chunk bzw. `abschliessen()`), und sie
+      leert den Schreibpuffer je Chunk, damit die Temp-Datei genau das Freigegebene enthält.
     - Kurzer Cookie-Wert (1–3 Byte): Antwort wird nicht freigegeben, Lauf bricht ab
       (`secret_zu_kurz`, Exit 1), keiner ihrer Cookies wird gespeichert. Gilt für alle Hosts; ob
       ViMP oder YouTube kurze Cookies setzen, klärt der Live-Check (F) bzw. E.

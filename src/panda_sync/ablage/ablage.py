@@ -24,7 +24,7 @@ from pathlib import Path
 from panda_sync.ablage import pfade
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
-from panda_sync.geheim.register import SecretRegister
+from panda_sync.geheim.register import SecretImStrom, SecretRegister
 
 DATA, ABGABEN, STATE = "data", "abgaben", "state"
 
@@ -116,11 +116,17 @@ class Ablage:
         try:
             with open(temp, "xb") as datei:
                 for chunk in chunks:
-                    if pruefer.pruefe(chunk):
+                    try:
+                        frei = pruefer.freigeben(chunk)  # nur Geprüftes; offene Kodierungen bleiben zurück
+                    except SecretImStrom:
                         self._secret_gefunden()
-                    datei.write(chunk)
-                if pruefer.ende():
+                    datei.write(frei)
+                    datei.flush()  # die Temp-Datei enthält genau das Freigegebene
+                try:
+                    frei = pruefer.abschliessen()
+                except SecretImStrom:
                     self._secret_gefunden()
+                datei.write(frei)
                 datei.flush()
                 os.fsync(datei.fileno())
             os.replace(temp, ziel)

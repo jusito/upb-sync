@@ -77,3 +77,22 @@ def test_json_escape_ueber_grenze(register, geheim):
     for teile in _alle_teilungen(kodiert):
         pruefer = register.strompruefer()
         assert any(pruefer.pruefe(t) for t in teile) or pruefer.ende()
+
+
+def test_freigegeben_ist_nur_gepruefter_teil(register, geheim):
+    from panda_sync.geheim.register import SecretImStrom
+
+    kodiert = "".join(f"&#{ord(z)};" for z in geheim)[:-1].encode()  # letzte Entität ohne Semikolon
+    pruefer = register.strompruefer()
+    freigegeben = pruefer.freigeben(b"<p>" + kodiert)
+    assert not register.enthaelt(freigegeben)
+    assert len(freigegeben) < len(b"<p>" + kodiert)
+    with pytest.raises(SecretImStrom):
+        pruefer.freigeben(b"x")
+
+
+def test_saubere_daten_werden_vollstaendig_freigegeben(register):
+    daten = [b"Text &amp und &#6", b"5; weiter %4", b"1 und \\u00", b"41 Ende &"]
+    pruefer = register.strompruefer()
+    ausgabe = b"".join(pruefer.freigeben(t) for t in daten) + pruefer.abschliessen()
+    assert ausgabe == b"".join(daten)

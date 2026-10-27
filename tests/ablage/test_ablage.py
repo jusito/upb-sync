@@ -246,6 +246,27 @@ def test_strom_mit_html_entitaeten_ueber_chunkgrenze(ablage, wurzel, register):
     assert _keine_temp(wurzel)
 
 
+def test_temp_datei_enthaelt_vor_dem_naechsten_chunk_kein_secret(ablage, wurzel, register):
+    geheim = secrets.token_urlsafe(18)
+    register.merke(geheim)
+    kodiert = "".join(f"&#{ord(z)};" for z in geheim)[:-1]  # letzte Entität ohne Semikolon: noch offen
+    ordner = wurzel / "data" / "k"
+    gesehen = []
+
+    def strom():
+        yield b"<p>" + b"f" * 70000 + kodiert.encode()  # > Schreibpuffer: Freigegebenes liegt sofort auf der Platte
+        for temp in ordner.glob(".tmp-*"):
+            gesehen.append(temp.read_bytes())
+        yield b"x</p>"
+
+    with pytest.raises(SecretInAusgabe):
+        ablage.schreibe_strom(ordner / "seite.html", strom())
+    assert gesehen, "Temp-Datei vor dem zweiten Chunk nicht gesehen"
+    assert not any(register.enthaelt(inhalt) for inhalt in gesehen)
+    assert not (ordner / "seite.html").exists()
+    assert _keine_temp(wurzel)
+
+
 def test_strom_mit_voll_prozentkodiertem_secret_ueber_chunkgrenze(ablage, wurzel, register):
     geheim = secrets.token_urlsafe(12)
     register.merke(geheim)
