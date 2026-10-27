@@ -1,3 +1,5 @@
 .local/
 panda.examples/
 *.har
+.venv/
+__pycache__/
