@@ -10,13 +10,13 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from urllib.parse import unquote, unquote_plus
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 import httpx
 
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz import regeln as R
-from panda_sync.netz.kontext import Kontext, Rolle, Ursprung
+from panda_sync.netz.kontext import Kontext, Rolle, Ursprung, normalisiere
 
 _PFAD_ZEICHEN = re.compile(r"(?:[A-Za-z0-9._~/-]|%[0-9A-Fa-f]{2})*")
 _PAUL_ZUSATZ = re.compile(r"-A[0-9]{2}\.[0-9]{2}\.[0-9]{4}|-AN|-AP|-N[0-9]{1,15}")
@@ -205,18 +205,23 @@ def _ohne_regel(pfad: str, prg: str | None) -> Fehler:
 
 
 def _pruefe_url(url: httpx.URL, eingabe_url: str | None) -> None:
-    """Policy §1.1. Ändert der URL-Parser die Eingabe (Großschreibung, `..`, `:443`, IDN), im Zweifel ablehnen."""
+    """Policy §1.1. Ändert der URL-Parser die Eingabe (Großschreibung, `..`, IDN, Leerzeichen), im Zweifel
+    ablehnen. Ein ausgeschriebenes `:443` ist gleichwertig und wird wie die Form ohne Port behandelt."""
     if eingabe_url is not None:
         try:
-            if str(httpx.URL(eingabe_url)) != eingabe_url:
+            netloc = urlsplit(eingabe_url).netloc
+            erwartet = eingabe_url
+            if netloc.endswith(":443"):
+                erwartet = eingabe_url.replace("//" + netloc, "//" + netloc.removesuffix(":443"), 1)
+            if str(httpx.URL(eingabe_url)) != erwartet:
                 raise _Abl(Fehler.POLICY_URL)
-        except httpx.InvalidURL:
+        except (httpx.InvalidURL, ValueError):
             raise _Abl(Fehler.POLICY_URL)
     if url.scheme != "https":
         raise _Abl(Fehler.POLICY_SCHEMA)
     if url.port not in (None, 443):
         raise _Abl(Fehler.POLICY_PORT)
-    if url.userinfo or url.fragment:
+    if url.userinfo:  # ein Fragment wird nie gesendet und ist darum erlaubt
         raise _Abl(Fehler.POLICY_URL)
     if not R.host_bekannt(url.host):
         raise _Abl(Fehler.POLICY_HOST)
@@ -412,7 +417,7 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
             if not kontext.praeferenz_ok:
                 nein(Fehler.FORUM_PRAEFERENZ)
         case R.GebundenesA4Ziel():
-            if kontext.a4_ziel is None or str(request.url) != kontext.a4_ziel:
+            if kontext.a4_ziel is None or normalisiere(str(request.url)) != kontext.a4_ziel:
                 nein(Fehler.HERKUNFT_FEHLT)
         case R.HoechstensEinmal():
             if kontext.anzahl_gesendet(r.id) > 0:
@@ -434,7 +439,7 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
         case R.AusHerkunft(regeln=quellen, kursgebunden=kursgebunden, ytdlp=ytdlp):
             aufruf = kontext.aktueller_aufruf
             if not any(
-                h.regel in quellen
+                (quellen is None or h.regel in quellen)
                 and (not kursgebunden or (kurs is not None and h.kurs == kurs))
                 and (not ytdlp or (aufruf is not None and h.aufruf == aufruf.id and h.video == aufruf.video))
                 for h in kontext.herkuenfte(str(request.url))
@@ -451,9 +456,9 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
                 if len(teile) < 2 or teile[0] != f"-N{sitzung}" or teile[1] != f"-N{menue}":
                     nein(Fehler.PAUL_SITZUNG)
                 zusatz_ok = all(t == "" or _PAUL_ZUSATZ.fullmatch(t) for t in teile[2:])
-                if not zusatz_ok and not any(
-                    (h.regel or "").startswith("C") for h in kontext.herkuenfte(str(request.url))
-                ):
+                aus_paul = (ursprung is not None and ursprung.regel.startswith("C")) or any(
+                    (h.regel or "").startswith("C") for h in kontext.herkuenfte(str(request.url)))
+                if not zusatz_ok and not aus_paul:
                     nein(Fehler.PAUL_SITZUNG)
         case _:
             raise TypeError("unbekannte Bedingung")

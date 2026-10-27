@@ -2,6 +2,8 @@
 
 import secrets
 
+import httpx
+
 import pytest
 
 from hilfen.policy_faelle import FAELLE, P, P7_URL, V1_URL, YT_LINK, Fall
@@ -30,7 +32,7 @@ def test_fall_durch_den_client(netz, fall):
         assert netz.stand() == (vorher[0] + 1, vorher[1] + 1)
         gesendet = netz.server.anfragen[-1]
         assert gesendet.methode == fall.methode
-        assert gesendet.host == fall.url.split("/")[2]
+        assert gesendet.host == httpx.URL(fall.url).host
     else:
         with pytest.raises(PolicyAbgelehnt) as info:
             _sende(netz, fall)

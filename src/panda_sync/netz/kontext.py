@@ -62,7 +62,8 @@ _PANDA_REGELN = frozenset(f"P{i}" for i in range(1, 14))
 
 
 def normalisiere(url: str) -> str:
-    return str(httpx.URL(url))
+    """Form, in der der Request gesendet wird: `:443` entfällt, ein Fragment wird nie gesendet."""
+    return str(httpx.URL(url).copy_with(fragment=None))
 
 
 def video_id(url: str) -> str | None:

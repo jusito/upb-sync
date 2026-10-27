@@ -151,9 +151,10 @@ class PraeferenzOk:
 
 @dataclass(frozen=True)
 class AusHerkunft:
-    """Die URL steht als Link in einer Antwort dieser Regeln (bei Kursbindung im selben Kurs)."""
+    """Die URL steht als Link in einer Antwort dieser Regeln (None: jeder erlaubten Antwort),
+    bei Kursbindung im selben Kurs."""
 
-    regeln: frozenset[str]
+    regeln: frozenset[str] | None
     kursgebunden: bool = False
     ytdlp: bool = False
 
@@ -322,7 +323,6 @@ _P7_KOMPONENTEN = frozenset((
     "course", "mod_resource", "mod_folder", "mod_page", "mod_label", "mod_assign", "mod_quiz",
     "mod_forum", "mod_workshop", "question", "grade", "assignsubmission_file", "assignsubmission_onlinetext",
 ))
-_PANDA_ANTWORTEN = frozenset(("P4", "P5", "P6", "P11", "P13"))
 _PAUL_PFAD = "/scripts/mgrqispi.dll"
 _PAUL_GET = dict(APPNAME=Fest("CampusNet"), ARGUMENTS=PAUL_ARGUMENTE)
 
@@ -368,7 +368,7 @@ REGELN: tuple[Regel, ...] = (
           "request-policy.md §2.1 P7",
           query=schema(forcedownload=optional(Fest("1"))), pfad_werte={"komponente": _P7_KOMPONENTEN},
           prozent_im_pfad=True, range=True,
-          bedingungen=(_STUDIEREND, AusHerkunft(_PANDA_ANTWORTEN, kursgebunden=True))),
+          bedingungen=(_STUDIEREND, AusHerkunft(None, kursgebunden=True))),
     Regel("P8", P, "GET", "/calendar/export.php", "request-policy.md §2.1 P8"),
     Regel("P9", P, "POST", "/calendar/export.php", "request-policy.md §2.1 P9",
           body=schema(**{"sesskey": BELIEBIG, "_qf__core_calendar_export_form": Fest("1"),
@@ -394,8 +394,7 @@ REGELN: tuple[Regel, ...] = (
           bedingungen=(_STUDIEREND, AusHerkunft(frozenset({"V1"}), kursgebunden=True))),
     Regel("V3", (HOST_VIMP,), "GET", re.compile(r"/getMedium/(?P<key>[A-Za-z0-9._~%-]{1,200})\.mp4"),
           "request-policy.md §2.2 V3",
-          query=schema(format=optional(BELIEBIG), token=optional(BELIEBIG)), query_namen_muster=r"[0-9]{1,20}",
-          prozent_im_pfad=True, range=True,
+          query=None, prozent_im_pfad=True, range=True,
           bedingungen=(_STUDIEREND, AusHerkunft(frozenset({"V1", "V2"}), kursgebunden=True))),
     # PAUL-Login, request-policy.md §2.3
     Regel("A1", (HOST_PAUL_DSF,), "GET", "/IdentityServer/connect/authorize", "request-policy.md §2.3 A1",

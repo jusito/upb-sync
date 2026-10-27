@@ -34,6 +34,8 @@ P7_URL_OHNE_KURS = f"{P}/pluginfile.php/77/course/overviewfiles/bild.png"
 P7_URL_FEEDBACK = f"{P}/pluginfile.php/55/assignfeedback_editpdf/stamps/0/stempel.png"
 V1_URL = f"{V}/media/embed?key={secrets.token_hex(16)}&width=720&height=405&autoplay=false"
 V1_URL_FREMD = f"{V}/media/embed?key={secrets.token_hex(16)}&fremd=1"
+V3_URL_ANDERS = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}&neu=1"
+P7_URL_AUS_P3 = f"{P}/pluginfile.php/88/course/overviewfiles/kursbild.png"
 V2_URL = f"{V}/media/playercomm?action=mediaview&context=embeded&id=4711&token={secrets.token_hex(16)}"
 V3_URL = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}"
 C7_URL = "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.token_hex(24)
@@ -71,6 +73,8 @@ def basis(k: Kontext) -> None:
     k.merke_link(V1_URL_FREMD, Herkunft(regel="P5", kurs=1))
     k.merke_link(V2_URL, Herkunft(regel="V1", kurs=1))
     k.merke_link(V3_URL, Herkunft(regel="V2", kurs=1))
+    k.merke_link(V3_URL_ANDERS, Herkunft(regel="V1", kurs=1))
+    k.merke_link(P7_URL_AUS_P3, Herkunft(regel="P3", kurs=1))
     k.merke_link(C7_URL, Herkunft(regel="C5"))
     k.merke_link(YT_LINK, Herkunft(regel="P5", kurs=1))
     k.merke_link(YT_EMBED_LEHREND, Herkunft(regel="P5", kurs=2))
@@ -276,7 +280,11 @@ FAELLE: list[Fall] = [
     # §1.1 Schema, Port, Host, Label
     nein("http statt https", "P3", F.POLICY_SCHEMA, "GET", "http://panda.uni-paderborn.de/my/courses.php"),
     nein("Port 8443", "P3", F.POLICY_PORT, "GET", "https://panda.uni-paderborn.de:8443/my/courses.php"),
-    nein("Port 443 ausgeschrieben", "P3", F.POLICY_URL, "GET", "https://panda.uni-paderborn.de:443/my/courses.php"),
+    ok("Port 443 ausgeschrieben", "P3", "GET", "https://panda.uni-paderborn.de:443/my/courses.php"),
+    ok("Port 443 mit Herkunft", "P7", "GET", P7_URL.replace("panda.uni-paderborn.de", "panda.uni-paderborn.de:443"), kurs=1),
+    nein("Port 443 mit Großschreibung", "P3", F.POLICY_URL, "GET", "https://PANDA.uni-paderborn.de:443/my/courses.php"),
+    ok("Fragment wird nicht gesendet", "P3", "GET", "https://panda.uni-paderborn.de/my/courses.php#inhalt"),
+    ok("P7 mit Fragment aus Herkunft ohne Fragment", "P7", "GET", P7_URL + "#page=2", kurs=1),
     nein("IP-Adresse", None, F.POLICY_HOST, "GET", "https://131.234.0.1/my/courses.php"),
     nein("Zugangsdaten in URL", "P3", F.POLICY_URL, "GET", "https://nutzer@panda.uni-paderborn.de/my/courses.php"),
     nein("Label-Trick evilgooglevideo", None, F.POLICY_HOST, "GET", "https://evilgooglevideo.com/videoplayback?id=1", vorbereitung=ytdlp),
@@ -387,6 +395,7 @@ FAELLE: list[Fall] = [
     nein("P6 Kurs lehrend", "P6", F.ROLLE_FEHLT, "GET", f"{P}/mod/forum/view.php?id=201", kurs=2),
     # P7, Kursbindung
     ok("P7 mit Range", "P7", "GET", P7_URL, kurs=1, headers={"Range": "bytes=100-"}),
+    ok("P7 Link aus P3-Antwort", "P7", "GET", P7_URL_AUS_P3, kurs=1),
     ok("P7 forcedownload", "P7", "GET", P7_URL + "?forcedownload=1", kurs=1, vorbereitung=lambda k: k.merke_link(P7_URL + "?forcedownload=1", Herkunft(regel="P5", kurs=1))),
     nein("P7 nur aus Kurs lehrend gemerkt", "P7", F.ROLLE_FEHLT, "GET", P7_URL_KURS2, kurs=2),
     nein("P7 nur aus Kurs unklar gemerkt", "P7", F.ROLLE_FEHLT, "GET", P7_URL_KURS2, kurs=3, vorbereitung=lambda k: k.merke_link(P7_URL_KURS2, Herkunft(regel="P4", kurs=3))),
@@ -451,6 +460,9 @@ FAELLE: list[Fall] = [
     ok("V1 aus P5-vimp", "V1", "GET", V1_URL, kurs=1),
     ok("V2 aus V1", "V2", "GET", V2_URL, kurs=1),
     ok("V3 aus V2 mit Range", "V3", "GET", V3_URL, kurs=1, headers={"Range": "bytes=0-"}),
+    ok("V3 unverändert mit weiterem Parameter", "V3", "GET", V3_URL_ANDERS, kurs=1),
+    nein("V3 doppelter Parameter", "V3", F.PARAMETER_DOPPELT, "GET", V3_URL + "&token=x", kurs=1,
+         vorbereitung=lambda k: k.merke_link(V3_URL + "&token=x", Herkunft(regel="V2", kurs=1))),
     nein("V1 fremder Parametername", "V1", F.PARAMETER_UNBEKANNT, "GET", V1_URL_FREMD, kurs=1),
     nein("V1 ohne Herkunft", "V1", F.HERKUNFT_FEHLT, "GET", f"{V}/media/embed?key={secrets.token_hex(16)}", kurs=1),
     nein("V2 ohne Herkunft", "V2", F.HERKUNFT_FEHLT, "GET", f"{V}/media/playercomm?action=mediaview&context=embeded&id=1&token=t", kurs=1),
@@ -485,6 +497,12 @@ FAELLE: list[Fall] = [
     nein("C2 fremde Session-Nummer", "C2", F.PAUL_SITZUNG, "GET", paul("STARTPAGE_DISPATCH", "000434", sitzung=FREMDE_SITZUNG)),
     nein("C2 falsche Menü-ID", "C2", F.PAUL_SITZUNG, "GET", paul("MLSSTART", "000019")),
     nein("C3 fremdes Zusatzelement", "C3", F.PAUL_SITZUNG, "GET", paul("EXAMREGISTRATION", "000534", "-Xboese")),
+    ok("C2 Zusatzelement aus PAUL-Weiterleitung", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434", "-N0", "-Xfrei"),
+       ursprung=redirect_von("C1")),
+    ok("C3 Zusatzelement aus PAUL-Link", "C3", "GET", paul("EXAMREGISTRATION", "000534", "-Xlink"),
+       vorbereitung=lambda k: k.merke_link(paul("EXAMREGISTRATION", "000534", "-Xlink"), Herkunft(regel="C2"))),
+    nein("C2 Zusatzelement aus Nicht-PAUL-Weiterleitung", "C2", F.PAUL_SITZUNG, "GET",
+         paul("STARTPAGE_DISPATCH", "000434", "-Xfrei"), ursprung=redirect_von("A4")),
     nein("C4 ohne Sitzung im Kontext", "C4", F.PAUL_SITZUNG, "GET", paul("SCHEDULER_EXPORT", "000441"), vorbereitung=lambda k: k.setze_paul_sitzung(FREMDE_SITZUNG)),
     nein("C2 Zusatzparameter", "C2", F.PARAMETER_UNBEKANNT, "GET", paul("MLSSTART", "000434") + "&x=1"),
     nein("C5 Zusatzfeld", "C5", F.PARAMETER_UNBEKANNT, "POST", C, form={**C5_FORM, "extra": "1"}),
