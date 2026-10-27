@@ -390,3 +390,15 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
       `verzeichnis_nicht_beschreibbar`, `verzeichnis_nicht_lesbar`. Compose-Bind-Mounts in Langform
       mit `create_host_path: false`.
     - Architekturtest löst Importaliase auf und meldet `__import__`/`importlib.import_module`.
+11. **Code-Review 2 (Codex):**
+    - Ströme: `StromPruefer` dekodiert jede Sicht fortlaufend (roh, Prozentcodes, HTML-Entitäten,
+      JSON-Escapes) und hält unvollständige Kodierungen am Chunk-Ende zurück; ein fester
+      Rohbyte-Puffer reichte nicht (HTML-Entitäten mit führenden Nullen sind unbegrenzt lang).
+      Eine offene Kodierung über 64 KiB scheitert geschlossen.
+    - Kurzer Cookie-Wert (1–3 Byte): Antwort wird nicht freigegeben, Lauf bricht ab
+      (`secret_zu_kurz`, Exit 1), keiner ihrer Cookies wird gespeichert. Gilt für alle Hosts; ob
+      ViMP oder YouTube kurze Cookies setzen, klärt der Live-Check (F) bzw. E.
+    - P7-Herkunft nur aus einer Regel mit erlaubter Variante (`ERLAUBTE_ANTWORT_REGELN`, ohne P12
+      und C6); `None` und unbekannte Regeln zählen nicht.
+    - ffmpeg-Pfade: Unicode erlaubt; ausgeschlossen nur Protokollpräfix, führendes `-`, `%`
+      (Bildfolgenmuster), Steuer- und Formatzeichen, leere, `.`- und `..`-Segmente.
