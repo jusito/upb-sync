@@ -17,6 +17,14 @@ class NetzFehler(Exception):
         self.art = art
 
 
+class AntwortZurueckgehalten(Exception):
+    """Antwort gesendet, aber nicht freigegeben; der Lauf ist abgebrochen. Trägt nur den Fehlercode."""
+
+    def __init__(self, fehler) -> None:
+        super().__init__(fehler.value)
+        self.fehler = fehler
+
+
 class AntwortZuGross(Exception):
     """Mehr Bytes als `max_bytes`."""
 

@@ -8,7 +8,7 @@ import pytest
 
 from hilfen.policy_faelle import FAELLE, P, P7_URL, V1_URL, YT_LINK, Fall
 from panda_sync.ausgabe.fehler import Fehler
-from panda_sync.netz.client import NetzFehler, PolicyAbgelehnt
+from panda_sync.netz.client import AntwortZurueckgehalten, NetzFehler, PolicyAbgelehnt
 from panda_sync.netz.antwort import AntwortZuGross
 
 
@@ -126,11 +126,26 @@ def test_ungueltige_url_wird_abgelehnt(netz):
     assert netz.stand() == vorher
 
 
-def test_kurzer_cookie_wert_wird_gemeldet(netz):
-    netz.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": "flag=1; path=/"})
-    with netz.client.senden("GET", f"{P}/my/courses.php"):
-        pass
+@pytest.mark.parametrize("wert", ["1", "ab", "x9z"])
+def test_kurzer_cookie_wert_bricht_lauf_ab_vor_freigabe(netz, wert):
+    netz.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php",
+                      header={"Set-Cookie": f"flag={wert}; path=/"}, body=f"Inhalt {wert}".encode())
+    with pytest.raises(AntwortZurueckgehalten) as info:
+        netz.client.senden("GET", f"{P}/my/courses.php")
+    assert info.value.fehler == Fehler.SECRET_ZU_KURZ
+    assert wert not in str(info.value) + repr(info.value.args)
+    assert netz.kontext.abgebrochen == Fehler.SECRET_ZU_KURZ
     assert any(z.get("fehler") == Fehler.SECRET_ZU_KURZ for z in netz.logzeilen())
+    vorher = netz.stand()
+    with pytest.raises(PolicyAbgelehnt) as info:
+        netz.client.senden("GET", f"{P}/my/courses.php")
+    assert info.value.fehler == Fehler.LAUF_ABGEBROCHEN
+    assert netz.stand() == vorher
+
+
+def test_leerer_cookie_wert_loescht_ohne_abbruch(netz):
+    netz.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php",
+                      header={"Set-Cookie": "MoodleSessionupblms=; Max-Age=0; path=/"})
     with netz.client.senden("GET", f"{P}/my/courses.php"):
         pass
-    assert netz.server.anfragen[-1].header.get("Cookie") == "flag=1"
+    assert netz.kontext.abgebrochen is None

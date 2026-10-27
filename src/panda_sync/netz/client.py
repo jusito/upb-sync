@@ -16,12 +16,12 @@ from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
 from panda_sync.geheim.register import SecretRegister, SecretZuKurz
 from panda_sync.netz import policy, regeln
-from panda_sync.netz.antwort import Antwort, AntwortZuGross, NetzFehler
+from panda_sync.netz.antwort import Antwort, AntwortZuGross, AntwortZurueckgehalten, NetzFehler
 from panda_sync.netz.kontext import Kontext, Ursprung
 from panda_sync.netz.transport import Transport
 
 __all__ = [
-    "PolicyClient", "PolicyAbgelehnt", "NetzFehler", "AntwortZuGross", "Antwort",
+    "PolicyClient", "PolicyAbgelehnt", "NetzFehler", "AntwortZuGross", "AntwortZurueckgehalten", "Antwort",
     "KetteBeendet", "ZielNurGelesen", "ZielAbgelehnt",
 ]
 
@@ -137,14 +137,22 @@ class PolicyClient:
                                 fehler=Fehler.NETZ_TIMEOUT if art == "timeout" else Fehler.NETZ_FEHLER)
             raise NetzFehler(art)
 
-        self._uebernimm_cookies(host, response)
+        if not self._uebernimm_cookies(host, response):
+            # Ein Cookie-Wert unter 4 Byte ist als Secret nicht erkennbar: Antwort nicht freigeben, Lauf abbrechen
+            response.close()
+            self._kontext.abbrechen(Fehler.SECRET_ZU_KURZ)
+            self._protokolliere(methode=methode, host=host, stufe="fehler", regel=regel.id,
+                                status=response.status_code, dauer_ms=dauer_ms, fehler=Fehler.SECRET_ZU_KURZ)
+            raise AntwortZurueckgehalten(Fehler.SECRET_ZU_KURZ)
         self._protokolliere(methode=methode, host=host, regel=regel.id, status=response.status_code,
                             dauer_ms=dauer_ms)
         return Antwort(response, methode=methode, url=str(request.url), regel=regel.id,
                        kette=ursprung.kette if ursprung is not None else regel.id, ursprung=ursprung,
                        ziel_nur_lesen=regel.ziel_nur_lesen)
 
-    def _uebernimm_cookies(self, host: str, response: httpx.Response) -> None:
+    def _uebernimm_cookies(self, host: str, response: httpx.Response) -> bool:
+        """Registriert und speichert Cookies; False, wenn ein Wert zu kurz zum Erkennen ist (nichts gespeichert)."""
+        neue = []
         for zeile in response.headers.get_list("set-cookie"):
             paar, _, attribute = zeile.partition(";")
             name, sep, wert = paar.strip().partition("=")
@@ -152,16 +160,19 @@ class PolicyClient:
                 continue
             try:
                 self._register.merke(wert)
-            except SecretZuKurz:  # nicht still verwerfen: melden, Cookie bleibt nur im Speicher
-                self._protokolliere(methode="", host=host, stufe="warnung", fehler=Fehler.SECRET_ZU_KURZ)
+            except SecretZuKurz:
+                return False
+            neue.append((name, wert, attribute))
+        for name, wert, attribute in neue:
             if regeln.ist_y_host(host):
                 continue  # Policy §1.8: an Y-Hosts gehen keine Cookies, also auch keine speichern
             geloescht = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
             jar = self._cookies.setdefault(host, {})
-            if geloescht:
+            if geloescht or not wert:
                 jar.pop(name, None)
             else:
                 jar[name] = wert
+        return True
 
     # Weiterleitungen, Policy §1.6
 
