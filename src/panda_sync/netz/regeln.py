@@ -151,8 +151,8 @@ class PraeferenzOk:
 
 @dataclass(frozen=True)
 class AusHerkunft:
-    """Die URL steht als Link in einer Antwort dieser Regeln (None: jeder erlaubten Antwort),
-    bei Kursbindung im selben Kurs."""
+    """Die URL steht als Link in einer Antwort dieser Regeln (None: einer Regel aus
+    `ERLAUBTE_ANTWORT_REGELN`), bei Kursbindung im selben Kurs."""
 
     regeln: frozenset[str] | None
     kursgebunden: bool = False
@@ -442,6 +442,9 @@ REGELN: tuple[Regel, ...] = (
     Regel("Y3", (PLATZHALTER_GOOGLEVIDEO,), "GET", "/videoplayback", "request-policy.md §2.6 Y3",
           query=None, range=True, bedingungen=(YtDlpAufruf(), AusHerkunft(frozenset({"Y1", "Y2"}), ytdlp=True))),
 )
+
+# Regel-IDs, deren Antwort erlaubt sein kann: mindestens eine Variante ist nicht gesperrt (also ohne P12, C6)
+ERLAUBTE_ANTWORT_REGELN = frozenset(r.id for r in REGELN if r.gesperrt is None)
 
 # Ausdrücklich verboten (request-policy.md §2.1, §2.4); nur für den Fehlercode
 VERBOTENE_PFADE = frozenset((

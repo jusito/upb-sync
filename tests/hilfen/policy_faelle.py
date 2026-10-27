@@ -36,6 +36,7 @@ V1_URL = f"{V}/media/embed?key={secrets.token_hex(16)}&width=720&height=405&auto
 V1_URL_FREMD = f"{V}/media/embed?key={secrets.token_hex(16)}&fremd=1"
 V3_URL_ANDERS = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}&neu=1"
 P7_URL_AUS_P3 = f"{P}/pluginfile.php/88/course/overviewfiles/kursbild.png"
+P7_URL_HERKUNFT_PRUEFUNG = f"{P}/pluginfile.php/89/course/section/0/pruefung.pdf"
 V2_URL = f"{V}/media/playercomm?action=mediaview&context=embeded&id=4711&token={secrets.token_hex(16)}"
 V3_URL = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}"
 C7_URL = "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.token_hex(24)
@@ -396,6 +397,11 @@ FAELLE: list[Fall] = [
     # P7, Kursbindung
     ok("P7 mit Range", "P7", "GET", P7_URL, kurs=1, headers={"Range": "bytes=100-"}),
     ok("P7 Link aus P3-Antwort", "P7", "GET", P7_URL_AUS_P3, kurs=1),
+    *[
+        nein(f"P7 Herkunft mit Regel {regel!r}", "P7", F.HERKUNFT_FEHLT, "GET", P7_URL_HERKUNFT_PRUEFUNG, kurs=1,
+             vorbereitung=lambda k, regel=regel: k.merke_link(P7_URL_HERKUNFT_PRUEFUNG, Herkunft(regel=regel, kurs=1)))
+        for regel in (None, "X99", "P12", "C6")
+    ],
     ok("P7 forcedownload", "P7", "GET", P7_URL + "?forcedownload=1", kurs=1, vorbereitung=lambda k: k.merke_link(P7_URL + "?forcedownload=1", Herkunft(regel="P5", kurs=1))),
     nein("P7 nur aus Kurs lehrend gemerkt", "P7", F.ROLLE_FEHLT, "GET", P7_URL_KURS2, kurs=2),
     nein("P7 nur aus Kurs unklar gemerkt", "P7", F.ROLLE_FEHLT, "GET", P7_URL_KURS2, kurs=3, vorbereitung=lambda k: k.merke_link(P7_URL_KURS2, Herkunft(regel="P4", kurs=3))),

@@ -439,7 +439,7 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
         case R.AusHerkunft(regeln=quellen, kursgebunden=kursgebunden, ytdlp=ytdlp):
             aufruf = kontext.aktueller_aufruf
             if not any(
-                (quellen is None or h.regel in quellen)
+                h.regel in (R.ERLAUBTE_ANTWORT_REGELN if quellen is None else quellen)
                 and (not kursgebunden or (kurs is not None and h.kurs == kurs))
                 and (not ytdlp or (aufruf is not None and h.aufruf == aufruf.id and h.video == aufruf.video))
                 for h in kontext.herkuenfte(str(request.url))
