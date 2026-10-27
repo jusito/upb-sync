@@ -320,25 +320,40 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
 5. **`PolicyClient.senden(..., headers=...)`** für den yt-dlp-Handler (E). Vom Aufrufer gesetzte
    `Cookie`-Header an Nicht-Y-Hosts lehnt der Client ab (`header_unzulaessig`); Cookies setzt nur
    der Client.
-6. **Auslegungen, wo Plan oder Policy offen waren (jeweils die engere Lesart):**
-   - Ändert `httpx.URL` die Eingabe (Großschreibung, `..`, `:443`, IDN, Leerzeichen), wird der
-     Request abgelehnt (`policy_url`).
-   - Abgelehnte Requests loggen als `regel` die Kandidatenregel nach Host und Pfad; bei fremdem
-     Host gibt es keine `regel`.
-   - P11: `core_calendar_get_calendar_monthly_view` und `…_upcoming_view` mit `courseid` ≠ 1
-     (SITEID) nur bei Rolle studierend; `mod_forum_get_discussion_posts` nur mit `kurs` und Rolle
-     studierend (§1.12). Alle `args` außer `sort` sind Pflicht. JSON-Typen exakt (`int`, `bool`).
-   - P13 vor der Rolle einmal je Kurs, danach nur bei Rolle studierend.
-   - A4 nur als Redirect-Ziel von A3; A2 ohne Bedingung.
-   - Y1 `/watch?v=` und Y2 `videoId` müssen das Video des offenen Aufrufs sein; Y2-Body ohne
-     Schlüssel mit `cookie`, `authorization`, `password`, `sapisid`, `oauth`.
-   - P7-Herkunft aus Antworten von P4, P5, P6, P11, P13. V3-Query: `format`, `token` und rein
-     numerische Namen.
-   - PAUL-Zusatzelemente in `ARGUMENTS`: `-A<dd.mm.yyyy>`, `-AN`, `-AP`, `-N<1–15 Ziffern>`,
-     sonst nur, wenn die URL als Link einer C-Antwort gemerkt ist.
-   - 307/308 nur nach GET; keine Regel erlaubt sie nach POST.
-   - Ein Request-Body als Strom wird abgelehnt (Bytes vor dem Senden nicht prüfbar).
+6. **Auslegungen, wo Plan oder Policy offen waren.** Nach Code-Review 1 gegen den Vertrag geprüft.
+   *Angeglichen*, weil sie erlaubte Abrufe verhinderten:
+   - Ausgeschriebenes `:443` ist gleichwertig zur URL ohne Port (§1.1).
+   - Ein URL-Fragment wird nie gesendet und führt nicht mehr zur Ablehnung; Links werden ohne
+     Fragment gemerkt.
+   - P7: Link aus *jeder* erlaubten Antwort desselben Kurses mit Rolle studierend (§2.1 P7), also
+     auch aus P3; vorher nur P4, P5, P6, P11, P13.
+   - V3 „unverändert aus der V1/V2-Antwort“: die beobachteten Namen (`format`, `token`, Zahl) sind
+     keine Positivliste mehr; Regel 4 (doppelte Namen) gilt weiter.
+   - PAUL-Zusatzelemente in `ARGUMENTS` auch nach einer Weiterleitung von einer PAUL-Seite (§2.4),
+     nicht nur aus gemerkten Links.
+
+   *Behalten*, weil sie nur Unerlaubtes zusätzlich absichern:
+   - Ändert `httpx.URL` die Eingabe sonst (Großschreibung, `..`, IDN, rohe Leerzeichen), wird
+     abgelehnt (`policy_url`). §1.1 „Host exakt“, §1.3 „kein `..`“; Plan §4 listet Großschreibung
+     als Ablehnfall. Links aus HTML sind kodiert; der Adapter übergibt sie so.
+   - P11 kursgebundene Funktionen (Kalender mit `courseid` ≠ 1, Forumbeiträge) nur bei Rolle
+     studierend: §1.12 erlaubt vor der Rollenprüfung nur `get_state`, `check_updates` und P13;
+     Lehrenden- und unklare Kurse werden nach D38 nicht synchronisiert.
+   - P11-`args` sind Pflicht (außer `sort`): fehlende Werte setzt Moodle auf Vorgaben außerhalb der
+     Policy (`sortdirection=DESC`, `includenavigation=true`); ein Adapter kann sie immer angeben.
+   - P13 nach der Rollenprüfung nur bei Rolle studierend: kein erlaubter Ablauf braucht P13 in
+     einem nicht synchronisierten Kurs (D38).
+   - A4 zusätzlich nur als Redirect-Ziel von A3.
+   - Y1 `/watch?v=` und Y2 `videoId` = Video des offenen Aufrufs; Y2-Body ohne Schlüssel mit
+     `cookie`, `authorization`, `password`, `sapisid`, `oauth` (§2.6, spec.md §3: nur in PANDA
+     verlinkte Videos, ohne Anmeldedaten).
+   - Header an Nicht-Y-Hosts nur aus einer festen Liste (`host`, `accept`, `accept-encoding`,
+     `connection`, `user-agent`, `content-length`, `content-type`, `cookie`, `range` wo erlaubt);
+     bedingte Requests sind ungetestet (O8). E erweitert die Liste bei Bedarf, reviewpflichtig.
+   - 307/308 nur nach GET; Request-Body als Strom abgelehnt (Bytes vor dem Senden nicht prüfbar).
    - Exit-Code bei leerer Bereichsliste: 1 (nichts gelesen).
+   - Abgelehnte Requests loggen als `regel` die Kandidatenregel nach Host und Pfad; bei fremdem
+     Host gibt es keine `regel` (keine Einschränkung, nur Logging).
 7. **Testdaten und Pre-Commit-Hook:** Der Hook meldet jedes `-N` mit 15 Ziffern als
    PAUL-Session und `password=…` als Zuweisung. Darum ist die Semester-ID im PAUL-Testfall
    gekürzt (`-N15178`) und die Feldnamen `password`/`Password` stehen in `regeln.py` als
@@ -347,11 +362,31 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
    (Zeile 46): `grep` ohne Treffer unter `pipefail`, wenn das Dockerfile kein `.sh` referenziert.
    Eine Kopie mit `|| true` an dieser Zeile meldet `[check-dockerfile-style][INFO] ok: Dockerfile`.
    Das Skill-Skript ist unverändert; die Korrektur gehört in den Skill.
-9. **Schritt 12, Abnahme aus frischem Klon (`/tmp/ap-a-frisch`):**
+9. **Schritt 12, Abnahme aus frischem Klon (`/tmp/ap-a-frisch`), nach Code-Review 1 wiederholt:**
    - `command -v uv` über `--entrypoint sh` lehnt die Sandbox dieser Sitzung ab; geprüft mit
      `docker compose run --rm --entrypoint /usr/bin/which sync uv` → Exit 1, keine Ausgabe.
-   - `docker compose run --rm sync` mit Standard-UID 1000 endet auf diesem Host (Nutzer 1001)
-     mit Exit 1 (`interner_fehler`, `logs/` gehört 1001 mit 0750). Mit
-     `SYNC_UID=$(id -u) SYNC_GID=$(id -g)` wie im README: Exit 4, `zugang_fehlt` in `logs/`.
-   - Ein `docker compose run` ohne vorheriges `prepare_host_dirs.sh` legt die Bind-Verzeichnisse
-     als root an (im Worktree beobachtet, leer, entfernt).
+   - Nach `prepare_host_dirs.sh .` mit `SYNC_UID=$(id -u) SYNC_GID=$(id -g)`: Exit 4,
+     `zugang_fehlt` in `logs/`, `data/` und `state/` leer.
+   - Mit Standard-UID 1000 (dieser Host: Nutzer 1001): Exit 4 mit
+     `schritt=pruefe_<dir> fehler=verzeichnis_nicht_beschreibbar` bzw. `…_nicht_lesbar` je
+     Verzeichnis (vor Review: Exit 1, `interner_fehler`).
+   - Ohne vorbereitete Verzeichnisse startet Compose den Container nicht (`create_host_path:
+     false`): `bind source path does not exist: …/data`, Exit 1 von Compose; es entsteht kein
+     Verzeichnis (vor Review: Docker legte sie als root an).
+10. **Code-Review 1 (Codex), Änderungen über den Plan hinaus:**
+    - `unterprozess.py`: fachlich enge Schnittstelle `FfmpegAufruf(eingabe, ausgabe, audio)` statt
+      freier Argumentliste; die Argumente baut das Modul (D12/D20, Notizen §3), `fuehre_aus`
+      prüft vor jedem Start erneut. `aufruf()` und `fuehre_aus()` bekommen Register und Wurzeln.
+    - `SecretRegister`: sucht zusätzlich in prozentdekodierter, code-normalisierter und
+      HTML-dekodierter Sicht und nach JSON-Formen; `enthaelt_struktur` prüft strukturierte Werte vor
+      der Serialisierung (`Ablage.schreibe_json`, State, Log). Secrets unter 4 Byte werfen
+      `SecretZuKurz` (Secret-Datei → Exit 4; kurzer Cookie-Wert → `secret_zu_kurz` im Log).
+    - Kontext-Fakten: `ordne_cm_zu(cmid, kurs, typ)` (Typ aus `module`); `binde_a4(url)` setzt der
+      Client beim Senden von A3 aus dessen `ReturnUrl`. `check_updates` nur für bekannte `quiz`/
+      `assign` des Kurses, A4 nur exakt die gebundene URL.
+    - Policy: `Host`-Header muss genau der Host der URL sein; JSON ohne doppelte Schlüssel und
+      ohne NaN/Infinity.
+    - CLI: Verzeichnisprüfung vor dem Log, Exit 4 mit `verzeichnis_fehlt`,
+      `verzeichnis_nicht_beschreibbar`, `verzeichnis_nicht_lesbar`. Compose-Bind-Mounts in Langform
+      mit `create_host_path: false`.
+    - Architekturtest löst Importaliase auf und meldet `__import__`/`importlib.import_module`.
