@@ -153,14 +153,7 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ## 2. Pfade (AP A)
 
-- Bereinigung:
-  - Steuerzeichen (auch `\x0b`), `\xa0`, weiche Trennstriche und doppeltes
-    HTML-Escaping (`&amp;amp;`) entfernen; `/` ersetzen.
-  - Namen aus `h3.sectionname a` bzw. `.instancename` ohne `.accesshide`.
-- Segment höchstens 120 Byte; das ID-Suffix bleibt immer erhalten.
-- Namenskollision innerhalb einer Aktivität: `~<8 Hex>` aus dem SHA-256 des
-  Quellpfads anhängen.
-- `NN` zweistellig nach DOM-Reihenfolge.
+Übernommen in [AP-A.md](AP-A.md) §2.4 und umgesetzt in `src/panda_sync/ablage/pfade.py`.
 
 ## 3. Downloads und Wiederaufnahme (AP E)
 
@@ -183,18 +176,8 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ## 4. Log- und State-Schema (AP A)
 
-- **Log** (JSON Lines) mit nur diesen Feldern: `zeit` (UTC), `lauf`,
-  `stufe`, `quelle`, `schritt`, `regel` (ID aus request-policy.md), `methode`,
-  `host`, `ids` (numerische Quell-IDs, LV-Nummern, Semester-IDs), `status`,
-  `dauer_ms`, `bytes`, `fehler` (Code aus festem Katalog), `ort`
-  (Code-Stelle), `kennzahl`, `wert`, `vergleich`, `anzahl`.
-- **State** mit nur diesen Feldern:
-  - je Datei: Quellpfad ohne Query (PANDA `pluginfile`), `ETag`, Größe,
-    `Last-Modified`, SHA-256 der lokalen Datei, lokaler Pfad;
-  - Quell-IDs und Semesterzuordnung;
-  - Abrufzeiten und abgedeckte Intervalle je Teilquelle;
-  - Health-Kennzahlen und zurückgestellte Löschungen;
-  - Zeit und Exit-Code der letzten Läufe.
+Übernommen in [AP-A.md](AP-A.md) §2.3 und umgesetzt in `src/panda_sync/ausgabe/log.py`
+(Positivliste) und `src/panda_sync/ablage/state.py`.
 
 ## 5. Testfälle (AP A bis E; Fixtures `tests/fixtures/`, lokaler Mock)
 

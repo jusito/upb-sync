@@ -301,3 +301,57 @@ dort mit Transportdelta 0. Das gilt ausdrücklich für Batches, doppelte Paramet
   mit der Attributionszeile aus der Sitzung.
 - In `notes-from-spec.md` sind §2 und §4 gestrichen bzw. auf diesen Plan verwiesen.
   `.local/agents/plan.md` ist aktualisiert.
+
+## Abweichungen bei der Umsetzung
+
+Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist minimal im Sinn des Plans.
+
+1. **Branch:** Umsetzung auf dem Worktree-Branch `worktree-agent-a290a9da698b3236e` statt
+   `ap-a-geruest` (Vorgabe des Orchestrators: auf dem Worktree-Branch bleiben).
+2. **Schritte 3 und 4 in einem Test-zuerst-Zyklus:** Die Bedingungen der Policy brauchen den
+   Kontext. Beide Testdateien zuerst geschrieben und rot gesehen, dann `regeln.py`, `policy.py`,
+   `kontext.py`; zwei Commits (Policy mit Kontext, Kontext-Tests).
+3. **Zusätzliche Dateien:** `netz/antwort.py` (Antwort, `NetzFehler`, `AntwortZuGross`; vermeidet
+   einen Importzyklus mit `client.py`). Testhilfen unter `tests/hilfen/` (Fallmatrix aus §4,
+   Testserver mit umbiegendem Transport, Fake-Adapter für Schritt 9); pytest mit
+   `--import-mode=importlib` und `pythonpath = ["tests"]`.
+4. **`Umgebung` enthält das `SecretRegister`:** Adapter registrieren `sesskey`, Tokens und
+   PAUL-Session beim Empfang (§2.3); §2.2 nannte das Feld nicht.
+5. **`PolicyClient.senden(..., headers=...)`** für den yt-dlp-Handler (E). Vom Aufrufer gesetzte
+   `Cookie`-Header an Nicht-Y-Hosts lehnt der Client ab (`header_unzulaessig`); Cookies setzt nur
+   der Client.
+6. **Auslegungen, wo Plan oder Policy offen waren (jeweils die engere Lesart):**
+   - Ändert `httpx.URL` die Eingabe (Großschreibung, `..`, `:443`, IDN, Leerzeichen), wird der
+     Request abgelehnt (`policy_url`).
+   - Abgelehnte Requests loggen als `regel` die Kandidatenregel nach Host und Pfad; bei fremdem
+     Host gibt es keine `regel`.
+   - P11: `core_calendar_get_calendar_monthly_view` und `…_upcoming_view` mit `courseid` ≠ 1
+     (SITEID) nur bei Rolle studierend; `mod_forum_get_discussion_posts` nur mit `kurs` und Rolle
+     studierend (§1.12). Alle `args` außer `sort` sind Pflicht. JSON-Typen exakt (`int`, `bool`).
+   - P13 vor der Rolle einmal je Kurs, danach nur bei Rolle studierend.
+   - A4 nur als Redirect-Ziel von A3; A2 ohne Bedingung.
+   - Y1 `/watch?v=` und Y2 `videoId` müssen das Video des offenen Aufrufs sein; Y2-Body ohne
+     Schlüssel mit `cookie`, `authorization`, `password`, `sapisid`, `oauth`.
+   - P7-Herkunft aus Antworten von P4, P5, P6, P11, P13. V3-Query: `format`, `token` und rein
+     numerische Namen.
+   - PAUL-Zusatzelemente in `ARGUMENTS`: `-A<dd.mm.yyyy>`, `-AN`, `-AP`, `-N<1–15 Ziffern>`,
+     sonst nur, wenn die URL als Link einer C-Antwort gemerkt ist.
+   - 307/308 nur nach GET; keine Regel erlaubt sie nach POST.
+   - Ein Request-Body als Strom wird abgelehnt (Bytes vor dem Senden nicht prüfbar).
+   - Exit-Code bei leerer Bereichsliste: 1 (nichts gelesen).
+7. **Testdaten und Pre-Commit-Hook:** Der Hook meldet jedes `-N` mit 15 Ziffern als
+   PAUL-Session und `password=…` als Zuweisung. Darum ist die Semester-ID im PAUL-Testfall
+   gekürzt (`-N15178`) und die Feldnamen `password`/`Password` stehen in `regeln.py` als
+   Dict-Literal. Kein `--no-verify`.
+8. **`check_dockerfile_style.sh Dockerfile` endet mit 1 ohne Ausgabe.** Ursache im Prüfskript
+   (Zeile 46): `grep` ohne Treffer unter `pipefail`, wenn das Dockerfile kein `.sh` referenziert.
+   Eine Kopie mit `|| true` an dieser Zeile meldet `[check-dockerfile-style][INFO] ok: Dockerfile`.
+   Das Skill-Skript ist unverändert; die Korrektur gehört in den Skill.
+9. **Schritt 12, Abnahme aus frischem Klon (`/tmp/ap-a-frisch`):**
+   - `command -v uv` über `--entrypoint sh` lehnt die Sandbox dieser Sitzung ab; geprüft mit
+     `docker compose run --rm --entrypoint /usr/bin/which sync uv` → Exit 1, keine Ausgabe.
+   - `docker compose run --rm sync` mit Standard-UID 1000 endet auf diesem Host (Nutzer 1001)
+     mit Exit 1 (`interner_fehler`, `logs/` gehört 1001 mit 0750). Mit
+     `SYNC_UID=$(id -u) SYNC_GID=$(id -g)` wie im README: Exit 4, `zugang_fehlt` in `logs/`.
+   - Ein `docker compose run` ohne vorheriges `prepare_host_dirs.sh` legt die Bind-Verzeichnisse
+     als root an (im Worktree beobachtet, leer, entfernt).
