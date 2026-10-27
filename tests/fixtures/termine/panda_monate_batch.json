@@ -1,0 +1,163 @@
+[
+  {
+    "error": false,
+    "data": {
+      "year": 2026,
+      "month": 10,
+      "weeks": [
+        {
+          "days": [
+            {
+              "events": [
+                {
+                  "id": 9000003,
+                  "name": "Aufgabe 3",
+                  "timestart": 1792771200,
+                  "timeduration": 0,
+                  "eventtype": "open",
+                  "modulename": "quiz",
+                  "course": {
+                    "id": 980010
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900003"
+                },
+                {
+                  "id": 9000004,
+                  "name": "Aufgabe 4",
+                  "timestart": 1792969140,
+                  "timeduration": 0,
+                  "eventtype": "close",
+                  "modulename": "quiz",
+                  "course": {
+                    "id": 980013
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900004"
+                },
+                {
+                  "id": 9000005,
+                  "name": "Aufgabe 5",
+                  "timestart": 1793401140,
+                  "timeduration": 0,
+                  "eventtype": "close",
+                  "modulename": "choice",
+                  "course": {
+                    "id": 980013
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/choice/view.php?id=9900005"
+                },
+                {
+                  "id": 9000010,
+                  "name": "Termin 10",
+                  "timestart": 1791626400,
+                  "timeduration": 0,
+                  "eventtype": "open",
+                  "modulename": "quiz",
+                  "course": {
+                    "id": 980001
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900010"
+                },
+                {
+                  "id": 9000011,
+                  "name": "Termin 11",
+                  "timestart": 1791712800,
+                  "timeduration": 0,
+                  "eventtype": "open",
+                  "modulename": "quiz",
+                  "course": {
+                    "id": 980001
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900011"
+                },
+                {
+                  "id": 9000012,
+                  "name": "Termin 12",
+                  "timestart": 1791799200,
+                  "timeduration": 0,
+                  "eventtype": "course",
+                  "modulename": "",
+                  "course": {
+                    "id": 980001
+                  }
+                },
+                {
+                  "id": 9000013,
+                  "name": "Termin 13",
+                  "timestart": 1791885600,
+                  "timeduration": 0,
+                  "eventtype": "user",
+                  "modulename": ""
+                },
+                {
+                  "id": 9000014,
+                  "name": "Termin 14",
+                  "timestart": 1791972000,
+                  "timeduration": 0,
+                  "eventtype": "due",
+                  "modulename": "assign",
+                  "course": {
+                    "id": 980001
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "error": false,
+    "data": {
+      "year": 2026,
+      "month": 11,
+      "weeks": [
+        {
+          "days": [
+            {
+              "events": [
+                {
+                  "id": 9000001,
+                  "name": "Aufgabe 1",
+                  "timestart": 1793660340,
+                  "timeduration": 0,
+                  "eventtype": "due",
+                  "modulename": "assign",
+                  "course": {
+                    "id": 980011
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001"
+                },
+                {
+                  "id": 9000002,
+                  "name": "Aufgabe 2",
+                  "timestart": 1794697140,
+                  "timeduration": 0,
+                  "eventtype": "due",
+                  "modulename": "assign",
+                  "course": {
+                    "id": 980011
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=9900002"
+                },
+                {
+                  "id": 9000006,
+                  "name": "Aufgabe 6",
+                  "timestart": 1795129200,
+                  "timeduration": 0,
+                  "eventtype": "opensubmission",
+                  "modulename": "workshop",
+                  "course": {
+                    "id": 980012
+                  },
+                  "url": "https://panda.uni-paderborn.de/mod/workshop/view.php?id=9900006"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

@@ -136,6 +136,10 @@ def test_erlaubte_stellen_nutzen_ihr_recht():
     "datei, einschub, art",
     [
         ("netz/client.py", "_x = httpx.Client()", "netz"),
+        ("termine/panda.py", "import socket", "netz"),
+        ("termine/ics.py", "from httpx import Client", "netz"),
+        ("termine/speicher.py", "open('/tmp/x', 'w')", "schreiben"),
+        ("termine/speicher.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),
         ("netz/policy.py", "from httpx import Client", "netz"),
         ("quellen/panda.py", "import socket", "netz"),
         ("quellen/paul.py", "import urllib.request", "netz"),

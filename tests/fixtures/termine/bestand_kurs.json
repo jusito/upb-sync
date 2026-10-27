@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "termine": [
+    {
+      "id": "panda:event:9200001",
+      "quelle": "panda",
+      "herkunft": [
+        "panda-ics"
+      ],
+      "typ": "sonstiges",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2026-09-27",
+        "ende": "2026-09-27"
+      },
+      "verbindlich": true,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z"
+    },
+    {
+      "id": "panda:event:9200002",
+      "quelle": "panda",
+      "herkunft": [
+        "panda-ics"
+      ],
+      "typ": "sonstiges",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2027-12-01",
+        "ende": "2027-12-01"
+      },
+      "verbindlich": true,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z"
+    },
+    {
+      "id": "panda:event:9200003",
+      "quelle": "panda",
+      "herkunft": [
+        "panda-ics"
+      ],
+      "typ": "sonstiges",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2026-10-28",
+        "ende": "2026-10-28"
+      },
+      "verbindlich": true,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z"
+    },
+    {
+      "id": "panda:cm:9900001:abgabe",
+      "quelle": "panda",
+      "herkunft": [
+        "panda-aufgabenseite"
+      ],
+      "typ": "abgabe",
+      "titel": "Synthetischer Termin",
+      "zeit": {
+        "art": "datum",
+        "start": "2026-10-28",
+        "ende": "2026-10-28"
+      },
+      "verbindlich": true,
+      "zuordnung": "offen",
+      "abgerufen": "2026-10-20T10:00:00Z",
+      "aktivitaet": 9900001,
+      "kurs": 980001
+    }
+  ]
+}

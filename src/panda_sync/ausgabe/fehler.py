@@ -68,6 +68,15 @@ class Fehler(StrEnum):
     # Ablage
     ABGABEN_GESCHUETZT = "abgaben_geschuetzt"
     PFAD_UNGUELTIG = "pfad_ungueltig"
+    # Termine (AP C; gemeinsam mit PAUL/Uni-Web)
+    ICS_UNGUELTIG = "ics_ungueltig"
+    MONATSANSICHT_UNBEKANNT = "monatsansicht_unbekannt"
+    ZEITZONE_UNBEKANNT = "zeitzone_unbekannt"
+    DATUM_UNLESBAR = "datum_unlesbar"
+    TERMIN_LABEL_UNBEKANNT = "termin_label_unbekannt"
+    TERMIN_ZEIT_ABWEICHUNG = "termin_zeit_abweichung"
+    TERMIN_MEHRDEUTIG = "termin_mehrdeutig"
+    TERMINE_BESTAND_UNGUELTIG = "termine_bestand_ungueltig"
     # Unterprozesse
     UNTERPROZESS_ABGELEHNT = "unterprozess_abgelehnt"
 
