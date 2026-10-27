@@ -117,7 +117,7 @@ def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
     try:
         for quelle in quellen:
             client = PolicyClient(kontext, log, register, transport, quelle=quelle.name)
-            umgebung = Umgebung(client, kontext, ablage, log, argumente.dry_run, zugang)
+            umgebung = Umgebung(client, kontext, ablage, log, register, argumente.dry_run, zugang)
             try:
                 bereiche.extend(quelle.synchronisiere(umgebung))
             except Exception as ausnahme:

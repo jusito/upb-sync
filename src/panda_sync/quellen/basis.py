@@ -6,6 +6,7 @@ from typing import Protocol
 from panda_sync.ablage.ablage import Ablage
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
+from panda_sync.geheim.register import SecretRegister
 from panda_sync.geheim.zugang import Zugang
 from panda_sync.lauf import Bereich, Zustand
 from panda_sync.netz.client import PolicyClient
@@ -18,6 +19,7 @@ class Umgebung:
     kontext: Kontext
     ablage: Ablage
     log: Log
+    register: SecretRegister  # Adapter registrieren sesskey, Tokens, PAUL-Session beim Empfang
     dry_run: bool
     zugang: Zugang | None = None
 
