@@ -14,6 +14,7 @@ Zielort und meldet `fehler=secret_in_ausgabe`.
   geplanten Operationen, statt sie auszuführen.
 """
 
+import json
 import os
 import secrets
 import shutil
@@ -91,6 +92,12 @@ class Ablage:
 
     # Schreiben
 
+    def schreibe_json(self, pfad: Path, daten) -> None:
+        """Prüft jeden Schlüssel und Wert vor der Serialisierung, dann wie `schreibe`."""
+        if self._register.enthaelt_struktur(daten):
+            self._secret_gefunden()
+        self.schreibe(pfad, json.dumps(daten, ensure_ascii=False, indent=1, sort_keys=True))
+
     def schreibe(self, pfad: Path, daten: bytes | str) -> None:
         roh = daten.encode("utf-8") if isinstance(daten, str) else bytes(daten)
         self.schreibe_strom(pfad, [roh])
@@ -105,7 +112,7 @@ class Ablage:
         ziel = Path(pfad)
         self._lege_ordner_an(ziel.parent)
         temp = ziel.parent / temp_name
-        ueberlappung = max(self._register.laengste_variante - 1, 0)
+        ueberlappung = self._register.ueberlappung
         rest = b""
         try:
             with open(temp, "xb") as datei:

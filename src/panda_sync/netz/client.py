@@ -14,7 +14,7 @@ import httpx
 
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
-from panda_sync.geheim.register import SecretRegister
+from panda_sync.geheim.register import SecretRegister, SecretZuKurz
 from panda_sync.netz import policy, regeln
 from panda_sync.netz.antwort import Antwort, AntwortZuGross, NetzFehler
 from panda_sync.netz.kontext import Kontext, Ursprung
@@ -148,7 +148,10 @@ class PolicyClient:
             name, sep, wert = paar.strip().partition("=")
             if not sep or not name:
                 continue
-            self._register.merke(wert)
+            try:
+                self._register.merke(wert)
+            except SecretZuKurz:  # nicht still verwerfen: melden, Cookie bleibt nur im Speicher
+                self._protokolliere(methode="", host=host, stufe="warnung", fehler=Fehler.SECRET_ZU_KURZ)
             if regeln.ist_y_host(host):
                 continue  # Policy §1.8: an Y-Hosts gehen keine Cookies, also auch keine speichern
             geloescht = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))

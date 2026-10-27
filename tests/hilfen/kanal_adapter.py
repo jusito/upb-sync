@@ -5,6 +5,7 @@ aus den Antworten des lokalen Servers und registriert sie, dann versucht er,
 sie über jeden Ausgabekanal hinauszutragen.
 """
 
+import json
 import logging
 import os
 import re
@@ -33,6 +34,7 @@ class KanalAdapter:
     braucht_zugang = True
 
     def synchronisiere(self, u):
+        from panda_sync.ablage import state
         from panda_sync.ablage.ablage import SecretInAusgabe
         from panda_sync.ausgabe.fehler import Fehler, ort_von
         from panda_sync.ausgabe.links import ersetze_links
@@ -77,6 +79,13 @@ class KanalAdapter:
         with c.senden("GET", f"{P}/course/view.php?id=1", kurs=1) as r:
             seite = r.inhalt(1 << 20).decode()
         lerne(seite)
+        sonder = next(json.loads(z[6:])["geheim"] for z in seite.splitlines() if z.startswith("JSON: "))
+        reg.merke(sonder)
+
+        def state_mit_secret():
+            s = state.lade(a)
+            s.kurse["1"] = {"semester": sonder}
+            state.speichere(a, s)
         kurs = a.platziere(a.wurzel / "data" / "WS2026-27" / "Kurs__1", "__1")
         links = "\n".join(z for z in seite.splitlines() if z.startswith("Link:"))
         a.schreibe(kurs / "anweisungen.md", ersetze_links(links, reg))
@@ -85,6 +94,9 @@ class KanalAdapter:
             lambda: a.schreibe(kurs / "seite_roh.html", seite),
             lambda: a.platziere(kurs / f"01_Abschnitt {sesskey}__s5", "__s5"),
             lambda: a.schreibe(kurs / f"{sesskey}.txt", b"x"),
+            lambda: a.schreibe(kurs / "daten.json", json.dumps({"x": sonder})),
+            lambda: a.schreibe_json(kurs / "daten2.json", {"x": sonder}),
+            state_mit_secret,
         ):
             try:
                 versuch()
@@ -123,7 +135,7 @@ class KanalAdapter:
         except RuntimeError as ausnahme:
             log.ereignis(stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort=ort_von(ausnahme))
 
-        assert unvollstaendig == 5
+        assert unvollstaendig == 8
         # Ausnahme mit Secrets im Text, bis zur CLI
         raise ValueError(f"Ausnahme {sesskey} {u.zugang.passwort}")
         return [Bereich("panda", Zustand.UNVOLLSTAENDIG)]

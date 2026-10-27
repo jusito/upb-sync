@@ -36,6 +36,8 @@ def test_laedt_und_registriert(tmp_path):
         b"benutzer=nutzer\nbenutzer=nutzer\npasswort=x1234567\n",
         b"\xff\xfe kein utf-8",
         b"benutzer nutzer\npasswort=x1234567\n",
+        b"benutzer=nutzer\npasswort=abc\n",
+        b"benutzer=ab\npasswort=x1234567\n",
     ],
 )
 def test_ungueltig_oder_leer(tmp_path, inhalt):

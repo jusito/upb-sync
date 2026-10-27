@@ -128,7 +128,7 @@ class Log:
         zeile = {**kopf, "stufe": "info", **felder}
         text = json.dumps({k: zeile[k] for k in REIHENFOLGE if k in zeile}, ensure_ascii=False)
         kompakt = self._kompakt(zeile)
-        if self._register.enthaelt(text) or self._register.enthaelt(kompakt):
+        if self._register.enthaelt_struktur(zeile) or self._register.enthaelt(text) or self._register.enthaelt(kompakt):
             zeile = {**kopf, "stufe": "fehler", "fehler": Fehler.SECRET_GEFILTERT.value}
             text = json.dumps(zeile, ensure_ascii=False)
             kompakt = self._kompakt(zeile)

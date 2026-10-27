@@ -20,6 +20,7 @@ class Fehler(StrEnum):
     # Log und Secrets
     SECRET_GEFILTERT = "secret_gefiltert"
     SECRET_IN_AUSGABE = "secret_in_ausgabe"
+    SECRET_ZU_KURZ = "secret_zu_kurz"
     LOG_FELD_UNZULAESSIG = "log_feld_unzulaessig"
     BIBLIOTHEK_LOG = "bibliothek_log"
     PYTHON_WARNUNG = "python_warnung"

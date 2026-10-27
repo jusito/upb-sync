@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import os
 import secrets
 
@@ -219,3 +220,25 @@ def test_dry_run_schreibt_nichts(wurzel, register, log):
     assert [o for o, _ in ablage.geplant] == ["schreibe", "schreibe", "platziere", "abgabeordner", "loesche"]
     assert sorted(p.name for p in (wurzel / "data").iterdir()) == ["alt"]
     assert list((wurzel / "abgaben").iterdir()) == []
+
+
+def test_schreibe_json_prueft_werte_vor_der_serialisierung(ablage, wurzel, register):
+    geheim = 'x"' + secrets.token_urlsafe(8) + '\\y'
+    register.merke(geheim)
+    ziel = wurzel / "data" / "k" / "kurs.json"
+    with pytest.raises(SecretInAusgabe):
+        ablage.schreibe_json(ziel, {"titel": geheim})
+    with pytest.raises(SecretInAusgabe):
+        ablage.schreibe(ziel, json.dumps({"titel": geheim}))
+    assert not ziel.exists()
+    ablage.schreibe_json(ziel, {"titel": "frei", "ids": [1, 2]})
+    assert json.loads(ziel.read_text(encoding="utf-8")) == {"titel": "frei", "ids": [1, 2]}
+
+
+def test_strom_mit_voll_prozentkodiertem_secret_ueber_chunkgrenze(ablage, wurzel, register):
+    geheim = secrets.token_urlsafe(12)
+    register.merke(geheim)
+    kodiert = "".join(f"%{b:02x}" for b in geheim.encode()).encode()
+    teile = [b"x" * 50 + kodiert[:20], kodiert[20:] + b"y" * 50]
+    with pytest.raises(SecretInAusgabe):
+        ablage.schreibe_strom(wurzel / "data" / "k" / "datei.bin", iter(teile))

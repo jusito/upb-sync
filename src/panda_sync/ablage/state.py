@@ -75,7 +75,7 @@ def lade(ablage: Ablage) -> State:
 
 def speichere(ablage: Ablage, state: State) -> None:
     daten = {"version": VERSION, **asdict(state)}
-    ablage.schreibe(ablage.wurzel / STATE / DATEI, json.dumps(daten, ensure_ascii=False, indent=1, sort_keys=True))
+    ablage.schreibe_json(ablage.wurzel / STATE / DATEI, daten)
 
 
 def vermerke_lauf(ablage: Ablage, *, exit_code: int, zeit: str | None = None) -> None:

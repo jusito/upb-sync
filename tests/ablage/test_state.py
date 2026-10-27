@@ -61,3 +61,14 @@ def test_secret_im_state_wird_nicht_geschrieben(umgebung):
     with pytest.raises(SecretInAusgabe):
         state.speichere(ablage, s)
     assert not (wurzel / "state" / "state.json").exists()
+
+
+def test_secret_mit_anfuehrungszeichen_und_backslash_im_state(umgebung):
+    wurzel, register, ablage = umgebung
+    geheim = 'x"' + secrets.token_urlsafe(8) + '\\y'
+    register.merke(geheim)
+    s = state.lade(ablage)
+    s.kurse["1"] = {"semester": geheim}
+    with pytest.raises(SecretInAusgabe):
+        state.speichere(ablage, s)
+    assert not (wurzel / "state" / "state.json").exists()

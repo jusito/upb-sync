@@ -8,7 +8,7 @@ sofort ins SecretRegister. `repr` und `str` zeigen keine Werte.
 from dataclasses import dataclass
 from pathlib import Path
 
-from panda_sync.geheim.register import SecretRegister
+from panda_sync.geheim.register import SecretRegister, SecretZuKurz
 
 STANDARD_PFAD = "/run/secrets/uni_zugang"
 _SCHLUESSEL = ("benutzer", "passwort")
@@ -48,6 +48,9 @@ def lade(pfad: str | Path, register: SecretRegister) -> Zugang:
         werte[name] = wert
     if set(werte) != set(_SCHLUESSEL):
         raise ZugangFehlt
-    for wert in werte.values():
-        register.merke(wert)
+    try:
+        for wert in werte.values():
+            register.merke(wert)
+    except SecretZuKurz:
+        raise ZugangFehlt from None
     return Zugang(benutzer=werte["benutzer"], passwort=werte["passwort"])

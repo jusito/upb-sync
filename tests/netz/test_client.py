@@ -121,3 +121,13 @@ def test_ungueltige_url_wird_abgelehnt(netz):
     with pytest.raises(PolicyAbgelehnt):
         netz.client.senden("GET", "https://panda.uni-paderborn.de:99999/x")
     assert netz.stand() == vorher
+
+
+def test_kurzer_cookie_wert_wird_gemeldet(netz):
+    netz.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": "flag=1; path=/"})
+    with netz.client.senden("GET", f"{P}/my/courses.php"):
+        pass
+    assert any(z.get("fehler") == Fehler.SECRET_ZU_KURZ for z in netz.logzeilen())
+    with netz.client.senden("GET", f"{P}/my/courses.php"):
+        pass
+    assert netz.server.anfragen[-1].header.get("Cookie") == "flag=1"
