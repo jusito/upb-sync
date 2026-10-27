@@ -38,8 +38,9 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
 
 ## Daten und Sicherheit
 
-- **Keine persistierenden Änderungen.** Der Sync ändert in PANDA, PAUL und
-  auf den Webseiten nichts dauerhaft: keine An- oder Abmeldung zu Prüfungen
+- **Keine persistierenden Änderungen.** Der Sync ändert auf den
+  entfernten Systemen (PANDA, PAUL, Uni-Webseiten und künftige Quellen)
+  nichts dauerhaft; die lokale Ablage ist davon nicht betroffen. Also: keine An- oder Abmeldung zu Prüfungen
   oder Veranstaltungen, keine Abgaben, keine Forenbeiträge, keine
   Einstellungen. Ausnahme nur, wenn der Nutzer die konkrete Änderung
   ausdrücklich zweimal bestätigt hat. Erlaubt sind Requests, die nichts
