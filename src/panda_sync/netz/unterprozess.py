@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -27,8 +28,11 @@ from panda_sync.geheim.register import SecretRegister
 
 FFMPEG = "ffmpeg"
 AUDIO = {"copy": ("copy",), "aac": ("aac", "-b:a", "128k")}
-# Nur Zeichen, die ffmpeg weder als Protokoll (`:`), Muster (`%`), Pipe (`|`) noch Option deutet
-_LOKALER_PFAD = re.compile(r"/[A-Za-z0-9 ._~+,=@()\[\]/-]{1,4000}")
+# Gezielt ausgeschlossen: Protokollpräfix (`xyz:` am Anfang), führendes `-` (Option),
+# `%` (Bildfolgenmuster des image2-Demuxers öffnet weitere Dateien), Steuer- und Formatzeichen,
+# leere, `.`- und `..`-Segmente. Unicode-Namen sind erlaubt; die Wurzelbindung bleibt.
+_PROTOKOLL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+MAX_PFAD_BYTES = 4096
 
 
 class UnterprozessAbgelehnt(Exception):
@@ -49,9 +53,13 @@ class FfmpegAufruf:
 
 
 def _lokal_unter_wurzel(pfad, wurzeln: tuple[Path, ...]) -> bool:
-    if not isinstance(pfad, str) or not _LOKALER_PFAD.fullmatch(pfad):
+    if not isinstance(pfad, str) or not pfad.startswith("/") or pfad.startswith("-") or _PROTOKOLL.match(pfad):
         return False
-    if any(teil in (".", "..") for teil in pfad.split("/")):
+    if len(pfad.encode("utf-8", "surrogatepass")) > MAX_PFAD_BYTES or "%" in pfad:
+        return False
+    if any(unicodedata.category(z).startswith("C") for z in pfad):
+        return False
+    if any(teil in ("", ".", "..") for teil in pfad.split("/")[1:]):
         return False
     aufgeloest = Path(pfad).resolve(strict=False)
     return any(aufgeloest.is_relative_to(Path(w).resolve(strict=False)) for w in wurzeln)

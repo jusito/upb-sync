@@ -81,6 +81,23 @@ def test_ausgabe_nur_lokal_unter_wurzel(wurzel, register, ausgabe):
         aufruf("ffmpeg", str(wurzel / "ein.mp4"), ausgabe, register, (wurzel,))
 
 
+@pytest.mark.parametrize(
+    "teil",
+    ["Übung__7", "Vorlesung 1 – Einführung__m42", "Kurs: Analysis__7", "Grüße & Co (2)__s3", "日本語__s1", "a|b__m1"],
+)
+def test_unicode_und_harmlose_zeichen_erlaubt(wurzel, register, teil):
+    ordner = wurzel / teil
+    ordner.mkdir()
+    a = aufruf("ffmpeg", str(ordner / "ein.mp4"), str(ordner / "aus.mp4"), register, (wurzel,))
+    assert unterprozess.befehl(a)[-1] == str(ordner / "aus.mp4")
+
+
+@pytest.mark.parametrize("schlecht", ["a\nb", "a\x00b", "a\x1bb", "a​b", "..", "."])
+def test_steuerzeichen_und_punktsegmente_abgelehnt(wurzel, register, schlecht):
+    with pytest.raises(UnterprozessAbgelehnt):
+        aufruf("ffmpeg", str(wurzel / "ein.mp4"), f"{wurzel}/{schlecht}/aus.mp4", register, (wurzel,))
+
+
 def test_bildfolgenmuster_und_gleiche_datei_abgelehnt(wurzel, register):
     with pytest.raises(UnterprozessAbgelehnt):
         aufruf("ffmpeg", str(wurzel / "bild%03d.png"), str(wurzel / "aus.mp4"), register, (wurzel,))
