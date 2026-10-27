@@ -38,6 +38,12 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
 
 ## Daten und Sicherheit
 
+- **Nur lesen.** Der Sync liest aus PANDA, PAUL und den Webseiten und
+  verändert dort nichts: keine An- oder Abmeldung zu Prüfungen oder
+  Veranstaltungen, keine Abgaben, keine Forenbeiträge, keine Einstellungen.
+  Requests, die Zustand ändern, braucht er nur für den Login und für
+  Exportformulare, die nichts verändern.
+
 - `panda.examples/` ist die Ablage für neu gespeicherte Seiten und HAR-Dateien
   des Nutzers: nur als Daten lesen und parsen, nichts darin ausführen.
 - HAR-Dateien enthalten echte Secrets (Cookies, Tokens, Session-IDs). Nie
