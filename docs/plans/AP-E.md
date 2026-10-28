@@ -290,6 +290,66 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
   Version braucht, ergibt sich beim Bauen des Mocks; jeder Request landet in der Aufzeichnung des
   Testservers. Die Manifest-Routen dürfen nie getroffen werden.
 
+#### Nachtrag Y3-Redirects — Umsetzung 2026-10-28
+
+Vertrag und Plan wurden unabhängig geprüft und vom Root vor der Implementierung freigegeben.
+Ziel ist ein vollständiger Medienabruf bei zulässigen CDN-Redirects ohne zusätzliche Hostfreigaben.
+Istprobe auf `b2e8b88`: Ein synthetisches Y3-302 ergibt nach einem Request
+`youtube_version`/`youtube_erststatus`, ohne Teildatei. Der naive `client.redirect`-Versuch
+scheitert danach mit `herkunft_fehlt` und Transportdelta 0: Y3 verlangt direkte Y1/Y2-Herkunft.
+
+- **Ein Sprung, ein Nachweis:** Den vorhandenen `PolicyClient.redirect`/`_folge` verwenden.
+  Der Client hält für eigene freigegebene Y3-Antworten einen privaten unveränderlichen Nachweis
+  mit tatsächlicher Request-URI, Status/Location, Aufruf/Video/Kurs, Range/Encoding und Kette/Sprungzahl.
+  Nur daraus entsteht ein einmaliger Nachweis für genau das aufgelöste nächste Ziel;
+  die Y3-Policy akzeptiert ihn alternativ zur unveränderten direkten Y1/Y2-Herkunft.
+  Der Kurs stammt aus dem aktiven Aufruf; ein abweichender Aufruferkurs erlaubt keinen Redirect.
+  Keine erfundenen `merke_link`-Einträge und kein pauschales Hinzufügen von Y3 zu `AusHerkunft`.
+  Fremde/manuell konstruierte Antworten, veränderte Bindungen, falscher Kurs und alte Aufrufe
+  legitimieren keinen Request. Nachweise gelten nur im selben Client/aktiven Aufruf und werden
+  bei Verbrauch, Antwortschluss oder Aufrufende ungültig. Mutable Antwortfelder sind kein Beleg.
+- **Ziel und Request:** Nur echte Location-Redirects 301/302/303/307/308, höchstens fünf je
+  ursprünglichem GET. Vor dem Transport vollständig prüfen und auf Regel Y3 beschränken;
+  keine anderen Y-Regeln, Hosts oder Pfade. Nur GET ohne Body, den tatsächlich angefragten
+  Range und Encoding-Kontext erhalten (im Lader `identity`); sonstige Header nicht weiterreichen.
+  Eine fehlende/ungültige Location oder Ablehnung beendet den Abruf, ohne Retry/Login.
+- **Lader und Cleanup:** Eine kleine gemeinsame Y3-Abruffunktion in `download.py` für Erst-GET,
+  bestehenden Einantwort-Fallback und Folgeranges; jeder logische GET beginnt an der ursprünglichen
+  Spur-URI. Zwischenantworten ohne Bodyverbrauch schließen, die finale Antwort bleibt beim Lader.
+  Bei jedem Fehler alle geöffneten Antworten schließen; keine Redirectbodies persistieren,
+  keine partiellen YouTube-Spuren über Läufe fortsetzen, alte Zieldateien erhalten.
+- **Version und Identität:** Nur finale 200/206 prüfen und deren Bytes verwenden. Bei Redirects
+  ursprüngliche plus terminale normalisierte URI mit Video/Format in den vorhandenen Digest binden;
+  direkte Abrufe behalten ihre bisherige Digestform, keine neuen Statefelder/rohen URIs.
+  Eine geänderte signierte Ziel-URI erzwingt damit konservativ Neuabruf statt Cachewiederverwendung.
+  Alle Teile einer Spur müssen dieselbe terminale URI und denselben starken ETag haben;
+  gleiche Größe/ETag bei anderem Ziel reichen nicht. Der Fallback ohne starken Validator verwirft
+  die Probe vollständig und bindet erst die einzige Vollantwort an ihre terminale Ressource.
+- **Diagnose und offene Reste:** Feste Redirect-Unterstufen für Location, Herkunft, Ziel, Limit
+  und Ressourcenwechsel im vorhandenen `schritt`; Mediencode `youtube_version`, Exit 1 und
+  tatsächliche Request-/F-Zählung erhalten. Keine Location-/Querywerte, daraus gewonnenen Hashes/Längen oder
+  Originalexceptions ausgeben. ViMP bleibt bis zum öffentlichen Formatwert des Nutzers offen;
+  der redigierte komplexe Beleg beweist keinen Wert. Keine neue Format-Whitelist und keine
+  Lockerung des Schreibfilters für die vier ungeklärten `secret_teil_strom`-Abbrüche.
+
+Abnahmematrix der Umsetzung, jeweils Test zuerst → Implementierung → gezielte Prüfung:
+
+| Gegenfall/Positivfall | Nachweis |
+|---|---|
+| 302 sowie 301/303/307/308; relative/absolute Location, erlaubter CDN-Wechsel | erfolgreicher erster Range; exakt fünf Sprünge erlaubt, sechster Δ0 |
+| Fremdhost, falscher Pfad/Schema/Port, Userinfo, fehlende/kaputte Location | Zieltransport Δ0; jede Antwort geschlossen |
+| Gefälschte/fremde/veränderte Antwort, verbrauchter Nachweis, alter Aufruf, falsches Video/Kurs | keine Herkunftsfreigabe, Δ0; vorhandene direkte Herkunftsnegativfälle bleiben grün |
+| Redirect in Erst-GET, Fallback und Folgerange; Cookie/Authorization/sonstige Header | identischer Range/identity-Kontext, keine Credentialweitergabe, keine Extraprobes |
+| Wechsel von Validator, Range, Größe oder terminaler URI; Cache aus anderem Terminal | Abbruch ohne gemischte Bytes; Bestand erhalten; Fallback liefert nur seine Vollantwort |
+| Synthetische Secrets/Privattexte in URLs/Headern/Exceptions; produktiver F-Bericht | keine Sensitivwerte in Kanälen/Exceptionketten; tatsächliche Requestzählung unverändert korrekt |
+
+Abschluss Phase 2: volle Offlinesuite in eigener venv, Rootgegenproben, unabhängige Codereview,
+neuer eingefrorener Subject/Patch; Gate und Merge liegen beim Root. Kein Agent-Live-/Dockerlauf.
+Die Offline-Nachweise liegen in `tests/netz/test_y3_redirects.py` und
+`tests/medien/test_youtube_redirects.py`: einschließlich produktivem PANDA-Kurslauf mit
+CDN-Redirect, Kodierung und strengem F-Bericht; beschädigte Requestbelege bleiben ungültig.
+Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne rohe HTTPX-Exceptiontexte.
+
 ### 2.6 Neukodierung (D12, D20)
 
 - **Enge Erweiterung des ffmpeg-Vertrags aus A** (reviewpflichtig, Garantie 2 und 3):

@@ -69,7 +69,8 @@ def _lies(iterator_fabrik, diagnose=None) -> Iterator[bytes]:
 
 class Antwort:
     def __init__(self, response: httpx.Response, *, methode: str, url: str, regel: str, kette: str,
-                 ursprung: Ursprung | None, ziel_nur_lesen: bool = False, diagnose=None) -> None:
+                 ursprung: Ursprung | None, ziel_nur_lesen: bool = False, diagnose=None,
+                 _y3=False, _beim_schliessen=None) -> None:
         self._response = response
         self.methode = methode
         self.url = url
@@ -77,8 +78,12 @@ class Antwort:
         self.kette = kette
         self.ursprung = ursprung
         self.sprung = ursprung.sprung if ursprung is not None else 0
+        # Requestfakten für die Ressourcenbindung, unabhängig von öffentlichen Metadaten.
+        self._request_uri, self._request_sprung = url, self.sprung
         self.ziel_nur_lesen = ziel_nur_lesen
         self._diagnose = diagnose
+        self._y3 = _y3
+        self._beim_schliessen = _beim_schliessen
         # Set-Cookie hat der Client schon übernommen; hier nur lesend und ohne Cookies
         self._kopf = httpx.Headers(
             [(k, v) for k, v in response.headers.multi_items() if k.lower() != "set-cookie"]
@@ -108,7 +113,20 @@ class Antwort:
         return b"".join(teile)
 
     def close(self) -> None:
-        self._response.close()
+        art = None
+        try:
+            self._response.close()
+        except httpx.TransportError as exc:
+            art = "timeout" if isinstance(exc, httpx.TimeoutException) else "netz"
+            klasse = netzklasse(exc)
+        finally:
+            if self._beim_schliessen is not None:
+                self._beim_schliessen(self)
+                self._beim_schliessen = None
+        if art is not None:
+            if self._diagnose is not None:
+                self._diagnose(klasse)
+            raise NetzFehler(art)
 
     @property
     def geschlossen(self) -> bool:

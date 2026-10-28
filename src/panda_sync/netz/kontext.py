@@ -2,8 +2,8 @@
 
 Der Kontext hält nur Fakten, die die Adapter liefern (Rolle, A1, Präferenzen,
 Herkunft von Links, PAUL-Sitzung, yt-dlp-Aufruf) und was der Client gesendet
-hat. Er wertet nichts selbst aus außer der P6-Sperrbedingung (Policy §3.2) und
-den Start eines yt-dlp-Aufrufs.
+hat. Er berechnet die P6-Sperrbedingung (Policy §3.2), startet yt-dlp-Aufrufe
+und verbraucht clientgebundene Y3-Redirectnachweise gegen den tatsächlichen Request.
 """
 
 import itertools
@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import parse_qs, urlsplit
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -51,6 +52,18 @@ class Aufruf:
     video: str
     kurs: int
     start_url: str
+
+
+@dataclass(frozen=True, repr=False)
+class _Y3Weiterleitung:
+    """Nur für den nächsten unveränderten Y3-Request im ausstellenden Client."""
+
+    client: object
+    aufruf: Aufruf
+    quelle: object
+    ziel: str
+    ursprung: Ursprung
+    headers: tuple[tuple[str, str], ...]
 
 
 class YtDlpAbgelehnt(Exception):
@@ -105,6 +118,18 @@ class Kontext:
         self._aufruf_ids = itertools.count(1)
         self._abbruch: Fehler | None = None
         self._gesendet: Counter = Counter()
+        self._y3_antworten = WeakKeyDictionary()
+        self._y3_weiterleitung: _Y3Weiterleitung | None = None
+
+    def _verbrauche_y3_weiterleitung(self, client, request, kurs, ursprung) -> bool:
+        nachweis, self._y3_weiterleitung = self._y3_weiterleitung, None
+        return bool(nachweis is not None and nachweis.client is client
+                    and nachweis.aufruf == self._aufruf and ursprung == nachweis.ursprung
+                    and not nachweis.quelle.geschlossen
+                    and (kurs is None or kurs == nachweis.aufruf.kurs)
+                    and request.method == "GET" and not request.content
+                    and str(request.url) == nachweis.ziel
+                    and tuple((n, v) for n, v in request.headers.items() if n != "host") == nachweis.headers)
 
     # Rolle und Kursbindung
     def setze_rolle(self, kurs: int, rolle: Rolle) -> None:
@@ -192,6 +217,8 @@ class Kontext:
                 del self._links[url]
         if self._aufruf == aufruf:
             self._aufruf = None
+            self._y3_antworten.clear()
+            self._y3_weiterleitung = None
 
     @property
     def aktueller_aufruf(self) -> Aufruf | None:
