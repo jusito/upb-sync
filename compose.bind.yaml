@@ -3,22 +3,22 @@ services:
   sync:
     volumes:
       - type: bind
-        source: ./data
+        source: ./.local/export/data
         target: /srv/panda/data
         bind:
           create_host_path: false
       - type: bind
-        source: ./abgaben
+        source: ./.local/export/abgaben
         target: /srv/panda/abgaben
         bind:
           create_host_path: false
       - type: bind
-        source: ./logs
+        source: ./.local/export/logs
         target: /srv/panda/logs
         bind:
           create_host_path: false
       - type: bind
-        source: ./state
+        source: ./.local/export/state
         target: /srv/panda/state
         bind:
           create_host_path: false

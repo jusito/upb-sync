@@ -71,7 +71,8 @@ erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer
 
 Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile
 in `.env` aktivieren und die bisherige UID/GID übernehmen. Das Override bindet nur die vier
-bereits vorhandenen Verzeichnisse `data/`, `abgaben/`, `logs/`, `state/` in den Sync ein.
+zuvor aus den Volumes exportierten Verzeichnisse `.local/export/{data,abgaben,logs,state}/`
+in den Sync ein.
 Fehlende Verzeichnisse werden abgewiesen. Der root-Job sieht diese Bind-Mounts nicht.
 Es gibt keine automatische Übernahme, Löschung oder Rechteänderung des Altbestands.
 Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
