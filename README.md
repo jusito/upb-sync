@@ -1,6 +1,57 @@
 # panda-sync
 
 Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lokale Ablage.
+
+## Schnellstart
+
+Linux mit **Docker + Compose**, `uv` und einem Editor vorausgesetzt. Alle Befehle **im Repository und in derselben Shell** ausführen.
+
+**1. Python 3.14 prüfen** — fehlt es: bewusst mit `uv python install 3.14` herunterladen.
+
+```sh
+uv --offline python find 3.14
+```
+
+**2. Secret außerhalb des Repos vorbereiten** — neue Datei selbst im Editor als **UTF-8** befüllen; vorhandene weiterverwenden.
+
+```sh
+export UNI_ZUGANG_DATEI="$HOME/.config/panda/uni_zugang"
+install -d -m 700 "$HOME/.config/panda"
+test -e "$UNI_ZUGANG_DATEI" || (umask 077; set -C; : > "$UNI_ZUGANG_DATEI")
+chmod 600 "$UNI_ZUGANG_DATEI"
+```
+
+```text
+benutzer=<IMT-NUTZERNAME>
+passwort=<PASSWORT>
+```
+
+Werte nur im Editor eingeben, nie in Shellbefehlen, Chat oder Repo. `UNI_ZUGANG_DATEI` enthält nur den Pfad; die Datei muss für die Container-UID lesbar sein.
+
+**3. Verzeichnisse mit eigener UID/GID anlegen**
+
+```sh
+export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"
+scripts/deploy/prepare_host_dirs.sh .
+```
+
+**4. Image bauen und Hilfe prüfen — kein Login**
+
+```sh
+docker compose build
+docker compose run --rm sync --help
+scripts/live_check.sh --help
+```
+
+**5. Später selbst starten: echter PANDA-Pilot mit Login.** Kurs-ID aus dem PANDA-Kurslink `/course/view.php?id=12345` übernehmen; `12345` ist nur ein Beispiel:
+
+```sh
+KURS_ID=12345  # durch die eigene Kurs-ID ersetzen
+scripts/live_check.sh --quelle panda --kurs "$KURS_ID"
+```
+
+Die ID begrenzt die Kursinhalte; Login, globale Kursinventur und Kalender bleiben nötig. Auch `--dry-run` greift aufs Netz zu. Es läuft derzeit kein Zeitplandienst.
+
 Verbindlich sind [docs/spec.md](docs/spec.md) und [docs/request-policy.md](docs/request-policy.md).
 
 PANDA ist mit lokalen Fixtures und einem Loopback-Mock umgesetzt: Login, eingeschriebene
@@ -14,17 +65,7 @@ Live-Abgleich einschließlich Live-Login und weiterer PAUL-Fakten bleibt AP F vo
 Bis zur Health-/Löschsteuerung in AP G ergänzen und aktualisieren die Adapter Termine,
 entfernen aber keine bestehenden Termine. Aufbewahrung, Löschen und Zeitplan folgen in AP G.
 
-## Start
-
-```sh
-scripts/deploy/prepare_host_dirs.sh .     # data/ abgaben/ logs/ state/ config/ als eigener Nutzer
-export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"
-export UNI_ZUGANG_DATEI=/pfad/außerhalb/des/repos/uni_zugang
-docker compose build
-docker compose run --rm sync --help
-docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]
-docker compose run --rm sync --quelle panda --kurs <courseid>  # gezielter Pilot
-```
+## Betrieb im Detail
 
 Der Container läuft mit schreibgeschütztem Dateisystem, ohne Capabilities und ohne
 Healthcheck (One-shot-Job). Den Zeitplan (sonntags) regelt AP G.
@@ -35,8 +76,8 @@ Healthcheck (One-shot-Job). Den Zeitplan (sonntags) regelt AP G.
   `panda`). Die Werte gelten nur für den Container; im Image ist nichts an den Host gebunden.
 - `prepare_host_dirs.sh` legt `data/ abgaben/ logs/ state/ config/` als **aufrufender Nutzer**
   mit Modus `0750` an. Darum müssen `SYNC_UID` und `SYNC_GID` genau diesem Nutzer entsprechen:
-  `export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"` in derselben Shell, oder dauerhaft in einer
-  `.env` neben `compose.yaml` (nicht versioniert, ohne Secrets).
+  `export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"` in derselben Shell wie die Compose-Aufrufe.
+  Nach einem Shellwechsel die Exports aus dem Schnellstart erneut setzen.
 - Ist der Host-Nutzer nicht `1000:1000` und fehlt der Export, kann der Container nicht in die
   Verzeichnisse schreiben. Der Lauf endet dann mit Exit 4 und
   `fehler=verzeichnis_nicht_beschreibbar` (bzw. `verzeichnis_nicht_lesbar` für `config/`),
@@ -106,11 +147,11 @@ Kein Neustart, kein zusätzlicher Login und kein neues globales Zeitbudget. Nach
 
 ```sh
 scripts/live_check.sh --help
-scripts/live_check.sh --quelle panda --kurs <courseid>
+scripts/live_check.sh --quelle panda --kurs "$KURS_ID"
 scripts/live_check.sh --quelle paul
 scripts/live_check.sh --quelle uni-web
 # Vorhandenes Log rein offline auswerten; kein Secret und kein neuer Quelllauf:
-scripts/live_check.sh --quelle panda --kurs <courseid> --bericht logs/<zeitstempel>.log
+scripts/live_check.sh --quelle panda --kurs "$KURS_ID" --bericht "logs/20261028T120000Z.log"  # Beispiel: vorhandenes Log wählen
 ```
 
 `--dry-run` ist ein eigener lesender Netzlauf. Der Quellstatus bleibt bei Fehler, Signal oder
