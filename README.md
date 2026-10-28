@@ -76,6 +76,13 @@ Secretregistrierung, Quellenwahl, Medienpfad, Playercomm-Link, Dauer und Playerc
 (`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registrierung`,
 `vimp_quellenwahl`, `vimp_medienpfad`, `vimp_playercomm`, `vimp_dauer`,
 `vimp_playercomm_status`). Die Auswahl und die Grenze 720p ohne Upscale bleiben erhalten.
+Registrierungsabbrüche unterscheiden `vimp_reg_medienkey`, `vimp_reg_token`,
+`vimp_reg_format` und `vimp_reg_query`. Nur am ViMP-Host und passenden Endpunkt
+werden belegte öffentliche Metadaten ausgenommen: `format=mp4` bei `getMedium`,
+`action=mediaview`, `context=embeded` und eine dezimale `id` bei `playercomm`.
+Andere nichtleere Querywerte bleiben konservativ geschützt; vorhandene leere oder
+zu kurze Keys/Tokens brechen ab. Bereits registrierte Secrets werden nie entfernt.
+Die bestehende Request-Policy entscheidet weiterhin, welche Parameter erforderlich sind.
 Der Schreibschutz unterscheidet `secret_pfad`, `secret_json`, `secret_struktur`,
 `secret_strom`, `secret_strom_abschluss`, `secret_teil_resume`, `secret_teil_strom`,
 `secret_teil_abschluss` und `secret_dateieintrag` (Metadaten vor dem Ersetzen).
@@ -84,6 +91,14 @@ etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
 zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
 Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
+Bei `youtube_version` unterscheidet `schritt` erste, Fallback- und folgende Antwortstatus
+(`youtube_erststatus`, `youtube_fallbackstatus`, `youtube_folgestatus`), Kopffehler
+(`youtube_erstkopf`, `youtube_fallbackkopf`, `youtube_rangekopf`),
+Encoding, Rangestatus/-grenzen, Gesamtgröße, Validator, Teilzustand und zu kurzen/langen Body
+(`youtube_encoding`, `youtube_rangestatus`, `youtube_range`, `youtube_gesamtgroesse`,
+`youtube_validator`, `youtube_teilzustand`, `youtube_body_zu_kurz`, `youtube_body_zu_lang`).
+Der vorhandene Fallback auf eine einzelne vollständige Antwort ohne starken Validator bleibt
+erhalten; mehrere Teilantworten brauchen weiterhin denselben starken Validator.
 
 ### Vorhandene Hostbestände weiterverwenden
 

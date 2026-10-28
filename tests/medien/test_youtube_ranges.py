@@ -36,6 +36,22 @@ def test_starke_ranges_vollstaendig(fall):
     assert [r.header["Range"] for r in n.server.anfragen] == ["bytes=0-10485759", "bytes=10485760-10485859"]
 
 
+def test_folgekopf_behaelt_identity_grossschreibung_bei(fall):
+    l, a, n = fall
+    daten = b'x' * (10 * 1024 * 1024 + 1)
+    normal = range_route(daten)
+
+    def antwort(req):
+        r = normal(req)
+        if req.header['Range'] != 'bytes=0-10485759':
+            r.header['Content-Encoding'] = 'IDENTITY'
+        return r
+
+    setze(n, antwort)
+    ds, _, _ = l.lade_youtube([spur(daten)], 1, a.wurzel/'data/x.mp4', 'youtube/'+VIDEO_A)
+    assert ds[0].teil.read_bytes() == daten
+
+
 @pytest.mark.parametrize("modus", ["etag", "start", "gesamt", "200", "encoding"])
 def test_folgestueck_muss_version_und_genauen_bereich_binden(fall, modus):
     l, a, n = fall
@@ -64,6 +80,11 @@ def test_folgestueck_muss_version_und_genauen_bereich_binden(fall, modus):
     with pytest.raises(MedienFehler) as e:
         l.lade_youtube([spur(daten)], 1, a.wurzel / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.fehler.value == "youtube_version"
+    assert e.value.schritt == {
+        "etag": "youtube_validator", "start": "youtube_range", "gesamt": "youtube_gesamtgroesse",
+        "200": "youtube_folgestatus", "encoding": "youtube_encoding",
+    }[modus]
+    assert e.value.__cause__ is None and e.value.__context__ is None
     assert not list((a.wurzel / "state/teile").glob("*.teil"))
     assert not (a.wurzel / "data/x.mp4").exists()
 
@@ -142,7 +163,66 @@ def test_erste_spur_muss_zu_filesize_passen(fall, modus):
     with pytest.raises(MedienFehler) as e:
         l.lade_youtube([spur(daten)], 1, a.wurzel / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.fehler.value == "youtube_version"
+    assert e.value.schritt == "youtube_gesamtgroesse"
     assert not (a.wurzel / "data/x.mp4").exists()
+
+
+@pytest.mark.parametrize(('modus', 'schritt'), [
+    ('status', 'youtube_erststatus'), ('encoding', 'youtube_encoding'),
+    ('range_status', 'youtube_rangestatus'), ('range', 'youtube_range'),
+    ('range_kopf', 'youtube_erstkopf'), ('fallback_status', 'youtube_fallbackstatus'),
+])
+def test_versionsdiagnose_zeigt_erste_pruefgrenze(fall, modus, schritt):
+    l, a, n = fall
+    daten = b'safe bytes'
+    normal = range_route(daten, etag=None if modus == 'fallback_status' else '"v1"')
+
+    def falsch(req):
+        r = normal(req)
+        if modus == 'status' or (modus == 'fallback_status' and 'Range' not in req.header):
+            r.status = 503
+        if modus == 'range_status':
+            r.status = 200
+        if modus == 'encoding':
+            r.header['Content-Encoding'] = 'synthetic-private-encoding'
+        if modus == 'range':
+            r.header['Content-Range'] = 'bytes 1-9/10'
+            r.body = r.body[1:]
+        if modus == 'range_kopf':
+            r.header['Content-Range'] = 'synthetic-private-header-text'
+        return r
+
+    setze(n, falsch)
+    with pytest.raises(MedienFehler) as info:
+        l.lade_youtube([spur(daten)], 1, a.wurzel/'data/x.mp4', 'youtube/'+VIDEO_A)
+    assert info.value.fehler.value == 'youtube_version'
+    assert info.value.schritt == schritt
+    assert info.value.__cause__ is None and info.value.__context__ is None
+    assert 'synthetic-private' not in str(n.logzeilen()) + n.log._stderr.getvalue() + repr(info.value.args)
+    assert len(n.server.anfragen) == (2 if modus == 'fallback_status' else 1)
+
+
+@pytest.mark.parametrize(('laenge', 'schritt'), [(9, 'youtube_body_zu_kurz'), (11, 'youtube_body_zu_lang')])
+def test_versionsdiagnose_unterscheidet_uebertragene_bytemenge(fall, monkeypatch, laenge, schritt):
+    import httpx
+
+    l, a, n = fall
+    nr = 0
+
+    def antwort(_):
+        nonlocal nr
+        nr += 1
+        # Starker Validator und vollständiger erster Range; Bodymenge absichtlich falsch.
+        return httpx.Response(206, headers={'ETag':'"v1"', 'Content-Range':'bytes 0-9/10'},
+                              stream=httpx.ByteStream(b'x'*laenge))
+
+    monkeypatch.setattr(n.client._transport, 'sende', antwort)
+    with pytest.raises(MedienFehler) as info:
+        l.lade_youtube([spur(b'x'*10)], 1, a.wurzel/'data/x.mp4', 'youtube/'+VIDEO_A)
+    assert info.value.fehler.value == 'youtube_version'
+    assert info.value.schritt == schritt
+    assert info.value.__cause__ is None and info.value.__context__ is None
+    assert nr == 1 and not list((a.wurzel/'state/teile').glob('*.teil'))
 
 
 def test_gegenlaeufige_groessen_je_spur_statt_summe(fall):

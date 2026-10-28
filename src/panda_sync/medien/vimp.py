@@ -8,15 +8,42 @@ from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.geheim.register import SecretZuKurz
 from panda_sync.medien.download import MedienFehler
 from panda_sync.netz.kontext import Herkunft
+from panda_sync.netz.regeln import HOST_VIMP
 
 
 def _registriere(url, register):
     u = urlsplit(url)
-    if u.path.startswith("/getMedium/"):
-        register.merke(u.path.rsplit("/", 1)[-1].removesuffix(".mp4"))
-    for _, wert in parse_qsl(u.query, keep_blank_values=True):
-        if wert:
-            register.merke(wert)
+    vimp = u.scheme == "https" and u.netloc.lower() in (HOST_VIMP, HOST_VIMP + ":443")
+    medium = re.fullmatch(r"/getMedium/[^/]+\.mp4", u.path) is not None
+    schritt = "vimp_reg_medienkey"
+    defekt = False
+    try:
+        if u.path.startswith("/getMedium/"):
+            key = u.path.rsplit("/", 1)[-1].removesuffix(".mp4")
+            if not key:
+                raise SecretZuKurz
+            register.merke(key)
+        for name, wert in parse_qsl(u.query, keep_blank_values=True):
+            # Nur belegte Metadaten am passenden Endpunkt ausnehmen, keine Längenheuristik.
+            if vimp and (
+                (medium and name == "format" and wert == "mp4")
+                or (u.path == "/media/playercomm" and (
+                    (name, wert) in (("action", "mediaview"), ("context", "embeded"))
+                    or (name == "id" and re.fullmatch(r"[0-9]+", wert))
+                ))
+            ):
+                continue
+            schritt = "vimp_reg_token" if name in ("key", "token") else "vimp_reg_query"
+            if vimp and medium and name == "format":
+                schritt = "vimp_reg_format"
+            if name in ("key", "token") and not wert:
+                raise SecretZuKurz
+            if wert:
+                register.merke(wert)
+    except SecretZuKurz:
+        defekt = True
+    if defekt:
+        raise MedienFehler(Fehler.VIMP_STRUKTUR, schritt=schritt)
 
 
 def bereite_vor(link, umgebung):

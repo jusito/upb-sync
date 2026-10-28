@@ -30,7 +30,7 @@ def _ohne_kette(exc):
 
 @pytest.mark.parametrize(('aenderung', 'schritt'), [
     ('sources', 'vimp_sources'), ('json', 'vimp_sources'),
-    ('registrierung', 'vimp_registrierung'), ('auswahl', 'vimp_quellenwahl'),
+    ('registrierung', 'vimp_reg_query'), ('auswahl', 'vimp_quellenwahl'),
     ('pfad', 'vimp_medienpfad'), ('playercomm', 'vimp_playercomm'),
     ('dauer', 'vimp_dauer'), ('embed_status', 'vimp_embed_status'),
     ('playercomm_status', 'vimp_playercomm_status'),
@@ -202,3 +202,25 @@ def test_mediengrenzen_korrelieren_download_und_spaete_kodierung(netz, tmp_path,
     assert any(z.get('schritt') == 'medien_start' and z['ids'] == [1, 106] for z in netz.logzeilen())
     assert netz.logzeilen()[-1]['schritt'] == 'medien_kodierung'
     assert netz.logzeilen()[-1]['ids'] == [1, 106]
+
+
+def test_youtube_versionsdiagnose_bleibt_bis_zum_log_erhalten(netz, tmp_path, clips):
+    from hilfen.medien_routen import youtube_replay, range_route
+    from hilfen.policy_faelle import YT_LINK
+
+    youtube_replay(netz, clips)
+    normal = range_route(clips['video'].read_bytes())
+
+    def falsch(req):
+        r = normal(req)
+        r.header['Content-Range'] = 'synthetic-private-response-text'
+        return r
+
+    netz.server.routen[('GET', 'rr1---sn-test.googlevideo.com', '/videoplayback')] = falsch
+    u = _umgebung(netz, tmp_path)
+    r = verarbeite([MedienLink(Art.YOUTUBE, YT_LINK, 1, tmp_path/'data/kurs', 106)], u)
+    assert r.fehler == (Fehler.YOUTUBE_VERSION,)
+    z = netz.logzeilen()[-1]
+    assert z['schritt'] == 'youtube_erstkopf' and z['ids'] == [1, 106]
+    assert 'synthetic-private' not in _kanaele(netz)
+    assert not list((tmp_path/'state').rglob('*.teil'))
