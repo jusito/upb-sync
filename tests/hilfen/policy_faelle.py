@@ -196,6 +196,12 @@ def _p11_faelle():
     for name, args in P11_ERLAUBT:
         url, body = batch((name, args))
         faelle.append(ok(f"P11 {name}", "P11", "POST", url, json=body, kurs=1 if name == "mod_forum_get_discussion_posts" else None))
+    url, body = batch(("core_course_get_enrolled_courses_by_timeline_classification",
+                       {"classification": "allincludinghidden", "limit": 50, "offset": 0}))
+    faelle.append(ok("P11 Timeline allincludinghidden (D53)", "P11", "POST", url, json=body))
+    url, body = batch(("core_course_get_enrolled_courses_by_timeline_classification",
+                       {"classification": "hidden", "limit": 50, "offset": 0}))
+    faelle.append(nein("P11 Timeline hidden bleibt gesperrt", "P11", F.BATCH_UNGUELTIG, "POST", url, json=body))
     url, body = batch(GET_STATE, CHECK_UPDATES)
     faelle.append(ok("P11 Batch aus zwei erlaubten", "P11", "POST", url, json=body))
     url, body = batch(_check_updates(4, 401, 402))

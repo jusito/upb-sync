@@ -70,13 +70,20 @@ diese Datei; was keine Regel erlaubt, geht nicht raus.
 
 | Funktion (P11) | erlaubte `args` |
 |---|---|
-| `core_course_get_enrolled_courses_by_timeline_classification` | `classification` ∈ `all`, `inprogress`, `future`, `past`; `limit`, `offset` (int ≥ 0); optional `sort` ∈ `fullname`, `shortname` |
+| `core_course_get_enrolled_courses_by_timeline_classification` | `classification` ∈ `allincludinghidden`, `all`, `inprogress`, `future`, `past`; `limit`, `offset` (int ≥ 0); optional `sort` ∈ `fullname`, `shortname` |
 | `core_courseformat_get_state` | `courseid` (int) |
 | `core_calendar_get_calendar_monthly_view` | `year`, `month`, `day` (int); `courseid` (int); `includenavigation=false`; `mini=false` |
 | `core_calendar_get_calendar_upcoming_view` | `courseid` (int) |
 | `mod_forum_get_discussion_posts` | `discussionid` (int); `sortby=created`; `sortdirection=ASC`; `includeinlineattachments` (bool) |
 | `core_user_get_user_preferences` | `name` ∈ `forum_displaymode`, `forum_useexperimentalui`; kein `userid` |
 | `core_course_check_updates` | `courseid` (int); `tocheck` = Liste aus `{contextlevel: "module", id: <cmid>, since: 0}` für `quiz` und `assign`; `filter` = genau `["configuration"]`. Ohne diesen Filter würde der Bereich `gradeitems` `grade_get_grades()` aufrufen, und das kann neu berechnen (§3.4) |
+
+**D53:** `allincludinghidden` liest auch eingeschriebene Kurse, die der Nutzer im Dashboard
+ausgeblendet hat. Diese Präferenz wird nur gelesen, nicht geändert (N-36). Beleg am
+2026-10-28: `MOODLE_405_STABLE`, [`COURSE_TIMELINE_ALLINCLUDINGHIDDEN` und
+`course_filter_courses_by_timeline_classification`](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/course/lib.php),
+[`get_enrolled_courses_by_timeline_classification`](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/course/externallib.php).
+Die Klassifikation `hidden` bleibt unerlaubt; die Rollenprüfung nach §1.12 bleibt erforderlich.
 
 Nicht erlaubt sind alle anderen Funktionen, ausdrücklich auch
 `core_user_update_user_preferences`, `core_user_set_user_preferences`, alle

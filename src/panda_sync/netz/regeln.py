@@ -277,7 +277,7 @@ SITEID = 1
 
 P11_FUNKTIONEN: Mapping[str, P11Funktion] = MappingProxyType({
     "core_course_get_enrolled_courses_by_timeline_classification": P11Funktion(_args(
-        classification=j_aus("all", "inprogress", "future", "past"),
+        classification=j_aus("allincludinghidden", "all", "inprogress", "future", "past"),
         limit=j_int, offset=j_int, sort=(j_aus("fullname", "shortname"), False),
     )),
     "core_courseformat_get_state": P11Funktion(_args(courseid=j_int), vor_rolle=True),
