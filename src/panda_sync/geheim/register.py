@@ -69,6 +69,7 @@ _JSON_EINFACH = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f",
 _HTML_OFFEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
 _JSON_OFFEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
 MAX_AUSSTEHEND = 64 * 1024  # längere unvollständige Kodierung am Chunk-Ende: geschlossen scheitern
+STROM_GRUENDE = frozenset(("variantenfund", "offene_kodierung_grenze", "variantenfund_und_kodierung_grenze"))
 
 
 def _json_dekodiert(daten: bytes) -> bytes:
@@ -122,7 +123,11 @@ def _sichten(daten: bytes) -> list[bytes]:
 
 
 class SecretImStrom(Exception):
-    """Ein Secret steht im Strom. Trägt keinen Wert."""
+    """Variantenfund oder konservativer Abbruch. Trägt höchstens eine feste Grundkennung."""
+
+    def __init__(self, *, vergleich: str | None = None):
+        self.vergleich = vergleich if vergleich in STROM_GRUENDE else None
+        super().__init__()
 
 
 class StromPruefer:
@@ -144,24 +149,37 @@ class StromPruefer:
         self._offen = [b""] * len(_SICHTEN)
         self._rest = [b""] * len(_SICHTEN)
         self._zurueckgehalten = b""
+        self._gruende: set[str] = set()
+
+    def _vergleich(self) -> str | None:
+        if len(self._gruende) == 2:
+            return "variantenfund_und_kodierung_grenze"
+        return next(iter(self._gruende), None)
 
     def _sicht(self, i: int, daten: bytes, schluss: bool) -> bool:
         _, zurueckhalten, dekodiere = _SICHTEN[i]
         daten = self._offen[i] + daten
         anzahl = 0 if schluss else zurueckhalten(daten)
         if anzahl > MAX_AUSSTEHEND:
+            self._gruende.add("offene_kodierung_grenze")
             return True
         fertig, self._offen[i] = (daten[: len(daten) - anzahl], daten[len(daten) - anzahl:]) if anzahl else (daten, b"")
         heuhaufen = self._rest[i] + dekodiere(fertig)
         self._rest[i] = heuhaufen[-self._ueberlappung:] if self._ueberlappung else b""
-        return any(v in heuhaufen for v in self._register._varianten)
+        treffer = any(v in heuhaufen for v in self._register._varianten)
+        if treffer:
+            self._gruende.add("variantenfund")
+        return treffer
 
     def pruefe(self, chunk: bytes) -> bool:
+        self._gruende.clear()
         if not self._register._varianten:
             return False
+        # Alle Sichten auswerten: Decoderzustand und gleichzeitige Gründe erhalten.
         return any([self._sicht(i, bytes(chunk), False) for i in range(len(_SICHTEN))])
 
     def ende(self) -> bool:
+        self._gruende.clear()
         if not self._register._varianten:
             return False
         return any([self._sicht(i, b"", True) for i in range(len(_SICHTEN))])
@@ -170,7 +188,7 @@ class StromPruefer:
         """Prüft den Chunk und liefert die geprüften Bytes; wirft `SecretImStrom` bei einem Treffer."""
         chunk = bytes(chunk)
         if self.pruefe(chunk):
-            raise SecretImStrom
+            raise SecretImStrom(vergleich=self._vergleich())
         self._zurueckgehalten += chunk
         halten = max(len(offen) for offen in self._offen)
         frei = self._zurueckgehalten[: len(self._zurueckgehalten) - halten]
@@ -180,7 +198,7 @@ class StromPruefer:
     def abschliessen(self) -> bytes:
         """Prüft den zurückgehaltenen Rest am Stromende und liefert ihn; wirft `SecretImStrom`."""
         if self.ende():
-            raise SecretImStrom
+            raise SecretImStrom(vergleich=self._vergleich())
         frei, self._zurueckgehalten = self._zurueckgehalten, b""
         return frei
 

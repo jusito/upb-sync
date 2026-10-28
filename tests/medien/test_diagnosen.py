@@ -8,6 +8,7 @@ import pytest
 from hilfen.policy_faelle import P7_URL, V1_URL, V
 from panda_sync.ablage.ablage import Ablage, SecretInAusgabe
 from panda_sync.ausgabe.fehler import Fehler
+from panda_sync.geheim.register import MAX_AUSSTEHEND
 from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
 from panda_sync.medien.download import MedienFehler
 from panda_sync.medien.vimp import bereite_vor
@@ -99,6 +100,9 @@ def test_secret_schutz_zeigt_fundstelle_ohne_secret(netz, tmp_path, art, schritt
             a.schreibe_strom(ziel, [encoded if art == 'abschluss' else secret.encode()])
     assert info.value.schritt == schritt
     assert netz.logzeilen()[-1]['schritt'] == schritt
+    vergleich = 'variantenfund' if art in ('strom', 'abschluss', 'teil', 'teilabschluss', 'resume') else None
+    assert info.value.vergleich == vergleich
+    assert netz.logzeilen()[-1].get('vergleich') == vergleich
     assert secret not in _kanaele(netz)
     assert not ziel.exists() and not list(tmp_path.rglob('.tmp-*'))
 
@@ -224,3 +228,53 @@ def test_youtube_versionsdiagnose_bleibt_bis_zum_log_erhalten(netz, tmp_path, cl
     assert z['schritt'] == 'youtube_erstkopf' and z['ids'] == [1, 106]
     assert 'synthetic-private' not in _kanaele(netz)
     assert not list((tmp_path/'state').rglob('*.teil'))
+
+
+@pytest.mark.parametrize(('art', 'vergleich'), [
+    ('muster', 'variantenfund'),
+    ('grenze', 'offene_kodierung_grenze'),
+    ('beide', 'variantenfund_und_kodierung_grenze'),
+])
+def test_secretgruende_erreichen_jsonl_und_stderr_mit_cmid(netz, tmp_path, art, vergleich):
+    from hilfen.medien_routen import range_route
+    from urllib.parse import urlsplit
+
+    secret = b'deadbeefcafebabe'
+    netz.register.merke(secret)
+    grenze = b'&#x' + b'0' * (MAX_AUSSTEHEND - 3)
+    daten = {'muster': secret, 'grenze': grenze + b'0', 'beide': grenze + secret}[art]
+    assert netz.register.enthaelt(daten) is (art != 'grenze')
+    url = urlsplit(P7_URL)
+    netz.server.routen[('GET', url.hostname, url.path)] = range_route(daten)
+    u = _umgebung(netz, tmp_path)
+    r = verarbeite([MedienLink(Art.DATEI, P7_URL, 1, tmp_path/'data/kurs', 106)], u)
+    assert r.fehler == (Fehler.SECRET_IN_AUSGABE,)
+    zeilen = netz.logzeilen()
+    diagnose = [z for z in zeilen if z.get('schritt') == 'secret_teil_strom']
+    assert len(diagnose) == 2  # Ablage und anschliessende korrelierte Medienmeldung.
+    assert all(z['vergleich'] == vergleich and z['fehler'] == 'secret_in_ausgabe' for z in diagnose)
+    assert diagnose[-1]['ids'] == [1, 106]
+    stderr = netz.log._stderr.getvalue()
+    korreliert = [z for z in stderr.splitlines() if 'schritt=secret_teil_strom' in z and 'ids=[1, 106]' in z]
+    assert len(korreliert) == 1 and f'vergleich={vergleich}' in korreliert[0]
+    assert secret.decode() not in _kanaele(netz)
+    assert len([z for z in zeilen if 'methode' in z]) == sum(netz.log._netz.values())
+    assert not list((tmp_path/'state').rglob('*.teil'))
+
+
+@pytest.mark.parametrize('vergleich', [None, 'synthetic-private-diagnostic-text'])
+def test_legacy_secretfehler_ohne_freie_diagnose_weitergeben(netz, tmp_path, monkeypatch, vergleich):
+    from panda_sync.medien.download import Lader
+
+    def fehler(*args, **kwargs):
+        if vergleich is None:
+            raise SecretInAusgabe('secret_teil_strom')
+        raise SecretInAusgabe('secret_teil_strom', vergleich=vergleich)
+
+    monkeypatch.setattr(Lader, 'lade', fehler)
+    r = verarbeite([MedienLink(Art.DATEI, P7_URL, 1, tmp_path/'data/kurs', 106)], _umgebung(netz, tmp_path))
+    assert r.fehler == (Fehler.SECRET_IN_AUSGABE,)
+    zeile = netz.logzeilen()[-1]
+    assert zeile['schritt'] == 'secret_teil_strom' and zeile['ids'] == [1, 106]
+    assert 'vergleich' not in zeile
+    assert 'synthetic-private' not in _kanaele(netz)

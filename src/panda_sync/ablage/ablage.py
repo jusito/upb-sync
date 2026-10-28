@@ -24,7 +24,7 @@ from pathlib import Path
 from panda_sync.ablage import pfade
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
-from panda_sync.geheim.register import SecretImStrom, SecretRegister
+from panda_sync.geheim.register import STROM_GRUENDE, SecretImStrom, SecretRegister
 
 DATA, ABGABEN, STATE = "data", "abgaben", "state"
 
@@ -40,8 +40,9 @@ class PfadUngueltig(Exception):
 class SecretInAusgabe(Exception):
     """Ein Secret stünde im Pfad oder im Inhalt. Trägt keinen Text."""
 
-    def __init__(self, schritt: str = "secret_struktur"):
+    def __init__(self, schritt: str = "secret_struktur", *, vergleich: str | None = None):
         self.schritt = schritt
+        self.vergleich = vergleich if vergleich in STROM_GRUENDE else None
         super().__init__()
 
 
@@ -82,10 +83,11 @@ class Ablage:
         if any(self._register.enthaelt(n) for n in namen):
             self._secret_gefunden("secret_pfad")
 
-    def _secret_gefunden(self, schritt="secret_struktur"):
+    def _secret_gefunden(self, schritt="secret_struktur", *, vergleich=None):
+        fehler = SecretInAusgabe(schritt, vergleich=vergleich)
         self._log.ereignis(stufe="fehler", fehler=Fehler.SECRET_IN_AUSGABE, schritt=schritt,
-                           ort="panda_sync.ablage.ablage:schreibe")
-        raise SecretInAusgabe(schritt)
+                           ort="panda_sync.ablage.ablage:schreibe", vergleich=fehler.vergleich)
+        raise fehler
 
     def _lege_ordner_an(self, ordner: Path) -> None:
         fehlend = []
@@ -123,14 +125,14 @@ class Ablage:
                 for chunk in chunks:
                     try:
                         frei = pruefer.freigeben(chunk)  # nur Geprüftes; offene Kodierungen bleiben zurück
-                    except SecretImStrom:
-                        self._secret_gefunden("secret_strom")
+                    except SecretImStrom as exc:
+                        self._secret_gefunden("secret_strom", vergleich=exc.vergleich)
                     datei.write(frei)
                     datei.flush()  # die Temp-Datei enthält genau das Freigegebene
                 try:
                     frei = pruefer.abschliessen()
-                except SecretImStrom:
-                    self._secret_gefunden("secret_strom_abschluss")
+                except SecretImStrom as exc:
+                    self._secret_gefunden("secret_strom_abschluss", vergleich=exc.vergleich)
                 datei.write(frei)
                 datei.flush()
                 os.fsync(datei.fileno())
@@ -177,9 +179,9 @@ class Ablage:
                 datei.write(frei[ausstehend:])
                 datei.flush()
                 os.fsync(datei.fileno())
-        except SecretImStrom:
+        except SecretImStrom as exc:
             pfad.unlink(missing_ok=True)
-            self._secret_gefunden(schritt)
+            self._secret_gefunden(schritt, vergleich=exc.vergleich)
         return pfad.stat().st_size
 
     def loesche_teil(self, pfad: Path) -> None:

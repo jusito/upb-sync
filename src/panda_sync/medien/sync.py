@@ -114,7 +114,8 @@ def _ids(kurs, cmid):
 
 def _protokolliere_fehler(u, exc, schritt, kurs, cmid):
     u.log.ereignis(stufe="fehler", fehler=_fehler(exc),
-                   schritt=getattr(exc, "schritt", None) or schritt, ids=_ids(kurs, cmid))
+                   schritt=getattr(exc, "schritt", None) or schritt, ids=_ids(kurs, cmid),
+                   vergleich=exc.vergleich if isinstance(exc, SecretInAusgabe) else None)
 
 
 def _kopiere(lauf, u, quelle, ziel):

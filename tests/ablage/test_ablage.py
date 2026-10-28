@@ -11,7 +11,7 @@ import pytest
 from panda_sync.ablage.ablage import Ablage, AbgabenGeschuetzt, PfadUngueltig, SecretInAusgabe
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
-from panda_sync.geheim.register import SecretRegister
+from panda_sync.geheim.register import MAX_AUSSTEHEND, SecretImStrom, SecretRegister
 
 
 @pytest.fixture
@@ -274,3 +274,83 @@ def test_strom_mit_voll_prozentkodiertem_secret_ueber_chunkgrenze(ablage, wurzel
     teile = [b"x" * 50 + kodiert[:20], kodiert[20:] + b"y" * 50]
     with pytest.raises(SecretInAusgabe):
         ablage.schreibe_strom(wurzel / "data" / "k" / "datei.bin", iter(teile))
+
+
+@pytest.mark.parametrize("modus", ["strom", "teil", "resume"])
+@pytest.mark.parametrize(("art", "vergleich"), [
+    ("muster", "variantenfund"),
+    ("grenze", "offene_kodierung_grenze"),
+    ("beide", "variantenfund_und_kodierung_grenze"),
+])
+def test_stromgruende_erhalten_altbestand_und_raeumen_auf(ablage, wurzel, register, log, modus, art, vergleich):
+    # Hexzeichen erlauben den gleichzeitigen Fund erst nach dem ersten Resume-Chunk.
+    geheim = b"deadbeefcafebabe"
+    register.merke(geheim)
+    grenze = b"&#x" + b"0" * (MAX_AUSSTEHEND - 3)
+    daten = {"muster": geheim, "grenze": grenze + b"0", "beide": grenze + geheim}[art]
+    assert register.enthaelt(daten) is (art != "grenze")
+    ziel = wurzel / ("data/privater-dateiname.bin" if modus == "strom" else "state/teile/privater-dateiname.teil")
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    if modus == "strom":
+        ablage.schreibe(ziel, b"alt")
+    elif modus == "resume":
+        ziel.write_bytes(daten)  # Synthetischer ungepruefter Altbestand.
+    with pytest.raises(SecretInAusgabe) as info:
+        if modus == "strom":
+            ablage.schreibe_strom(ziel, [daten])
+        else:
+            ablage.schreibe_teil(ziel, [] if modus == "resume" else [daten], anhaengen=modus == "resume")
+    assert info.value.vergleich == vergleich
+    assert info.value.args == ()
+    assert info.value.schritt == {"strom": "secret_strom", "teil": "secret_teil_strom", "resume": "secret_teil_resume"}[modus]
+    zeile = json.loads(next((wurzel / "logs").iterdir()).read_text().splitlines()[-1])
+    assert zeile["vergleich"] == vergleich
+    assert zeile["fehler"] == "secret_in_ausgabe"
+    kanaele = json.dumps(zeile) + log._stderr.getvalue()
+    assert geheim.decode() not in kanaele and "privater-dateiname" not in kanaele
+    assert _keine_temp(wurzel)
+    if modus == "strom":
+        assert ziel.read_bytes() == b"alt"
+    else:
+        assert not ziel.exists()
+
+
+@pytest.mark.parametrize("modus", ["strom", "abschluss", "teil", "teilabschluss", "resume"])
+def test_legacy_stromexception_ohne_diagnose_bleibt_sicher(ablage, wurzel, register, log, monkeypatch, modus):
+    class LegacyPruefer:
+        def freigeben(self, chunk):
+            if modus in ("abschluss", "teilabschluss"):
+                return chunk
+            raise SecretImStrom
+
+        def abschliessen(self):
+            raise SecretImStrom
+
+    monkeypatch.setattr(register, "strompruefer", LegacyPruefer)
+    teil = modus in ("teil", "teilabschluss", "resume")
+    ziel = wurzel / ("state/teile/x.teil" if teil else "data/alt.bin")
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    ziel.write_bytes(b"alt")
+    with pytest.raises(SecretInAusgabe) as info:
+        if teil:
+            ablage.schreibe_teil(ziel, [b"neu"], anhaengen=modus == "resume")
+        else:
+            ablage.schreibe_strom(ziel, [b"neu"])
+    assert info.value.vergleich is None
+    assert info.value.args == ()
+    zeile = json.loads(next((wurzel / "logs").iterdir()).read_text().splitlines()[-1])
+    assert "vergleich" not in zeile
+    assert "vergleich=" not in log._stderr.getvalue()
+    assert _keine_temp(wurzel)
+    if teil:
+        assert not ziel.exists()
+    else:
+        assert ziel.read_bytes() == b"alt"
+
+
+@pytest.mark.parametrize("vergleich", [None, "synthetic-private-diagnostic-text"])
+def test_legacy_ausgabeexception_und_unbekannte_diagnose(vergleich):
+    exc = SecretInAusgabe() if vergleich is None else SecretInAusgabe(vergleich=vergleich)
+    assert exc.vergleich is None
+    assert exc.args == ()
+    assert "synthetic-private" not in repr(exc)

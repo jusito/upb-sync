@@ -86,6 +86,10 @@ Die bestehende Request-Policy entscheidet weiterhin, welche Parameter erforderli
 Der Schreibschutz unterscheidet `secret_pfad`, `secret_json`, `secret_struktur`,
 `secret_strom`, `secret_strom_abschluss`, `secret_teil_resume`, `secret_teil_strom`,
 `secret_teil_abschluss` und `secret_dateieintrag` (Metadaten vor dem Ersetzen).
+Bei Stromprüfungen unterscheidet `vergleich` einen `variantenfund` vom konservativen
+Abbruch über der Grenze (`offene_kodierung_grenze`); `variantenfund_und_kodierung_grenze` meldet beides.
+Die Kennungen enthalten keine Secretwerte oder Registrierungsherkunft. Grenzen und
+Schreibschutz bleiben unverändert; ohne Grundkennung bleibt die Ursache unbekannt.
 `netz_kopf` beziehungsweise `netz_body` nennen in `vergleich` eine feste HTTPX-Kategorie,
 etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
