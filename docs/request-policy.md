@@ -156,7 +156,7 @@ Nicht erlaubt: `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS` (D24), `ACTION`
 | Y2 | POST | `www.youtube.com` | `/youtubei/v1/player` | JSON-Body ohne Anmeldedaten |
 | Y3 | GET | `*.googlevideo.com` (Medieninfrastruktur von YouTube; Labelgrenze nach Regel 1) | `/videoplayback` | nur Medien-URLs aus dem Abruf des ausgewählten Videos im selben `yt-dlp`-Aufruf; `Range` erlaubt |
 
-- **Y3-Redirect-Nachtrag (Entwurf 2026-10-28, noch nicht freigegeben/implementiert):**
+- **Y3-Redirect-Nachtrag (Planfreigabe und Umsetzung 2026-10-28):**
   Zusätzlich zur direkten Y1/Y2-Herkunft darf ausschließlich der Client aus einer eigenen,
   tatsächlich freigegebenen Y3-Redirectantwort deren exaktes aufgelöstes `Location`-Ziel ableiten.
   Ein kurzlebiger Nachweis bindet Antwort, Ziel, Kette/Sprungzahl, aktiven Aufruf, Video und Kurs;

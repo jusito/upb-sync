@@ -201,7 +201,7 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
-- **Entwurf Y3-Redirects (noch nicht freigegeben/implementiert):** Nur nach dem gebundenen
+- **Y3-Redirects (Nachtrag 2026-10-28):** Nur nach dem gebundenen
   Redirectnachweis aus request-policy.md §2.6 folgen. Bei Redirects bindet die Quellidentität
   ursprüngliche und terminale URI einschließlich Query; ein Terminalwechsel erlaubt auch bei gleichem
   ETag kein Zusammensetzen von Teilen. Der Einantwort-Fallback verwirft zuvor alle Probe-Bytes.

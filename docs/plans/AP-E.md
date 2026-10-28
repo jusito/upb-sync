@@ -290,9 +290,9 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
   Version braucht, ergibt sich beim Bauen des Mocks; jeder Request landet in der Aufzeichnung des
   Testservers. Die Manifest-Routen dürfen nie getroffen werden.
 
-#### Nachtrag Y3-Redirects — Phase 1, Entwurf 2026-10-28
+#### Nachtrag Y3-Redirects — Umsetzung 2026-10-28
 
-Noch keine Implementierungsfreigabe: zuerst unabhängige Policy-/Planprüfung und Rootfreigabe.
+Vertrag und Plan wurden unabhängig geprüft und vom Root vor der Implementierung freigegeben.
 Ziel ist ein vollständiger Medienabruf bei zulässigen CDN-Redirects ohne zusätzliche Hostfreigaben.
 Istprobe auf `b2e8b88`: Ein synthetisches Y3-302 ergibt nach einem Request
 `youtube_version`/`youtube_erststatus`, ohne Teildatei. Der naive `client.redirect`-Versuch
@@ -332,7 +332,7 @@ scheitert danach mit `herkunft_fehlt` und Transportdelta 0: Y3 verlangt direkte 
   der redigierte komplexe Beleg beweist keinen Wert. Keine neue Format-Whitelist und keine
   Lockerung des Schreibfilters für die vier ungeklärten `secret_teil_strom`-Abbrüche.
 
-Phase 2 erst nach Freigabe, jeweils Test zuerst → Implementierung → gezielte Prüfung:
+Abnahmematrix der Umsetzung, jeweils Test zuerst → Implementierung → gezielte Prüfung:
 
 | Gegenfall/Positivfall | Nachweis |
 |---|---|
@@ -345,6 +345,10 @@ Phase 2 erst nach Freigabe, jeweils Test zuerst → Implementierung → gezielte
 
 Abschluss Phase 2: volle Offlinesuite in eigener venv, Rootgegenproben, unabhängige Codereview,
 neuer eingefrorener Subject/Patch; Gate und Merge liegen beim Root. Kein Agent-Live-/Dockerlauf.
+Die Offline-Nachweise liegen in `tests/netz/test_y3_redirects.py` und
+`tests/medien/test_youtube_redirects.py`: einschließlich produktivem PANDA-Kurslauf mit
+CDN-Redirect, Kodierung und strengem F-Bericht; beschädigte Requestbelege bleiben ungültig.
+Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne rohe HTTPX-Exceptiontexte.
 
 ### 2.6 Neukodierung (D12, D20)
 

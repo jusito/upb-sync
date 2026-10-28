@@ -17,7 +17,7 @@ from panda_sync.ausgabe.log import Log
 from panda_sync.geheim.register import SecretRegister, SecretZuKurz
 from panda_sync.netz import policy, regeln
 from panda_sync.netz.antwort import Antwort, AntwortZuGross, AntwortZurueckgehalten, NetzFehler, netzklasse
-from panda_sync.netz.kontext import Kontext, Ursprung
+from panda_sync.netz.kontext import Aufruf, Kontext, Ursprung, _Y3Weiterleitung
 from panda_sync.netz.transport import Transport
 
 __all__ = [
@@ -59,6 +59,21 @@ class ZielNurGelesen:
 @dataclass(frozen=True)
 class ZielAbgelehnt:
     fehler: Fehler
+    schritt: str | None = None
+
+
+@dataclass(frozen=True, repr=False)
+class _Y3AntwortNachweis:
+    """Freigabefakten des Clients; mutable Antwortfelder stiften keine Herkunft."""
+
+    client: object
+    aufruf: Aufruf
+    bindung: tuple
+    headers: tuple[tuple[str, str], ...]
+
+
+def _y3_bindung(a):
+    return (a.methode, a.url, a.regel, a.kette, a.ursprung, a.sprung, a.status, a.kopf.get("location"))
 
 
 def _timeout(timeout) -> dict:
@@ -78,6 +93,7 @@ class PolicyClient:
         self._transport = transport
         self._quelle = quelle
         self._cookies: dict[str, dict[str, str]] = {}
+        self._y3_client = object()
 
     def _protokolliere(self, *, methode: str, host: str | None, **felder) -> None:
         self._log.ereignis(
@@ -113,7 +129,10 @@ class PolicyClient:
             self._protokolliere(methode=methode, host=host, stufe="warnung", fehler=Fehler.POLICY_URL)
             raise PolicyAbgelehnt(Fehler.POLICY_URL, None) from None
 
-        ergebnis = policy.pruefe(request, self._kontext, kurs=kurs, ursprung=ursprung, eingabe_url=url)
+        aufruf = self._kontext.aktueller_aufruf
+        weiterleitung = self._kontext._y3_weiterleitung
+        ergebnis = policy.pruefe(request, self._kontext, kurs=kurs, ursprung=ursprung, eingabe_url=url,
+                                _client=self._y3_client)
         if isinstance(ergebnis, policy.Abgelehnt):
             self._protokolliere(methode=methode, host=host, stufe="warnung", regel=ergebnis.regel,
                                 fehler=ergebnis.fehler)
@@ -149,10 +168,18 @@ class PolicyClient:
             raise AntwortZurueckgehalten(Fehler.SECRET_ZU_KURZ)
         self._protokolliere(methode=methode, host=host, regel=regel.id, status=response.status_code,
                             dauer_ms=dauer_ms)
-        return Antwort(response, methode=methode, url=str(request.url), regel=regel.id,
+        antwort = Antwort(response, methode=methode, url=str(request.url), regel=regel.id,
                        kette=ursprung.kette if ursprung is not None else regel.id, ursprung=ursprung,
                        ziel_nur_lesen=regel.ziel_nur_lesen,
-                       diagnose=lambda klasse: self._netzdiagnose("netz_body", klasse, kurs))
+                       diagnose=lambda klasse: self._netzdiagnose("netz_body", klasse, kurs),
+                       _y3=regel.id == "Y3",
+                       _beim_schliessen=self._schliesse_y3_nachweis if regel.id == "Y3" else None)
+        if (regel.id == "Y3" and aufruf is not None and aufruf == self._kontext.aktueller_aufruf
+                and (kurs is None or kurs == aufruf.kurs) and (ursprung is None or weiterleitung is not None)):
+            headers = tuple((n, v) for n, v in request.headers.items() if n in ("range", "accept-encoding"))
+            self._kontext._y3_antworten[antwort] = _Y3AntwortNachweis(
+                self._y3_client, aufruf, _y3_bindung(antwort), headers)
+        return antwort
 
     def _netzdiagnose(self, schritt, klasse, kurs):
         # Keine Requestfelder: der Request wurde bereits genau einmal protokolliert.
@@ -186,6 +213,8 @@ class PolicyClient:
     # Weiterleitungen, Policy §1.6
 
     def redirect(self, antwort: Antwort, *, kurs=None):
+        if antwort._y3 or antwort.regel == "Y3":
+            return self._folge_y3(antwort, kurs=kurs)
         ort = antwort.kopf.get("location")
         if antwort.status not in _REDIRECT_STATUS or not ort:
             return self._abgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, antwort.regel)
@@ -197,7 +226,64 @@ class PolicyClient:
         """PAUL-`refresh`-Header und JS-Weiterleitungen: neuer, voll geprüfter GET."""
         if art not in ("refresh", "js"):
             raise ValueError("art muss refresh oder js sein")
+        if von._y3 or von.regel == "Y3":
+            return self._y3_abgelehnt(Fehler.HERKUNFT_FEHLT, "youtube_redirect_herkunft")
         return self._folge(von, urljoin(von.url, url), art, kurs)
+
+    def _y3_diagnose(self, schritt):
+        aufruf = self._kontext.aktueller_aufruf
+        self._log.ereignis(quelle=self._quelle, schritt=schritt, ids=[aufruf.kurs] if aufruf else [])
+
+    def _schliesse_y3_nachweis(self, antwort):
+        self._kontext._y3_antworten.pop(antwort, None)
+        n = self._kontext._y3_weiterleitung
+        if n is not None and n.quelle is antwort:
+            self._kontext._y3_weiterleitung = None
+
+    def _y3_abgelehnt(self, fehler, schritt):
+        self._y3_diagnose(schritt)
+        self._abgelehnt(fehler, "Y3")
+        return ZielAbgelehnt(fehler, schritt)
+
+    def _folge_y3(self, von, *, kurs):
+        nachweis = self._kontext._y3_antworten.get(von)
+        if nachweis is not None and nachweis.client is self._y3_client:
+            self._kontext._y3_antworten.pop(von)
+        if (nachweis is None or nachweis.client is not self._y3_client or von.geschlossen
+                or nachweis.aufruf != self._kontext.aktueller_aufruf
+                or (kurs is not None and kurs != nachweis.aufruf.kurs)
+                or nachweis.bindung != _y3_bindung(von)):
+            return self._y3_abgelehnt(Fehler.HERKUNFT_FEHLT, "youtube_redirect_herkunft")
+        _, url, _, _, _, vorheriger_sprung, status, location = nachweis.bindung
+        if status not in _REDIRECT_STATUS or not location:
+            return self._y3_abgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, "youtube_redirect_location")
+        sprung = vorheriger_sprung + 1
+        if sprung > MAX_SPRUENGE:
+            return self._y3_abgelehnt(Fehler.REDIRECT_LIMIT, "youtube_redirect_limit")
+        ziel = None
+        try:
+            roh = urljoin(url, location)
+            ziel = str(httpx.URL(roh))
+        except (ValueError, httpx.InvalidURL):
+            pass
+        if ziel is None:
+            return self._y3_abgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, "youtube_redirect_location")
+        ursprung = Ursprung("Y3", "location", "Y3", sprung)
+        self._kontext._y3_weiterleitung = _Y3Weiterleitung(
+            self._y3_client, nachweis.aufruf, von, ziel, ursprung, nachweis.headers)
+        abgelehnt = False
+        try:
+            antwort = self.senden("GET", roh, kurs=nachweis.aufruf.kurs,
+                                  headers={n.title(): v for n, v in nachweis.headers}, ursprung=ursprung)
+        except PolicyAbgelehnt:
+            abgelehnt = True
+        finally:
+            self._kontext._y3_weiterleitung = None
+        if abgelehnt:
+            self._y3_diagnose("youtube_redirect_ziel")
+            return ZielAbgelehnt(Fehler.REDIRECT_ZIEL_ABGELEHNT, "youtube_redirect_ziel")
+        self._y3_diagnose("youtube_redirect")
+        return antwort
 
     def _folge(self, von: Antwort, ziel: str, art: str, kurs):
         sprung = von.sprung + 1
@@ -228,4 +314,10 @@ class PolicyClient:
         return ZielAbgelehnt(fehler)
 
     def schliessen(self) -> None:
+        for a, n in list(self._kontext._y3_antworten.items()):
+            if n.client is self._y3_client:
+                self._kontext._y3_antworten.pop(a, None)
+        n = self._kontext._y3_weiterleitung
+        if n is not None and n.client is self._y3_client:
+            self._kontext._y3_weiterleitung = None
         self._transport.schliessen()

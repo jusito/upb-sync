@@ -147,11 +147,15 @@ def pruefe(
     kurs: int | None = None,
     ursprung: Ursprung | None = None,
     eingabe_url: str | None = None,
+    _client=None,
 ) -> Erlaubt | Abgelehnt:
+    y3_versuch = kontext._y3_weiterleitung is not None
     try:
         request.content
     except httpx.RequestNotRead:  # Strom: Bytes vor dem Senden nicht prüfbar
+        kontext._y3_weiterleitung = None
         return Abgelehnt(None, Fehler.BODY_UNGUELTIG)
+    y3_redirect = kontext._verbrauche_y3_weiterleitung(_client, request, kurs, ursprung)
     url = request.url
     host = url.host
     pfad_roh, _, query_roh = url.raw_path.partition(b"?")
@@ -174,6 +178,9 @@ def pruefe(
         _pruefe_pfad(pfad)
         if not kandidaten:
             raise _Abl(_ohne_regel(pfad, prg))
+        # Direkte Herkunft darf einen beschädigten Redirectnachweis nicht ersetzen.
+        if (y3_versuch or (ursprung is not None and ursprung.regel == "Y3")) and (kandidat != "Y3" or not y3_redirect):
+            raise _Abl(Fehler.HERKUNFT_FEHLT)
         for r in kandidaten:
             if r.gesperrt is not None:
                 raise _Abl(r.gesperrt)
@@ -185,7 +192,7 @@ def pruefe(
     ablehnungen = []
     for r in passende:
         try:
-            werte = _pruefe_regel(r, request, kontext, kurs, ursprung, pfad, query_roh)
+            werte = _pruefe_regel(r, request, kontext, kurs, ursprung, pfad, query_roh, y3_redirect)
         except _Abl as a:
             ablehnungen.append((a.stufe, r.id, a.fehler))
             continue
@@ -241,7 +248,8 @@ def _pruefe_pfad(pfad: str | None) -> None:
             raise _Abl(Fehler.POLICY_PFAD)
 
 
-def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: str, query_roh: bytes) -> None:
+def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: str, query_roh: bytes,
+                  y3_redirect=False) -> None:
     # Pfaddetails der Regel
     if any(pfad.startswith(a) or pfad == a.rstrip("/") for a in r.pfad_ausgenommen):
         raise _Abl(Fehler.POLICY_PFAD, _PFAD)
@@ -296,7 +304,7 @@ def _pruefe_regel(r: R.Regel, request, kontext: Kontext, kurs, ursprung, pfad: s
             raise _Abl(Fehler.BODY_UNGUELTIG, _JSON)
 
     for bedingung in r.bedingungen:
-        _pruefe_bedingung(bedingung, r, request, kontext, kurs, ursprung, werte, daten)
+        _pruefe_bedingung(bedingung, r, request, kontext, kurs, ursprung, werte, daten, y3_redirect)
     return werte
 
 
@@ -385,7 +393,8 @@ def _ganz(wert) -> int | None:
     return int(wert) if isinstance(wert, str) and wert.isdigit() else None
 
 
-def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, werte: dict, daten) -> None:
+def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, werte: dict, daten,
+                       y3_redirect=False) -> None:
     def nein(fehler: Fehler):
         raise _Abl(fehler, _BEDINGUNG)
 
@@ -437,6 +446,8 @@ def _pruefe_bedingung(b, r: R.Regel, request, kontext: Kontext, kurs, ursprung, 
             if video is not None and video != aufruf.video:
                 nein(Fehler.YTDLP_AUFRUF_FEHLT)
         case R.AusHerkunft(regeln=quellen, kursgebunden=kursgebunden, ytdlp=ytdlp):
+            if r.id == "Y3" and y3_redirect:
+                return
             aufruf = kontext.aktueller_aufruf
             if not any(
                 h.regel in (R.ERLAUBTE_ANTWORT_REGELN if quellen is None else quellen)

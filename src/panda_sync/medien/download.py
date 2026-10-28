@@ -11,6 +11,7 @@ from panda_sync.ablage.ablage import Ablage, PfadUngueltig
 from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.kontext import normalisiere
+from panda_sync.netz.antwort import Antwort, NetzFehler
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
@@ -354,6 +355,26 @@ class Lader:
         self.state.teile.pop(r.schluessel, None)
         self._speichere(teil_key=r.schluessel)
 
+    def _youtube_antwort(self, url, kurs, *, range=None):
+        a = self.client.senden("GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=range)
+        try:
+            while a.status in (301, 302, 303, 307, 308):
+                alt, a = a, None
+                try:
+                    ergebnis = self.client.redirect(alt, kurs=kurs)
+                    if isinstance(ergebnis, Antwort):
+                        a = ergebnis
+                finally:
+                    alt.close()
+                if a is None:
+                    raise MedienFehler(Fehler.YOUTUBE_VERSION,
+                                       schritt=ergebnis.schritt or "youtube_redirect_ziel")
+            return a
+        except BaseException:
+            if a is not None:
+                a.close()
+            raise
+
     def lade_youtube(self, spuren: list[dict], kurs: int, ziel: Path, quellpfad: str):
         """Y3: mehrere Antworten nur mit starkem identischem ETag; sonst genau eine Antwort."""
         antworten = []
@@ -365,9 +386,7 @@ class Lader:
                 if not isinstance(groesse, int) or groesse <= 0:
                     raise MedienFehler(Fehler.YOUTUBE_KEIN_FORMAT)
                 ende = min(groesse, 10 * 1024 * 1024) - 1
-                a = self.client.senden(
-                    "GET", spur["url"], kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(0, ende)
-                )
+                a = self._youtube_antwort(spur["url"], kurs, range=(0, ende))
                 antworten.append(a)
                 if a.status not in (200, 206):
                     raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_erststatus")
@@ -375,7 +394,7 @@ class Lader:
                     raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_encoding")
                 if not stark(a.kopf.get("etag")) or not a.kopf.get("content-range"):
                     a.close()
-                    a = self.client.senden("GET", spur["url"], kurs=kurs, headers={"Accept-Encoding": "identity"})
+                    a = self._youtube_antwort(spur["url"], kurs)
                     antworten[-1] = a
                     if a.status != 200:
                         raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_fallbackstatus")
@@ -393,10 +412,13 @@ class Lader:
                         raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_gesamtgroesse")
                     if bereich[:2] != (0, ende):
                         raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_range")
+                bindung = [quellpfad, str(spur["format_id"])]
+                if a._request_sprung:
+                    bindung.append(normalisiere(a._request_uri))
                 versionen.append(
                     {
                         "format_id": str(spur["format_id"]),
-                        "quellidentitaet": _quellidentitaet(spur["url"], quellpfad, str(spur["format_id"])),
+                        "quellidentitaet": _quellidentitaet(spur["url"], *bindung),
                         **v,
                     }
                 )
@@ -463,9 +485,13 @@ class Lader:
                 def chunks():
                     nonlocal schritt
                     a = erste
+                    terminal = normalisiere(erste._request_uri)
                     start = 0
                     try:
                         while True:
+                            if normalisiere(a._request_uri) != terminal:
+                                self.ablage._log.ereignis(schritt="youtube_redirect_ressource", ids=[kurs])
+                                raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_redirect_ressource")
                             ende = min(start + 10 * 1024 * 1024, v["groesse"]) - 1
                             if a.status == 206:
                                 if a.kopf.get("content-encoding", "identity").lower() != "identity":
@@ -493,11 +519,8 @@ class Lader:
                                 break
                             a.close()
                             start = ende + 1
-                            a = self.client.senden(
-                                "GET",
-                                spur["url"],
-                                kurs=kurs,
-                                headers={"Accept-Encoding": "identity"},
+                            a = self._youtube_antwort(
+                                spur["url"], kurs,
                                 range=(start, min(start + 10 * 1024 * 1024, v["groesse"]) - 1),
                             )
                             if a.status != 206:
@@ -528,6 +551,13 @@ class Lader:
                 raise
             schritt = exc.schritt or schritt
         finally:
+            schliessfehler = None
             for a in antworten:
-                a.close()
+                try:
+                    a.close()
+                except NetzFehler as exc:
+                    if schliessfehler is None:
+                        schliessfehler = exc.art
+            if schliessfehler is not None:
+                raise NetzFehler(schliessfehler)
         raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt=schritt)
