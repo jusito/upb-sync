@@ -3,15 +3,16 @@
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from panda_sync.ablage.ablage import Ablage, PfadUngueltig
 from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.kontext import normalisiere
 from panda_sync.netz.antwort import Antwort, NetzFehler
+from panda_sync.netz.regeln import HOST_VIMP
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
@@ -73,6 +74,36 @@ def _quellidentitaet(url: str, *bindung: str) -> str:
     return hashlib.sha256(kanonisch.encode("ascii")).hexdigest()
 
 
+def _vimp_identitaet(url: str, kurs: int, quellpfad: str | None) -> str | None:
+    """Enge Inhaltsannahme: nur der eindeutige Auth-token-Wert ist nicht inhaltsbestimmend."""
+    u = urlsplit(normalisiere(url))
+    if (type(kurs) is not int or kurs <= 0 or quellpfad is None
+            or re.fullmatch(r"vimp/m[1-9][0-9]*", quellpfad) is None
+            or u.scheme != "https" or u.netloc != HOST_VIMP
+            or re.fullmatch(r"/getMedium/[A-Za-z0-9._~%-]{1,200}\.mp4", u.path) is None):
+        return None
+    felder = u.query.split("&")
+    namen = set()
+    token = None
+    for i, feld in enumerate(felder):
+        name, gleich, wert = feld.partition("=")
+        dekodiert = unquote_to_bytes(name).lower()
+        if dekodiert in namen or (dekodiert == b"token" and name != "token"):
+            return None
+        namen.add(dekodiert)
+        if name == "token":
+            if not gleich or not wert:
+                return None
+            token = i
+    if token is None:
+        return None
+    felder[token] = "token="
+    bereinigt = u._replace(query="&".join(felder)).geturl()
+    kanonisch = json.dumps(["vimp-inhalt-v1", kurs, quellpfad, bereinigt],
+                          ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(kanonisch.encode("ascii")).hexdigest()
+
+
 def gleiche_version(a, b) -> bool:
     if stark(a.etag) and stark(b["etag"]):
         return a.etag == b["etag"]
@@ -125,29 +156,36 @@ class Lader:
         self.ablage._teile(ziel, ("data",))
         return bool(eintrag and ziel.is_file() and sha256(ziel) == eintrag.sha256)
 
-    def _teilkey(self, ziel: Path, identitaet: str, key: str):
+    def _teilkey(self, ziel: Path, identitaet: str, key: str, *, legacy=None, quellpfad=None):
         # Nach einem B-Ordnerwechsel darf der alte, ressourcengebundene Teil weiterleben.
         rel = str(ziel.relative_to(self.ablage.wurzel))
+        identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
         passend = [k for k,v in self.state.teile.items()
-                   if v.get("ziel") == rel and v.get("quellidentitaet") == identitaet]
+                   if v.get("ziel") == rel and v.get("quellidentitaet") in identitaeten
+                   and (quellpfad is None or v.get("quellpfad") == quellpfad)]
         if len(passend) > 1:
             raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
         if passend:
             key = passend[0]
             if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
                 raise PfadUngueltig
-        elif key in self.state.teile and self.state.teile[key].get("ziel") != rel:
+        elif key in self.state.teile and (
+            self.state.teile[key].get("ziel") != rel
+            or (quellpfad is not None and self.state.teile[key].get("quellpfad") != quellpfad)
+        ):
             # Der alte Standardschlüssel kann nach einer Bewegung einem anderen Ziel gehören.
             raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
         return key
 
-    def _teilzustand(self, ziel: Path, identitaet: str):
-        key = self._teilkey(ziel, identitaet, self.schluessel(ziel))
+    def _teilzustand(self, ziel: Path, identitaet: str, *, legacy=None, quellpfad=None):
+        key = self._teilkey(ziel, identitaet, self.schluessel(ziel), legacy=legacy, quellpfad=quellpfad)
         teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
         teile = self.ablage._teile(teil, ("state",))
         self.ablage._pruefe_namen(*teile)
         vorher = self.state.teile.get(key, {})
-        if vorher.get("quellidentitaet") != identitaet:
+        identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
+        if (vorher.get("quellidentitaet") not in identitaeten
+                or (quellpfad is not None and vorher.get("quellpfad") != quellpfad)):
             vorher = {}
         start = (
             teil.stat().st_size if teil.exists() and not vorher.get("vollstaendig") and stark(vorher.get("etag")) else 0
@@ -164,9 +202,13 @@ class Lader:
         wiederaufnahme: bool = True,
         ziel_waehlen=None,
     ) -> Download:
-        identitaet = _quellidentitaet(url)
-        key, teil, vorher, start = self._teilzustand(ziel, identitaet)
-        if not wiederaufnahme:
+        uri_identitaet = _quellidentitaet(url)
+        vimp = _vimp_identitaet(url, kurs, quellpfad)
+        identitaet = vimp or uri_identitaet
+        legacy = uri_identitaet if vimp is not None else None
+        bindung = {"legacy": legacy, "quellpfad": quellpfad} if vimp is not None else {}
+        key, teil, vorher, start = self._teilzustand(ziel, identitaet, **bindung)
+        if not wiederaufnahme or vimp is not None:
             start = 0
         alt = self.eintrag(ziel)
         intakt = self.intakt(ziel, alt)
@@ -176,6 +218,8 @@ class Lader:
             with self.client.senden(
                 "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
             ) as antwort:
+                if vimp is not None and antwort.regel != "V3":
+                    raise MedienFehler(Fehler.DOWNLOAD_ANTWORT)
                 try:
                     version, bereich = kopf(antwort) if antwort.status != 416 else ({}, None)
                 except MedienFehler as exc:
@@ -212,7 +256,7 @@ class Lader:
                             antwort.close()
                             return self.lade(url, kurs, endziel, quellpfad=quellpfad, wiederaufnahme=wiederaufnahme)
                         ziel = endziel
-                        key, teil, vorher, _ = self._teilzustand(ziel, identitaet)
+                        key, teil, vorher, _ = self._teilzustand(ziel, identitaet, **bindung)
                         alt = self.eintrag(ziel)
                         intakt = self.intakt(ziel, alt)
                 r = Download(
@@ -228,9 +272,13 @@ class Lader:
                 if (
                     intakt
                     and alt.quellpfad == r.quellpfad
-                    and alt.quellidentitaet == identitaet
+                    and (alt.quellidentitaet == identitaet
+                         or (legacy is not None and alt.quellidentitaet == legacy))
                     and gleiche_version(alt, version)
                 ):
+                    if (legacy is not None and alt.quellidentitaet == legacy and alt.kodiert
+                            and not self.ablage.dry_run):
+                        self._speichere(datei=replace(alt, quellidentitaet=identitaet))
                     r.unveraendert = True
                     return r
                 if self.ablage.dry_run:
@@ -240,6 +288,11 @@ class Lader:
                 if (
                     vorher.get("vollstaendig")
                     and teil.exists()
+                    and (vimp is None or (
+                        vorher.get("laenge") == teil.stat().st_size
+                        and vorher.get("gesamt") == version["groesse"]
+                        and (version["groesse"] is None or teil.stat().st_size == version["groesse"])
+                    ))
                     and (
                         stark(version["etag"])
                         or (version["groesse"] is not None and version["last_modified"] is not None)
@@ -248,6 +301,9 @@ class Lader:
                     and sha256(teil) == vorher.get("sha256")
                 ):
                     self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    if legacy is not None and vorher.get("quellidentitaet") == legacy:
+                        self.state.teile[key] = {**vorher, "quellidentitaet": identitaet}
+                        self._speichere(teil_key=key)
                     return r
                 if not start:
                     self.ablage.loesche_teil(teil)

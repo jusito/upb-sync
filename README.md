@@ -181,6 +181,10 @@ sonst werden sie in AAC mit 128 kbit/s umgewandelt.
 YouTube verwendet ausschließlich die gepinnte yt-dlp-Version ohne JS-Runtime,
 Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 
+Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
+Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
+Bestände können beim Übergang einmaliges Laden/Kodieren erfordern; Details in AP-E §2.4.
+
 Quellvideos bleiben bis zur erfolgreichen Kodierung unter `state/teile/`.
 Die Ausgabe entsteht ausschließlich im Arbeitsspeicher (memfd), wird geprüft und
 erst dann atomar gespeichert. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe

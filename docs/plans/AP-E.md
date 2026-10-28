@@ -201,7 +201,7 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
 - Datei `<ordner>/video.mp4`, State-Schlüssel `vimp/m<cmid>`: Die Medien-URL enthält den Key und ist ein
   Secret, deshalb kommt sie nie in `quellpfad`.
 
-#### Nachtrag: ViMP-Inhaltsidentität bei Auth-token-Wechsel (Entwurf 2026-10-28)
+#### Nachtrag: ViMP-Inhaltsidentität bei Auth-token-Wechsel (umgesetzt 2026-10-28)
 
 Ziel: Ein bestätigtes ViMP-Video bleibt bei ausschließlich geändertem Auth-`token` ohne
 Medienbody und Encoder bestätigt. Synthetische produktive Proben belegen den bisherigen
@@ -244,7 +244,7 @@ Token-only Cachemiss; die im Nutzerlauf wechselnde URI-Komponente ist unbekannt.
   Kandidaten. Zielbindung, eindeutiger Treffer und R1/R6-Kollisionsschutz bleiben zwingend;
   kein fremder Teil wird übernommen, überschrieben oder gelöscht, kein mehrdeutiger Treffer gewählt.
 
-Umsetzung nach Plan-/Policyfreigabe, jeweils Test zuerst → kleinster Fix → Prüfung:
+Umgesetzt nach Plan-/Policyfreigabe, jeweils Test zuerst → kleinster Fix → Prüfung:
 
 | Schritt | Konkrete Verifikation (nur synthetisch, produktiver Client/Lader) |
 |---|---|
@@ -259,6 +259,8 @@ Die enge Ausnahme beruht auf der fachlichen Annahme, dass `token` ausschließlic
 steuert; Key/Pfad, `format` und alle übrigen Queryunterschiede bleiben gebunden. Die öffentliche
 Vendor-FAQ zu URL-Signing behandelt HLS und belegt diese Rolle am konkreten `getMedium`-MP4-
 Endpunkt nicht. Dessen genaue Serversemantik und der private URI-Wechsel sind nicht live verifiziert.
+Die produktiven Mehrlauf-/Migrations- und Schutzregressionen stehen in
+`tests/medien/test_vimp_identitaet.py`; `download.py` nutzt das bestehende Digestfeld.
 
 ### 2.5 YouTube: Strategie für `yt-dlp` unter der Policy (D32, Policy §1.9, §2.6)
 
