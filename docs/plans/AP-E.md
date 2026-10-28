@@ -31,7 +31,8 @@ Aufbewahrung (G). E meldet nur, welche Dateien dieser Lauf bestätigt hat, und o
   ohne Upscale, Seitenverhältnis erhalten, gerade Encodermaße. Bekannte Quellen bis 720p bevorzugen;
   YouTube bei Bedarf bis 1080p. ViMP behält bei unbekannter Default-Auflösung den `selected`-Fallback
   (Root-Auslegung der Zielgrenze, keine weitere Nutzervorgabe und keine Garantie zur Quellhöhe).
-- E-5 Downloads laufen nacheinander, immer nur ein `ffmpeg`. x264 nutzt dabei alle Kerne (§2.6). Kodiert
+- E-5 Downloads laufen nacheinander, immer nur ein `ffmpeg`. Die automatische Threadwahl garantiert keine
+  volle Kernauslastung (§2.6). Kodiert
   wird erst nach allen Downloads des Laufs (`kodiere_ausstehende`, §2.2). Sonst läuft die PANDA-Sitzung
   (7200 s ohne Request) während `veryslow` ab (Hinweis aus AP-B §Schnittstellen).
 - E-9 E wird in Welle 1 vor B umgesetzt (D52). Kein E-Test importiert B-Code: Die Tests erzeugen
@@ -484,9 +485,9 @@ Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne 
   auseinander; Start und Dauer von Video- und Tonspur ±0,1 s gleich; `ffmpeg -ss 60` liefert ein Bild bei
   60 ± 1 s. In F nimmt der Nutzer ab, auf den eigenen Geräten und mit je einem Video jeder Quelle:
   Daueranzeige, Springen vor und zurück, Ton synchron.
-- **Parallelität:** keine. `Kontext` und `PolicyClient` sind nicht threadsicher, und x264 lastet die Kerne
-  allein aus. Die Reihenfolge ist: alle Downloads, dann alle Kodierungen (E-5), denn ffmpeg braucht keine
-  Sitzung. Erstlauf großer Kurs (24 ViMP à ~90 min, Notizen §1): ~3,6 h Kodierung auf 16 Kernen, dazu
+- **Parallelität:** keine; weiterhin ein `ffmpeg` mit automatischer Threadwahl ohne Vollauslastungsgarantie.
+  `Kontext` und `PolicyClient` sind nicht threadsicher. Alle Downloads liegen vor allen Kodierungen (E-5),
+  denn ffmpeg braucht keine Sitzung. Erstlauf großer Kurs (24 ViMP à ~90 min, Notizen §1): ~3,6 h Kodierung auf 16 Kernen, dazu
   ~9 GB Download; Folgeläufe nur Geändertes. Platz: Quelle in `state/teile/` + Temp in `data/` + alte Datei.
 
 ## 3. Schritte (Test zuerst; je Schritt ein Conventional Commit im Worktree)
