@@ -163,8 +163,8 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
 `quellidentitaet` ist ausschließlich ein 64-stelliger SHA-256-Hexdigest. Grundlage ist die kompakte
 ASCII-JSON-Liste `[normalisiere(request_uri)]`; `normalisiere` aus dem Kontext entfernt Fragmente
 und übernimmt dieselbe URI-Normalisierung wie der Request. **Die gesamte Query ist Teil des
-Digest-Eingangs**, denn etwa zwei `videoplayback`-Ressourcen können denselben Origin/Pfad, aber
-unterschiedliche Query-IDs haben. Bei YouTube folgen zusätzlich `youtube/<videoid>` und `format_id`
+Digest-Eingangs** (enge ViMP-Ausnahme im Nachtrag §2.4), denn etwa zwei `videoplayback`-Ressourcen
+können denselben Origin/Pfad, aber unterschiedliche Query-IDs haben. Bei YouTube folgen zusätzlich `youtube/<videoid>` und `format_id`
 in der Liste. URI/Querywerte bleiben im Speicher und werden nicht als State- oder Dateinamensfeld
 abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource: ohne belegte
 Äquivalenz kann dann auch bei gleichem Validator erneut geladen werden.
@@ -200,6 +200,65 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
   verwerfen), dann V3 über `download.py` (ohne `ETag`: Version = Größe + `Last-Modified`, keine Wiederaufnahme).
 - Datei `<ordner>/video.mp4`, State-Schlüssel `vimp/m<cmid>`: Die Medien-URL enthält den Key und ist ein
   Secret, deshalb kommt sie nie in `quellpfad`.
+
+#### Nachtrag: ViMP-Inhaltsidentität bei Auth-token-Wechsel (Entwurf 2026-10-28)
+
+Ziel: Ein bestätigtes ViMP-Video bleibt bei ausschließlich geändertem Auth-`token` ohne
+Medienbody und Encoder bestätigt. Synthetische produktive Proben belegen den bisherigen
+Token-only Cachemiss; die im Nutzerlauf wechselnde URI-Komponente ist unbekannt.
+
+- **Geltung:** ausschließlich GET auf HTTPS-`videos.uni-paderborn.de` ohne Userinfo, Port
+  implizit oder explizit 443, passender V3-Pfad `/getMedium/<key>.mp4`, Kurs und exakter
+  `quellpfad` `vimp/m<cmid>`. Vor Übernahme/Persistenz muss der produktive Client den Abruf
+  tatsächlich als V3 mit studierender Rolle und passender V1/V2-Herkunft freigegeben haben.
+  Kein bloßer URL-/Quellpfad-Hinweis umgeht diese Prüfung; andere Quellen behalten ihre Identität.
+- **Canonicalform:** kompakte ASCII-JSON-Liste
+  `["vimp-inhalt-v1", kurs, "vimp/m<cmid>", bereinigte_uri]`, danach SHA-256.
+  `bereinigte_uri` verwendet die bestehende Requestnormalisierung (Host/Standardport wie Policy,
+  kein Fragment); nur der Wert genau eines eindeutig benannten, nichtleeren `token=`-Felds
+  wird leer repräsentiert. Feldposition und `token=` bleiben erhalten. Alle anderen Rawqueryteile
+  bleiben bytegetreu einschließlich Reihenfolge, Trennzeichen und Unterschied `format`/`format=`;
+  keine Dekodierung, Sortierung oder Entfernung anderer Felder. Medienkey/Pfad und jeder
+  `format`-Wert bleiben Bestandteil; unbekannte Queryfelder bekommen keine Ausnahme.
+  Fehlendes/leeres Token, doppelte Querynamen oder mehrdeutige Tokenformen (kodierter Name,
+  abweichende Großschreibung) erhalten keine Ausnahme: bisherige vollständige URI-Identität
+  und bestehende Fehler-/Policy-/Secretguards gelten weiter. Keine neuen Pflichtparameter.
+- **Schutz:** Gesendete URI und Registrierung aller Keys/Tokens/sonstigen Secrets unverändert.
+  Gleiche Inhaltsidentität allein genügt nie: aktueller Quellvalidator und lokaler SHA-256 müssen
+  passen, ein Video benötigt `kodiert: true`; defekte/fehlende Dateien oder geänderte Versionen
+  neu laden/kodieren. ViMP bleibt ohne Teilresume; P7 und YouTube bleiben unverändert.
+- **State/Migration:** vorhandenes Feld `quellidentitaet` bleibt 64-stelliger Digest; keine
+  Schemaerweiterung, Rohwerte oder zusätzlichen Identitätshashes in State/Logs/Dateinamen.
+  Nur im Speicher zusätzlich den bisherigen Digest der aktuellen ganzen URI berechnen.
+  Bei anwendbarer Ausnahme darf ein Legacy-Dateieintrag nur mit diesem URI-Nachweis, Ziel/Quellpfad,
+  Validator, lokalem Hash und Kodiernachweis ohne Body lazy auf die neue Identität wechseln.
+  Vollständige Legacy-Quellcaches dürfen nur mit demselben URI-Nachweis, Ziel/Quellpfad, Version,
+  vollständiger Länge, SHA-256 und erneuter Secretprüfung übernommen werden. Das beweist noch
+  keine Bindung einer älteren kodierten Datei: ohne passenden Dateinachweis bleibt Kodierung nötig.
+  Nicht umkehrbare alte Digests werden nie allein über cmid/Größe/Last-Modified umgedeutet.
+  Bei regenerierter URI ohne passenden Nachweis gegebenenfalls einmal neu laden/kodieren; für
+  vorhandene Nutzerdateien ist Wiederverwendung nicht zugesichert. Fehlende Digests bleiben unbewiesen.
+  Updates nur nach allen Guards, im `dry-run` keine Persistenz. Inkrementelles Zusammenführen
+  mit aktuellem B/C-State und Video-/Kopierqueue erhalten; kein globaler State-Umbau.
+- **Teilzuordnung:** Lookup berücksichtigt neue Identität sowie ausschließlich bewiesene Legacy-
+  Kandidaten. Zielbindung, eindeutiger Treffer und R1/R6-Kollisionsschutz bleiben zwingend;
+  kein fremder Teil wird übernommen, überschrieben oder gelöscht, kein mehrdeutiger Treffer gewählt.
+
+Umsetzung nach Plan-/Policyfreigabe, jeweils Test zuerst → kleinster Fix → Prüfung:
+
+| Schritt | Konkrete Verifikation (nur synthetisch, produktiver Client/Lader) |
+|---|---|
+| Identitätsbildung an ViMP-Grenze, keine globale Normalisierung | Zwei echte Folgeläufe mit nur Tokenwechsel: jeweils V3-Kopf, 0 Medienbodybytes, 0 Encoderstarts; unveränderte Zieldatei/mtime. Defaultport und explizites 443 gleich, von Policy erlaubte Hostform gleich. |
+| Ressourcen-/Policygrenzen erhalten | Key/Pfad, cmid/Kurs, `format` einschließlich leerer Formen, andere/zusätzliche unbekannte Querywerte/Reihenfolge verändern Identität oder werden abgelehnt; doppelte/kodierte Tokenformen ohne Ausnahme. Fremdhost/Port/Userinfo sowie fehlende/falsche Rolle/Herkunft: Transportdelta 0. |
+| Bestandsschutz und Legacy-Übergang | Legacy-Match der aktuellen vollen URI: Dateiskip mit lazy Upgrade, nächster Tokenwechsel ebenfalls Skip; passender vollständiger Quellcache spart Body, aber ersetzt fehlenden Kodiernachweis nicht. URI-Mismatch, fehlender Digest, Validatoränderung, lokaler/Cache-Hashschaden, unvollständiger/mehrdeutiger Teil: keine falsche Wiederverwendung; bei Fehler alte Ziele erhalten. |
+| Integration ohne Nebenänderung | R1-Quellenwechsel und R6-belegter fremder Standardschlüssel bleiben geschützt; Kursbewegungen über mehrere Batches, Encoderfehler/Retry im Folgelauf, Kopierqueue und fremder State erhalten. `dry-run` bytegleich ohne Persistenz; P7-/YouTube-Folgeläufe und volle Offline-Suite grün; synthetische Secrets in URLs/Metadaten/Fehlertexten bleiben aus allen Ausgabekanälen, keine neuen Identitätslogs. |
+
+Kosten/offen: Legacy kann einmalige Neuverarbeitung erfordern; private Wechselkomponente und
+realer CPU-/Netzengpass bleiben unbekannt. Keine Parallelitäts-, Preset- oder Qualitätsänderung.
+Die enge Ausnahme beruht auf der fachlichen Annahme, dass `token` ausschließlich den Zugriff
+steuert; Key/Pfad, `format` und alle übrigen Queryunterschiede bleiben gebunden. Die öffentliche
+Vendor-FAQ zu URL-Signing behandelt HLS und belegt diese Rolle am konkreten `getMedium`-MP4-
+Endpunkt nicht. Dessen genaue Serversemantik und der private URI-Wechsel sind nicht live verifiziert.
 
 ### 2.5 YouTube: Strategie für `yt-dlp` unter der Policy (D32, Policy §1.9, §2.6)
 

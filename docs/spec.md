@@ -201,6 +201,13 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
+- **ViMP-Inhaltsidentität (Entwurf 2026-10-28, noch nicht implementiert):** Beim freigegebenen
+  V3-Abruf für `vimp/m<cmid>` gilt allein ein anderer eindeutiger Auth-`token`-Wert nicht als
+  Inhaltswechsel. Kurs, cmid, Origin, Medienkey/Pfad, `format` und alle anderen Queryunterschiede
+  bleiben gebunden (AP-E §2.4, Nachtrag); gesendete URL, Policy und Secretschutz bleiben gleich.
+  Überspringen verlangt weiterhin passende Quellvalidatoren, lokalen SHA-256 und Kodiernachweis.
+  Alte URI-Digests dürfen nur über die aktuelle vollständige URI zugeordnet werden; sonst ist
+  gegebenenfalls einmaliges Laden/Kodieren nötig, auch bei gleicher Größe und `Last-Modified`.
 - **Y3-Redirects (Nachtrag 2026-10-28):** Nur nach dem gebundenen
   Redirectnachweis aus request-policy.md §2.6 folgen. Bei Redirects bindet die Quellidentität
   ursprüngliche und terminale URI einschließlich Query; ein Terminalwechsel erlaubt auch bei gleichem
