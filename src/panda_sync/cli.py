@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _verzeichnisse_bereit(wurzel: Path, register: SecretRegister) -> bool:
-    """Vorbereitung durch den Betreiber (prepare_host_dirs.sh, SYNC_UID/SYNC_GID): Exit 4, kein interner Fehler."""
+    """Schreib-/Leserechte vor Requests prüfen: Exit 4, kein interner Fehler."""
     meldung = Log.nur_stderr(register, streng=False)
     bereit = True
     for name in (*SCHREIBBAR, *LESBAR):
@@ -147,7 +147,8 @@ def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
     zugang = None
     if any(q.braucht_zugang for q in quellen):
         try:
-            zugang = lade_zugang(os.environ.get("PANDA_ZUGANG_DATEI", STANDARD_PFAD), register)
+            zugang = lade_zugang(os.environ.get("PANDA_ZUGANG_DATEI", STANDARD_PFAD), register,
+                                 format=os.environ.get("PANDA_ZUGANG_FORMAT", "datei"))
         except ZugangFehlt:
             log.ereignis(stufe="fehler", fehler=Fehler.ZUGANG_FEHLT)
             return EXIT_AUFRUF

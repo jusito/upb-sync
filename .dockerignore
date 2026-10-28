@@ -7,3 +7,10 @@
 !scripts/
 !scripts/build/
 !scripts/build/install_ffmpeg.sh
+!scripts/runtime/
+!scripts/runtime/initialize_storage.py
+!scripts/runtime/start_sync.py
+!scripts/runtime/live_check.py
+# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
+**/*.env*
+**/.env*

@@ -38,9 +38,13 @@ RUN --mount=type=bind,source=scripts/build/install_ffmpeg.sh,target=/usr/local/b
     set -eux; \
     install_ffmpeg.sh "${FFMPEG_VERSION}";
 RUN set -eux; \
+    install -d -m 0755 /srv/panda/config; \
     groupadd --gid 1000 panda; \
     useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
 COPY --from=builder /opt/venv /opt/venv
+COPY --chmod=755 scripts/runtime/initialize_storage.py /usr/local/bin/initialize-storage
+COPY --chmod=755 scripts/runtime/start_sync.py /usr/local/bin/panda-start
+COPY --chmod=755 scripts/runtime/live_check.py /usr/local/bin/panda-live-check
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -1,6 +1,6 @@
 # Compose-only — Betriebsoberfläche (D57)
 
-Status: Phase 1, zur unabhängigen Spec-/Planprüfung; kein Implementierungsauftrag vor Freigabe.
+Status: Phase 2 umgesetzt und geprüft; unabhängige Codeabnahme durch Root ausstehend.
 Quelle: Nutzerkorrektur 2026-10-28 nach 9101ae0: fox als Bedienvorbild, `.env` soll genügen.
 Ziel: Als Operator konfiguriere ich eine lokale Datei und starte mit `docker compose up`.
 Fachlogik und consumer-unabhängige Ablage bleiben erhalten; keine Livefreigabe.
@@ -106,9 +106,13 @@ Kein Repo-Mount und keine Abschwächung der vorhandenen Architekturprüfung für
 | F-Weg → bestehende Erfolgs-/R1–R6-/Signal-/Timeout-Gegenproben im Image | genau ein Kind; kein Zusatzlogin; alte/fremde/unvollständige Belege kein Erfolg; Offlinebericht ohne Secret-/Transportimport |
 | Abschluss → Compose config --quiet, Image-/Kontextprobe, Referenzsuche, Suite | 0; `.env` und Sicherungen fehlen im Buildkontext/Image; keine aktiven Hostprerequisiten; gesamte Offline-Suite grün |
 
-Phase-1-Beleg: eigene Configproben v5.6.1 und neun synthetische Doublequote-Roundtrips grün;
-Singlequote-only wurde wegen Schlussbackslash/Slash+Quote verworfen. Root meldet den oben
-benannten environment-Secret-Laufzeitfehler. Keine eigenen Builds/Container oder Livezugriffe.
-Noch unbewiesen: echte file-Secret-Lesbarkeit, frisches Up/Build, Cache/zweiter Start und Altbestand.
-Diese Punkte sind Phase-2-Abnahmekriterien, keine behaupteten Erfolge. Ändert ein Befund die
-Grenze, Plan aktualisieren und erneut prüfen; Root lässt Spec/Plan unabhängig reviewen vor Code.
+Phase-1-Beleg: Configproben v5.6.1 und neun synthetische Quote-Roundtrips grün;
+Singlequote-only sowie content/environment-Secrets wurden anhand konkreter Gegenbelege verworfen.
+Phase 2 (2026-10-28): `uv run --offline --frozen pytest -q --tb=short` → 1524 passed (71,40 s).
+Isolierte Docker-Abnahme → 14 Hauptszenarien + 3 Zusatzszenarien grün: Fresh-default aus Vorlage
+ohne Rechtehilfe, Wiederholung/Update, Altstand9101ae0→Bind, Quote-Mounts, UID/Rechte, CO-P1/CO-P2,
+Kontext/Image, fehlende.env und echte Image-TERM/INT (143/130, genau ein Kind).
+Runtime ohne Netz: Quellfehler1 erwartet; kein Livebeleg. Builds durften Registry/Pakete beziehen.
+Private0600 mit passender UID1001 positiv/fremder UID negativ;0640-Gruppenfixture separat.
+Python-Syntax/Diffchecks grün; historischer Dockerfile-Stylechecker lokal nicht vorhanden.
+Root prüft den eingefrorenen Code unabhängig; keine Uni-/YouTube-Anfragen oder echten Credentials.

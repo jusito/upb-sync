@@ -283,7 +283,7 @@ def test_cli_pilot_durch_produktives_bce_zu_validiertem_bericht(panda, netz, mon
     (u.ablage.wurzel/'config').mkdir()
     monkeypatch.setenv('PANDA_ROOT', str(u.ablage.wurzel))
     monkeypatch.setenv('PANDA_LAUF_ID', 'fedcba9876543210')
-    monkeypatch.setattr(cli, 'lade_zugang', lambda pfad, register: u.zugang)
+    monkeypatch.setattr(cli, 'lade_zugang', lambda pfad, register, **kw: u.zugang)
     monkeypatch.setattr(cli, 'Transport', lambda: Transport(netz.umgebogen))
     monkeypatch.setitem(cli.QUELLEN, 'panda', lambda kurs: PandaQuelle(kurs=kurs, jetzt=JETZT))
     assert cli.main(['--quelle', 'panda', '--kurs', '980011']) == 0
@@ -322,7 +322,7 @@ def test_cli_pilot_durch_produktives_bce_zu_validiertem_bericht(panda, netz, mon
         # Derselbe produktive Quellpfad durch die F-Orchestrierung: Erfolg bleibt 0.
         import importlib.util
         from pathlib import Path
-        spec = importlib.util.spec_from_file_location('live_check_probe', Path(__file__).resolve().parents[3]/'scripts/live_check.py')
+        spec = importlib.util.spec_from_file_location('live_check_probe', Path(__file__).resolve().parents[3]/'scripts/runtime/live_check.py')
         runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
         def quelllauf(args, wurzel, lauf):
             monkeypatch.setenv('PANDA_LAUF_ID', lauf)

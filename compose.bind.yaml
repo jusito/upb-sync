@@ -1,0 +1,24 @@
+# Opt-in für vorhandene Hostbestände; Initialisierung sieht sie nicht.
+services:
+  sync:
+    volumes:
+      - type: bind
+        source: ./data
+        target: /srv/panda/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./abgaben
+        target: /srv/panda/abgaben
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./logs
+        target: /srv/panda/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state
+        target: /srv/panda/state
+        bind:
+          create_host_path: false

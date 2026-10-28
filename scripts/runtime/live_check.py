@@ -1,7 +1,9 @@
-"""F-Einstieg: ein Compose-Quelllauf oder reine Auswertung eines vorhandenen Logs."""
+#!/opt/venv/bin/python
+"""Image-Einstieg: ein CLI-Quelllauf oder reine Auswertung eines vorhandenen Logs."""
 
 import argparse
 import json
+import os
 import re
 import signal
 import subprocess
@@ -28,7 +30,7 @@ def _kurs(wert):
 
 
 def _parser():
-    parser = _Parser(prog='scripts/live_check.sh', allow_abbrev=False,
+    parser = _Parser(prog='panda-live-check', allow_abbrev=False,
         description='Genau ein Quelllauf mit sicherem JSON-Bericht; Liveberechtigung separat erforderlich.')
     parser.add_argument('--quelle', required=True, choices=('panda', 'paul', 'uni-web'))
     parser.add_argument('--kurs', type=_kurs, help='positive Kurs-ID; für PANDA erforderlich, sonst unzulässig')
@@ -46,7 +48,7 @@ def _logs(wurzel):
 
 
 def _quelllauf(argumente, wurzel, lauf):
-    befehl = ['docker', 'compose', 'run', '--rm', '-T', '-e', 'PANDA_LAUF_ID='+lauf, 'sync', '--quelle', argumente.quelle]
+    befehl = ['panda-start', '--quelle', argumente.quelle]
     if argumente.kurs is not None:
         befehl.extend(['--kurs', str(argumente.kurs)])
     if argumente.dry_run:
@@ -62,7 +64,8 @@ def _quelllauf(argumente, wurzel, lauf):
         if empfangen:
             return 128+empfangen[0]
         # Externe Ausgabe ist kein Belegkanal: niemals mitschneiden oder weiterreichen.
-        with subprocess.Popen(befehl, cwd=wurzel, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as prozess:
+        with subprocess.Popen(befehl, cwd=wurzel, env={**os.environ, 'PANDA_LAUF_ID': lauf},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as prozess:
             if empfangen:
                 prozess.send_signal(empfangen[0])
             code = prozess.wait()
@@ -89,7 +92,7 @@ def main(argv=None):
             bericht = auswerten(a.bericht, quelle=a.quelle, kurs=a.kurs)
             code = 0 if bericht['vollstaendig'] else 1
         else:
-            wurzel = Path.cwd()
+            wurzel = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
             vorher = _logs(wurzel)
             lauf = neue_lauf_id()
             code = _quelllauf(a, wurzel, lauf)

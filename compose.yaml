@@ -1,57 +1,78 @@
-# Zeitplan sonntags: AP G (Scheduler-Dienst oder Host-Timer)
-# Vorher: scripts/deploy/prepare_host_dirs.sh . und SYNC_UID/SYNC_GID = Eigentümer dieser Verzeichnisse (README)
+# One-shot-Job; Zeitplan folgt separat in AP G.
+x-runtime: &runtime
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: runtime
+  image: panda-sync:local
+  pull_policy: build
+  init: true
+  restart: "no"
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-storage: &storage
+  - type: volume
+    source: data
+    target: /srv/panda/data
+  - type: volume
+    source: abgaben
+    target: /srv/panda/abgaben
+  - type: volume
+    source: logs
+    target: /srv/panda/logs
+  - type: volume
+    source: state
+    target: /srv/panda/state
+
 services:
+  initialize-storage:
+    <<: *runtime
+    user: "0:0"
+    network_mode: none
+    cap_add:
+      - CHOWN
+    entrypoint: [initialize-storage]
+    command: [--uid, "${SYNC_UID:-1000}", --gid, "${SYNC_GID:-1000}"]
+    volumes: *storage
+
   sync:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: runtime
-    image: panda-sync:local
-    pull_policy: never
-    environment:
-      PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
-    init: true
-    restart: "no"
+    <<: *runtime
+    entrypoint: [panda-start]
+    depends_on:
+      initialize-storage:
+        condition: service_completed_successfully
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
-    read_only: true
+    environment:
+      PANDA_QUELLE: "${PANDA_QUELLE:-}"
+      PANDA_KURS: "${PANDA_KURS:-}"
+      PANDA_DRY_RUN: "${PANDA_DRY_RUN:-false}"
+      PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
+      PANDA_ZUGANG_FORMAT: operator-env
+      SYNC_UID: "${SYNC_UID:-1000}"
+      SYNC_GID: "${SYNC_GID:-1000}"
     tmpfs:
       - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    # create_host_path: false — Docker legt fehlende Verzeichnisse nicht als root an
-    volumes:
-      - type: bind
-        source: ./data
-        target: /srv/panda/data
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./abgaben
-        target: /srv/panda/abgaben
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./logs
-        target: /srv/panda/logs
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./state
-        target: /srv/panda/state
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./config
-        target: /srv/panda/config
-        read_only: true
-        bind:
-          create_host_path: false
+    volumes: *storage
+    configs:
+      - source: fristen_regeln
+        target: /srv/panda/config/fristen-regeln.yaml
     secrets:
       - uni_zugang
 
+volumes:
+  data:
+  abgaben:
+  logs:
+  state:
+
+configs:
+  fristen_regeln:
+    file: ./config/fristen-regeln.yaml
+
 secrets:
   uni_zugang:
-    # Ohne Datei: /dev/null, also ein leeres Secret → Exit 4 (zugang_fehlt) vor jedem Request
-    file: ${UNI_ZUGANG_DATEI:-/dev/null}
+    file: ./.env

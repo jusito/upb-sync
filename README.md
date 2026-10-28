@@ -4,168 +4,132 @@ Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lo
 
 ## Schnellstart
 
-Linux mit **Docker + Compose**, `uv` und einem Editor vorausgesetzt. Alle Befehle **im Repository und in derselben Shell** ausführen.
+Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 
-**1. Python 3.14 prüfen** — fehlt es: bewusst mit `uv python install 3.14` herunterladen.
-
-```sh
-uv --offline python find 3.14
-```
-
-**2. Secret außerhalb des Repos vorbereiten** — neue Datei selbst im Editor als **UTF-8** befüllen; vorhandene weiterverwenden.
+1. `template.env` im Editor als lokale `.env` kopieren.
+2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
+   Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
+   `PANDA_QUELLE=panda` und die positive numerische `PANDA_KURS` aus dem Kurslink eintragen.
+3. Im Repository starten:
 
 ```sh
-export UNI_ZUGANG_DATEI="$HOME/.config/panda/uni_zugang"
-install -d -m 700 "$HOME/.config/panda"
-test -e "$UNI_ZUGANG_DATEI" || (umask 077; set -C; : > "$UNI_ZUGANG_DATEI")
-chmod 600 "$UNI_ZUGANG_DATEI"
+docker compose up
 ```
 
-```text
-benutzer=<IMT-NUTZERNAME>
-passwort=<PASSWORT>
-```
+Compose baut das Image, initialisiert die Daten-Volumes und startet genau einen Sync.
+Der erste Build kann Pakete und Basisimages herunterladen. Nach einer Codeaktualisierung
+baut derselbe Befehl mit Cache neu; ein weiterer Aufruf startet einen weiteren Lauf.
+Der Job endet anschließend. Ein Zeitplandienst ist noch nicht umgesetzt.
+Auch `PANDA_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
+vollständige Kursinventur und den globalen Kalender; die Kurs-ID begrenzt Kursinhalte.
 
-Werte nur im Editor eingeben, nie in Shellbefehlen, Chat oder Repo. `UNI_ZUGANG_DATEI` enthält nur den Pfad; die Datei muss für die Container-UID lesbar sein.
+Reale Zugangsdaten nur selbst im Editor pflegen. `.env` und Sicherungen sind ignoriert
+und vom Image-Build ausgeschlossen. Für IMT-Werte gilt genau die in der Vorlage erklärte
+einzeilige Doublequote-Syntax: `\\` für Backslash, `\"` für Doppelquote, `$$` für Dollar.
+`#` und einfache Anführungszeichen bleiben literal. Keine Variablenreferenzen, weiteren
+Escapes oder Inline-Kommentare in den beiden IMT-Zeilen. Fehlende/kurze oder ungültige
+Werte enden vor einem Request mit Prozesscode 4; fehlt `.env`, startet Compose nicht.
 
-**3. Verzeichnisse mit eigener UID/GID anlegen**
-
-```sh
-export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"
-scripts/deploy/prepare_host_dirs.sh .
-```
-
-**4. Image bauen und Hilfe prüfen — kein Login**
-
-```sh
-docker compose build
-docker compose run --rm sync --help
-scripts/live_check.sh --help
-```
-
-**5. Später selbst starten: echter PANDA-Pilot mit Login.** Kurs-ID aus dem PANDA-Kurslink `/course/view.php?id=12345` übernehmen; `12345` ist nur ein Beispiel:
-
-```sh
-KURS_ID=12345  # durch die eigene Kurs-ID ersetzen
-scripts/live_check.sh --quelle panda --kurs "$KURS_ID"
-```
-
-Die ID begrenzt die Kursinhalte; Login, globale Kursinventur und Kalender bleiben nötig. Auch `--dry-run` greift aufs Netz zu. Es läuft derzeit kein Zeitplandienst.
-
-Verbindlich sind [docs/spec.md](docs/spec.md) und [docs/request-policy.md](docs/request-policy.md).
-
-PANDA ist mit lokalen Fixtures und einem Loopback-Mock umgesetzt: Login, eingeschriebene
-Kurse einschließlich Dashboard-Ausblendungen, positiver Studierenden-Nachweis, Kursinhalte,
-Bewertungen, Ankündigungen sowie die Termin- und Medienübergabe. Ein PANDA-Lauf sendet die
-Requests aus der Request-Policy; Quiz- und Workshop-Seiten bleiben gesperrt.
-
-PAUL und Uni-Web sind ebenfalls mit lokalen Fixtures und einem Loopback-Mock umgesetzt (AP D).
-Netzwerkgrenze, Secret-/Log-Vertrag, gemeinsames Terminmodell und Medienverarbeitung sind vorhanden.
-Live-Abgleich einschließlich Live-Login und weiterer PAUL-Fakten bleibt AP F vorbehalten.
-Bis zur Health-/Löschsteuerung in AP G ergänzen und aktualisieren die Adapter Termine,
-entfernen aber keine bestehenden Termine. Aufbewahrung, Löschen und Zeitplan folgen in AP G.
+Verbindlich sind [Spec](docs/spec.md) und [Request-Policy](docs/request-policy.md).
+A–E und F-Vorbereitung sind gegen lokale Fixtures/Loopback-Mocks geprüft. Liveabgleich,
+Geräteprüfung sowie der größere Lauf bleiben dem konkreten F-Liveauftrag vorbehalten.
+Quiz-/Review- und Workshopseiten bleiben gesperrt. Health-, Löschsteuerung und Zeitplan
+folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nicht gelöscht.
 
 ## Betrieb im Detail
 
-Der Container läuft mit schreibgeschütztem Dateisystem, ohne Capabilities und ohne
-Healthcheck (One-shot-Job). Den Zeitplan (sonntags) regelt AP G.
+`sync` bleibt nicht-root, mit schreibgeschütztem Root-Dateisystem, ohne Capabilities und
+mit `restart: no`. Nur der netzlose Job `initialize-storage` läuft als root: Er setzt
+Modus und Eigentümer der vier frischen leeren Volume-Wurzeln, niemals rekursiv.
+Bestehende passende Wurzeln bleiben unverändert; falsche Rechte werden gemeldet.
+Standard ist UID/GID `1000:1000`. Die gewählte UID/GID muss die private Operator-`.env`
+lesen können. Bei anderer Datei-Ownership die optionalen `SYNC_UID`/`SYNC_GID` in `.env`
+anpassen. Eine private Datei mit Modus 0600 benötigt dieselbe UID; ein bewusst gewählter
+leseberechtigter privater Gruppenmodus kann über die GID zugänglich gemacht werden.
+Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
 
-### Nutzer und Rechte (UID/GID)
+Die gesamte `.env` wird nur als readonly Datei-Secret eingebunden; ausschließlich die
+nichtgeheimen Auswahlwerte gehen einzeln ins Container-Environment. Der Zugangslader
+interpretiert nur `IMT_USER` und `IMT_PASS`, führt keinen Shellcode aus und löst keine
+Variablen auf. Der direkte CLI-Weg mit `PANDA_ZUGANG_DATEI` und den alten UTF-8-Zeilen
+`benutzer=…`/`passwort=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
+Rohe Compose-Diagnosen sowie `config --environment` sind keine sicheren Berichte;
+keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 
-- Der Prozess im Container läuft als `SYNC_UID:SYNC_GID`, Standard `1000:1000` (Image-Nutzer
-  `panda`). Die Werte gelten nur für den Container; im Image ist nichts an den Host gebunden.
-- `prepare_host_dirs.sh` legt `data/ abgaben/ logs/ state/ config/` als **aufrufender Nutzer**
-  mit Modus `0750` an. Darum müssen `SYNC_UID` und `SYNC_GID` genau diesem Nutzer entsprechen:
-  `export SYNC_UID="$(id -u)" SYNC_GID="$(id -g)"` in derselben Shell wie die Compose-Aufrufe.
-  Nach einem Shellwechsel die Exports aus dem Schnellstart erneut setzen.
-- Ist der Host-Nutzer nicht `1000:1000` und fehlt der Export, kann der Container nicht in die
-  Verzeichnisse schreiben. Der Lauf endet dann mit Exit 4 und
-  `fehler=verzeichnis_nicht_beschreibbar` (bzw. `verzeichnis_nicht_lesbar` für `config/`),
-  `schritt=pruefe_<verzeichnis>` auf stderr.
-- Die Bind-Mounts sind mit `create_host_path: false` deklariert: Fehlt ein Verzeichnis, startet
-  Compose den Container nicht (`bind source path does not exist`), statt es als root anzulegen.
-  Außerhalb von Compose meldet `panda-sync` ein fehlendes Verzeichnis mit Exit 4 und
-  `fehler=verzeichnis_fehlt`.
-- Die Secret-Datei muss für `SYNC_UID` lesbar sein.
-
-## Secret-Datei
-
-Ein IMT-Account für PANDA und PAUL, als Docker-Secret `uni_zugang` aus einer Datei außerhalb
-des Repos (nie als Umgebungsvariable). UTF-8, für den Container-Nutzer lesbar:
-
-```
-benutzer=<IMT-NUTZERNAME>
-passwort=<PASSWORT>
-```
-
-Ohne `UNI_ZUGANG_DATEI` bindet Compose `/dev/null` ein. Ein leeres oder ungültiges Secret
-beendet einen Lauf, der PANDA oder PAUL braucht, mit Exit 4 (`zugang_fehlt`), bevor ein Request
-rausgeht. Lokal ohne Container: `PANDA_ZUGANG_DATEI=<datei> PANDA_ROOT=<wurzel> uv run panda-sync`.
-
-## Verzeichnisse
-
-| Pfad | Inhalt | Zugriff |
+| Containerpfad | Inhalt | Speicherung |
 |---|---|---|
-| `data/` | gespiegelte Kurse und Termine (spec.md §4) | Sync schreibt |
-| `abgaben/` | leere Abgabeordner je Assignment; Inhalt gehört dem Nutzer | Sync legt nur an |
-| `logs/` | ein JSON-Lines-Log je Lauf, nur Felder der Positivliste | Sync schreibt |
-| `state/` | `state.json`: Dateien, Abrufe, Health, letzte Läufe | Sync schreibt |
-| `config/` | `fristen-regeln.yaml` (AP D), `kurse.yaml` (AP G) | nur lesend |
+| `/srv/panda/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
+| `/srv/panda/abgaben/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `abgaben` |
+| `/srv/panda/logs/` | ein JSONL-Log je Lauf, feste Positivliste | benanntes Volume `logs` |
+| `/srv/panda/state/` | Zustand, Terminbestände, temporäre Quellvideos | benanntes Volume `state` |
+| `/srv/panda/config/fristen-regeln.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
 
-## Exit-Codes
+Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
+erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
 
-| Code | Bedeutung |
-|---|---|
-| 0 | alle Bereiche vollständig |
-| 1 | Fehler oder ein Bereich unvollständig (auch Abbruch nach Login-Fehlschlag oder abgelaufenem Passwort) |
-| 2 | vollständig, aber Löschungen zurückgestellt (Health-Check H2/H3) |
-| 4 | ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet (Ergänzung zu spec.md §6, Plan AP A A-2) |
+### Vorhandene Hostbestände weiterverwenden
+
+Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile
+in `.env` aktivieren und die bisherige UID/GID übernehmen. Das Override bindet nur die vier
+bereits vorhandenen Verzeichnisse `data/`, `abgaben/`, `logs/`, `state/` in den Sync ein.
+Fehlende Verzeichnisse werden abgewiesen. Der root-Job sieht diese Bind-Mounts nicht.
+Es gibt keine automatische Übernahme, Löschung oder Rechteänderung des Altbestands.
+Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
+
+### Hilfe, Quellauswahl und sicherer F-Bericht
+
+Nach vorhandenem Image ohne Secret/Mounts Hilfe lesen:
+
+```sh
+docker run --rm panda-sync:local --help
+```
+
+Explizite CLI-Argumente ersetzen die Quell-/Kurs-/Dry-run-Auswahl aus `.env`.
+Die RAM-Grenze wird auch dann und im F-Kindprozess vor Requests geprüft.
+Nach konkretem Liveauftrag (Beispiel-ID durch die beauftragte Kurs-ID ersetzen):
+
+```sh
+docker compose run --rm --entrypoint panda-live-check sync --quelle panda --kurs 12345
+docker compose run --rm --entrypoint panda-live-check sync --quelle paul
+docker compose run --rm --entrypoint panda-live-check sync --quelle uni-web
+```
+
+Der Image-Einstieg startet genau ein `panda-start`-Kind, verwirft dessen rohe stdout/stderr
+und verwendet die vorhandene strenge Logauswertung. Kein Neustart oder zusätzlicher Login.
+Eine frische `PANDA_LAUF_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
+ungültige oder unvollständige Logs bestätigen keinen Erfolg. Quellfehler-/Signalstatus bleibt;
+ein Quellerfolg ohne gültigen Beleg wird 1. Der Pilot schreibt den globalen Monatskalender-
+Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
+
+Ein vorhandenes Volume-Log rein offline auswerten, mit vorhandenem Image und ohne Build/Pull:
+
+```sh
+docker compose run --rm --no-deps --pull never --entrypoint panda-live-check sync --quelle panda --kurs 12345 --bericht logs/20261028T120000Z.log
+```
+
+Die Auswahl und der Logname sind Beispiele. Kein Init, Quelllauf, Transport oder Zugangslader;
+der readonly `.env`-Mount allein lädt keine Zugangsdaten. Der Bericht enthält nur feste
+Kennungen, Fehlercodes und Zahlen, keine Namen, Pfade, URLs, Titel oder Rohzeilen.
+Pflichtfelder, Quellregelzugehörigkeit und Requestabschlüsse werden gegengeprüft.
+Bodytransfer und RAM-Spitzen bleiben `nicht_gemessen`. UI-/Geräte- und private Hashprüfungen
+bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unversioniert halten.
+
+### Exit-Codes
+
+Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
+zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang oder Speicherrechte.
+`docker compose run` gibt den Prozessstatus zurück. Der Compose-Client bei `up` hat eine
+eigene Exit-Semantik; der angezeigte Containerstatus zeigt den tatsächlichen Jobabschluss.
 
 ## Entwicklung
 
+Nur für Entwicklung und Tests, keine Betriebsvoraussetzung:
+
 ```sh
-uv sync                 # Python 3.14, httpx; pytest in der Gruppe dev
-uv run pytest -q        # offline; Tests erreichen nur 127.0.0.1
+uv sync
+uv run pytest -q                 # Tests erreichen nur 127.0.0.1
 git config core.hooksPath .githooks
 ```
-
-## Vorbereiteter Live-Check (AP F)
-
-Die Offline-Vorbereitung ist umgesetzt; Live-Login, UI-/Geräteabnahme und größerer Lauf
-bleiben offen und benötigen einen konkreten Liveauftrag. A–E einschließlich der B-Reviewfixes
-sind integriert. Der Kursselektor benötigt eine positive numerische ID und die explizite
-Quelle `panda`. Er greift nach vollständiger Inventur vor dem ersten Kursabruf. Ohne Auswahl
-bleibt der bisherige Gesamtlauf erhalten. Inventur und Kalender bleiben global, echte
-allgemeine Termine möglich; bekannte fremde Kurse werden nicht exportiert. Der Pilot gibt
-weder Vollständigkeit aller Kurse noch Löschungen frei. Der Pilot schreibt den globalen
-Monatskalender-Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Kurstermine nachholt.
-
-Der direkte Einstieg benötigt `uv` und bereits lokal verfügbares Python 3.14; er beschafft
-keine Pakete und verwendet für Python `--offline`. Er startet genau einen Compose-Lauf,
-verwirft dessen rohe stdout/stderr und gibt ausschließlich den begrenzten JSON-Bericht aus.
-Kein Neustart, kein zusätzlicher Login und kein neues globales Zeitbudget. Nach Freigabe:
-
-```sh
-scripts/live_check.sh --help
-scripts/live_check.sh --quelle panda --kurs "$KURS_ID"
-scripts/live_check.sh --quelle paul
-scripts/live_check.sh --quelle uni-web
-# Vorhandenes Log rein offline auswerten; kein Secret und kein neuer Quelllauf:
-scripts/live_check.sh --quelle panda --kurs "$KURS_ID" --bericht "logs/20261028T120000Z.log"  # Beispiel: vorhandenes Log wählen
-```
-
-`--dry-run` ist ein eigener lesender Netzlauf. Der Quellstatus bleibt bei Fehler, Signal oder
-Timeout erhalten; ein Quellerfolg ohne gültigen Beleg endet mit 1. Ein neues Log muss die
-frische, über Compose übergebene `PANDA_LAUF_ID` und die gewählte Quelle/Kurs-ID bestätigen.
-Alte, fremde, ungültige oder unvollständige Logs liefern keine erfolgreiche Bestätigung.
-Pflichtfelder und Quellregelzugehörigkeit der Netzereignisse sowie der feste Abschluss mit
-gesendeten/abgelehnten Requestzahlen werden gegengeprüft. Gelesene Redirectziele zählen nicht als Request.
-Bereichstypen/-zustände, Requestzahlen je Regel, Ablehnungen auch ohne Regel, erfolgreiche
-ffmpeg-Dauern und bestätigte Mediendateizahlen sind auswertbar. Bodytransfer/RAM-Spitzen
-sind `nicht_gemessen`; der Bericht ersetzt keine UI-, Geräte- oder Hash-/Reparaturprüfung.
-Nur feste Kennungen, Fehlercodes und Zahlen verlassen die Auswertung; keine Namen, Pfade,
-URLs, Titel oder Rohzeilen. Ein gespeicherter Bericht gehört in die ignorierte `.local/`-Ablage.
-Die konkrete spätere Sequenz und offene Livebelege stehen in [AP F](docs/plans/AP-F.md).
 
 ## Videos
 

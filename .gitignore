@@ -8,3 +8,7 @@ __pycache__/
 /logs/
 /state/
 .claude/worktrees/
+# Lokale Operator-Eingaben und Editor-Sicherungen; nur die Vorlage versionieren.
+*.env*
+.env*
+!template.env

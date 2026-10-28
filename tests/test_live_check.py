@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location('live_check', ROOT/'scripts/live_check.py')
+_spec = importlib.util.spec_from_file_location('live_check', ROOT/'scripts/runtime/live_check.py')
 live_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(live_check)
 
@@ -24,12 +24,11 @@ def test_bericht_startet_weder_netz_noch_secret(tmp_path, monkeypatch, capsys):
 
 @pytest.fixture
 def facade(tmp_path):
-    (tmp_path/'scripts').mkdir()
-    shutil.copy(ROOT/'scripts/live_check.sh', tmp_path/'scripts/live_check.sh')
-    shutil.copy(ROOT/'scripts/live_check.py', tmp_path/'scripts/live_check.py')
+    (tmp_path/'scripts/runtime').mkdir(parents=True)
+    shutil.copy(ROOT/'scripts/runtime/live_check.py', tmp_path/'scripts/runtime/live_check.py')
     (tmp_path/'src').symlink_to(ROOT/'src', target_is_directory=True)
     (tmp_path/'bin').mkdir()
-    docker = tmp_path/'bin/docker'
+    docker = tmp_path/'bin/panda-start'
     docker.write_text("""#!/usr/bin/env python3
 import json, os, signal, sys
 from pathlib import Path
@@ -44,7 +43,7 @@ if os.environ.get('FAKE_BELEG'):
     from panda_sync.ausgabe.pilotbericht import protokolliere_bereiche
     from panda_sync.geheim.register import SecretRegister
     from panda_sync.lauf import Bereich, Zustand
-    lauf = next(a.split('=',1)[1] for a in sys.argv if a.startswith('PANDA_LAUF_ID='))
+    lauf = os.environ['PANDA_LAUF_ID']
     if os.environ['FAKE_BELEG'] == 'fremd':
         lauf = '0123456789abcdef'
     log = Log.oeffne(Path('logs'), SecretRegister(), streng=True, stderr=io.StringIO(), lauf=lauf)
@@ -78,7 +77,7 @@ sys.exit(code)
 
 
 def aufruf(root, *args, code=0):
-    return subprocess.run([str(root/'scripts/live_check.sh'), *args], capture_output=True, text=True,
+    return subprocess.run([os.sys.executable, str(root/'scripts/runtime/live_check.py'), *args], cwd=root, capture_output=True, text=True,
         env={**os.environ, 'PATH': str(root/'bin')+os.pathsep+os.environ['PATH'], 'FAKE_EXIT': str(code)}, timeout=10)
 
 
@@ -102,9 +101,7 @@ def test_genau_ein_lauf_exit_und_rohausgabe_verworfen(facade, code, erwartet):
     result = aufruf(facade, '--quelle','panda','--kurs','980011','--dry-run',code=code)
     assert result.returncode == erwartet
     (args,) = json.loads((facade/'aufrufe.json').read_text())
-    assert args[:5] == ['compose','run','--rm','-T','-e']
-    assert args[5].startswith('PANDA_LAUF_ID=') and len(args[5].split('=')[1]) == 16
-    assert args[6:] == ['sync','--quelle','panda','--kurs','980011','--dry-run']
+    assert args == ['--quelle','panda','--kurs','980011','--dry-run']
     assert 'SynthetischerPrivatnameUndGeheimwert' not in result.stdout+result.stderr
     assert 'SynthetischerPrivatnameUndGeheimwert' not in ''.join(p.read_text() for p in facade.rglob('*.log'))
 
@@ -113,15 +110,14 @@ def test_paul_a3_fehler_ein_aufruf_kein_neustart(facade):
     result = aufruf(facade, '--quelle', 'paul', code=1)
     assert result.returncode == 1
     (args,) = json.loads((facade/'aufrufe.json').read_text())
-    assert args[:5] == ['compose','run','--rm','-T','-e']
-    assert args[6:] == ['sync','--quelle','paul']
+    assert args == ['--quelle','paul']
 
 
 
 @pytest.mark.parametrize('nummer', [signal.SIGTERM, signal.SIGINT])
 def test_fassade_leitet_signal_an_genau_ihr_kind_weiter(facade, nummer):
-    prozess = subprocess.Popen([str(facade/'scripts/live_check.sh'), '--quelle','paul'],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    prozess = subprocess.Popen([os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','paul'],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=facade,
         env={**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH'], 'FAKE_WAIT': '1'})
     try:
         ende = time.monotonic()+5
@@ -143,8 +139,8 @@ def test_fassade_leitet_signal_an_genau_ihr_kind_weiter(facade, nummer):
 
 @pytest.mark.parametrize('art,erwartet', [('eigen',0), ('fremd',1)])
 def test_neues_log_muss_genau_den_eigenen_lauf_belegen(facade, art, erwartet):
-    result = subprocess.run([str(facade/'scripts/live_check.sh'), '--quelle','panda','--kurs','980011'],
-        capture_output=True, text=True, timeout=10,
+    result = subprocess.run([os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','panda','--kurs','980011'],
+        capture_output=True, text=True, timeout=10, cwd=facade,
         env={**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH'], 'FAKE_BELEG': art})
     assert result.returncode == erwartet
     assert json.loads(result.stdout)['vollstaendig'] == (erwartet == 0)
@@ -155,9 +151,9 @@ def test_neues_log_muss_genau_den_eigenen_lauf_belegen(facade, art, erwartet):
 def test_vorhandenes_altes_log_keine_bestaetigung_eines_neuen_laufs(facade):
     # Ein früherer erfolgreicher Aufruf hinterlässt ein gültiges Log.
     env = {**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH']}
-    args = [str(facade/'scripts/live_check.sh'), '--quelle','panda','--kurs','980011']
-    assert subprocess.run(args, capture_output=True, env={**env,'FAKE_BELEG':'eigen'}, timeout=10).returncode == 0
-    result = subprocess.run(args, capture_output=True, text=True, env=env, timeout=10)
+    args = [os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','panda','--kurs','980011']
+    assert subprocess.run(args, cwd=facade, capture_output=True, env={**env,'FAKE_BELEG':'eigen'}, timeout=10).returncode == 0
+    result = subprocess.run(args, cwd=facade, capture_output=True, text=True, env=env, timeout=10)
     assert result.returncode == 1 and json.loads(result.stdout)['vollstaendig'] is False
     assert len(json.loads((facade/'aufrufe.json').read_text())) == 2
 
@@ -176,7 +172,7 @@ modul = runpy.run_path(sys.argv[1])
 assert modul['main'](['--quelle','panda','--kurs','980011','--bericht',sys.argv[2]]) == 1
 """
     result = subprocess.run([str(Path(os.sys.executable)), '-c', code,
-        str(ROOT/'scripts/live_check.py'), str(tmp_path/'fehlt')],
+        str(ROOT/'scripts/runtime/live_check.py'), str(tmp_path/'fehlt')],
         capture_output=True, text=True, timeout=10)
     assert result.returncode == 0
     assert result.stderr == ''
@@ -184,14 +180,19 @@ assert modul['main'](['--quelle','panda','--kurs','980011','--bericht',sys.argv[
 
 
 
-def test_fehlende_host_python_voraussetzung_fester_fehler_4(facade):
-    uv = facade/'bin/uv'
-    uv.write_text('#!/bin/sh\necho SynthetischerPrivatnameUndGeheimwert >&2\nexit 42\n')
-    uv.chmod(0o755)
-    result = aufruf(facade, '--help')
+def test_f_kind_geht_durch_ram_pruefung_vor_requests(facade):
+    shutil.copy(ROOT/'scripts/runtime/start_sync.py', facade/'bin/panda-start')
+    # Der Image-Shebang ist absichtlich fest; Hosttest startet ihn über den Testinterpreter.
+    p = facade/'bin/panda-start'
+    p.write_text('#!'+os.sys.executable+'\n'+p.read_text().split('\n',1)[1])
+    p.chmod(0o755)
+    result = subprocess.run([os.sys.executable, str(facade/'scripts/runtime/live_check.py'),
+        '--quelle','panda','--kurs','980011'], capture_output=True, text=True, timeout=10,
+        env={**os.environ, 'PATH':str(facade/'bin')+os.pathsep+os.environ['PATH'], 'PANDA_VIDEO_MAX_MIB':'invalid'})
     assert result.returncode == 4
-    assert 'SynthetischerPrivatnameUndGeheimwert' not in result.stdout+result.stderr
+    assert json.loads(result.stdout)['vollstaendig'] is False
     assert not (facade/'aufrufe.json').exists()
+
 
 
 
@@ -210,7 +211,7 @@ class Prozess:
 modul['subprocess'].Popen = Prozess
 sys.exit(modul['main'](['--quelle','paul']))
 """
-    result = subprocess.run([str(Path(os.sys.executable)), '-c', code, str(ROOT/'scripts/live_check.py')],
+    result = subprocess.run([str(Path(os.sys.executable)), '-c', code, str(ROOT/'scripts/runtime/live_check.py')],
         capture_output=True, text=True, cwd=tmp_path, timeout=10)
     assert result.returncode == 143
     assert json.loads(result.stdout)['vollstaendig'] is False

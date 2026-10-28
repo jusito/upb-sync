@@ -228,3 +228,28 @@ def test_explizite_lauf_id_im_log(wurzel, monkeypatch):
     _setze_quelle(monkeypatch, lambda u: [Bereich('uni-web', Zustand.VOLLSTAENDIG)])
     assert cli.main(['--quelle', 'uni-web']) == 0
     assert {z['lauf'] for z in _log(wurzel)} == {'fedcba9876543210'}
+
+
+def test_operator_env_modus_laedt_exakte_werte(wurzel, monkeypatch, tmp_path):
+    datei=tmp_path/'operator.env'
+    datei.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-$$-pass"\n')
+    monkeypatch.setenv('PANDA_ZUGANG_DATEI',str(datei))
+    monkeypatch.setenv('PANDA_ZUGANG_FORMAT','operator-env')
+    class Quelle:
+        name='panda'
+        braucht_zugang=True
+        def synchronisiere(self,u):
+            assert u.zugang.benutzer=='synthetic-user'
+            assert u.zugang.passwort=='synthetic-$-pass'
+            return [Bereich('panda',Zustand.VOLLSTAENDIG)]
+    monkeypatch.setitem(cli.QUELLEN,'panda',Quelle)
+    assert cli.main(['--quelle','panda'])==0
+
+
+def test_operator_env_ungueltig_vor_transport(wurzel, monkeypatch, tmp_path):
+    datei=tmp_path/'operator.env';datei.write_text('IMT_USER="synthetic-user"\nIMT_PASS="${HOME}"\n')
+    monkeypatch.setenv('PANDA_ZUGANG_DATEI',str(datei))
+    monkeypatch.setenv('PANDA_ZUGANG_FORMAT','operator-env')
+    def verboten(*a,**kw):raise AssertionError('Request trotz ungültiger Operator-Eingabe')
+    monkeypatch.setattr('panda_sync.netz.transport.Transport.sende',verboten)
+    assert cli.main(['--quelle','panda'])==4

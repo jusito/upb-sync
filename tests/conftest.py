@@ -5,6 +5,7 @@ Verbindung, auch eine DNS-Auflösung fremder Namen, schlägt fehl.
 """
 
 import io
+import os
 import socket
 
 import pytest
@@ -34,6 +35,13 @@ def _gesperrt_getaddrinfo(host, *args, **kwargs):
     if host not in _ERLAUBT and host is not None:
         raise RuntimeError("Netzsperre: DNS nur für 127.0.0.1")
     return _original_getaddrinfo(host, *args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def keine_operator_exports(monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(('PANDA_', 'IMT_', 'UNI_ZUGANG_', 'SYNC_')):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)

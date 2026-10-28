@@ -21,7 +21,7 @@ eine Liveberechtigung noch eine erneute Genehmigung bereits entschiedener Nebenw
 
 **Jetzt erlaubt:** lokale Vertragsprüfung, Planreview und später separat beauftragte
 Offline-Vorbereitung. **Erst nach konkretem F-Liveauftrag:** Nutzer/Operator stellt ein bereits
-außerhalb des Repos vorhandenes Secret bereit und führt die beschriebene Sequenz aus (D28).
+lokal gepflegte Operator-`.env` bereit (D57) und führt die beschriebene Sequenz aus (D28).
 Der Auftrag kann die Sequenz einschließlich Wiederholung, gezielter lokaler Reparaturprobe und
 anschließendem größeren Lauf gemeinsam umfassen; keine Einzelrückfrage je erlaubtem Request.
 Keine Passwörter, Cookie-Werte, Tokens oder Sessionwerte an Agenten oder in Berichte geben.
@@ -44,9 +44,9 @@ Image-ID und abschließenden F-3-Nachweis dokumentiert Root separat; hier wird k
 | `quellen/panda/__init__.py`: `PandaQuelle(kurs_optionen=None, grenzen=(), jetzt=None, kurs=None)`; Auswahl erst nach vollständiger Inventur | `kurs_optionen` steuert Zuordnung, nicht Auswahl. `config/kurse.yaml`-Parser gehört G. |
 | B liest `allincludinghidden` und `inprogress`, dann kursweise Rolle/Inhalte; Kalender P8–P10 und P11 mit `courseid=1` | Auch ein Inhalts-Pilot benötigt die gesamte Kursliste und den globalen Kalender. Diesen tatsächlichen Remoteumfang nennen. |
 | C `termine/panda.py`: `PandaZiele.kurse` begrenzt Kursziele; vollständige Kurznamenzuordnung erkennt ausgeschlossene Kurse; allgemeine Termine bleiben möglich | Beim Filtern die vollständige Kurznamenzuordnung erhalten. Bekannte fremde Kurstermine dürfen nicht als allgemeine Termine ausweichen. Mehrdeutige/unzuordenbare ICS-Kategorien können weiterhin allgemeine Termine liefern. |
-| `compose.yaml`, `geheim/zugang.py`: `UNI_ZUGANG_DATEI` ist nur der Pfad; Secret im Container `/run/secrets/uni_zugang`, UTF-8 mit `benutzer` und `passwort` | Operator stellt die lesbare Datei außerhalb sämtlicher Repo-/Worktreepfade bereit. Kein Erzeugen, Kopieren oder Anzeigen ihrer Werte durch Agenten. |
-| `scripts/deploy/prepare_host_dirs.sh`, Compose: vorbereitete Bind-Verzeichnisse, passende `SYNC_UID:SYNC_GID`, kein automatisches Anlegen durch Docker | Eigener, leerer F-Bestand im gewählten Checkout; bestehende Nutzdaten nicht für den ersten Versuch verwenden. |
-| `scripts/live_check.sh` → `scripts/live_check.py` → `ausgabe/pilotbericht.py` | Ein Compose-Quelllauf, rohe externe Ausgabe verworfen, sichere Auswertung; reine Berichtsauswertung separat. Host-Python über `uv --offline` und lokal verfügbares Python 3.14. |
+| `compose.yaml`, `geheim/zugang.py`: lokale `.env` als readonly Datei-Secret mit zwei streng quotierten IMT-Werten (D57) | Operator pflegt nur selbst die Eingabe; für Runtime-UID/GID lesbar. Keine Werte an Agenten. Legacy-Dateiformat bleibt im direkten CLI-Weg. |
+| `initialize-storage`, Compose: vier benannte Volumes, Runtime-UID/GID; Altbestand nur per `compose.bind.yaml` opt-in | Kein Hostprep. Eigener leerer F-Bestand; Init sieht alte Bind-Verzeichnisse nicht und ändert deren Rechte nicht. |
+| `scripts/runtime/live_check.py` im Image → `panda-start` → CLI; Auswertung `ausgabe/pilotbericht.py` | Genau ein Kind, frühe RAM-Prüfung auch bei expliziten Argumenten, rohe Ausgabe verworfen. Offlinebericht mit vorhandenem Image und `--no-deps --pull never`; kein Host-Python. |
 | `ausgabe/log.py`: feste typisierte Positivliste plus `SecretRegister`; Netzlog enthält Regel-ID, Status, Dauer, keine URLs/Bodies. CLI klassifiziert die zurückgegebenen `Bereich`-Objekte in feste Logkennungen vor der Exitberechnung. | Nur dieser Pfad darf Livebelege liefern. Neue Bereichsabschlüsse und deren Anzahl erlauben den begrenzten F-2a-Nachweis; frühere Logs ohne diese Ereignisse bleiben unvollständig. Logs beweisen keine unbekannten Servernebenwirkungen und zeigen nicht den vollständigen HTTP-Inhalt. |
 | `medien/sync.py`, `download.py`: Dry-run sendet Requests, plant Downloads/Kodierungen; `unterprozess.py` loggt erfolgreiche ffmpeg-Dauer | `--dry-run` ist ein echter lesender Netzlauf mit Login und Logs, kein Offline-Modus und kein vollständiger Mediennachweis. Bodytransfer- und RAM-Spitzen sind nicht vollständig geloggt. |
 | `pyproject.toml`: `yt-dlp==2026.10.26`; E nutzt Policy-Handler, keine JS-Runtime | O12 muss genau zur tatsächlich verwendeten Version/Image-ID gehören. Kein direkter yt-dlp-CLI-Aufruf als Ausweichweg. |
@@ -70,7 +70,7 @@ konkreten Image. Bestehende A–E-Grenzen bleiben erhalten. Sämtliche Live-Schr
 | F-0: A–E-Stand festhalten | B-Reviewfixes und Merge sind abgeschlossen; tatsächlichen Commit, Image-ID und Pins notieren. Öffentliche B/C/D/E-Aufrufe mit §2 abgleichen. | Gesamte Offline-Suite und vorhandener Runtime-Smoke auf integriertem Stand grün. Offene B-Befunde oder abweichender ungeprüfter Vertrag → noch kein Live. Dieser Entwurf behauptet keinen solchen Testlauf. |
 | F-1: sicherer Kurs-Pilot | **Implementiertes CLI-Argument** `--kurs <courseid>`, ausschließlich zusammen mit `--quelle panda`; eine positive Kurs-ID, keine Titelsuche. CLI übergibt die Auswahl schmal an `PandaQuelle`. Ohne Argument bleibt der vorhandene Gesamtlauf unverändert. Filter unmittelbar nach vollständig gelesener Kursliste und **vor** `_kurs`, Rollen-/P13-, Inhalts- und Medienabrufen anwenden. | `tests/test_cli.py` und B-Ende-zu-Ende-Test zuerst rot: ungültiger Wert/fehlende PANDA-Quelle → Exit 4, Δ0 Requests; unbekannte ID oder unvollständige Kursliste → Exit 1, kein Kursabruf. Zwei Kurse im Mock: nur gewählte ID erhält kursbezogene Requests/Schreibzugriffe, ungewählter Bestand bleibt bytegleich. |
 | F-1a: Kalender-/Stategrenze erhalten | Nur gewählten Kurs an C/E übergeben; vollständige, eindeutige Kurznamenzuordnung aller Kurse für C beibehalten. Die Auswahl darf keine Vollständigkeit aller Kurse oder spätere Löschfreigabe vortäuschen. Globale Kalender-Requests und echte allgemeine Termine bleiben im Pilot. Der globale Monatskalender-Abrufstand wird im ausgewählten Pilot nicht fortgeschrieben; spätere Gesamtläufe müssen fremde Kurstermine nachlesen. | Mock mit gewähltem, ungewähltem und allgemeinem Event: nur gewähltes Kursziel und erlaubter Allgemeinbestand; keine fremden Kursdateien, keine Löschung, keine Rollenänderung ungewählter Kurse. Wiederholung und Dry-run: `data/`, `abgaben/`, `state/` im Dry-run bytegleich; Logs sind erlaubt. |
-| F-2: vorhandenen Spec-Auftrag konkretisieren | `scripts/live_check.sh` als dünner, direkt aufrufbarer F-Einstieg: **genau ein** ausgewählter Quelllauf pro Aufruf; PANDA-Pilot verlangt die Kurs-ID. Bestehenden Compose-/CLI-Weg nutzen, Exitstatus bewahren, keine Wiederholschleife, kein zweiter Login. Berichtsbildung fachlich darunter im Paket, damit Positivlisten/Secretwege wiederverwendet werden. Vorhandene produktive Adapter verwenden, keine zweite Login-/Transportimplementierung. | Syntax/ShellCheck, `--help` ohne Secret/Netz; Mock-/CLI-Tests für Erfolg, Exit 1/4, Signal/Timeout und A3-Fehler: genau ein Prozesslauf, kein Neustart. Kein `set -x`, kein `tee` oder persistierender Mitschnitt roher Docker-/Bibliotheksausgabe; rohe externe Fehlermeldungen verwerfen, nur feste Fehlercodes ausgeben. |
+| F-2: vorhandenen Spec-Auftrag konkretisieren | `panda-live-check` als direkt aufrufbarer Image-Einstieg (D57): **genau ein** ausgewählter Quelllauf pro Aufruf; PANDA-Pilot verlangt die Kurs-ID. Bestehenden Compose-/CLI-Weg nutzen, Exitstatus bewahren, keine Wiederholschleife, kein zweiter Login. Berichtsbildung fachlich darunter im Paket, damit Positivlisten/Secretwege wiederverwendet werden. Vorhandene produktive Adapter verwenden, keine zweite Login-/Transportimplementierung. | Python-Syntax, `--help` ohne Secret/Netz; Mock-/CLI-Tests für Erfolg, Exit 1/4, Signal/Timeout und A3-Fehler: genau ein Prozesslauf, kein Neustart. Kein `set -x`, kein `tee` oder persistierender Mitschnitt roher Docker-/Bibliotheksausgabe; rohe externe Fehlermeldungen verwerfen, nur feste Fehlercodes ausgeben. |
 | F-2a: begrenzter Bericht | Nur Zahlen, feste Struktur-/Prüfkennungen und Fehlercodes; Quellen, Laufbezug, Bereichsvollständigkeit, Requests je Regel, Ablehnungszahl, erfolgreiche ffmpeg-Aufrufe/-Dauern und geprüfte Bestandszahlen. Für Bereichsvollständigkeit im bestehenden CLI-Abschluss die vorhandenen `Bereich`-Ergebnisse als feste Kennungen über `Log.ereignis` ausgeben (Quelle, bekannter Bereichstyp, Zustand, numerische Kurs-ID); vorhandene Felder/Prüfer nutzen, keine ungeprüften Bereichsnamen oder neue Freitextfelder. Keine Behauptung einer Vollbereichsliste aus früheren Logs ohne Abschlussereignisse. Kein Weiterreichen von Titeln, Pfaden mit Kursnamen, Links oder Quelltexten. UI-Ergebnisse lokal als bestanden/abweichend/nicht beobachtbar erfassen. Auswahl der lokalen Hash-/Reparaturprobe über IDs und geprüfte Zielpfade, nie über ungeprüfte Quellpfade; Hashwerte nur privat zur Gleichheitsprüfung, im Bericht nur Resultat/Zähler. Bericht bleibt ignoriert. | Synthetische Secret-/Namenswerte in jedem Eingabekanal: kein Treffer in Bericht, stderr, Dateinamen oder Temp. Unbekannte Logfelder/ungültige Zeilen oder fehlende erwartete Bereichskennungen → Bericht unvollständig, nie Rohzeile ausgeben. Mock mit gemischt vollständigen/unvollständigen Bereichen muss den Unterschied trotz gleicher Gesamt-Exitcodes erhalten. Reine Berichtsauswertung vorhandener Logs startet weder Netzlauf noch Secret-Lader. |
 | F-3: Laufzeitweg ohne Live absichern | Aktuelles Image lokal bereitstellen; Docker-Build nur als gesonderte Paket-/Imagebeschaffung, kein Uni-/YouTube-Test. Laufzeit-Smoke mit `/dev/null` als Secret und `--network none`. | `--help` → 0; PANDA/PAUL ohne Secret → 4 vor Requests; Compose-Konfiguration `--quiet` → 0, keine Konfiguration/Umgebung ausgeben. Image hat ffmpeg, keine JS-Runtime. Bei fehlenden lokalen Buildabhängigkeiten nicht als Offline-Nachweis ausgeben. |
 
@@ -80,11 +80,11 @@ die verbleibenden globalen Kalenderabrufe; D3 „alle Kurse“ bleibt der Normal
 die Reihenfolge Pilot vor größerem Lauf, nicht eine abgeschwächte Endabnahme. F-2 erfüllt den
 schon verlangten Skriptvertrag. Diese engen Ergänzungen sind im getrennten Auftrag sichtbar
 zu reviewen; D41 regelt das weitere Vorgehen. **Keine Request-Policy-Erweiterung nötig.**
-Der explizite Skriptpfad aus der Spec bleibt erhalten; keine zusätzliche Betriebsplattform.
+D57 ersetzt den Hostskriptpfad durch den Image-Einstieg; keine zusätzliche Betriebsplattform.
 
 Der Bericht korreliert genau ein neu entstandenes Log mit einer frischen `PANDA_LAUF_ID`
 (16 kleine Hexziffern) und Auswahl; vorhandene/fremde Logs bestätigen den Lauf nicht.
-`--bericht logs/<zeitstempel>.log` wertet nur die angegebene Datei aus, ohne Secret-/Netzweg.
+`--bericht logs/<zeitstempel>.log` mit `--no-deps --pull never` und vorhandenem Image wertet nur die Datei aus, ohne Build/Pull oder Secret-/Netzweg.
 Wandzeit kommt aus den Logzeitstempeln, Bestandszahlen betreffen tatsächlich bestätigte
 Mediendateien. UI-Ergebnisse und private Hash-/Reparaturproben bleiben Operatornachweise;
 keine zusätzliche Mess-/Telemetrieplattform. Der Bericht darf lokal unter `.local/` gespeichert werden.
@@ -101,11 +101,11 @@ Quellen und den Umfang der anschließenden größeren Prüfung. Dazu kommen Ger�
 Abnahme, ein Zeitfenster, freier Plattenplatz und verfügbarer RAM sowie bei Bedarf weitere
 Kurs-IDs für bislang fehlende Medienquellen. Diese Angaben enthalten keine Zugangsdaten.
 
-Der Operator verbindet selbst das vorhandene Secret außerhalb des Repos über
-`UNI_ZUGANG_DATEI`; die Datei muss für die Container-UID lesbar sein. Inhalt nur gemäß
-README-Secretformat, niemals per Chat/Repo/`.local/`/Shelltrace prüfen lassen. UID/GID müssen
-zum Eigentümer der mit `scripts/deploy/prepare_host_dirs.sh .` vorbereiteten Verzeichnisse
-passen. Nur die gepflegte `config/fristen-regeln.yaml` wird verwendet; kein erfundener
+Der Operator pflegt selbst seine ignorierte lokale `.env` nach der Vorlage (D57).
+Die Runtime-UID/GID muss diese readonly Eingabe lesen können. Keine echten Werte durch
+Agenten prüfen, kopieren oder anzeigen. Compose initialisiert neue benannte Volumes;
+Altbestände nur ausdrücklich mit `compose.bind.yaml` weiterverwenden, ohne Rechtekorrektur.
+Nur die gepflegte `config/fristen-regeln.yaml` wird verwendet; kein erfundener
 `kurse.yaml`-Pilotfilter. Bestehender Zustand wird vorher lokal gesichert; Backups enthalten
 Kursinhalte und bleiben privat und unversioniert.
 
@@ -140,7 +140,7 @@ heißen **nicht gemessen**, nie „0“; hierfür keinen ungeprüften Proxy/Trac
 
 Die folgenden Schritte werden **jetzt nicht ausgeführt**. Der implementierte PANDA-Aufruf ist
 `docker compose run --rm sync --quelle panda --kurs <courseid>`, der kontrollierte Einstieg
-`scripts/live_check.sh --quelle panda --kurs <courseid>`. Unabhängiges Review, F-3 und ein
+`docker compose run --rm --entrypoint panda-live-check sync --quelle panda --kurs <courseid>`. Unabhängiges Review, F-3 und ein
 konkreter Liveauftrag stehen vor seiner Liveverwendung. Weitere Quellaufrufe sind
 `docker compose run --rm sync --quelle paul` und `… --quelle uni-web`.
 Der Live-Check-Einstieg führt diese Läufe kontrolliert aus; ein Aufruf darf sie nicht zusätzlich

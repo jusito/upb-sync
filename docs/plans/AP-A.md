@@ -1,5 +1,7 @@
 # Plan AP A: Gerüst
 
+Betriebsnachtrag D57: Host-Setup und alte F-Einstiege sind durch [Compose-only](Compose-only.md) ersetzt; folgende ursprüngliche Planung bleibt historisch.
+
 Status: Entwurf 2026-10-27, überarbeitet nach Planreview 1 (4 Majors) · Grundlage: [spec.md](../spec.md),
 [request-policy.md](../request-policy.md) (Sicherheitsvertrag), [notes-from-spec.md](notes-from-spec.md)
 §2, §4, §5, [decisions.md](../decisions.md) · Stil: Skills `container-style`, `structure-project-automation`.
