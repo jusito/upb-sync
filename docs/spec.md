@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 im Review · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -36,8 +36,9 @@ zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den 
    [request-policy.md](request-policy.md) geprüft; Standard ist Ablehnen. Die Policy ist Teil
    des Sicherheitsvertrags, jede Änderung ist reviewpflichtig. `ffmpeg` hat kein Netzwerk;
    ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht.
-3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, Repo, Fehlermeldungen, Dateinamen
-   oder Konsolenausgabe, auch nicht kodiert (§7.1). Secrets sind: Passwörter, Cookies,
+3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, versionierten Dateien, Fehlermeldungen,
+   Dateinamen oder Anwendungskonsolenausgabe, auch nicht kodiert (§7.1). Einzige lokale
+   Eingabeausnahme ist die vom Operator gepflegte ignorierte `.env` (§6, D57). Secrets sind: Passwörter, Cookies,
    `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
    ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links.
 4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
@@ -248,7 +249,21 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 ## 6. Betrieb
 
-- `docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]`; sonntags per Dienst oder Host-Timer (AP G).
+- Standardstart (D57): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
+  dort konfigurieren, dann `docker compose up`. Voraussetzungen sind Docker mit Compose
+  (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
+  Compose; uv, Python, Hostskripte und ein separater Build sind keine Betriebsvoraussetzung.
+  Der Sync bleibt ein One-shot-Job ohne automatischen Neustart; Zeitplan folgt erst in AP G.
+- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_QUELLE` (leer = alle), `PANDA_KURS`
+  (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
+  `PANDA_VIDEO_MAX_MIB` (Standard `2048`) und die optionalen `SYNC_UID`/`SYNC_GID`
+  (Standard `1000:1000`). Kurswahl erfordert `panda` und eine positive numerische ID.
+  Ungültige Auswahl, Boolean-, Speicher- oder Identitätswerte werden im Compose-Startadapter
+  vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
+  im F-Kindprozess vor Requests geprüft, unabhängig von der Übernahme der `.env`-Auswahl.
+  `--dry-run` bleibt ein Netzlauf. Explizite CLI-Argumente ersetzen die Auswahl aus `.env`;
+  der direkte Aufruf bleibt `panda-sync [--quelle panda|paul|uni-web] [--kurs <courseid>] [--dry-run]`.
+  `docker compose run --rm sync [Argumente]` nutzt denselben CLI-Pfad.
   Der gezielte PANDA-Pilot verwendet `--quelle panda --kurs <courseid>`: genau eine positive
   numerische ID, nur mit expliziter PANDA-Quelle. Erst nach vollständiger Kursinventur wird
   ausgewählt, vor Rollen-, Inhalts- und Medienabrufen. Unbekannte ID oder unvollständige
@@ -259,19 +274,48 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   keine Vollständigkeit aller Kurse und keine Löschfreigabe. Der globale Monatskalender-
   Abrufstand bleibt im ausgewählten Pilot unverändert, damit spätere Gesamtläufe fremde
   Kurstermine nachlesen.
-- Zugangsdaten kommen als Docker-Secret aus einer Datei außerhalb des Repos, nicht als
-  Umgebungsvariable. Bind-Mounts: `data/`, `abgaben/`, `logs/`, `state/`, dazu `config/`
-  nur lesend (`fristen-regeln.yaml`, `kurse.yaml`).
+- Die lokale `.env` wird als Datei-Secret schreibgeschützt eingebunden. Der Zugangslader
+  liest nur die beiden IMT-Einträge als Daten, ohne Shellausführung oder Variablenauflösung.
+  Beide Werte stehen einzeilig in doppelten Anführungszeichen: `\\` bedeutet Backslash,
+  `\"` ein doppeltes Anführungszeichen und `$$` ein Dollarzeichen; `#` und einfache
+  Anführungszeichen bleiben literal. Andere Escapeformen, einzelne Dollarzeichen,
+  fehlende/doppelte IMT-Einträge, Zeilenumbrüche oder ungültige Werte werden vor Requests
+  abgewiesen. Die Vorlage erklärt diese begrenzte Grammatik. Zugangsdaten gelangen weder
+  in Container-Environment, Argumente, Buildkontext noch Image; die gesamte `.env` wird
+  niemals als `env_file` an den Container weitergegeben. Der bisherige direkte CLI-Weg
+  mit `PANDA_ZUGANG_DATEI` und `benutzer=…`/`passwort=…` bleibt unterstützt.
+  Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte.
+  Fehlende `.env` ist ein Compose-Startfehler. Aufgelöste Compose-Environment-Ausgaben
+  und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
+- `data/`, `abgaben/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
+  persistent und consumer-unabhängig, standardmäßig in vier benannten Volumes. Nur der
+  netzlose Initialisierungsjob läuft als root und richtet frische Volume-Wurzeln mit Modus
+  `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
+  nicht-root mit schreibgeschütztem Root-Dateisystem und ohne Capabilities. Falsche Rechte
+  werden vor Requests gemeldet. Die UID/GID muss auch das nur gelesene Datei-Secret lesen
+  können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen.
+  `config/fristen-regeln.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
+- Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
+  wählt der Operator vor dem ersten neuen Start `compose.bind.yaml` zusätzlich zur Basisdatei
+  über `COMPOSE_FILE=compose.yaml:compose.bind.yaml` in `.env`. Das Override bindet die vier
+  vorhandenen Verzeichnisse mit `create_host_path: false` nur in den Sync ein; der root-Job
+  sieht sie nicht. Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
+  Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48).
-- `scripts/live_check.sh --quelle panda --kurs <courseid>` führt genau einen lesenden
-  Quelllauf über Compose aus. PAUL und Uni-Web laufen jeweils mit `--quelle paul` bzw.
+  Dies sind Prozesscodes; der Compose-Client bei `up` hat eine eigene Exit-Semantik.
+- Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint panda-live-check sync
+  --quelle panda --kurs <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
+  `panda-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
+  Container. PAUL und Uni-Web laufen jeweils mit `--quelle paul` bzw.
   `--quelle uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
-  `--dry-run` bleibt ein Netzlauf. `--bericht <logdatei>` wertet ausschließlich ein
-  vorhandenes Log aus, ohne Netzlauf oder Secretladung. Der Einstieg benötigt `uv` und
-  lokal verfügbares Python 3.14; sein Python-Aufruf ist offline, auch für `--help`.
+  Für `--bericht <logdatei>` ein vorhandenes Image voraussetzen und zusätzlich
+  `--no-deps --pull never` verwenden: ausschließlich vorhandenes Volume-Log auswerten,
+  ohne Build, Pull, Initialisierung, Quelllauf oder Zugangsladung. Der `.env`-Mount
+  allein lädt keine Zugangsdaten. Hilfe im gebauten Image ist auch ohne `.env` und Mounts
+  über `docker run --rm panda-sync:local --help` verfügbar. Host-uv/Python entfällt.
   Ein konkreter Liveauftrag und die Secretbereitstellung durch den Operator bleiben nötig.
 - Der Bericht enthält nur feste Quellen-/Bereichstypen, Zustände/Fehlercodes, numerische
   IDs und Zähler: Requests je Regel, alle Ablehnungen (auch ohne Regel), erfolgreiche
@@ -292,7 +336,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 ### 7.1 Secret-Vertrag
 
-- Auth-Daten liegen nur im Speicher des Laufs. Es gibt keinen Cookie-Jar auf der Platte,
+- Vom Lauf geladene Auth-Daten bleiben im Speicher; die lokale Operator-Eingabe nach §6
+  wird nur gelesen. Es gibt keinen Cookie-Jar auf der Platte,
   keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
 - Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
@@ -344,7 +389,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow`; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s) |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 
-**Live** (Nutzer, `scripts/live_check.sh`; Mocks beweisen keine Nebenwirkungsfreiheit fremder
+**Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
 jeder vorhandenen Quelle gegen die Oberfläche geprüft; fehlende Quellen bleiben offen.
 Diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und zurück und
@@ -368,7 +413,7 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O6 | Zugang zu `COURSEDETAILS` eigener LVs | gesperrt; nur Regeln | Live-Check bzw. neue geschwärzte Aufzeichnung |
 | O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `zuordnung: offen`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
 | O11 | Prüfungsabmeldung: Stichtag, Uhrzeit; Bedeutung von `00:01-23:59` | §3.1, §4.3 | Prüfungsordnung bzw. ZIM; Nutzer |
-| O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`scripts/live_check.sh`): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
+| O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`panda-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
 | O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
 | O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden | Review bzw. Bewertungsübersicht mit Bild als Fixture |

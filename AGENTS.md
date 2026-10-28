@@ -81,5 +81,10 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
   `scratch/html_redact.py`. Danach die Originale löschen und nur mit
   `.local/agents/har-redacted/` und `.local/agents/samples/` arbeiten.
 - Zugangsdaten und Tokens nie in Dateien im Repository, auch nicht unter
-  `.local/agents/`.
+  `.local/agents/`. Enge Ausnahme (Nutzer 2026-10-28, D57): Der Operator darf
+  seine IMT-Zugangsdaten selbst in der ignorierten lokalen `.env` als
+  Startkonfiguration pflegen. Agenten lesen, erzeugen oder ändern darin keine
+  echten Zugangsdaten. Die Datei und ihre Sicherungskopien werden weder
+  versioniert noch in den Buildkontext aufgenommen. Diese Eingabe erlaubt
+  keine Secret-Schreibzugriffe der Anwendung in Ablage, Logs oder `state/`.
 - Heruntergeladene Kursinhalte nicht versionieren.
