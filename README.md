@@ -76,10 +76,12 @@ Secretregistrierung, Quellenwahl, Medienpfad, Playercomm-Link, Dauer und Playerc
 (`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registrierung`,
 `vimp_quellenwahl`, `vimp_medienpfad`, `vimp_playercomm`, `vimp_dauer`,
 `vimp_playercomm_status`). Die Auswahl und die Grenze 720p ohne Upscale bleiben erhalten.
-Registrierungsabbrüche unterscheiden `vimp_reg_medienkey`, `vimp_reg_token`,
-`vimp_reg_format` und `vimp_reg_query`. Nur am ViMP-Host und passenden Endpunkt
-werden belegte öffentliche Metadaten ausgenommen: `format=mp4` bei `getMedium`,
-`action=mediaview`, `context=embeded` und eine dezimale `id` bei `playercomm`.
+Registrierungsabbrüche unterscheiden `vimp_reg_medienkey`, `vimp_reg_token` und
+`vimp_reg_query`. Nur am HTTPS-ViMP-Host (auch `:443`, ohne Userinfo) und passenden
+Endpunkt werden öffentliche Metadaten ausgenommen: das aus `sources[].src` gelesene
+`format` bei `/getMedium/<key>.mp4` unabhängig von Wert und Länge; die Quell-URL
+bleibt unverändert. Bei `playercomm` bleiben die Ausnahmen `action=mediaview`,
+`context=embeded` und eine dezimale `id`.
 Andere nichtleere Querywerte bleiben konservativ geschützt; vorhandene leere oder
 zu kurze Keys/Tokens brechen ab. Bereits registrierte Secrets werden nie entfernt.
 Die bestehende Request-Policy entscheidet weiterhin, welche Parameter erforderlich sind.

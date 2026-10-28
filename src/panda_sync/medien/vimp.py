@@ -24,9 +24,9 @@ def _registriere(url, register):
                 raise SecretZuKurz
             register.merke(key)
         for name, wert in parse_qsl(u.query, keep_blank_values=True):
-            # Nur belegte Metadaten am passenden Endpunkt ausnehmen, keine Längenheuristik.
+            # Format nach Feldrolle ausnehmen, übrige Metadaten nur am passenden Endpunkt.
             if vimp and (
-                (medium and name == "format" and wert == "mp4")
+                (medium and name == "format")
                 or (u.path == "/media/playercomm" and (
                     (name, wert) in (("action", "mediaview"), ("context", "embeded"))
                     or (name == "id" and re.fullmatch(r"[0-9]+", wert))
@@ -34,8 +34,6 @@ def _registriere(url, register):
             ):
                 continue
             schritt = "vimp_reg_token" if name in ("key", "token") else "vimp_reg_query"
-            if vimp and medium and name == "format":
-                schritt = "vimp_reg_format"
             if name in ("key", "token") and not wert:
                 raise SecretZuKurz
             if wert:

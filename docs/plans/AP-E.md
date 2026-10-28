@@ -184,8 +184,18 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
   PANDA-Cookies gehen nie dorthin (§1.8, schon in A).
 - Aus der V1-Antwort (höchstens 2 MiB): JSON `sources[]` mit `src`, `label`, `selected` (JS-Escapes `\/`
   dekodieren); `src` mit Pfad `/getMedium/<key>.mp4`; `jQuery.get('/media/playercomm?…')`; `videoDuration`
-  (Sekunden). `key`, `token` und alle Query-Werte kommen **vor** jeder weiteren Verwendung ins
+  (Sekunden). `key`, `token` und nichtöffentliche Query-Werte kommen **vor** jeder weiteren Verwendung ins
   `SecretRegister`. Fehlt ein Teil, ist der Bereich unvollständig (`vimp_struktur`).
+- **Vertragsdelta: Format aus der Playerseite (Nutzerauftrag 2026-10-28).** `sources[].src` liefert
+  die Quell-URL einschließlich Querywerten; sie wird nach dem bestehenden JSON-/HTML-Dekodieren
+  und Auflösen relativer Links unverändert genutzt. Nur an `https://videos.uni-paderborn.de`
+  (auch `:443`, ohne Userinfo), Pfad `/getMedium/<key>.mp4`, ist das Queryfeld `format` ein
+  öffentliches Metadatum, unabhängig von Wert und Länge. Keine Formatwerteliste oder zusätzliche
+  Nutzerwahl. Die bestehenden öffentlichen V2-Metadaten bleiben `action=mediaview`,
+  `context=embeded` und die dezimale `id` am passenden `playercomm`-Endpunkt.
+  `key`, `token`, unbekannte Queryfelder und andere Authorities/Pfade bleiben konservativ
+  geschützt, auch bei gleichem Wert wie `format`. Bereits registrierte gleiche Bytes werden
+  nicht freigegeben; globale Secretprüfung, Request-Policy und 720p-Auswahl bleiben unverändert.
 - `merke_link(v2, Herkunft("V1", kurs))`, `merke_link(v3, Herkunft("V1", kurs))`; V2 senden (Antwort
   verwerfen), dann V3 über `download.py` (ohne `ETag`: Version = Größe + `Last-Modified`, keine Wiederaufnahme).
 - Datei `<ordner>/video.mp4`, State-Schlüssel `vimp/m<cmid>`: Die Medien-URL enthält den Key und ist ein
