@@ -7,6 +7,7 @@ mit 4 (Plan A-2), weil argparse' eigene 2 „zurückgestellt“ hieße.
 
 import argparse
 import os
+import re
 import sys
 import threading
 import warnings
@@ -16,6 +17,7 @@ from panda_sync.ablage import state
 from panda_sync.ablage.ablage import Ablage
 from panda_sync.ausgabe.fehler import Fehler, ort_von
 from panda_sync.ausgabe.log import Log, entzaehme_bibliotheken, installiere_fehlerkanaele, zaehme_bibliotheken
+from panda_sync.ausgabe.pilotbericht import protokolliere_bereiche
 from panda_sync.geheim.register import SecretRegister
 from panda_sync.geheim.zugang import STANDARD_PFAD, ZugangFehlt
 from panda_sync.geheim.zugang import lade as lade_zugang
@@ -35,6 +37,7 @@ LESBAR = ("config",)
 EPILOG = """\
 Umgebung:
   PANDA_ROOT          Wurzel mit data/, abgaben/, logs/, state/, config/ (Standard: .)
+  PANDA_LAUF_ID       optionale technische Log-ID (16 kleine Hexziffern)
   PANDA_ZUGANG_DATEI  Secret-Datei mit benutzer=… und passwort=… (Standard: /run/secrets/uni_zugang)
 
 Exit-Codes:
@@ -54,6 +57,12 @@ class _Parser(argparse.ArgumentParser):
         raise _AufrufFehler
 
 
+def _kurs_id(wert: str) -> int:
+    if re.fullmatch(r"[1-9][0-9]*", wert) is None:
+        raise _AufrufFehler
+    return int(wert)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="panda-sync",
@@ -63,6 +72,7 @@ def _parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument("--quelle", choices=list(QUELLEN), help="nur diese Quelle (Standard: alle)")
+    parser.add_argument("--kurs", type=_kurs_id, help="positive Kurs-ID, nur mit --quelle panda")
     parser.add_argument("--dry-run", action="store_true", help="geplante Änderungen nur loggen, nichts schreiben")
     return parser
 
@@ -71,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     register = SecretRegister()
     try:
         argumente = _parser().parse_args(argv)
+        lauf_id = os.environ.get("PANDA_LAUF_ID")
+        if lauf_id is not None and re.fullmatch(r"[0-9a-f]{16}", lauf_id) is None:
+            raise _AufrufFehler
+        if argumente.kurs is not None and argumente.quelle != "panda":
+            raise _AufrufFehler
     except _AufrufFehler:
         Log.nur_stderr(register, streng=False).ereignis(stufe="fehler", fehler=Fehler.UNGUELTIGER_AUFRUF)
         return EXIT_AUFRUF
@@ -81,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     if not _verzeichnisse_bereit(wurzel, register):
         return EXIT_AUFRUF
     try:
-        log = Log.oeffne(wurzel / "logs", register, streng=False)
+        log = Log.oeffne(wurzel / "logs", register, streng=False, lauf=lauf_id)
     except OSError:
         Log.nur_stderr(register, streng=False).ereignis(
             stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort="panda_sync.cli:main"
@@ -122,8 +137,12 @@ def _verzeichnisse_bereit(wurzel: Path, register: SecretRegister) -> bool:
 
 
 def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
-    quellen = [QUELLEN[argumente.quelle]()] if argumente.quelle else [q() for q in QUELLEN.values()]
-    log.ereignis(schritt="lauf_start")
+    if argumente.kurs is not None:
+        quellen = [QUELLEN["panda"](kurs=argumente.kurs)]
+    else:
+        quellen = [QUELLEN[argumente.quelle]()] if argumente.quelle else [q() for q in QUELLEN.values()]
+    log.ereignis(schritt="lauf_start", quelle=argumente.quelle, ids=[argumente.kurs] if argumente.kurs else None,
+                 vergleich="dry_run" if argumente.dry_run else "schreibend")
 
     zugang = None
     if any(q.braucht_zugang for q in quellen):
@@ -142,10 +161,15 @@ def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
             client = PolicyClient(kontext, log, register, transport, quelle=quelle.name)
             umgebung = Umgebung(client, kontext, ablage, log, register, argumente.dry_run, zugang)
             try:
-                bereiche.extend(quelle.synchronisiere(umgebung))
+                neue = quelle.synchronisiere(umgebung)
             except Exception as ausnahme:
                 log.ereignis(stufe="fehler", quelle=quelle.name, fehler=Fehler.INTERNER_FEHLER, ort=ort_von(ausnahme))
-                bereiche.append(Bereich(quelle.name, Zustand.UNVOLLSTAENDIG, Fehler.INTERNER_FEHLER))
+                neue = [Bereich(quelle.name, Zustand.UNVOLLSTAENDIG, Fehler.INTERNER_FEHLER)]
+            bereiche.extend(neue)
+            protokolliere_bereiche(log, quelle.name, neue)
+            for kurs, dateien in getattr(quelle, "bestaetigte_dateien", {}).items():
+                log.ereignis(quelle=quelle.name, kennzahl="bestaetigte_dateien", ids=[kurs], wert=len(dateien))
+            log.netz_abschluss(quelle.name)
     finally:
         transport.schliessen()
 
@@ -154,5 +178,5 @@ def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
     code = exit_code(bereiche, fehler=kontext.abgebrochen is not None)
     if not argumente.dry_run:
         state.vermerke_lauf(ablage, exit_code=code)
-    log.ereignis(schritt="lauf_ende", kennzahl="exit_code", wert=code)
+    log.ereignis(schritt="lauf_ende", kennzahl="exit_code", wert=code, anzahl=len(bereiche))
     return code

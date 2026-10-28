@@ -14,6 +14,7 @@ import secrets
 import sys
 import threading
 import warnings
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -80,6 +81,7 @@ class Log:
         self._streng = streng
         self._stderr = stderr if stderr is not None else sys.stderr
         self._sperre = threading.Lock()
+        self._netz = Counter()
 
     @classmethod
     def oeffne(cls, verzeichnis: Path, register: SecretRegister, *, streng: bool, stderr=None, lauf=None) -> "Log":
@@ -119,9 +121,23 @@ class Log:
 
     def ereignis(self, **felder) -> None:
         gueltig, verworfen = self._pruefe(felder)
+        # Nur tatsächliche Request-/Ablehnungsereignisse, keine gelesenen Redirectziele.
+        if 'methode' in gueltig:
+            art = 'gesendet' if 'dauer_ms' in gueltig else 'abgelehnt' if 'fehler' in gueltig else None
+            if art is not None:
+                with self._sperre:
+                    self._netz[(gueltig.get('quelle'), art)] += 1
         self._schreibe(gueltig)
         if verworfen:
             self._schreibe({"stufe": "warnung", "fehler": Fehler.LOG_FELD_UNZULAESSIG.value})
+
+    def netz_abschluss(self, quelle: str) -> None:
+        """Fester Gegenbeleg zu den ausgegebenen Requestzeilen, vor dem CLI-Laufabschluss."""
+        with self._sperre:
+            gesendet = self._netz[(quelle, 'gesendet')]
+            abgelehnt = self._netz[(quelle, 'abgelehnt')]
+        self.ereignis(schritt='netz_abschluss', quelle=quelle, kennzahl='requests',
+                      wert=gesendet, anzahl=abgelehnt)
 
     def _schreibe(self, felder: dict) -> None:
         kopf = {"zeit": _jetzt().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "lauf": self.lauf}

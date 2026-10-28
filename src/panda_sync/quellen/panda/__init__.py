@@ -50,7 +50,8 @@ class PandaQuelle:
     name = "panda"
     braucht_zugang = True
 
-    def __init__(self, *, kurs_optionen=None, grenzen=(), jetzt=None):
+    def __init__(self, *, kurs_optionen=None, grenzen=(), jetzt=None, kurs=None):
+        self.kurs = kurs
         self.kurs_optionen = kurs_optionen or {}
         self.grenzen = tuple(grenzen)
         self.jetzt = jetzt
@@ -81,7 +82,14 @@ class PandaQuelle:
         haeufigkeit = Counter(k.shortname for k in kursliste.kurse)
         # C muss auch ausgeschlossene Kurse erkennen, um deren ICS-Termine zu verwerfen.
         kurznamen = {k.shortname:k.id for k in kursliste.kurse if haeufigkeit[k.shortname] == 1}
-        for kurs in kursliste.kurse:
+        kurse = kursliste.kurse
+        if self.kurs is not None:
+            if not kursliste.vollstaendig:
+                return bereiche
+            kurse = tuple(k for k in kurse if k.id == self.kurs)
+            if not kurse:
+                return [*bereiche, _bereich('panda:kursauswahl', Fehler.KURS_UNBEKANNT)]
+        for kurs in kurse:
             if u.kontext.abgebrochen is not None:
                 bereiche.append(_bereich(f'panda:kurs:{kurs.id}', u.kontext.abgebrochen))
                 continue
@@ -112,6 +120,9 @@ class PandaQuelle:
                             if b.name == f'panda:kurs:{kurs}' else b for b in bereiche]
         roh = PandaTermineRoh(ics, jetzt, monate, jetzt, tuple(self._roh.values()))
         plan = termine.bereite_panda_vor(u, roh, PandaZiele(ziele, kurznamen, self.grenzen), jetzt=jetzt)
+        if self.kurs is not None:
+            # Verwarfene fremde Kurstermine sind beim späteren Gesamtlauf noch ungelesen.
+            plan = replace(plan, abrufe={k:v for k,v in plan.abrufe.items() if k != 'panda-monatsansicht'})
         aktuell = zustand.lade(u.ablage) if not u.dry_run else state
         aktuell.kurse.update(state.kurse)
         bereiche.extend(termine.schreibe_panda(u, plan, aktuell, vollstaendig=plan.vollstaendig, loeschen=frozenset()))

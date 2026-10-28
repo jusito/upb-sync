@@ -187,3 +187,44 @@ def test_nicht_lesbares_config_ist_vorbereitungsfehler_4(wurzel, capsys):
     finally:
         (wurzel / "config").chmod(0o755)
     assert "schritt=pruefe_config fehler=verzeichnis_nicht_lesbar" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argumente", [
+    ["--kurs", "980011"], ["--quelle", "paul", "--kurs", "980011"],
+    ["--quelle", "uni-web", "--kurs", "980011"],
+    *[["--quelle", "panda", "--kurs", wert] for wert in ("0", "-1", "1.5", "Titel", "", "+2", "１２")],
+])
+def test_kurs_ungueltig_vor_secret_verzeichnissen_und_netz(monkeypatch, argumente):
+    def verboten(*a, **kw):
+        raise AssertionError("Aufruffehler muss vor Seiteneffekten enden")
+    monkeypatch.setattr(cli, "_verzeichnisse_bereit", verboten)
+    monkeypatch.setattr(cli, "lade_zugang", verboten)
+    monkeypatch.setattr(cli.Transport, "sende", verboten)
+    assert cli.main(argumente) == 4
+
+
+def test_kurs_wird_explizit_an_panda_uebergeben(wurzel, monkeypatch):
+    class Panda:
+        name = "panda"
+        braucht_zugang = False
+        def __init__(self, *, kurs):
+            assert kurs == 980011
+        def synchronisiere(self, u):
+            return [Bereich("panda:kursliste", Zustand.VOLLSTAENDIG)]
+    monkeypatch.setitem(cli.QUELLEN, "panda", Panda)
+    assert cli.main(["--quelle", "panda", "--kurs", "980011"]) == 0
+
+
+@pytest.mark.parametrize('wert', ['PrivaterSynthetischerWert', '', '0123456789abcdeF'])
+def test_ungepruefte_lauf_id_vor_jedem_seiteneffekt(monkeypatch, wert):
+    monkeypatch.setenv('PANDA_LAUF_ID', wert)
+    def verboten(*a, **kw): raise AssertionError('Keine Seiteneffekte')
+    monkeypatch.setattr(cli, '_verzeichnisse_bereit', verboten)
+    assert cli.main(['--quelle', 'uni-web']) == 4
+
+
+def test_explizite_lauf_id_im_log(wurzel, monkeypatch):
+    monkeypatch.setenv('PANDA_LAUF_ID', 'fedcba9876543210')
+    _setze_quelle(monkeypatch, lambda u: [Bereich('uni-web', Zustand.VOLLSTAENDIG)])
+    assert cli.main(['--quelle', 'uni-web']) == 0
+    assert {z['lauf'] for z in _log(wurzel)} == {'fedcba9876543210'}

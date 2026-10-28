@@ -74,3 +74,34 @@ def test_loginabbruch_verhindert_nachfolgendes_w1(tmp_path,testserver,paul_mock)
     assert r.returncode==1 and b'login_fehlgeschlagen' in r.stderr
     assert not any(a.host=='www.uni-paderborn.de' for a in testserver.anfragen)
     assert b'lauf_abgebrochen' in r.stderr and b'quelle=uni-web' in r.stderr
+
+
+
+@pytest.mark.parametrize('quelle', ['uni-web','paul'])
+def test_produktiver_bericht_verwirft_beschaedigte_requestbelege(tmp_path,testserver,paul_mock,quelle):
+    from panda_sync.ausgabe.pilotbericht import auswerten
+    r,root,_ = cli_lauf(tmp_path,testserver,quelle)
+    assert r.returncode == 0
+    (log,) = (root/'logs').iterdir()
+    bericht = auswerten(log,quelle=quelle)
+    assert bericht['vollstaendig'] is True
+    assert sum(bericht['requests'].values()) == len(testserver.anfragen)
+    original = [json.loads(z) for z in log.read_text().splitlines()]
+    for bruch in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt','abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
+        zeilen = json.loads(json.dumps(original))
+        requests = [z for z in zeilen if 'dauer_ms' in z and 'methode' in z]
+        if bruch in ('methode','host','regel','quelle','status','dauer_ms'):
+            for z in requests: del z[bruch]
+        elif bruch == 'requests': zeilen = [z for z in zeilen if 'methode' not in z]
+        elif bruch == 'fremdregel': requests[0]['regel'] = 'A3' if quelle == 'uni-web' else 'W1'
+        elif bruch == 'doppelt': zeilen.insert(1,dict(requests[0]))
+        elif bruch == 'abschluss_fehlt': zeilen = [z for z in zeilen if z.get('schritt') != 'netz_abschluss']
+        elif bruch == 'abschluss_doppelt':
+            abschluss = next((z for z in zeilen if z.get('schritt') == 'netz_abschluss'), None)
+            if abschluss: zeilen.insert(-1,dict(abschluss))
+        elif bruch in ('abschluss_zaehler','abschluss_ablehnungen'):
+            for z in zeilen:
+                if z.get('schritt') == 'netz_abschluss': z['wert' if bruch == 'abschluss_zaehler' else 'anzahl'] += 1
+        kopie = tmp_path/(bruch+'.log')
+        kopie.write_text('\n'.join(json.dumps(z) for z in zeilen)+'\n')
+        assert auswerten(kopie,quelle=quelle)['vollstaendig'] is False, bruch

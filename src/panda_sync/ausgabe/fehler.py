@@ -99,6 +99,8 @@ class Fehler(StrEnum):
     PASSWORT_LAEUFT_AB = "passwort_laeuft_ab"
     SITZUNG_VERLOREN = "sitzung_verloren"
     SEITE_UNERKANNT = "seite_unerkannt"
+    BERICHT_UNVOLLSTAENDIG = "bericht_unvollstaendig"
+    KURS_UNBEKANNT = "kurs_unbekannt"
     KURSLISTE_UNVOLLSTAENDIG = "kursliste_unvollstaendig"
     STRUKTUR_ABWEICHUNG = "struktur_abweichung"
     ROLLE_LEHREND = "rolle_lehrend"

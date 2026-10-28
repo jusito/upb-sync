@@ -203,3 +203,167 @@ def test_ics_lehrendenkurs_auch_ohne_monatsmetadaten_nirgends_exportieren(panda,
     PandaQuelle(jetzt=JETZT).synchronisiere(u)
     ausgabe='\n'.join(p.read_text() for p in (u.ablage.wurzel/'data').rglob('*.json'))
     assert 'Lehrendenereignis' not in ausgabe
+
+
+@pytest.mark.parametrize("bruch", ["unbekannt", "unvollstaendig"])
+def test_pilot_ohne_vollstaendige_passende_inventur_keine_kursrequests(panda, netz, bruch):
+    u, r = panda
+    s = PandaSzenario(r, vier=False)
+    if bruch == "unvollstaendig":
+        original = r.funktionen['core_course_get_enrolled_courses_by_timeline_classification']
+        r.funktionen['core_course_get_enrolled_courses_by_timeline_classification'] = lambda a: (
+            {'courses': None} if a['classification'] == 'inprogress' else original(a))
+    result = PandaQuelle(kurs=980099 if bruch == 'unbekannt' else 980011, jetzt=JETZT).synchronisiere(u)
+    assert exit_code(result) == 1
+    assert not any(a['methodname'] != 'core_course_get_enrolled_courses_by_timeline_classification'
+                   for a in ajax_aufrufe(netz.server))
+    assert not any(a.pfad.startswith(('/course/', '/grade/', '/mod/', '/calendar/')) for a in netz.server.anfragen)
+    assert not list((u.ablage.wurzel/'data').iterdir())
+    assert not list((u.ablage.wurzel/'state').iterdir())
+
+
+def _bestand(wurzel):
+    return {p.relative_to(wurzel): (p.read_bytes(), p.stat().st_mtime_ns)
+            for name in ('data', 'state', 'abgaben') for p in (wurzel/name).rglob('*') if p.is_file()}
+
+
+def test_pilot_nur_gewaehlter_kurs_globale_kalender_allgemein_wiederholung_dryrun(panda, netz):
+    from urllib.parse import parse_qs, urlsplit
+    u, r = panda
+    s = PandaSzenario(r, vier=False)
+    # Fremden Bestand und Rolleninfo durch einen vollständigen Lauf anlegen.
+    assert exit_code(PandaQuelle(jetzt=JETZT).synchronisiere(u)) == 0
+    fremd = next((u.ablage.wurzel/'data').rglob('*__980013'))
+    vorher = {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in fremd.rglob('*') if p.is_file()}
+    rolle = dict(lade(u.ablage).kurse['980013'])
+    route = r.server.routen[('GET', HOST, '/calendar/export_execute.php')]
+    def event(uid, titel, kategorie):
+        return (f'BEGIN:VEVENT\r\nUID:{uid}@panda.uni-paderborn.de\r\nSUMMARY:{titel}\r\n'
+                f'CATEGORIES:{kategorie}\r\nDTSTART:20261108T100000Z\r\nDTEND:20261108T110000Z\r\nEND:VEVENT\r\n').encode()
+    route.body = route.body.replace(b'END:VCALENDAR',
+        event(93009990, 'Ausgewaehlt', s.kurse[980011]['shortname']) +
+        event(93009991, 'FremderKurs', 'Langzeitkurs') +
+        event(93009992, 'AllgemeinesEvent', 'site') + b'END:VCALENDAR')
+    start = len(netz.server.anfragen)
+    quelle = PandaQuelle(kurs=980011, jetzt=JETZT)
+    assert exit_code(quelle.synchronisiere(frischer_lauf(u, netz))) == 0
+    requests = netz.server.anfragen[start:]
+    for a in requests:
+        if a.pfad.startswith(('/course/', '/grade/')):
+            assert parse_qs(urlsplit(a.pfad).query)['id'] == ['980011']
+    assert all(a['args'].get('courseid', 980011) in (1, 980011) for req in requests if req.pfad.startswith('/lib/ajax/') for a in json.loads(req.body))
+    assert lade(u.ablage).kurse['980013'] == rolle
+    assert vorher == {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in vorher}
+    assert set(quelle.bestaetigte_dateien) <= {980011}
+    texte = '\n'.join(p.read_text() for p in (u.ablage.wurzel/'data').rglob('termine.json'))
+    assert 'Ausgewaehlt' in texte and 'AllgemeinesEvent' in texte and 'FremderKurs' not in texte
+    assert any(a.pfad.startswith('/calendar/export') for a in requests)
+    v = _bestand(u.ablage.wurzel)
+    trocken = frischer_lauf(u, netz)
+    trocken.dry_run = trocken.ablage.dry_run = True
+    assert exit_code(PandaQuelle(kurs=980011, jetzt=JETZT).synchronisiere(trocken)) == 0
+    assert _bestand(u.ablage.wurzel) == v
+
+
+
+@pytest.mark.parametrize('url_redirect', [False, True])
+def test_cli_pilot_durch_produktives_bce_zu_validiertem_bericht(panda, netz, monkeypatch, url_redirect):
+    from panda_sync import cli
+    from panda_sync.ausgabe.pilotbericht import auswerten
+    from panda_sync.netz.transport import Transport
+    u, r = panda
+    scenario = PandaSzenario(r, vier=False)
+    if url_redirect:
+        state = scenario.zustaende[980011]
+        state['section'][0]['cmlist'].append('9900091')
+        state['cm'].append({'id':'9900091','name':'Externer Link','module':'url',
+                           'sectionid':state['section'][0]['id'],'uservisible':True})
+        netz.server.route('GET', HOST, '/mod/url/view.php', status=303,
+                          header={'Location':'https://example.org/zulassiges-ziel'})
+    (u.ablage.wurzel/'config').mkdir()
+    monkeypatch.setenv('PANDA_ROOT', str(u.ablage.wurzel))
+    monkeypatch.setenv('PANDA_LAUF_ID', 'fedcba9876543210')
+    monkeypatch.setattr(cli, 'lade_zugang', lambda pfad, register: u.zugang)
+    monkeypatch.setattr(cli, 'Transport', lambda: Transport(netz.umgebogen))
+    monkeypatch.setitem(cli.QUELLEN, 'panda', lambda kurs: PandaQuelle(kurs=kurs, jetzt=JETZT))
+    assert cli.main(['--quelle', 'panda', '--kurs', '980011']) == 0
+    logs = [p for p in (u.ablage.wurzel/'logs').iterdir()
+            if p.stat().st_size and json.loads(p.read_text().splitlines()[0])['lauf'] == 'fedcba9876543210']
+    assert len(logs) == 1
+    bericht = auswerten(logs[0], quelle='panda', kurs=980011, lauf='fedcba9876543210')
+    assert bericht['vollstaendig'] is True
+    assert bericht['requests']['P2'] == 1
+    assert bericht['abgelehnt'] == 0
+    assert bericht['wandzeit_ms'] >= 0
+    assert bericht['modus'] == 'schreibend'
+    assert sum(bericht['requests'].values()) == len(netz.server.anfragen)
+    assert not list((u.ablage.wurzel/'data').rglob('*__980013'))
+    zeilen = [json.loads(z) for z in logs[0].read_text().splitlines()]
+    for bruch in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt',
+                  'abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
+        kopie = json.loads(json.dumps(zeilen))
+        requests = [z for z in kopie if 'methode' in z and 'dauer_ms' in z]
+        if bruch in ('methode','host','regel','quelle','status','dauer_ms'):
+            for z in requests: del z[bruch]
+        elif bruch == 'requests': kopie = [z for z in kopie if 'methode' not in z]
+        elif bruch == 'fremdregel': requests[0]['regel'] = 'W1'
+        elif bruch == 'doppelt': kopie.insert(1,dict(requests[0]))
+        elif bruch == 'abschluss_fehlt': kopie = [z for z in kopie if z.get('schritt') != 'netz_abschluss']
+        elif bruch == 'abschluss_doppelt':
+            kopie.insert(-1,dict(next(z for z in kopie if z.get('schritt') == 'netz_abschluss')))
+        elif bruch in ('abschluss_zaehler','abschluss_ablehnungen'):
+            next(z for z in kopie if z.get('schritt') == 'netz_abschluss')['wert' if bruch == 'abschluss_zaehler' else 'anzahl'] += 1
+        pfad = u.ablage.wurzel/(bruch+'.log')
+        pfad.write_text('\n'.join(json.dumps(z) for z in kopie)+'\n')
+        assert auswerten(pfad,quelle='panda',kurs=980011)['vollstaendig'] is False, bruch
+    if url_redirect:
+        assert any(z.get('schritt') == 'ziel_nur_gelesen' for z in zeilen)
+        assert bericht['requests']['P5'] == sum(z.get('regel') == 'P5' and 'dauer_ms' in z for z in zeilen)
+        # Derselbe produktive Quellpfad durch die F-Orchestrierung: Erfolg bleibt 0.
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location('live_check_probe', Path(__file__).resolve().parents[3]/'scripts/live_check.py')
+        runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+        def quelllauf(args, wurzel, lauf):
+            monkeypatch.setenv('PANDA_LAUF_ID', lauf)
+            return cli.main(['--quelle','panda','--kurs','980011'])
+        monkeypatch.setattr(runner, '_quelllauf', quelllauf)
+        monkeypatch.chdir(u.ablage.wurzel)
+        assert runner.main(['--quelle','panda','--kurs','980011']) == 0
+
+
+
+def test_pilot_bewahrt_globalen_monatsfortschritt_fuer_spaeteren_gesamtlauf(panda, netz, tmp_path):
+    from dataclasses import replace
+    from panda_sync.ablage.ablage import Ablage
+    u, r = panda
+    PandaSzenario(r, vier=False)
+    jetzt = datetime(2026,11,10,10,tzinfo=UTC)
+    event = {'id': 93008881, 'name': 'Nur im Oktober', 'timestart': 1791626400,
+             'timeduration': 0, 'eventtype': 'course', 'modulename': '', 'course': {'id': 980013}}
+    r.funktionen['core_calendar_get_calendar_monthly_view'] = lambda a: {
+        'year': a['year'], 'month': a['month'], 'weeks': [{'days': [{'events': [event]}]}]
+        if (a['year'],a['month']) == (2026,10) else []}
+    assert exit_code(PandaQuelle(kurs=980011, jetzt=jetzt).synchronisiere(u)) == 0
+    pilot_fortschritt = lade(u.ablage).abrufe.get('panda-monatsansicht')
+    start = len(netz.server.anfragen)
+    assert exit_code(PandaQuelle(jetzt=jetzt).synchronisiere(frischer_lauf(u, netz))) == 0
+    aufrufe = [a for req in netz.server.anfragen[start:] if req.pfad.startswith('/lib/ajax/')
+               for a in json.loads(req.body) if a['methodname'] == 'core_calendar_get_calendar_monthly_view']
+    assert (2026,10) in {(a['args']['year'],a['args']['month']) for a in aufrufe}
+    assert pilot_fortschritt is None
+    fortschritt = lade(u.ablage).abrufe['panda-monatsansicht']
+    fremd = next((u.ablage.wurzel/'data').rglob('*__980013'))/'termine.json'
+    termine = json.loads(fremd.read_text())['termine']
+    assert any(t['id'] == 'panda:event:93008881' for t in termine)
+    # Frischer Gesamtlauf ist die unabhängige Bestands-/Quell-ID-Kontrolle.
+    kontrolle = tmp_path/'kontrolle'
+    for name in ('data','state','abgaben'): (kontrolle/name).mkdir(parents=True)
+    frisch = replace(frischer_lauf(u,netz), ablage=Ablage(kontrolle,u.register,u.log))
+    assert exit_code(PandaQuelle(jetzt=jetzt).synchronisiere(frisch)) == 0
+    kontrolltermine = json.loads((next((kontrolle/'data').rglob('*__980013'))/'termine.json').read_text())['termine']
+    assert termine == kontrolltermine
+    assert lade(frisch.ablage).abrufe['panda-monatsansicht'] == fortschritt
+    # Ein späterer Pilot darf einen vorhandenen globalen Fortschritt ebenfalls nicht verändern.
+    assert exit_code(PandaQuelle(kurs=980011, jetzt=datetime(2026,11,20,10,tzinfo=UTC)).synchronisiere(frischer_lauf(u,netz))) == 0
+    assert lade(u.ablage).abrufe['panda-monatsansicht'] == fortschritt

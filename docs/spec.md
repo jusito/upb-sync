@@ -248,7 +248,17 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 ## 6. Betrieb
 
-- `docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]`; sonntags per Dienst oder Host-Timer.
+- `docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]`; sonntags per Dienst oder Host-Timer (AP G).
+  Der gezielte PANDA-Pilot verwendet `--quelle panda --kurs <courseid>`: genau eine positive
+  numerische ID, nur mit expliziter PANDA-Quelle. Erst nach vollständiger Kursinventur wird
+  ausgewählt, vor Rollen-, Inhalts- und Medienabrufen. Unbekannte ID oder unvollständige
+  Inventur → Exit 1 ohne Kursabruf; ungültiger Aufruf → Exit 4 vor Requests.
+  Ohne Auswahl bleibt der Gesamtlauf erhalten. Kursinventur und Kalender bleiben global;
+  die vollständige eindeutige Kurznamenzuordnung verhindert fremde Kursausgaben. Echte
+  allgemeine Termine bleiben möglich. Ein Pilot belegt nur die ausgewählten Kursbereiche,
+  keine Vollständigkeit aller Kurse und keine Löschfreigabe. Der globale Monatskalender-
+  Abrufstand bleibt im ausgewählten Pilot unverändert, damit spätere Gesamtläufe fremde
+  Kurstermine nachlesen.
 - Zugangsdaten kommen als Docker-Secret aus einer Datei außerhalb des Repos, nicht als
   Umgebungsvariable. Bind-Mounts: `data/`, `abgaben/`, `logs/`, `state/`, dazu `config/`
   nur lesend (`fristen-regeln.yaml`, `kurse.yaml`).
@@ -256,8 +266,27 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48).
-- `scripts/live_check.sh`: ein lesender Live-Lauf durch den Nutzer. Der Bericht enthält
-  nur Zahlen, Strukturen und Fehlercodes und darf an Agenten gehen.
+- `scripts/live_check.sh --quelle panda --kurs <courseid>` führt genau einen lesenden
+  Quelllauf über Compose aus. PAUL und Uni-Web laufen jeweils mit `--quelle paul` bzw.
+  `--quelle uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
+  `--dry-run` bleibt ein Netzlauf. `--bericht <logdatei>` wertet ausschließlich ein
+  vorhandenes Log aus, ohne Netzlauf oder Secretladung. Der Einstieg benötigt `uv` und
+  lokal verfügbares Python 3.14; sein Python-Aufruf ist offline, auch für `--help`.
+  Ein konkreter Liveauftrag und die Secretbereitstellung durch den Operator bleiben nötig.
+- Der Bericht enthält nur feste Quellen-/Bereichstypen, Zustände/Fehlercodes, numerische
+  IDs und Zähler: Requests je Regel, alle Ablehnungen (auch ohne Regel), erfolgreiche
+  ffmpeg-Aufrufe/-Dauern und tatsächlich bestätigte Mediendateien. Wandzeit stammt aus
+  den Logzeitstempeln; Bodytransfer und RAM-Spitze bleiben ohne Messung `nicht_gemessen`.
+  Bereichsabschlüsse nutzen die vorhandene typisierte Log-Positivliste; Namen werden vor
+  dem Loggen klassifiziert. Der Einstieg korreliert ein neues Log mit der ausschließlich
+  für diesen Container erzeugten `PANDA_LAUF_ID` (16 kleine Hexziffern, ungeprüft → Exit 4).
+  Pflichtfelder/Quellregelzugehörigkeit und ein fester Abschluss mit tatsächlichen
+  Request-/Ablehnungszahlen sichern den Gegenabgleich. `kette_beendet` und
+  `ziel_nur_gelesen` sind geprüfte Nicht-Requests. Fehlende/ungültige Belege bleiben
+  unvollständig; rohe externe Ausgabe wird verworfen.
+  Quellfehler-/Signalstatus bleibt erhalten, fehlender Beleg macht Quellerfolg zu Exit 1.
+  Der Bericht darf an Agenten gehen und bleibt lokal unversioniert. UI-/Geräteabnahme und
+  private Hash-/Reparaturproben werden weiterhin durch den Operator nach AP F geführt.
 
 ## 7. Secrets, Logs und Health
 
@@ -316,10 +345,14 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 
 **Live** (Nutzer, `scripts/live_check.sh`; Mocks beweisen keine Nebenwirkungsfreiheit fremder
-Endpunkte): Ein Lauf legt alle Kurse an, ein Kurs wird mit je einem Video jeder Quelle gegen die
-Oberfläche geprüft; diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und
-zurück und synchronem Ton; ein zweiter Lauf lädt nichts Unverändertes; PAUL und Uni-Web stimmen; der
-Bericht enthält kein Secret und beantwortet die Live-Checks aus §9.
+Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
+jeder vorhandenen Quelle gegen die Oberfläche geprüft; fehlende Quellen bleiben offen.
+Diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und zurück und
+synchronem Ton. Ein bewusst gestarteter zweiter Pilotlauf prüft unveränderte Inhalte und
+Integrität; PAUL und Uni-Web werden getrennt abgeglichen. Erst nach erfolgreichem Pilot und
+im Umfang des konkreten Liveauftrags folgt der größere Lauf über alle eingeschriebenen Kurse.
+Die vollständige Endabnahme bleibt erforderlich; ein Pilot ersetzt sie nicht. Der Bericht
+enthält kein Secret und beantwortet zusammen mit dem Operatorabgleich die Live-Checks aus §9.
 
 ## 9. Offene Punkte
 

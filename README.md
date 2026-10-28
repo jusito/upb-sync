@@ -23,6 +23,7 @@ export UNI_ZUGANG_DATEI=/pfad/außerhalb/des/repos/uni_zugang
 docker compose build
 docker compose run --rm sync --help
 docker compose run --rm sync [--quelle panda|paul|uni-web] [--dry-run]
+docker compose run --rm sync --quelle panda --kurs <courseid>  # gezielter Pilot
 ```
 
 Der Container läuft mit schreibgeschütztem Dateisystem, ohne Capabilities und ohne
@@ -86,6 +87,44 @@ uv sync                 # Python 3.14, httpx; pytest in der Gruppe dev
 uv run pytest -q        # offline; Tests erreichen nur 127.0.0.1
 git config core.hooksPath .githooks
 ```
+
+## Vorbereiteter Live-Check (AP F)
+
+Die Offline-Vorbereitung ist umgesetzt; Live-Login, UI-/Geräteabnahme und größerer Lauf
+bleiben offen und benötigen einen konkreten Liveauftrag. A–E einschließlich der B-Reviewfixes
+sind integriert. Der Kursselektor benötigt eine positive numerische ID und die explizite
+Quelle `panda`. Er greift nach vollständiger Inventur vor dem ersten Kursabruf. Ohne Auswahl
+bleibt der bisherige Gesamtlauf erhalten. Inventur und Kalender bleiben global, echte
+allgemeine Termine möglich; bekannte fremde Kurse werden nicht exportiert. Der Pilot gibt
+weder Vollständigkeit aller Kurse noch Löschungen frei. Der Pilot schreibt den globalen
+Monatskalender-Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Kurstermine nachholt.
+
+Der direkte Einstieg benötigt `uv` und bereits lokal verfügbares Python 3.14; er beschafft
+keine Pakete und verwendet für Python `--offline`. Er startet genau einen Compose-Lauf,
+verwirft dessen rohe stdout/stderr und gibt ausschließlich den begrenzten JSON-Bericht aus.
+Kein Neustart, kein zusätzlicher Login und kein neues globales Zeitbudget. Nach Freigabe:
+
+```sh
+scripts/live_check.sh --help
+scripts/live_check.sh --quelle panda --kurs <courseid>
+scripts/live_check.sh --quelle paul
+scripts/live_check.sh --quelle uni-web
+# Vorhandenes Log rein offline auswerten; kein Secret und kein neuer Quelllauf:
+scripts/live_check.sh --quelle panda --kurs <courseid> --bericht logs/<zeitstempel>.log
+```
+
+`--dry-run` ist ein eigener lesender Netzlauf. Der Quellstatus bleibt bei Fehler, Signal oder
+Timeout erhalten; ein Quellerfolg ohne gültigen Beleg endet mit 1. Ein neues Log muss die
+frische, über Compose übergebene `PANDA_LAUF_ID` und die gewählte Quelle/Kurs-ID bestätigen.
+Alte, fremde, ungültige oder unvollständige Logs liefern keine erfolgreiche Bestätigung.
+Pflichtfelder und Quellregelzugehörigkeit der Netzereignisse sowie der feste Abschluss mit
+gesendeten/abgelehnten Requestzahlen werden gegengeprüft. Gelesene Redirectziele zählen nicht als Request.
+Bereichstypen/-zustände, Requestzahlen je Regel, Ablehnungen auch ohne Regel, erfolgreiche
+ffmpeg-Dauern und bestätigte Mediendateizahlen sind auswertbar. Bodytransfer/RAM-Spitzen
+sind `nicht_gemessen`; der Bericht ersetzt keine UI-, Geräte- oder Hash-/Reparaturprüfung.
+Nur feste Kennungen, Fehlercodes und Zahlen verlassen die Auswertung; keine Namen, Pfade,
+URLs, Titel oder Rohzeilen. Ein gespeicherter Bericht gehört in die ignorierte `.local/`-Ablage.
+Die konkrete spätere Sequenz und offene Livebelege stehen in [AP F](docs/plans/AP-F.md).
 
 ## Videos
 
