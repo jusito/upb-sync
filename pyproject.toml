@@ -5,7 +5,9 @@ description = "Spiegelt PANDA, PAUL und Uni-Web einseitig in eine lokale Ablage"
 readme = "README.md"
 requires-python = "==3.14.*"
 dependencies = [
+    "beautifulsoup4==4.15.0",
     "httpx==0.28.1",
+    "pyyaml==6.0.3",
     "yt-dlp==2026.10.26",
 ]
 

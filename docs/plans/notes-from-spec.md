@@ -126,6 +126,9 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ### PAUL
 
+Umsetzung und Offline-Matrix: [AP D](AP-D.md), `panda_sync.quellen.paul`. Die offenen
+Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollständig.
+
 - Login: A1 (feste `authorize`-URL) → 302 auf A2 → Formular mit
   `__RequestVerificationToken` → A3 → A4 → C1 `LOGINCHECK` (setzt `cnsc`,
   `refresh`-Header) → C2 `STARTPAGE_DISPATCH` → JS-Redirect auf `MLSSTART`.
@@ -234,11 +237,14 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ## 7. Regelmenge der Fristen-Seite (Stand 2026-10-27, Ausgangsstand für `config/fristen-regeln.yaml`)
 
+Gepflegte Regeldatei und Berechnung: [AP D](AP-D.md), `config/fristen-regeln.yaml` und
+`panda_sync.fristen`; Uhrzeiten ausschließlich mit einem Beleg je Semester/Phase.
+
 | Thema | Geltungsbereich | Inhalt laut Seite |
 |---|---|---|
 | LV-An- und -Abmeldung, Phasen 1 und 2 | allgemein | WS 15.08. 08:00 – 15.09. 23:59 und 01.10. 08:00 – 31.10. 23:59; SS 15.02. – 15.03. und 01.04. – 30.04.; Beginn an Sa, So oder Feiertag → nächster Werktag |
 | LV-Abmeldung nach den Phasen | allgemein / Fakultät KW | bis 31.12. (WS) bzw. 30.06. (SS) / bis Semesterende |
-| Prüfungsanmeldung, Phase 1 | allgemein / Fakultät KW | Beispiel WS 26/27: 22.10.26 00:01 – 26.11.26 23:59 / 22.10.26 08:00 – 13.01.27 23:59 |
+| Prüfungsanmeldung, Phase 1 | allgemein / Fakultät KW | Beispiel WS 26/27: 22.10.26 00:01 – 26.11.26 23:59 / 22.10.26 08:00 – 13.01.27 23:59; KW im SS bis zum letzten Mittwoch im Juni (SS 2028: 28.06.) |
 | Prüfungsanmeldung, Phase 2 | einzelne Lehreinheiten (u. a. Informatik, Mathematik) | Beispiel WS 26/27: 01.03.27 00:01 – 12.03.27 23:59 |
 | Prüfungsabmeldung | allgemein | „bis zwei Tage vor dem Prüfungstermin“ (Stichtag offen, O11) |
 

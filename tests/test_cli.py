@@ -54,7 +54,11 @@ def test_unbekannte_quelle_exit_4(wurzel):
     assert cli.main(["--quelle", "moodle"]) == 4
 
 
-def test_uni_web_nicht_umgesetzt_exit_1(wurzel, capsys):
+def test_nicht_umgesetzter_adapter_exit_1(wurzel, capsys, monkeypatch):
+    from panda_sync.quellen.basis import LeereQuelle
+    class Platzhalter(LeereQuelle):
+        name="uni-web"
+    monkeypatch.setitem(cli.QUELLEN,"uni-web",Platzhalter)
     assert cli.main(["--quelle", "uni-web"]) == 1
     zeilen = _log(wurzel)
     assert any(z.get("fehler") == Fehler.NICHT_UMGESETZT for z in zeilen)
@@ -164,7 +168,7 @@ def test_nicht_beschreibbares_verzeichnis_ist_vorbereitungsfehler_4(wurzel, caps
 def test_config_darf_nur_lesbar_sein(wurzel):
     (wurzel / "config").chmod(0o555)
     try:
-        assert cli.main(["--quelle", "uni-web"]) == 1  # nicht_umgesetzt, kein Vorbereitungsfehler
+        assert cli.main(["--quelle", "uni-web"]) == 1  # Quellenfehler, kein Vorbereitungsfehler
     finally:
         (wurzel / "config").chmod(0o755)
 

@@ -82,4 +82,5 @@ def test_laufzeit_abhaengigkeiten_ohne_fremde_handler():
                 sammel(d["name"])
 
     sammel("panda-sync")
-    assert laufzeit == {"httpx", "httpcore", "h11", "anyio", "idna", "certifi", "typing-extensions", "yt-dlp"}
+    assert laufzeit == {"httpx", "httpcore", "h11", "anyio", "idna", "certifi", "typing-extensions", "yt-dlp",
+                        "beautifulsoup4", "soupsieve", "pyyaml"}
