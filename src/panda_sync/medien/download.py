@@ -17,8 +17,9 @@ _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
 
 
 class MedienFehler(Exception):
-    def __init__(self, fehler: Fehler):
+    def __init__(self, fehler: Fehler, *, schritt: str | None = None):
         self.fehler = fehler
+        self.schritt = schritt
         super().__init__(fehler.value)
 
 
@@ -331,7 +332,7 @@ class Lader:
             quellidentitaet=r.quellidentitaet,
         )
         if self.ablage._register.enthaelt_struktur(asdict(e)):
-            self.ablage._secret_gefunden()
+            self.ablage._secret_gefunden("secret_dateieintrag")
 
     def trage_ein(self, r: Download, ziel: Path, *, kodiert=False, spuren=None):
         e = DateiEintrag(

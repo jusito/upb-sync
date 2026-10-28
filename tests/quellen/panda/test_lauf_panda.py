@@ -299,6 +299,15 @@ def test_cli_pilot_durch_produktives_bce_zu_validiertem_bericht(panda, netz, mon
     assert sum(bericht['requests'].values()) == len(netz.server.anfragen)
     assert not list((u.ablage.wurzel/'data').rglob('*__980013'))
     zeilen = [json.loads(z) for z in logs[0].read_text().splitlines()]
+    diagnose = {k:zeilen[0][k] for k in ('zeit','lauf','stufe','quelle')}
+    diagnose.update(schritt='netz_body', vergleich='read_error', ids=[980011])
+    mit_diagnose = u.ablage.wurzel/'diagnose.log'
+    mit_diagnose.write_text('\n'.join(json.dumps(z) for z in [*zeilen[:-1], diagnose, zeilen[-1]])+'\n')
+    erweitert = auswerten(mit_diagnose, quelle='panda', kurs=980011)
+    assert erweitert == bericht
+    for zusatz in ({'methode':'GET'}, {'regel':'P7'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
+        mit_diagnose.write_text('\n'.join(json.dumps(z) for z in [*zeilen[:-1], {**diagnose, **zusatz}, zeilen[-1]])+'\n')
+        assert not auswerten(mit_diagnose, quelle='panda', kurs=980011)['vollstaendig']
     for bruch in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt',
                   'abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         kopie = json.loads(json.dumps(zeilen))

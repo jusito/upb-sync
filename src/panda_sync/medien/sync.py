@@ -28,7 +28,8 @@ class _Video:
     dauer: float | None = None
     audio: str | None = None
     spuren: list[dict] = field(default_factory=list)
-    kopien: list[tuple[int, Path]] = field(default_factory=list)
+    cmid: int | None = None
+    kopien: list[tuple[int, Path, int | None]] = field(default_factory=list)
 
 
 class _Lauf:
@@ -59,7 +60,7 @@ class _Lauf:
                     self.ziele[(ziel.parent, teil["quellpfad"])] = ziel
         # Noch nicht geschriebene Kopierziele sind ausschließlich in der Queue bekannt.
         for video in self.videos:
-            for ziel in (video.ziel, *(p for _, p in video.kopien)):
+            for ziel in (video.ziel, *(p for _, p, _ in video.kopien)):
                 self.belegt[ziel] = video.downloads[0].quellpfad
 
 
@@ -107,6 +108,15 @@ _ERWARTET = (
 )
 
 
+def _ids(kurs, cmid):
+    return [i for i in (kurs, cmid) if type(i) is int and i >= 0]
+
+
+def _protokolliere_fehler(u, exc, schritt, kurs, cmid):
+    u.log.ereignis(stufe="fehler", fehler=_fehler(exc),
+                   schritt=getattr(exc, "schritt", None) or schritt, ids=_ids(kurs, cmid))
+
+
 def _kopiere(lauf, u, quelle, ziel):
     if u.dry_run:
         u.ablage.geplant.append(("kopiere", ziel))
@@ -138,6 +148,8 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
         if link in gesehen:
             continue
         gesehen.add(link)
+        schritt = "medien_vorbereitung"
+        u.log.ereignis(schritt="medien_start", vergleich=link.art.value, ids=_ids(link.kurs, link.cmid))
         try:
             if link.art == Art.YOUTUBE:
                 vid = video_id(link.url)
@@ -149,12 +161,13 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
                     if vid in lauf.youtube:
                         vorher = lauf.youtube[vid]
                         if isinstance(vorher, _Video):
-                            vorher.kopien.append((link.kurs, ziel))
+                            vorher.kopien.append((link.kurs, ziel, link.cmid))
                         else:
                             _kopiere(lauf, u, vorher, ziel)
                             dateien.add(ziel)
                         continue
                     info, spuren = extrahiere(link, u, aufruf)
+                    schritt = "medien_download"
                     downloads, versionen, unveraendert = lader.lade_youtube(spuren, link.kurs, ziel, f"youtube/{vid}")
                 finally:
                     u.kontext.beende_ytdlp(aufruf)
@@ -172,6 +185,7 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
                         info.get("duration"),
                         "copy" if audio.startswith("mp4a") else "aac",
                         versionen,
+                        cmid=link.cmid,
                     )
                     lauf.videos.append(video)
                     lauf.youtube[vid] = video
@@ -198,6 +212,7 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
 
                 ziel = waehle_ziel(True) if link.art == Art.VIDEO else bekannt or original
             u.ablage._teile(ziel, ("data",))
+            schritt = "medien_download"
             r = lader.lade(
                 url, link.kurs, ziel, quellpfad=quellpfad, wiederaufnahme=link.art != Art.VIMP, ziel_waehlen=waehle_ziel
             )
@@ -211,14 +226,15 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
                 if u.dry_run:
                     u.ablage.geplant.append(("kodiere", ziel))
                 else:
-                    lauf.videos.append(_Video(link.kurs, ziel, [r], dauer))
+                    lauf.videos.append(_Video(link.kurs, ziel, [r], dauer, cmid=link.cmid))
             else:
+                schritt = "medien_bestaetigung"
                 lader.bestaetige(r, ziel)
                 dateien.add(ziel)
         except _ERWARTET as exc:
             code = _fehler(exc)
             fehler.append(code)
-            u.log.ereignis(stufe="fehler", fehler=code)
+            _protokolliere_fehler(u, exc, schritt, link.kurs, link.cmid)
     return MedienErgebnis(not fehler, frozenset(dateien), tuple(fehler))
 
 
@@ -236,6 +252,8 @@ def kodiere_ausstehende(umgebung) -> dict[int, MedienErgebnis]:
 
     videos, lauf.videos = lauf.videos, []
     for v in videos:
+        schritt = "medien_kodierung"
+        u.log.ereignis(schritt=schritt, ids=_ids(v.kurs, v.cmid))
         try:
             kodiere(
                 v.downloads[0].teil,
@@ -250,24 +268,25 @@ def kodiere_ausstehende(umgebung) -> dict[int, MedienErgebnis]:
                     v.downloads[0], v.ziel, temp, kodiert=True, spuren=v.spuren
                 ),
             )
+            schritt = "medien_bestaetigung"
             lauf.lader.trage_ein(v.downloads[0], v.ziel, kodiert=True, spuren=v.spuren)
             for r in v.downloads:
                 lauf.lader.entferne(r)
             merke(v.kurs, v.ziel)
-            for kurs, ziel in v.kopien:
+            for kurs, ziel, cmid in v.kopien:
                 try:
                     _kopiere(lauf, u, v.ziel, ziel)
                     merke(kurs, ziel)
                 except _ERWARTET as exc:
                     code = _fehler(exc)
                     merke(kurs, fehler=code)
-                    u.log.ereignis(stufe="fehler", fehler=code)
+                    _protokolliere_fehler(u, exc, "medien_kopie", kurs, cmid)
             if v.spuren:
                 lauf.youtube[v.downloads[0].quellpfad.removeprefix("youtube/")] = v.ziel
         except _ERWARTET as exc:
             code = _fehler(exc)
-            u.log.ereignis(stufe="fehler", fehler=code)
+            _protokolliere_fehler(u, exc, schritt, v.kurs, v.cmid)
             merke(v.kurs, fehler=code)
-            for kurs, _ in v.kopien:
+            for kurs, _, _ in v.kopien:
                 merke(kurs, fehler=code)
     return {k: MedienErgebnis(not f, frozenset(d), tuple(f)) for k, (d, f) in ergebnisse.items()}

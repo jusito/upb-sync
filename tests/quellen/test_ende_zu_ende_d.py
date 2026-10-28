@@ -87,6 +87,14 @@ def test_produktiver_bericht_verwirft_beschaedigte_requestbelege(tmp_path,testse
     assert bericht['vollstaendig'] is True
     assert sum(bericht['requests'].values()) == len(testserver.anfragen)
     original = [json.loads(z) for z in log.read_text().splitlines()]
+    diagnose = {k:original[0][k] for k in ('zeit','lauf','stufe','quelle')}
+    diagnose.update(schritt='netz_kopf', vergleich='connect_error', ids=[])
+    mit_diagnose = tmp_path/'diagnose.log'
+    mit_diagnose.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], diagnose, original[-1]])+'\n')
+    assert auswerten(mit_diagnose, quelle=quelle) == bericht
+    for zusatz in ({'methode':'GET'}, {'regel':'W1'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
+        mit_diagnose.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], {**diagnose, **zusatz}, original[-1]])+'\n')
+        assert not auswerten(mit_diagnose, quelle=quelle)['vollstaendig']
     for bruch in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt','abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         zeilen = json.loads(json.dumps(original))
         requests = [z for z in zeilen if 'dauer_ms' in z and 'methode' in z]

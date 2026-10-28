@@ -8,6 +8,22 @@ from panda_sync.netz.kontext import Ursprung
 
 STANDARD_CHUNK = 64 * 1024
 
+# Feste Kategorien statt Klassenname oder Originaltext fremder Exceptions.
+_NETZKLASSEN = (
+    (httpx.ConnectTimeout, "connect_timeout"), (httpx.ReadTimeout, "read_timeout"),
+    (httpx.WriteTimeout, "write_timeout"), (httpx.PoolTimeout, "pool_timeout"),
+    (httpx.TimeoutException, "timeout"),
+    (httpx.ConnectError, "connect_error"), (httpx.ReadError, "read_error"),
+    (httpx.WriteError, "write_error"), (httpx.CloseError, "close_error"),
+    (httpx.RemoteProtocolError, "remote_protocol_error"),
+    (httpx.LocalProtocolError, "local_protocol_error"),
+    (httpx.ProxyError, "proxy_error"), (httpx.UnsupportedProtocol, "unsupported_protocol"),
+)
+
+
+def netzklasse(exc):
+    return next((name for typ, name in _NETZKLASSEN if isinstance(exc, typ)), "transport_error")
+
 
 class NetzFehler(Exception):
     """Timeout oder Netzfehler. Trägt nur die Art, keine URL und keinen Originaltext."""
@@ -29,7 +45,7 @@ class AntwortZuGross(Exception):
     """Mehr Bytes als `max_bytes`."""
 
 
-def _lies(iterator_fabrik) -> Iterator[bytes]:
+def _lies(iterator_fabrik, diagnose=None) -> Iterator[bytes]:
     art = None
     iterator = iterator_fabrik()
     while True:
@@ -37,19 +53,23 @@ def _lies(iterator_fabrik) -> Iterator[bytes]:
             teil = next(iterator)
         except StopIteration:
             return
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
             art = "timeout"
-        except httpx.TransportError:
+            klasse = netzklasse(exc)
+        except httpx.TransportError as exc:
             art = "netz"
+            klasse = netzklasse(exc)
         if art is not None:
             break
         yield teil
+    if diagnose is not None:
+        diagnose(klasse)
     raise NetzFehler(art)
 
 
 class Antwort:
     def __init__(self, response: httpx.Response, *, methode: str, url: str, regel: str, kette: str,
-                 ursprung: Ursprung | None, ziel_nur_lesen: bool = False) -> None:
+                 ursprung: Ursprung | None, ziel_nur_lesen: bool = False, diagnose=None) -> None:
         self._response = response
         self.methode = methode
         self.url = url
@@ -58,6 +78,7 @@ class Antwort:
         self.ursprung = ursprung
         self.sprung = ursprung.sprung if ursprung is not None else 0
         self.ziel_nur_lesen = ziel_nur_lesen
+        self._diagnose = diagnose
         # Set-Cookie hat der Client schon übernommen; hier nur lesend und ohne Cookies
         self._kopf = httpx.Headers(
             [(k, v) for k, v in response.headers.multi_items() if k.lower() != "set-cookie"]
@@ -73,7 +94,7 @@ class Antwort:
 
     def strom(self, chunk: int = STANDARD_CHUNK) -> Iterator[bytes]:
         """Für Downloads: Bytes in Stücken, ohne alles im Speicher zu halten."""
-        yield from _lies(lambda: self._response.iter_bytes(chunk_size=chunk))
+        yield from _lies(lambda: self._response.iter_bytes(chunk_size=chunk), self._diagnose)
 
     def inhalt(self, max_bytes: int) -> bytes:
         """Für kleine Seiten: ganzer Inhalt, höchstens `max_bytes`."""

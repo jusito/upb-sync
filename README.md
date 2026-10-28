@@ -67,6 +67,24 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
 
+Fehlerdiagnosen erscheinen im JSONL-Log und kompakt auf stderr. `medien_start`
+nennt die feste Medienart in `vergleich`; `ids` enthält die Kurs-ID und, wenn
+vorhanden, die cmid. Diese IDs bleiben auch bei der späteren `medien_kodierung`
+erhalten. ViMP meldet `vimp_embed` und `vimp_playercomm_abruf` vor den Abrufen;
+Strukturfehler unterscheiden über `schritt` fehlende cmid, Embedstatus, Sources-JSON,
+Secretregistrierung, Quellenwahl, Medienpfad, Playercomm-Link, Dauer und Playercommstatus
+(`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registrierung`,
+`vimp_quellenwahl`, `vimp_medienpfad`, `vimp_playercomm`, `vimp_dauer`,
+`vimp_playercomm_status`). Die Auswahl und die Grenze 720p ohne Upscale bleiben erhalten.
+Der Schreibschutz unterscheidet `secret_pfad`, `secret_json`, `secret_struktur`,
+`secret_strom`, `secret_strom_abschluss`, `secret_teil_resume`, `secret_teil_strom`,
+`secret_teil_abschluss` und `secret_dateieintrag` (Metadaten vor dem Ersetzen).
+`netz_kopf` beziehungsweise `netz_body` nennen in `vergleich` eine feste HTTPX-Kategorie,
+etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
+unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
+zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
+Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
+
 ### Vorhandene Hostbestände weiterverwenden
 
 Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile

@@ -16,7 +16,7 @@ from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.ausgabe.log import Log
 from panda_sync.geheim.register import SecretRegister, SecretZuKurz
 from panda_sync.netz import policy, regeln
-from panda_sync.netz.antwort import Antwort, AntwortZuGross, AntwortZurueckgehalten, NetzFehler
+from panda_sync.netz.antwort import Antwort, AntwortZuGross, AntwortZurueckgehalten, NetzFehler, netzklasse
 from panda_sync.netz.kontext import Kontext, Ursprung
 from panda_sync.netz.transport import Transport
 
@@ -127,12 +127,15 @@ class PolicyClient:
         art = None
         try:
             response = self._transport.sende(ergebnis.request)
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
             art = "timeout"
-        except httpx.TransportError:
+            klasse = netzklasse(exc)
+        except httpx.TransportError as exc:
             art = "netz"
+            klasse = netzklasse(exc)
         dauer_ms = int((time.monotonic() - beginn) * 1000)
         if art is not None:  # außerhalb des except-Blocks: kein __context__ mit URL
+            self._netzdiagnose("netz_kopf", klasse, kurs)
             self._protokolliere(methode=methode, host=host, stufe="fehler", regel=regel.id, dauer_ms=dauer_ms,
                                 fehler=Fehler.NETZ_TIMEOUT if art == "timeout" else Fehler.NETZ_FEHLER)
             raise NetzFehler(art)
@@ -148,7 +151,13 @@ class PolicyClient:
                             dauer_ms=dauer_ms)
         return Antwort(response, methode=methode, url=str(request.url), regel=regel.id,
                        kette=ursprung.kette if ursprung is not None else regel.id, ursprung=ursprung,
-                       ziel_nur_lesen=regel.ziel_nur_lesen)
+                       ziel_nur_lesen=regel.ziel_nur_lesen,
+                       diagnose=lambda klasse: self._netzdiagnose("netz_body", klasse, kurs))
+
+    def _netzdiagnose(self, schritt, klasse, kurs):
+        # Keine Requestfelder: der Request wurde bereits genau einmal protokolliert.
+        self._log.ereignis(quelle=self._quelle, schritt=schritt, vergleich=klasse,
+                           ids=[kurs] if type(kurs) is int and kurs >= 0 else [])
 
     def _uebernimm_cookies(self, host: str, response: httpx.Response) -> bool:
         """Registriert und speichert Cookies; False, wenn ein Wert zu kurz zum Erkennen ist (nichts gespeichert)."""
