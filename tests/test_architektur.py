@@ -88,6 +88,10 @@ def verstoesse(wurzel: Path) -> list[str]:
                     art = "netz"
                 if modul.split(".")[0] in PROZESS_MODULE or (modul == "os" and namen & PROZESS_OS):
                     art = "prozess"
+                if modul == "sys" and "addaudithook" in namen and rel != "netz/ytdlp.py":
+                    art = "audit"
+                if modul == "os" and "memfd_create" in namen and rel != "netz/unterprozess.py":
+                    art = "memfd"
                 if (modul in ("shutil", "tempfile") or (modul == "os" and namen & SCHREIB_OS)) \
                         and not _erlaubt_schreiben(rel):
                     art = "schreiben"
@@ -114,6 +118,17 @@ def verstoesse(wurzel: Path) -> list[str]:
                 if isinstance(f, ast.Attribute) and not _erlaubt_schreiben(rel):
                     if f.attr in SCHREIB_METHODEN or (f.attr == "open" and _schreibmodus(knoten, 0)):
                         art = "schreiben"
+            if isinstance(knoten, (ast.Import, ast.ImportFrom)):
+                module = ([a.name for a in knoten.names] if isinstance(knoten, ast.Import)
+                          else [knoten.module or ""])
+                if any(m.split(".")[0] == "yt_dlp" for m in module) and rel != "netz/ytdlp.py":
+                    art = "ytdlp"
+            if isinstance(knoten, ast.Attribute) and isinstance(knoten.value, ast.Name):
+                m = aufgeloest(knoten.value)
+                if m == "sys" and knoten.attr == "addaudithook" and rel != "netz/ytdlp.py":
+                    art = "audit"
+                if m == "os" and knoten.attr == "memfd_create" and rel != "netz/unterprozess.py":
+                    art = "memfd"
             if art == "netz" and rel in ERLAUBT_NETZ or art == "prozess" and rel in ERLAUBT_PROZESS:
                 continue
             if art:
@@ -129,7 +144,7 @@ def test_erlaubte_stellen_nutzen_ihr_recht():
     # Sonst prüft der Test nichts: die erlaubten Module müssen die Muster wirklich enthalten
     transport = (SRC / "netz" / "transport.py").read_text(encoding="utf-8")
     assert "httpx.HTTPTransport" in transport
-    assert "subprocess.run" in (SRC / "netz" / "unterprozess.py").read_text(encoding="utf-8")
+    assert "subprocess.Popen" in (SRC / "netz" / "unterprozess.py").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -146,6 +161,12 @@ def test_erlaubte_stellen_nutzen_ihr_recht():
         ("quellen/uni_web.py", "from http import client", "netz"),
         ("netz/client.py", "import subprocess", "prozess"),
         ("quellen/panda.py", "import os\nos.system('true')", "prozess"),
+        ("quellen/panda.py", "import yt_dlp", "ytdlp"),
+        ("quellen/panda.py", "from yt_dlp import YoutubeDL", "ytdlp"),
+        ("netz/client.py", "import sys\nsys.addaudithook(lambda *a: None)", "audit"),
+        ("netz/client.py", "from sys import addaudithook as hook", "audit"),
+        ("netz/client.py", "import os\nos.memfd_create('x')", "memfd"),
+        ("netz/client.py", "from os import memfd_create as memfd", "memfd"),
         ("lauf.py", "print('x')", "print"),
         ("quellen/panda.py", "open('/tmp/x', 'w')", "schreiben"),
         ("geheim/zugang.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),

@@ -29,6 +29,8 @@ class Route:
     header: dict = field(default_factory=dict)
     body: bytes = b"ok"
     verzoegerung: float = 0.0
+    abbruch_nach: int | None = None
+    chunked: bool = False
 
 
 class Testserver:
@@ -49,15 +51,32 @@ class Testserver:
                 route = server.routen.get((self.command, host, self.path)) or server.routen.get(
                     (self.command, host, pfad_ohne_query)
                 ) or Route()
+                if callable(route):
+                    route = route(server.anfragen[-1])
                 if route.verzoegerung:
                     time.sleep(route.verzoegerung)
+                if route.chunked:
+                    self.protocol_version = "HTTP/1.1"
                 self.send_response(route.status)
                 for name, wert in route.header.items():
                     for w in wert if isinstance(wert, list) else [wert]:
                         self.send_header(name, w)
-                self.send_header("Content-Length", str(len(route.body)))
+                if route.chunked:
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                elif not any(k.lower() == "content-length" for k in route.header):
+                    self.send_header("Content-Length", str(len(route.body)))
                 self.end_headers()
-                self.wfile.write(route.body)
+                daten = route.body if route.abbruch_nach is None else route.body[:route.abbruch_nach]
+                if route.chunked:
+                    for start in range(0, len(daten), 65536):
+                        chunk = daten[start:start + 65536]
+                        self.wfile.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+                    if route.abbruch_nach is None:
+                        self.wfile.write(b"0\r\n\r\n")
+                else:
+                    self.wfile.write(daten)
 
             do_GET = do_POST = do_PUT = do_HEAD = do_DELETE = _bearbeite
 

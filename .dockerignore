@@ -4,3 +4,6 @@
 !README.md
 !src/
 **/__pycache__
+!scripts/
+!scripts/build/
+!scripts/build/install_ffmpeg.sh

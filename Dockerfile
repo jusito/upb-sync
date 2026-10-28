@@ -33,6 +33,10 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
 
 # One-shot-Job ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
 FROM ${PYTHON_IMAGE} AS runtime
+ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
+RUN --mount=type=bind,source=scripts/build/install_ffmpeg.sh,target=/usr/local/bin/install_ffmpeg.sh \
+    set -eux; \
+    install_ffmpeg.sh "${FFMPEG_VERSION}";
 RUN set -eux; \
     groupadd --gid 1000 panda; \
     useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;

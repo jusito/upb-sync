@@ -1,0 +1,492 @@
+"""Kopfprüfung, Versionsvergleich und geprüfte Teildateien für P7/V3/Y3."""
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from panda_sync.ablage.ablage import Ablage
+from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
+from panda_sync.ausgabe.fehler import Fehler
+from panda_sync.netz.kontext import normalisiere
+
+_RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+_ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
+
+
+class MedienFehler(Exception):
+    def __init__(self, fehler: Fehler):
+        self.fehler = fehler
+        super().__init__(fehler.value)
+
+
+def lies(pfad: Path):
+    with open(pfad, "rb") as datei:
+        while teil := datei.read(65536):
+            yield teil
+
+
+def sha256(pfad: Path) -> str:
+    h = hashlib.sha256()
+    for chunk in lies(pfad):
+        h.update(chunk)
+    return h.hexdigest()
+
+
+def stark(etag: str | None) -> bool:
+    return isinstance(etag, str) and _ETAG.fullmatch(etag) is not None
+
+
+def kopf(antwort):
+    k = antwort.kopf
+    if antwort.status not in (200, 206) or k.get("content-encoding", "identity").lower() != "identity":
+        raise MedienFehler(Fehler.DOWNLOAD_ANTWORT)
+    if k.get("content-type", "").split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml"):
+        raise MedienFehler(Fehler.DOWNLOAD_ANTWORT)
+    bereich = None
+    if antwort.status == 206:
+        m = _RANGE.fullmatch(k.get("content-range", ""))
+        if not m:
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        bereich = tuple(map(int, m.groups()))
+        if not 0 <= bereich[0] <= bereich[1] < bereich[2]:
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+    try:
+        laenge = int(k["content-length"]) if "content-length" in k else None
+        if laenge is not None and laenge < 0:
+            raise ValueError
+    except ValueError:
+        raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG) from None
+    if bereich and laenge is not None and laenge != bereich[1] - bereich[0] + 1:
+        raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+    groesse = bereich[2] if bereich else laenge
+    return {"etag": k.get("etag"), "groesse": groesse, "last_modified": k.get("last-modified")}, bereich
+
+
+def _quellidentitaet(url: str, *bindung: str) -> str:
+    """Nur ein Digest verlässt den Speicher; unterschiedliche Request-URIs sind verschiedene Ressourcen."""
+    kanonisch = json.dumps([normalisiere(url), *bindung], ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(kanonisch.encode("ascii")).hexdigest()
+
+
+def gleiche_version(a, b) -> bool:
+    if stark(a.etag) and stark(b["etag"]):
+        return a.etag == b["etag"]
+    return (
+        a.groesse is not None
+        and a.last_modified is not None
+        and a.groesse == b["groesse"]
+        and a.last_modified == b["last_modified"]
+    )
+
+
+@dataclass
+class Download:
+    teil: Path | None
+    schluessel: str
+    quellpfad: str
+    version: dict
+    unveraendert: bool = False
+    video: bool = False
+    integritaet_defekt: bool = False
+    quellidentitaet: str | None = None
+    ziel: Path | None = None
+
+
+class Lader:
+    def __init__(self, client, ablage: Ablage, state: State):
+        self.client, self.ablage, self.state = client, ablage, state
+
+    def _speichere(self, *, teil_key=None, datei=None):
+        # B/C können zwischen Download und Kodierung denselben State weitergeschrieben haben.
+        aktuell = lade(self.ablage) if (self.ablage.wurzel / "state/state.json").exists() else self.state
+        if teil_key is not None:
+            if teil_key in self.state.teile:
+                aktuell.teile[teil_key] = self.state.teile[teil_key]
+            else:
+                aktuell.teile.pop(teil_key, None)
+        if datei is not None:
+            aktuell.dateien = [e for e in aktuell.dateien if e.lokaler_pfad != datei.lokaler_pfad] + [datei]
+        speichere(self.ablage, aktuell)
+        self.state = aktuell
+
+    def schluessel(self, ziel: Path) -> str:
+        return hashlib.sha256(str(ziel.relative_to(self.ablage.wurzel)).encode()).hexdigest()[:16]
+
+    def eintrag(self, ziel: Path):
+        rel = str(ziel.relative_to(self.ablage.wurzel))
+        return next((e for e in self.state.dateien if e.lokaler_pfad == rel), None)
+
+    def intakt(self, ziel: Path, eintrag) -> bool:
+        self.ablage._teile(ziel, ("data",))
+        return bool(eintrag and ziel.is_file() and sha256(ziel) == eintrag.sha256)
+
+    def _teilzustand(self, ziel: Path, identitaet: str):
+        key = self.schluessel(ziel)
+        teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
+        self.ablage._teile(teil, ("state",))
+        vorher = self.state.teile.get(key, {})
+        if vorher.get("quellidentitaet") != identitaet:
+            vorher = {}
+        start = (
+            teil.stat().st_size if teil.exists() and not vorher.get("vollstaendig") and stark(vorher.get("etag")) else 0
+        )
+        return key, teil, vorher, start
+
+    def lade(
+        self,
+        url: str,
+        kurs: int,
+        ziel: Path,
+        *,
+        quellpfad: str | None = None,
+        wiederaufnahme: bool = True,
+        ziel_waehlen=None,
+    ) -> Download:
+        identitaet = _quellidentitaet(url)
+        key, teil, vorher, start = self._teilzustand(ziel, identitaet)
+        if not wiederaufnahme:
+            start = 0
+        alt = self.eintrag(ziel)
+        intakt = self.intakt(ziel, alt)
+        if alt and not intakt:
+            self.ablage._log.ereignis(schritt="integritaet_abweichung")
+        for versuch in range(2):
+            with self.client.senden(
+                "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
+            ) as antwort:
+                try:
+                    version, bereich = kopf(antwort) if antwort.status != 416 else ({}, None)
+                except MedienFehler as exc:
+                    if start and versuch == 0 and exc.fehler == Fehler.DOWNLOAD_UNVOLLSTAENDIG:
+                        start = 0
+                        self.ablage.loesche_teil(teil)
+                        self.state.teile.pop(key, None)
+                        continue
+                    raise
+                if start and antwort.status == 200:
+                    start = 0
+                elif start and (
+                    antwort.status != 206
+                    or version["etag"] != vorher.get("etag")
+                    or not stark(version["etag"])
+                    or bereich[0] != start
+                    or bereich[2] != vorher.get("gesamt")
+                ):
+                    start = 0
+                    self.ablage.loesche_teil(teil)
+                    self.state.teile.pop(key, None)
+                    if versuch == 0:
+                        continue
+                    raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+                if antwort.status == 416 or (bereich and bereich[0] != start):
+                    raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+                ist_video = antwort.kopf.get("content-type", "").lower().startswith("video/")
+                if ziel_waehlen is not None:
+                    endziel = ziel_waehlen(ist_video)
+                    self.ablage._teile(endziel, ("data",))
+                    if endziel != ziel:
+                        if start:
+                            # Der Typwechsel hat auch den lokalen Teilschlüssel geändert.
+                            antwort.close()
+                            return self.lade(url, kurs, endziel, quellpfad=quellpfad, wiederaufnahme=wiederaufnahme)
+                        ziel = endziel
+                        key, teil, vorher, _ = self._teilzustand(ziel, identitaet)
+                        alt = self.eintrag(ziel)
+                        intakt = self.intakt(ziel, alt)
+                r = Download(
+                    teil,
+                    key,
+                    quellpfad or urlsplit(url).path,
+                    version,
+                    video=ist_video,
+                    integritaet_defekt=bool(alt and not intakt),
+                    quellidentitaet=identitaet,
+                    ziel=ziel,
+                )
+                if (
+                    intakt
+                    and alt.quellpfad == r.quellpfad
+                    and alt.quellidentitaet == identitaet
+                    and gleiche_version(alt, version)
+                ):
+                    r.unveraendert = True
+                    return r
+                if self.ablage.dry_run:
+                    self.ablage.geplant.append(("download", ziel))
+                    return r
+                # Vollständige Videoquelle vom letzten fehlgeschlagenen Encoder weiterverwenden.
+                if (
+                    vorher.get("vollstaendig")
+                    and teil.exists()
+                    and (
+                        stark(version["etag"])
+                        or (version["groesse"] is not None and version["last_modified"] is not None)
+                    )
+                    and vorher.get("version") == version
+                    and sha256(teil) == vorher.get("sha256")
+                ):
+                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    return r
+                if not start:
+                    self.ablage.loesche_teil(teil)
+                try:
+                    laenge = self.ablage.schreibe_teil(teil, antwort.strom(), anhaengen=bool(start))
+                    if version["groesse"] is not None and laenge != version["groesse"]:
+                        raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+                    self.state.teile[key] = {
+                        "quellidentitaet": identitaet,
+                        "quellpfad": r.quellpfad,
+                        "ziel": str(ziel.relative_to(self.ablage.wurzel)),
+                        "etag": version["etag"],
+                        "gesamt": version["groesse"],
+                        "laenge": laenge,
+                        "vollstaendig": True,
+                        "version": version,
+                        "sha256": sha256(teil),
+                    }
+                except BaseException:
+                    if teil.exists() and stark(version["etag"]):
+                        self.state.teile[key] = {
+                            "quellidentitaet": identitaet,
+                            "quellpfad": r.quellpfad,
+                            "ziel": str(ziel.relative_to(self.ablage.wurzel)),
+                            "etag": version["etag"],
+                            "gesamt": version["groesse"],
+                            "laenge": teil.stat().st_size,
+                        }
+                    else:
+                        self.ablage.loesche_teil(teil)
+                        self.state.teile.pop(key, None)
+                    self._speichere(teil_key=key)
+                    raise
+                self._speichere(teil_key=key)
+                return r
+        raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+
+    def _bereite_neukodierung_vor(self, r: Download, ziel: Path):
+        """Ein bestätigter, noch roher lokaler Bestand ist die Quelle für die nötige Kodierung."""
+        if not self.ablage.dry_run:
+            if r.schluessel in self.state.teile:
+                # Vor Überschreiben darf kein älterer Cache-Nachweis die neuen Bytes beschreiben.
+                self.state.teile.pop(r.schluessel)
+                self._speichere(teil_key=r.schluessel)
+            laenge = self.ablage.schreibe_teil(r.teil, lies(ziel))
+            self.state.teile[r.schluessel] = {
+                "quellidentitaet": r.quellidentitaet,
+                "quellpfad": r.quellpfad,
+                "ziel": str(ziel.relative_to(self.ablage.wurzel)),
+                "etag": r.version["etag"],
+                "gesamt": r.version["groesse"],
+                "laenge": laenge,
+                "vollstaendig": True,
+                "version": r.version,
+                "sha256": sha256(r.teil),
+            }
+            self._speichere(teil_key=r.schluessel)
+        r.unveraendert = False
+
+    def bestaetige(self, r: Download, ziel: Path, *, kodiert: bool = False, spuren=None):
+        if r.unveraendert:
+            return
+        if self.ablage.dry_run:
+            self.ablage.geplant.append(("schreibe", ziel))
+            return
+        if not kodiert:
+            # Identische Bytes ohne Validator nicht erneut ersetzen.
+            if not ziel.exists() or sha256(ziel) != sha256(r.teil):
+                self.ablage.schreibe_strom(
+                    ziel, lies(r.teil), vor_ersetzen=lambda temp: self.pruefe_eintrag(r, ziel, temp)
+                )
+        self.trage_ein(r, ziel, kodiert=kodiert, spuren=spuren)
+        self.entferne(r)
+
+    def pruefe_eintrag(self, r: Download, ziel: Path, temp: Path, *, kodiert=False, spuren=None):
+        e = DateiEintrag(
+            r.quellpfad,
+            **r.version,
+            sha256=sha256(temp),
+            lokaler_pfad=str(ziel.relative_to(self.ablage.wurzel)),
+            kodiert=kodiert,
+            spuren=spuren or [],
+            quellidentitaet=r.quellidentitaet,
+        )
+        if self.ablage._register.enthaelt_struktur(asdict(e)):
+            self.ablage._secret_gefunden()
+
+    def trage_ein(self, r: Download, ziel: Path, *, kodiert=False, spuren=None):
+        e = DateiEintrag(
+            r.quellpfad,
+            **r.version,
+            sha256=sha256(ziel),
+            lokaler_pfad=str(ziel.relative_to(self.ablage.wurzel)),
+            kodiert=kodiert,
+            spuren=spuren or [],
+            quellidentitaet=r.quellidentitaet,
+        )
+        self._speichere(datei=e)
+        if r.integritaet_defekt:
+            self.ablage._log.ereignis(schritt="integritaet_wiederhergestellt")
+
+    def entferne(self, r: Download):
+        if r.teil is not None:
+            self.ablage.loesche_teil(r.teil)
+        self.state.teile.pop(r.schluessel, None)
+        self._speichere(teil_key=r.schluessel)
+
+    def lade_youtube(self, spuren: list[dict], kurs: int, ziel: Path, quellpfad: str):
+        """Y3: mehrere Antworten nur mit starkem identischem ETag; sonst genau eine Antwort."""
+        antworten = []
+        versionen = []
+        try:
+            for spur in spuren:
+                groesse = spur.get("filesize")
+                if not isinstance(groesse, int) or groesse <= 0:
+                    raise MedienFehler(Fehler.YOUTUBE_KEIN_FORMAT)
+                ende = min(groesse, 10 * 1024 * 1024) - 1
+                a = self.client.senden(
+                    "GET", spur["url"], kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(0, ende)
+                )
+                antworten.append(a)
+                if a.status not in (200, 206) or a.kopf.get("content-encoding", "identity") != "identity":
+                    raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                if not stark(a.kopf.get("etag")) or not a.kopf.get("content-range"):
+                    a.close()
+                    a = self.client.senden("GET", spur["url"], kurs=kurs, headers={"Accept-Encoding": "identity"})
+                    antworten[-1] = a
+                    v, bereich = kopf(a)
+                    if a.status != 200 or bereich or (v["groesse"] is not None and v["groesse"] != groesse):
+                        raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                    v["groesse"] = groesse
+                else:
+                    v, bereich = kopf(a)
+                    if a.status != 206 or bereich != (0, ende, groesse):
+                        raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                versionen.append(
+                    {
+                        "format_id": str(spur["format_id"]),
+                        "quellidentitaet": _quellidentitaet(spur["url"], quellpfad, str(spur["format_id"])),
+                        **v,
+                    }
+                )
+            alt = self.eintrag(ziel)
+            intakt = self.intakt(ziel, alt)
+
+            def gleich(a, b):
+                if (
+                    a.get("format_id") != b["format_id"]
+                    or a.get("groesse") != b["groesse"]
+                    or a.get("quellidentitaet") != b["quellidentitaet"]
+                ):
+                    return False
+                if stark(a.get("etag")) and stark(b["etag"]):
+                    return a["etag"] == b["etag"]
+                return (
+                    a.get("last_modified") is not None
+                    and a["last_modified"] == b["last_modified"]
+                    and a.get("groesse") == b["groesse"]
+                )
+
+            if (
+                intakt
+                and alt.quellpfad == quellpfad
+                and len(alt.spuren) == len(versionen)
+                and all(gleich(a, b) for a, b in zip(alt.spuren, versionen))
+            ):
+                return [], versionen, True
+            if self.ablage.dry_run:
+                self.ablage.geplant.append(("download", ziel))
+                return [], versionen, False
+            downloads = []
+            for nr, (spur, erste, v) in enumerate(zip(spuren, antworten, versionen)):
+                key = self.schluessel(ziel.with_name(ziel.name + f".spur{nr}"))
+                teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
+                r = Download(
+                    teil,
+                    key,
+                    quellpfad,
+                    {k: v[k] for k in ("etag", "groesse", "last_modified")},
+                    video=True,
+                    integritaet_defekt=bool(alt and not intakt),
+                    quellidentitaet=v["quellidentitaet"],
+                    ziel=ziel,
+                )
+                vorher = self.state.teile.get(key, {})
+                if (
+                    vorher.get("vollstaendig")
+                    and vorher.get("quellidentitaet") == v["quellidentitaet"]
+                    and teil.exists()
+                    and vorher.get("format_id") == v["format_id"]
+                    and vorher.get("version") == r.version
+                    and (stark(v["etag"]) or v["last_modified"] is not None)
+                    and sha256(teil) == vorher.get("sha256")
+                ):
+                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    downloads.append(r)
+                    continue
+                self.ablage.loesche_teil(teil)
+
+                def chunks():
+                    a = erste
+                    start = 0
+                    try:
+                        while True:
+                            ende = min(start + 10 * 1024 * 1024, v["groesse"]) - 1
+                            if a.status == 206:
+                                k, b = kopf(a)
+                                if b != (start, ende, v["groesse"]) or k["etag"] != v["etag"] or not stark(k["etag"]):
+                                    raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                                erwartet = ende - start + 1
+                            else:
+                                erwartet = v["groesse"]
+                            anzahl = 0
+                            for chunk in a.strom():
+                                anzahl += len(chunk)
+                                if anzahl > erwartet:
+                                    raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                                yield chunk
+                            if anzahl != erwartet:
+                                raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                            if a.status == 200 or ende + 1 == v["groesse"]:
+                                break
+                            a.close()
+                            start = ende + 1
+                            a = self.client.senden(
+                                "GET",
+                                spur["url"],
+                                kurs=kurs,
+                                headers={"Accept-Encoding": "identity"},
+                                range=(start, min(start + 10 * 1024 * 1024, v["groesse"]) - 1),
+                            )
+                            if a.status != 206:
+                                raise MedienFehler(Fehler.YOUTUBE_VERSION)
+                    finally:
+                        a.close()
+
+                try:
+                    self.ablage.schreibe_teil(teil, chunks())
+                except BaseException:
+                    self.ablage.loesche_teil(teil)
+                    raise
+                downloads.append(r)
+                self.state.teile[key] = {
+                    "quellidentitaet": v["quellidentitaet"],
+                    "quellpfad": quellpfad,
+                    "ziel": str(ziel.relative_to(self.ablage.wurzel)),
+                    "format_id": v["format_id"],
+                    "vollstaendig": True,
+                    "laenge": teil.stat().st_size,
+                    "version": r.version,
+                    "sha256": sha256(teil),
+                }
+                self._speichere(teil_key=key)
+            return downloads, versionen, False
+        except MedienFehler as exc:
+            if exc.fehler == Fehler.YOUTUBE_KEIN_FORMAT:
+                raise
+            raise MedienFehler(Fehler.YOUTUBE_VERSION) from None
+        finally:
+            for a in antworten:
+                a.close()

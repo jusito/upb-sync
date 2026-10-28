@@ -8,6 +8,8 @@ services:
       target: runtime
     image: panda-sync:local
     pull_policy: never
+    environment:
+      PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
     init: true
     restart: "no"
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"

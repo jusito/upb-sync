@@ -1,0 +1,42 @@
+{
+  "playabilityStatus": {
+    "status": "OK"
+  },
+  "videoDetails": {
+    "videoId": "AbCdEfGhIj0",
+    "title": "Synthetic",
+    "lengthSeconds": "3",
+    "channelId": "UC0000000000000000000000",
+    "author": "Synthetic",
+    "isLiveContent": false,
+    "viewCount": "1"
+  },
+  "streamingData": {
+    "adaptiveFormats": [
+      {
+        "itag": 137,
+        "url": "__VIDEO_URL__",
+        "mimeType": "video/mp4; codecs=\"avc1.42001E\"",
+        "width": 320,
+        "height": 200,
+        "contentLength": "__VIDEO_LENGTH__",
+        "bitrate": 500000,
+        "quality": "medium",
+        "qualityLabel": "200p",
+        "fps": 25
+      },
+      {
+        "itag": 140,
+        "url": "__AUDIO_URL__",
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "contentLength": "__AUDIO_LENGTH__",
+        "bitrate": 128000,
+        "audioQuality": "AUDIO_QUALITY_MEDIUM",
+        "audioSampleRate": "48000",
+        "audioChannels": 1
+      }
+    ],
+    "hlsManifestUrl": "https://www.youtube.com/manifest/hls",
+    "dashManifestUrl": "https://www.youtube.com/manifest/dash"
+  }
+}

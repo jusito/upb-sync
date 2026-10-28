@@ -78,6 +78,17 @@ class Fehler(StrEnum):
     TERMIN_MEHRDEUTIG = "termin_mehrdeutig"
     TERMINE_BESTAND_UNGUELTIG = "termine_bestand_ungueltig"
     # Unterprozesse
+    DOWNLOAD_UNVOLLSTAENDIG = "download_unvollstaendig"
+    DOWNLOAD_ANTWORT = "download_antwort"
+    VIMP_STRUKTUR = "vimp_struktur"
+    YOUTUBE_EXTRAKTION = "youtube_extraktion"
+    YOUTUBE_KEIN_FORMAT = "youtube_kein_format"
+    YOUTUBE_VERSION = "youtube_version"
+    SPERRE_FEHLT = "sperre_fehlt"
+    UNTERPROZESS_GESPERRT = "unterprozess_gesperrt"
+    FFMPEG_FEHLER = "ffmpeg_fehler"
+    FFMPEG_TIMEOUT = "ffmpeg_timeout"
+    VIDEO_ZU_GROSS = "video_zu_gross"
     UNTERPROZESS_ABGELEHNT = "unterprozess_abgelehnt"
 
 

@@ -157,6 +157,9 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ## 3. Downloads und Wiederaufnahme (AP E)
 
+Übernommen in [AP-E.md](AP-E.md) §2.3–2.6 und umgesetzt in `src/panda_sync/medien/`,
+`src/panda_sync/netz/ytdlp.py` und `src/panda_sync/netz/unterprozess.py`.
+
 - Wiederaufnahme nur mit starkem `ETag` (kein `W/`) per
   `Range: bytes=<n>-`.
   - Gültig ist nur 206 mit gleichem `ETag` und
@@ -164,15 +167,18 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
     Gesamtgröße.
   - 200 → Teildatei verwerfen, die Antwort als vollständigen Download nehmen.
   - Jede andere Abweichung oder 416 → ohne `Range` neu beginnen.
-- Ohne `ETag` keine Wiederaufnahme (ViMP).
+- Ohne `ETag` keine Wiederaufnahme (ViMP). Teilzustand und kompletter Quellcache sind zusätzlich
+  an eine Quellidentität gebunden; gleiche Validatoren verschiedener Ressourcen genügen nicht.
+  Die genaue Digest-Semantik und State-Allowlist stehen in [AP-E.md](AP-E.md) §2.3.
 - Am Ende die Größe gegen `Content-Range` prüfen, sofern bekannt; erst dann an
   den Zielort verschieben.
 - `If-None-Match`, `If-Range` und `HEAD` sind ungetestet (O8).
 - Video: `libx264`, `-crf 27`, `-preset veryslow`. Audio kopieren, wenn es
-  AAC ist, sonst AAC 128 kbit/s. `ffmpeg` mit `-protocol_whitelist file`.
+  alle ausgegebenen Tonspuren nachweislich AAC sind, sonst AAC 128 kbit/s. `ffmpeg` mit `-protocol_whitelist file`; Ausgabe maximal
+  1280×720 ohne Hochskalieren (D56), MP4 mit `faststart` über einen geprüften memfd.
 - `yt-dlp` als Bibliothek mit eigenem Request-Handler, damit jeder Request
-  vor dem Senden geprüft wird [V: Machbarkeit im Plan prüfen]. Keine
-  Cookie-Optionen.
+  vor dem Senden geprüft wird. Offline mit der gepinnten Version und synthetischem Replay
+  nachgewiesen (S5); echter Verkehr bleibt O12 in F. Keine Cookie-Optionen.
 
 ## 4. Log- und State-Schema (AP A)
 

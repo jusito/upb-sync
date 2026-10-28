@@ -63,3 +63,4 @@ Herkunft aller Einträge: Nutzer, 2026-10-27, sofern nicht anders vermerkt.
 ## Offene Fragen
 
 Keine offen; neue hier mit F9 ff. eintragen.
+| D56 | Gespeicherte Videos: maximal 1280×720, Seitenverhältnis erhalten, nie hochskalieren, gerade Encodermaße; keine neue Konfiguration. Quellenpräferenz: bekannte Formate bis 720p; bei YouTube bei Bedarf bis 1080p. ViMP darf bei unbekannter Default-Auflösung weiter die ausgewählte Quelle verwenden, die Ausgabe wird immer begrenzt (Root-Auslegung der Zielgrenze, keine zusätzliche Nutzervorgabe) | entschieden (Nutzer 2026-10-27: „720p als Zielgrenze“, über Root weitergegeben) |

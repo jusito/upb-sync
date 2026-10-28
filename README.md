@@ -79,3 +79,21 @@ uv sync                 # Python 3.14, httpx; pytest in der Gruppe dev
 uv run pytest -q        # offline; Tests erreichen nur 127.0.0.1
 git config core.hooksPath .githooks
 ```
+
+## Videos
+
+Die Medienverarbeitung lädt erst alle Quellen und kodiert anschließend nacheinander.
+Videos werden als normales MP4 mit `faststart` gespeichert: H.264, CRF 27,
+Preset `veryslow`, maximal 1280×720 ohne Hochskalieren und mit erhaltenem Seitenverhältnis.
+Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
+sonst werden sie in AAC mit 128 kbit/s umgewandelt.
+YouTube verwendet ausschließlich die gepinnte yt-dlp-Version ohne JS-Runtime,
+Konto oder Cookies und sendet jeden Request durch die Request-Policy.
+
+Quellvideos bleiben bis zur erfolgreichen Kodierung unter `state/teile/`.
+Die Ausgabe entsteht ausschließlich im Arbeitsspeicher (memfd), wird geprüft und
+erst dann atomar gespeichert. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe
+(Standard 2048 MiB); der Container braucht diese RAM-Menge plus Reserve.
+Zusätzlich werden die Quelle, eine temporäre Zieldatei und gegebenenfalls die alte
+Datei auf der Platte benötigt. Lange Vorlesungen können mehrere Minuten
+Kodierzeit brauchen; bei einem Abbruch bleibt die alte Datei erhalten.

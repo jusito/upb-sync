@@ -25,8 +25,10 @@ Aufbewahrung (G). E meldet nur, welche Dateien dieser Lauf bestätigt hat, und o
   Aufzeichnung nimmt nur der Nutzer auf, nie ein Agent.
 - E-3 YouTube ohne JS-Runtime, also mit dem Client `visionos` (§2.5). Fehlen live brauchbare Formate,
   ist eine JS-Runtime eine Policy-Änderung und braucht eine Nutzerentscheidung (F9, §5).
-- E-4 ViMP: Es wird die Quelle mit `"selected": true` geladen (im Beleg „Default“; daneben gibt es „FHD“
-  und „720p“), also das, was der Browser abspielt. YouTube: Video höchstens 1080p.
+- E-4 (Nutzer, 2026-10-27: „720p als Zielgrenze“, D56): gespeicherte Videos maximal 1280×720,
+  ohne Upscale, Seitenverhältnis erhalten, gerade Encodermaße. Bekannte Quellen bis 720p bevorzugen;
+  YouTube bei Bedarf bis 1080p. ViMP behält bei unbekannter Default-Auflösung den `selected`-Fallback
+  (Root-Auslegung der Zielgrenze, keine weitere Nutzervorgabe und keine Garantie zur Quellhöhe).
 - E-5 Downloads laufen nacheinander, immer nur ein `ffmpeg`. x264 nutzt dabei alle Kerne (§2.6). Kodiert
   wird erst nach allen Downloads des Laufs (`kodiere_ausstehende`, §2.2). Sonst läuft die PANDA-Sitzung
   (7200 s ohne Request) während `veryslow` ab (Hinweis aus AP-B §Schnittstellen).
@@ -130,7 +132,10 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
   ein frischer `StromPruefer` seinen Dekoderzustand vollständig neu auf. Dazu läuft die ganze vorhandene
   Teildatei noch einmal durch ihn, ohne Ausgabe; erst danach kommen die neuen Bytes. Ein Rest von „längstem
   Secret − 1“ Byte reicht nicht, denn offene Kodierungen (Hex, Prozent, HTML, JSON) sind länger. Findet der
-  Prüfer schon in der Teildatei ein Secret, wird sie gelöscht. State `teile[schluessel] = {etag, gesamt, laenge}`. Am Ende muss die Länge gleich
+  Prüfer schon in der Teildatei ein Secret, wird sie gelöscht. State `teile[schluessel]` bindet außerdem
+  `quellidentitaet`, `quellpfad` und den endgültigen lokalen
+  `ziel`-Pfad. Vor **Resume und vollständigem Quellcache** muss die Quellidentität übereinstimmen;
+  derselbe ETag/Größenwert einer anderen Ressource genügt nicht. Am Ende muss die Länge gleich
   `gesamt` sein (sofern bekannt); sonst bleibt der Bereich unvollständig (`download_unvollstaendig`).
 - **Sichtbar** wird die Datei nur vollständig und geprüft: `ablage.schreibe_strom(ziel, lies(teil))`
   (Temp im Zielordner, `fsync`, `os.replace`), danach `DateiEintrag` mit SHA-256 und Löschen der
@@ -139,11 +144,37 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
   (3xx auf `/login/`, nie gefolgt) oder HTML statt Datei bleiben die alte Datei und ihr State-Eintrag
   unverändert. Die Teildatei bleibt nur bei starkem `ETag`.
 - **Name:** letztes Pfadsegment, prozentdekodiert, `pfade.bereinige`; bei `mod_folder` Unterordner aus dem
-  Pfad; Kollision im selben Ordner → `pfade.kollision(name, quellpfad)`. Nie `Content-Disposition`
-  (Secret-Kanal T-05).
+  Pfad. Erst die endgültige Endung wählen (Videos `.mp4`), dann dieses Ziel kollisionsfrei reservieren:
+  `pfade.kollision(name, quellpfad)`. Bei MIME-erkannten Videos fällt diese Wahl nach dem Kopf, vor
+  jedem Body-Schreiben. Queue, Teilschlüssel und State verwenden genau dieses Ziel, auch im Folgelauf.
+  Alle vorhandenen State-Ziele sind belegt; zusätzlich bleiben die Adapterdateinamen `kurs.json`,
+  `aktivitaet.json`, `termine.json`, `stundenplan.json`, `anweisungen.md`, `anweisung.md`, `bewertung.json`,
+  `feedback.md` und `review__a<attemptid>.md` im jeweiligen Zielordner vor der ersten Anlage reserviert.
+  Gleichnamige Downloads erhalten das bestehende `~<8 Hex>`-Suffix. Normale Namen bleiben unverändert.
+  Nie `Content-Disposition` (Secret-Kanal T-05).
 - **Integrität (Garantie 4):** Vor den Downloads prüft `sync.py` jede Datei aus `state.dateien` per
   SHA-256. Ist sie geändert oder fehlt sie, wird der Link dieses Laufs ohne Versionsvergleich neu geladen
   (Videos: neu kodiert), Log `integritaet_wiederhergestellt`.
+
+#### Quellidentität und State-Allowlist
+
+`quellidentitaet` ist ausschließlich ein 64-stelliger SHA-256-Hexdigest. Grundlage ist die kompakte
+ASCII-JSON-Liste `[normalisiere(request_uri)]`; `normalisiere` aus dem Kontext entfernt Fragmente
+und übernimmt dieselbe URI-Normalisierung wie der Request. **Die gesamte Query ist Teil des
+Digest-Eingangs**, denn etwa zwei `videoplayback`-Ressourcen können denselben Origin/Pfad, aber
+unterschiedliche Query-IDs haben. Bei YouTube folgen zusätzlich `youtube/<videoid>` und `format_id`
+in der Liste. URI/Querywerte bleiben im Speicher und werden nicht als State- oder Dateinamensfeld
+abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource: ohne belegte
+Äquivalenz kann dann auch bei gleichem Validator erneut geladen werden.
+
+- `DateiEintrag.quellidentitaet` bindet den bestätigten Datei-Validator; pro YouTube-Spur trägt auch
+  `spuren[]` einen eigenen Digest. Fehlender Digest bei einem älteren Eintrag erlaubt keine Wiederverwendung.
+- `State.teile` erlaubt nur `quellidentitaet`, `quellpfad`, `ziel`, `etag`, `gesamt`, `laenge`,
+  `vollstaendig`, `version`, `sha256`, `format_id`. `quellpfad` bleibt queryfrei (ViMP: `vimp/m<cmid>`).
+  `version` erlaubt nur `etag`, `groesse`, `last_modified`.
+- `DateiEintrag.spuren[]` erlaubt nur `format_id`, `groesse`, `last_modified`, `etag`, `quellidentitaet`.
+  Ein Digest-Feld nimmt nur SHA-256-Hexwerte an, kein URI-Feld oder Rohquery. Die Allowlist wird beim
+  Lesen und Schreiben geprüft; Legacy-Teilfelder ohne Digest werden nicht fortgesetzt oder als Cache vertraut.
 
 ### 2.4 ViMP (V1 → V2 → V3, D26, D44)
 
@@ -199,7 +230,7 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
   | Pfad in `yt-dlp` | in E erreichbar? | Beleg / Maßnahme |
   |---|---|---|
   | `urlopen` → Director → Handler | nur `PolicyRH` | Z. 4300, 4343, 4379; Test: `handlers.keys() == {"Policy"}` |
-  | Handler `_requests`, `_websockets`, `_curlcffi` | nein: werden nur importiert, wenn das Paket da ist | `networking/__init__.py` Z. 15–40 (`try: import … except ImportError`); ohne Extras nicht installiert. Test: `find_spec` für `requests`, `urllib3`, `websockets`, `curl_cffi` ist `None`; Lock-Test: Laufzeit-Abhängigkeiten genau `httpx` (mit `httpcore`, `h11`, `anyio`, `idna`, `certifi`, `sniffio`) und `yt-dlp` |
+  | Handler `_requests`, `_websockets`, `_curlcffi` | nein: werden nur importiert, wenn das Paket da ist | `networking/__init__.py` Z. 15–40 (`try: import … except ImportError`); ohne Extras nicht installiert. Test: `find_spec` für `requests`, `urllib3`, `websockets`, `curl_cffi` ist `None`; Lock-Test: Laufzeit-Abhängigkeiten genau `httpx` (mit `httpcore`, `h11`, `anyio`, `idna`, `certifi`, `typing-extensions`) und `yt-dlp` |
   | `_urllib` (stdlib) | importiert, aber nicht instanziiert | Director-Override; der Handler existiert nicht |
   | `socks.py` | nein: nur über Proxys eines Handlers | `PolicyRH` hat keine Proxy-Schemata, `proxy=""` |
   | `utils._utils.find_available_port` | nur `bind`, kein `connect`, kein Aufrufer im Extraktionspfad | `_utils.py` Z. 4597–4603 |
@@ -219,13 +250,14 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
   (Netz-Namespace bzw. Compose-Dienst mit `network_mode: none`). Die Requests gingen dann über eine Pipe an
   den `PolicyClient` im Hauptprozess. Das schließt auch Umgehungen in nativem Code aus (§5).
 - **Ablauf:** `aufruf = kontext.starte_ytdlp(link.url, kurs)` → `extract_info(aufruf.start_url,
-  download=False)` mit `format="bv*[protocol=https][height<=1080]+ba[protocol=https]/b[protocol=https]"`
+  download=False)` mit `format="bv*[protocol=https][height<=720]+ba[protocol=https]/b[protocol=https][height<=720]/bv*[protocol=https][height<=1080]+ba[protocol=https]/b[protocol=https][height<=1080]"`
   und `extractor_args.youtube.skip=["hls","dash"]` (`_video.py` Z. 3619: Manifeste werden dann nicht
   abgerufen). Live- und geplante Streams (`live_status` ∉ {`not_live`, `was_live`, `None`}) → `youtube_kein_format`.
   Nur wenn `info["id"] == aufruf.video` und kein Playlist-Ergebnis: Je gewählter Spur muss die URL Host
   `*.googlevideo.com` und Pfad `/videoplayback` haben. Dann `merke_link(url, Herkunft("Y2" bzw. "Y1",
   aufruf=aufruf.id, video=aufruf.video))` (Y2, wenn der Handler in diesem Aufruf eine Y2-Antwort hatte).
-  Die Medien lädt `download.py` über Y3, ohne Cookies und ohne Wiederaufnahme über Läufe.
+  Die Medien lädt `download.py` über Y3, ohne Cookies und ohne Wiederaufnahme partieller Spuren über Läufe. Vollständige,
+  geprüfte Spuren bleiben bei Encoderfehler erhalten und können nach erneuter Versionsprüfung wiederverwendet werden.
   `finally: beende_ytdlp(aufruf)`. Ohne passendes Format: `youtube_kein_format`.
 - **Versionsbindung der Stücke** (je Spur; RFC 9110 §15.3.7.3): Teile werden **nur** zusammengesetzt,
   wenn alle denselben **starken `ETag`** (ohne `W/`) tragen. Gleiche Größe, `format_id` und
@@ -241,7 +273,7 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
 - **Warum nicht der yt-dlp-Downloader:** Er schreibt `.part`-Dateien selbst und am Ablage-Vertrag vorbei
   (Secret-Prüfung, Temp-Namen). Zwei Spuren müsste er mit seinem eigenen ffmpeg zusammenführen.
   `download.py` prüft dagegen Größe und Version wie bei P7 und V3.
-- **Version (spec §5.2):** je Spur `{format_id, groesse, last_modified, etag}` im neuen Feld
+- **Version (spec §5.2):** je Spur `{format_id, groesse, last_modified, etag, quellidentitaet}` im neuen Feld
   `DateiEintrag.spuren`, nicht als Summe. So fallen auch gegenläufige Größenänderungen der Spuren auf.
   Stimmen alle Spuren mit dem Kopf des ersten Stücks überein, wird die Antwort geschlossen und nicht
   geladen. Die Extraktion (Y1/Y2) läuft trotzdem in jedem Lauf.
@@ -272,8 +304,8 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
     Boxreihenfolge `ftyp`, `moov`, `free`, `mdat`. Nichts geht vor der Prüfung auf die Platte.
   - **Obergrenze:** `PANDA_VIDEO_MAX_MIB` (Standard 2048, sichtbar in `compose.yaml` unter `environment`).
     Für 90 min sind nach D20 etwa 150 MB zu erwarten. Der Wartekreis prüft `os.fstat(fd).st_size` alle
-    0,5 s. Wird die Grenze überschritten, wird ffmpeg beendet, und dieses Video bricht mit
-    `video_zu_gross` ab; der Lauf geht weiter (E-8). Der memfd zählt als Arbeitsspeicher des Containers (§5).
+    0,5 s und zwingend nochmals nach erfolgreichem Exit 0. Wird die Grenze überschritten, wird ffmpeg
+    beendet, und dieses Video bricht mit `video_zu_gross` ab; der Lauf geht weiter (E-8). Der memfd zählt als Arbeitsspeicher des Containers (§5).
   - `with ffmpeg_strom(a, …, timeout=…, max_bytes=…) as stuecke:` ist ein Context Manager. Er wartet mit
     `proc.wait(timeout=0,5)` in einer Schleife gegen eine feste Frist (`monotonic`). So greift der Timeout
     auch, wenn ffmpeg schweigt; es gibt kein blockierendes Lesen. stdout und stderr bleiben `DEVNULL`.
@@ -283,10 +315,14 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
     kein Kindprozess, kein Zombie und kein offener memfd zurück. `os.memfd_create` gibt es nur in
     `netz/unterprozess.py` (Architekturtest).
   - Sonst gelten die festen Argumente: `libx264`, `-crf 27`, `-preset veryslow`, Audio `copy` oder
-    `aac -b:a 128k`. Die alte Datei-Ausgabe von A entfällt, weil sie am `StromPruefer` vorbeischreibt.
-- **Audio kopieren** nur bei AAC: `mp4info` findet in der Tonspur den Eintrag `mp4a` mit
-  `esds`-ObjectType `0x40`; bei YouTube gilt `acodec` beginnt mit `mp4a`. Unbekannt oder nicht lesbar →
-  AAC 128 kbit/s. Ohne Tonspur entfällt `-map 1:a:0`; `0:a?` bleibt wie in A.
+    `aac -b:a 128k`, feste Skalierung auf maximal 1280×720 ohne Upscale unter Erhalt des Seitenverhältnisses
+    und mit geraden Maßen (D56). Die alte Datei-Ausgabe von A entfällt, weil sie am `StromPruefer` vorbeischreibt.
+- **Audio kopieren** nur, wenn jede tatsächlich ausgegebene Tonspur nachweislich AAC ist:
+  `mp4info` prüft jede Tonspur und jeden Sample-Description-Eintrag auf `mp4a` mit
+  `esds`-ObjectType `0x40`. AAC+MP3, eine unbekannte Spur oder ein fehlender Nachweis führt zu
+  AAC 128 kbit/s für die ausgegebenen Tonspuren. Ein einzelner AAC-Treffer genügt nicht. Bei getrennten
+  YouTube-Eingaben wird auch die lokale Audioeingabe geprüft; Extraktor-Metadaten allein erzwingen
+  keine Kopie. Ohne Tonspur bleibt `0:a?` optional. Die memfd-Ausgabe wird erneut auf AAC geprüft.
 - **Quelle merken:** `DateiEintrag` bekommt `etag`, `groesse` und `last_modified` der **Quelle**, aber
   `sha256` der **kodierten** Datei und `kodiert: true`. Die Integritätsprüfung läuft an der kodierten
   Datei; eine geänderte Quellversion führt zu neuem Laden und Kodieren.
@@ -297,6 +333,13 @@ nicht über `download_folder.php` (verboten). `VIDEO` setzt B bei `<video><sourc
   `teile`-Eintrag gelöscht. Bei Fehler, Exit ≠ 0, Timeout oder Secret löscht die Ablage die Temp-Datei;
   die alte Datei bleibt, die vollständige Teildatei auch. Der nächste
   Lauf kodiert dann ohne neuen Download, wenn die Version gleich ist.
+- **Klassifikationswechsel:** Ein gleicher Quellvalidator ersetzt keinen Kodiernachweis. Wird eine
+  bereits lokal bestätigte rohe Datei später als Video klassifiziert (`Art.VIDEO` oder `video/*`),
+  zählt sie erst nach erfolgreicher Kodierung als bestätigtes Video. Die SHA-/versionsgeprüfte lokale
+  Datei wird ohne neue Netzbytes über den `StromPruefer` in die Kodierquelle kopiert; Kodierung bleibt
+  wie sonst bis `kodiere_ausstehende` zurückgestellt. Ein vorhandener alter Teilnachweis wird vor dem
+  Überschreiben ungültig gemacht. Bereits `kodiert: true` und unveränderte Dateien bleiben ohne
+  erneuten Download oder Kodierung bestätigt.
 - **Dauer und Timeout:** Gemessen auf diesem Host (16 Kerne) an der D20-Probe (1280×800, 25 fps): 30 s
   Quelle in 2,9 s mit allen Kernen, in 14,2 s mit 1 Thread. Ein Video von 89 min braucht also etwa
   9 min bzw. 42 min. Timeout = 600 s + 1,0 × Dauer. Die Dauer kommt aus `mvhd` (`mp4info`), ViMP

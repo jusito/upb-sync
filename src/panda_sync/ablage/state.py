@@ -18,6 +18,26 @@ VERSION = 1
 DATEI = "state.json"
 MAX_LAEUFE = 100
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+_TEIL_FELDER = frozenset({"quellidentitaet", "quellpfad", "ziel", "etag", "gesamt", "laenge",
+                         "vollstaendig", "version", "sha256", "format_id"})
+_SPUR_FELDER = frozenset({"format_id", "groesse", "last_modified", "etag", "quellidentitaet"})
+_VERSION_FELDER = frozenset({"groesse", "last_modified", "etag"})
+
+
+def _pruefe_identitaet(wert):
+    if wert is not None and (not isinstance(wert, str) or not _SHA256.fullmatch(wert)):
+        raise ValueError("quellidentitaet")
+
+
+def _pruefe_teile(teile):
+    for teil in teile.values():
+        if not isinstance(teil, dict) or set(teil) - _TEIL_FELDER:
+            raise ValueError("Teil-Schema")
+        _pruefe_identitaet(teil.get("quellidentitaet"))
+        if "quellpfad" in teil and any(z in teil["quellpfad"] for z in "?#"):
+            raise ValueError("Quellpfad ohne Query")
+        if "version" in teil and (not isinstance(teil["version"], dict) or set(teil["version"]) - _VERSION_FELDER):
+            raise ValueError("Teil-Version")
 
 
 @dataclass
@@ -29,9 +49,18 @@ class DateiEintrag:
     sha256: str
     lokaler_pfad: str
 
+    kodiert: bool = False
+    spuren: list[dict] = field(default_factory=list)
+    quellidentitaet: str | None = None
+
     def __post_init__(self) -> None:
         if "?" in self.quellpfad or "#" in self.quellpfad:
             raise ValueError("Quellpfad ohne Query")
+        _pruefe_identitaet(self.quellidentitaet)
+        for spur in self.spuren:
+            if not isinstance(spur, dict) or set(spur) - _SPUR_FELDER:
+                raise ValueError("Spur-Schema")
+            _pruefe_identitaet(spur.get("quellidentitaet"))
         if not _SHA256.fullmatch(self.sha256):
             raise ValueError("sha256")
 
@@ -45,6 +74,7 @@ class Lauf:
 @dataclass
 class State:
     dateien: list[DateiEintrag] = field(default_factory=list)
+    teile: dict[str, dict] = field(default_factory=dict)
     kurse: dict[str, dict] = field(default_factory=dict)
     abrufe: dict[str, dict] = field(default_factory=dict)
     health: dict[str, float] = field(default_factory=dict)
@@ -63,8 +93,10 @@ def lade(ablage: Ablage) -> State:
         roh = json.load(datei)
     if not isinstance(roh, dict) or roh.get("version") != VERSION or set(roh) - _FELDER - {"version"}:
         raise ValueError("State-Schema")
+    _pruefe_teile(roh.get("teile", {}))
     return State(
         dateien=[DateiEintrag(**d) for d in roh.get("dateien", [])],
+        teile=dict(roh.get("teile", {})),
         kurse=dict(roh.get("kurse", {})),
         abrufe=dict(roh.get("abrufe", {})),
         health=dict(roh.get("health", {})),
@@ -74,6 +106,9 @@ def lade(ablage: Ablage) -> State:
 
 
 def speichere(ablage: Ablage, state: State) -> None:
+    for eintrag in state.dateien:
+        eintrag.__post_init__()  # Einträge/Spuren sind während des Laufs veränderlich.
+    _pruefe_teile(state.teile)
     daten = {"version": VERSION, **asdict(state)}
     ablage.schreibe_json(ablage.wurzel / STATE / DATEI, daten)
 

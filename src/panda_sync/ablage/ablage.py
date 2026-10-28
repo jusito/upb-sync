@@ -102,7 +102,7 @@ class Ablage:
         roh = daten.encode("utf-8") if isinstance(daten, str) else bytes(daten)
         self.schreibe_strom(pfad, [roh])
 
-    def schreibe_strom(self, pfad: Path, chunks: Iterable[bytes]) -> None:
+    def schreibe_strom(self, pfad: Path, chunks: Iterable[bytes], *, vor_ersetzen=None) -> None:
         teile = self._teile(pfad, (DATA, STATE))
         temp_name = f".tmp-{secrets.token_hex(4)}"
         self._pruefe_namen(*teile, temp_name)
@@ -129,6 +129,8 @@ class Ablage:
                 datei.write(frei)
                 datei.flush()
                 os.fsync(datei.fileno())
+            if vor_ersetzen is not None:
+                vor_ersetzen(temp)
             os.replace(temp, ziel)
         except BaseException:
             temp.unlink(missing_ok=True)
@@ -138,6 +140,46 @@ class Ablage:
             os.fsync(verzeichnis)
         finally:
             os.close(verzeichnis)
+
+    def schreibe_teil(self, pfad: Path, chunks: Iterable[bytes], *, anhaengen: bool = False) -> int:
+        """Nur freigegebene Bytes persistieren; beim Resume den ganzen Prüferzustand aufbauen."""
+        teile = self._teile(pfad, (STATE,))
+        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+            raise PfadUngueltig
+        self._pruefe_namen(*teile)
+        if self.dry_run:
+            self.geplant.append(("teil", Path(pfad)))
+            return 0
+        self._lege_ordner_an(pfad.parent)
+        pruefer = self._register.strompruefer()
+        ausstehend = 0
+        try:
+            if anhaengen and pfad.exists():
+                with open(pfad, "rb") as quelle:
+                    while chunk := quelle.read(65536):
+                        ausstehend += len(chunk) - len(pruefer.freigeben(chunk))
+            with open(pfad, "ab" if anhaengen else "wb") as datei:
+                for chunk in chunks:
+                    frei = pruefer.freigeben(chunk)
+                    ueberspringen = min(ausstehend, len(frei))
+                    ausstehend -= ueberspringen
+                    datei.write(frei[ueberspringen:])
+                    datei.flush()
+                frei = pruefer.abschliessen()
+                datei.write(frei[ausstehend:])
+                datei.flush()
+                os.fsync(datei.fileno())
+        except SecretImStrom:
+            pfad.unlink(missing_ok=True)
+            self._secret_gefunden()
+        return pfad.stat().st_size
+
+    def loesche_teil(self, pfad: Path) -> None:
+        teile = self._teile(pfad, (STATE,))
+        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+            raise PfadUngueltig
+        if not self.dry_run:
+            pfad.unlink(missing_ok=True)
 
     # Ordner in data/ über die Quell-ID
 

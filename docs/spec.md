@@ -129,7 +129,8 @@ logs/  state/
   Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder Semester wird er in `data/`
   verschoben, nicht neu geladen. Unterabschnitte liegen im Elternabschnitt an der Stelle
   ihrer Aktivität; Labels stehen nur in `anweisungen.md`. Bereinigte Namen behalten das
-  ID-Suffix; Pfade sind kollisionsfrei. PAUL-Dateinamen kommen nie aus der Quelle.
+  ID-Suffix; Pfade sind kollisionsfrei. Adapterdateinamen bleiben im Zielordner reserviert;
+  gleichnamige Downloads erhalten das bestehende Quellhash-Suffix. PAUL-Dateinamen kommen nie aus der Quelle.
 - **Abgabeordner (D33):** Für jedes Assignment legt der Lauf einen leeren Ordner an, wenn
   unter `abgaben/` noch keiner mit diesem `__m<cmid>` in einem Ordner `__<courseid>`
   existiert. Nichts unter `abgaben/` wird je umbenannt, verändert oder gelöscht, auch nicht
@@ -197,12 +198,17 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - Jeder Lauf prüft jede Datei in `data/` per SHA-256 gegen `state/` und stellt geänderte
   oder gelöschte Dateien aus der Quelle wieder her.
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
-  sichtbar, wenn sie vollständig und geprüft ist.
-- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20), im Container
+  sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
+  Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
+- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20),
+  maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
+  (Nutzer: „720p als Zielgrenze“, 2026-10-27, D56), im Container
   MP4 mit `faststart`. `ffmpeg` schreibt in eine Datei im Arbeitsspeicher (Obergrenze konfigurierbar,
   Standard 2 GiB); ihr Inhalt wird vor dem Schreiben auf die Platte geprüft (§7.1).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
-  erkannt.
+  erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
+  vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
+  andernfalls werden sie in AAC mit 128 kbit/s umgewandelt.
 
 ### 5.3 Termine: Abdeckung
 

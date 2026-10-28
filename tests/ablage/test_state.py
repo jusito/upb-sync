@@ -35,7 +35,7 @@ def test_lauf_vermerken_und_laden(umgebung):
     s = state.lade(ablage)
     assert [(l.zeit, l.exit_code) for l in s.laeufe] == [("2026-10-27T10:00:00Z", 1), ("2026-10-28T10:00:00Z", 0)]
     roh = json.loads((wurzel / "state" / "state.json").read_text(encoding="utf-8"))
-    assert set(roh) == {"version", "dateien", "kurse", "abrufe", "health", "zurueckgestellt", "laeufe"}
+    assert set(roh) == {"version", "dateien", "teile", "kurse", "abrufe", "health", "zurueckgestellt", "laeufe"}
 
 
 def test_datei_eintrag_ohne_query(umgebung):
@@ -72,3 +72,33 @@ def test_secret_mit_anfuehrungszeichen_und_backslash_im_state(umgebung):
     with pytest.raises(SecretInAusgabe):
         state.speichere(ablage, s)
     assert not (wurzel / "state" / "state.json").exists()
+
+
+
+@pytest.mark.parametrize("teil",[
+    {"quellidentitaet":"https://example.org/video?token=syntheticsecret"},
+    {"url":"https://example.org/video?token=syntheticsecret"},
+    {"quellpfad":"/video?token=syntheticsecret"},
+])
+def test_teil_allowlist_nimmt_keine_uri_oder_query_auf(umgebung,teil):
+    wurzel,_,ablage=umgebung
+    with pytest.raises(ValueError):state.speichere(ablage,state.State(teile={"test":teil}))
+    assert not (wurzel/"state/state.json").exists()
+
+
+def test_quellidentitaet_ist_nur_digest_und_roundtrip(umgebung):
+    _,_,ablage=umgebung
+    eintrag=state.DateiEintrag("vimp/m106",None,3,None,"0"*64,"data/video.mp4",quellidentitaet="1"*64)
+    s=state.State(dateien=[eintrag],teile={"test":{"quellidentitaet":"2"*64,"quellpfad":"vimp/m106","ziel":"data/video.mp4"}})
+    state.speichere(ablage,s);geladen=state.lade(ablage)
+    assert geladen.dateien[0].quellidentitaet=="1"*64 and geladen.teile["test"]["quellidentitaet"]=="2"*64
+    with pytest.raises(ValueError):state.DateiEintrag("vimp/m106",None,3,None,"0"*64,"data/video.mp4",quellidentitaet="uri?secret")
+
+
+
+def test_auch_nachtraeglich_geaenderter_digest_wird_nicht_geschrieben(umgebung):
+    wurzel,_,ablage=umgebung
+    e=state.DateiEintrag("vimp/m106",None,3,None,"0"*64,"data/video.mp4")
+    e.quellidentitaet="https://example.org/video?token=syntheticsecret"
+    with pytest.raises(ValueError):state.speichere(ablage,state.State(dateien=[e]))
+    assert not (wurzel/"state/state.json").exists()
