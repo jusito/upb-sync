@@ -37,9 +37,10 @@ Aufbewahrung (G). E meldet nur, welche Dateien dieser Lauf bestätigt hat, und o
   (7200 s ohne Request) während `veryslow` ab (Hinweis aus AP-B §Schnittstellen).
 - E-9 E wird in Welle 1 vor B umgesetzt (D52). Kein E-Test importiert B-Code: Die Tests erzeugen
   `MedienLink` direkt und merken die Herkunft selbst mit `kontext.merke_link`, so wie B es später tut.
-- E-6 Videos sind Links mit `art=VIDEO` von B oder Antworten mit `Content-Type: video/*`. Sie werden
-  immer neu kodiert und als `.mp4` abgelegt.
-- E-7 Das State-Schema bekommt neue Felder ohne Versionssprung, denn es gibt noch keinen produktiven State.
+- E-6 Videos sind Links mit `art=VIDEO` von B oder Antworten mit `Content-Type: video/*`. Neue oder
+  geänderte Quellen werden als `.mp4` kodiert; geprüfte Wiederverwendung ist in §2.3/§2.4 geregelt.
+- E-7 Die ursprünglichen E-State-Erweiterungen blieben bei Version 1. Der Nachtrag zum
+  ViMP-Quellinhaltshash (§2.4) beschreibt die Reader-/Rollbackgrenze für vorhandene Bestände.
 - E-8 Scheitert eine Datei, wird der Bereich ihres Kurses unvollständig (Exit 1). Die übrigen Dateien
   laufen weiter; die alte lokale Datei bleibt.
 
@@ -172,6 +173,7 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
 
 - `DateiEintrag.quellidentitaet` bindet den bestätigten Datei-Validator; pro YouTube-Spur trägt auch
   `spuren[]` einen eigenen Digest. Fehlender Digest bei einem älteren Eintrag erlaubt keine Wiederverwendung.
+- Optionaler ViMP-Originalquellhash am `DateiEintrag`: Entwurf `quellinhalt_sha256` im Nachtrag §2.4.
 - `State.teile` erlaubt nur `quellidentitaet`, `quellpfad`, `ziel`, `etag`, `gesamt`, `laenge`,
   `vollstaendig`, `version`, `sha256`, `format_id`. `quellpfad` bleibt queryfrei (ViMP: `vimp/m<cmid>`).
   `version` erlaubt nur `etag`, `groesse`, `last_modified`.
@@ -262,6 +264,69 @@ Vendor-FAQ zu URL-Signing behandelt HLS und belegt diese Rolle am konkreten `get
 Endpunkt nicht. Dessen genaue Serversemantik und der private URI-Wechsel sind nicht live verifiziert.
 Die produktiven Mehrlauf-/Migrations- und Schutzregressionen stehen in
 `tests/medien/test_vimp_identitaet.py`; `download.py` nutzt das bestehende Digestfeld.
+
+#### Nachtrag: ViMP-Quellinhaltshash spart bytegleiche Neukodierung (Entwurf 2026-10-28)
+
+Ziel: Nach notwendigem vollständigem Quellenlesen gleiche Rohbytes erkennen und eine gültige
+Kodierausgabe erhalten. Das ist ein Encoder-Skip, kein zusätzlicher HTTP-Cachehit. Numerische
+Queryfelder bleiben wie alle übrigen unbekannten Felder identitätsbestimmend; keine weitere
+Queryausnahme oder Annahme über deren private Rotation/Serversemantik.
+
+- **Kleines Schemadelta:** optional `DateiEintrag.quellinhalt_sha256: str | None = None`,
+  nur für `kodiert: true` und `quellpfad` `vimp/m<cmid>`. Wert ausschließlich 64-stelliger
+  kleingeschriebener SHA-256 der vollständigen Originalquelle dieses Encodes, nicht der Ausgabe
+  oder URI; fehlend/`None` heißt unbekannt, dann beim Schreiben das Feld weglassen. Ungültige
+  Werte beim Lesen und vor dem Schreiben ablehnen; übrige Allowlist bleibt strikt. `sha256` bleibt Encoded-Hash,
+  `quellidentitaet` bindet weiterhin die Adresse; `teile`/`spuren` unverändert. Keine Rohwerte,
+  zusätzlichen URI-Hashes oder neuen Hashlogs. Ein vorhandener Quellcache-SHA liefert den Eingabedigest.
+- **Kompatibilität:** `version: 1` bleibt; neuer Reader liest alte States ohne Zusatzfeld. Alte
+  Reader lehnen Einträge mit dem unbekannten Zusatzfeld ab, auch bei gleicher Versionsnummer;
+  keine behauptete Rückwärtskompatibilität. Rückkehr zur alten Anwendung verlangt bei gestopptem
+  Lauf kontrolliertes Entfernen ausschließlich dieses optionalen Nachweises; dabei geht der
+  Optimierungsnachweis verloren. Kein automatischer Downgrade oder Ableiten aus Encoded-Hash/Metadaten.
+  Altbestände ohne Quellhash behalten den bestehenden URI-/Validator-Skip, erhalten aber keinen
+  neuen Bytevergleichsskip und keinen nachträglich geratenen Quellhash; einmaliges Kodieren kann
+  erforderlich sein. Für die sechs vorhandenen Nutzerdateien wird keine Wiederverwendung zugesichert.
+- **Geltung/Guards:** nur gleicher Zielpfad und `vimp/m<cmid>`, bestätigter `kodiert: true`-Bestand
+  mit gültigem Quellinhaltshash, aktuell echter V3-Freigabe für Kurs/Rolle und V1/V2-Herkunft.
+  Adresse/Version wechseln weiterhin über eine neue geprüfte Antwort; keine fremden Teilbytes.
+  Erst vollständigen Frischdownload abschließen oder einen eindeutig ziel-/ressourcengebundenen
+  vollständigen Cache mit allen bisherigen Länge-/Version-/Hash-/Secretguards erneut prüfen.
+  Danach aktuelle vollständige Quellenbytes gegen deren bestätigten Digest und den gespeicherten
+  Originalquellhash vergleichen; lokale Encoded-Bytes nach dem gegebenenfalls langen Quellenlesen
+  erneut gegen den alten `sha256` prüfen. Nur wenn alle Nachweise passen, Encoder auslassen.
+  Geänderte Quelle, fehlender Quellhash/Encode-Nachweis oder beschädigter lokaler Bestand führen
+  weiter zur Kodierung, sofern die Quelle gültig ist; defekter Cache wird nicht als gültige Quelle
+  benutzt. Kein neuer Bytevergleichsskip allein aus Validatoren/Größe/cmid. P7/YouTube bleiben unverändert.
+- **Nachweis beim echten Encoding:** Quellhash nur von der vollständig geprüften, dem Auftrag
+  zugeordneten Rohquelle erfassen. Vor Encoderstart und im vorhandenen `vor_ersetzen`-Rückruf
+  muss die Quelle weiter denselben Hash haben; neuen Dateieintrag samt Quellhash dort vorprüfen.
+  Änderung/Secret-/Validierungsfehler vor Replace: alte Ausgabe erhalten, keinen neuen Nachweis
+  auf sie übertragen. Nach Erfolg genau den geprüften Eingabedigest speichern, nicht später aus
+  einem anderen/veränderten Teil ableiten. Datei- und State-Replace sind keine gemeinsame Transaktion.
+- **Commit/Cleanup:** beim Bytevergleichsskip Zielbytes/mtime unverändert lassen; aktuelle
+  Quellidentität/Validatoren und Quellinhaltshash zusammen mit dem bestehenden Encoded-Hash
+  als geprüften Dateieintrag inkrementell in den aktuellen B/C-State committen. Erst danach
+  ausschließlich den zugehörigen Teil/Teilnachweis entfernen. Fehler vor State-Replace erhalten
+  den alten Eintrag; Fehler danach können bereits den gültigen neuen Eintrag hinterlassen. Aus
+  fehlgeschlagenem Commit keine Cleanupfreigabe ableiten; gültige Quelle erhalten. Bei echter Kodierung
+  nach Ausgabe-Replace, aber vor erfolgreichem Statecommit bleibt der neue Nachweis unbestätigt;
+  Quellcache erhalten und lokale Integrität im Folgelauf erneut prüfen. Cleanupfehler erzeugen
+  keine falsche Zuordnung. R1/R6, andere Stateeinträge, Kursbewegungen und Video-/Kopierqueue
+  erhalten. `dry-run` liest keinen neuen Body für diesen Nachweis und persistiert nichts.
+
+Nach Planfreigabe Test zuerst → kleinster Fix → gezielte und volle Offline-Suite:
+
+| Schritt | Konkrete produktive Zwei-/Mehrlaufabnahme (nur synthetisch/Loopback/Mock) |
+|---|---|
+| Optionalen Quellhash validieren und beim erfolgreichen ViMP-Encoding speichern | Neuer Reader liest Legacy ohne Feld und roundtrippt gültigen Hash; falscher Typ/Länge/Hex/Quelltyp/fehlender Kodiernachweis sowie sonstige neue Felder abgelehnt. Fehlenden Wert weglassen; alter Reader akzeptiert alte Form und lehnt angereicherten Eintrag ab. |
+| Bytevergleich nach geprüftem Neuabruf | Erstlauf erzeugt echten Encode/Sourcehash. Zweiter und dritter Lauf ändern numerischen Querynamen/-wert, andere gebundene Query oder Validator bei gleichen Bytes: vollständige Bodies gezählt, Encoderstarts 0, Zielbytes/mtime gleich, aktuelle Metadaten gespeichert. Token-only-Folgelauf behält 0 Body/0 Encoder. |
+| Positive Cache-/Negativ- und Racegrenzen | Gültiger vollständiger Cache spart Body und nach Hashgleichheit Encoder; Legacy ohne Sourcehash, geänderte Quellbytes, gleichlange lokale/Cachekorruption, falscher Pfad/Ziel/Kurs/Origin, fehlender Kodiernachweis, Teil-/Längen-/Versionfehler/mehrdeutiger oder fremder Cache geben keinen falschen Skip. Lokale Datei während Bodylesen ändern: erneuter Hash verhindert Skip; Quelle vor Encoder/vor Replace ändern: kein falscher Originalhash an alter Ausgabe. |
+| Bestandsschutz/Integration | Fehler vor Replace/vor Statecommit/nach Commit beim Cleanup injizieren, jeweils keine Falschbindung/kein fremder Verlust. B/C-State und bewegte Ziele/Queues über Batches erhalten; dry-run bytegleich, Legacy-/R1/R6-/P7-/YouTube-Regressionsfälle und volle Suite grün. Synthetische Secrets über Chunkgrenzen/Metadaten/Fehlertexte nie in Ausgabekanälen, zusätzliche Hashwerte nicht geloggt; Request-/Body-/Encoderzähler wahrheitsgemäß. |
+
+Kosten: ein optionaler Digest pro bestätigtem ViMP-Encode, zusätzliche vollständige Hashprüfung
+und erneut lokale Integritätsprüfung; unveränderte URI-Wechsel können weiter volle Netzbytes
+und Secretprüfung kosten. Kein Durchsatzversprechen oder Parallelitäts-/Preset-/Qualitätswechsel.
 
 ### 2.5 YouTube: Strategie für `yt-dlp` unter der Policy (D32, Policy §1.9, §2.6)
 
