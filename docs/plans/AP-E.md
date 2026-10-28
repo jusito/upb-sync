@@ -494,3 +494,27 @@ neu:
 
 neu:
 > | T-08 | YouTube | synthetischer Replay-Mock der festen `yt-dlp`-Version (Watch-Seite, Player-API, `videoplayback`-Spuren aus einem synthetischen Clip); dazu Varianten mit Cookie-Forderung, Umleitung auf Fremdhost, Manifesten und wechselndem Validator; echter Verkehr nach O12 im Live-Check | vollständiger Download eines abspielbaren Videos; alle Requests unter Y1–Y3; Varianten abgelehnt bzw. ohne gemischte Versionen |
+
+### Von B beauftragte Bestandsschutzkorrektur APB-R5 (2026-10-28)
+
+Das unabhängige B-Erstreview reproduzierte erneuten Download und Kodierung, wenn B erst
+nach dem ersten Medienbatch den zweiten Kurs umbenannte. E aktualisiert deshalb vor weiteren
+Batches den persistierten Bestand und seine Pfadindizes, ohne Video-/Kopierqueue zu ersetzen.
+Nach Encoderfehler bleiben vorhandene Teile und YouTube-Spuren über den privaten eindeutigen
+Lookup aus gespeichertem Zielpfad und Quellidentität erreichbar; deren opake Schlüssel bleiben
+stabil. Format-, Validator-, Hash-, Pfad- und Secretguards bleiben erforderlich, fremde Quellen,
+andere Ziele und mehrdeutige Treffer werden nicht übernommen.
+
+Der Orchestrator hat den Scope ausdrücklich auf `medien/sync.py`, den privaten Teil-Lookup
+in `medien/download.py` und zugehörige Regressionen begrenzt. Öffentliche APIs, Stateformat
+und A bleiben unverändert. Produktive Drei-Lauf-Proben in
+`tests/quellen/panda/test_review_regressionen.py` prüfen beide Kurse, Queue und Teil-Cleanup,
+Bytes/mtime sowie getrennte Request-/Body-/Kodierzähler auch nach Encoderfehler; die gezielten
+Ressourcen-/Validator-/Guard-Gegenfälle stehen in `tests/medien/test_download.py`.
+
+Die ergänzende B-Re-Reviewkorrektur APB-R6 sperrt im selben privaten Lookup den
+Standardschlüssel, wenn dieser nach einer Bewegung einem anderen Ziel gehört.
+Der alte Zielpfad kann so weder dessen Teil übernehmen noch löschen (Δ0); am
+verschobenen Ziel bleibt der Teil fortsetzbar. Ein Quellenwechsel am gleichen Ziel
+bleibt erlaubt. Die produktive Loopbackregression steht in
+`test_teilfallback_bewahrt_verschobenen_fremden_bestand`; API und Stateformat bleiben gleich.

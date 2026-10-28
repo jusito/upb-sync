@@ -94,6 +94,18 @@ class Fehler(StrEnum):
     REGELN_FEHLEN = "regeln_fehlen"
     REGEL_BEZUG_FEHLT = "regel_bezug_fehlt"
     SEMESTERGRENZEN_ERSATZ = "semestergrenzen_ersatz"
+    # PANDA (AP B)
+    LOGIN_FORMULAR_UNBEKANNT = "login_formular_unbekannt"
+    PASSWORT_LAEUFT_AB = "passwort_laeuft_ab"
+    SITZUNG_VERLOREN = "sitzung_verloren"
+    SEITE_UNERKANNT = "seite_unerkannt"
+    KURSLISTE_UNVOLLSTAENDIG = "kursliste_unvollstaendig"
+    STRUKTUR_ABWEICHUNG = "struktur_abweichung"
+    ROLLE_LEHREND = "rolle_lehrend"
+    ROLLE_UNKLAR = "rolle_unklar"
+    BEWERTUNG_UNBEKANNT = "bewertung_unbekannt"
+    ABGABE_UNBEKANNT = "abgabe_unbekannt"
+    ANKUENDIGUNGEN_UNBEKANNT = "ankuendigungen_unbekannt"
     # Unterprozesse
     DOWNLOAD_UNVOLLSTAENDIG = "download_unvollstaendig"
     DOWNLOAD_ANTWORT = "download_antwort"

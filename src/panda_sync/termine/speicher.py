@@ -51,6 +51,12 @@ def schreibe(ablage, register, schluessel, pfad, termine):
             daten['zeit'] = replace(termin.zeit,rohtext=links.ersetze_links(termin.zeit.rohtext,register))
         sauber.append(replace(termin,**daten))
     daten = zu_json(sauber)
+    roh = json.dumps(daten,ensure_ascii=False,indent=1,sort_keys=True).encode('utf-8')
+    if ablage._register.enthaelt_struktur(daten) or ablage._register.enthaelt(roh):
+        ablage._secret_gefunden()
     # State zuerst: selbst bei nachfolgendem Fehler bleibt die nächste Wiederherstellung möglich.
-    ablage.schreibe_json(state_pfad(ablage,schluessel),daten)
-    ablage.schreibe_json(pfad,daten)
+    for ziel in (state_pfad(ablage,schluessel),pfad):
+        teile = ablage._teile(ziel,('state','data'))
+        ablage._pruefe_namen(*teile)
+        if not ziel.exists() or ziel.read_bytes() != roh:
+            ablage.schreibe_json(ziel,daten)

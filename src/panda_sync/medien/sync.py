@@ -38,10 +38,15 @@ class _Lauf:
         for eintrag in self.lader.state.dateien:
             self.lader.intakt(u.ablage.wurzel / eintrag.lokaler_pfad, eintrag)
         self.videos = []
+        self.youtube = {}
+        self._indexiere(u)
+
+    def _indexiere(self, u):
         self.belegt = {}
         self.ziele = {}
         for eintrag in self.lader.state.dateien:
             ziel = u.ablage.wurzel / eintrag.lokaler_pfad
+            u.ablage._teile(ziel, ("data",))
             self.belegt[ziel] = eintrag.quellpfad
             if eintrag.quellpfad.startswith("/pluginfile.php/"):
                 self.ziele[(ziel.parent, eintrag.quellpfad)] = ziel
@@ -52,12 +57,19 @@ class _Lauf:
                 self.belegt.setdefault(ziel, teil["quellpfad"])
                 if teil["quellpfad"].startswith("/pluginfile.php/"):
                     self.ziele[(ziel.parent, teil["quellpfad"])] = ziel
-        self.youtube = {}
+        # Noch nicht geschriebene Kopierziele sind ausschließlich in der Queue bekannt.
+        for video in self.videos:
+            for ziel in (video.ziel, *(p for _, p in video.kopien)):
+                self.belegt[ziel] = video.downloads[0].quellpfad
 
 
 def _lauf(u):
     if not hasattr(u, "_medien_lauf"):
         u._medien_lauf = _Lauf(u)
+    elif not u.dry_run:
+        # B kann zwischen zwei Batches Kurse verschoben und deren Statepfade aktualisiert haben.
+        u._medien_lauf.lader.state = lade(u.ablage)
+        u._medien_lauf._indexiere(u)
     return u._medien_lauf
 
 

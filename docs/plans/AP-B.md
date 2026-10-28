@@ -1,6 +1,6 @@
 # Plan AP B: PANDA-Parser und Adapterlogik
 
-Status: Entwurf 2026-10-27 · Grundlage: [spec.md](../spec.md), [request-policy.md](../request-policy.md)
+Status: offline umgesetzt 2026-10-28, Code-Review ausstehend · Grundlage: [spec.md](../spec.md), [request-policy.md](../request-policy.md)
 (Sicherheitsvertrag), [notes-from-spec.md](notes-from-spec.md) §1 PANDA und §5, [decisions.md](../decisions.md),
 [nebenwirkungen.md](../nebenwirkungen.md), umgesetzter Code von AP A (`src/panda_sync/`, Stand `3f7f263`),
 abgestimmt mit [AP-C.md](AP-C.md) §2.1/§2.2 und [AP-E.md](AP-E.md) §2.2; Entscheidungen D49–D54.
@@ -332,3 +332,105 @@ geprüft.
   (`test(fixtures):`, `feat(panda):`, `test(panda):`, `docs:`) mit der Attributionszeile aus der Sitzung.
 - In `notes-from-spec.md` §1 PANDA ist auf diesen Plan verwiesen, und `.local/agents/plan.md` ist aktualisiert.
   Abweichungen stehen unter „Abweichungen bei der Umsetzung“ in dieser Datei.
+
+## 10. Abweichungen bei der Umsetzung und Nachweise
+
+- D53 wurde separat unabhängig reviewt und als `086ca1b` vor jedem Adaptercode committet.
+  Der Orchestrator beauftragte anschließend einen vollständigen gestagten Snapshot; die
+  schrittweisen Implementierungscommits aus §4 entfallen in dieser Übergabe.
+- `beautifulsoup4==4.15.0` verwendet `html.parser`; der Pin ist mit D abgestimmt.
+  Die Runtime-Positivliste ergänzt ausschließlich `beautifulsoup4` und `soupsieve`.
+- Getrennte gespeicherte Kurs-HTML- und `get_state`-Snapshots sind nicht deckungsgleich:
+  35 gegenüber 33 und 24 gegenüber 22 Aktivitäten, im ersten Paar auch eine zusätzliche HTML-Aktivität.
+  Die unveränderte strenge Regel lehnt beide Paare ab. Die separat bezeichneten
+  `*_rekonstruiert.html` sind synthetisch und dienen nur dem positiven Parsernachweis.
+  `herkunft.json` hält Herkunft, Beobachtung und `[V]` fest; der Live-Abgleich bleibt F.
+  Weitere synthetische Varianten entstehen ausdrücklich in `tests/hilfen/panda_routen.py`
+  und in den Tests. Das P3-Fixture bewahrt die rohe Profilzeitzone `Europa/Berlin`.
+- Der gemeinsame ID-Abgleich nutzt vorhandene `kurse`, `cmids` und `lv_nummern` aus der
+  ignorierten Map; zusätzliche Abschnitte, Kontexte und Diskussionen wurden in zwei mit D
+  abgestimmten exklusiven Schreibblöcken ergänzt. Die Originalzuordnung bleibt lokal.
+- `PandaQuelle` nimmt für G optional `kurs_optionen` (Kurs-ID → Optionen, hier nur `semester`)
+  und die gemergten `Semestergrenze`-Werte an. `jetzt` erlaubt den reproduzierbaren Offline-Lauf.
+  `bestaetigte_dateien` enthält nach dem Lauf je Kurs die Vereinigung der bestätigten
+  Pfade aus `verarbeite` und `kodiere_ausstehende` für G. Löschfreigaben bleiben leer.
+  Die C-Zielpfade enthalten nur erfolgreich gelesene Studierendenkurse; die eindeutige
+  Kurzname→Kurs-ID-Tabelle enthält dagegen alle gelesenen Kurse. So kann C auch ein nur
+  über ICS-Kategorie erkanntes Lehrendenereignis verwerfen, statt es als allgemeinen Termin abzulegen.
+- **C-Schnittstellenkorrektur, ausdrücklich vom Orchestrator freigegeben:** Der erste
+  identische Zweitlauf änderte ausschließlich die mtime bytegleicher C-Termindateien.
+  `termine.speicher.schreibe` vergleicht deshalb die endgültigen kanonisierten JSON-Bytes
+  für State und Nutzdatei und schreibt nur Abweichendes. Vor jedem möglichen No-op wirken
+  Modell-, Secret-, Pfad-, Symlink- und Namensprüfungen. Lokale Änderungen und fehlende
+  Nutzdateien werden weiterhin repariert; State bleibt vor Data. A und öffentliche C-Signaturen
+  bleiben unverändert. Gegenproben stehen in `tests/termine/test_speicher.py`.
+- Die Architektur-Gegenproben verwenden nach der vorgesehenen Paketumstellung
+  `quellen/panda/__init__.py`. Der frühere CLI-Stublauf prüft jetzt einen kontrollierten
+  Loginfehler ohne echten Netzwerkzugriff. `testserver.py` bleibt unverändert.
+
+Die folgenden Tests bilden jede Zeile aus §7 ab. Alle Pfade beginnen bei `tests/`;
+die Prüfung läuft offline gegen den produktiven PolicyClient und den vorhandenen Loopback-Server.
+Ohne genanntes Verzeichnis liegen die Testdateien unter `tests/quellen/panda/`.
+
+| Zeile aus §7 | Konkreter Nachweis |
+|---|---|
+| D38 / vier Rollenfälle | `quellen/panda/test_rolle.py`; `test_lauf_panda.py::test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler`, `::test_bearbeiten_schalter_nach_rolle_ueberspringt`, `::test_ics_lehrendenkurs_auch_ohne_monatsmetadaten_nirgends_exportieren` |
+| D53 / verborgene Dashboard-Kurse | `test_kursliste.py::test_paging_auch_dashboard_verborge_kurse`; E2E prüft, dass `all` nie gesendet wird |
+| S2 / Präferenzen | `test_ankuendigungen.py::test_praeferenz_vor_erstem_p6`, `::test_fehlgeschlagene_praeferenz_niemals_als_vorpruefung_wiederverwenden`, `::test_unbekannte_praeferenzstruktur_stoppt_vor_forum` |
+| News-Paging / Nicht-News | `test_ankuendigungen.py::test_news_paging_drei_diskussionen_anhaenge_und_batch`, `::test_nicht_news_nur_metadaten_und_praeferenz_einmal_pro_lauf` |
+| D42 / Quiz | `test_sperren.py::test_quiz_workshop_nur_metadaten_und_keine_lang_requests`; `test_lauf_panda.py::test_d40_bewertung_feedback_eigene_datei_review_bewahren_und_aktualisieren` |
+| N-27 / Workshop | `test_sperren.py::test_quiz_workshop_nur_metadaten_und_keine_lang_requests` |
+| D39/D43/D47 / strenges A1 | `test_rolle.py::test_positive_rolle_und_strenges_a1`; `test_assign.py::test_assign_eigene_dateien_und_daten`; `test_sperren.py::test_kein_assign_bei_widerspruch_der_zwei_a1_quellen` |
+| D40 / Erhalt und Update | `test_lauf_panda.py::test_d40_bewertung_feedback_eigene_datei_review_bewahren_und_aktualisieren` |
+| O13 / eigene Abgabe und unbekannte Struktur | `test_assign.py`; `test_aktivitaeten.py::test_redigierte_aktivitaetsfixtures_produktiv_parsen` |
+| D33 / Abgabeordner nur einmal | `test_schreiben.py::test_schreiben_stabile_ids_labels_und_idempotenz` |
+| D35 / Passwortablauf und Warnung | `test_sitzung.py::test_p2_abbruch_ohne_folgerequest`, `::test_p2_warnung_geht_weiter` |
+| N-18 / kein zweites P2 | `test_sitzung.py::test_login_einmal_und_secrets`, `::test_login_timeout_kein_retry`, `::test_p2_abbruch_ohne_folgerequest` |
+| O10 / unbekanntes Formular | `test_sitzung.py::test_unbekanntes_login_feld_stoppt_vor_p2` |
+| Kein `lang` | `test_sperren.py::test_quiz_workshop_nur_metadaten_und_keine_lang_requests` (Kurs und Aufgabe); `test_aktivitaeten.py::test_youtube_im_label_und_keine_lang_links` |
+| H1/S4 / Lesefehler, Sitzung, Listenabbruch | `test_lauf_panda.py::test_fehlgeschlagene_seite_kurs_unveraendert`; `test_sitzung.py::test_ajax_sitzungsverlust`, `::test_sitzung_verloren_redirect_nicht_verfolgt`; `test_sperren.py::test_kursliste_abbruch_keine_stille_vollstaendigkeit` |
+| Struktur / stabile ID | `test_struktur.py`; `test_schreiben.py::test_schreiben_stabile_ids_labels_und_idempotenz` (Umbenennung, Reihenfolge, Erhalt und verschobene Medien-Statepfade) |
+| Aktivitätsseiten und Medien | `test_aktivitaeten.py` (200/303, Ordner-Unterpfade, Bild, ViMP und YouTube); `test_assign.py` |
+| Produktive P7/V1/Y-Herkunft und Δ0 | `test_aktivitaeten.py::test_seiten_und_medienherkunft`, `::test_youtube_im_label_und_keine_lang_links`; `netz/test_client.py` |
+| E-Abschluss und bestätigte Dateien | `test_lauf_panda.py::test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler`, `::test_kodierfehler_nur_betroffener_kurs` |
+| D49/C-8 / vier Aufgabenzustände | `test_termine_roh.py::test_vier_assignment_zustaende_und_zweistufiges_c_gate` |
+| C-Kalenderkette / zweistufige Übergabe / ∅ | `test_sitzung.py::test_kalender_nur_redirect_exporttoken_nicht_zurueckgegeben`; `test_termine_roh.py`; `test_lauf_panda.py::test_einfacher_lauf_produktives_ce_und_integritaet` |
+| S3 / Secrets und kanonische Links | `test_lauf_panda.py::test_secrets_aus_allem_ausgegebenen_entfernt`; `ausgabe/test_markdown.py`; `test_sitzung.py::test_unbekanntes_exporttoken_stoppt_vor_p10` |
+| Semester / laufender Langzeitkurs | `test_semester.py::test_prioritaet_override_kuerzel_startdatum`; vier Kurse im E2E mit `state.kurse.inprogress` |
+| D46 / technische Zustände ohne verbotene Handlung | Einzel-/Gruppen-Assignment in `test_assign.py`; Request-Negativliste in `test_sperren.py`; Client-Cookie-/Präferenzgrenzen in `netz/test_client.py` |
+| Policy-IDs im regulären Lauf | `test_lauf_panda.py::test_einfacher_lauf_produktives_ce_und_integritaet` |
+
+Zusätzlich sichern `test_lauf_panda.py::test_zweiter_lauf_kein_byte_und_keine_mtime_geaendert`
+und die C-Speicherregression die Idempotenz. Fixture-Manifest, Größen, Script-Reduktion und
+Hook-Muster prüft `test_fixtures_sauber.py`; Namen, Eigenname und Original-IDs werden vor
+dem Freeze lokal gegen die vollständige gemeinsame Map/Denylist geprüft.
+
+### Reviewkorrekturen APB-R1–R6
+
+Das unabhängige Erstreview `b1a04daf` war nicht mergebar. Alle fünf Medium-Befunde
+wurden auf dem gebundenen Originalstand zuerst rot reproduziert und gezielt korrigiert:
+
+| Befund | Korrektur / Gegenprobe |
+|---|---|
+| APB-R1 | Nach sämtlichen Ordnerbewegungen wird jeder Ausgabepfad vor Lesen oder No-op erneut durch die Ablage geprüft. Ein übernommener bytegleicher externer Symlink wird vor dem Lesen abgelehnt; normale Bewegung und unveränderter Dateiinhalt bleiben erlaubt. `test_review_regressionen.py::test_r1_verschobene_ausgabe_vor_noop_erneut_pruefen` |
+| APB-R2 | Nullable fehlende Präferenzen bleiben fehlend: Experimental-UI aus, Displaymodus nach dem belegten Site-Default aus Policy §3.2. Explizite Experimental-UI bzw. Displaymodus `4` sperren P6 weiter; keine Präferenzsetter. `::test_r2_fehlende_praeferenzen_im_vollpfad` |
+| APB-R3 | Bereits aus P4 gelesene Beschreibungen aller Aktivitäten stehen mit Aktivitätsüberschrift in den Abschnittsanweisungen. Ihre Medien gehören in den Aktivitätsordner, Label-Medien weiter in den Abschnitt. P5-Detailanweisungen bleiben unabhängig erhalten, auch nach einer Bewertung; Quiz-/Review-Seiten bleiben gesperrt. `::test_r3_p4_beschreibungen_aller_aktivitaeten_ohne_detailverlust` |
+| APB-R4 | Ein zulässiges YouTube-Einzelvideo hinter P5-URL-Redirect erhält einen Medienauftrag mit P5-Herkunft. Externe Nichtvideos und reine Playlistseiten bleiben nur Linkdaten. Ein explizites `watch?v=…&list=…` bleibt nach bestehendem E-Vertrag ein kanonisiertes Einzelvideo mit `noplaylist=True`. `::test_r4_url_redirect_videoauftrag_oder_nur_linkdaten`, `::test_r4_youtube_redirect_mit_produktivem_e_exportiert_video` |
+| APB-R5 | E aktualisiert den persistierten Bestand und seine Pfadindizes zwischen Batches; die laufende Video-/Kopierqueue bleibt erhalten. Teile und YouTube-Spuren werden nach einer Bewegung eindeutig über gespeichertes Ziel **und** Quellidentität wiedergefunden. Bestehende opake Teilkeys bleiben erhalten; Format-, Validator-, Hash-, Pfad- und Secretprüfungen gelten weiter. `::test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung`, `::test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten`; E-Guardfälle in `medien/test_download.py::test_bewegter_teil_bleibt_eindeutig_ressourcengebunden_und_geprueft` |
+
+R5 erweitert den vom Orchestrator ausdrücklich freigegebenen Scope eng auf
+`medien/sync.py` und den privaten Teil-Lookup in `medien/download.py`, auch für
+YouTube-Spuren nach Encoderfehler. Öffentliche B/C/E-Signaturen, Stateformat, A und
+D bleiben unverändert. Die produktiven Mehrlaufproben bewegen den zweiten Kurs erst
+nach dem ersten E-Aufruf und prüfen Inhalte, Pfade, State, Teil-Cleanup, Queue sowie
+getrennte Request-, gelesene Body- und Kodierzähler. Bestehender unveränderter Bestand
+behält Bytes und mtime; ein normaler unveränderter Kontrolllauf kodiert nicht erneut.
+
+Der unabhängige Re-Review bestätigte R1–R5 und fand APB-R6: Nach A→B-Bewegung
+konnte ein neuer Auftrag an A den weiterhin B gehörenden Standardschlüssel übernehmen
+oder dessen Teil löschen. Der private Lookup lehnt nun einen anderweitig zielgebundenen
+Fallback vor Netzwerkzugriff ab. Normale Quellenwechsel am gleichen Ziel bleiben erlaubt.
+`medien/test_download.py::test_teilfallback_bewahrt_verschobenen_fremden_bestand` prüft
+beide Quellvarianten, Δ0 bei Ablehnung, unveränderte Teile/State/Nutzdatei und anschließend
+erfolgreiche Wiederaufnahme an B; die dritte Variante prüft den legitimen Quellenwechsel.
+Keine API-, Schema- oder Konfigurationsänderung; eng vom Orchestrator autorisiert.

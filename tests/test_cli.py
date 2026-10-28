@@ -77,12 +77,18 @@ def test_ohne_secret_exit_4_vor_jedem_request(wurzel, quelle, monkeypatch):
     assert not (wurzel / "state" / "state.json").exists()
 
 
-def test_mit_secret_leere_adapter_exit_1(wurzel, monkeypatch, tmp_path_factory):
+def test_mit_secret_loginfehler_exit_1(wurzel, monkeypatch, tmp_path_factory):
+    from panda_sync.netz.antwort import NetzFehler
+
+    def timeout(*a, **kw):
+        raise NetzFehler("timeout")
+
+    monkeypatch.setattr("panda_sync.netz.transport.Transport.sende", timeout)
     datei = tmp_path_factory.mktemp("secret") / "uni_zugang"
     datei.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
     monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(datei))
     assert cli.main(["--quelle", "panda"]) == 1
-    assert any(z.get("fehler") == Fehler.NICHT_UMGESETZT and z.get("quelle") == "panda" for z in _log(wurzel))
+    assert any(z.get("fehler") == Fehler.LOGIN_FEHLGESCHLAGEN and z.get("quelle") == "panda" for z in _log(wurzel))
 
 
 class _Quelle:

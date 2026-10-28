@@ -1,0 +1,694 @@
+{
+ "course": {
+  "id": "980011",
+  "editmode": false,
+  "sectionlist": [
+   "9700001",
+   "9700002",
+   "9700003",
+   "9700004",
+   "9700005",
+   "9700006",
+   "9700007",
+   "9700008",
+   "9700009",
+   "9700010",
+   "9700011",
+   "9700012",
+   "9700013",
+   "9700014",
+   "9700015",
+   "9700016",
+   "9700017",
+   "9700018",
+   "9700019",
+   "9700020",
+   "9700021",
+   "9700022"
+  ],
+  "unbekannt": true
+ },
+ "section": [
+  {
+   "number": 0,
+   "visible": true,
+   "component": null,
+   "id": "9700001",
+   "title": "Abschnitt 1",
+   "cmlist": [
+    "9900005",
+    "9900006"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 2,
+   "visible": true,
+   "component": null,
+   "id": "9700002",
+   "title": "Abschnitt 2",
+   "cmlist": [
+    "9900007",
+    "9900008",
+    "9900009",
+    "9900010",
+    "9900011",
+    "9900012",
+    "9900013",
+    "9900014",
+    "9900015",
+    "9900016",
+    "9900017",
+    "9900018",
+    "9900019",
+    "9900020",
+    "9900021"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 3,
+   "visible": true,
+   "component": null,
+   "id": "9700003",
+   "title": "Abschnitt 3",
+   "cmlist": [
+    "9900022",
+    "9900023",
+    "9900024"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 4,
+   "visible": true,
+   "component": null,
+   "id": "9700004",
+   "title": "Abschnitt 4",
+   "cmlist": [
+    "9900025",
+    "9900026"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 5,
+   "visible": true,
+   "component": null,
+   "id": "9700005",
+   "title": "Abschnitt 5",
+   "cmlist": [],
+   "unbekannt": true
+  },
+  {
+   "number": 6,
+   "visible": true,
+   "component": null,
+   "id": "9700006",
+   "title": "Abschnitt 6",
+   "cmlist": [
+    "9900027"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 7,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700007",
+   "title": "Abschnitt 7",
+   "cmlist": [
+    "9900028",
+    "9900029",
+    "9900030",
+    "9900031"
+   ],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 8,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700008",
+   "title": "Abschnitt 8",
+   "cmlist": [
+    "9900032",
+    "9900033",
+    "9900034"
+   ],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 9,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700009",
+   "title": "Abschnitt 9",
+   "cmlist": [
+    "9900035",
+    "9900036",
+    "9900037"
+   ],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 10,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700010",
+   "title": "Abschnitt 10",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 11,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700011",
+   "title": "Abschnitt 11",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 12,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700012",
+   "title": "Abschnitt 12",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 13,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700013",
+   "title": "Abschnitt 13",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 14,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700014",
+   "title": "Abschnitt 14",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 15,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700015",
+   "title": "Abschnitt 15",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 16,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700016",
+   "title": "Abschnitt 16",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 17,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700017",
+   "title": "Abschnitt 17",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 18,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700018",
+   "title": "Abschnitt 18",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 19,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700019",
+   "title": "Abschnitt 19",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 20,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700020",
+   "title": "Abschnitt 20",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 21,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700021",
+   "title": "Abschnitt 21",
+   "cmlist": [],
+   "unbekannt": true,
+   "parentsectionid": "9700002"
+  },
+  {
+   "number": 22,
+   "visible": true,
+   "component": "mod_subsection",
+   "id": "9700022",
+   "title": "Abschnitt 22",
+   "cmlist": [
+    "9900038",
+    "9900039"
+   ],
+   "unbekannt": true,
+   "parentsectionid": "9700004"
+  }
+ ],
+ "cm": [
+  {
+   "module": "forum",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900005",
+   "sectionid": "9700001",
+   "name": "Aktivität 1",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "forum",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900006",
+   "sectionid": "9700001",
+   "name": "Aktivität 2",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900007",
+   "sectionid": "9700002",
+   "name": "Aktivität 3",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700007"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900008",
+   "sectionid": "9700002",
+   "name": "Aktivität 4",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700008"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900009",
+   "sectionid": "9700002",
+   "name": "Aktivität 5",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700009"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900010",
+   "sectionid": "9700002",
+   "name": "Aktivität 6",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700010"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900011",
+   "sectionid": "9700002",
+   "name": "Aktivität 7",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700011"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900012",
+   "sectionid": "9700002",
+   "name": "Aktivität 8",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700012"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900013",
+   "sectionid": "9700002",
+   "name": "Aktivität 9",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700013"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900014",
+   "sectionid": "9700002",
+   "name": "Aktivität 10",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700014"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900015",
+   "sectionid": "9700002",
+   "name": "Aktivität 11",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700015"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900016",
+   "sectionid": "9700002",
+   "name": "Aktivität 12",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700016"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900017",
+   "sectionid": "9700002",
+   "name": "Aktivität 13",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700017"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900018",
+   "sectionid": "9700002",
+   "name": "Aktivität 14",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700018"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900019",
+   "sectionid": "9700002",
+   "name": "Aktivität 15",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700019"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900020",
+   "sectionid": "9700002",
+   "name": "Aktivität 16",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700020"
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900021",
+   "sectionid": "9700002",
+   "name": "Aktivität 17",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700021"
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900022",
+   "sectionid": "9700003",
+   "name": "Aktivität 18",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "assign",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900023",
+   "sectionid": "9700003",
+   "name": "Aktivität 19",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "assign",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900024",
+   "sectionid": "9700003",
+   "name": "Aktivität 20",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "subsection",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": true,
+   "id": "9900025",
+   "sectionid": "9700004",
+   "name": "Aktivität 21",
+   "modname": "Modul",
+   "unbekannt": true,
+   "delegatesectionid": "9700022"
+  },
+  {
+   "module": "assign",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900026",
+   "sectionid": "9700004",
+   "name": "Aktivität 22",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900027",
+   "sectionid": "9700006",
+   "name": "Aktivität 23",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900028",
+   "sectionid": "9700007",
+   "name": "Aktivität 24",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900029",
+   "sectionid": "9700007",
+   "name": "Aktivität 25",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900030",
+   "sectionid": "9700007",
+   "name": "Aktivität 26",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "vimp",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900031",
+   "sectionid": "9700007",
+   "name": "Aktivität 27",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900032",
+   "sectionid": "9700008",
+   "name": "Aktivität 28",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900033",
+   "sectionid": "9700008",
+   "name": "Aktivität 29",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "vimp",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900034",
+   "sectionid": "9700008",
+   "name": "Aktivität 30",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900035",
+   "sectionid": "9700009",
+   "name": "Aktivität 31",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900036",
+   "sectionid": "9700009",
+   "name": "Aktivität 32",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "vimp",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900037",
+   "sectionid": "9700009",
+   "name": "Aktivität 33",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "forum",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900038",
+   "sectionid": "9700022",
+   "name": "Aktivität 34",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "grouptool",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900039",
+   "sectionid": "9700022",
+   "name": "Aktivität 35",
+   "modname": "Modul",
+   "unbekannt": true
+  }
+ ]
+}

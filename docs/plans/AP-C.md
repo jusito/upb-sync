@@ -46,7 +46,7 @@ Health H2/H3, Erstlauf-Regel, Lösch- und Aufbewahrungsentscheidung (G); ICS-Aus
   bleibt es also erhalten.
 - C-9 Maßgeblicher Bestand jeder Termindatei ist ihre Kopie unter `state/termine/<schlüssel>.json`
   (`kurs-<courseid>`, `allgemein-<semester>`, für D `stundenplan-<semester>`), nicht die Datei in
-  `data/`. Jeder Lauf schreibt `data/…/termine.json` daraus neu; so werden lokale Änderungen und
+  `data/`. Jeder Lauf prüft `data/…/termine.json` dagegen und schreibt Abweichungen neu; so werden lokale Änderungen und
   Löschungen in `data/` zurückgesetzt, auch bei nur behaltenen Terminen (Garantie 4, spec.md §5.2).
 - C-10 C löscht nur mit ausdrücklicher Freigabe des Aufrufers (§2.2). Bis G sie nach vollständigem
   Lesen und H1–H4 erteilt, ist sie leer: Gelieferte Termine werden ergänzt und aktualisiert, kein
@@ -405,3 +405,18 @@ später decken beide Kalenderquellen das alte Event, liefern es aber nicht;
 HTML ist dann unvollständig. Geprüft werden die richtige Herkunft im
 ersten Lauf und der Erhalt im zweiten Lauf. Die Kontrollprobe setzt die
 korrekte HTML-Herkunft manuell und bestätigt denselben Löschschutz.
+
+### Schnittstellenkorrektur aus AP B: identische Ausgabe (2026-10-28)
+
+Der vollständige B-Zweitlauf reproduzierte eine Verletzung von AP-B §4 Schritt 13:
+`termine.speicher.schreibe` ersetzte auch bytegleiche Termindateien und änderte ihre mtime.
+Der Orchestrator hat die enge Korrektur in B ausdrücklich freigegeben: Vergleich der
+endgültigen kanonisierten JSON-Bytes je State- und Nutzdatei, Schreiben nur bei Abweichung.
+Die öffentlichen Aufrufe, A.Ablage und das Terminmodell bleiben unverändert.
+
+Modell-/Struktur-/Secretprüfung sowie Pfad-, Symlink-, Wurzel- und Namensprüfung wirken
+auch vor einem No-op. Die Reihenfolge State vor Data bleibt erhalten; veränderte oder
+gelöschte lokale Nutzdateien werden weiter aus dem maßgeblichen Bestand repariert.
+`test_speicher.py` ergänzt dafür Idempotenz, Reparatur, Schreibreihenfolge und Guard-Gegenproben;
+`test_lauf_panda.py` prüft den vollständigen identischen Zweitlauf. Die bisherigen Prüfungen
+für gesperrten Bestand gelten weiter. Diese Erweiterung gehört zum unabhängigen B-Review.

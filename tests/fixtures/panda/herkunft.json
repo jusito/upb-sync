@@ -1,0 +1,87 @@
+{
+ "ajax/state_unterabschnitte.json": {
+  "quelle": "announcements_.har Antwort #59",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "ajax/state_kurs.json": {
+  "quelle": "announcements_.har Antwort #149",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/kurs_unterabschnitte.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28",
+  "abgleich": {
+   "get_state_cms": 35,
+   "html_cms": 33,
+   "beobachtung": "Snapshots nicht deckungsgleich; negativer Test"
+  }
+ },
+ "html/kurs_unterabschnitte_rekonstruiert.html": {
+  "quelle": "synthetisch rekonstruiert [V] aus zugehörigem get_state; ersetzt keine echte Kursseite",
+  "synthetisch": true,
+  "datum": "2026-10-28"
+ },
+ "html/kurs.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28",
+  "abgleich": {
+   "get_state_cms": 24,
+   "html_cms": 22,
+   "beobachtung": "Snapshots nicht deckungsgleich; negativer Test"
+  }
+ },
+ "html/kurs_rekonstruiert.html": {
+  "quelle": "synthetisch rekonstruiert [V] aus zugehörigem get_state; ersetzt keine echte Kursseite",
+  "synthetisch": true,
+  "datum": "2026-10-28"
+ },
+ "html/kurs_seminar.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/folder.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/assign.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/forum.html": {
+  "quelle": "redigierte HTML-Kopie; Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/resource_video.html": {
+  "quelle": "pdf_und_video.har Antwort #2",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/vimp.html": {
+  "quelle": "aswe_lecture1_video.har Antwort #24",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "ajax/timeline.json": {
+  "quelle": "announcements_.har Antwort #78; Auswahl, Freitext ersetzt",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "html/my_courses.html": {
+  "quelle": "announcements_.har Antwort #62; nur body-ID und reduzierte M.cfg",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "http/resource_redirect.json": {
+  "quelle": "synthetisch [V]: Ressourcen-303 nach AP-B §5.1; keine HAR-Header gelesen",
+  "synthetisch": true,
+  "datum": "2026-10-28"
+ }
+}

@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from panda_sync.ablage.ablage import Ablage, SecretInAusgabe
+from panda_sync.ablage.ablage import Ablage, PfadUngueltig, SecretInAusgabe
 from panda_sync.ausgabe.log import Log
 from panda_sync.geheim.register import SecretRegister
 from panda_sync.termine.modell import Quelle, Teilquelle, Typ
@@ -96,3 +96,91 @@ def test_schnittstelle_d_und_dry_run(tmp_path):
     schreibe(ablage,register,'stundenplan-WS2026-27',pfad,[p,r])
     assert not pfad.exists()
     assert len(ablage.geplant) == 2
+
+
+def test_identische_kanonisierte_bytes_bewahren_state_und_data_mtime(tmp_path):
+    ablage,register,_,_ = ablage_fuer(tmp_path)
+    pfad=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
+    original=termin(titel='Beispiel https://panda.uni-paderborn.de/course/view.php?id=980001&sesskey=EXAMPLE')
+    schreibe(ablage,register,'kurs-980001',pfad,[original])
+    state=tmp_path/'state/termine/kurs-980001.json'
+    vorher={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in (state,pfad)}
+    # Unterschiedliche Quell-URL, identische endgültige Ausgabe.
+    gleich=replace(original,titel=original.titel.replace('EXAMPLE','OTHER_EXAMPLE'))
+    schreibe(ablage,register,'kurs-980001',pfad,[gleich])
+    assert vorher=={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in vorher}
+
+
+@pytest.mark.parametrize('aktion',['veraendert','geloescht'])
+def test_noop_repariert_lokale_data_weiter(tmp_path,aktion):
+    ablage,register,_,_=ablage_fuer(tmp_path)
+    pfad=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
+    schreibe(ablage,register,'kurs-980001',pfad,[termin()])
+    state=tmp_path/'state/termine/kurs-980001.json'
+    vorher=(state.read_bytes(),state.stat().st_mtime_ns)
+    if aktion=='veraendert':
+        pfad.write_bytes(b'Lokale Aenderung')
+    else:
+        pfad.unlink()
+    schreibe(ablage,register,'kurs-980001',pfad,[termin()])
+    assert pfad.read_bytes()==vorher[0]
+    assert (state.read_bytes(),state.stat().st_mtime_ns)==vorher
+
+
+@pytest.mark.parametrize('guard',['secret_name','secret_inhalt','symlink_datei','symlink_parent','fremde_wurzel','struktur'])
+def test_gleichheit_umgeht_keinen_guard(tmp_path,guard):
+    ablage,register,_,_=ablage_fuer(tmp_path)
+    pfad=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
+    t=termin(titel='Vertraulicher Titel')
+    schreibe(ablage,register,'kurs-980001',pfad,[t])
+    vorher=pfad.read_bytes()
+    error=PfadUngueltig
+    if guard=='secret_name':
+        register.merke('WS2026-27')
+        error=SecretInAusgabe
+    elif guard=='secret_inhalt':
+        register.merke('Vertraulicher Titel')
+        error=SecretInAusgabe
+    elif guard=='symlink_datei':
+        target=tmp_path/'kopie.json'
+        pfad.rename(target)
+        pfad.symlink_to(target)
+    elif guard=='symlink_parent':
+        target=tmp_path/'kopie'
+        pfad.parent.rename(target)
+        pfad.parent.symlink_to(target,target_is_directory=True)
+    elif guard=='fremde_wurzel':
+        ablage.wurzel=tmp_path/'andere_wurzel'
+    else:
+        object.__setattr__(t,'id','unbekannt')
+        error=ValueError
+    with pytest.raises(error):
+        schreibe(ablage,register,'kurs-980001',pfad,[t])
+    assert pfad.read_bytes()==vorher
+
+
+def test_state_vor_data_und_fehler_stoppt_data(tmp_path,monkeypatch):
+    ablage,register,_,_=ablage_fuer(tmp_path)
+    pfad=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
+    schreibe(ablage,register,'kurs-980001',pfad,[termin()])
+    state=tmp_path/'state/termine/kurs-980001.json'
+    original=ablage.schreibe_json
+    calls=[]
+
+    def aufzeichnen(p,d):
+        calls.append(p)
+        original(p,d)
+
+    monkeypatch.setattr(ablage,'schreibe_json',aufzeichnen)
+    schreibe(ablage,register,'kurs-980001',pfad,[termin(titel='Neu')])
+    assert calls==[state,pfad]
+    vorher=pfad.read_bytes()
+
+    def kaputt(p,d):
+        assert p==state
+        raise OSError
+
+    monkeypatch.setattr(ablage,'schreibe_json',kaputt)
+    with pytest.raises(OSError):
+        schreibe(ablage,register,'kurs-980001',pfad,[termin(titel='Noch neuer')])
+    assert pfad.read_bytes()==vorher

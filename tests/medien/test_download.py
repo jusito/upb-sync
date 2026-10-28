@@ -62,6 +62,125 @@ def test_ohne_herkunft_delta0(netz, lader):
     assert stand == netz.stand()
 
 
+@pytest.mark.parametrize('fall',['gleich','andere_quelle','anderes_ziel','validator','mehrdeutig',
+                                 'symlink','secret_name','ungueltiger_schluessel'])
+def test_bewegter_teil_bleibt_eindeutig_ressourcengebunden_und_geprueft(netz,lader,fall):
+    from urllib.parse import urlsplit
+    from hilfen.medien_routen import range_route
+    from panda_sync.ablage.ablage import PfadUngueltig, SecretInAusgabe
+    from panda_sync.netz.antwort import NetzFehler
+
+    l,a=lader
+    alt=a.wurzel/'data/alt__1/x.pdf'
+    ziel=a.wurzel/'data/neu__1/x.pdf'
+    a.schreibe(alt,b'Alter Bestand')
+    daten=b'a'*200000
+    teile_ordnung=urlsplit(P7_URL)
+    route_key=('GET',teile_ordnung.hostname,teile_ordnung.path)
+    netz.server.routen[route_key]=range_route(daten,abbruch_nach=100000)
+    with pytest.raises(NetzFehler):
+        l.lade(P7_URL,1,alt)
+    (key,)=l.state.teile
+    teil=a.wurzel/'state/teile'/(key+'.teil')
+    bestand=teil.read_bytes()
+    assert len(bestand)==65536
+    a.platziere(ziel.parent,'__1')
+    l.state.teile[key]['ziel']=str(ziel.relative_to(a.wurzel))
+    anfrage=P7_URL
+    neu=daten
+    if fall=='andere_quelle':
+        anfrage=P7_URL.replace('Blatt%201','fremde_quelle')
+        netz.kontext.merke_link(anfrage,Herkunft('P5',1))
+        neu=b'b'*200000
+    if fall=='anderes_ziel':
+        l.state.teile[key]['ziel']='data/anderes__2/x.pdf'
+    if fall=='mehrdeutig':
+        l.state.teile['f'*16]=dict(l.state.teile[key])
+    if fall=='symlink':
+        extern=a.wurzel.parent/(a.wurzel.name+'-teil')
+        extern.write_bytes(bestand)
+        teil.unlink()
+        teil.symlink_to(extern)
+    if fall=='secret_name':
+        netz.register.merke(key)
+    if fall=='ungueltiger_schluessel':
+        l.state.teile={'../fremd':l.state.teile[key]}
+    if fall=='validator':
+        neu=b'b'*200000
+    url=urlsplit(anfrage)
+    netz.server.routen[('GET',url.hostname,url.path)]=range_route(neu,etag='"v2"' if fall=='validator' else '"v1"')
+    vorher=netz.stand()
+    if fall in ('mehrdeutig','symlink','secret_name','ungueltiger_schluessel'):
+        error={'mehrdeutig':MedienFehler,'symlink':PfadUngueltig,'secret_name':SecretInAusgabe,
+               'ungueltiger_schluessel':PfadUngueltig}[fall]
+        with pytest.raises(error):
+            l.lade(anfrage,1,ziel)
+        assert netz.stand()==vorher and ziel.read_bytes()==b'Alter Bestand'
+    else:
+        r=l.lade(anfrage,1,ziel)
+        l.bestaetige(r,ziel)
+        assert ziel.read_bytes()==neu
+        ranges=[x.header['Range'] for x in netz.server.anfragen[vorher[1]:]]
+        assert ranges==(['bytes=65536-','bytes=0-'] if fall=='validator' else
+                        ['bytes=65536-'] if fall=='gleich' else ['bytes=0-'])
+        if fall in ('andere_quelle','anderes_ziel'):
+            assert teil.read_bytes()==bestand and key in l.state.teile
+        else:
+            assert not teil.exists() and key not in l.state.teile
+
+
+@pytest.mark.parametrize('fall',['gleiche_quelle','andere_quelle','quellenwechsel_gleiches_ziel'])
+def test_teilfallback_bewahrt_verschobenen_fremden_bestand(netz,lader,fall):
+    from urllib.parse import urlsplit
+    from hilfen.medien_routen import range_route
+    from panda_sync.netz.antwort import NetzFehler
+
+    l,a=lader
+    alt=a.wurzel/'data/alt__1/x.pdf'
+    ziel=a.wurzel/'data/neu__1/x.pdf'
+    a.schreibe(alt,b'Alter Bestand')
+    daten=b'a'*200000
+    url=urlsplit(P7_URL)
+    netz.server.routen[('GET',url.hostname,url.path)]=range_route(daten,abbruch_nach=100000)
+    with pytest.raises(NetzFehler):
+        l.lade(P7_URL,1,alt)
+    (key,)=l.state.teile
+    teil=a.wurzel/'state/teile'/(key+'.teil')
+    bestand=teil.read_bytes()
+    assert len(bestand)==65536
+    if fall!='quellenwechsel_gleiches_ziel':
+        a.platziere(ziel.parent,'__1')
+        l.state.teile[key]['ziel']=str(ziel.relative_to(a.wurzel))
+    vorher=dict(l.state.teile[key])
+    anfrage=P7_URL
+    if fall!='gleiche_quelle':
+        anfrage=P7_URL.replace('Blatt%201','andere_quelle')
+        netz.kontext.merke_link(anfrage,Herkunft('P5',1))
+        daten=b'b'*200000
+    url=urlsplit(anfrage)
+    netz.server.routen[('GET',url.hostname,url.path)]=range_route(daten)
+    stand=netz.stand()
+    if fall=='quellenwechsel_gleiches_ziel':
+        r=l.lade(anfrage,1,alt)
+        l.bestaetige(r,alt)
+        assert alt.read_bytes()==daten
+        assert netz.server.anfragen[-1].header['Range']=='bytes=0-'
+        assert not teil.exists() and key not in l.state.teile
+    else:
+        with pytest.raises(MedienFehler):
+            l.lade(anfrage,1,alt)
+        assert netz.stand()==stand
+        assert teil.read_bytes()==bestand and l.state.teile[key]==vorher
+        assert ziel.read_bytes()==b'Alter Bestand' and not alt.exists()
+        url=urlsplit(P7_URL)
+        netz.server.routen[('GET',url.hostname,url.path)]=range_route(b'a'*200000)
+        r=l.lade(P7_URL,1,ziel)
+        l.bestaetige(r,ziel)
+        assert ziel.read_bytes()==b'a'*200000
+        assert netz.server.anfragen[-1].header['Range']=='bytes=65536-'
+        assert not teil.exists() and key not in l.state.teile
+
+
 @pytest.mark.parametrize("etag", ['"v1"', None, 'W/"v1"'])
 def test_abbruch_und_wiederaufnahme(netz, lader, etag):
     from hilfen.medien_routen import range_route

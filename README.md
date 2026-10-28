@@ -3,11 +3,16 @@
 Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lokale Ablage.
 Verbindlich sind [docs/spec.md](docs/spec.md) und [docs/request-policy.md](docs/request-policy.md).
 
-PAUL und Uni-Web sind mit lokalen Fixtures und einem Loopback-Mock umgesetzt (AP D);
-Live-Login und weitere PAUL-Fakten bleiben AP F vorbehalten. Netzwerkgrenze, Secret-/Log-Vertrag,
-gemeinsames Terminmodell und Medienverarbeitung sind vorhanden. Der PANDA-Adapter folgt in AP B.
-Bis zur Health-/Löschsteuerung in AP G ergänzen und aktualisieren die D-Adapter Termine,
-entfernen aber keine bestehenden Termine.
+PANDA ist mit lokalen Fixtures und einem Loopback-Mock umgesetzt: Login, eingeschriebene
+Kurse einschließlich Dashboard-Ausblendungen, positiver Studierenden-Nachweis, Kursinhalte,
+Bewertungen, Ankündigungen sowie die Termin- und Medienübergabe. Ein PANDA-Lauf sendet die
+Requests aus der Request-Policy; Quiz- und Workshop-Seiten bleiben gesperrt.
+
+PAUL und Uni-Web sind ebenfalls mit lokalen Fixtures und einem Loopback-Mock umgesetzt (AP D).
+Netzwerkgrenze, Secret-/Log-Vertrag, gemeinsames Terminmodell und Medienverarbeitung sind vorhanden.
+Live-Abgleich einschließlich Live-Login und weiterer PAUL-Fakten bleibt AP F vorbehalten.
+Bis zur Health-/Löschsteuerung in AP G ergänzen und aktualisieren die Adapter Termine,
+entfernen aber keine bestehenden Termine. Aufbewahrung, Löschen und Zeitplan folgen in AP G.
 
 ## Start
 

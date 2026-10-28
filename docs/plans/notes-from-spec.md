@@ -10,6 +10,9 @@ hier und streichen sie dann. Verbindlich bleiben [spec.md](../spec.md) und
 
 ### PANDA
 
+Offline umgesetzt und mit konkreten Testnachweisen in [AP B](AP-B.md) §10 dokumentiert.
+Die folgenden Belege bleiben die Herkunft der Parserstruktur; der Live-Abgleich gehört AP F.
+
 - Login: GET `login/index.php` → `logintoken` aus dem Formular → POST mit
   `username`, `password`, `logintoken` → Redirect auf
   `login/index.php?testsession=<id>` → Ziel `/my/` nicht abrufen. Danach

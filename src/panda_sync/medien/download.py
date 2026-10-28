@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from panda_sync.ablage.ablage import Ablage
+from panda_sync.ablage.ablage import Ablage, PfadUngueltig
 from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.kontext import normalisiere
@@ -123,10 +123,27 @@ class Lader:
         self.ablage._teile(ziel, ("data",))
         return bool(eintrag and ziel.is_file() and sha256(ziel) == eintrag.sha256)
 
+    def _teilkey(self, ziel: Path, identitaet: str, key: str):
+        # Nach einem B-Ordnerwechsel darf der alte, ressourcengebundene Teil weiterleben.
+        rel = str(ziel.relative_to(self.ablage.wurzel))
+        passend = [k for k,v in self.state.teile.items()
+                   if v.get("ziel") == rel and v.get("quellidentitaet") == identitaet]
+        if len(passend) > 1:
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        if passend:
+            key = passend[0]
+            if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
+                raise PfadUngueltig
+        elif key in self.state.teile and self.state.teile[key].get("ziel") != rel:
+            # Der alte Standardschlüssel kann nach einer Bewegung einem anderen Ziel gehören.
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        return key
+
     def _teilzustand(self, ziel: Path, identitaet: str):
-        key = self.schluessel(ziel)
+        key = self._teilkey(ziel, identitaet, self.schluessel(ziel))
         teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
-        self.ablage._teile(teil, ("state",))
+        teile = self.ablage._teile(teil, ("state",))
+        self.ablage._pruefe_namen(*teile)
         vorher = self.state.teile.get(key, {})
         if vorher.get("quellidentitaet") != identitaet:
             vorher = {}
@@ -401,8 +418,10 @@ class Lader:
                 return [], versionen, False
             downloads = []
             for nr, (spur, erste, v) in enumerate(zip(spuren, antworten, versionen)):
-                key = self.schluessel(ziel.with_name(ziel.name + f".spur{nr}"))
+                key = self._teilkey(ziel, v["quellidentitaet"], self.schluessel(ziel.with_name(ziel.name + f".spur{nr}")))
                 teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
+                teile = self.ablage._teile(teil, ("state",))
+                self.ablage._pruefe_namen(*teile)
                 r = Download(
                     teil,
                     key,

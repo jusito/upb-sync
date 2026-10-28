@@ -1,0 +1,345 @@
+{
+ "course": {
+  "id": "980013",
+  "editmode": false,
+  "sectionlist": [
+   "9700023",
+   "9700024",
+   "9700025",
+   "9700026"
+  ],
+  "unbekannt": true
+ },
+ "section": [
+  {
+   "number": 0,
+   "visible": true,
+   "component": null,
+   "id": "9700023",
+   "title": "Abschnitt 1",
+   "cmlist": [
+    "9900040",
+    "9900041",
+    "9900042",
+    "9900043"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 1,
+   "visible": true,
+   "component": null,
+   "id": "9700024",
+   "title": "Abschnitt 2",
+   "cmlist": [
+    "9900004",
+    "9900044",
+    "9900045",
+    "9900046"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 2,
+   "visible": true,
+   "component": null,
+   "id": "9700025",
+   "title": "Abschnitt 3",
+   "cmlist": [
+    "9900047",
+    "9900048",
+    "9900003",
+    "9900049",
+    "9900050",
+    "9900051",
+    "9900052",
+    "9900053"
+   ],
+   "unbekannt": true
+  },
+  {
+   "number": 3,
+   "visible": true,
+   "component": null,
+   "id": "9700026",
+   "title": "Abschnitt 4",
+   "cmlist": [
+    "9900054",
+    "9900055",
+    "9900056",
+    "9900057",
+    "9900001",
+    "9900058",
+    "9900059",
+    "9900060"
+   ],
+   "unbekannt": true
+  }
+ ],
+ "cm": [
+  {
+   "module": "forum",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900040",
+   "sectionid": "9700023",
+   "name": "Aktivität 1",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "feedback",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900041",
+   "sectionid": "9700023",
+   "name": "Aktivität 2",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "forum",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900042",
+   "sectionid": "9700023",
+   "name": "Aktivität 3",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "url",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900043",
+   "sectionid": "9700023",
+   "name": "Aktivität 4",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "quiz",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900004",
+   "sectionid": "9700024",
+   "name": "Aktivität 5",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900044",
+   "sectionid": "9700024",
+   "name": "Aktivität 6",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900045",
+   "sectionid": "9700024",
+   "name": "Aktivität 7",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900046",
+   "sectionid": "9700024",
+   "name": "Aktivität 8",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900047",
+   "sectionid": "9700025",
+   "name": "Aktivität 9",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900048",
+   "sectionid": "9700025",
+   "name": "Aktivität 10",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "quiz",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900003",
+   "sectionid": "9700025",
+   "name": "Aktivität 11",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900049",
+   "sectionid": "9700025",
+   "name": "Aktivität 12",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900050",
+   "sectionid": "9700025",
+   "name": "Aktivität 13",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "folder",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900051",
+   "sectionid": "9700025",
+   "name": "Aktivität 14",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900052",
+   "sectionid": "9700025",
+   "name": "Aktivität 15",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900053",
+   "sectionid": "9700025",
+   "name": "Aktivität 16",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900054",
+   "sectionid": "9700026",
+   "name": "Aktivität 17",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900055",
+   "sectionid": "9700026",
+   "name": "Aktivität 18",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900056",
+   "sectionid": "9700026",
+   "name": "Aktivität 19",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900057",
+   "sectionid": "9700026",
+   "name": "Aktivität 20",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "quiz",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900001",
+   "sectionid": "9700026",
+   "name": "Aktivität 21",
+   "modname": "Modul",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900058",
+   "sectionid": "9700026",
+   "name": "Aktivität 22",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900059",
+   "sectionid": "9700026",
+   "name": "Aktivität 23",
+   "modname": "Datei",
+   "unbekannt": true
+  },
+  {
+   "module": "resource",
+   "visible": true,
+   "uservisible": true,
+   "hasdelegatedsection": false,
+   "id": "9900060",
+   "sectionid": "9700026",
+   "name": "Aktivität 24",
+   "modname": "Datei",
+   "unbekannt": true
+  }
+ ]
+}
