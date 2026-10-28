@@ -156,6 +156,14 @@ Nicht erlaubt: `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS` (D24), `ACTION`
 | Y2 | POST | `www.youtube.com` | `/youtubei/v1/player` | JSON-Body ohne Anmeldedaten |
 | Y3 | GET | `*.googlevideo.com` (Medieninfrastruktur von YouTube; Labelgrenze nach Regel 1) | `/videoplayback` | nur Medien-URLs aus dem Abruf des ausgewählten Videos im selben `yt-dlp`-Aufruf; `Range` erlaubt |
 
+- **Y3-Redirect-Nachtrag (Entwurf 2026-10-28, noch nicht freigegeben/implementiert):**
+  Zusätzlich zur direkten Y1/Y2-Herkunft darf ausschließlich der Client aus einer eigenen,
+  tatsächlich freigegebenen Y3-Redirectantwort deren exaktes aufgelöstes `Location`-Ziel ableiten.
+  Ein kurzlebiger Nachweis bindet Antwort, Ziel, Kette/Sprungzahl, aktiven Aufruf, Video und Kurs;
+  er ersetzt keinen allgemeinen Herkunftseintrag. Jeder Sprung bleibt ein vollständiger Y3-GET
+  nach §1.1–§1.6/§1.8, maximal fünf, nur auf den unveränderten Y3-Hosts/Pfad.
+  Angefragter `Range` und Encoding-Kontext (im Lader `identity`) bleiben erhalten; keine Cookies/Authorization.
+  Fehlender, fremder, verbrauchter oder nicht mehr passender Nachweis → kein Zielrequest.
 - Für Y1–Y3 gilt Regel 4 nicht, weil `yt-dlp` die Parameter selbst bildet.
   Stattdessen gilt: kein `Cookie`, kein `Authorization`, keine Cookie-Datei,
   keine Browser-Cookies, kein Konto.

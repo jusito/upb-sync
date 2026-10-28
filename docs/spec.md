@@ -201,6 +201,10 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
+- **Entwurf Y3-Redirects (noch nicht freigegeben/implementiert):** Nur nach dem gebundenen
+  Redirectnachweis aus request-policy.md §2.6 folgen. Bei Redirects bindet die Quellidentität
+  ursprüngliche und terminale URI einschließlich Query; ein Terminalwechsel erlaubt auch bei gleichem
+  ETag kein Zusammensetzen von Teilen. Der Einantwort-Fallback verwirft zuvor alle Probe-Bytes.
 - Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
   (Nutzer: „720p als Zielgrenze“, 2026-10-27, D56), im Container
