@@ -173,7 +173,7 @@ abgelegt. Eine geänderte signierte URI zählt konservativ als andere Ressource:
 
 - `DateiEintrag.quellidentitaet` bindet den bestätigten Datei-Validator; pro YouTube-Spur trägt auch
   `spuren[]` einen eigenen Digest. Fehlender Digest bei einem älteren Eintrag erlaubt keine Wiederverwendung.
-- Optionaler ViMP-Originalquellhash am `DateiEintrag`: Entwurf `quellinhalt_sha256` im Nachtrag §2.4.
+- Optionaler ViMP-Originalquellhash am `DateiEintrag`: `quellinhalt_sha256` im Nachtrag §2.4.
 - `State.teile` erlaubt nur `quellidentitaet`, `quellpfad`, `ziel`, `etag`, `gesamt`, `laenge`,
   `vollstaendig`, `version`, `sha256`, `format_id`. `quellpfad` bleibt queryfrei (ViMP: `vimp/m<cmid>`).
   `version` erlaubt nur `etag`, `groesse`, `last_modified`.
@@ -265,7 +265,7 @@ Endpunkt nicht. Dessen genaue Serversemantik und der private URI-Wechsel sind ni
 Die produktiven Mehrlauf-/Migrations- und Schutzregressionen stehen in
 `tests/medien/test_vimp_identitaet.py`; `download.py` nutzt das bestehende Digestfeld.
 
-#### Nachtrag: ViMP-Quellinhaltshash spart bytegleiche Neukodierung (Entwurf 2026-10-28)
+#### Nachtrag: ViMP-Quellinhaltshash spart bytegleiche Neukodierung (umgesetzt 2026-10-28)
 
 Ziel: Nach notwendigem vollständigem Quellenlesen gleiche Rohbytes erkennen und eine gültige
 Kodierausgabe erhalten. Das ist ein Encoder-Skip, kein zusätzlicher HTTP-Cachehit. Numerische
@@ -315,7 +315,7 @@ Queryausnahme oder Annahme über deren private Rotation/Serversemantik.
   keine falsche Zuordnung. R1/R6, andere Stateeinträge, Kursbewegungen und Video-/Kopierqueue
   erhalten. `dry-run` liest keinen neuen Body für diesen Nachweis und persistiert nichts.
 
-Nach Planfreigabe Test zuerst → kleinster Fix → gezielte und volle Offline-Suite:
+Umgesetzt nach Planfreigabe: Test zuerst → kleinster Fix → gezielte und volle Offline-Suite:
 
 | Schritt | Konkrete produktive Zwei-/Mehrlaufabnahme (nur synthetisch/Loopback/Mock) |
 |---|---|
@@ -327,6 +327,8 @@ Nach Planfreigabe Test zuerst → kleinster Fix → gezielte und volle Offline-S
 Kosten: ein optionaler Digest pro bestätigtem ViMP-Encode, zusätzliche vollständige Hashprüfung
 und erneut lokale Integritätsprüfung; unveränderte URI-Wechsel können weiter volle Netzbytes
 und Secretprüfung kosten. Kein Durchsatzversprechen oder Parallelitäts-/Preset-/Qualitätswechsel.
+Die produktiven Mehrlauf-, Mutations- und Fehlerpositionsproben stehen in
+`tests/medien/test_vimp_quellinhalt.py`, die Schemafälle in `tests/ablage/test_state.py`.
 
 ### 2.5 YouTube: Strategie für `yt-dlp` unter der Policy (D32, Policy §1.9, §2.6)
 

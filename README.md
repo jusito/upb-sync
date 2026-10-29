@@ -184,6 +184,11 @@ Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
 Bestände können beim Übergang einmaliges Laden/Kodieren erfordern; Details in AP-E §2.4.
+Für bestätigte ViMP-Encodes wird außerdem der Originalquellhash gespeichert: Bei gleichen
+Quellbytes entfällt nach einem notwendigen vollständigen Neuabruf die Kodierung, der Download bleibt.
+Ältere Versionen ohne `quellinhalt_sha256`-Unterstützung können angereicherten State nicht lesen.
+Ein Rollback verlangt bei beendetem Lauf kontrolliertes Entfernen ausschließlich dieses optionalen
+Feldes; damit geht der zusätzliche Optimierungsnachweis verloren. Kein automatischer Downgrade.
 
 Quellvideos bleiben bis zur erfolgreichen Kodierung unter `state/teile/`.
 Die Ausgabe entsteht ausschließlich im Arbeitsspeicher (memfd), wird geprüft und

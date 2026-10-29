@@ -208,7 +208,7 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
   Überspringen verlangt weiterhin passende Quellvalidatoren, lokalen SHA-256 und Kodiernachweis.
   Alte URI-Digests dürfen nur über die aktuelle vollständige URI zugeordnet werden; sonst ist
   gegebenenfalls einmaliges Laden/Kodieren nötig, auch bei gleicher Größe und `Last-Modified`.
-- **ViMP-Kodierausgabe bei identischen Quellbytes (Entwurf 2026-10-28):** Nach vollständigem,
+- **ViMP-Kodierausgabe bei identischen Quellbytes (Nachtrag 2026-10-28):** Nach vollständigem,
   geprüftem V3-Neuabruf oder bewiesenem Quellcache darf eine intakte bestätigte Kodierausgabe
   bei gleichem Originalquell-SHA-256 erhalten bleiben, auch nach einem URI-/Validatorwechsel.
   Dafür trägt der Dateieintrag optional `quellinhalt_sha256`; ohne diesen Nachweis keine neue

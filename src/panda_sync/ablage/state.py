@@ -52,11 +52,19 @@ class DateiEintrag:
     kodiert: bool = False
     spuren: list[dict] = field(default_factory=list)
     quellidentitaet: str | None = None
+    quellinhalt_sha256: str | None = None
 
     def __post_init__(self) -> None:
         if "?" in self.quellpfad or "#" in self.quellpfad:
             raise ValueError("Quellpfad ohne Query")
         _pruefe_identitaet(self.quellidentitaet)
+        if self.quellinhalt_sha256 is not None and (
+            not isinstance(self.quellinhalt_sha256, str)
+            or not _SHA256.fullmatch(self.quellinhalt_sha256)
+            or self.kodiert is not True
+            or re.fullmatch(r"vimp/m[1-9][0-9]*", self.quellpfad) is None
+        ):
+            raise ValueError("quellinhalt_sha256")
         for spur in self.spuren:
             if not isinstance(spur, dict) or set(spur) - _SPUR_FELDER:
                 raise ValueError("Spur-Schema")
@@ -110,6 +118,9 @@ def speichere(ablage: Ablage, state: State) -> None:
         eintrag.__post_init__()  # Einträge/Spuren sind während des Laufs veränderlich.
     _pruefe_teile(state.teile)
     daten = {"version": VERSION, **asdict(state)}
+    for eintrag in daten["dateien"]:
+        if eintrag["quellinhalt_sha256"] is None:
+            del eintrag["quellinhalt_sha256"]
     ablage.schreibe_json(ablage.wurzel / STATE / DATEI, daten)
 
 

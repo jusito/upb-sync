@@ -102,3 +102,42 @@ def test_auch_nachtraeglich_geaenderter_digest_wird_nicht_geschrieben(umgebung):
     e.quellidentitaet="https://example.org/video?token=syntheticsecret"
     with pytest.raises(ValueError):state.speichere(ablage,state.State(dateien=[e]))
     assert not (wurzel/"state/state.json").exists()
+
+
+def test_optional_vimp_quellinhalt_legacy_und_roundtrip(umgebung):
+    wurzel, _, ablage = umgebung
+    e = state.DateiEintrag('vimp/m106', None, 3, None, '0'*64, 'data/video.mp4', kodiert=True)
+    state.speichere(ablage, state.State(dateien=[e]))
+    roh = json.loads((wurzel/'state/state.json').read_text())
+    assert 'quellinhalt_sha256' not in roh['dateien'][0]
+    assert state.lade(ablage).dateien[0].quellinhalt_sha256 is None
+    e.quellinhalt_sha256 = '1'*64
+    state.speichere(ablage, state.State(dateien=[e]))
+    assert state.lade(ablage).dateien[0] == e
+    assert json.loads((wurzel/'state/state.json').read_text())['version'] == 1
+
+
+@pytest.mark.parametrize('wert', ['', 'a'*63, 'a'*65, 'G'*64, 'A'*64, 123, False, [], 'uri?secret'])
+@pytest.mark.parametrize('kanal', ['lesen', 'schreiben'])
+def test_quellinhalt_ist_ausschliesslich_optional_sha256(umgebung, wert, kanal):
+    wurzel, _, ablage = umgebung
+    e = state.DateiEintrag('vimp/m106', None, 3, None, '0'*64, 'data/video.mp4', kodiert=True)
+    if kanal == 'schreiben':
+        e.quellinhalt_sha256 = wert
+        with pytest.raises(ValueError): state.speichere(ablage, state.State(dateien=[e]))
+        assert not (wurzel/'state/state.json').exists()
+    else:
+        from dataclasses import asdict
+        daten = asdict(e)
+        daten['quellinhalt_sha256'] = wert
+        (wurzel/'state/state.json').write_text(json.dumps({'version':1,'dateien':[daten]}))
+        with pytest.raises(ValueError): state.lade(ablage)
+
+
+@pytest.mark.parametrize('quellpfad,kodiert', [('vimp/m106',False), ('vimp/m106',1),
+    ('vimp/m0',True), ('youtube/AbCdEfGhIj0',True), ('/pluginfile.php/55/a.mp4',True)])
+def test_quellinhalt_nur_fuer_bestaetigten_vimp_encode(umgebung, quellpfad, kodiert):
+    _, _, ablage = umgebung
+    e = state.DateiEintrag(quellpfad, None, 3, None, '0'*64, 'data/video.mp4', kodiert=kodiert)
+    e.quellinhalt_sha256 = '1'*64
+    with pytest.raises(ValueError): state.speichere(ablage, state.State(dateien=[e]))

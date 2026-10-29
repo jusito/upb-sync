@@ -254,8 +254,9 @@ def kodiere_ausstehende(umgebung) -> dict[int, MedienErgebnis]:
     videos, lauf.videos = lauf.videos, []
     for v in videos:
         schritt = "medien_kodierung"
-        u.log.ereignis(schritt=schritt, ids=_ids(v.kurs, v.cmid))
         try:
+            lauf.lader.pruefe_quellinhalt(v.downloads[0])
+            u.log.ereignis(schritt=schritt, ids=_ids(v.kurs, v.cmid))
             kodiere(
                 v.downloads[0].teil,
                 v.ziel,

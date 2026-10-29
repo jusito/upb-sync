@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urlsplit
 
@@ -74,13 +74,20 @@ def _quellidentitaet(url: str, *bindung: str) -> str:
     return hashlib.sha256(kanonisch.encode("ascii")).hexdigest()
 
 
-def _vimp_identitaet(url: str, kurs: int, quellpfad: str | None) -> str | None:
-    """Enge Inhaltsannahme: nur der eindeutige Auth-token-Wert ist nicht inhaltsbestimmend."""
+def _vimp_ressource(url: str, kurs: int, quellpfad: str | None):
     u = urlsplit(normalisiere(url))
     if (type(kurs) is not int or kurs <= 0 or quellpfad is None
             or re.fullmatch(r"vimp/m[1-9][0-9]*", quellpfad) is None
             or u.scheme != "https" or u.netloc != HOST_VIMP
             or re.fullmatch(r"/getMedium/[A-Za-z0-9._~%-]{1,200}\.mp4", u.path) is None):
+        return None
+    return u
+
+
+def _vimp_identitaet(url: str, kurs: int, quellpfad: str | None) -> str | None:
+    """Enge Inhaltsannahme: nur der eindeutige Auth-token-Wert ist nicht inhaltsbestimmend."""
+    u = _vimp_ressource(url, kurs, quellpfad)
+    if u is None:
         return None
     felder = u.query.split("&")
     namen = set()
@@ -126,6 +133,9 @@ class Download:
     integritaet_defekt: bool = False
     quellidentitaet: str | None = None
     ziel: Path | None = None
+    vimp: bool = False
+    quellinhalt_sha256: str | None = None
+    _kodiernachweis: DateiEintrag | None = field(default=None, init=False, repr=False)
 
 
 class Lader:
@@ -203,12 +213,13 @@ class Lader:
         ziel_waehlen=None,
     ) -> Download:
         uri_identitaet = _quellidentitaet(url)
+        ist_vimp = _vimp_ressource(url, kurs, quellpfad) is not None
         vimp = _vimp_identitaet(url, kurs, quellpfad)
         identitaet = vimp or uri_identitaet
         legacy = uri_identitaet if vimp is not None else None
-        bindung = {"legacy": legacy, "quellpfad": quellpfad} if vimp is not None else {}
+        bindung = {"legacy": legacy, "quellpfad": quellpfad} if ist_vimp else {}
         key, teil, vorher, start = self._teilzustand(ziel, identitaet, **bindung)
-        if not wiederaufnahme or vimp is not None:
+        if not wiederaufnahme or ist_vimp:
             start = 0
         alt = self.eintrag(ziel)
         intakt = self.intakt(ziel, alt)
@@ -218,7 +229,7 @@ class Lader:
             with self.client.senden(
                 "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
             ) as antwort:
-                if vimp is not None and antwort.regel != "V3":
+                if ist_vimp and antwort.regel != "V3":
                     raise MedienFehler(Fehler.DOWNLOAD_ANTWORT)
                 try:
                     version, bereich = kopf(antwort) if antwort.status != 416 else ({}, None)
@@ -268,6 +279,7 @@ class Lader:
                     integritaet_defekt=bool(alt and not intakt),
                     quellidentitaet=identitaet,
                     ziel=ziel,
+                    vimp=ist_vimp and antwort.regel == "V3",
                 )
                 if (
                     intakt
@@ -288,7 +300,7 @@ class Lader:
                 if (
                     vorher.get("vollstaendig")
                     and teil.exists()
-                    and (vimp is None or (
+                    and (not ist_vimp or (
                         vorher.get("laenge") == teil.stat().st_size
                         and vorher.get("gesamt") == version["groesse"]
                         and (version["groesse"] is None or teil.stat().st_size == version["groesse"])
@@ -304,6 +316,7 @@ class Lader:
                     if legacy is not None and vorher.get("quellidentitaet") == legacy:
                         self.state.teile[key] = {**vorher, "quellidentitaet": identitaet}
                         self._speichere(teil_key=key)
+                    self._pruefe_vimp_bestand(r, alt)
                     return r
                 if not start:
                     self.ablage.loesche_teil(teil)
@@ -338,17 +351,61 @@ class Lader:
                     self._speichere(teil_key=key)
                     raise
                 self._speichere(teil_key=key)
+                self._pruefe_vimp_bestand(r, alt)
                 return r
         raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+
+    def pruefe_quellinhalt(self, r: Download):
+        """Vor Encoder und Replace denselben vollständigen, auftragsgebundenen Input verlangen."""
+        if not r.vimp:
+            return None
+        vorher = self.state.teile.get(r.schluessel, {})
+        if (r.teil is None or r.ziel is None or r.quellinhalt_sha256 is None
+                or r.teil != self.ablage.wurzel / "state/teile" / f"{r.schluessel}.teil"
+                or vorher.get("vollstaendig") is not True
+                or vorher.get("quellidentitaet") != r.quellidentitaet
+                or vorher.get("quellpfad") != r.quellpfad
+                or vorher.get("ziel") != str(r.ziel.relative_to(self.ablage.wurzel))
+                or vorher.get("version") != r.version
+                or vorher.get("gesamt") != r.version["groesse"]
+                or vorher.get("sha256") != r.quellinhalt_sha256):
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        teile = self.ablage._teile(r.teil, ("state",))
+        self.ablage._pruefe_namen(*teile)
+        if (r.teil.stat().st_size != vorher.get("laenge")
+                or (r.version["groesse"] is not None and r.teil.stat().st_size != r.version["groesse"])
+                or sha256(r.teil) != r.quellinhalt_sha256):
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        return r.quellinhalt_sha256
+
+    def _pruefe_vimp_bestand(self, r: Download, alt):
+        if not r.vimp:
+            return
+        r.quellinhalt_sha256 = self.state.teile[r.schluessel]["sha256"]
+        self.pruefe_quellinhalt(r)
+        if (alt and alt.kodiert is True and alt.quellpfad == r.quellpfad
+                and alt.quellinhalt_sha256 == r.quellinhalt_sha256 and self.intakt(r.ziel, alt)):
+            # Nach dem Quellenlesen erneut geprüft; alte Encoded-Bytes niemals neu "bestätigen".
+            self._speichere(datei=replace(alt, **r.version, quellidentitaet=r.quellidentitaet))
+            self.entferne(r)
+            r.unveraendert = True
 
     def _bereite_neukodierung_vor(self, r: Download, ziel: Path):
         """Ein bestätigter, noch roher lokaler Bestand ist die Quelle für die nötige Kodierung."""
         if not self.ablage.dry_run:
+            roh_hash = self.eintrag(ziel).sha256 if r.vimp else None
             if r.schluessel in self.state.teile:
                 # Vor Überschreiben darf kein älterer Cache-Nachweis die neuen Bytes beschreiben.
                 self.state.teile.pop(r.schluessel)
                 self._speichere(teil_key=r.schluessel)
-            laenge = self.ablage.schreibe_teil(r.teil, lies(ziel))
+            try:
+                laenge = self.ablage.schreibe_teil(r.teil, lies(ziel))
+                kopie_hash = sha256(r.teil)
+                if r.vimp and kopie_hash != roh_hash:
+                    raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+            except BaseException:
+                self.ablage.loesche_teil(r.teil)
+                raise
             self.state.teile[r.schluessel] = {
                 "quellidentitaet": r.quellidentitaet,
                 "quellpfad": r.quellpfad,
@@ -358,9 +415,11 @@ class Lader:
                 "laenge": laenge,
                 "vollstaendig": True,
                 "version": r.version,
-                "sha256": sha256(r.teil),
+                "sha256": kopie_hash,
             }
             self._speichere(teil_key=r.schluessel)
+            if r.vimp:
+                r.quellinhalt_sha256 = self.state.teile[r.schluessel]["sha256"]
         r.unveraendert = False
 
     def bestaetige(self, r: Download, ziel: Path, *, kodiert: bool = False, spuren=None):
@@ -379,6 +438,7 @@ class Lader:
         self.entferne(r)
 
     def pruefe_eintrag(self, r: Download, ziel: Path, temp: Path, *, kodiert=False, spuren=None):
+        quellhash = self.pruefe_quellinhalt(r) if kodiert else None
         e = DateiEintrag(
             r.quellpfad,
             **r.version,
@@ -387,20 +447,28 @@ class Lader:
             kodiert=kodiert,
             spuren=spuren or [],
             quellidentitaet=r.quellidentitaet,
+            quellinhalt_sha256=quellhash,
         )
         if self.ablage._register.enthaelt_struktur(asdict(e)):
             self.ablage._secret_gefunden("secret_dateieintrag")
+        if r.vimp and kodiert:
+            r._kodiernachweis = e
 
     def trage_ein(self, r: Download, ziel: Path, *, kodiert=False, spuren=None):
-        e = DateiEintrag(
-            r.quellpfad,
-            **r.version,
-            sha256=sha256(ziel),
-            lokaler_pfad=str(ziel.relative_to(self.ablage.wurzel)),
-            kodiert=kodiert,
-            spuren=spuren or [],
-            quellidentitaet=r.quellidentitaet,
-        )
+        e = r._kodiernachweis if r.vimp and kodiert else None
+        if e is not None:
+            if e.lokaler_pfad != str(ziel.relative_to(self.ablage.wurzel)):
+                raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        else:
+            e = DateiEintrag(
+                r.quellpfad,
+                **r.version,
+                sha256=sha256(ziel),
+                lokaler_pfad=str(ziel.relative_to(self.ablage.wurzel)),
+                kodiert=kodiert,
+                spuren=spuren or [],
+                quellidentitaet=r.quellidentitaet,
+            )
         self._speichere(datei=e)
         if r.integritaet_defekt:
             self.ablage._log.ereignis(schritt="integritaet_wiederhergestellt")
