@@ -164,6 +164,9 @@ def verarbeite(links, umgebung) -> MedienErgebnis:
                     lauf.youtube[vid] = ziel
                 elif u.dry_run:
                     u.ablage.geplant.append(("kodiere", ziel))
+                elif kodierung.bestaetige_bytegleich(lader, downloads, ziel, versionen):
+                    dateien.add(ziel)
+                    lauf.youtube[vid] = ziel
                 else:
                     audio = next((s.get("acodec", "") for s in reversed(spuren) if s.get("acodec") != "none"), "")
                     lauf.youtube[vid] = kodierung.reihe_ein(

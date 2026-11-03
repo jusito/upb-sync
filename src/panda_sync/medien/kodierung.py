@@ -8,6 +8,7 @@ den Verweis lösen hier nur Umstellung und Verwerfen nach Secret-Treffer, jeweil
 import hashlib
 import json
 import math
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -76,6 +77,26 @@ def pruefe_auftrag(lader, k: str) -> None:
     except SecretInAusgabe:
         _entferne(lader, k)
         raise
+
+
+def bestaetige_bytegleich(lader, downloads, ziel: Path, spuren) -> bool:
+    """YouTube (§7.1, D61): bestätigter, intakter Eintrag mit gleichem Quellinhalt → kein Auftrag.
+
+    Die neuen Spurdaten werden übernommen, das Ziel bleibt (Bytes und mtime). Mit offenem Auftrag für das Ziel
+    entscheidet `reihe_ein`, damit kein älterer Auftrag die bestätigte Fassung später überschreibt.
+    """
+    alt = lader.eintrag(ziel)
+    if alt is None or not alt.kodiert or lader.offener_auftrag(ziel) is not None:
+        return False
+    r = downloads[0]
+    inhalt = quellinhalt(r.quellpfad, [lader.state.teile[d.schluessel]["sha256"] for d in downloads])
+    if alt.quellpfad != r.quellpfad or alt.quellinhalt_sha256 != inhalt or not lader.intakt(ziel, alt):
+        return False
+    lader._speichere(datei=replace(alt, **{k: r.version[k] for k in ("etag", "groesse", "last_modified")},
+                                   spuren=[dict(s) for s in spuren], quellidentitaet=r.quellidentitaet))
+    for d in downloads:
+        lader.entferne(d)
+    return True
 
 
 def reihe_ein(lader, downloads, ziel: Path, *, kurs: int, cmid: int | None, audio: str | None = None,
