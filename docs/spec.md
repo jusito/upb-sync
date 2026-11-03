@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D62, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D62, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -245,7 +245,7 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - **YouTube-Quellinhalt (Nachtrag 2026-11-03, D61):** Wie ViMP trägt ein bestätigtes YouTube-Video
   `quellinhalt_sha256`, gebildet über alle Spuren. Ergibt ein Neuabruf dieselben Rohbytes, entfällt die
   Kodierung; der Medienabruf bleibt, weil die signierte URI in der Identität steht (F10).
-- Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20),
+- Videos werden als H.264 gespeichert, CRF 27, Preset nach `VIDEO_PRESET` (Standard `veryslow`, D64), Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
   (Nutzer: „720p als Zielgrenze“, 2026-10-27, D56), im Container
   MP4 mit `faststart`. Kodiert wird nur im Kodierdienst (D58). `ffmpeg` schreibt in eine Datei im
@@ -265,6 +265,14 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
   (bisher AP-E E-5) entfällt. Nach einem Kodierfehler verwirft der Dienst Auftrag und Rohdateien; die alte
   Fassung bleibt, und der nächste Sync lädt das Original neu (D63). State, Sperren, Fehlerklassen:
   [Plan Medien-zweistufig](plans/Medien-zweistufig.md) §4–§7.
+- **Kodier-Settings (Nachtrag 2026-11-03, D64; Vertragsänderung zu D12):** `VIDEO_PRESET` (`veryslow` oder
+  `medium`) wählt das x264-Preset, `VIDEO_THREADS` (`auto` oder `1`) die Threads; `1` begrenzt Dekoder,
+  Filter und Encoder auf je einen Thread. Ohne Wert gelten `veryslow` und `auto`, also der bisherige
+  Aufruf. Der Kodierdienst liest beide beim Start; sie gelten für jede danach begonnene Kodierung.
+  Der Kodiernachweis (`kodiert`, `quellinhalt_sha256`) enthält keine Kodiereinstellung: Ein Wechsel kodiert
+  vorhandene Videos nicht neu, der Quellinhalt-Skip (E2, E8) bleibt unverändert. Offene Aufträge und ein
+  durch den Neustart abgebrochener Versuch werden mit dem neuen Wert kodiert. Die Ablage kann daher
+  Videos beider Presets enthalten. CRF, 720p-Grenze, Audioregel und `faststart` bleiben fest.
 
 ### 5.3 Termine: Abdeckung
 
@@ -314,8 +322,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 - **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus demselben
   Image mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
-  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `PANDA_VIDEO_MAX_MIB` kommt einzeln ins
-  Environment. Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt in festem Takt ab, kodiert
+  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und
+  `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt in festem Takt ab, kodiert
   streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.sperre`; eine zweite
   Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
   nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_zu_gross`, MP4-Prüfung,
@@ -334,8 +342,13 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   und hält einen Sync höchstens so lange auf.
 - Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_QUELLE` (leer = alle), `PANDA_KURS`
   (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
-  `PANDA_VIDEO_MAX_MIB` (Standard `2048`) und die optionalen `SYNC_UID`/`SYNC_GID`
+  `PANDA_VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
+  (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`). Kurswahl erfordert `panda` und eine positive numerische ID.
+  `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
+  Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
+  Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `PANDA_VIDEO_MAX_MIB`). Eine Änderung wirkt mit
+  dem nächsten `docker compose up -d`, das den Dienst neu erstellt.
   Ungültige Auswahl, Boolean-, Speicher- oder Identitätswerte werden im Compose-Startadapter
   vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
   im F-Kindprozess vor Requests geprüft, unabhängig von der Übernahme der `.env`-Auswahl.
@@ -387,6 +400,11 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`;
   Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit).
+  `130` bzw. `143` = Lauf durch SIGINT bzw. SIGTERM abgebrochen (128 + Signalnummer, D72): Der Sync
+  beendet sich geordnet, schreibt `run_aborted` und `lauf_ende` ins Log, vermerkt den Lauf nicht in
+  `state/` und löscht nichts. Kommt das Signal vor dem Öffnen des Logs (Verzeichnisprüfung, Warten auf die
+  Ablagesperre), steht die Zeile nur auf stderr. Weitere Signale während des Beendens werden ignoriert,
+  ebenso ein Signal nach Beginn des regulären Laufabschlusses (Vermerk und `lauf_ende`).
   Dies sind Prozesscodes; der Compose-Client bei `up` hat eine eigene Exit-Semantik.
   Der Bereich `panda:kodierung` ist unvollständig (Exit 1), wenn ein noch nicht gemeldeter verworfener
   Auftrag eines Kurses dieses Laufs vorliegt (D63, mit Kurs/cmid im Bericht; Gemeldet-Marke je Kurs in
@@ -394,6 +412,13 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Auftrag ohne aktiven Kodierdienst (`kodierdienst_fehlt`, `kodierdienst_still`). Derselbe Lauf hat das
   Original schon neu eingereiht; gelingt die Kodierung, endet der nächste Lauf wieder mit 0. Offene
   Aufträge bei aktivem Dienst und Wiederholungsmeldungen ändern den Exit-Code nicht.
+- **Build-Kennung (Nachtrag 2026-11-03, D65):** Das Image trägt die Paketversion und den Commit des
+  Builds. `.dockerignore` lässt aus `.git/` nur `HEAD`, `refs/` und `packed-refs` zu; eine eigene
+  Build-Stage liest daraus ohne git-Binary den Commit und gibt nur ihn an das Runtime-Image weiter, nie
+  Ref-Namen oder `.git`-Dateien. Ist er nicht ermittelbar (Worktree mit `.git` als Datei, fehlender oder
+  ungültiger Ref), steht dort `unknown`; der Build scheitert daran nie. Ungespeicherte Änderungen sind nicht
+  erkennbar (akzeptiert). `lauf_start` und `dienst_start` loggen `version` und `commit`; der F-Bericht
+  übernimmt beide aus `lauf_start`.
 - Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint panda-live-check sync
   --quelle panda --kurs <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
   `panda-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
@@ -437,6 +462,17 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4).
 - Nie darin: URLs mit Query, Header, Bodies, Antworttexte, rohe Fehlertexte von
   Bibliotheken, Ausgaben von Unterprozessen.
+- **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
+  Wertemengen: `version`, `commit` (40 oder 64 kleine Hex oder `unknown`), `video_preset`, `video_threads`
+  und `file_class`. `download_antwort` trägt in `vergleich` immer eine Ursachenklasse (`status`,
+  `redirect`, `login_redirect`, `encoding`, `html_type`, `moodle_page`, `rule`); den HTTP-Status trägt
+  die Requestzeile desselben Requests, `Location` wird nie geloggt. Ein `OSError` ergibt `os_error` mit
+  errno-Klasse in `vergleich`, nie mehr den Fallback `download_antwort`. Jede Fehlerzeile eines Medienlinks
+  mit bekanntem Ziel trägt `file_class`, eine Klasse der Dateiendung, nie den Namen. Absichtliche
+  Überspringungen (Tests nach D42, Workshops nach D44, Kurse mit belegter Lehrendenrolle nach D54) stehen als
+  Stufe `info` ohne `fehler`, der Grund steht in `vergleich`. Ein Abbruch per Signal schreibt `run_aborted`
+  (Stufe `warnung`, `fehler=run_aborted`, `vergleich=sigterm|sigint`) und `lauf_ende` mit 143 bzw. 130.
+  Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Jeder ausgegebene Link** (JSON und Markdown): Links auf `*.uni-paderborn.de` und `*.upb.de`
   werden nur kanonisch neu gebildet, nämlich PANDA `course/view.php?id=<n>`,
   `mod/<typ>/view.php?id=<n>`, `mod/forum/discuss.php?d=<n>`, `pluginfile.php/…` ohne Query
@@ -473,6 +509,20 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
   ≥ 1 Semesterzeile). Der Erstlauf löscht nichts.
 - **Ausstehende Videos (D58):** Ziele offener Kodieraufträge zählen bei der Kennzahl
   Dateien als vorhanden; ein offener Auftrag löst weder H2 noch H3 aus (§5.1).
+- **H1 bei Dateien aus P7 (Nachtrag 2026-11-03, D67, D73; Vertragsänderung):** Eine HTML-Antwort aus
+  `pluginfile.php` ist nicht mehr per se eine Login- oder Fehlerseite. Login- und Fehlerseiten erkennt der
+  Lauf an der Umleitung (nie gefolgt; auf `/login/` → `login_redirect`), am Status (≠ 200/206 →
+  `status`; Moodle 4.5 sendet Fehlerseiten mit 404, 403 oder 407) und am Inhalt. HTML wird nur als Datei
+  übernommen, wenn alle Bedingungen gelten: direkte P7-Antwort 200/206 ohne Umleitung, `Content-Encoding`
+  identity, Dateiendung `.html`, `.htm` oder `.xhtml` (Schreibweise egal), und die vollständig geladene
+  Datei enthält kein Merkmal einer Moodle-Seite (Liste im Plan §4.4). Die Inhaltsprüfung gilt für jede P7-Datei mit dieser
+  Endung, auch ohne HTML-Content-Type. Sonst: Datei nicht sichtbar, alte Datei und State-Eintrag
+  unverändert, Kursbereich unvollständig (H1), `download_antwort` mit `html_type` bzw. `moodle_page`.
+  HTML aus V3, Y3 oder nach einer Umleitung bleibt immer abgelehnt. Request-Policy (P7 unverändert, keine
+  Umleitung gefolgt) und Secretprüfung (jedes Byte durch den Prüfer des Laufregisters) bleiben gleich;
+  heruntergeladene HTML-Dateien werden wie PDFs nicht umgeschrieben (die Linkregel aus §7.1 gilt für
+  erzeugtes JSON und Markdown). Restrisiko: eine Moodle-Seite ohne jedes Merkmal mit HTML-Endung würde als
+  Datei gespeichert.
 
 ## 8. Abnahme
 
@@ -491,10 +541,15 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
 | E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `zuordnung: offen`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
-| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow`; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
+| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 | E7 | Zweistufige Medien (D58–D60) | Sync startet kein `ffmpeg`; `data/` erhält keine Rohfassung, die alte Fassung bleibt bis zur Übernahme; Aufträge überdauern Läufe und Neustarts; Übernahme nur unter der Ablagesperre mit unverändertem Auftrag und Rohquell-SHA-256, sonst verworfen; höchstens ein `ffmpeg`; SIGTERM lässt den Auftrag offen; Kodierfehler sofort verworfen und vom nächsten Sync neu geladen, Unterbrechungen sofort und I/O-Fehler mit Abstand wiederholt, je nach drei Fehlschlägen verworfen (D63); alte Endfassung bleibt dabei; Pilot nur mit `up -d encode-videos`; Kodierstand im Log, Exit 1 nach verworfenem Auftrag oder bei fehlendem Dienst ([Plan](plans/Medien-zweistufig.md) §11, M1–M19) |
 | E8 | YouTube-Stückabruf (D61) | ohne starken `ETag` vollständige Spur aus Range-Stücken ≤ 10 MiB; abweichender Bereich, Gesamtgröße, Redirect-Ziel, `ETag`/`Last-Modified` oder Encoding verwirft die Spur ohne Mischung; nie zwei offene Y3-Antworten; Folgelauf mit gleichen Bytes kodiert nicht neu ([Plan](plans/Medien-zweistufig.md) §11, M20–M23) |
+| E9 | Kodier-Settings (D64) | `medium` bzw. `1` erscheinen im ffmpeg-Aufruf und im x264-Kennsatz der Ausgabe; ohne Werte ist der Aufruf unverändert; ungültige Werte → Exit 4 vor dem Log; Wechsel kodiert vorhandene Videos nicht neu; `dienst_start` nennt beide; nur `encode-videos` erhält sie ([Plan](plans/ops-diagnostics.md) §6, OD1–OD6) |
+| E10 | Build-Kennung (D65) | Commit aus losem Ref, `packed-refs` und losgelöstem `HEAD` gelesen; Worktree, fehlender oder ungültiger Ref → `unknown`, Build läuft; Runtime-Image ohne `.git`; `lauf_start` und `dienst_start` mit `version` und `commit` (OD5, OD7–OD10) |
+| E11 | Diagnose im Log (D66, D74) | jede `download_antwort`-Zeile mit Ursachenklasse; `OSError` → `os_error` mit errno-Klasse; `file_class` statt Name, auch bei Secret im Namen; Tests, Workshops und Lehrendenkurse ohne `fehler` (OD11–OD13, OD16) |
+| E12 | HTML aus P7 (D67, D73) | `index.html` aus einem Ordner bytegleich übernommen; Login-Umleitung, Fehlerstatus, Moodle-Merkmale, falsche Endung, HTML aus V3/Y3 → abgelehnt, alte Datei bleibt, Bereich unvollständig (OD14, OD15) |
+| E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `lauf_ende`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
 
 **Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video

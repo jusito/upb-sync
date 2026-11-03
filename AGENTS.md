@@ -19,17 +19,25 @@ läuft später auf einem Server (Docker Compose).
 ## Ablauf: Übergaben als Dateien in Git
 
 `docs/intent.md` → `docs/spec.md` → `docs/plans/<AP>.md` → Code mit Tests
-(Test zuerst) → Review → Merge nach `main`. Der Nutzer gibt Intent und Spec
-frei und entscheidet über Risiko und Betrieb. Reviews (Spec, Pläne, Code)
+(Test zuerst) → Review → Merge nach `main`. Der Nutzer gibt den Intent frei
+und entscheidet über Risiko und Betrieb. Spec und Plan gibt der Hauptagent nach
+unabhängigem Review selbst frei und merged sie, wenn das Review „freigabefähig“
+urteilt (keine Befunde high oder critical) und alle Vertragsänderungen auf
+getroffenen Nutzerentscheidungen beruhen; neue Grundsatzfragen gehen an den
+Nutzer (`docs/decisions.md` D71, erweitert D41). Reviews (Spec, Pläne, Code)
 macht Codex über Paseo (`create_agent`, Provider `codex/gpt-6.1-sol`,
 Thinking `high`, Feature `plan_mode` an, damit Codex nur liest; danach `git status`
 prüfen).
 Ausweichweg: `codex exec -m gpt-6.1-sol -c model_reasoning_effort=high -s
-read-only`. Commits nach Conventional Commits.
+read-only`. Nur vorübergehend, solange eine Probe des Hauptagenten zeigt, dass
+Codex nicht verfügbar ist (Grund und Datum in `docs/decisions.md`), prüft
+stattdessen ein frischer, rein lesender Claude-Reviewer (Skill `lucas-review`);
+sobald Codex verfügbar ist, reviewt wieder Codex (D71, D62). Commits nach
+Conventional Commits.
 
 Rollen: Der Hauptagent orchestriert (Intent, Aufträge, Prüfung, Merge) und
 implementiert nicht. Spec-Überarbeitungen, Pläne und Code entstehen in
-Subagenten; Codex reviewt.
+Subagenten; Codex reviewt (vorübergehend Claude-Ersatz nach D71).
 
 Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
 `.githooks/pre-commit` blockiert Secrets und Namen aus
