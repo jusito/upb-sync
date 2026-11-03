@@ -1,0 +1,50 @@
+"""Europe/Berlin, ohne ergänzte Uhrzeiten oder implizite Zeitzonen."""
+
+from datetime import UTC, datetime, time
+from zoneinfo import ZoneInfo
+
+BERLIN = ZoneInfo('Europe/Berlin')
+
+
+def from_utc(dt):
+    from panda_sync.events.model import TimePoint
+    if not isinstance(dt, datetime) or dt.utcoffset() is None or dt.utcoffset().total_seconds() != 0:
+        raise ValueError('UTC erwartet')
+    return TimePoint(dt.astimezone(BERLIN))
+
+
+def from_unix(seconds):
+    if type(seconds) not in (int, float):
+        raise ValueError('Unix-Zeit')
+    return from_utc(datetime.fromtimestamp(seconds, UTC))
+
+
+def from_local_time(naive, raw_text):
+    from panda_sync.events.model import TimePoint, Unknown
+    if not isinstance(naive, datetime) or naive.tzinfo is not None:
+        raise ValueError('Naive Ortszeit erwartet')
+    candidates = [naive.replace(tzinfo=BERLIN, fold=f) for f in (0, 1)]
+    valid = [dt for dt in candidates if dt.astimezone(UTC).astimezone(BERLIN).replace(tzinfo=None) == naive]
+    if not valid:
+        return Unknown(raw_text)
+    early = min(valid, key=lambda dt: dt.astimezone(UTC))
+    return TimePoint(early, ambiguous=len({dt.utcoffset() for dt in valid}) > 1, raw_text=raw_text)
+
+
+def all_day(start, end_incl):
+    from panda_sync.events.model import Date
+    return Date(start, end_incl)
+
+
+def unknown(raw_text):
+    from panda_sync.events.model import Unknown
+    return Unknown(raw_text)
+
+
+def sort_key(cal_event):
+    from panda_sync.events.model import Date, Unknown
+    zeit = cal_event.zeit
+    if isinstance(zeit, Unknown):
+        return (1, datetime.max.replace(tzinfo=UTC), cal_event.id)
+    start = datetime.combine(zeit.start, time(), BERLIN) if isinstance(zeit, Date) else zeit.start
+    return (0, start.astimezone(UTC), cal_event.id)

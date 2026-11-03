@@ -1,0 +1,323 @@
+"""PolicyClient: prüfen → senden → loggen. Weiterleitungen nur Schritt für Schritt.
+
+Jeder Request wird gebaut, von `policy.pruefe` geprüft und nur als
+`GepruefterRequest` an den Transport gegeben. Cookies hält der Client nur im
+Speicher, je exaktem Host; an Y-Hosts gehen nie Cookies (Policy §1.8). Jeder
+gesendete und jeder abgelehnte Request ergibt genau eine Logzeile (§1.10).
+"""
+
+import time
+from dataclasses import dataclass
+from urllib.parse import urljoin
+
+import httpx
+
+from panda_sync.output.errors import ErrorCode
+from panda_sync.output.log import Log
+from panda_sync.secret.register import SecretRegister, SecretTooShort
+from panda_sync.net import policy, rules
+from panda_sync.net.response import Reply, ResponseTooLarge, ReplyWithheld, NetError, net_class
+from panda_sync.net.context import Call, Context, Provenance, _Y3Redirect
+from panda_sync.net.transport import Transport
+
+__all__ = [
+    "PolicyClient", "PolicyRejected", "NetError", "ResponseTooLarge", "ReplyWithheld", "Reply",
+    "ChainEnded", "TargetReadOnly", "DestinationRejected",
+]
+
+DEFAULT_TIMEOUT = {"connect": 10.0, "read": 60.0, "write": 60.0, "pool": 10.0}
+MAX_HOPS = 5
+_REDIRECT_STATUS = (301, 302, 303, 307, 308)
+_METHODS = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
+_FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RULES if r.final_destination}
+_WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
+
+
+class PolicyRejected(Exception):
+    """Request nicht gesendet. Trägt nur Fehlercode und Regel-ID."""
+
+    def __init__(self, error: ErrorCode, rule: str | None) -> None:
+        super().__init__(error.value)
+        self.error = error
+        self.rule = rule
+
+
+@dataclass(frozen=True)
+class ChainEnded:
+    """Ziel ist das Endziel der Regel (z. B. `/my/` bei P2): nicht abgerufen, kein Fehler."""
+
+    rule: str
+
+
+@dataclass(frozen=True)
+class TargetReadOnly:
+    """Ziel nur als Datum (P5 `url`), nicht abgerufen."""
+
+    url: str
+
+
+@dataclass(frozen=True)
+class DestinationRejected:
+    error: ErrorCode
+    step: str | None = None
+
+
+@dataclass(frozen=True, repr=False)
+class _Y3ReplyProof:
+    """Freigabefakten des Clients; mutable Antwortfelder stiften keine Herkunft."""
+
+    client: object
+    call: Call
+    binding: tuple
+    headers: tuple[tuple[str, str], ...]
+
+
+def _y3_binding(a):
+    return (a.method, a.url, a.rule, a.chain, a.provenance, a.hop, a.status, a.head.get("location"))
+
+
+def _timeout(timeout) -> dict:
+    if timeout is None:
+        return dict(DEFAULT_TIMEOUT)
+    if isinstance(timeout, (int, float)):
+        return {k: float(timeout) for k in DEFAULT_TIMEOUT}
+    return {**DEFAULT_TIMEOUT, **timeout}
+
+
+class PolicyClient:
+    def __init__(self, context: Context, log: Log, register: SecretRegister, transport: Transport,
+                 *, quelle: str | None = None) -> None:
+        self._context = context
+        self._log = log
+        self._register = register
+        self._transport = transport
+        self._source = quelle
+        self._cookies: dict[str, dict[str, str]] = {}
+        self._y3_client = object()
+
+    def _log_event(self, *, method: str, host: str | None, **fields) -> None:
+        self._log.event(
+            quelle=self._source,
+            methode=method if method in _METHODS else None,
+            host=host if host and rules.host_known(host) else None,
+            **fields,
+        )
+
+    def send(self, method: str, url: str, *, query=None, form=None, json=None, content=None,
+               headers=None, range=None, kurs=None, provenance: Provenance | None = None, timeout=None) -> Reply:
+        method = method.upper()
+        head = dict(headers or {})
+        host = None
+        try:
+            destination = httpx.URL(url)
+            if query:
+                destination = destination.copy_merge_params(query)
+            host = destination.host
+            if not rules.is_y_host(host):
+                if any(k.lower() == "cookie" for k in head):  # Cookies setzt nur der Client (§1.8)
+                    self._log_event(method=method, host=host, stufe="warnung",
+                                        fehler=ErrorCode.HEADER_INADMISSIBLE)
+                    raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
+                if self._cookies.get(host):
+                    head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
+            if range is not None:
+                start, finish = range
+                head["Range"] = f"bytes={start}-{'' if finish is None else finish}"
+            request = httpx.Request(method, destination, data=form, json=json, content=content, headers=head,
+                                    extensions={"timeout": _timeout(timeout)})
+        except (httpx.InvalidURL, ValueError, TypeError):
+            self._log_event(method=method, host=host, stufe="warnung", fehler=ErrorCode.POLICY_URL)
+            raise PolicyRejected(ErrorCode.POLICY_URL, None) from None
+
+        call = self._context.current_call
+        redirect = self._context._y3_redirect
+        result = policy.check(request, self._context, kurs=kurs, provenance=provenance, input_url=url,
+                                _client=self._y3_client)
+        if isinstance(result, policy.Rejected):
+            self._log_event(method=method, host=host, stufe="warnung", regel=result.rule,
+                                fehler=result.error)
+            raise PolicyRejected(result.error, result.rule)
+
+        rule = result.rule
+        self._context.record(rule.id, kurs)  # vor dem Senden: zählt auch bei Timeout (N-18)
+        if result.a4_destination is not None:
+            self._context.bind_a4(result.a4_destination)
+        begin = time.monotonic()
+        kind = None
+        try:
+            response = self._transport.send(result.request)
+        except httpx.TimeoutException as exc:
+            kind = "timeout"
+            klass = net_class(exc)
+        except httpx.TransportError as exc:
+            kind = "netz"
+            klass = net_class(exc)
+        duration_ms = int((time.monotonic() - begin) * 1000)
+        if kind is not None:  # außerhalb des except-Blocks: kein __context__ mit URL
+            self._net_diagnosis("netz_kopf", klass, kurs)
+            self._log_event(method=method, host=host, stufe="fehler", regel=rule.id, dauer_ms=duration_ms,
+                                fehler=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
+            raise NetError(kind)
+
+        if not self._take_over_cookies(host, response):
+            # Ein Cookie-Wert unter 4 Byte ist als Secret nicht erkennbar: Antwort nicht freigeben, Lauf abbrechen
+            response.close()
+            self._context.abort(ErrorCode.SECRET_TOO_SHORT)
+            self._log_event(method=method, host=host, stufe="fehler", regel=rule.id,
+                                status=response.status_code, dauer_ms=duration_ms, fehler=ErrorCode.SECRET_TOO_SHORT)
+            raise ReplyWithheld(ErrorCode.SECRET_TOO_SHORT)
+        self._log_event(method=method, host=host, regel=rule.id, status=response.status_code,
+                            dauer_ms=duration_ms)
+        reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
+                       chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
+                       target_read_only=rule.target_read_only,
+                       diagnosis=lambda klass: self._net_diagnosis("netz_body", klass, kurs),
+                       _y3=rule.id == "Y3",
+                       _on_close=self._close_y3_proof if rule.id == "Y3" else None)
+        if (rule.id == "Y3" and call is not None and call == self._context.current_call
+                and (kurs is None or kurs == call.kurs) and (provenance is None or redirect is not None)):
+            headers = tuple((n, v) for n, v in request.headers.items() if n in ("range", "accept-encoding"))
+            self._context._y3_replies[reply] = _Y3ReplyProof(
+                self._y3_client, call, _y3_binding(reply), headers)
+        return reply
+
+    def _net_diagnosis(self, step, klass, kurs):
+        # Keine Requestfelder: der Request wurde bereits genau einmal protokolliert.
+        self._log.event(quelle=self._source, schritt=step, vergleich=klass,
+                           ids=[kurs] if type(kurs) is int and kurs >= 0 else [])
+
+    def _take_over_cookies(self, host: str, response: httpx.Response) -> bool:
+        """Registriert und speichert Cookies; False, wenn ein Wert zu kurz zum Erkennen ist (nichts gespeichert)."""
+        new_items = []
+        for line in response.headers.get_list("set-cookie"):
+            pair, _, attribute = line.partition(";")
+            name, sep, val = pair.strip().partition("=")
+            if not sep or not name:
+                continue
+            try:
+                self._register.remember(val)
+            except SecretTooShort:
+                return False
+            new_items.append((name, val, attribute))
+        for name, val, attribute in new_items:
+            if rules.is_y_host(host):
+                continue  # Policy §1.8: an Y-Hosts gehen keine Cookies, also auch keine speichern
+            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            jar = self._cookies.setdefault(host, {})
+            if deleted or not val:
+                jar.pop(name, None)
+            else:
+                jar[name] = val
+        return True
+
+    # Weiterleitungen, Policy §1.6
+
+    def redirect(self, reply: Reply, *, kurs=None):
+        if reply._y3 or reply.rule == "Y3":
+            return self._sequence_y3(reply, kurs=kurs)
+        ort = reply.head.get("location")
+        if reply.status not in _REDIRECT_STATUS or not ort:
+            return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
+        if reply.status in (307, 308) and reply.method != "GET" and reply.rule not in _WITH_307:
+            return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
+        return self._sequence(reply, urljoin(reply.url, ort), "location", kurs)
+
+    def destination(self, url: str, *, kind: str, from_: Reply, kurs=None):
+        """PAUL-`refresh`-Header und JS-Weiterleitungen: neuer, voll geprüfter GET."""
+        if kind not in ("refresh", "js"):
+            raise ValueError("art muss refresh oder js sein")
+        if from_._y3 or from_.rule == "Y3":
+            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_herkunft")
+        return self._sequence(from_, urljoin(from_.url, url), kind, kurs)
+
+    def _y3_diagnosis(self, step):
+        call = self._context.current_call
+        self._log.event(quelle=self._source, schritt=step, ids=[call.kurs] if call else [])
+
+    def _close_y3_proof(self, reply):
+        self._context._y3_replies.pop(reply, None)
+        n = self._context._y3_redirect
+        if n is not None and n.quelle is reply:
+            self._context._y3_redirect = None
+
+    def _y3_rejected(self, error, step):
+        self._y3_diagnosis(step)
+        self._rejected(error, "Y3")
+        return DestinationRejected(error, step)
+
+    def _sequence_y3(self, from_, *, kurs):
+        proof = self._context._y3_replies.get(from_)
+        if proof is not None and proof.client is self._y3_client:
+            self._context._y3_replies.pop(from_)
+        if (proof is None or proof.client is not self._y3_client or from_.closed
+                or proof.call != self._context.current_call
+                or (kurs is not None and kurs != proof.call.kurs)
+                or proof.binding != _y3_binding(from_)):
+            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_herkunft")
+        _, url, _, _, _, previous_hop, status, location = proof.binding
+        if status not in _REDIRECT_STATUS or not location:
+            return self._y3_rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_location")
+        hop = previous_hop + 1
+        if hop > MAX_HOPS:
+            return self._y3_rejected(ErrorCode.REDIRECT_LIMIT, "youtube_redirect_limit")
+        destination = None
+        try:
+            unparsed = urljoin(url, location)
+            destination = str(httpx.URL(unparsed))
+        except (ValueError, httpx.InvalidURL):
+            pass
+        if destination is None:
+            return self._y3_rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_location")
+        provenance = Provenance("Y3", "location", "Y3", hop)
+        self._context._y3_redirect = _Y3Redirect(
+            self._y3_client, proof.call, from_, destination, provenance, proof.headers)
+        rejected = False
+        try:
+            reply = self.send("GET", unparsed, kurs=proof.call.kurs,
+                                  headers={n.title(): v for n, v in proof.headers}, provenance=provenance)
+        except PolicyRejected:
+            rejected = True
+        finally:
+            self._context._y3_redirect = None
+        if rejected:
+            self._y3_diagnosis("youtube_redirect_ziel")
+            return DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_ziel")
+        self._y3_diagnosis("youtube_redirect")
+        return reply
+
+    def _sequence(self, from_: Reply, destination: str, kind: str, kurs):
+        hop = from_.hop + 1
+        if hop > MAX_HOPS:
+            return self._rejected(ErrorCode.REDIRECT_LIMIT, from_.rule)
+        if from_.chain in _FINAL_DESTINATIONS and self._is_final_destination(destination, *_FINAL_DESTINATIONS[from_.chain]):
+            self._log_event(method="GET", host=None, regel=from_.chain, schritt="kette_beendet")
+            return ChainEnded(from_.chain)
+        if from_.target_read_only:
+            self._log_event(method="GET", host=None, regel=from_.rule, schritt="ziel_nur_gelesen")
+            return TargetReadOnly(destination)
+        try:
+            return self.send("GET", destination, kurs=kurs,
+                               provenance=Provenance(rule=from_.rule, kind=kind, chain=from_.chain, hop=hop))
+        except PolicyRejected:
+            return DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED)
+
+    @staticmethod
+    def _is_final_destination(destination: str, host: str, path: str) -> bool:
+        try:
+            u = httpx.URL(destination)
+        except httpx.InvalidURL:
+            return False
+        return u.scheme == "https" and u.host == host and u.path == path and not u.query and u.port is None
+
+    def _rejected(self, error: ErrorCode, rule: str | None) -> DestinationRejected:
+        self._log_event(method="GET", host=None, stufe="warnung", regel=rule, fehler=error)
+        return DestinationRejected(error)
+
+    def close(self) -> None:
+        for a, n in list(self._context._y3_replies.items()):
+            if n.client is self._y3_client:
+                self._context._y3_replies.pop(a, None)
+        n = self._context._y3_redirect
+        if n is not None and n.client is self._y3_client:
+            self._context._y3_redirect = None
+        self._transport.close()

@@ -1,0 +1,129 @@
+from panda_sync.media.youtube import extract
+from panda_sync.media.job import MediaLink, Kind
+from helpers.policy_cases import YT_LINK, VIDEO_A
+
+
+from helpers.media_routes import youtube_replay
+
+
+def test_real_extractor_synthetic_replay(net, tmp_path, clips):
+    youtube_replay(net, clips)
+    call = net.context.start_ytdlp(YT_LINK, 1)
+    try:
+        info, spuren = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
+        assert info["id"] == VIDEO_A and len(spuren) == 2
+        assert all(a.path.startswith(("/watch?", "/youtubei/v1/player")) for a in net.server.requests)
+    except Exception as e:
+        raise AssertionError(net.log_lines()) from e
+    finally:
+        net.context.stop_ytdlp(call)
+
+
+import pytest
+
+
+@pytest.mark.parametrize("variant", ["manifest", "live", "fremdhost", "consent", "sorry", "cookie", "id"])
+def test_replay_variants_stay_incomplete_without_side_paths(net, tmp_path, clips, variant):
+    from panda_sync.media import process
+    from panda_sync.storage.state import load
+    from panda_sync.storage.storage import Storage
+    from panda_sync.sources.base import Environment
+
+    def change(player):
+        if variant in ("manifest", "cookie"):
+            player["streamingData"]["adaptiveFormats"] = []
+        if variant == "live":
+            player["videoDetails"].update(isLive=True, isLiveContent=True)
+        if variant == "id":
+            player["videoDetails"]["videoId"] = "ZyXwVuTsRq9"
+        if variant == "fremdhost":
+            for s in player["streamingData"]["adaptiveFormats"]:
+                s["url"] = s["url"].replace("rr1---sn-test.googlevideo.com", "evilgooglevideo.com")
+
+    youtube_replay(net, clips, change=change, cookie=variant == "cookie")
+    if variant in ("consent", "sorry"):
+        destination = "https://consent.youtube.com/" if variant == "consent" else "https://www.google.com/sorry"
+        net.server.route("GET", "www.youtube.com", "/watch", status=302, header={"Location": destination})
+    if variant == "cookie":
+        net.server.route("POST", "www.youtube.com", "/youtubei/v1/player", status=403, body=b"cookie required")
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
+    assert not r.complete
+    if variant in ("manifest", "live"):
+        assert r.error[0].value == "youtube_kein_format"
+    assert not r.dateien and not r.pending and load(u.storage).kodierung == {}
+    assert not (tmp_path / "data").exists()
+    assert net.context.current_call is None
+    assert all(a.host in ("www.youtube.com",) for a in net.server.requests)
+    assert not any("manifest" in a.path for a in net.server.requests)
+    assert all(not any("cookie" in k.lower() for k in a.header) for a in net.server.requests)
+
+
+@pytest.mark.parametrize("host", ["evilgooglevideo.com", "rr1.googlevideo.com.evil.example", "i.ytimg.com"])
+def test_foreign_media_hosts_also_on_productive_loader_delta0(net, tmp_path, host):
+    from panda_sync.media.download import Loader
+    from panda_sync.storage.storage import Storage
+    from panda_sync.storage.state import State
+    from panda_sync.net.context import Origin
+
+    a = net.context.start_ytdlp(YT_LINK, 1)
+    url = f"https://{host}/videoplayback?itag=18"
+    net.context.remember_link(url, Origin("Y2", call=a.id, video=a.video))
+    state_now = net.state_now()
+    try:
+        with pytest.raises(Exception):
+            Loader(net.client, Storage(tmp_path, net.register, net.log), State()).load(url, 1, tmp_path / "data/x.mp4")
+        assert net.state_now() == state_now
+    finally:
+        net.context.stop_ytdlp(a)
+
+
+@pytest.mark.parametrize("heights,expected", [([720, 1080], 720), ([1080], 1080), ([2160], None)])
+def test_format_choice_destination720_fallback1080(net, tmp_path, clips, heights, expected):
+    import copy
+
+    def change(player):
+        v, sound = player["streamingData"]["adaptiveFormats"]
+        variants = []
+        for i, height in enumerate(heights):
+            track = copy.deepcopy(v)
+            track.update(
+                itag=137 + i, height=height, width=height * 16 // 9, bitrate=height * 1000, qualityLabel=f"{height}p"
+            )
+            track["url"] = track["url"].replace("itag=137", f"itag={137 + i}")
+            variants.append(track)
+        player["streamingData"]["adaptiveFormats"] = variants + [sound]
+
+    youtube_replay(net, clips, change=change)
+    call = net.context.start_ytdlp(YT_LINK, 1)
+    try:
+        if expected is None:
+            from panda_sync.media.download import MediaError
+
+            with pytest.raises(MediaError) as e:
+                extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
+            assert e.value.error.value == "youtube_kein_format"
+        else:
+            _, spuren = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
+            assert next(s["height"] for s in spuren if s.get("vcodec") != "none") == expected
+    finally:
+        net.context.stop_ytdlp(call)
+
+
+def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
+    """Plan Medien-zweistufig §10 (M23): Kopfrunde und Stücke laufen unverändert unter Y3."""
+    from panda_sync.media import process
+    from panda_sync.storage.storage import Storage
+    from panda_sync.sources.base import Environment
+
+    youtube_replay(net, clips)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
+    assert r.complete, r.error
+    media = [a for a in net.server.requests if a.host.endswith("googlevideo.com")]
+    assert [a.header["Range"].startswith("bytes=0-") for a in media] == [True] * 4
+    assert sum(a.header["Range"] == "bytes=0-0" for a in media) == 2  # je Spur 1 + ⌈Größe / 10 MiB⌉
+    sent = [z for z in net.log_lines() if z.get("host", "").endswith("googlevideo.com") and "dauer_ms" in z]
+    assert len(sent) == 4 and {z["regel"] for z in sent} == {"Y3"}
+    assert not any(z.get("methode") and z.get("fehler") for z in net.log_lines())
+    assert net.context.current_call is None

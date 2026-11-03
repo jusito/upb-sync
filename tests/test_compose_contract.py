@@ -6,7 +6,7 @@ import yaml
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def test_standard_ohne_hostprep_mit_beschraenktem_init():
+def test_default_without_hostprep_with_restricted_init():
     c=yaml.safe_load((ROOT/'compose.yaml').read_text())
     sync,init=c['services']['sync'],c['services']['initialize-storage']
     assert sync['depends_on']['initialize-storage']['condition']=='service_completed_successfully'
@@ -23,31 +23,31 @@ def test_standard_ohne_hostprep_mit_beschraenktem_init():
     assert sync['configs'][0]['target']=='/srv/panda/config/fristen-regeln.yaml'
 
 
-def test_bind_opt_in_beruehrt_keine_initializer_mounts():
+def test_bind_opt_in_touches_no_initializer_mounts():
     c=yaml.safe_load((ROOT/'compose.bind.yaml').read_text())
     assert set(c['services'])=={'sync','encode-videos'}
-    for dienst in c['services'].values():
-        for mount in dienst['volumes']:
+    for service in c['services'].values():
+        for mount in service['volumes']:
             assert mount['type']=='bind' and mount['bind']['create_host_path'] is False
-    dienst=c['services']['encode-videos']
-    assert [m['target'] for m in dienst['volumes']]==['/srv/panda/'+n for n in ('data','logs','state')]
-    quellen={m['target']:m['source'] for m in c['services']['sync']['volumes']}
-    assert all(quellen[m['target']]==m['source'] for m in dienst['volumes'])  # dieselben Hostpfade (V3)
+    service=c['services']['encode-videos']
+    assert [m['target'] for m in service['volumes']]==['/srv/panda/'+n for n in ('data','logs','state')]
+    sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
+    assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # dieselben Hostpfade (V3)
 
 
-def test_kodierdienst_ohne_netz_secrets_und_abgaben():
+def test_encoding_service_without_net_secrets_and_submissions():
     """Plan Medien-zweistufig §9 (M16)."""
     c=yaml.safe_load((ROOT/'compose.yaml').read_text())
-    sync,dienst=c['services']['sync'],c['services']['encode-videos']
-    assert dienst['image']==sync['image'] and dienst['build']==sync['build'] and dienst['pull_policy']=='build'
-    assert dienst['entrypoint']==['encode-videos'] and 'command' not in dienst
-    assert dienst['restart']=='unless-stopped' and dienst['network_mode']=='none'
-    assert dienst['read_only'] is True and dienst['cap_drop']==['ALL'] and 'cap_add' not in dienst
-    assert dienst['security_opt']==['no-new-privileges:true'] and dienst['init'] is True
-    assert dienst['user']==sync['user']
-    assert dienst['environment']=={'PANDA_VIDEO_MAX_MIB':'${PANDA_VIDEO_MAX_MIB:-2048}'}
-    assert not {'secrets','configs','env_file','ports'} & dienst.keys()
-    assert dienst['depends_on']=={'initialize-storage':{'condition':'service_completed_successfully'}}
-    assert all(m['type']=='volume' for m in dienst['volumes'])
-    assert [(m['source'],m['target']) for m in dienst['volumes']]==[
+    sync,service=c['services']['sync'],c['services']['encode-videos']
+    assert service['image']==sync['image'] and service['build']==sync['build'] and service['pull_policy']=='build'
+    assert service['entrypoint']==['encode-videos'] and 'command' not in service
+    assert service['restart']=='unless-stopped' and service['network_mode']=='none'
+    assert service['read_only'] is True and service['cap_drop']==['ALL'] and 'cap_add' not in service
+    assert service['security_opt']==['no-new-privileges:true'] and service['init'] is True
+    assert service['user']==sync['user']
+    assert service['environment']=={'PANDA_VIDEO_MAX_MIB':'${PANDA_VIDEO_MAX_MIB:-2048}'}
+    assert not {'secrets','configs','env_file','ports'} & service.keys()
+    assert service['depends_on']=={'initialize-storage':{'condition':'service_completed_successfully'}}
+    assert all(m['type']=='volume' for m in service['volumes'])
+    assert [(m['source'],m['target']) for m in service['volumes']]==[
         (n,'/srv/panda/'+n) for n in ('data','logs','state')]

@@ -16,8 +16,8 @@ Fachlogik und consumer-unabhängige Ablage bleiben erhalten; keine Livefreigabe.
 | `README.md`, `compose.yaml`, `prepare_host_dirs.sh` | Hostvorbereitung für vier Bind-Mounts | known | ändern: Compose initialisiert benannte Volumes; altes Skript entfernen |
 | `Dockerfile`, `.dockerignore` | gepinnte Runtime, `USER panda`, kein uv im Betriebsimage | known | behalten; nur benannte Runtime-Einstiege und Config-Zielverzeichnis ergänzen |
 | `cli.py`, `tests/test_cli.py` | Auswahl, Vorprüfung, Prozesscodes 0/1/4; ohne Auswahl alle Quellen | known | behalten; kleiner Startadapter für nichtgeheime `.env`-Auswahl |
-| `geheim/zugang.py`, `tests/geheim/test_zugang.py` | Legacy-Datei `benutzer`/`passwort`, SecretRegister | known | eng erweitern: Operator-`.env` lesen, Legacy-Modus erhalten |
-| `scripts/live_check.py`, `ausgabe/pilotbericht.py` | Docker-Kindprozess versus strenge fachliche Logauswertung | mixed | F-Einstieg ins Image verlagern; direkt eine CLI starten, Reporter wiederverwenden |
+| `secret/credentials.py`, `tests/secret/test_credentials.py` | Legacy-Datei `benutzer`/`passwort`, SecretRegister | known | eng erweitern: Operator-`.env` lesen, Legacy-Modus erhalten |
+| `scripts/live_check.py`, `output/pilot_report.py` | Docker-Kindprozess versus strenge fachliche Logauswertung | mixed | F-Einstieg ins Image verlagern; direkt eine CLI starten, Reporter wiederverwenden |
 | `config/fristen-regeln.yaml` | versionierte fachliche Eingabe für D | known | behalten, schmale readonly Compose-Config |
 | vier Ausgabepfade, `tests/test_prepare_host_dirs.py` | persistenter Stand und nutzereigene Abgaben | known | Volumes initialisieren; Opt-in für alte Bind-Verzeichnisse, keine Migration |
 
@@ -88,7 +88,7 @@ Reihenfolge: Regressionstests → drei Runtime-Einstiege/Lader → deklarative C
 AP A/E bleiben historische Pläne mit kurzem Verweis auf D57 statt nachträglichem Neuschreiben.
 `scripts/live_check.sh` und der alte `.py`-Pfad entfallen; kein paralleler Hostrunner.
 `tests/test_live_check.py` zieht mit; `_quelllauf`-Anbindung in
-`tests/quellen/panda/test_lauf_panda.py` aktualisieren. Hostprep-Test durch Storage-Tests ersetzen.
+`tests/sources/panda/test_run_panda.py` aktualisieren. Hostprep-Test durch Storage-Tests ersetzen.
 `Dockerfile` kopiert explizit die drei Runtime-Skripte, setzt am Ende weiter `USER panda`;
 `.dockerignore` erlaubt nur nötige Dateien und schließt `.env` samt Backups weiter aus.
 `.gitignore` ignoriert lokale Env-Dateien/Sicherungen mit Ausnahme der synthetischen Vorlage.

@@ -47,11 +47,11 @@ Code (D52). **Annahmen** (im Review bestätigen; B-1 und B-3 sind entschieden):
 ## 2. Dateien
 
 ```
-src/panda_sync/quellen/panda/       ersetzt quellen/panda.py; Import `quellen.panda.PandaQuelle` bleibt
+src/panda_sync/sources/panda/       ersetzt sources/panda.py; Import `quellen.panda.PandaQuelle` bleibt
   __init__.py      PandaQuelle.synchronisiere: Ablauf je Lauf und Kurs, Bereiche, Aufruf von C und E
   sitzung.py       P1/P2/P3, D35, N-18, sesskey aus M.cfg; ajax(aufrufe, kurs) als P11-Batch; kalender_ics() P8→P9→P10
   kursliste.py     Timeline `allincludinghidden` (D53) und `inprogress` mit Paging → KursEintrag, Vollständigkeit
-  semester.py      §5.4 Zuordnung: Override → Kürzel `.WS2627` → `panda_sync.termine.semester.semester_von` (C, D49)
+  semester.py      §5.4 Zuordnung: Override → Kürzel `.WS2627` → `panda_sync.events.semester.semester_of` (C, D49)
   rolle.py         check_updates + P13 + Bearbeiten-Schalter → Rolle (§3.4 R), A1 je cmid
   struktur.py      get_state → Baum (sectionlist, cmlist, delegatesectionid), Abgleich mit der Kursseite
   seiten.py        Seitenerkennung (body#id, course-/cmid-Klasse, Login-Seite), Kursseite: Labels, Zusammenfassungen, activity-dates
@@ -59,12 +59,12 @@ src/panda_sync/quellen/panda/       ersetzt quellen/panda.py; Import `quellen.pa
   bewertungen.py   table.user-grade → Zeilen je cmid; Erhalt nach D40
   ankuendigungen.py Präferenzprüfung (§3.2), P6 mit Paging, mod_forum_get_discussion_posts
   schreiben.py     Pfade nach spec.md §4, JSON und Markdown über Ablage; nur geänderte Bytes schreiben
-src/panda_sync/ausgabe/markdown.py  HTML → Markdown, jeder Link über links.kanonisch (spec.md §7.1)
-src/panda_sync/ausgabe/fehler.py    + B-Codes (eigener Block, §6)
-tests/hilfen/panda_routen.py        eigene Routen (D51): Fixtures je Pfad, AJAX nach `methodname`, Platzhalter →
+src/panda_sync/output/markdown.py  HTML → Markdown, jeder Link über links.kanonisch (spec.md §7.1)
+src/panda_sync/output/errors.py    + B-Codes (eigener Block, §6)
+tests/helpers/panda_routes.py        eigene Routen (D51): Fixtures je Pfad, AJAX nach `methodname`, Platzhalter →
                                     Laufzeit-Secrets; nutzt die Funktionsrouten, die C bzw. E in `testserver.py`
                                     gemergt haben; `testserver.py` ändert B nicht
-tests/quellen/panda/test_*.py       je Modul; test_fixtures_sauber.py; test_lauf_panda.py (Ende-zu-Ende)
+tests/sources/panda/test_*.py       je Modul; test_fixtures_sauber.py; test_lauf_panda.py (Ende-zu-Ende)
 tests/fixtures/panda/{html,ajax,http}/  herkunft.json (Quelle oder „synthetisch“ je Datei)
 ```
 
@@ -109,7 +109,7 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
    `monate_zu_lesen(letzter_abruf, semesterbeginn, jetzt)` bekommt `letzter_abruf` aus
    `state.abrufe["panda-monatsansicht"]["abgerufen"]`. Daraus `PandaTermineRoh` mit `KursTermineRoh` je
    studierendem Kurs. Übergeben wird in zwei Schritten, damit G zwischen Lesen und Schreiben prüfen kann
-   (alles `panda_sync.termine.panda`, AP-C §2.2):
+   (alles `panda_sync.events.panda`, AP-C §2.2):
    - `plan = bereite_panda_vor(umgebung, roh, PandaZiele(kurse, kurzname, grenzen), jetzt=…)`; schreibt nichts.
    - `schreibe_panda(umgebung, plan, state, vollstaendig=plan.vollstaendig, loeschen=frozenset())`. Die
      Löschfreigabe bleibt leer (∅), bis G sie nach H2/H3 und Erstlauf erteilt. B selbst gibt nie Löschungen frei.
@@ -129,10 +129,10 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
 7. **Abschluss:**
    - Schreiben nach §2 (B-5), `state.kurse` aktualisieren.
    - Kennzahlen als Logereignis (`kennzahl`, `wert`, `ids=[k]`) für G.
-   - `panda_sync.medien.sync.verarbeite(links, umgebung)` (E) je Kurs aufrufen, solange die Sitzung lebt (nur
+   - `panda_sync.media.sync.process(links, umgebung)` (E) je Kurs aufrufen, solange die Sitzung lebt (nur
      Downloads).
    - **Einmal nach dem letzten Kurs**, wenn alle Downloads fertig sind und keine PANDA-Requests mehr anstehen
-     (auch die Termine aus Schritt 6 sind gelesen): `panda_sync.medien.sync.kodiere_ausstehende(umgebung)
+     (auch die Termine aus Schritt 6 sind gelesen): `panda_sync.media.sync.encode_pending(umgebung)
      → dict[int, MedienErgebnis]`. So läuft die Sitzung (7200 s ohne Request) nicht während `veryslow` ab.
    - Ist `vollstaendig` aus `verarbeite` **oder** aus `kodiere_ausstehende` für einen Kurs falsch, wird
      `panda:kurs:<k>` unvollständig (AP-E E-8). Die Bereiche werden erst danach zurückgegeben.
@@ -151,20 +151,20 @@ Hook findet die Denylist auch im Worktree (`41ffa71`).
 | # | Schritt (zuerst Test rot, dann Code) | Prüfung → erwartet |
 |---|---|---|
 | 0 | Denylist füllen (§5.2), Kanarienprobe im Worktree. Vorgezogen am 2026-10-27 erledigt (13 Namen, 37 Zeilen); in B nur neu laufen lassen, falls neue Rohdaten dazukommen | Kanarienprobe aus §5.2 → Hook Exit 1, „denylisted name“; danach ist die Probedatei weder gestaged noch vorhanden |
-| 1 | Fixtures erzeugen (§5.1); `test_fixtures_sauber.py`: Manifest vollständig, Größen, keine Secret-Muster des Hooks, kein `user/profile.php?id=`, kein `mailto:`, kein `[REDACTED]`, kein `<script>` außer dem reduzierten `M.cfg` | `uv run pytest tests/quellen/panda/test_fixtures_sauber.py -q` → grün; Namens- und ID-Scan aus §5.1 → keine Ausgabe; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
-| 2 | `panda_routen.py` (D51), B-Codes in `fehler.py`, `seiten.py` (Erkennung) | `uv run pytest tests/quellen/panda/test_seiten.py tests/hilfen -q` → grün: Login-Seite statt Kursseite, fremde `course-<id>`, falscher `body#id` → `seite_unerkannt` |
-| 3 | `sitzung.py`: Login, D35, N-18, O10, sesskey, `ajax()`, `kalender_ics()` | `uv run pytest tests/quellen/panda/test_sitzung.py -q` → grün; Fälle T-24c, T-26 (Login) und O10 aus §7; die Export-URL steht in keinem Rückgabewert |
-| 4a | Policy-Ergänzung D53, **vor** jedem Code, der sie nutzt: `docs/request-policy.md` §2.1 P11 erlaubt bei der Timeline zusätzlich `allincludinghidden` (lesend wie `all`; in `MOODLE_405_STABLE` prüfen, `COURSE_TIMELINE_ALLINCLUDINGHIDDEN` in `course/lib.php` [V]); Codex-Review über Paseo (Plan-Modus). Erst danach `netz/regeln.py` und ein Fall in `tests/hilfen/policy_faelle.py` | Review „freigabefähig“; `uv run pytest tests/netz -q` → grün, Doku-Abgleich grün; `allincludinghidden` erlaubt, `hidden` weiter abgelehnt |
-| 4 | `kursliste.py`, `semester.py` (nach 4a) | `uv run pytest tests/quellen/panda/test_kursliste.py tests/quellen/panda/test_semester.py -q` → grün; Paging über 2 Seiten; Abbruch auf Seite 2, 20 volle Seiten ohne Ende und `nextoffset` = `offset` → jeweils `kursliste_unvollstaendig` |
-| 5 | `rolle.py` (T-21, S7) | `uv run pytest tests/quellen/panda/test_rolle.py -q` → grün; Requestfolge je Kurs: nur P11 und P13 vor `setze_rolle` |
-| 6 | `struktur.py`, Kursseite, Pfade (T-06, T-14 Teil B) | `uv run pytest tests/quellen/panda/test_struktur.py -q` → grün; 16 Unterabschnitte an der Stelle ihrer cm, verborgener Abschnitt fehlt, Typ aus `module` trotz `modname` „Datei“ |
-| 7 | `aktivitaeten.py` ohne assign: resource (303 und 200 mit Video), folder (Unterordner), page, url (303 und 200), label, vimp, YouTube in Texten; `MedienLink`s für E | `uv run pytest tests/quellen/panda/test_aktivitaeten.py -q` → grün; jeder Link hat eine Herkunft, mit der P7 bzw. V1 bzw. `starte_ytdlp` im Mock erlaubt ist; dieselbe URL ohne Übergabe → `herkunft_fehlt`, Δ0 |
-| 8 | assign und `bewertungen.py` (D39, D40, D43, D47; T-24, T-24b, O13) | `uv run pytest tests/quellen/panda/test_assign.py tests/quellen/panda/test_bewertungen.py -q` → grün |
-| 9 | quiz und workshop gesperrt, `lang` (T-22, T-25, T-26 Workshop) | `uv run pytest tests/quellen/panda/test_sperren.py -q` → grün; der Server sieht nie `mod/quiz/`, `mod/workshop/`, `review.php`, `lang=` |
-| 10 | `ankuendigungen.py` (T-04, T-07 Forum, S2) | `uv run pytest tests/quellen/panda/test_ankuendigungen.py -q` → grün |
-| 11 | `markdown.py`, `schreiben.py`: `kurs.json`, `anweisungen.md`, `aktivitaet.json`, `anweisung.md`, Links nach §7.1 | `uv run pytest tests/ausgabe/test_markdown.py tests/quellen/panda/test_schreiben.py -q` → grün |
-| 12 | Termin-Rohdaten für C: `KursTermineRoh` mit `seite`, `cmids`, `aufgabenseiten` (D49, AP-C C-8), Monats-Batch, `bereite_panda_vor` und `schreibe_panda` | `uv run pytest tests/quellen/panda/test_termine_roh.py -q` → grün; Fälle der Zeile „D49, C-8“ in §7; `vollstaendig=False` bei unerkannter Kursseite; Fake von C zeichnet auf: erst `bereite_panda_vor`, dann genau ein `schreibe_panda` mit `vollstaendig = plan.vollstaendig` und `loeschen = ∅` |
-| 13 | `PandaQuelle` Ende-zu-Ende mit vier Kursen (studierend mit Unterabschnitten, studierend mit Labels/Workshop/Assign, Tutor mit `zero-state`, unklar) | `uv run pytest tests/quellen/panda/test_lauf_panda.py -q` → grün; Exit 1 nur wegen des unklaren Kurses, ohne ihn Exit 0; `kodiere_ausstehende` genau einmal, nach dem letzten PANDA-Request (Requestliste des Servers) und nach allen `verarbeite`-Aufrufen; ein `vollstaendig=False` daraus macht genau diesen Kursbereich unvollständig; die bestätigten Dateien je Kurs sind die Vereinigung aus `verarbeite` und `kodiere_ausstehende`; zweiter Lauf: kein Byte und keine mtime geändert; `--dry-run` schreibt nichts |
+| 1 | Fixtures erzeugen (§5.1); `test_fixtures_sauber.py`: Manifest vollständig, Größen, keine Secret-Muster des Hooks, kein `user/profile.php?id=`, kein `mailto:`, kein `[REDACTED]`, kein `<script>` außer dem reduzierten `M.cfg` | `uv run pytest tests/sources/panda/test_fixtures_clean.py -q` → grün; Namens- und ID-Scan aus §5.1 → keine Ausgabe; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
+| 2 | `panda_routen.py` (D51), B-Codes in `fehler.py`, `seiten.py` (Erkennung) | `uv run pytest tests/sources/panda/test_pages.py tests/helpers -q` → grün: Login-Seite statt Kursseite, fremde `course-<id>`, falscher `body#id` → `seite_unerkannt` |
+| 3 | `sitzung.py`: Login, D35, N-18, O10, sesskey, `ajax()`, `kalender_ics()` | `uv run pytest tests/sources/panda/test_session.py -q` → grün; Fälle T-24c, T-26 (Login) und O10 aus §7; die Export-URL steht in keinem Rückgabewert |
+| 4a | Policy-Ergänzung D53, **vor** jedem Code, der sie nutzt: `docs/request-policy.md` §2.1 P11 erlaubt bei der Timeline zusätzlich `allincludinghidden` (lesend wie `all`; in `MOODLE_405_STABLE` prüfen, `COURSE_TIMELINE_ALLINCLUDINGHIDDEN` in `course/lib.php` [V]); Codex-Review über Paseo (Plan-Modus). Erst danach `net/rules.py` und ein Fall in `tests/helpers/policy_cases.py` | Review „freigabefähig“; `uv run pytest tests/net -q` → grün, Doku-Abgleich grün; `allincludinghidden` erlaubt, `hidden` weiter abgelehnt |
+| 4 | `kursliste.py`, `semester.py` (nach 4a) | `uv run pytest tests/sources/panda/test_course_list.py tests/sources/panda/test_semester.py -q` → grün; Paging über 2 Seiten; Abbruch auf Seite 2, 20 volle Seiten ohne Ende und `nextoffset` = `offset` → jeweils `kursliste_unvollstaendig` |
+| 5 | `rolle.py` (T-21, S7) | `uv run pytest tests/sources/panda/test_role.py -q` → grün; Requestfolge je Kurs: nur P11 und P13 vor `setze_rolle` |
+| 6 | `struktur.py`, Kursseite, Pfade (T-06, T-14 Teil B) | `uv run pytest tests/sources/panda/test_structure.py -q` → grün; 16 Unterabschnitte an der Stelle ihrer cm, verborgener Abschnitt fehlt, Typ aus `module` trotz `modname` „Datei“ |
+| 7 | `aktivitaeten.py` ohne assign: resource (303 und 200 mit Video), folder (Unterordner), page, url (303 und 200), label, vimp, YouTube in Texten; `MedienLink`s für E | `uv run pytest tests/sources/panda/test_activities.py -q` → grün; jeder Link hat eine Herkunft, mit der P7 bzw. V1 bzw. `starte_ytdlp` im Mock erlaubt ist; dieselbe URL ohne Übergabe → `herkunft_fehlt`, Δ0 |
+| 8 | assign und `bewertungen.py` (D39, D40, D43, D47; T-24, T-24b, O13) | `uv run pytest tests/sources/panda/test_assign.py tests/sources/panda/test_grades.py -q` → grün |
+| 9 | quiz und workshop gesperrt, `lang` (T-22, T-25, T-26 Workshop) | `uv run pytest tests/sources/panda/test_locks.py -q` → grün; der Server sieht nie `mod/quiz/`, `mod/workshop/`, `review.php`, `lang=` |
+| 10 | `ankuendigungen.py` (T-04, T-07 Forum, S2) | `uv run pytest tests/sources/panda/test_announcements.py -q` → grün |
+| 11 | `markdown.py`, `schreiben.py`: `kurs.json`, `anweisungen.md`, `aktivitaet.json`, `anweisung.md`, Links nach §7.1 | `uv run pytest tests/output/test_markdown.py tests/sources/panda/test_writing.py -q` → grün |
+| 12 | Termin-Rohdaten für C: `KursTermineRoh` mit `seite`, `cmids`, `aufgabenseiten` (D49, AP-C C-8), Monats-Batch, `bereite_panda_vor` und `schreibe_panda` | `uv run pytest tests/sources/panda/test_events_raw.py -q` → grün; Fälle der Zeile „D49, C-8“ in §7; `vollstaendig=False` bei unerkannter Kursseite; Fake von C zeichnet auf: erst `bereite_panda_vor`, dann genau ein `schreibe_panda` mit `vollstaendig = plan.vollstaendig` und `loeschen = ∅` |
+| 13 | `PandaQuelle` Ende-zu-Ende mit vier Kursen (studierend mit Unterabschnitten, studierend mit Labels/Workshop/Assign, Tutor mit `zero-state`, unklar) | `uv run pytest tests/sources/panda/test_run_panda.py -q` → grün; Exit 1 nur wegen des unklaren Kurses, ohne ihn Exit 0; `kodiere_ausstehende` genau einmal, nach dem letzten PANDA-Request (Requestliste des Servers) und nach allen `verarbeite`-Aufrufen; ein `vollstaendig=False` daraus macht genau diesen Kursbereich unvollständig; die bestätigten Dateien je Kurs sind die Vereinigung aus `verarbeite` und `kodiere_ausstehende`; zweiter Lauf: kein Byte und keine mtime geändert; `--dry-run` schreibt nichts |
 | 14 | Gesamtlauf und Doku: `notes-from-spec.md` §1 PANDA auf diesen Plan verweisen, `.local/agents/plan.md` | `uv run pytest -q` → grün; `git log --format=%s main..` → nur Conventional Commits |
 
 ## 5. Testdaten
@@ -258,15 +258,15 @@ Erwartet ist Exit 1.
 ## 6. Schnittstellen zu C, D und E (nichts doppelt bauen)
 
 B baut keine eigenen Übergabetypen und importiert den gemergten Code aus Welle 1 (D52):
-- `panda_sync.termine.panda`: `AktivitaetsDatum(cmid, modul, seite, aktivitaet_name, label, wert)` mit
+- `panda_sync.events.panda`: `AktivitaetsDatum(cmid, modul, seite, aktivitaet_name, label, wert)` mit
   `seite` ∈ `kurs`, `aufgabe`; `KursTermineRoh(kurs, vollstaendig, cmids, aufgabenseiten, profilzeitzone, daten,
   abgerufen)`,
   `PandaTermineRoh(ics, ics_abgerufen, monate, monate_abgerufen, kurse)`, `monate_zu_lesen`, `PandaZiele`,
   `bereite_panda_vor(umgebung, roh, ziele, *, jetzt) → PandaPlan`, `schreibe_panda(umgebung, plan, state, *,
   vollstaendig, loeschen=∅) → list[Bereich]` (AP-C §2.2)
-- `panda_sync.termine.semester`: `Semestergrenze`, `semester_von` (AP-C §2.1, D49)
-- `panda_sync.medien.auftrag`: `Art` (`DATEI`, `VIDEO`, `VIMP`, `YOUTUBE`),
-  `MedienLink(art, url, kurs, ordner, cmid)`, `MedienErgebnis`; `panda_sync.medien.sync.verarbeite` und
+- `panda_sync.events.semester`: `Semestergrenze`, `semester_von` (AP-C §2.1, D49)
+- `panda_sync.media.job`: `Art` (`DATEI`, `VIDEO`, `VIMP`, `YOUTUBE`),
+  `MedienLink(art, url, kurs, ordner, cmid)`, `MedienErgebnis`; `panda_sync.media.sync.process` und
   `kodiere_ausstehende(umgebung) → dict[int, MedienErgebnis]` (AP-E §2.2, D50)
 
 Dieser Abschnitt folgt AP-C §2.2 nach dem Re-Review (Vorbereitung und Schreiben getrennt, 2026-10-27). Weichen die gemergten
@@ -276,7 +276,7 @@ Signaturen davon ab, gilt der Code; die Abweichung steht im Abschnitt „Abweich
 |---|---|---|
 | C | Alle PANDA-Requests (AP-C C-1): `kalender_ics()` mit den Bytes der P10-Antwort, Monats-Batch über `ajax()`, `AktivitaetsDatum` je `activity-dates`-Zeile der Kursseite und der Aufgabenseiten (Öffnet, Cut-off; D49), `profilzeitzone` roh, `vollstaendig` je Kurs | Typen, Zusammenführung und `semester_von` gehören C (D49); B baut nichts davon nach. Die Zeilen der Aufgabenseite tragen dieselbe cmid; Abgleich und Vorrang regelt C |
 | D | `kurs.json` (`id`, `shortname`) für die Zuordnung von LV-Nummern (AP-D); die Semester-Zuordnung ruft `semester_von` von C mit den Uni-Web-Grenzen von D auf | D liefert die Grenzen, G den Parser für `config/kurse.yaml`. `beautifulsoup4` ist der gemeinsame Parser (D50). B und D laufen parallel in Welle 2; wer später merged, rebased auf `pyproject.toml`/`uv.lock` |
-| E | `MedienLink`s je Kurs (Rolle gesetzt, AP-E E-1), `ordner` schon über `platziere` bestimmt. `DATEI` und `VIDEO` (`<video><source>`, `a.mediafallbacklink`): Link für P7 gemerkt, Ordnerdateien einzeln; die eigene Abgabe ist ein normales `DATEI` mit `ordner` `eigene_abgabe/`. `VIMP`: Embed-URL mit Herkunft `P5`, `key` und `token` stehen im Register. `YOUTUBE`: Link mit PANDA-Regel gemerkt | E leitet Dateinamen und Unterordner aus der P7-URL ab, lädt, kodiert neu und schreibt `state.dateien`. Offen an G: `eigene_abgabe/` (D40) erkennt G am Pfad, nicht an einem Feld. Routen legt B in `tests/hilfen/panda_routen.py` an (D51) und nutzt die gemergten Testserver-Erweiterungen von E. B ruft `kodiere_ausstehende(umgebung)` einmal nach dem letzten Kurs auf und rechnet das Ergebnis je Kurs ein (§3 Schritt 7) |
+| E | `MedienLink`s je Kurs (Rolle gesetzt, AP-E E-1), `ordner` schon über `platziere` bestimmt. `DATEI` und `VIDEO` (`<video><source>`, `a.mediafallbacklink`): Link für P7 gemerkt, Ordnerdateien einzeln; die eigene Abgabe ist ein normales `DATEI` mit `ordner` `eigene_abgabe/`. `VIMP`: Embed-URL mit Herkunft `P5`, `key` und `token` stehen im Register. `YOUTUBE`: Link mit PANDA-Regel gemerkt | E leitet Dateinamen und Unterordner aus der P7-URL ab, lädt, kodiert neu und schreibt `state.dateien`. Offen an G: `eigene_abgabe/` (D40) erkennt G am Pfad, nicht an einem Feld. Routen legt B in `tests/helpers/panda_routes.py` an (D51) und nutzt die gemergten Testserver-Erweiterungen von E. B ruft `kodiere_ausstehende(umgebung)` einmal nach dem letzten Kurs auf und rechnet das Ergebnis je Kurs ein (§3 Schritt 7) |
 | alle | neue Codes in `fehler.py` in einem eigenen Block je AP; Denylist nur ergänzen (§5.2) | B rebased auf C, E und den früher gemergten Teil von Welle 2 (D52) |
 
 ## 7. Abbildung Spec und Policy → Tests
@@ -349,7 +349,7 @@ geprüft.
   Die unveränderte strenge Regel lehnt beide Paare ab. Die separat bezeichneten
   `*_rekonstruiert.html` sind synthetisch und dienen nur dem positiven Parsernachweis.
   `herkunft.json` hält Herkunft, Beobachtung und `[V]` fest; der Live-Abgleich bleibt F.
-  Weitere synthetische Varianten entstehen ausdrücklich in `tests/hilfen/panda_routen.py`
+  Weitere synthetische Varianten entstehen ausdrücklich in `tests/helpers/panda_routes.py`
   und in den Tests. Das P3-Fixture bewahrt die rohe Profilzeitzone `Europa/Berlin`.
 - Der gemeinsame ID-Abgleich nutzt vorhandene `kurse`, `cmids` und `lv_nummern` aus der
   ignorierten Map; zusätzliche Abschnitte, Kontexte und Diskussionen wurden in zwei mit D
@@ -367,18 +367,18 @@ geprüft.
   für State und Nutzdatei und schreibt nur Abweichendes. Vor jedem möglichen No-op wirken
   Modell-, Secret-, Pfad-, Symlink- und Namensprüfungen. Lokale Änderungen und fehlende
   Nutzdateien werden weiterhin repariert; State bleibt vor Data. A und öffentliche C-Signaturen
-  bleiben unverändert. Gegenproben stehen in `tests/termine/test_speicher.py`.
+  bleiben unverändert. Gegenproben stehen in `tests/events/test_store.py`.
 - Die Architektur-Gegenproben verwenden nach der vorgesehenen Paketumstellung
-  `quellen/panda/__init__.py`. Der frühere CLI-Stublauf prüft jetzt einen kontrollierten
+  `sources/panda/__init__.py`. Der frühere CLI-Stublauf prüft jetzt einen kontrollierten
   Loginfehler ohne echten Netzwerkzugriff. `testserver.py` bleibt unverändert.
 
 Die folgenden Tests bilden jede Zeile aus §7 ab. Alle Pfade beginnen bei `tests/`;
 die Prüfung läuft offline gegen den produktiven PolicyClient und den vorhandenen Loopback-Server.
-Ohne genanntes Verzeichnis liegen die Testdateien unter `tests/quellen/panda/`.
+Ohne genanntes Verzeichnis liegen die Testdateien unter `tests/sources/panda/`.
 
 | Zeile aus §7 | Konkreter Nachweis |
 |---|---|
-| D38 / vier Rollenfälle | `quellen/panda/test_rolle.py`; `test_lauf_panda.py::test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler`, `::test_bearbeiten_schalter_nach_rolle_ueberspringt`, `::test_ics_lehrendenkurs_auch_ohne_monatsmetadaten_nirgends_exportieren` |
+| D38 / vier Rollenfälle | `sources/panda/test_rolle.py`; `test_lauf_panda.py::test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler`, `::test_bearbeiten_schalter_nach_rolle_ueberspringt`, `::test_ics_lehrendenkurs_auch_ohne_monatsmetadaten_nirgends_exportieren` |
 | D53 / verborgene Dashboard-Kurse | `test_kursliste.py::test_paging_auch_dashboard_verborge_kurse`; E2E prüft, dass `all` nie gesendet wird |
 | S2 / Präferenzen | `test_ankuendigungen.py::test_praeferenz_vor_erstem_p6`, `::test_fehlgeschlagene_praeferenz_niemals_als_vorpruefung_wiederverwenden`, `::test_unbekannte_praeferenzstruktur_stoppt_vor_forum` |
 | News-Paging / Nicht-News | `test_ankuendigungen.py::test_news_paging_drei_diskussionen_anhaenge_und_batch`, `::test_nicht_news_nur_metadaten_und_praeferenz_einmal_pro_lauf` |
@@ -395,13 +395,13 @@ Ohne genanntes Verzeichnis liegen die Testdateien unter `tests/quellen/panda/`.
 | H1/S4 / Lesefehler, Sitzung, Listenabbruch | `test_lauf_panda.py::test_fehlgeschlagene_seite_kurs_unveraendert`; `test_sitzung.py::test_ajax_sitzungsverlust`, `::test_sitzung_verloren_redirect_nicht_verfolgt`; `test_sperren.py::test_kursliste_abbruch_keine_stille_vollstaendigkeit` |
 | Struktur / stabile ID | `test_struktur.py`; `test_schreiben.py::test_schreiben_stabile_ids_labels_und_idempotenz` (Umbenennung, Reihenfolge, Erhalt und verschobene Medien-Statepfade) |
 | Aktivitätsseiten und Medien | `test_aktivitaeten.py` (200/303, Ordner-Unterpfade, Bild, ViMP und YouTube); `test_assign.py` |
-| Produktive P7/V1/Y-Herkunft und Δ0 | `test_aktivitaeten.py::test_seiten_und_medienherkunft`, `::test_youtube_im_label_und_keine_lang_links`; `netz/test_client.py` |
+| Produktive P7/V1/Y-Herkunft und Δ0 | `test_aktivitaeten.py::test_seiten_und_medienherkunft`, `::test_youtube_im_label_und_keine_lang_links`; `net/test_client.py` |
 | E-Abschluss und bestätigte Dateien | `test_lauf_panda.py::test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler`, `::test_kodierfehler_nur_betroffener_kurs` |
 | D49/C-8 / vier Aufgabenzustände | `test_termine_roh.py::test_vier_assignment_zustaende_und_zweistufiges_c_gate` |
 | C-Kalenderkette / zweistufige Übergabe / ∅ | `test_sitzung.py::test_kalender_nur_redirect_exporttoken_nicht_zurueckgegeben`; `test_termine_roh.py`; `test_lauf_panda.py::test_einfacher_lauf_produktives_ce_und_integritaet` |
-| S3 / Secrets und kanonische Links | `test_lauf_panda.py::test_secrets_aus_allem_ausgegebenen_entfernt`; `ausgabe/test_markdown.py`; `test_sitzung.py::test_unbekanntes_exporttoken_stoppt_vor_p10` |
+| S3 / Secrets und kanonische Links | `test_lauf_panda.py::test_secrets_aus_allem_ausgegebenen_entfernt`; `output/test_markdown.py`; `test_sitzung.py::test_unbekanntes_exporttoken_stoppt_vor_p10` |
 | Semester / laufender Langzeitkurs | `test_semester.py::test_prioritaet_override_kuerzel_startdatum`; vier Kurse im E2E mit `state.kurse.inprogress` |
-| D46 / technische Zustände ohne verbotene Handlung | Einzel-/Gruppen-Assignment in `test_assign.py`; Request-Negativliste in `test_sperren.py`; Client-Cookie-/Präferenzgrenzen in `netz/test_client.py` |
+| D46 / technische Zustände ohne verbotene Handlung | Einzel-/Gruppen-Assignment in `test_assign.py`; Request-Negativliste in `test_sperren.py`; Client-Cookie-/Präferenzgrenzen in `net/test_client.py` |
 | Policy-IDs im regulären Lauf | `test_lauf_panda.py::test_einfacher_lauf_produktives_ce_und_integritaet` |
 
 Zusätzlich sichern `test_lauf_panda.py::test_zweiter_lauf_kein_byte_und_keine_mtime_geaendert`
@@ -420,10 +420,10 @@ wurden auf dem gebundenen Originalstand zuerst rot reproduziert und gezielt korr
 | APB-R2 | Nullable fehlende Präferenzen bleiben fehlend: Experimental-UI aus, Displaymodus nach dem belegten Site-Default aus Policy §3.2. Explizite Experimental-UI bzw. Displaymodus `4` sperren P6 weiter; keine Präferenzsetter. `::test_r2_fehlende_praeferenzen_im_vollpfad` |
 | APB-R3 | Bereits aus P4 gelesene Beschreibungen aller Aktivitäten stehen mit Aktivitätsüberschrift in den Abschnittsanweisungen. Ihre Medien gehören in den Aktivitätsordner, Label-Medien weiter in den Abschnitt. P5-Detailanweisungen bleiben unabhängig erhalten, auch nach einer Bewertung; Quiz-/Review-Seiten bleiben gesperrt. `::test_r3_p4_beschreibungen_aller_aktivitaeten_ohne_detailverlust` |
 | APB-R4 | Ein zulässiges YouTube-Einzelvideo hinter P5-URL-Redirect erhält einen Medienauftrag mit P5-Herkunft. Externe Nichtvideos und reine Playlistseiten bleiben nur Linkdaten. Ein explizites `watch?v=…&list=…` bleibt nach bestehendem E-Vertrag ein kanonisiertes Einzelvideo mit `noplaylist=True`. `::test_r4_url_redirect_videoauftrag_oder_nur_linkdaten`, `::test_r4_youtube_redirect_mit_produktivem_e_exportiert_video` |
-| APB-R5 | E aktualisiert den persistierten Bestand und seine Pfadindizes zwischen Batches; die laufende Video-/Kopierqueue bleibt erhalten. Teile und YouTube-Spuren werden nach einer Bewegung eindeutig über gespeichertes Ziel **und** Quellidentität wiedergefunden. Bestehende opake Teilkeys bleiben erhalten; Format-, Validator-, Hash-, Pfad- und Secretprüfungen gelten weiter. `::test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung`, `::test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten`; E-Guardfälle in `medien/test_download.py::test_bewegter_teil_bleibt_eindeutig_ressourcengebunden_und_geprueft` |
+| APB-R5 | E aktualisiert den persistierten Bestand und seine Pfadindizes zwischen Batches; die laufende Video-/Kopierqueue bleibt erhalten. Teile und YouTube-Spuren werden nach einer Bewegung eindeutig über gespeichertes Ziel **und** Quellidentität wiedergefunden. Bestehende opake Teilkeys bleiben erhalten; Format-, Validator-, Hash-, Pfad- und Secretprüfungen gelten weiter. `::test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung`, `::test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten`; E-Guardfälle in `media/test_download.py::test_bewegter_teil_bleibt_eindeutig_ressourcengebunden_und_geprueft` |
 
 R5 erweitert den vom Orchestrator ausdrücklich freigegebenen Scope eng auf
-`medien/sync.py` und den privaten Teil-Lookup in `medien/download.py`, auch für
+`media/sync.py` und den privaten Teil-Lookup in `media/download.py`, auch für
 YouTube-Spuren nach Encoderfehler. Öffentliche B/C/E-Signaturen, Stateformat, A und
 D bleiben unverändert. Die produktiven Mehrlaufproben bewegen den zweiten Kurs erst
 nach dem ersten E-Aufruf und prüfen Inhalte, Pfade, State, Teil-Cleanup, Queue sowie
@@ -434,7 +434,7 @@ Der unabhängige Re-Review bestätigte R1–R5 und fand APB-R6: Nach A→B-Beweg
 konnte ein neuer Auftrag an A den weiterhin B gehörenden Standardschlüssel übernehmen
 oder dessen Teil löschen. Der private Lookup lehnt nun einen anderweitig zielgebundenen
 Fallback vor Netzwerkzugriff ab. Normale Quellenwechsel am gleichen Ziel bleiben erlaubt.
-`medien/test_download.py::test_teilfallback_bewahrt_verschobenen_fremden_bestand` prüft
+`media/test_download.py::test_teilfallback_bewahrt_verschobenen_fremden_bestand` prüft
 beide Quellvarianten, Δ0 bei Ablehnung, unveränderte Teile/State/Nutzdatei und anschließend
 erfolgreiche Wiederaufnahme an B; die dritte Variante prüft den legitimen Quellenwechsel.
 Keine API-, Schema- oder Konfigurationsänderung; eng vom Orchestrator autorisiert.
