@@ -30,3 +30,22 @@ def clips(tmp_path_factory):
         )
         result[name] = ziel
     return result
+
+
+@pytest.fixture(scope="session")
+def fertig_mp4(clips, tmp_path_factory):
+    """Gültige, MP4-geprüfte Kodierausgabe (H.264, AAC, faststart) für den Fake-ffmpeg."""
+    ziel = tmp_path_factory.mktemp("fertig") / "fertig.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(clips["aac"]), "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "copy", "-movflags", "+faststart", "-y", str(ziel)], check=True, capture_output=True)
+    return ziel
+
+
+@pytest.fixture
+def fake_ffmpeg(tmp_path_factory, fertig_mp4, monkeypatch):
+    import os
+    from hilfen.fake_ffmpeg import FakeFfmpeg
+
+    fake = FakeFfmpeg(tmp_path_factory.mktemp("fake_ffmpeg"), fertig_mp4)
+    monkeypatch.setenv("PATH", f"{fake.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}")
+    return fake

@@ -154,7 +154,9 @@ def ffmpeg_strom(
     *,
     timeout: float = 14400,
     max_bytes: int = 2048 * 1024 * 1024,
+    fortschritt=None,
 ):
+    """`fortschritt` läuft je Poll eines noch lebenden Prozesses; eine Ausnahme darin beendet ihn (Kodierdienst)."""
     _pruefe(a, register, wurzeln)
     if timeout <= 0 or max_bytes <= 0:
         raise UnterprozessAbgelehnt
@@ -182,6 +184,8 @@ def ffmpeg_strom(
                 code = proc.wait(timeout=min(0.5, rest))
                 break
             except subprocess.TimeoutExpired:
+                if fortschritt is not None:
+                    fortschritt()
                 continue
         # Ein schneller Prozess kann die Grenze zwischen zwei Polls überschreiten und Exit 0 liefern.
         if os.fstat(fd).st_size > max_bytes:
