@@ -13,7 +13,7 @@ import threading
 import warnings
 from pathlib import Path
 
-from panda_sync.ablage import state
+from panda_sync.ablage import sperre, state
 from panda_sync.ablage.ablage import Ablage
 from panda_sync.ausgabe.fehler import Fehler, ort_von
 from panda_sync.ausgabe.log import Log, entzaehme_bibliotheken, installiere_fehlerkanaele, zaehme_bibliotheken
@@ -44,7 +44,8 @@ Exit-Codes:
   0  alle Bereiche vollständig
   1  Fehler oder ein Bereich unvollständig
   2  vollständig, aber Löschungen zurückgestellt
-  4  ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet
+  4  ungültiger Aufruf, fehlendes Secret, Verzeichnisse nicht vorbereitet
+     oder Ablagesperre länger als 10 min belegt
 """
 
 
@@ -95,6 +96,24 @@ def main(argv: list[str] | None = None) -> int:
     wurzel = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
     if not _verzeichnisse_bereit(wurzel, register):
         return EXIT_AUFRUF
+    # Nie zwei Syncs zugleich; der Kodierdienst nimmt sie nur für einen Commit (Plan Medien-zweistufig §5).
+    try:
+        ablagesperre = sperre.nimm(wurzel)
+    except sperre.Gesperrt:
+        Log.nur_stderr(register, streng=False).ereignis(stufe="fehler", fehler=Fehler.ABLAGE_GESPERRT)
+        return EXIT_AUFRUF
+    except OSError:
+        Log.nur_stderr(register, streng=False).ereignis(
+            stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort="panda_sync.cli:main"
+        )
+        return EXIT_FEHLER
+    try:
+        return _mit_sperre(argumente, wurzel, register, lauf_id)
+    finally:
+        ablagesperre.freigeben()
+
+
+def _mit_sperre(argumente, wurzel: Path, register: SecretRegister, lauf_id: str | None) -> int:
     try:
         log = Log.oeffne(wurzel / "logs", register, streng=False, lauf=lauf_id)
     except OSError:
