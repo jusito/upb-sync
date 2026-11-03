@@ -55,7 +55,7 @@ def test_erst_und_folgeranges_folgen_originalquelle_ohne_extraprobes(fall, mehre
     route(n,TARGET,range_route(daten))
     ds, vs, gleich = lade(l,a,daten)
     assert not gleich and ds[0].teil.read_bytes() == daten
-    assert len(n.server.anfragen) == (4 if mehrere else 2)
+    assert len(n.server.anfragen) == (6 if mehrere else 4)  # Kopfrunde plus Stücke, je Redirect und Ziel
     assert vs[0]['quellidentitaet'] != _quellidentitaet(SOURCE,PFAD,'137')
     for nr in range(0,len(n.server.anfragen),2):
         x,y = n.server.anfragen[nr:nr+2]
@@ -63,16 +63,18 @@ def test_erst_und_folgeranges_folgen_originalquelle_ohne_extraprobes(fall, mehre
         assert x.header['Accept-Encoding'] == y.header['Accept-Encoding'] == 'identity'
 
 
-def test_einantwortfallback_verwirft_probe_auch_bei_neuem_terminal(fall):
+def test_ohne_etag_stuecke_an_redirectziel_des_kopfs_gebunden(fall):
+    """Plan Medien-zweistufig §10 (M21): ersetzt den Einantwort-Fallback; Kopf und Stücke enden am selben Ziel."""
     l,a,n,_ = fall
-    alt,neu = b'a'*10,b'b'*10
-    full = TARGET+'&full=1'
-    route(n,SOURCE,lambda req: Route(302,{'Location':TARGET if 'Range' in req.header else full},b''))
-    route(n,TARGET,lambda req: range_route(alt if 'Range' in req.header else neu, etag=None)(req))
-    ds,vs,_ = lade(l,a,alt)
-    assert ds[0].teil.read_bytes() == neu
-    assert len(n.server.anfragen) == 4 and 'Range' not in n.server.anfragen[-1].header
-    assert vs[0]['quellidentitaet'] == _quellidentitaet(SOURCE,PFAD,'137',full)
+    daten = b'x'*(10*1024*1024+5)
+    route(n,SOURCE,lambda req: Route(302,{'Location':TARGET},b''))
+    route(n,TARGET,range_route(daten, etag=None))
+    ds,vs,_ = lade(l,a,daten)
+    assert ds[0].teil.read_bytes() == daten
+    assert [r.header['Range'] for r in n.server.anfragen] == [
+        'bytes=0-0','bytes=0-0','bytes=0-10485759','bytes=0-10485759','bytes=10485760-10485764','bytes=10485760-10485764']
+    assert vs[0]['quellidentitaet'] == _quellidentitaet(SOURCE,PFAD,'137',TARGET)
+    assert vs[0]['etag'] is None
 
 
 @pytest.mark.parametrize('bruch', ['terminal','etag','range','gesamt','encoding'])
@@ -83,11 +85,11 @@ def test_folgerange_darf_keine_ressource_oder_version_mischen(fall, bruch):
     def quelle(req):
         nonlocal nr
         nr += 1
-        return Route(302,{'Location':TARGET+('&new=1' if bruch=='terminal' and nr==2 else '')},b'')
+        return Route(302,{'Location':TARGET+('&new=1' if bruch=='terminal' and nr==3 else '')},b'')
     normal = range_route(daten)
     def terminal(req):
         r = normal(req)
-        if nr == 2:
+        if nr == 3:  # Kopf, erstes Stück, Folgestück
             if bruch == 'etag': r.header['ETag'] = '"new"'
             if bruch == 'range': r.header['Content-Range'] = 'bytes 10485759-10485763/10485765'
             if bruch == 'gesamt': r.header['Content-Range'] = 'bytes 10485760-10485764/10485766'
@@ -136,12 +138,15 @@ def test_unveraenderter_redirectcache_braucht_keinen_body(fall,monkeypatch):
     original=n.client.senden
     def senden(*args,**kw):
         r=original(*args,**kw)
-        if r.status==206:
+        kopfrunde=kw.get('range')==(0,0) or kw.get('headers',{}).get('Range')=='bytes=0-0'
+        if r.status==206 and not kopfrunde:
             def verboten(*args,**kw):raise AssertionError('Body bei unverändertem Cache')
             r.strom=verboten
         return r
     monkeypatch.setattr(n.client,'senden',senden)
+    vorher=len(n.server.anfragen)
     assert lade(l,a,daten)==([],vs,True)
+    assert {r.header['Range'] for r in n.server.anfragen[vorher:]}=={'bytes=0-0'}
 
 
 @pytest.mark.parametrize('metadatum',['url','sprung'])
@@ -185,7 +190,7 @@ def test_lader_beachtet_kettenlimit_und_schliesst_alle_antworten(fall,spruenge):
     else:
         with pytest.raises(MedienFehler) as info: lade(l,a,b'x'*10)
         assert info.value.schritt == 'youtube_redirect_limit'
-    assert len(n.server.anfragen) == 6
+    assert len(n.server.anfragen) == (12 if spruenge == 5 else 6)  # Kopf und Stück folgen je der ganzen Kette
 
 
 @pytest.mark.parametrize('laenge',[9,11])
@@ -198,12 +203,15 @@ def test_bodymenge_nach_redirect_bleibt_strikt(fall,monkeypatch,laenge):
         nr += 1
         if str(geprueft.anfrage().url) == SOURCE:
             return httpx.Response(302,headers={'Location':TARGET},stream=httpx.ByteStream(b''))
+        if geprueft.anfrage().headers.get('Range') == 'bytes=0-0':  # Kopfrunde korrekt
+            return httpx.Response(206,headers={'ETag':'"v1"','Content-Range':'bytes 0-0/10'},
+                                  stream=httpx.ByteStream(b'x'))
         return httpx.Response(206,headers={'ETag':'"v1"','Content-Range':'bytes 0-9/10'},
                               stream=httpx.ByteStream(b'x'*laenge))
     monkeypatch.setattr(n.client._transport,'sende',antwort)
     with pytest.raises(MedienFehler) as info: lade(l,a,b'x'*10)
     assert info.value.schritt == ('youtube_body_zu_kurz' if laenge==9 else 'youtube_body_zu_lang')
-    assert nr==2 and not list((a.wurzel/'state').rglob('*.teil'))
+    assert nr==4 and not list((a.wurzel/'state').rglob('*.teil'))
 
 
 def test_netzfehler_im_zielsprung_schliesst_antwort_ohne_exceptiontext(fall,monkeypatch):
@@ -261,6 +269,7 @@ def test_fehler_beim_schliessen_des_redirects_schliesst_auch_das_ziel(fall,monke
 @pytest.mark.parametrize('modus',['dry_run','cache','status'])
 @pytest.mark.parametrize('beide_fehler',[False,True])
 def test_alle_spurantworten_trotz_schliessfehler_schliessen(fall,monkeypatch,modus,beide_fehler):
+    """Nie zwei offene Y3-Antworten (Plan Medien-zweistufig §10): der erste Schließfehler beendet die Spur."""
     import httpx
     from panda_sync.netz.antwort import NetzFehler
     l,a,n,antworten=fall
@@ -269,19 +278,21 @@ def test_alle_spurantworten_trotz_schliessfehler_schliessen(fall,monkeypatch,mod
     n.kontext.merke_link(source2,Herkunft('Y2',aufruf=call.id,video=call.video))
     stroeme=[]
     class Strom(httpx.SyncByteStream):
-        def __init__(self,nr):self.nr,self.geschlossen=nr,False
-        def __iter__(self):yield b'x'*10
+        def __init__(self,nr,daten):self.nr,self.daten,self.geschlossen=nr,daten,False
+        def __iter__(self):yield self.daten
         def close(self):
             self.geschlossen=True
             if self.nr==1:raise httpx.CloseError('synthetic-private-first-close')
             if self.nr==3 and beide_fehler:raise httpx.ReadTimeout('synthetic-private-second-close')
     def senden(geprueft):
         req=geprueft.anfrage()
-        strom=Strom(len(stroeme));stroeme.append(strom)
+        kopf=req.headers.get('Range')=='bytes=0-0'
+        strom=Strom(len(stroeme),b'x' if kopf else b'x'*10);stroeme.append(strom)
         if req.url.host=='rr1---sn-test.googlevideo.com':
             return httpx.Response(302,headers={'Location':str(req.url.copy_with(host='rr2---sn-test.googlevideo.com'))},stream=strom)
         return httpx.Response(503 if modus=='status' and len(stroeme)==4 else 206,
-            headers={'ETag':'"v1"','Content-Range':'bytes 0-9/10','Content-Length':'10'},stream=strom)
+            headers={'ETag':'"v1"','Content-Range':'bytes 0-0/10' if kopf else 'bytes 0-9/10',
+                     'Content-Length':'1' if kopf else '10'},stream=strom)
     monkeypatch.setattr(n.client._transport,'sende',senden)
     ziel=a.wurzel/'data/video.mp4';a.schreibe(ziel,b'alter bestand')
     spuren=[{'url':url,'filesize':10,'format_id':fmt} for url,fmt in ((SOURCE,'137'),(source2,'140'))]
@@ -295,7 +306,7 @@ def test_alle_spurantworten_trotz_schliessfehler_schliessen(fall,monkeypatch,mod
     with pytest.raises(NetzFehler) as info:l.lade_youtube(spuren,1,ziel,PFAD)
     assert info.value.art=='netz'  # erster bereinigter Fehler bleibt maßgeblich
     assert info.value.__cause__ is None and info.value.__context__ is None
-    assert len(stroeme)==len(antworten)==4
+    assert len(stroeme)==len(antworten)==2  # Redirect und Kopf der ersten Spur; danach öffnet keine weitere
     assert all(r.geschlossen for r in antworten) and all(s.geschlossen for s in stroeme)
     assert not n.kontext._y3_antworten and n.kontext._y3_weiterleitung is None
     assert ziel.read_bytes()==b'alter bestand'
@@ -346,7 +357,7 @@ def test_produktiver_panda_youtube_redirect_und_strenger_f_bericht(netz,tmp_path
     (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
               json.loads(p.read_text().splitlines()[0])['lauf']=='fedcba9876543210']
     bericht=auswerten(log,quelle='panda',kurs=980011)
-    assert bericht['vollstaendig'] and bericht['requests']['Y3']==4
+    assert bericht['vollstaendig'] and bericht['requests']['Y3']==8  # je Spur Kopf und ein Stück, je über Redirect
     assert sum(bericht['requests'].values())==len(netz.server.anfragen)
     assert bericht['ffmpeg']['erfolgreich']==0  # kodiert wird nur im Kodierdienst (D58)
     assert len(zustand.lade(Ablage(tmp_path,SecretRegister(),netz.log)).kodierung)==1

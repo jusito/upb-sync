@@ -426,8 +426,11 @@ def test_youtube_generischer_pfad_bindet_queryressource_und_vollcache(netz, tmp_
     call = netz.kontext.starte_ytdlp(YT_LINK, 1)
     netz.kontext.merke_link(new, Herkunft("Y2", aufruf=call.id, video=call.video))
     if not wechsel:
+        strom = Antwort.strom
 
         def verboten(self, *args, **kwargs):
+            if self.kopf.get("content-range", "").startswith("bytes 0-0/"):  # Kopfrunde (Plan Medien-zweistufig §10)
+                return strom(self, *args, **kwargs)
             raise AssertionError("Gleiche Ressource erneut geladen")
 
         monkeypatch.setattr(Antwort, "strom", verboten)

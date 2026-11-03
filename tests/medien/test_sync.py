@@ -152,7 +152,8 @@ def test_youtube_im_lauf_nur_einmal_laden_und_lokal_kopieren(netz, umgebung, cli
     link = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/kurs")
     r = verarbeite([link, replace(link, ordner=link.ordner / "weitere")], umgebung)
     assert r.vollstaendig and len(r.ausstehend) == 2
-    assert sum(medienbytes) == clips["video"].stat().st_size + clips["audio"].stat().st_size
+    # je Spur ein Byte Kopfrunde plus die vollständige Spur in Stücken (Plan Medien-zweistufig §10)
+    assert sum(medienbytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
     (auftrag,) = lade(umgebung.ablage).kodierung.values()
     assert len(auftrag["kopien"]) == 1
     e = kodiere_auftraege(umgebung.ablage)
@@ -335,5 +336,6 @@ def test_youtube_nach_kodierfehler_spuren_neu_laden(netz, umgebung, clips, monke
     monkeypatch.setattr(Antwort, "strom", zaehle)
     neu = replace(umgebung)
     assert verarbeite([link], neu).vollstaendig
-    assert sum(medienbytes) == clips["video"].stat().st_size + clips["audio"].stat().st_size
+    # je Spur ein Byte Kopfrunde plus die vollständige Spur in Stücken (Plan Medien-zweistufig §10)
+    assert sum(medienbytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
     assert len(kodiere_auftraege(neu.ablage).dateien) == 1

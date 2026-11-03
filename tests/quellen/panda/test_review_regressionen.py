@@ -325,6 +325,7 @@ def test_r5_youtube_spuren_nach_kodierfehler_und_kursbewegung(panda, netz, clips
                 assert (video.read_bytes(),video.stat().st_mtime_ns)==unveraendert
         counts.append((len(bodies),len(encodes)))
         requests.append(sum(a.host.endswith('googlevideo.com') for a in netz.server.anfragen))
-    # Kodierfehler → verworfen → der nächste Sync lädt neu (D63); danach unverändert ohne Body.
-    assert counts==[(2,1),(4,2),(4,2)]
-    assert requests==[2,4,6]
+    # Kodierfehler → verworfen → der nächste Sync lädt neu (D63); danach unverändert, nur die Kopfrunde.
+    # Je Spur ein Kopf `bytes=0-0` und ein Stück (Plan Medien-zweistufig §10).
+    assert counts==[(4,1),(8,2),(10,2)]
+    assert requests==[4,8,10]
