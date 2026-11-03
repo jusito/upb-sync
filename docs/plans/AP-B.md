@@ -1,5 +1,9 @@
 # Plan AP B: PANDA-Parser und Adapterlogik
 
+Nachtrag D58–D60 (Entwurf 2026-11-03): [Medien-zweistufig](Medien-zweistufig.md) §7 ersetzt den Aufruf von
+`kodiere_ausstehende` nach dem letzten Kurs und die Vereinigung beider Medienergebnisse (§3 Schritt 7, §4
+Schritt 13, §6, §7, §8, §10) durch `kodierstand`, `MedienErgebnis.ausstehend` und den Bereich `panda:kodierung`.
+
 Status: offline umgesetzt 2026-10-28, Code-Review ausstehend · Grundlage: [spec.md](../spec.md), [request-policy.md](../request-policy.md)
 (Sicherheitsvertrag), [notes-from-spec.md](notes-from-spec.md) §1 PANDA und §5, [decisions.md](../decisions.md),
 [nebenwirkungen.md](../nebenwirkungen.md), umgesetzter Code von AP A (`src/panda_sync/`, Stand `3f7f263`),

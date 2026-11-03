@@ -1,5 +1,9 @@
 # Plan AP F: Live-Pilot und Abnahme
 
+Nachtrag D58–D61 (Entwurf 2026-11-03): [Medien-zweistufig](Medien-zweistufig.md) ersetzt in §4 „Erst alle
+Downloads, dann nacheinander kodieren“ samt Plattenannahme und in §6 den ffmpeg-Beleg aus dem Sync-Lauf:
+Kodierung und ffmpeg-Belege kommen aus dem Kodierdienst (§6.4, §7.3, Live L1–L3 dort; spec §8 Live, O20).
+
 Status: **Offline-Vorbereitung F-1/F-1a/F-2 umgesetzt, 2026-10-28; unabhängiges Review und F-3-Imageprüfung durch Root ausstehend, kein Liveauftrag erteilt.** Grundlage:
 [Intent](../intent.md), [Spec](../spec.md) §2–§9, [Request-Policy](../request-policy.md),
 [Entscheidungen](../decisions.md) D28, D38–D56, [Nebenwirkungen](../nebenwirkungen.md),

@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D62, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -8,6 +8,8 @@ diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken
 
 Ein Container (`sync`) läuft per Docker Compose auf einem eigenen Server. Er startet
 zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den Stand in die Ablage.
+Daneben läuft dauerhaft der netzlose Kodierdienst (`encode-videos`, D58–D60): Er kodiert die vom Sync
+unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in die Ablage (§5.2, §6).
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
@@ -43,6 +45,7 @@ zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den 
    ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links.
 4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
    sind `abgaben/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
+   Bei Videos geschieht das zeitversetzt über den Kodierdienst (Vertragsänderung D58, §5.2).
 5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
    vollständig gelesenen Bestand fehlt (§5.1).
 6. **Stabile Identität:** Ordner und Termine werden über Quell-IDs erkannt, nie über
@@ -190,6 +193,12 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - Gelöscht wird nur in vollständig gelesenen Bereichen, ohne Zurückstellung nach H2/H3,
   und erst, wenn alle Bereiche gelesen sind. Sonst bleibt der Bestand. `--dry-run` zeigt
   alle geplanten Änderungen, ohne sie auszuführen.
+- **Ausstehende Videos (Nachtrag 2026-11-03, D58):** Ein Ziel mit offenem
+  Kodierauftrag gilt für Löschen und H2/H3 als vorhanden; die alte Fassung bleibt bis zur Übernahme.
+  Ein Link, der einen Auftrag erzeugt oder bestätigt, ist erfolgreich gelesen; offene Aufträge machen
+  keinen Bereich unvollständig. Verworfene Aufträge (D63) und ein fehlender Kodierdienst wirken nur über den
+  Meldebereich `panda:kodierung` (§6). Er ist kein Lesebereich: Er bestimmt Exit-Code und Bericht, hält
+  aber kein Löschen auf.
 
 ### 5.2 Änderungen und Integrität
 
@@ -197,7 +206,8 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
   oder `Last-Modified`. Dann wird ohne Verlauf ersetzt. Ohne jede Versionsangabe lädt der
   Lauf jedes Mal und ersetzt nur bei geändertem Inhalt.
 - Jeder Lauf prüft jede Datei in `data/` per SHA-256 gegen `state/` und stellt geänderte
-  oder gelöschte Dateien aus der Quelle wieder her.
+  oder gelöschte Dateien aus der Quelle wieder her; Videos über einen Kodierauftrag, also erst nach
+  dessen Übernahme (D58).
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
@@ -219,16 +229,42 @@ Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `h
 - **Y3-Redirects (Nachtrag 2026-10-28):** Nur nach dem gebundenen
   Redirectnachweis aus request-policy.md §2.6 folgen. Bei Redirects bindet die Quellidentität
   ursprüngliche und terminale URI einschließlich Query; ein Terminalwechsel erlaubt auch bei gleichem
-  ETag kein Zusammensetzen von Teilen. Der Einantwort-Fallback verwirft zuvor alle Probe-Bytes.
+  ETag kein Zusammensetzen von Teilen. Der Einantwort-Fallback verwirft zuvor alle Probe-Bytes
+  (Fallback ersetzt durch den YouTube-Stückabruf, Nachtrag 2026-11-03).
+- **YouTube-Stückabruf (Nachtrag 2026-11-03, D61; Vertragsänderung):** Jede Spur kommt nach einem
+  Kopf-Request `bytes=0-0` in Range-Stücken zu höchstens 10 MiB, streng nacheinander; nie sind zwei
+  Y3-Antworten zugleich offen. Der Einantwort-Fallback entfällt. Ohne starken `ETag` gelten Stücke als
+  dieselbe Quellversion, wenn alle an dieselbe signierte Spur-URI desselben `yt-dlp`-Aufrufs gehen, auf
+  demselben Redirect-Ziel enden, `Content-Range` exakt den angefragten Bereich mit der `filesize` der
+  Extraktion als Gesamtgröße nennt, `Content-Encoding` identity ist und `ETag` und `Last-Modified` des
+  Kopfs gleich bleiben; sonst wird die Spur verworfen. Das ersetzt für Y3 die Bindung über einen starken
+  `ETag` durch die Bindung an die signierte URI; dass diese im Aufruf dieselben Bytes liefert, ist eine
+  Annahme (O20). Requests je Spur: 1 + ⌈Größe / 10 MiB⌉ statt bisher 2 ohne starken `ETag`, nur an
+  `*.googlevideo.com`.
+  Spuren werden weiter nicht über Läufe fortgesetzt.
+- **YouTube-Quellinhalt (Nachtrag 2026-11-03, D61):** Wie ViMP trägt ein bestätigtes YouTube-Video
+  `quellinhalt_sha256`, gebildet über alle Spuren. Ergibt ein Neuabruf dieselben Rohbytes, entfällt die
+  Kodierung; der Medienabruf bleibt, weil die signierte URI in der Identität steht (F10).
 - Videos werden als H.264 gespeichert, CRF 27, Preset `veryslow`, Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
   (Nutzer: „720p als Zielgrenze“, 2026-10-27, D56), im Container
-  MP4 mit `faststart`. `ffmpeg` schreibt in eine Datei im Arbeitsspeicher (Obergrenze konfigurierbar,
-  Standard 2 GiB); ihr Inhalt wird vor dem Schreiben auf die Platte geprüft (§7.1).
+  MP4 mit `faststart`. Kodiert wird nur im Kodierdienst (D58). `ffmpeg` schreibt in eine Datei im
+  Arbeitsspeicher (Obergrenze konfigurierbar, Standard 2 GiB); ihr Inhalt wird vor dem Schreiben auf die
+  Platte als MP4 geprüft. Die Registerprüfung dieser Ausgabe entfällt (Vertragsänderung D58, §7.1).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
   andernfalls werden sie in AAC mit 128 kbit/s umgewandelt.
+- **Zweistufige Medienverarbeitung (Nachtrag 2026-11-03, D58–D60):** Der Sync lädt jedes neue oder
+  geänderte Video nur unverändert nach `state/teile/`, geprüft wie jede Teildatei, und speichert erst
+  danach einen dauerhaften Kodierauftrag; er startet nie `ffmpeg`. `data/` erhält nie eine Rohfassung;
+  eine vorhandene alte Fassung bleibt, bis der Kodierdienst die neue übernimmt. Der Dienst kodiert
+  höchstens ein Video zugleich. Er übernimmt nur, wenn Auftrag und SHA-256 der Rohquelle unter der
+  Ablagesperre noch gelten, sonst verwirft er die Ausgabe. Rohdateien eines gespeicherten Auftrags werden
+  weder verändert noch gelöscht, solange er auf sie verweist. Kodierung nach allen Downloads im Lauf
+  (bisher AP-E E-5) entfällt. Nach einem Kodierfehler verwirft der Dienst Auftrag und Rohdateien; die alte
+  Fassung bleibt, und der nächste Sync lädt das Original neu (D63). State, Sperren, Fehlerklassen:
+  [Plan Medien-zweistufig](plans/Medien-zweistufig.md) §4–§7.
 
 ### 5.3 Termine: Abdeckung
 
@@ -268,11 +304,34 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 ## 6. Betrieb
 
-- Standardstart (D57): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
-  dort konfigurieren, dann `docker compose up`. Voraussetzungen sind Docker mit Compose
+- Standardstart (D57, D59): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
+  dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
   (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
   Compose; uv, Python, Hostskripte und ein separater Build sind keine Betriebsvoraussetzung.
   Der Sync bleibt ein One-shot-Job ohne automatischen Neustart; Zeitplan folgt erst in AP G.
+  Weitere Läufe: `docker compose run --rm sync` oder erneut `docker compose up -d`. Weil der
+  Kodierdienst dauerhaft läuft, endet `docker compose up` im Vordergrund nicht mehr von selbst (D59).
+- **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus demselben
+  Image mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
+  nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
+  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `PANDA_VIDEO_MAX_MIB` kommt einzeln ins
+  Environment. Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt in festem Takt ab, kodiert
+  streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.sperre`; eine zweite
+  Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
+  nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_zu_gross`, MP4-Prüfung,
+  abgelehnter Aufruf), verwirft der Dienst Auftrag und Rohdateien, die alte Endfassung bleibt, und der
+  nächste Sync lädt das Original neu und reiht wieder ein (höchstens ein Versuch je Sync). Unterbrechungen
+  (fremdes Signal/OOM, Absturz, Stromausfall, Neustart) versucht er sofort erneut, nach drei Fehlschlägen
+  in Folge wie zuvor. I/O- und Übernahmefehler wiederholt er mit Abstand bis 60 min, nach drei
+  Fehlschlägen ebenso. Es gibt keine Sperre und keinen Entsperrbefehl. Ein dauerhaft scheiternder Start erscheint
+  als `Restarting` (Neustart mit Backoff bis 1 min), ohne neue Logdatei je Versuch
+  ([Plan](plans/Medien-zweistufig.md) §5–§6, §9).
+- **Pilot vor Gesamtstart:** Für den Pilot nur `docker compose up -d encode-videos` starten; der
+  Gesamtstart `docker compose up -d` startet auch den Sync im Umfang der `.env` und folgt erst nach
+  erfolgreichem Pilot (§8 Live).
+- Jeder `panda-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
+  bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
+  und hält einen Sync höchstens so lange auf.
 - Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_QUELLE` (leer = alle), `PANDA_KURS`
   (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
   `PANDA_VIDEO_MAX_MIB` (Standard `2048`) und die optionalen `SYNC_UID`/`SYNC_GID`
@@ -317,14 +376,24 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 - Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
   wählt der Operator vor dem ersten neuen Start `compose.bind.yaml` zusätzlich zur Basisdatei
   über `COMPOSE_FILE=compose.yaml:compose.bind.yaml` in `.env`. Das Override bindet die vier
-  vorhandenen Verzeichnisse mit `create_host_path: false` nur in den Sync ein; der root-Job
-  sieht sie nicht. Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
+  vorhandenen Verzeichnisse mit `create_host_path: false` in den Sync und `data/`, `logs/` und
+  `state/` in den Kodierdienst ein; der root-Job sieht sie nicht. Wer eine eigene Kopie des Overrides
+  nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `kodierdienst_fehlt`.
+  Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
   Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
-  zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48).
+  zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
+  ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`;
+  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit).
   Dies sind Prozesscodes; der Compose-Client bei `up` hat eine eigene Exit-Semantik.
+  Der Bereich `panda:kodierung` ist unvollständig (Exit 1), wenn ein noch nicht gemeldeter verworfener
+  Auftrag eines Kurses dieses Laufs vorliegt (D63, mit Kurs/cmid im Bericht; Gemeldet-Marke je Kurs in
+  `state.json`, die nur PANDA-Läufe für ihre ausgewerteten Kurse setzen), oder bei offenem
+  Auftrag ohne aktiven Kodierdienst (`kodierdienst_fehlt`, `kodierdienst_still`). Derselbe Lauf hat das
+  Original schon neu eingereiht; gelingt die Kodierung, endet der nächste Lauf wieder mit 0. Offene
+  Aufträge bei aktivem Dienst und Wiederholungsmeldungen ändern den Exit-Code nicht.
 - Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint panda-live-check sync
   --quelle panda --kurs <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
   `panda-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
@@ -338,7 +407,9 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Ein konkreter Liveauftrag und die Secretbereitstellung durch den Operator bleiben nötig.
 - Der Bericht enthält nur feste Quellen-/Bereichstypen, Zustände/Fehlercodes, numerische
   IDs und Zähler: Requests je Regel, alle Ablehnungen (auch ohne Regel), erfolgreiche
-  ffmpeg-Aufrufe/-Dauern und tatsächlich bestätigte Mediendateien. Wandzeit stammt aus
+  ffmpeg-Aufrufe/-Dauern und tatsächlich bestätigte Mediendateien. Seit D58 nennt er zusätzlich
+  ausstehende Videos je Kurs und den Kodierstand (offen, verworfen, Dienst); sein ffmpeg-Zähler bleibt
+  dann 0, weil `ffmpeg` nur im Kodierdienst läuft (Belege im Dienstlog, §7.1). Wandzeit stammt aus
   den Logzeitstempeln; Bodytransfer und RAM-Spitze bleiben ohne Messung `nicht_gemessen`.
   Bereichsabschlüsse nutzen die vorhandene typisierte Log-Positivliste; Namen werden vor
   dem Loggen klassifiziert. Der Einstieg korreliert ein neues Log mit der ausschließlich
@@ -360,7 +431,10 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
 - Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
-  Positivliste (Notizen §4). Für Fehler gibt es dort `ort`, die Code-Stelle.
+  Positivliste (Notizen §4). Für Fehler gibt es dort `ort`, die Code-Stelle. Der Kodierdienst
+  schreibt je Dienststart `logs/kodierung-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
+  `kodierung` und Dienststand `state/kodierdienst.json` haben eigene Allowlists ([Plan
+  Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4).
 - Nie darin: URLs mit Query, Header, Bodies, Antworttexte, rohe Fehlertexte von
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Jeder ausgegebene Link** (JSON und Markdown): Links auf `*.uni-paderborn.de` und `*.upb.de`
@@ -368,6 +442,16 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   `mod/<typ>/view.php?id=<n>`, `mod/forum/discuss.php?d=<n>`, `pluginfile.php/…` ohne Query
   oder ein relativer Pfad zur geladenen Datei. Alle anderen Links dorthin, auch PAUL und ViMP,
   werden zu „[Link entfernt]“. Links auf andere Hosts bleiben, außer sie enthalten ein Secret.
+- **Kodierdienst (Nachtrag 2026-11-03; Vertragsänderung D58):** Der Dienst kennt kein Laufsecret, hat
+  kein Netz und ein leeres `SecretRegister`. Für seine Ausgaben entfallen deshalb die Registerprüfung der
+  kodierten Datei vor `data/`, die des neuen Dateieintrags und die zweite Linie für sein Log und seinen
+  Dienststand. Secretfrei bleiben sie, weil jedes Rohbyte beim Download und bei jeder
+  Cache-Wiederverwendung unter dem vollständigen Register des Laufs geprüft wird (Pflicht, ein Treffer
+  verhindert den Auftrag), der Dienst nur diese Rohdateien, Felder aus `state/` und eigene Zahlen und
+  Hashes verarbeitet, `ffmpeg` ohne Netz und Secretzugang nur Bitströme und Containerdaten umsetzt und
+  Log und State nur Felder der Positivliste annehmen. Restrisiko: ein Secret in Quellmetadaten in einer
+  vom Prüfer nicht erkannten Kodierung, das `ffmpeg` in eine erkannte umsetzt; vom Nutzer am 2026-11-03
+  bewusst akzeptiert, die Härtung `-map_metadata -1` abgelehnt.
 
 ### 7.2 Health-Check
 
@@ -387,6 +471,8 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
   leer. Das ist kein H1-Fall; der Übergang von > 0 auf 0 fällt aber unter H3.
 - **Erstlauf:** Es gelten nur H1, H4 und ein Mindestbestand (PANDA ≥ 1 Kurs, Uni-Web
   ≥ 1 Semesterzeile). Der Erstlauf löscht nichts.
+- **Ausstehende Videos (D58):** Ziele offener Kodieraufträge zählen bei der Kennzahl
+  Dateien als vorhanden; ein offener Auftrag löst weder H2 noch H3 aus (§5.1).
 
 ## 8. Abnahme
 
@@ -396,23 +482,30 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 |---|---|---|
 | S1 | nur Requests nach Policy | jede Regel positiv und negativ geprüft, auch Redirects, Batches, Parameterkonflikte |
 | S2 | keine unerlaubten Präferenzänderungen | die Sperrbedingung blockiert P6 in beiden kritischen Fällen; `mode`, `o`, `userview` und `discuss.php` werden nie gesendet; nur D35- und D45/D46-Merker entstehen |
-| S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links |
+| S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links, auch nicht über den Kodierdienst (Log, `state/`, Ablage) |
 | S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
 | S5 | YouTube unter Policy | synthetischer Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie-, Fremdhost- und Manifest-Varianten abgelehnt; echter Verkehr nach O12 |
 | S6 | Tests und Assignments nur lesend | Testseiten nie (D42); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
-| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben |
+| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
 | E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `zuordnung: offen`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
-| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow`; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s) |
+| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow`; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
+| E7 | Zweistufige Medien (D58–D60) | Sync startet kein `ffmpeg`; `data/` erhält keine Rohfassung, die alte Fassung bleibt bis zur Übernahme; Aufträge überdauern Läufe und Neustarts; Übernahme nur unter der Ablagesperre mit unverändertem Auftrag und Rohquell-SHA-256, sonst verworfen; höchstens ein `ffmpeg`; SIGTERM lässt den Auftrag offen; Kodierfehler sofort verworfen und vom nächsten Sync neu geladen, Unterbrechungen sofort und I/O-Fehler mit Abstand wiederholt, je nach drei Fehlschlägen verworfen (D63); alte Endfassung bleibt dabei; Pilot nur mit `up -d encode-videos`; Kodierstand im Log, Exit 1 nach verworfenem Auftrag oder bei fehlendem Dienst ([Plan](plans/Medien-zweistufig.md) §11, M1–M19) |
+| E8 | YouTube-Stückabruf (D61) | ohne starken `ETag` vollständige Spur aus Range-Stücken ≤ 10 MiB; abweichender Bereich, Gesamtgröße, Redirect-Ziel, `ETag`/`Last-Modified` oder Encoding verwirft die Spur ohne Mischung; nie zwei offene Y3-Antworten; Folgelauf mit gleichen Bytes kodiert nicht neu ([Plan](plans/Medien-zweistufig.md) §11, M20–M23) |
 
 **Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
 jeder vorhandenen Quelle gegen die Oberfläche geprüft; fehlende Quellen bleiben offen.
 Diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und zurück und
-synchronem Ton. Ein bewusst gestarteter zweiter Pilotlauf prüft unveränderte Inhalte und
+synchronem Ton. Voraussetzung ist ein laufender Kodierdienst, gestartet nur mit
+`docker compose up -d encode-videos`, nie mit dem Gesamtstart. Seit D58 lädt der Pilot Videos nur und reiht sie ein; der laufende Kodierdienst
+kodiert sie danach (Beleg: `ffmpeg` und `auftrag_uebernommen` im Dienstlog). Geräteprüfung und
+zweiter Pilotlauf folgen erst, wenn keine Aufträge des Kurses mehr offen sind; der zweite Lauf erzeugt
+keinen neuen Auftrag, auch für YouTube nicht. O20 wird im selben Pilot geprüft.
+Ein bewusst gestarteter zweiter Pilotlauf prüft unveränderte Inhalte und
 Integrität; PAUL und Uni-Web werden getrennt abgeglichen. Erst nach erfolgreichem Pilot und
 im Umfang des konkreten Liveauftrags folgt der größere Lauf über alle eingeschriebenen Kurse.
 Die vollständige Endabnahme bleibt erforderlich; ein Pilot ersetzt sie nicht. Der Bericht
@@ -439,3 +532,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | Recherche; Nutzerentscheidung über einen anderen Nachweis |
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
 | O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | gilt nur zusammen mit O17 | Live-Check |
+| O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `netz_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |

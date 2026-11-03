@@ -1,6 +1,7 @@
 # Intent: Uni-Stand lokal spiegeln
 
-Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27.
+Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27; Nachtrag Videos 2026-11-03
+(D58–D60): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde).
 
 ## Problem
 
@@ -42,7 +43,9 @@ Termine und Anweisungen. Die Anbindung der Werkzeuge folgt danach.
 - Die Quellen sind Einwegquelle: Änderungen dort überschreiben lokal.
   Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum. Eigene
   Abgaben werden nie gelöscht.
-- Videos als H.264 mit CRF 27 und Preset `veryslow`.
+- Videos als H.264 mit CRF 27 und Preset `veryslow`. Nachtrag 2026-11-03 (Nutzer, D58–D60): in zwei
+  Stufen. Der Sync lädt Videos nur unverändert und bleibt schnell; ein eigener, dauerhaft laufender
+  Dienst kodiert sie danach, eines nach dem anderen. In der Ablage erscheint nur die kodierte Fassung.
 - Schonender Abruf: wenige Requests; PANDA und PAUL laufen jeden Sonntag.
 - Jeder Lauf schreibt Logs in ein per Bind-Mount eingebundenes Verzeichnis
   `logs/`, damit Fehler direkt daraus untersucht werden können.

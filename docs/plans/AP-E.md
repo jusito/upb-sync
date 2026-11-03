@@ -2,6 +2,8 @@
 
 Betriebsnachtrag D57: Host-Setup und alte F-Einstiege sind durch [Compose-only](Compose-only.md) ersetzt; folgende ursprüngliche Planung bleibt historisch.
 
+Nachtrag D58–D61 (Entwurf 2026-11-03): [Medien-zweistufig](Medien-zweistufig.md) ersetzt E-5, die Warteschlange im Lauf und `kodiere_ausstehende` (§2.2), die Teilebindung nur über starken `ETag` samt Einantwort-Fallback (§2.5), Ablauf, Secretprüfung der Ausgabe und Parallelität der Kodierung im Lauf (§2.6) sowie die zugehörigen Risiken in §5.
+
 Status: Entwurf 2026-10-27, abgeglichen mit AP-B nach D50–D52 · Grundlage: [spec.md](../spec.md) §2, §5.2, §8 (S5, E2, E5),
 [request-policy.md](../request-policy.md) §1.6, §1.8, §1.9, §2.1 P7, §2.2, §2.6 (Sicherheitsvertrag),
 [notes-from-spec.md](notes-from-spec.md) §3, §5 (T-05, T-08, T-16, T-17, T-20), [decisions.md](../decisions.md)

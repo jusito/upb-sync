@@ -1,5 +1,9 @@
 # Compose-only — Betriebsoberfläche (D57)
 
+Nachtrag D58–D60 (Entwurf 2026-11-03): [Medien-zweistufig](Medien-zweistufig.md) §9 ersetzt den Start mit
+`docker compose up` als endenden Job (§2.1; jetzt `up -d` mit dauerhaftem Dienst `encode-videos`), das
+Override nur für den Sync (§2.8) und den ffmpeg-Beleg im F-Bericht (§2.9).
+
 Status: Phase 2 umgesetzt und geprüft; unabhängige Codeabnahme durch Root ausstehend.
 Quelle: Nutzerkorrektur 2026-10-28 nach 9101ae0: fox als Bedienvorbild, `.env` soll genügen.
 Ziel: Als Operator konfiguriere ich eine lokale Datei und starte mit `docker compose up`.
