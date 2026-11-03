@@ -260,3 +260,35 @@ def test_integritaet_wird_ueber_auftrag_und_dienst_wiederhergestellt(netz, umgeb
     assert kodiere_auftraege(umgebung.ablage).dateien == {ziel}
     assert ziel.read_bytes() == fake_ffmpeg.ausgabe.read_bytes()
     assert lade(umgebung.ablage).dateien[0].sha256 == _sha(ziel.read_bytes())
+
+
+@pytest.mark.parametrize("anders", [False, True])
+def test_youtube_umgekehrte_reihenfolge_ein_auftrag(netz, umgebung, clips, fake_ffmpeg, tmp_path, anders):
+    """MZ-R1: Lauf 1 mit [a, b], Lauf 2 mit [b, a] ergibt genau einen Auftrag für dieselbe Quelle."""
+    youtube_replay(netz, clips)
+    vid = YT_LINK.rsplit("=", 1)[1]
+    a = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/a", 11)
+    b = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/b", 22)
+    ziel_a, ziel_b = a.ordner / f"youtube__{vid}.mp4", b.ordner / f"youtube__{vid}.mp4"
+    assert verarbeite([a, b], umgebung).ausstehend == {ziel_a, ziel_b}
+    ((k, vorher),) = lade(umgebung.ablage).kodierung.items()
+    if anders:
+        neu_clips = tmp_path / "neu"
+        neu_clips.mkdir()
+        for n in ("video", "audio"):
+            (neu_clips / f"{n}.mp4").write_bytes(clips[n].read_bytes() + b"\0")
+        youtube_replay(netz, {**clips, "video": neu_clips / "video.mp4", "audio": neu_clips / "audio.mp4"})
+    r = verarbeite([b, a], neu(umgebung))
+    assert r.vollstaendig and r.ausstehend == {ziel_a, ziel_b}
+    s = lade(umgebung.ablage)
+    ((k2, auftrag),) = s.kodierung.items()
+    if anders:
+        # Umgestellt: neues Hauptziel b, das alte Hauptziel a ist Kopie; alte Rohdateien sind weg.
+        assert s.teile[k2]["ziel"] == str(ziel_b.relative_to(umgebung.ablage.wurzel))
+        assert auftrag["kopien"] == [{"ziel": str(ziel_a.relative_to(umgebung.ablage.wurzel)), "kurs": 1, "cmid": 11}]
+        assert set(s.teile) == set(auftrag["eingaben"]) and not set(vorher["eingaben"]) & set(s.teile)
+    else:
+        assert (k2, auftrag) == (k, vorher)
+    assert sorted(p.stem for p in (umgebung.ablage.wurzel / "state/teile").glob("*.teil")) == sorted(auftrag["eingaben"])
+    assert kodiere_auftraege(umgebung.ablage).dateien == {ziel_a, ziel_b}
+    assert len(fake_ffmpeg.starts()) == 1

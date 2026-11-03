@@ -86,7 +86,7 @@ def bestaetige_bytegleich(lader, downloads, ziel: Path, spuren) -> bool:
     entscheidet `reihe_ein`, damit kein älterer Auftrag die bestätigte Fassung später überschreibt.
     """
     alt = lader.eintrag(ziel)
-    if alt is None or not alt.kodiert or lader.offener_auftrag(ziel) is not None:
+    if alt is None or not alt.kodiert or lader.offener_auftrag(ziel, kopien=True) is not None:
         return False
     r = downloads[0]
     inhalt = quellinhalt(r.quellpfad, [lader.state.teile[d.schluessel]["sha256"] for d in downloads])
@@ -104,7 +104,8 @@ def reihe_ein(lader, downloads, ziel: Path, *, kurs: int, cmid: int | None, audi
     """Auftrag nach vollständigem, geprüftem Download speichern oder einen offenen umstellen (§4.4, §7.1)."""
     eingaben = [r.schluessel for r in downloads]
     inhalt = quellinhalt(downloads[0].quellpfad, [lader.state.teile[k]["sha256"] for k in eingaben])
-    offen = lader.offener_auftrag(ziel)
+    # Auch ein Auftrag, der das Ziel als Kopie führt, ist derselbe Auftrag (MZ-R1: umgekehrte Linkreihenfolge).
+    offen = lader.offener_auftrag(ziel, kopien=True)
     if offen is not None:
         alt_k, alt = offen
         if alt["eingaben"] == eingaben:
@@ -118,6 +119,14 @@ def reihe_ein(lader, downloads, ziel: Path, *, kurs: int, cmid: int | None, audi
     if type(dauer) not in (int, float) or not math.isfinite(dauer) or dauer < 0:
         dauer = None
     r = downloads[0]
+    kopien = []
+    if offen is not None:
+        # Das neue Hauptziel verlässt die Kopien, ein bisheriges anderes Hauptziel wird Kopie.
+        rel = _rel(lader, ziel)
+        haupt = lader.state.teile[offen[1]["eingaben"][0]]["ziel"]
+        kopien = [dict(k) for k in offen[1]["kopien"] if k["ziel"] != rel]
+        if haupt != rel:
+            kopien.append({"ziel": haupt, "kurs": offen[1]["kurs"], "cmid": offen[1]["cmid"]})
     auftrag = {
         "eingaben": eingaben,
         "quellinhalt_sha256": inhalt,
@@ -129,7 +138,7 @@ def reihe_ein(lader, downloads, ziel: Path, *, kurs: int, cmid: int | None, audi
         "dauer": dauer,
         "kurs": kurs,
         "cmid": cmid,
-        "kopien": [dict(k) for k in offen[1]["kopien"]] if offen is not None else [],
+        "kopien": kopien,
         "seit": offen[1]["seit"] if gleich else zustand.zeitstempel(_jetzt()),
     }
     s = zustand.lade(lader.ablage)

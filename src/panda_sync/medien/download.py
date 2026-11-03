@@ -177,11 +177,16 @@ class Lader:
         """Teilschlüssel, auf die ein gespeicherter Kodierauftrag verweist; sie bleiben unberührt (§4.4)."""
         return {e for a in self.state.kodierung.values() for e in a["eingaben"]}
 
-    def offener_auftrag(self, ziel: Path):
+    def offener_auftrag(self, ziel: Path, *, kopien: bool = False):
+        """Offener Auftrag mit diesem Hauptziel; mit `kopien` auch einer, der das Ziel als Kopie führt."""
         rel = str(ziel.relative_to(self.ablage.wurzel))
         for k, a in self.state.kodierung.items():
             if (self.state.teile.get(a["eingaben"][0]) or {}).get("ziel") == rel:
                 return k, a
+        if kopien:
+            for k, a in self.state.kodierung.items():
+                if any(kopie["ziel"] == rel for kopie in a["kopien"]):
+                    return k, a
         return None
 
     def auftragstreffer(self, ziel: Path, quellpfad: str, identitaeten, version) -> tuple[str, str] | None:
