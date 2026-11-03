@@ -123,9 +123,10 @@ def reihe_ein(lader, downloads, ziel: Path, *, kurs: int, cmid: int | None, audi
     if offen is not None:
         # Das neue Hauptziel verlässt die Kopien, ein bisheriges anderes Hauptziel wird Kopie.
         rel = _rel(lader, ziel)
-        haupt = lader.state.teile[offen[1]["eingaben"][0]]["ziel"]
+        # Ein kaputter Auftrag ohne Teil-Eintrag hat kein bekanntes Hauptziel; er wird nur ersetzt (§7.1, MZ-R8).
+        haupt = (lader.state.teile.get(offen[1]["eingaben"][0]) or {}).get("ziel")
         kopien = [dict(k) for k in offen[1]["kopien"] if k["ziel"] != rel]
-        if haupt != rel:
+        if haupt is not None and haupt != rel:
             kopien.append({"ziel": haupt, "kurs": offen[1]["kurs"], "cmid": offen[1]["cmid"]})
     auftrag = {
         "eingaben": eingaben,

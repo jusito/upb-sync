@@ -292,3 +292,28 @@ def test_youtube_umgekehrte_reihenfolge_ein_auftrag(netz, umgebung, clips, fake_
     assert sorted(p.stem for p in (umgebung.ablage.wurzel / "state/teile").glob("*.teil")) == sorted(auftrag["eingaben"])
     assert kodiere_auftraege(umgebung.ablage).dateien == {ziel_a, ziel_b}
     assert len(fake_ffmpeg.starts()) == 1
+
+
+def test_kaputter_auftrag_ohne_teile_bei_kopie_wird_umgestellt(netz, umgebung, clips):
+    """MZ-R8: Auftrag, dessen Eingabe-teile fehlen, über ein Kopieziel gefunden → Neuabruf und Umstellung (§7.1)."""
+    from panda_sync.ablage.state import speichere
+
+    youtube_replay(netz, clips)
+    vid = YT_LINK.rsplit("=", 1)[1]
+    a = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/a", 11)
+    b = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/b", 22)
+    ziel_a, ziel_b = a.ordner / f"youtube__{vid}.mp4", b.ordner / f"youtube__{vid}.mp4"
+    assert verarbeite([a, b], umgebung).vollstaendig
+    s = lade(umgebung.ablage)
+    ((alt_k, alt),) = s.kodierung.items()
+    for e in alt["eingaben"]:
+        del s.teile[e]  # beschädigt: Auftrag ohne Teil-Einträge
+    speichere(umgebung.ablage, s)
+    r = verarbeite([b, a], neu(umgebung))
+    assert r.vollstaendig, r.fehler
+    assert r.ausstehend == {ziel_a, ziel_b}
+    s = lade(umgebung.ablage)
+    ((k, auftrag),) = s.kodierung.items()
+    assert k != alt_k and s.teile[k]["ziel"] == str(ziel_b.relative_to(umgebung.ablage.wurzel))
+    assert auftrag["kopien"] == [{"ziel": str(ziel_a.relative_to(umgebung.ablage.wurzel)), "kurs": 1, "cmid": 11}]
+    assert sorted(p.stem for p in (umgebung.ablage.wurzel / "state/teile").glob("*.teil")) == sorted(auftrag["eingaben"])
