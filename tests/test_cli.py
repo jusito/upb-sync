@@ -351,22 +351,37 @@ def test_ausstehende_dateien_je_kurs_geloggt(wurzel, monkeypatch):
     assert (z["ids"], z["wert"], z["quelle"]) == ([980011], 2, "panda")
 
 
-def test_paul_oder_uniweb_lauf_laesst_gemeldet_marke_unveraendert(wurzel, monkeypatch):
+@pytest.mark.parametrize("quelle", ["uni-web", "paul"])
+def test_paul_oder_uniweb_lauf_laesst_gemeldet_marke_bytegleich(wurzel, monkeypatch, tmp_path_factory, quelle):
+    """MZ-R3: nur PANDA-Läufe setzen `kodiermeldungen` (Plan Medien-zweistufig §4.3a)."""
     from panda_sync.ablage import state as zustand
     from panda_sync.ablage.ablage import Ablage
     from panda_sync.ausgabe.log import Log
     from panda_sync.geheim.register import SecretRegister
+    from panda_sync.netz.antwort import NetzFehler
 
     r = SecretRegister()
     a = Ablage(wurzel, r, Log.nur_stderr(r, streng=True))
-    s = zustand.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}})
-    zustand.speichere(a, s)
+    zustand.speichere(a, zustand.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}}))
     d = zustand.neuer_dienststand()
+    d["epoche"] = "e" * 32
     d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_fehler",
                        "zeit": "2026-11-03T09:00:00.000000Z"}]
     d["naechste_nr"] = 3
     zustand.speichere_dienststand(a, d)
-    _setze_quelle(monkeypatch, lambda u: [Bereich("uni-web", Zustand.VOLLSTAENDIG)])
-    assert cli.main(["--quelle", "uni-web"]) == 0
-    assert zustand.lade(a).kodiermeldungen == s.kodiermeldungen
+
+    def marke():
+        roh = json.loads((wurzel / "state/state.json").read_text(encoding="utf-8"))
+        return json.dumps(roh["kodiermeldungen"], sort_keys=True).encode()
+
+    vorher = marke()
+    # Produktive Quelle; das Netz scheitert, der Lauf endet trotzdem regulär.
+    monkeypatch.setattr("panda_sync.netz.transport.Transport.sende",
+                        lambda *a, **kw: (_ for _ in ()).throw(NetzFehler("timeout")))
+    zugang = tmp_path_factory.mktemp("secret") / "uni_zugang"
+    zugang.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
+    monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(zugang))
+    assert cli.main(["--quelle", quelle]) == 1
+    assert marke() == vorher
+    assert any(z.get("schritt") == "lauf_ende" for z in _log(wurzel))
     assert not any(z.get("schritt") in ("kodierung_stand", "kodierung_meldung") for z in _log(wurzel))
