@@ -29,7 +29,7 @@ _VERSION_FELDER = frozenset({"groesse", "last_modified", "etag"})
 _SCHLUESSEL = re.compile(r"[0-9a-f]{16}")
 _EPOCHE = re.compile(r"[0-9a-f]{32}")
 _ZEIT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{6})?Z")
-_QUELLINHALT_PFAD = re.compile(r"vimp/m[1-9][0-9]*|youtube/[A-Za-z0-9_-]{11}")
+QUELLINHALT_PFAD = re.compile(r"vimp/m[1-9][0-9]*|youtube/[A-Za-z0-9_-]{11}")
 _AUFTRAG_FELDER = frozenset({"eingaben", "quellinhalt_sha256", "quellpfad", "version", "quellidentitaet", "spuren",
                              "audio", "dauer", "kurs", "cmid", "kopien", "seit"})
 _KOPIE_FELDER = frozenset({"ziel", "kurs", "cmid"})
@@ -164,7 +164,7 @@ class DateiEintrag:
             not isinstance(self.quellinhalt_sha256, str)
             or not _SHA256.fullmatch(self.quellinhalt_sha256)
             or self.kodiert is not True
-            or _QUELLINHALT_PFAD.fullmatch(self.quellpfad) is None
+            or QUELLINHALT_PFAD.fullmatch(self.quellpfad) is None
         ):
             raise ValueError("quellinhalt_sha256")
         for spur in self.spuren:

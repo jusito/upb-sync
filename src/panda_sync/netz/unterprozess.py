@@ -29,8 +29,9 @@ class UnterprozessAbgelehnt(Exception):
 
 
 class FfmpegFehler(Exception):
-    def __init__(self, fehler: Fehler):
+    def __init__(self, fehler: Fehler, *, signal: bool = False):
         self.fehler = fehler
+        self.signal = signal  # durch ein fremdes Signal beendet, z. B. OOM (Plan Medien-zweistufig §6.3)
         super().__init__(fehler.value)
 
 
@@ -191,7 +192,7 @@ def ffmpeg_strom(
         if os.fstat(fd).st_size > max_bytes:
             raise FfmpegFehler(Fehler.VIDEO_ZU_GROSS)
         if code != 0:
-            raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+            raise FfmpegFehler(Fehler.FFMPEG_FEHLER, signal=code < 0)
         log.ereignis(
             schritt="ffmpeg", kennzahl="exit_code", wert=code, dauer_ms=int((time.monotonic() - beginn) * 1000)
         )
