@@ -260,19 +260,40 @@ def _argparse_dests(tree):
     return dests
 
 
+def _data_kwargs_functions(tree):
+    """Functions whose `**kwargs` become data keys (`d.update(kw)`, `{**kw}`, `dict(kw)`):
+    name -> named parameters. Keywords at their call sites in the same file stay unchanged."""
+    found = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.kwarg:
+            continue
+        kw = fn.args.kwarg.arg
+
+        def is_kw(n):
+            return isinstance(n, ast.Name) and n.id == kw
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Call) and _callee(n) in ("update", "dict") and any(map(is_kw, n.args))) \
+                    or (isinstance(n, ast.Dict) and any(k is None and is_kw(v) for k, v in zip(n.keys, n.values))):
+                a = fn.args
+                found[fn.name] = {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs}
+                break
+    return found
+
+
 def classify(src, t):
-    """Positions with special meaning: protected names (log fields, CLI destinations),
-    identifier strings, prose strings."""
+    """Positions with special meaning: protected names (log fields, CLI destinations, data
+    keywords), identifier strings, prose strings."""
     protected, strings = set(), {}
     dests = _argparse_dests(src.tree)
+    data_kwargs = _data_kwargs_functions(src.tree)
     for node in ast.walk(src.tree):
         if isinstance(node, ast.Attribute) and node.attr in dests:
             row, col = src.node_end(node)
             protected.add((row, col - len(node.attr)))
         if isinstance(node, ast.Call):
             callee, args = _callee(node), node.args
-            if callee in t.protected_calls:
-                named = (t.explicit_params or {}).get(callee, set())
+            if callee in t.protected_calls or callee in data_kwargs:
+                named = data_kwargs.get(callee) or (t.explicit_params or {}).get(callee, set())
                 protected |= {src.node_start(k) for k in node.keywords if k.arg and k.arg not in named}
             target = None
             if isinstance(node.func, ast.Name) and callee in ATTR_BUILTINS and len(args) > 1:
@@ -293,7 +314,8 @@ def classify(src, t):
             if any(isinstance(x, ast.Name) and x.id in NAME_LISTS for x in targets) and node.value is not None:
                 for c in _string_constants(node.value):
                     strings[src.node_start(c)] = ("ident", src.node_end(c))
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.args.kwarg:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.args.kwarg \
+                and node.name not in data_kwargs:
             for c in _kwargs_keys(node, node.args.kwarg.arg):
                 strings[src.node_start(c)] = ("ident", src.node_end(c))
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
@@ -432,15 +454,25 @@ def find_explicit_params(sources, t):
 def collisions(src, t, rel):
     found = []
 
-    def visit(table):
+    def visit(table, enclosing):
         seen = {}
         for name in table.get_identifiers():
             new = t.rename(name)
             if seen.setdefault(new, name) != name:
                 found.append(f"collision: {rel}: {table.get_name()}: {seen[new]}, {name} -> {new}")
+        renamed = {}
+        for sym in table.get_symbols():
+            name = sym.get_name()
+            if sym.is_local() or sym.is_parameter():
+                if t.rename(name) != name:
+                    renamed[t.rename(name)] = name
+            elif sym.is_referenced() and name in enclosing and t.rename(name) == name:
+                # an outer binding renamed to this name would capture the reference
+                found.append(f"collision: {rel}: {table.get_name()}: {enclosing[name]} -> {name} shadows {name}")
+        inner = enclosing if table.get_type() == "class" else {**enclosing, **renamed}
         for child in table.get_children():
-            visit(child)
-    visit(symtable.symtable(src.text, rel, "exec"))
+            visit(child, inner)
+    visit(symtable.symtable(src.text, rel, "exec"), {})
     for cls in (n for n in ast.walk(src.tree) if isinstance(n, ast.ClassDef)):
         # Class members and attributes used on self/cls in the class body share one namespace.
         attributes = {n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)
@@ -547,7 +579,7 @@ def findings(root, t):
     dirs = {str(Path(rel).parent) for rel in python_files(root, t)}
     paths = sorted({p for d in dirs for p in _parents(d)} | set(python_files(root, t)))
     for rel in paths:
-        if map_path(rel, t) != rel and (root / rel).exists():
+        if rel in t.paths or rel + ".py" in t.paths:  # the item itself is renamed; parents are checked apart
             yield ("pending-move", rel, rel)
             continue
         for kind, subject, loc in words(Path(rel).name.removesuffix(".py"), rel):

@@ -327,3 +327,26 @@ def test_argparse_destinations_stay_bound_to_cli_options(repo):
     assert (repo / "src/shop/cli.py").read_text() == (
         "def main(parser, content):\n    parser.add_argument('--inhalt')\n"
         "    a = parser.parse_args()\n    return a.inhalt, content\n")
+
+
+def test_check_reports_new_german_file_inside_renamed_package(repo, capsys):
+    module = load()
+    (repo / "src/shop/lager/neu.py").write_text("x = 1\n")
+    assert run(module, repo, "check") == 1
+    assert "unmapped-path src/shop/lager/neu.py" in capsys.readouterr().out
+
+
+def test_renamed_outer_binding_that_captures_an_inner_reference_is_rejected(repo, capsys):
+    module = load()
+    (repo / "src/shop/shadow.py").write_text(
+        "def content():\n    return 1\n\n\ndef f():\n    inhalt = 2\n    return inhalt, lambda: content()\n")
+    assert run(module, repo, "apply") == 2
+    assert "inhalt -> content shadows content" in capsys.readouterr().err
+
+
+def test_keywords_that_become_data_keys_stay(repo):
+    module = load()
+    (repo / "src/shop/data.py").write_text(
+        "def build(**change):\n    a = {\"inhalt\": 1}\n    a.update(change)\n    return a\n\n\nbuild(inhalt=2)\n")
+    assert run(module, repo, "apply") == 0
+    assert (repo / "src/shop/data.py").read_text().endswith("build(inhalt=2)\n")
