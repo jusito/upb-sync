@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from panda_sync.ablage.ablage import Ablage, PfadUngueltig
+from panda_sync.ablage.ablage import Ablage, PfadUngueltig, SecretInAusgabe
 from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.kontext import normalisiere
@@ -135,6 +135,7 @@ class Download:
     ziel: Path | None = None
     vimp: bool = False
     quellinhalt_sha256: str | None = None
+    auftrag: str | None = None  # Cachetreffer: offener Kodierauftrag für dieses Ziel (Plan Medien-zweistufig §4.4)
     _kodiernachweis: DateiEintrag | None = field(default=None, init=False, repr=False)
 
 
@@ -155,8 +156,47 @@ class Lader:
         speichere(self.ablage, aktuell)
         self.state = aktuell
 
-    def schluessel(self, ziel: Path) -> str:
-        return hashlib.sha256(str(ziel.relative_to(self.ablage.wurzel)).encode()).hexdigest()[:16]
+    def schluessel(self, ziel: Path, *, zweit: bool = False) -> str:
+        """K0 = sha256(rel. ziel)[:16]; K1 mit Suffix `#2` für den Neuabruf neben einem offenen Auftrag."""
+        rel = str(ziel.relative_to(self.ablage.wurzel)) + ("#2" if zweit else "")
+        return hashlib.sha256(rel.encode()).hexdigest()[:16]
+
+    def referenziert(self) -> set[str]:
+        """Teilschlüssel, auf die ein gespeicherter Kodierauftrag verweist; sie bleiben unberührt (§4.4)."""
+        return {e for a in self.state.kodierung.values() for e in a["eingaben"]}
+
+    def offener_auftrag(self, ziel: Path):
+        rel = str(ziel.relative_to(self.ablage.wurzel))
+        for k, a in self.state.kodierung.items():
+            if (self.state.teile.get(a["eingaben"][0]) or {}).get("ziel") == rel:
+                return k, a
+        return None
+
+    def auftragstreffer(self, ziel: Path, quellpfad: str, identitaeten, version) -> tuple[str, str] | None:
+        """Offener Auftrag, dessen vollständige Eingabe zu Identität, Version und SHA-256 passt: kein Abruf."""
+        offen = self.offener_auftrag(ziel)
+        if offen is None or len(offen[1]["eingaben"]) != 1 or offen[1]["quellpfad"] != quellpfad:
+            return None
+        k, a = offen
+        e = a["eingaben"][0]
+        t = self.state.teile.get(e) or {}
+        teil = self.ablage.wurzel / "state" / "teile" / f"{e}.teil"
+        try:
+            gueltig = (t.get("vollstaendig") is True and t.get("quellpfad") == quellpfad
+                       and t.get("quellidentitaet") in identitaeten and t.get("version") == version
+                       and not teil.is_symlink() and teil.is_file() and teil.stat().st_size == t.get("laenge")
+                       and sha256(teil) == t.get("sha256"))
+        except OSError:
+            gueltig = False
+        return (k, e) if gueltig else None
+
+    def _pruefe_cache(self, teil: Path) -> None:
+        """Erneute Secretprüfung eines unreferenzierten Quellcaches, nur lesend; ein Treffer löscht ihn (wie bisher)."""
+        try:
+            self.ablage.pruefe_teil(teil)
+        except SecretInAusgabe:
+            self.ablage.loesche_teil(teil)
+            raise
 
     def eintrag(self, ziel: Path):
         rel = str(ziel.relative_to(self.ablage.wurzel))
@@ -166,12 +206,13 @@ class Lader:
         self.ablage._teile(ziel, ("data",))
         return bool(eintrag and ziel.is_file() and sha256(ziel) == eintrag.sha256)
 
-    def _teilkey(self, ziel: Path, identitaet: str, key: str, *, legacy=None, quellpfad=None):
+    def _teilkey(self, ziel: Path, identitaet: str, key: str, *, legacy=None, quellpfad=None, zweit=None):
         # Nach einem B-Ordnerwechsel darf der alte, ressourcengebundene Teil weiterleben.
         rel = str(ziel.relative_to(self.ablage.wurzel))
         identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
+        belegt = self.referenziert()  # Rohdateien offener Aufträge sind kein Cache und kein Schreibziel
         passend = [k for k,v in self.state.teile.items()
-                   if v.get("ziel") == rel and v.get("quellidentitaet") in identitaeten
+                   if k not in belegt and v.get("ziel") == rel and v.get("quellidentitaet") in identitaeten
                    and (quellpfad is None or v.get("quellpfad") == quellpfad)]
         if len(passend) > 1:
             raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
@@ -179,7 +220,12 @@ class Lader:
             key = passend[0]
             if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
                 raise PfadUngueltig
-        elif key in self.state.teile and (
+            return key
+        frei = [k for k in (key, zweit) if k is not None and k not in belegt]
+        if not frei:
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        key = frei[0]
+        if key in self.state.teile and (
             self.state.teile[key].get("ziel") != rel
             or (quellpfad is not None and self.state.teile[key].get("quellpfad") != quellpfad)
         ):
@@ -188,7 +234,8 @@ class Lader:
         return key
 
     def _teilzustand(self, ziel: Path, identitaet: str, *, legacy=None, quellpfad=None):
-        key = self._teilkey(ziel, identitaet, self.schluessel(ziel), legacy=legacy, quellpfad=quellpfad)
+        key = self._teilkey(ziel, identitaet, self.schluessel(ziel), legacy=legacy, quellpfad=quellpfad,
+                            zweit=self.schluessel(ziel, zweit=True))
         teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
         teile = self.ablage._teile(teil, ("state",))
         self.ablage._pruefe_namen(*teile)
@@ -296,7 +343,14 @@ class Lader:
                 if self.ablage.dry_run:
                     self.ablage.geplant.append(("download", ziel))
                     return r
-                # Vollständige Videoquelle vom letzten fehlgeschlagenen Encoder weiterverwenden.
+                identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
+                treffer = self.auftragstreffer(ziel, r.quellpfad, identitaeten, version)
+                if treffer is not None:
+                    # Offener Auftrag mit passender Rohdatei: kein Body; der Aufrufer prüft nur lesend.
+                    r.auftrag, r.schluessel = treffer
+                    r.teil = self.ablage.wurzel / "state" / "teile" / f"{r.schluessel}.teil"
+                    return r
+                # Vollständige, unreferenzierte Videoquelle weiterverwenden (z. B. aus einem Lauf vor D58).
                 if (
                     vorher.get("vollstaendig")
                     and teil.exists()
@@ -312,7 +366,7 @@ class Lader:
                     and vorher.get("version") == version
                     and sha256(teil) == vorher.get("sha256")
                 ):
-                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    self._pruefe_cache(teil)
                     if legacy is not None and vorher.get("quellidentitaet") == legacy:
                         self.state.teile[key] = {**vorher, "quellidentitaet": identitaet}
                         self._speichere(teil_key=key)
@@ -577,7 +631,9 @@ class Lader:
             downloads = []
             for nr, (spur, erste, v) in enumerate(zip(spuren, antworten, versionen)):
                 schritt = "youtube_teilzustand"
-                key = self._teilkey(ziel, v["quellidentitaet"], self.schluessel(ziel.with_name(ziel.name + f".spur{nr}")))
+                spurziel = ziel.with_name(ziel.name + f".spur{nr}")
+                key = self._teilkey(ziel, v["quellidentitaet"], self.schluessel(spurziel),
+                                    zweit=self.schluessel(spurziel, zweit=True))
                 teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
                 teile = self.ablage._teile(teil, ("state",))
                 self.ablage._pruefe_namen(*teile)
@@ -601,7 +657,7 @@ class Lader:
                     and (stark(v["etag"]) or v["last_modified"] is not None)
                     and sha256(teil) == vorher.get("sha256")
                 ):
-                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    self._pruefe_cache(teil)
                     downloads.append(r)
                     continue
                 self.ablage.loesche_teil(teil)

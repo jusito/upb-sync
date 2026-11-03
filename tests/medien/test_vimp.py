@@ -42,7 +42,8 @@ def test_vimp_fehlende_struktur(netz, tmp_path):
 
 
 def test_vimp_end_to_end_cookiegrenzen_und_state_ohne_key(netz, tmp_path, clips):
-    from panda_sync.medien import verarbeite, kodiere_ausstehende
+    from panda_sync.medien import verarbeite
+    from hilfen.kodierdienst import kodiere_auftraege
     from panda_sync.quellen.basis import Umgebung
     from panda_sync.ablage.ablage import Ablage
     from hilfen.medien_routen import range_route
@@ -84,8 +85,8 @@ def test_vimp_end_to_end_cookiegrenzen_und_state_ohne_key(netz, tmp_path, clips)
     with Scanner(tmp_path, varianten) as scanner:
         r = verarbeite([MedienLink(Art.VIMP, V1_URL, 1, tmp_path / "data/kurs", 106)], u)
         assert r.vollstaendig, r.fehler
-        r = kodiere_ausstehende(u)[1]
-        assert r.vollstaendig, r.fehler
+        e = kodiere_auftraege(u.ablage)
+        assert e.verworfen == [] and len(e.dateien) == 1
     assert scanner.treffer == []
     anfragen = [a for a in netz.server.anfragen if a.host == "videos.uni-paderborn.de"]
     assert [urlsplit(a.pfad).path for a in anfragen] == ["/media/embed", "/media/playercomm", urlsplit(v3).path]

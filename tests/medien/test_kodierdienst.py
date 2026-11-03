@@ -599,6 +599,15 @@ def test_sync_haelt_sperre_20_min_herzschlag_bleibt_frisch(anlage, monkeypatch):
     assert len(alter) >= 19 and max(alter) <= 65
     assert anlage.state().kodierung == {}
     assert anlage.stand()["fehlschlaege"] == {}  # Warten zählt nicht
+    # Sicht des Syncs: der Dienst gilt laut gepatchter Uhr als aktiv.
+    from types import SimpleNamespace
+    from panda_sync.lauf import Zustand
+    from panda_sync.medien import kodierung
+    monkeypatch.setattr(kodierung, "_jetzt", lambda: anlage.uhr.jetzt)
+    anlage.auftrag(seit="2026-11-03T09:30:00.000000Z", ziel=ZIEL.replace("video", "offen"))
+    u = SimpleNamespace(ablage=anlage.ablage, log=anlage.log, dry_run=False)
+    assert kodierung.kodierstand(u, {980011}).zustand == Zustand.VOLLSTAENDIG
+    assert anlage.schritte("kodierung_stand")[-1]["vergleich"] == "dienst_aktiv"
 
 
 # M13 Fehlerklassen und Verwerfen (D63)

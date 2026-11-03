@@ -24,7 +24,8 @@ import pytest
 
 @pytest.mark.parametrize("variante", ["manifest", "live", "fremdhost", "consent", "sorry", "cookie", "id"])
 def test_replay_varianten_bleiben_unvollstaendig_ohne_nebenwege(netz, tmp_path, clips, variante):
-    from panda_sync.medien import verarbeite, kodiere_ausstehende
+    from panda_sync.medien import verarbeite
+    from panda_sync.ablage.state import lade
     from panda_sync.ablage.ablage import Ablage
     from panda_sync.quellen.basis import Umgebung
 
@@ -50,7 +51,7 @@ def test_replay_varianten_bleiben_unvollstaendig_ohne_nebenwege(netz, tmp_path, 
     assert not r.vollstaendig
     if variante in ("manifest", "live"):
         assert r.fehler[0].value == "youtube_kein_format"
-    assert not r.dateien and kodiere_ausstehende(u) == {}
+    assert not r.dateien and not r.ausstehend and lade(u.ablage).kodierung == {}
     assert not (tmp_path / "data").exists()
     assert netz.kontext.aktueller_aufruf is None
     assert all(a.host in ("www.youtube.com",) for a in netz.server.anfragen)

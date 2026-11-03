@@ -18,6 +18,7 @@ _MUSTER = {
         (r'panda', 'quelle'),
         (r'panda:kursliste', 'kursliste'),
         (r'panda:kursauswahl', 'kursauswahl'),
+        (r'panda:kodierung', 'kodierung'),
         *((r'panda:'+n+r':([1-9][0-9]*)', n.replace('-', '_'))
           for n in ('kurs', 'bewertungen', 'ankuendigungen', 'termine-html')),
         (r'panda:termine-ics', 'termine_ics'),

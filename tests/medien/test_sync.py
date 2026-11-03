@@ -1,7 +1,9 @@
 from dataclasses import replace
 import pytest
-from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
+from panda_sync.medien import Art, MedienLink, verarbeite
+from hilfen.kodierdienst import kodiere_auftraege
 from panda_sync.ablage.ablage import Ablage
+from panda_sync.ablage.state import lade
 from panda_sync.quellen.basis import Umgebung
 from hilfen.policy_faelle import P7_URL
 from hilfen.medien_routen import range_route
@@ -24,16 +26,16 @@ def test_sync_datei_und_fehler(netz, umgebung):
     assert next(iter(r.dateien)).read_bytes() == b"datei"
 
 
-def test_kodierung_erst_nach_downloads(netz, umgebung, clips, monkeypatch):
+def test_kodierung_erst_im_dienst(netz, umgebung, clips, monkeypatch):
     u = urlsplit(P7_URL)
     netz.server.routen[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
     link = MedienLink(Art.VIDEO, P7_URL, 1, umgebung.ablage.wurzel / "data/kurs")
     r = verarbeite([link], umgebung)
-    assert r.vollstaendig and not r.dateien
+    assert r.vollstaendig and not r.dateien and len(r.ausstehend) == 1
     assert not list((umgebung.ablage.wurzel / "data").rglob("*.mp4"))
-    r = kodiere_ausstehende(umgebung)[1]
-    assert r.vollstaendig and len(r.dateien) == 1
-    assert next(iter(r.dateien)).exists()
+    e = kodiere_auftraege(umgebung.ablage)
+    assert len(e.dateien) == 1 and e.dateien == r.ausstehend
+    assert next(iter(e.dateien)).exists()
 
 
 def test_youtube_vollstaendiger_replay(netz, umgebung, clips):
@@ -45,9 +47,8 @@ def test_youtube_vollstaendiger_replay(netz, umgebung, clips):
     r = verarbeite([link], umgebung)
     assert r.vollstaendig, r.fehler
     assert netz.kontext.aktueller_aufruf is None
-    r = kodiere_ausstehende(umgebung)[1]
-    assert r.vollstaendig, r.fehler
-    assert len(r.dateien) == 1
+    e = kodiere_auftraege(umgebung.ablage)
+    assert e.verworfen == [] and len(e.dateien) == 1
     assert all(z.get("regel") in ("Y1", "Y2", "Y3", None) for z in netz.logzeilen())
     assert not any(z.get("methode") and z.get("fehler") for z in netz.logzeilen())
     assert all("Cookie" not in a.header for a in netz.server.anfragen)
@@ -66,14 +67,12 @@ def test_dry_run_nichts_persistiert(netz, umgebung):
 
 @pytest.mark.parametrize("veraenderung", ["unveraendert", "etag", "lokal", "geloescht"])
 def test_video_folgelauf_version_und_integritaet(netz, umgebung, clips, monkeypatch, veraenderung):
-    from panda_sync.medien import sync
-
     u = urlsplit(P7_URL)
     key = ("GET", u.hostname, u.path)
     netz.server.routen[key] = range_route(clips["aac"].read_bytes())
     link = MedienLink(Art.VIDEO, P7_URL, 1, umgebung.ablage.wurzel / "data/kurs")
     assert verarbeite([link], umgebung).vollstaendig
-    ziel = next(iter(kodiere_ausstehende(umgebung)[1].dateien))
+    ziel = next(iter(kodiere_auftraege(umgebung.ablage).dateien))
     alt = ziel.read_bytes()
     if veraenderung == "etag":
         netz.server.routen[key] = range_route(clips["aac"].read_bytes(), etag='"v2"')
@@ -85,80 +84,99 @@ def test_video_folgelauf_version_und_integritaet(netz, umgebung, clips, monkeypa
     if veraenderung == "unveraendert":
 
         def verboten(*a, **kw):
-            raise AssertionError("Body oder Kodierung bei unveränderter Quelle")
+            raise AssertionError("Body bei unveränderter Quelle")
 
         monkeypatch.setattr(neu.ablage, "schreibe_teil", verboten)
-        monkeypatch.setattr(sync, "kodiere", verboten)
     r = verarbeite([link], neu)
     assert r.vollstaendig, r.fehler
     if veraenderung == "unveraendert":
-        assert r.dateien == {ziel} and kodiere_ausstehende(neu) == {}
+        assert r.dateien == {ziel} and not r.ausstehend and kodiere_auftraege(neu.ablage).dateien == set()
     else:
-        assert kodiere_ausstehende(neu)[1].vollstaendig
+        assert r.ausstehend == {ziel} and kodiere_auftraege(neu.ablage).dateien == {ziel}
     assert ziel.read_bytes() == alt
 
 
-def test_nach_encoderfehler_quelle_ohne_body_neu_kodieren(netz, umgebung, clips, monkeypatch):
-    from panda_sync.medien import sync
+def test_nach_kodierfehler_neuabruf_mit_body(netz, umgebung, clips, monkeypatch):
+    """D63: der Dienst verwirft Auftrag und Rohdatei; der nächste Sync lädt das Original neu."""
+    from contextlib import contextmanager
+    from panda_sync.medien import kodierdienst
     from panda_sync.netz.unterprozess import FfmpegFehler
     from panda_sync.ausgabe.fehler import Fehler
+    from panda_sync.netz.antwort import Antwort
 
     u = urlsplit(P7_URL)
     netz.server.routen[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
     link = MedienLink(Art.VIDEO, P7_URL, 1, umgebung.ablage.wurzel / "data/kurs")
-    original = sync.kodiere
 
+    @contextmanager
     def fehler(*a, **kw):
         raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+        yield
 
-    monkeypatch.setattr(sync, "kodiere", fehler)
     assert verarbeite([link], umgebung).vollstaendig
-    assert not kodiere_ausstehende(umgebung)[1].vollstaendig
-    teile = list((umgebung.ablage.wurzel / "state/teile").glob("*.teil"))
-    assert len(teile) == 1
+    with monkeypatch.context() as m:
+        m.setattr(kodierdienst, "kodiere_strom", fehler)
+        assert kodiere_auftraege(umgebung.ablage).verworfen == ["ffmpeg_fehler"]
+    assert list((umgebung.ablage.wurzel / "state/teile").glob("*.teil")) == []
     neu = replace(umgebung)
-    from panda_sync.netz.antwort import Antwort
+    gelesen = []
+    strom = Antwort.strom
 
-    def verboten(self, *a, **kw):
-        raise AssertionError("Quellbody erneut geladen")
+    def zaehle(self, *a, **kw):
+        for chunk in strom(self, *a, **kw):
+            gelesen.append(len(chunk))
+            yield chunk
 
-    monkeypatch.setattr(Antwort, "strom", verboten)
-    monkeypatch.setattr(sync, "kodiere", original)
+    monkeypatch.setattr(Antwort, "strom", zaehle)
     assert verarbeite([link], neu).vollstaendig
-    assert kodiere_ausstehende(neu)[1].vollstaendig
+    assert sum(gelesen) == len(clips["aac"].read_bytes())
+    assert len(kodiere_auftraege(neu.ablage).dateien) == 1
 
 
-def test_youtube_im_lauf_nur_einmal_laden_und_lokal_kopieren(netz, umgebung, clips):
+def test_youtube_im_lauf_nur_einmal_laden_und_lokal_kopieren(netz, umgebung, clips, monkeypatch):
     from hilfen.medien_routen import youtube_replay
     from hilfen.policy_faelle import YT_LINK
+    from panda_sync.netz.antwort import Antwort
 
     youtube_replay(netz, clips)
+    strom = Antwort.strom
+    medienbytes = []
+
+    def zaehle(self, *args, **kwargs):
+        for chunk in strom(self, *args, **kwargs):
+            if self.regel == "Y3":
+                medienbytes.append(len(chunk))
+            yield chunk
+
+    monkeypatch.setattr(Antwort, "strom", zaehle)
     link = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/kurs")
-    assert verarbeite([link, replace(link, ordner=link.ordner / "weitere")], umgebung).vollstaendig
-    assert sum(a.host.endswith("googlevideo.com") for a in netz.server.anfragen) == 2
-    r = kodiere_ausstehende(umgebung)[1]
-    assert r.vollstaendig and len(r.dateien) == 2
-    assert len({p.read_bytes() for p in r.dateien}) == 1
+    r = verarbeite([link, replace(link, ordner=link.ordner / "weitere")], umgebung)
+    assert r.vollstaendig and len(r.ausstehend) == 2
+    assert sum(medienbytes) == clips["video"].stat().st_size + clips["audio"].stat().st_size
+    (auftrag,) = lade(umgebung.ablage).kodierung.values()
+    assert len(auftrag["kopien"]) == 1
+    e = kodiere_auftraege(umgebung.ablage)
+    assert len(e.dateien) == 2
+    assert len({p.read_bytes() for p in e.dateien}) == 1
 
 
 def test_youtube_folgelauf_unveraendert_keine_bodies_oder_kodierung(netz, umgebung, clips, monkeypatch):
     from hilfen.medien_routen import youtube_replay
     from hilfen.policy_faelle import YT_LINK
-    from panda_sync.medien import sync
 
     youtube_replay(netz, clips)
     link = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/kurs")
     assert verarbeite([link], umgebung).vollstaendig
-    ziel = next(iter(kodiere_ausstehende(umgebung)[1].dateien))
+    ziel = next(iter(kodiere_auftraege(umgebung.ablage).dateien))
 
     def verboten(*a, **kw):
-        raise AssertionError("Unverändertes Video neu geladen oder kodiert")
+        raise AssertionError("Unverändertes Video neu geladen")
 
     monkeypatch.setattr(umgebung.ablage, "schreibe_teil", verboten)
-    monkeypatch.setattr(sync, "kodiere", verboten)
     neu = replace(umgebung)
     r = verarbeite([link], neu)
-    assert r.vollstaendig and r.dateien == {ziel} and kodiere_ausstehende(neu) == {}
+    assert r.vollstaendig and r.dateien == {ziel} and not r.ausstehend
+    assert kodiere_auftraege(neu.ablage).dateien == set()
 
 
 def test_restliche_dateien_nach_statusfehler_weiter(netz, umgebung):
@@ -179,7 +197,8 @@ def test_restliche_dateien_nach_statusfehler_weiter(netz, umgebung):
 
 
 def test_obergrenze_je_video_rest_laeuft_weiter(netz, umgebung, clips, monkeypatch):
-    from panda_sync.medien import sync
+    from contextlib import contextmanager
+    from panda_sync.medien import kodierdienst
     from panda_sync.netz.unterprozess import FfmpegFehler
     from panda_sync.ausgabe.fehler import Fehler
     from panda_sync.netz.kontext import Herkunft
@@ -189,22 +208,24 @@ def test_obergrenze_je_video_rest_laeuft_weiter(netz, umgebung, clips, monkeypat
         netz.kontext.merke_link(url, Herkunft("P5", 1))
         u = urlsplit(url)
         netz.server.routen[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
-    original = sync.kodiere
+    original = kodierdienst.kodiere_strom
     nr = 0
 
+    @contextmanager
     def einmal(*a, **kw):
         nonlocal nr
         nr += 1
         if nr == 1:
             raise FfmpegFehler(Fehler.VIDEO_ZU_GROSS)
-        return original(*a, **kw)
+        with original(*a, **kw) as strom:
+            yield strom
 
-    monkeypatch.setattr(sync, "kodiere", einmal)
+    monkeypatch.setattr(kodierdienst, "kodiere_strom", einmal)
     assert verarbeite(
         [MedienLink(Art.VIDEO, url, 1, umgebung.ablage.wurzel / "data/kurs") for url in urls], umgebung
     ).vollstaendig
-    r = kodiere_ausstehende(umgebung)[1]
-    assert not r.vollstaendig and r.fehler == (Fehler.VIDEO_ZU_GROSS,) and len(r.dateien) == 1
+    e = kodiere_auftraege(umgebung.ablage)
+    assert e.verworfen == ["video_zu_gross"] and len(e.dateien) == 1
     assert nr == 2
 
 
@@ -223,7 +244,7 @@ def test_medien_speichern_ueberschreibt_keine_neueren_adapterdaten(netz, umgebun
     aktuell.abrufe["panda-monatsansicht"] = {"abgerufen": "2026-10-27T00:00:00Z"}
     aktuell.dateien.append(DateiEintrag("panda/termine/1", None, 2, None, sha256(fremd), "data/kurs/termine.json"))
     speichere(umgebung.ablage, aktuell)
-    assert kodiere_ausstehende(umgebung)[1].vollstaendig
+    assert len(kodiere_auftraege(umgebung.ablage).dateien) == 1
     danach = lade(umgebung.ablage)
     assert danach.kurse == aktuell.kurse and danach.abrufe == aktuell.abrufe
     assert {e.lokaler_pfad for e in danach.dateien} == {"data/kurs/termine.json", "data/kurs/Blatt 1.mp4"}
@@ -278,34 +299,41 @@ def test_youtube_rolle_lehrend_startet_keinen_request(netz, umgebung):
     assert not r.vollstaendig and netz.stand() == stand
 
 
-def test_youtube_nach_encoderfehler_vollstaendige_spuren_wiederverwenden(netz, umgebung, clips, monkeypatch):
+def test_youtube_nach_kodierfehler_spuren_neu_laden(netz, umgebung, clips, monkeypatch):
+    """D63: nach dem Verwerfen gibt es keinen Spur-Cache mehr; der nächste Sync lädt neu."""
+    from contextlib import contextmanager
     from hilfen.medien_routen import youtube_replay
     from hilfen.policy_faelle import YT_LINK
-    from panda_sync.medien import sync
+    from panda_sync.medien import kodierdienst
     from panda_sync.netz.antwort import Antwort
     from panda_sync.netz.unterprozess import FfmpegFehler
     from panda_sync.ausgabe.fehler import Fehler
 
     youtube_replay(netz, clips)
-    original = sync.kodiere
     link = MedienLink(Art.YOUTUBE, YT_LINK, 1, umgebung.ablage.wurzel / "data/kurs")
 
+    @contextmanager
     def fehler(*a, **kw):
         raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+        yield
 
-    monkeypatch.setattr(sync, "kodiere", fehler)
     assert verarbeite([link], umgebung).vollstaendig
-    assert not kodiere_ausstehende(umgebung)[1].vollstaendig
     assert len(list((umgebung.ablage.wurzel / "state/teile").glob("*.teil"))) == 2
+    with monkeypatch.context() as m:
+        m.setattr(kodierdienst, "kodiere_strom", fehler)
+        assert kodiere_auftraege(umgebung.ablage).verworfen == ["ffmpeg_fehler"]
+    assert list((umgebung.ablage.wurzel / "state/teile").glob("*.teil")) == []
     strom = Antwort.strom
+    medienbytes = []
 
-    def keine_medienbytes(self, *args, **kwargs):
-        if self.regel == "Y3":
-            raise AssertionError("Vollständige Spur erneut geladen")
-        return strom(self, *args, **kwargs)
+    def zaehle(self, *args, **kwargs):
+        for chunk in strom(self, *args, **kwargs):
+            if self.regel == "Y3":
+                medienbytes.append(len(chunk))
+            yield chunk
 
-    monkeypatch.setattr(Antwort, "strom", keine_medienbytes)
-    monkeypatch.setattr(sync, "kodiere", original)
+    monkeypatch.setattr(Antwort, "strom", zaehle)
     neu = replace(umgebung)
     assert verarbeite([link], neu).vollstaendig
-    assert kodiere_ausstehende(neu)[1].vollstaendig
+    assert sum(medienbytes) == clips["video"].stat().st_size + clips["audio"].stat().st_size
+    assert len(kodiere_auftraege(neu.ablage).dateien) == 1

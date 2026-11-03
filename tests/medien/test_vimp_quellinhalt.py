@@ -3,6 +3,7 @@
 import json
 import hashlib
 import secrets
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,12 +11,13 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from hilfen.kodierdienst import kodiere_auftraege
 from hilfen.medien_routen import range_route
 from hilfen.policy_faelle import V, V1_URL
 from panda_sync.ablage.ablage import Ablage
-from panda_sync.ablage.state import lade, speichere
-from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
-from panda_sync.medien import sync
+from panda_sync.ablage.state import DateiEintrag, lade, speichere
+from panda_sync.medien import Art, MedienLink, verarbeite
+from panda_sync.medien import kodierdienst
 from panda_sync.medien.download import sha256
 from panda_sync.netz.antwort import Antwort
 from panda_sync.netz.kontext import Rolle
@@ -27,12 +29,12 @@ def film(netz, tmp_path, clips, monkeypatch):
     key, token = (secrets.token_hex(16) for _ in range(2))
     f = SimpleNamespace(n=netz, body=clips['aac'].read_bytes(), variante=clips['still'].read_bytes(),
         key=key, token=token, tokenname='token', query='&1000=', lm='Mon, 26 Oct 2026 12:00:00 GMT',
-        bytes=0, starts=0, hook=None, ziel=tmp_path/'data/kurs/video.mp4')
+        bytes=0, starts=0, hook=None, nach_kodierung=None, ziel=tmp_path/'data/kurs/video.mp4')
     f.a = Ablage(tmp_path, netz.register, netz.log)
     f.link = MedienLink(Art.VIMP, V1_URL, 1, f.ziel.parent, 106)
     f.basis = Umgebung(netz.client, netz.kontext, f.a, netz.log, netz.register, False)
     vorlage = (Path(__file__).parents[1]/'fixtures/vimp/embed.html').read_text()
-    strom, kodiere = Antwort.strom, sync.kodiere
+    strom, kodiere = Antwort.strom, kodierdienst.kodiere_strom
 
     def lesen(a, *args, **kwargs):
         for chunk in strom(a, *args, **kwargs):
@@ -43,12 +45,17 @@ def film(netz, tmp_path, clips, monkeypatch):
                     hook()
             yield chunk
 
+    @contextmanager
     def kodieren(*args, **kwargs):
         f.starts += 1
-        return kodiere(*args, **kwargs)
+        with kodiere(*args, **kwargs) as ausgabe:
+            if f.nach_kodierung:
+                eingriff, f.nach_kodierung = f.nach_kodierung, None
+                eingriff()
+            yield ausgabe
 
     monkeypatch.setattr(Antwort, 'strom', lesen)
-    monkeypatch.setattr(sync, 'kodiere', kodieren)
+    monkeypatch.setattr(kodierdienst, 'kodiere_strom', kodieren)
 
     def download():
         f.url = f'{V}/getMedium/{f.key}.mp4?format=mp4&{f.tokenname}={f.token}'+f.query
@@ -61,9 +68,21 @@ def film(netz, tmp_path, clips, monkeypatch):
         f.u = replace(f.basis)
         return verarbeite([f.link], f.u)
 
+    def encode():
+        """Kodierdienst nach dem Sync; Form wie früher: {} ohne Auftrag, sonst {Kurs: vollständig?}."""
+        if not lade(f.a).kodierung:
+            return {}
+        kodiere_auftraege(f.a)
+        return {1: SimpleNamespace(vollstaendig=not lade(f.a).kodierung)}
+
     f.download = download
-    f.encode = lambda: kodiere_ausstehende(f.u)
+    f.encode = encode
     return f
+
+
+def rohdatei(f):
+    (k,) = lade(f.a).kodierung
+    return f.a.wurzel/'state/teile'/f'{k}.teil'
 
 
 def erster_lauf(f):
@@ -118,28 +137,18 @@ def test_keine_falsche_bytevergleichsbestaetigung(film, fall):
     assert lade(f.a).dateien[0].quellinhalt_sha256 is not None
 
 
-@pytest.mark.parametrize('zeitpunkt', ['vor_encoder','vor_replace'])
+@pytest.mark.parametrize('zeitpunkt', ['vor_encoder','vor_uebernahme'])
 def test_mutierter_input_bekommt_keinen_kodiernachweis(film, monkeypatch, zeitpunkt):
     f = film
     alt = erster_lauf(f)
     original = f.ziel.read_bytes(), f.ziel.stat().st_mtime_ns
     f.query, f.body = '&1001=', f.variante
     assert f.download().vollstaendig
-    (v,) = f.u._medien_lauf.videos
+    teil = rohdatei(f)
     if zeitpunkt == 'vor_encoder':
-        aendere_gleichlang(v.downloads[0].teil)
+        aendere_gleichlang(teil)
     else:
-        schreiben = f.a.schreibe_strom
-
-        def mit_mutation(pfad, chunks, *, vor_ersetzen=None):
-            if pfad == f.ziel:
-                callback = vor_ersetzen
-                def vor_ersetzen(temp):
-                    aendere_gleichlang(v.downloads[0].teil)
-                    callback(temp)
-            return schreiben(pfad, chunks, vor_ersetzen=vor_ersetzen)
-
-        monkeypatch.setattr(f.a, 'schreibe_strom', mit_mutation)
+        f.nach_kodierung = lambda: aendere_gleichlang(teil)
     assert not f.encode()[1].vollstaendig
     assert f.starts == (0 if zeitpunkt == 'vor_encoder' else 1)
     assert (f.ziel.read_bytes(), f.ziel.stat().st_mtime_ns) == original
@@ -151,17 +160,17 @@ def test_outputmutation_nach_replace_wird_nicht_als_encode_bestaetigt(film, monk
     alt = erster_lauf(f)
     f.query, f.body = '&1001=', f.variante
     assert f.download().vollstaendig
-    schreiben = f.a.schreibe_strom
+    schreiben = Ablage.schreibe_strom
     geprueft = []
 
     def nach_replace(pfad, chunks, **kw):
-        schreiben(pfad, chunks, **kw)
+        schreiben(f.a, pfad, chunks, **kw)
         if pfad == f.ziel:
             geprueft.append(sha256(f.ziel))
             aendere_gleichlang(f.ziel)
 
     with monkeypatch.context() as m:
-        m.setattr(f.a, 'schreibe_strom', nach_replace)
+        m.setattr(Ablage, 'schreibe_strom', lambda self, pfad, chunks, **kw: nach_replace(pfad, chunks, **kw))
         assert f.encode()[1].vollstaendig
     neu = lade(f.a).dateien[0]
     assert neu != alt and sha256(f.ziel) != neu.sha256
@@ -231,28 +240,34 @@ def test_quellcache_braucht_eindeutige_ressourcenbindung(film, monkeypatch, bruc
 
 @pytest.mark.parametrize('nach_replace', [False, True])
 def test_encode_statecommitfehler_hat_keine_falsche_bestaetigung(film, monkeypatch, nach_replace):
-    from panda_sync.medien.download import Lader
+    from panda_sync.ablage import state as zustand
     f = film
     alt = erster_lauf(f)
     f.query, f.body = '&1001=', f.variante
     assert f.download().vollstaendig
-    original = Lader._speichere
+    original_strom, original_state = Ablage.schreibe_strom, zustand.speichere
 
-    def fehler(l, **kw):
-        if kw.get('datei') is not None:
-            if nach_replace: original(l, **kw)
+    def schreibfehler(self, pfad, chunks, **kw):
+        if pfad == f.ziel and not nach_replace:
+            raise OSError('synthetic-private-replace')
+        return original_strom(self, pfad, chunks, **kw)
+
+    def commitfehler(ablage, s):
+        if nach_replace and not s.kodierung:
             raise OSError('synthetic-private-state-commit')
-        return original(l, **kw)
+        return original_state(ablage, s)
 
     with monkeypatch.context() as m:
-        m.setattr(Lader, '_speichere', fehler)
+        m.setattr(Ablage, 'schreibe_strom', schreibfehler)
+        m.setattr(zustand, 'speichere', commitfehler)
         assert not f.encode()[1].vollstaendig
     neu = lade(f.a).dateien[0]
-    assert bool(neu != alt) == nach_replace and lade(f.a).teile
-    assert (sha256(f.ziel) == neu.sha256) == nach_replace
+    assert neu == alt and lade(f.a).teile and lade(f.a).kodierung
+    assert (sha256(f.ziel) == neu.sha256) == (not nach_replace)
+    # Der offene Auftrag ist der Cache: kein Body, die nächste Übernahme bestätigt.
     assert f.download().vollstaendig and f.bytes == 0
-    if nach_replace: assert f.encode() == {}
-    else: assert f.encode()[1].vollstaendig
+    assert f.encode()[1].vollstaendig
+    assert sha256(f.ziel) == lade(f.a).dateien[0].sha256 != alt.sha256
     assert 'synthetic-private' not in f.n.log._stderr.getvalue()
 
 
@@ -346,12 +361,15 @@ def test_bestaetigter_rohbestand_bleibt_an_alten_hash_gebunden(film, monkeypatch
     f = film
     # Gültiger alter V3-Bestand, der noch keinen Kodiernachweis hat.
     assert f.download().vollstaendig
-    (video,) = f.u._medien_lauf.videos
-    r = video.downloads[0]
+    s = lade(f.a)
+    ((k, auftrag),) = s.kodierung.items()
     f.a.schreibe(f.ziel, f.body)
-    l = f.u._medien_lauf.lader
-    l.trage_ein(r, f.ziel, kodiert=False)
-    l.entferne(r)
+    s.dateien.append(DateiEintrag('vimp/m106', **auftrag['version'], sha256=hashlib.sha256(f.body).hexdigest(),
+                                  lokaler_pfad=str(f.ziel.relative_to(f.a.wurzel)),
+                                  quellidentitaet=auftrag['quellidentitaet']))
+    s.kodierung, s.teile = {}, {}
+    speichere(f.a, s)
+    f.a.loesche_teil(f.a.wurzel/'state/teile'/f'{k}.teil')
     alt = lade(f.a).dateien[0]
     assert not alt.kodiert and alt.sha256 == hashlib.sha256(f.body).hexdigest()
 

@@ -40,12 +40,3 @@ def kodiere_strom(quelle, wurzel: Path, register, log, *, audio_eingabe=None, au
         if not ausgabe.video or not ausgabe.faststart or (ausgabe.audio and not ausgabe.aac):
             raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
         yield strom
-
-
-def kodiere(quelle, ziel, ablage, register, log, *, audio_eingabe=None, audio=None, dauer=None, vor_ersetzen=None):
-    if ablage.dry_run:
-        ablage.geplant.append(("kodiere", ziel))
-        return
-    with kodiere_strom(quelle, ablage.wurzel, register, log, audio_eingabe=audio_eingabe, audio=audio,
-                       dauer=dauer) as strom:
-        ablage.schreibe_strom(ziel, strom, vor_ersetzen=vor_ersetzen)

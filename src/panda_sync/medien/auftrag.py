@@ -25,5 +25,6 @@ class MedienLink:
 @dataclass(frozen=True)
 class MedienErgebnis:
     vollstaendig: bool
-    dateien: frozenset[Path]
+    dateien: frozenset[Path]  # von diesem Lauf bestätigt
     fehler: tuple[Fehler, ...]
+    ausstehend: frozenset[Path] = frozenset()  # Ziele und Kopien mit offenem Kodierauftrag (Plan Medien-zweistufig §7.2)

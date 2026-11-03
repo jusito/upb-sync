@@ -13,7 +13,8 @@ from hilfen.medien_routen import range_route
 from hilfen.policy_faelle import V, V1_URL
 from panda_sync.ablage.ablage import Ablage, SecretInAusgabe
 from panda_sync.ablage.state import lade, speichere
-from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
+from panda_sync.medien import Art, MedienLink, verarbeite
+from hilfen.kodierdienst import kodiere_auftraege
 from panda_sync.medien.download import Lader, MedienFehler, _quellidentitaet, sha256
 from panda_sync.netz.antwort import Antwort
 from panda_sync.netz.client import PolicyAbgelehnt
@@ -108,14 +109,8 @@ def test_echtes_vimp_video_nach_tokenwechsel_zwei_folgelaufe_ohne_body_encoder(v
     u = Umgebung(f.n.client, f.n.kontext, f.a, f.n.log, f.n.register, False)
     seite(f.token)
     assert verarbeite([link], u).vollstaendig
-    assert kodiere_ausstehende(u)[1].vollstaendig
+    assert kodiere_auftraege(f.a).dateien == {f.ziel}
     vorher = f.ziel.read_bytes(), f.ziel.stat().st_mtime_ns
-    from panda_sync.medien import sync
-
-    def verboten(*args, **kwargs):
-        raise AssertionError('Unveränderte Quelle erneut kodiert')
-
-    monkeypatch.setattr(sync, 'kodiere', verboten)
     for token in (f.neu, secrets.token_hex(16)):
         url = seite(token)
         f.gelesen = 0
@@ -123,7 +118,7 @@ def test_echtes_vimp_video_nach_tokenwechsel_zwei_folgelaufe_ohne_body_encoder(v
         neu = replace(u)
         result = verarbeite([link], neu)
         assert result.vollstaendig and result.dateien == {f.ziel}
-        assert f.gelesen == 0 and kodiere_ausstehende(neu) == {}
+        assert f.gelesen == 0 and lade(f.a).kodierung == {} and not result.ausstehend
         assert f.n.stand()[0] - stand[0] == 3
         assert f.n.server.anfragen[-1].pfad == url.removeprefix(V)
         assert f.n.register.enthaelt(token)

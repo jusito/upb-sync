@@ -336,13 +336,20 @@ def test_produktiver_panda_youtube_redirect_und_strenger_f_bericht(netz,tmp_path
     monkeypatch.setattr(cli,'lade_zugang',zugang)
     monkeypatch.setattr(cli,'Transport',lambda: Transport(netz.umgebogen))
     monkeypatch.setitem(cli.QUELLEN,'panda',lambda kurs:PandaQuelle(kurs=kurs,jetzt=datetime(2026,10,28,10,tzinfo=UTC)))
+    from panda_sync.ablage import state as zustand
+    from panda_sync.ablage.ablage import Ablage
+    from panda_sync.geheim.register import SecretRegister
+    stand=zustand.neuer_dienststand()  # laufender Kodierdienst (Plan Medien-zweistufig §7.3)
+    stand['herzschlag']=zustand.zeitstempel(datetime.now(UTC))
+    zustand.speichere_dienststand(Ablage(tmp_path,SecretRegister(),netz.log),stand)
     assert cli.main(['--quelle','panda','--kurs','980011']) == 0
     (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
               json.loads(p.read_text().splitlines()[0])['lauf']=='fedcba9876543210']
     bericht=auswerten(log,quelle='panda',kurs=980011)
     assert bericht['vollstaendig'] and bericht['requests']['Y3']==4
     assert sum(bericht['requests'].values())==len(netz.server.anfragen)
-    assert bericht['ffmpeg']['erfolgreich']==1
+    assert bericht['ffmpeg']['erfolgreich']==0  # kodiert wird nur im Kodierdienst (D58)
+    assert len(zustand.lade(Ablage(tmp_path,SecretRegister(),netz.log)).kodierung)==1
     assert privat not in log.read_text()+capsys.readouterr().err
     assert all(privat not in p.read_text() for p in (tmp_path/'state').rglob('*.json'))
     zeilen=[json.loads(z) for z in log.read_text().splitlines()]

@@ -222,3 +222,15 @@ def test_dienstmodule_ohne_netz_ytdlp_und_zugang():
                                       "from panda_sync.geheim.zugang import lade"])
 def test_dienstimportregel_erkennt_verstoss(einschub):
     assert importe(einschub) & VERBOTEN_IM_DIENST
+
+
+# Plan Medien-zweistufig §7.1 (M1): der Sync startet nie ffmpeg.
+
+OHNE_KODIERUNG = ("panda_sync.medien.video", "panda_sync.netz.unterprozess")
+
+
+def test_sync_und_quellen_ohne_kodierung_und_unterprozess():
+    dateien = [SRC / "medien/sync.py", SRC / "medien/kodierung.py", *sorted((SRC / "quellen").rglob("*.py"))]
+    for datei in dateien:
+        namen = importe(datei.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in namen for m in OHNE_KODIERUNG), datei

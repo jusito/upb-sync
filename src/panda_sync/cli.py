@@ -189,6 +189,8 @@ def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
             protokolliere_bereiche(log, quelle.name, neue)
             for kurs, dateien in getattr(quelle, "bestaetigte_dateien", {}).items():
                 log.ereignis(quelle=quelle.name, kennzahl="bestaetigte_dateien", ids=[kurs], wert=len(dateien))
+            for kurs, dateien in getattr(quelle, "ausstehende_dateien", {}).items():
+                log.ereignis(quelle=quelle.name, kennzahl="kodierung_ausstehend", ids=[kurs], wert=len(dateien))
             log.netz_abschluss(quelle.name)
     finally:
         transport.schliessen()

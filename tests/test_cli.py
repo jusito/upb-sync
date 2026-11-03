@@ -327,3 +327,46 @@ def test_lauf_haelt_ablagesperre_bis_zum_ende(wurzel, monkeypatch, trocken):
     assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if trocken else [])]) == 0
     assert gehalten == [True]
     sperre.nimm(wurzel, wartezeit=0).freigeben()  # nach dem Lauf frei
+
+
+# Kodierstand im CLI-Lauf (Plan Medien-zweistufig §7.2, §7.3; M5, M6)
+
+def test_ausstehende_dateien_je_kurs_geloggt(wurzel, monkeypatch):
+    class Panda:
+        name = "panda"
+        braucht_zugang = False
+
+        def __init__(self):
+            self.bestaetigte_dateien = {}
+            self.ausstehende_dateien = {}
+
+        def synchronisiere(self, u):
+            self.bestaetigte_dateien = {980011: {wurzel / "data/a.pdf"}}
+            self.ausstehende_dateien = {980011: {wurzel / "data/v.mp4", wurzel / "data/w.mp4"}}
+            return [Bereich("panda:kursliste", Zustand.VOLLSTAENDIG)]
+
+    monkeypatch.setitem(cli.QUELLEN, "panda", Panda)
+    assert cli.main(["--quelle", "panda"]) == 0
+    (z,) = [z for z in _log(wurzel) if z.get("kennzahl") == "kodierung_ausstehend"]
+    assert (z["ids"], z["wert"], z["quelle"]) == ([980011], 2, "panda")
+
+
+def test_paul_oder_uniweb_lauf_laesst_gemeldet_marke_unveraendert(wurzel, monkeypatch):
+    from panda_sync.ablage import state as zustand
+    from panda_sync.ablage.ablage import Ablage
+    from panda_sync.ausgabe.log import Log
+    from panda_sync.geheim.register import SecretRegister
+
+    r = SecretRegister()
+    a = Ablage(wurzel, r, Log.nur_stderr(r, streng=True))
+    s = zustand.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}})
+    zustand.speichere(a, s)
+    d = zustand.neuer_dienststand()
+    d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_fehler",
+                       "zeit": "2026-11-03T09:00:00.000000Z"}]
+    d["naechste_nr"] = 3
+    zustand.speichere_dienststand(a, d)
+    _setze_quelle(monkeypatch, lambda u: [Bereich("uni-web", Zustand.VOLLSTAENDIG)])
+    assert cli.main(["--quelle", "uni-web"]) == 0
+    assert zustand.lade(a).kodiermeldungen == s.kodiermeldungen
+    assert not any(z.get("schritt") in ("kodierung_stand", "kodierung_meldung") for z in _log(wurzel))
