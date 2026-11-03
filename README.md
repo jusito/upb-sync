@@ -10,16 +10,27 @@ Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
    Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
    `PANDA_QUELLE=panda` und die positive numerische `PANDA_KURS` aus dem Kurslink eintragen.
-3. Im Repository starten:
+3. Zuerst nur den Kodierdienst starten, dann den Pilot über `panda-live-check` laufen lassen
+   (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
 ```sh
-docker compose up
+docker compose up -d encode-videos
 ```
 
-Compose baut das Image, initialisiert die Daten-Volumes und startet genau einen Sync.
-Der erste Build kann Pakete und Basisimages herunterladen. Nach einer Codeaktualisierung
-baut derselbe Befehl mit Cache neu; ein weiterer Aufruf startet einen weiteren Lauf.
-Der Job endet anschließend. Ein Zeitplandienst ist noch nicht umgesetzt.
+Das baut das Image, initialisiert die Daten-Volumes und startet nur `initialize-storage` und
+den dauerhaften Kodierdienst `encode-videos`, keinen Sync. Erst nach erfolgreichem Pilot folgt
+der Normalbetrieb:
+
+```sh
+docker compose up -d
+```
+
+Das startet zusätzlich genau einen Sync im Umfang der `.env`, bei leerer Quelle über alle
+Quellen. Weitere Läufe: `docker compose run --rm sync` (liefert den Prozesscode) oder erneut
+`docker compose up -d`. Der erste Build kann Pakete und Basisimages herunterladen; nach einer
+Codeaktualisierung baut derselbe Befehl mit Cache neu. Der Sync endet nach seinem Lauf, der
+Kodierdienst läuft weiter; `docker compose up` im Vordergrund endet deshalb nicht mehr von
+selbst. Ein Zeitplandienst ist noch nicht umgesetzt.
 Auch `PANDA_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
 vollständige Kursinventur und den globalen Kalender; die Kurs-ID begrenzt Kursinhalte.
 
@@ -39,7 +50,25 @@ folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nic
 ## Betrieb im Detail
 
 `sync` bleibt nicht-root, mit schreibgeschütztem Root-Dateisystem, ohne Capabilities und
-mit `restart: no`. Nur der netzlose Job `initialize-storage` läuft als root: Er setzt
+mit `restart: no`. Jeder Sync, auch `--dry-run` und der F-Kindlauf, hält die Ablagesperre
+`state/.sperre` vom Start bis zum Ende; ein zweiter Sync wartet höchstens 10 min und endet dann
+vor Log und Request mit Prozesscode 4 (`ablage_gesperrt`). Die Sperre wirkt nur, wenn `state/`
+für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt (benanntes Volume oder
+Bind-Mount desselben Hosts, nicht NFS/SMB).
+
+`encode-videos` läuft aus demselben Image, nicht-root mit derselben UID/GID, mit
+schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
+ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB` kommt einzeln ins Environment.
+Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt jede Minute die Warteschlange
+ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
+wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
+respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
+ungültige `PANDA_VIDEO_MAX_MIB`) wird mit Backoff bis 1 min neu versucht und erscheint in
+`docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
+`kodierdienst_fehlt` bzw. `kodierdienst_still`. Status: `docker compose ps`,
+`docker compose logs encode-videos` und die Zeile `kodierung_stand` im Sync-Log.
+`docker compose down` stoppt den Dienst; offene Aufträge bleiben in `state/` und werden nach
+dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` läuft als root: Er setzt
 Modus und Eigentümer der vier frischen leeren Volume-Wurzeln, niemals rekursiv.
 Bestehende passende Wurzeln bleiben unverändert; falsche Rechte werden gemeldet.
 Standard ist UID/GID `1000:1000`. Die gewählte UID/GID muss die private Operator-`.env`
@@ -60,8 +89,8 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 |---|---|---|
 | `/srv/panda/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
 | `/srv/panda/abgaben/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `abgaben` |
-| `/srv/panda/logs/` | ein JSONL-Log je Lauf, feste Positivliste | benanntes Volume `logs` |
-| `/srv/panda/state/` | Zustand, Terminbestände, temporäre Quellvideos | benanntes Volume `state` |
+| `/srv/panda/logs/` | ein JSONL-Log je Lauf, `kodierung-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
+| `/srv/panda/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `state` |
 | `/srv/panda/config/fristen-regeln.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
@@ -69,8 +98,8 @@ erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer
 
 Fehlerdiagnosen erscheinen im JSONL-Log und kompakt auf stderr. `medien_start`
 nennt die feste Medienart in `vergleich`; `ids` enthält die Kurs-ID und, wenn
-vorhanden, die cmid. Diese IDs bleiben auch bei der späteren `medien_kodierung`
-erhalten. ViMP meldet `vimp_embed` und `vimp_playercomm_abruf` vor den Abrufen;
+vorhanden, die cmid. Dieselben IDs tragen die Zeilen des Kodierdienstes (`auftrag_start`,
+`ffmpeg`, `auftrag_uebernommen`, `auftrag_verworfen`, `auftrag_wiederholung`) in dessen Log. ViMP meldet `vimp_embed` und `vimp_playercomm_abruf` vor den Abrufen;
 Strukturfehler unterscheiden über `schritt` fehlende cmid, Embedstatus, Sources-JSON,
 Secretregistrierung, Quellenwahl, Medienpfad, Playercomm-Link, Dauer und Playercommstatus
 (`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registrierung`,
@@ -97,21 +126,25 @@ etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
 zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
 Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
-Bei `youtube_version` unterscheidet `schritt` erste, Fallback- und folgende Antwortstatus
-(`youtube_erststatus`, `youtube_fallbackstatus`, `youtube_folgestatus`), Kopffehler
-(`youtube_erstkopf`, `youtube_fallbackkopf`, `youtube_rangekopf`),
-Encoding, Rangestatus/-grenzen, Gesamtgröße, Validator, Teilzustand und zu kurzen/langen Body
-(`youtube_encoding`, `youtube_rangestatus`, `youtube_range`, `youtube_gesamtgroesse`,
-`youtube_validator`, `youtube_teilzustand`, `youtube_body_zu_kurz`, `youtube_body_zu_lang`).
-Der vorhandene Fallback auf eine einzelne vollständige Antwort ohne starken Validator bleibt
-erhalten; mehrere Teilantworten brauchen weiterhin denselben starken Validator.
+Bei `youtube_version` unterscheidet `schritt` Kopf- und Stückstatus
+(`youtube_erststatus`, `youtube_folgestatus`), Kopffehler (`youtube_erstkopf`, `youtube_rangekopf`),
+Encoding, Rangestatus/-grenzen, Gesamtgröße, Validator, Redirect-Ziel, Teilzustand und zu
+kurzen/langen Body (`youtube_encoding`, `youtube_rangestatus`, `youtube_range`,
+`youtube_gesamtgroesse`, `youtube_validator`, `youtube_redirect_ressource`, `youtube_teilzustand`,
+`youtube_body_zu_kurz`, `youtube_body_zu_lang`). Es gibt keine Einzelantwort ohne `Range` mehr:
+Eine 200-Antwort oder ein fehlendes `Content-Range` verwirft die Spur.
 
 ### Vorhandene Hostbestände weiterverwenden
 
 Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile
 in `.env` aktivieren und die bisherige UID/GID übernehmen. Das Override bindet nur die vier
 zuvor aus den Volumes exportierten Verzeichnisse `.local/export/{data,abgaben,logs,state}/`
-in den Sync ein.
+in den Sync ein und `data/`, `logs/` und `state/` derselben Hostpfade in `encode-videos`.
+
+**Migration:** Wer `compose.bind.yaml` über `COMPOSE_FILE` nutzt, braucht nichts weiter. Wer eine
+eigene Kopie nutzt (etwa als `compose.override.yaml`), ergänzt vor dem ersten `up -d` den Block
+`encode-videos` mit denselben drei Bind-Mounts. Fehlt er, arbeitet der Dienst auf den benannten
+Volumes, und der Sync meldet `kodierdienst_fehlt` (Exit 1).
 Fehlende Verzeichnisse werden abgewiesen. Der root-Job sieht diese Bind-Mounts nicht.
 Es gibt keine automatische Übernahme, Löschung oder Rechteänderung des Altbestands.
 Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
@@ -151,13 +184,21 @@ Die Auswahl und der Logname sind Beispiele. Kein Init, Quelllauf, Transport oder
 der readonly `.env`-Mount allein lädt keine Zugangsdaten. Der Bericht enthält nur feste
 Kennungen, Fehlercodes und Zahlen, keine Namen, Pfade, URLs, Titel oder Rohzeilen.
 Pflichtfelder, Quellregelzugehörigkeit und Requestabschlüsse werden gegengeprüft.
-Bodytransfer und RAM-Spitzen bleiben `nicht_gemessen`. UI-/Geräte- und private Hashprüfungen
+Bodytransfer und RAM-Spitzen bleiben `nicht_gemessen`. Der Bericht nennt außerdem
+`ausstehende_dateien` und den Kodierstand `kodierung` (`offen`, `verworfen`, `dienst`); sein
+`ffmpeg`-Zähler bleibt 0, weil nur der Kodierdienst kodiert (Belege in dessen Log). Für den
+Pilot muss `encode-videos` laufen; Geräteprüfung und zweiter Pilotlauf folgen, wenn keine
+Aufträge des Kurses mehr offen sind. UI-/Geräte- und private Hashprüfungen
 bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unversioniert halten.
 
 ### Exit-Codes
 
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
-zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang oder Speicherrechte.
+zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte oder
+eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`). Der Meldebereich
+`panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
+dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
+ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
 `docker compose run` gibt den Prozessstatus zurück. Der Compose-Client bei `up` hat eine
 eigene Exit-Semantik; der angezeigte Containerstatus zeigt den tatsächlichen Jobabschluss.
 
@@ -173,7 +214,10 @@ git config core.hooksPath .githooks
 
 ## Videos
 
-Die Medienverarbeitung lädt erst alle Quellen und kodiert anschließend nacheinander.
+Zweistufig (D58–D63): Der Sync lädt Videos nur unverändert nach `state/teile/`, prüft sie wie
+jede Teildatei und speichert dann einen dauerhaften Kodierauftrag; er startet nie `ffmpeg`.
+`data/` sieht nur kodierte Fassungen. Eine vorhandene alte Fassung bleibt, bis der Kodierdienst
+die neue übernimmt; bis dahin gilt das Ziel als ausstehend, nicht als Fehler.
 Videos werden als normales MP4 mit `faststart` gespeichert: H.264, CRF 27,
 Preset `veryslow`, maximal 1280×720 ohne Hochskalieren und mit erhaltenem Seitenverhältnis.
 Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
@@ -181,22 +225,44 @@ sonst werden sie in AAC mit 128 kbit/s umgewandelt.
 YouTube verwendet ausschließlich die gepinnte yt-dlp-Version ohne JS-Runtime,
 Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 
+`encode-videos` kodiert höchstens ein Video zugleich, in einen Arbeitsspeicherbereich (memfd),
+prüft die Ausgabe als MP4 und übernimmt sie unter der Ablagesperre nur, wenn Auftrag und
+SHA-256 der Rohquelle noch gelten; sonst verwirft er die Ausgabe. Danach löscht er die
+Rohdateien. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
+Kodierdienst; dessen Container braucht diese RAM-Menge plus Reserve. Zusätzlich werden die
+Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der Platte benötigt.
+Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
+
+Fehler heilen automatisch (D63): Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout,
+`video_zu_gross`, ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
+Rohdateien; die alte Fassung bleibt, und der nächste Sync lädt das Original neu und reiht es
+wieder ein, höchstens ein Versuch je Sync. Unterbrechungen (fremdes Signal, Absturz, Neustart)
+versucht er sofort erneut, I/O- und Übernahmefehler mit Abstand bis 60 min; nach drei
+Fehlschlägen in Folge wird ebenso verworfen. Ein Stop (`SIGTERM`) beendet `ffmpeg`, der Auftrag
+bleibt offen und zählt nicht. Verworfene Aufträge erscheinen einmal im nächsten PANDA-Lauf mit
+dem Kurs als `auftrag_verworfen` (Exit 1); einen Entsperrbefehl gibt es nicht.
+
+YouTube-Spuren kommen nach einem Kopf-Request `bytes=0-0` in Range-Stücken zu höchstens 10 MiB,
+streng nacheinander, je Spur 1 + ⌈Größe / 10 MiB⌉ Requests. Ohne starken `ETag` binden die
+signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche mit der Gesamtgröße der
+Extraktion, identity und gleiche Validator-Header die Stücke an eine Version (Annahme, O20).
+Weil die signierte URI je Lauf wechselt, lädt jeder Lauf YouTube-Videos neu; bei gleichen Bytes
+(`quellinhalt_sha256` über alle Spuren) entfällt die Kodierung.
+
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
 Bestände können beim Übergang einmaliges Laden/Kodieren erfordern; Details in AP-E §2.4.
-Für bestätigte ViMP-Encodes wird außerdem der Originalquellhash gespeichert: Bei gleichen
-Quellbytes entfällt nach einem notwendigen vollständigen Neuabruf die Kodierung, der Download bleibt.
-Ältere Versionen ohne `quellinhalt_sha256`-Unterstützung können angereicherten State nicht lesen.
-Ein Rollback verlangt bei beendetem Lauf kontrolliertes Entfernen ausschließlich dieses optionalen
-Feldes; damit geht der zusätzliche Optimierungsnachweis verloren. Kein automatischer Downgrade.
+Für bestätigte ViMP- und YouTube-Encodes wird außerdem der Originalquellhash gespeichert: Bei
+gleichen Quellbytes entfällt nach einem notwendigen vollständigen Neuabruf die Kodierung, der
+Download bleibt.
 
-Quellvideos bleiben bis zur erfolgreichen Kodierung unter `state/teile/`.
-Die Ausgabe entsteht ausschließlich im Arbeitsspeicher (memfd), wird geprüft und
-erst dann atomar gespeichert. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe
-(Standard 2048 MiB); der Container braucht diese RAM-Menge plus Reserve.
-Zusätzlich werden die Quelle, eine temporäre Zieldatei und gegebenenfalls die alte
-Datei auf der Platte benötigt. Lange Vorlesungen können mehrere Minuten
-Kodierzeit brauchen; bei einem Abbruch bleibt die alte Datei erhalten.
+**Migration und Rückweg:** Ein eigener Migrationsschritt entfällt. Vollständige Quellcaches aus
+früher gescheiterten Kodierungen übernimmt der erste neue Lauf ohne erneuten Medienbody und
+reiht sie ein; rohe Altvideos in `data/` bleiben, bis der Dienst sie ersetzt. Ältere Versionen
+lehnen `kodierung`, `kodiermeldungen` und `quellinhalt_sha256` an YouTube-Einträgen ab und
+scheitern damit geschlossen. Rückweg: Dienst stoppen, Aufträge abarbeiten lassen oder
+kontrolliert entfernen, diese Felder entfernen (der Nachweis geht verloren), alte Version
+starten. Kein automatischer Downgrade.
 
 ## PAUL, Uni-Web und Fristen
 
