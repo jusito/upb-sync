@@ -42,6 +42,7 @@ _MUSTER = {
 _TYPEN = {q: frozenset(typ for _, typ in muster) for q, muster in _MUSTER.items()}
 _KURS_TYPEN = frozenset(('kurs', 'bewertungen', 'ankuendigungen', 'termine_html', 'termine_bestand'))
 _ZUSTAENDE = frozenset(('vollstaendig', 'unvollstaendig', 'zurueckgestellt'))
+_DIENST = frozenset(('dienst_aktiv', 'dienst_still', 'dienst_fehlt'))
 _REGELN = frozenset(r.id for r in REGELN)
 
 _META = frozenset(('zeit', 'lauf', 'stufe', 'quelle'))
@@ -129,12 +130,14 @@ def auswerten(pfad: Path | None, *, quelle: str, kurs: int | None = None, lauf: 
     bericht = {'quelle': quelle, 'ids': [] if kurs is None else [kurs], 'vollstaendig': False,
                'bereiche': [], 'requests': {}, 'abgelehnt': 0,
                'ffmpeg': {'erfolgreich': 0, 'dauer_ms': []}, 'bestaetigte_dateien': [],
+               'ausstehende_dateien': [],
                'ressourcen': {'bodytransfer': 'nicht_gemessen', 'ram_spitze': 'nicht_gemessen'},
                'fehler': []}
     erwartet_lauf = lauf
     gueltig, start, ende, lauf = True, None, None, None
     fehler, gesehen = set(), set()
     netz_abschluss = None
+    staende = []
     try:
         if pfad is None or Path(pfad).is_symlink():
             raise ValueError
@@ -192,10 +195,17 @@ def auswerten(pfad: Path | None, *, quelle: str, kurs: int | None = None, lauf: 
                             raise ValueError
                         bericht['ffmpeg']['erfolgreich'] += 1
                         bericht['ffmpeg']['dauer_ms'].append(z['dauer_ms'])
-                    if z.get('kennzahl') == 'bestaetigte_dateien':
+                    if z.get('kennzahl') in ('bestaetigte_dateien', 'kodierung_ausstehend'):
                         if z.get('ids') != [kurs] or type(z.get('wert')) is not int or z['wert'] < 0:
                             raise ValueError
-                        bericht['bestaetigte_dateien'].append({'ids': [kurs], 'anzahl': z['wert']})
+                        feld = 'bestaetigte_dateien' if z['kennzahl'] == 'bestaetigte_dateien' else 'ausstehende_dateien'
+                        bericht[feld].append({'ids': [kurs], 'anzahl': z['wert']})
+                    if z.get('schritt') == 'kodierung_stand':
+                        # Plan Medien-zweistufig §7.3: offene Aufträge, ungemeldete Verwerfungen, Dienstzustand.
+                        if (z.get('kennzahl') != 'auftraege' or type(z.get('wert')) is not int or z['wert'] < 0
+                                or z.get('vergleich') not in _DIENST or type(z.get('anzahl')) is not int):
+                            raise ValueError
+                        staende.append({'offen': z['wert'], 'verworfen': z['anzahl'], 'dienst': z['vergleich']})
                     if z.get('schritt') == 'lauf_ende':
                         if z.get('kennzahl') != 'exit_code' or type(z.get('wert')) is not int or z['wert'] not in (0,1,2,4):
                             raise ValueError
@@ -206,7 +216,7 @@ def auswerten(pfad: Path | None, *, quelle: str, kurs: int | None = None, lauf: 
         gueltig = False
     typen = {b['typ'] for b in bericht['bereiche']}
     erwartet = {'panda': {'kursliste', 'kurs', 'bewertungen', 'ankuendigungen', 'termine_ics',
-                          'termine_monatsansicht', 'termine_html'},
+                          'termine_monatsansicht', 'termine_html', 'kodierung'},
                 'paul': {'pruefungen', 'sitzungen', 'regeln'},
                 'uni-web': {'tabelle', 'fristen', 'regeln'}}[quelle]
     if ende is not None:
@@ -219,6 +229,13 @@ def auswerten(pfad: Path | None, *, quelle: str, kurs: int | None = None, lauf: 
             gueltig = False
     if lauf is not None:
         bericht['lauf'] = lauf
+    if quelle == 'panda':
+        if len(staende) == 1:
+            bericht['kodierung'] = staende[0]
+        if len(staende) != 1 or len(bericht['ausstehende_dateien']) != 1:
+            fehler.add(Fehler.BERICHT_UNVOLLSTAENDIG.value)
+    elif staende or bericht['ausstehende_dateien']:
+        fehler.add(Fehler.BERICHT_UNVOLLSTAENDIG.value)
     if not gueltig or start is None or ende is None or ende.get('anzahl') != len(bericht['bereiche']) or not erwartet <= typen or (quelle == 'panda' and len(bericht['bestaetigte_dateien']) != 1):
         fehler.add(Fehler.BERICHT_UNVOLLSTAENDIG.value)
     if (netz_abschluss is None or netz_abschluss['wert'] != sum(bericht['requests'].values()) or

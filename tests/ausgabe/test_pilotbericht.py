@@ -15,12 +15,15 @@ def beleg(tmp_path, *, zustand=Zustand.VOLLSTAENDIG):
     log.ereignis(schritt='lauf_start', quelle='panda', ids=[980011], vergleich='schreibend')
     bereiche = [Bereich('panda:'+name, zustand if name=='kurs:980011' else Zustand.VOLLSTAENDIG)
                 for name in ('kursliste', 'kurs:980011', 'bewertungen:980011', 'ankuendigungen:980011',
-                             'termine-ics', 'termine-monatsansicht', 'termine-html:980011')]
+                             'termine-ics', 'termine-monatsansicht', 'termine-html:980011', 'kodierung')]
     protokolliere_bereiche(log, 'panda', bereiche)
     log.ereignis(quelle='panda', methode='GET', host='panda.uni-paderborn.de', regel='P1', status=200, dauer_ms=7)
     log.ereignis(quelle='panda', methode='GET', fehler='policy_url', stufe='warnung')
     log.ereignis(schritt='ffmpeg', kennzahl='exit_code', wert=0, dauer_ms=42)
+    log.ereignis(quelle='panda', schritt='kodierung_stand', kennzahl='auftraege', wert=3, anzahl=1,
+                 vergleich='dienst_aktiv')
     log.ereignis(quelle='panda', kennzahl='bestaetigte_dateien', wert=2, ids=[980011])
+    log.ereignis(quelle='panda', kennzahl='kodierung_ausstehend', wert=1, ids=[980011])
     log.netz_abschluss('panda')
     log.ereignis(schritt='lauf_ende', kennzahl='exit_code', wert=1, anzahl=len(bereiche))
     log.schliessen()
@@ -120,3 +123,71 @@ def test_fehlende_bestaetigte_bestandszahl_ist_keine_vollstaendige_auswertung(tm
     pfad.write_text('\n'.join(json.dumps(z) for z in zeilen if z.get('kennzahl') != 'bestaetigte_dateien')+'\n')
     bericht = auswerten(pfad, quelle='panda', kurs=980011)
     assert 'bericht_unvollstaendig' in bericht['fehler']
+
+
+
+# Kodierstand im F-Bericht (Plan Medien-zweistufig §7.3; M6)
+
+def voller_beleg(tmp_path):
+    """Sonst vollständiger PANDA-Pilotbeleg; nur der Kodierstand variiert."""
+    log = Log.oeffne(tmp_path, SecretRegister(), streng=True, stderr=io.StringIO(), lauf='0123456789abcdef')
+    log.ereignis(schritt='lauf_start', quelle='panda', ids=[980011], vergleich='schreibend')
+    bereiche = [Bereich('panda:'+name, Zustand.VOLLSTAENDIG)
+                for name in ('kursliste', 'kurs:980011', 'bewertungen:980011', 'ankuendigungen:980011',
+                             'termine-ics', 'termine-monatsansicht', 'termine-html:980011', 'kodierung')]
+    protokolliere_bereiche(log, 'panda', bereiche)
+    log.ereignis(quelle='panda', schritt='kodierung_stand', kennzahl='auftraege', wert=3, anzahl=0,
+                 vergleich='dienst_aktiv')
+    log.ereignis(quelle='panda', kennzahl='bestaetigte_dateien', wert=2, ids=[980011])
+    log.ereignis(quelle='panda', kennzahl='kodierung_ausstehend', wert=1, ids=[980011])
+    for regel in ('P1','P2','P3','P4','P8','P9','P10','P11','P13'):
+        log.ereignis(quelle='panda', methode='POST' if regel in ('P2','P9','P11') else 'GET',
+                     regel=regel, host='panda.uni-paderborn.de', status=200, dauer_ms=0)
+    log.netz_abschluss('panda')
+    log.ereignis(schritt='lauf_ende', kennzahl='exit_code', wert=0, anzahl=len(bereiche))
+    log.schliessen()
+    return next(tmp_path.iterdir())
+
+
+def test_bericht_mit_kodierstand_und_ausstehenden_dateien(tmp_path):
+    bericht = auswerten(voller_beleg(tmp_path), quelle='panda', kurs=980011)
+    assert bericht['vollstaendig'] is True and bericht['fehler'] == []
+    assert bericht['kodierung'] == {'offen': 3, 'verworfen': 0, 'dienst': 'dienst_aktiv'}
+    assert bericht['ausstehende_dateien'] == [{'ids': [980011], 'anzahl': 1}]
+    assert {'typ': 'kodierung', 'ids': [], 'zustand': 'vollstaendig'} in bericht['bereiche']
+    assert bericht['ffmpeg'] == {'erfolgreich': 0, 'dauer_ms': []}
+    (tmp_path/'verworfen').mkdir()
+    verworfen = auswerten(beleg(tmp_path/'verworfen'), quelle='panda', kurs=980011)
+    assert verworfen['kodierung'] == {'offen': 3, 'verworfen': 1, 'dienst': 'dienst_aktiv'}
+
+
+@pytest.mark.parametrize('bruch', ['stand_fehlt', 'stand_doppelt', 'stand_vergleich', 'stand_wert',
+                                   'bereich_fehlt', 'ausstehend_fehlt', 'ausstehend_fremdkurs'])
+def test_kodierstand_genau_eine_gueltige_standzeile(tmp_path, bruch):
+    pfad = voller_beleg(tmp_path)
+    zeilen = [json.loads(z) for z in pfad.read_text().splitlines()]
+    stand = next(z for z in zeilen if z.get('schritt') == 'kodierung_stand')
+    if bruch == 'stand_fehlt': zeilen.remove(stand)
+    if bruch == 'stand_doppelt': zeilen.insert(zeilen.index(stand), dict(stand))
+    if bruch == 'stand_vergleich': stand['vergleich'] = 'dienst_vielleicht'
+    if bruch == 'stand_wert': stand['wert'] = -1
+    if bruch == 'bereich_fehlt':
+        zeilen = [z for z in zeilen if z.get('kennzahl') != 'kodierung']
+        zeilen[-1]['anzahl'] -= 1
+    ausstehend = next(z for z in zeilen if z.get('kennzahl') == 'kodierung_ausstehend')
+    if bruch == 'ausstehend_fehlt': zeilen.remove(ausstehend)
+    if bruch == 'ausstehend_fremdkurs': ausstehend['ids'] = [980013]
+    pfad.write_text('\n'.join(json.dumps(z) for z in zeilen)+'\n')
+    bericht = auswerten(pfad, quelle='panda', kurs=980011)
+    assert 'bericht_unvollstaendig' in bericht['fehler'] and bericht['vollstaendig'] is False
+
+
+def test_kodierbereich_klassifiziert():
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as d:
+        log = Log.oeffne(Path(d), SecretRegister(), streng=True, stderr=io.StringIO())
+        protokolliere_bereiche(log, 'panda', [Bereich('panda:kodierung', Zustand.UNVOLLSTAENDIG)])
+        log.schliessen()
+        z = json.loads(next(Path(d).iterdir()).read_text())
+    assert (z['kennzahl'], z['ids'], z['vergleich']) == ('kodierung', [], 'unvollstaendig')
