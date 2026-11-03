@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from panda_sync.ablage.ablage import Ablage, PfadUngueltig
+from panda_sync.ablage.ablage import Ablage, PfadUngueltig, SecretInAusgabe
 from panda_sync.ablage.state import DateiEintrag, State, lade, speichere
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.netz.kontext import normalisiere
@@ -15,7 +15,19 @@ from panda_sync.netz.antwort import Antwort, NetzFehler
 from panda_sync.netz.regeln import HOST_VIMP
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+STUECK = 10 * 1024 * 1024  # YouTube-Range-Stück (Plan Medien-zweistufig §10)
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
+
+
+def _schliesse(antwort, *, melden: bool = False) -> None:
+    """Schließt immer; ein Schließfehler wird nur ohne vorherigen Fehler und ohne Ausnahmekette gemeldet."""
+    try:
+        antwort.close()
+        return
+    except NetzFehler as exc:
+        art = exc.art
+    if melden:
+        raise NetzFehler(art)
 
 
 class MedienFehler(Exception):
@@ -135,6 +147,7 @@ class Download:
     ziel: Path | None = None
     vimp: bool = False
     quellinhalt_sha256: str | None = None
+    auftrag: str | None = None  # Cachetreffer: offener Kodierauftrag für dieses Ziel (Plan Medien-zweistufig §4.4)
     _kodiernachweis: DateiEintrag | None = field(default=None, init=False, repr=False)
 
 
@@ -155,8 +168,52 @@ class Lader:
         speichere(self.ablage, aktuell)
         self.state = aktuell
 
-    def schluessel(self, ziel: Path) -> str:
-        return hashlib.sha256(str(ziel.relative_to(self.ablage.wurzel)).encode()).hexdigest()[:16]
+    def schluessel(self, ziel: Path, *, zweit: bool = False) -> str:
+        """K0 = sha256(rel. ziel)[:16]; K1 mit Suffix `#2` für den Neuabruf neben einem offenen Auftrag."""
+        rel = str(ziel.relative_to(self.ablage.wurzel)) + ("#2" if zweit else "")
+        return hashlib.sha256(rel.encode()).hexdigest()[:16]
+
+    def referenziert(self) -> set[str]:
+        """Teilschlüssel, auf die ein gespeicherter Kodierauftrag verweist; sie bleiben unberührt (§4.4)."""
+        return {e for a in self.state.kodierung.values() for e in a["eingaben"]}
+
+    def offener_auftrag(self, ziel: Path, *, kopien: bool = False):
+        """Offener Auftrag mit diesem Hauptziel; mit `kopien` auch einer, der das Ziel als Kopie führt."""
+        rel = str(ziel.relative_to(self.ablage.wurzel))
+        for k, a in self.state.kodierung.items():
+            if (self.state.teile.get(a["eingaben"][0]) or {}).get("ziel") == rel:
+                return k, a
+        if kopien:
+            for k, a in self.state.kodierung.items():
+                if any(kopie["ziel"] == rel for kopie in a["kopien"]):
+                    return k, a
+        return None
+
+    def auftragstreffer(self, ziel: Path, quellpfad: str, identitaeten, version) -> tuple[str, str] | None:
+        """Offener Auftrag, dessen vollständige Eingabe zu Identität, Version und SHA-256 passt: kein Abruf."""
+        offen = self.offener_auftrag(ziel)
+        if offen is None or len(offen[1]["eingaben"]) != 1 or offen[1]["quellpfad"] != quellpfad:
+            return None
+        k, a = offen
+        e = a["eingaben"][0]
+        t = self.state.teile.get(e) or {}
+        teil = self.ablage.wurzel / "state" / "teile" / f"{e}.teil"
+        try:
+            gueltig = (t.get("vollstaendig") is True and t.get("quellpfad") == quellpfad
+                       and t.get("quellidentitaet") in identitaeten and t.get("version") == version
+                       and not teil.is_symlink() and teil.is_file() and teil.stat().st_size == t.get("laenge")
+                       and sha256(teil) == t.get("sha256"))
+        except OSError:
+            gueltig = False
+        return (k, e) if gueltig else None
+
+    def _pruefe_cache(self, teil: Path) -> None:
+        """Erneute Secretprüfung eines unreferenzierten Quellcaches, nur lesend; ein Treffer löscht ihn (wie bisher)."""
+        try:
+            self.ablage.pruefe_teil(teil)
+        except SecretInAusgabe:
+            self.ablage.loesche_teil(teil)
+            raise
 
     def eintrag(self, ziel: Path):
         rel = str(ziel.relative_to(self.ablage.wurzel))
@@ -166,12 +223,13 @@ class Lader:
         self.ablage._teile(ziel, ("data",))
         return bool(eintrag and ziel.is_file() and sha256(ziel) == eintrag.sha256)
 
-    def _teilkey(self, ziel: Path, identitaet: str, key: str, *, legacy=None, quellpfad=None):
+    def _teilkey(self, ziel: Path, identitaet: str, key: str, *, legacy=None, quellpfad=None, zweit=None):
         # Nach einem B-Ordnerwechsel darf der alte, ressourcengebundene Teil weiterleben.
         rel = str(ziel.relative_to(self.ablage.wurzel))
         identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
+        belegt = self.referenziert()  # Rohdateien offener Aufträge sind kein Cache und kein Schreibziel
         passend = [k for k,v in self.state.teile.items()
-                   if v.get("ziel") == rel and v.get("quellidentitaet") in identitaeten
+                   if k not in belegt and v.get("ziel") == rel and v.get("quellidentitaet") in identitaeten
                    and (quellpfad is None or v.get("quellpfad") == quellpfad)]
         if len(passend) > 1:
             raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
@@ -179,7 +237,12 @@ class Lader:
             key = passend[0]
             if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
                 raise PfadUngueltig
-        elif key in self.state.teile and (
+            return key
+        frei = [k for k in (key, zweit) if k is not None and k not in belegt]
+        if not frei:
+            raise MedienFehler(Fehler.DOWNLOAD_UNVOLLSTAENDIG)
+        key = frei[0]
+        if key in self.state.teile and (
             self.state.teile[key].get("ziel") != rel
             or (quellpfad is not None and self.state.teile[key].get("quellpfad") != quellpfad)
         ):
@@ -188,7 +251,8 @@ class Lader:
         return key
 
     def _teilzustand(self, ziel: Path, identitaet: str, *, legacy=None, quellpfad=None):
-        key = self._teilkey(ziel, identitaet, self.schluessel(ziel), legacy=legacy, quellpfad=quellpfad)
+        key = self._teilkey(ziel, identitaet, self.schluessel(ziel), legacy=legacy, quellpfad=quellpfad,
+                            zweit=self.schluessel(ziel, zweit=True))
         teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
         teile = self.ablage._teile(teil, ("state",))
         self.ablage._pruefe_namen(*teile)
@@ -296,7 +360,14 @@ class Lader:
                 if self.ablage.dry_run:
                     self.ablage.geplant.append(("download", ziel))
                     return r
-                # Vollständige Videoquelle vom letzten fehlgeschlagenen Encoder weiterverwenden.
+                identitaeten = (identitaet,) if legacy is None else (identitaet, legacy)
+                treffer = self.auftragstreffer(ziel, r.quellpfad, identitaeten, version)
+                if treffer is not None:
+                    # Offener Auftrag mit passender Rohdatei: kein Body; der Aufrufer prüft nur lesend.
+                    r.auftrag, r.schluessel = treffer
+                    r.teil = self.ablage.wurzel / "state" / "teile" / f"{r.schluessel}.teil"
+                    return r
+                # Vollständige, unreferenzierte Videoquelle weiterverwenden (z. B. aus einem Lauf vor D58).
                 if (
                     vorher.get("vollstaendig")
                     and teil.exists()
@@ -312,7 +383,7 @@ class Lader:
                     and vorher.get("version") == version
                     and sha256(teil) == vorher.get("sha256")
                 ):
-                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    self._pruefe_cache(teil)
                     if legacy is not None and vorher.get("quellidentitaet") == legacy:
                         self.state.teile[key] = {**vorher, "quellidentitaet": identitaet}
                         self._speichere(teil_key=key)
@@ -499,46 +570,83 @@ class Lader:
                 a.close()
             raise
 
+    def _pruefe_stueck(self, a, start: int, ende: int, gesamt: int, bezug: dict | None = None) -> dict:
+        """206, exakter `Content-Range` mit `gesamt`, identity und gleiche Validatoren wie der Kopf (§10)."""
+        erst = bezug is None
+        if a.status != 206:
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_rangestatus" if a.status == 200
+                               else "youtube_erststatus" if erst else "youtube_folgestatus")
+        if a.kopf.get("content-encoding", "identity").lower() != "identity":
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_encoding")
+        if not a.kopf.get("content-range"):
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_range")
+        try:
+            v, bereich = kopf(a)
+        except MedienFehler:
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_erstkopf" if erst else "youtube_rangekopf") from None
+        if bereich[2] != gesamt:
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_gesamtgroesse")
+        if bereich[:2] != (start, ende):
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_range")
+        if not erst and (v["etag"], v["last_modified"]) != (bezug["etag"], bezug["last_modified"]):
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_validator")
+        return v
+
+    @staticmethod
+    def _body_genau(a, erwartet: int):
+        anzahl = 0
+        for chunk in a.strom():
+            anzahl += len(chunk)
+            if anzahl > erwartet:
+                raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_body_zu_lang")
+            yield chunk
+        if anzahl != erwartet:
+            raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_body_zu_kurz")
+
+    def _stuecke(self, url: str, kurs: int, v: dict, terminal: str):
+        """Range-Stücke zu höchstens 10 MiB, streng nacheinander; nie zwei offene Y3-Antworten."""
+        start = 0
+        while start < v["groesse"]:
+            ende = min(start + STUECK, v["groesse"]) - 1
+            a = self._youtube_antwort(url, kurs, range=(start, ende))
+            try:
+                if normalisiere(a._request_uri) != terminal:
+                    self.ablage._log.ereignis(schritt="youtube_redirect_ressource", ids=[kurs])
+                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_redirect_ressource")
+                self._pruefe_stueck(a, start, ende, v["groesse"], v)
+                yield from self._body_genau(a, ende - start + 1)
+            except BaseException:
+                _schliesse(a)  # der erste Fehler bleibt maßgeblich
+                raise
+            _schliesse(a, melden=True)
+            start = ende + 1
+
     def lade_youtube(self, spuren: list[dict], kurs: int, ziel: Path, quellpfad: str):
-        """Y3: mehrere Antworten nur mit starkem identischem ETag; sonst genau eine Antwort."""
-        antworten = []
-        versionen = []
+        """Y3 (Plan Medien-zweistufig §10): Kopfrunde `bytes=0-0` je Spur, dann Stücke ≤ 10 MiB.
+
+        Ohne starken `ETag` binden die signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche
+        mit der `filesize` als Gesamtgröße, identity und gleiche Validator-Header die Stücke an eine Version (D61).
+        """
+        versionen, ziele = [], []
         schritt = "youtube_erstkopf"
         try:
             for spur in spuren:
                 groesse = spur.get("filesize")
                 if not isinstance(groesse, int) or groesse <= 0:
                     raise MedienFehler(Fehler.YOUTUBE_KEIN_FORMAT)
-                ende = min(groesse, 10 * 1024 * 1024) - 1
-                a = self._youtube_antwort(spur["url"], kurs, range=(0, ende))
-                antworten.append(a)
-                if a.status not in (200, 206):
-                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_erststatus")
-                if a.kopf.get("content-encoding", "identity") != "identity":
-                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_encoding")
-                if not stark(a.kopf.get("etag")) or not a.kopf.get("content-range"):
-                    a.close()
-                    a = self._youtube_antwort(spur["url"], kurs)
-                    antworten[-1] = a
-                    if a.status != 200:
-                        raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_fallbackstatus")
-                    schritt = "youtube_fallbackkopf"
-                    v, bereich = kopf(a)
-                    if v["groesse"] is not None and v["groesse"] != groesse:
-                        raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_gesamtgroesse")
-                    v["groesse"] = groesse
-                else:
-                    schritt = "youtube_erstkopf"
-                    v, bereich = kopf(a)
-                    if a.status != 206:
-                        raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_rangestatus")
-                    if bereich[2] != groesse:
-                        raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_gesamtgroesse")
-                    if bereich[:2] != (0, ende):
-                        raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_range")
-                bindung = [quellpfad, str(spur["format_id"])]
-                if a._request_sprung:
-                    bindung.append(normalisiere(a._request_uri))
+                a = self._youtube_antwort(spur["url"], kurs, range=(0, 0))
+                try:
+                    v = self._pruefe_stueck(a, 0, 0, groesse)
+                    for _ in self._body_genau(a, 1):
+                        pass
+                    bindung = [quellpfad, str(spur["format_id"])]
+                    if a._request_sprung:
+                        bindung.append(normalisiere(a._request_uri))
+                    ziele.append(normalisiere(a._request_uri))
+                except BaseException:
+                    _schliesse(a)
+                    raise
+                _schliesse(a, melden=True)  # vollständig gelesen und geschlossen, bevor die nächste öffnet
                 versionen.append(
                     {
                         "format_id": str(spur["format_id"]),
@@ -575,9 +683,11 @@ class Lader:
                 self.ablage.geplant.append(("download", ziel))
                 return [], versionen, False
             downloads = []
-            for nr, (spur, erste, v) in enumerate(zip(spuren, antworten, versionen)):
+            for nr, (spur, v, terminal) in enumerate(zip(spuren, versionen, ziele)):
                 schritt = "youtube_teilzustand"
-                key = self._teilkey(ziel, v["quellidentitaet"], self.schluessel(ziel.with_name(ziel.name + f".spur{nr}")))
+                spurziel = ziel.with_name(ziel.name + f".spur{nr}")
+                key = self._teilkey(ziel, v["quellidentitaet"], self.schluessel(spurziel),
+                                    zweit=self.schluessel(spurziel, zweit=True))
                 teil = self.ablage.wurzel / "state" / "teile" / f"{key}.teil"
                 teile = self.ablage._teile(teil, ("state",))
                 self.ablage._pruefe_namen(*teile)
@@ -601,59 +711,12 @@ class Lader:
                     and (stark(v["etag"]) or v["last_modified"] is not None)
                     and sha256(teil) == vorher.get("sha256")
                 ):
-                    self.ablage.schreibe_teil(teil, [], anhaengen=True)
+                    self._pruefe_cache(teil)
                     downloads.append(r)
                     continue
                 self.ablage.loesche_teil(teil)
-
-                def chunks():
-                    nonlocal schritt
-                    a = erste
-                    terminal = normalisiere(erste._request_uri)
-                    start = 0
-                    try:
-                        while True:
-                            if normalisiere(a._request_uri) != terminal:
-                                self.ablage._log.ereignis(schritt="youtube_redirect_ressource", ids=[kurs])
-                                raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_redirect_ressource")
-                            ende = min(start + 10 * 1024 * 1024, v["groesse"]) - 1
-                            if a.status == 206:
-                                if a.kopf.get("content-encoding", "identity").lower() != "identity":
-                                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_encoding")
-                                schritt = "youtube_rangekopf"
-                                k, b = kopf(a)
-                                if b[2] != v["groesse"]:
-                                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_gesamtgroesse")
-                                if b[:2] != (start, ende):
-                                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_range")
-                                if k["etag"] != v["etag"] or not stark(k["etag"]):
-                                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_validator")
-                                erwartet = ende - start + 1
-                            else:
-                                erwartet = v["groesse"]
-                            anzahl = 0
-                            for chunk in a.strom():
-                                anzahl += len(chunk)
-                                if anzahl > erwartet:
-                                    raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_body_zu_lang")
-                                yield chunk
-                            if anzahl != erwartet:
-                                raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_body_zu_kurz")
-                            if a.status == 200 or ende + 1 == v["groesse"]:
-                                break
-                            a.close()
-                            start = ende + 1
-                            a = self._youtube_antwort(
-                                spur["url"], kurs,
-                                range=(start, min(start + 10 * 1024 * 1024, v["groesse"]) - 1),
-                            )
-                            if a.status != 206:
-                                raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt="youtube_folgestatus")
-                    finally:
-                        a.close()
-
                 try:
-                    self.ablage.schreibe_teil(teil, chunks())
+                    self.ablage.schreibe_teil(teil, self._stuecke(spur["url"], kurs, v, terminal))
                 except BaseException:
                     self.ablage.loesche_teil(teil)
                     raise
@@ -674,14 +737,4 @@ class Lader:
             if exc.fehler == Fehler.YOUTUBE_KEIN_FORMAT:
                 raise
             schritt = exc.schritt or schritt
-        finally:
-            schliessfehler = None
-            for a in antworten:
-                try:
-                    a.close()
-                except NetzFehler as exc:
-                    if schliessfehler is None:
-                        schliessfehler = exc.art
-            if schliessfehler is not None:
-                raise NetzFehler(schliessfehler)
         raise MedienFehler(Fehler.YOUTUBE_VERSION, schritt=schritt)

@@ -67,3 +67,24 @@ def test_dry_run_schreibt_nichts(panda):
     assert not list((u.ablage.wurzel/'data').iterdir())
     assert not list((u.ablage.wurzel/'abgaben').iterdir())
     assert u.ablage.geplant
+
+
+def test_bewegung_fuehrt_kopien_offener_auftraege_mit(panda):
+    """Plan Medien-zweistufig §7.2, M9: B aktualisiert auch `kodierung[*].kopien[*].ziel`."""
+    u, _ = panda
+    kurs = KursEintrag(980011,'L.999.00001.WS2627','Kurs',0,True)
+    soup = BeautifulSoup('<li class="section" data-id="970001"><div class="summary">x</div></li>', 'html.parser')
+    seiten = {9900001:AktivitaetsSeite('<p>Aufgabentext</p>',aufgabenseite=True)}
+    state = State()
+    s = struktur()
+    p = pfade_fuer(u.ablage, kurs, 'WS2026-27', s)
+    schreibe_kurs(u,kurs,'WS2026-27',s,p,soup,seiten,{},(),state)
+    kopie = str((p.aktivitaeten[9900001]/'youtube__AbCdEfGhIj0.mp4').relative_to(u.ablage.wurzel))
+    fremd = 'data/anderer__1/youtube__AbCdEfGhIj0.mp4'
+    state.kodierung['a'*16] = {'kopien':[{'ziel':kopie,'kurs':980011,'cmid':9900001},
+                                         {'ziel':fremd,'kurs':1,'cmid':None}]}
+    s = struktur('Umbenannt', umsortiert=True)
+    p2 = pfade_fuer(u.ablage,kurs,'WS2026-27',s)
+    schreibe_kurs(u,kurs,'WS2026-27',s,p2,soup,seiten,{},(),state)
+    ziele = [k['ziel'] for k in state.kodierung['a'*16]['kopien']]
+    assert ziele == [str((p2.aktivitaeten[9900001]/'youtube__AbCdEfGhIj0.mp4').relative_to(u.ablage.wurzel)), fremd]

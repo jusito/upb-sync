@@ -121,6 +121,15 @@ class Fehler(StrEnum):
     FFMPEG_TIMEOUT = "ffmpeg_timeout"
     VIDEO_ZU_GROSS = "video_zu_gross"
     UNTERPROZESS_ABGELEHNT = "unterprozess_abgelehnt"
+    # Zweistufige Medien (Plan Medien-zweistufig §5–§7)
+    ABLAGE_GESPERRT = "ablage_gesperrt"
+    ABLAGE_SCHREIBFEHLER = "ablage_schreibfehler"
+    ROHQUELLE_GEAENDERT = "rohquelle_geaendert"
+    KODIERUNG_ABSTURZ = "kodierung_absturz"
+    AUFTRAG_VERWORFEN = "auftrag_verworfen"
+    AUFTRAG_WIEDERHOLUNG = "auftrag_wiederholung"
+    KODIERDIENST_FEHLT = "kodierdienst_fehlt"
+    KODIERDIENST_STILL = "kodierdienst_still"
 
 
 UNBEKANNT = "unbekannt:unbekannt"

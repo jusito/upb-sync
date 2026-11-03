@@ -144,9 +144,11 @@ def test_dry_run_schreibt_nichts(wurzel, monkeypatch):
         return [Bereich("uni-web", Zustand.VOLLSTAENDIG)]
 
     _setze_quelle(monkeypatch, schreibt)
+    (wurzel / "state" / ".sperre").write_bytes(b"")  # Ablagesperre vorab angelegt (Plan Medien-zweistufig M17)
     assert cli.main(["--quelle", "uni-web", "--dry-run"]) == 0
     assert list((wurzel / "data").iterdir()) == []
-    assert list((wurzel / "state").iterdir()) == []
+    assert [p.name for p in (wurzel / "state").iterdir()] == [".sperre"]
+    assert (wurzel / "state" / ".sperre").read_bytes() == b""
 
 
 @pytest.mark.parametrize("name", ["data", "abgaben", "logs", "state", "config"])
@@ -253,3 +255,133 @@ def test_operator_env_ungueltig_vor_transport(wurzel, monkeypatch, tmp_path):
     def verboten(*a,**kw):raise AssertionError('Request trotz ungültiger Operator-Eingabe')
     monkeypatch.setattr('panda_sync.netz.transport.Transport.sende',verboten)
     assert cli.main(['--quelle','panda'])==4
+
+
+# Ablagesperre je Lauf (Plan Medien-zweistufig §5, M7)
+
+def _baum(wurzel):
+    return {str(p.relative_to(wurzel)): (p.read_bytes() if p.is_file() else None) for p in sorted(wurzel.rglob("*"))}
+
+
+@pytest.mark.parametrize("trocken", [False, True])
+def test_belegte_ablagesperre_exit_4_nach_zehn_minuten_vor_log_und_request(wurzel, monkeypatch, capsys, trocken):
+    from panda_sync.ablage import sperre
+
+    uhr = {"jetzt": 0.0, "schlaefe": 0}
+
+    def schlafe(s):
+        uhr["jetzt"] += s
+        uhr["schlaefe"] += 1
+
+    monkeypatch.setattr(sperre, "_uhr", lambda: uhr["jetzt"])
+    monkeypatch.setattr(sperre, "_schlafe", schlafe)
+
+    def verboten(*a, **kw):
+        raise AssertionError("Seiteneffekt trotz belegter Ablagesperre")
+
+    monkeypatch.setattr(cli, "lade_zugang", verboten)
+    monkeypatch.setattr(cli.Transport, "sende", verboten)
+    _setze_quelle(monkeypatch, verboten)
+    halter = sperre.nimm(wurzel)
+    vorher = _baum(wurzel)
+    try:
+        assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if trocken else [])]) == 4
+    finally:
+        halter.freigeben()
+    assert uhr["jetzt"] == 600 and uhr["schlaefe"] == 600
+    assert _baum(wurzel) == vorher  # Δ0: kein Log, kein State
+    assert "fehler=ablage_gesperrt" in capsys.readouterr().err
+
+
+def test_sync_wartet_nur_die_dauer_einer_uebernahme(wurzel, monkeypatch):
+    from panda_sync.ablage import sperre
+
+    halter = sperre.nimm(wurzel)
+    uhr = {"jetzt": 0.0}
+
+    def schlafe(s):
+        uhr["jetzt"] += s
+        if uhr["jetzt"] >= 3:  # der Dienst gibt nach seinem Commit frei
+            halter.freigeben()
+
+    monkeypatch.setattr(sperre, "_uhr", lambda: uhr["jetzt"])
+    monkeypatch.setattr(sperre, "_schlafe", schlafe)
+    _setze_quelle(monkeypatch, lambda u: [Bereich("uni-web", Zustand.VOLLSTAENDIG)])
+    assert cli.main(["--quelle", "uni-web"]) == 0
+    assert uhr["jetzt"] == 3
+
+
+@pytest.mark.parametrize("trocken", [False, True])
+def test_lauf_haelt_ablagesperre_bis_zum_ende(wurzel, monkeypatch, trocken):
+    from panda_sync.ablage import sperre
+
+    gehalten = []
+
+    def pruefe(u):
+        with pytest.raises(sperre.Gesperrt):
+            sperre.nimm(wurzel, wartezeit=0)
+        gehalten.append(True)
+        return [Bereich("uni-web", Zustand.VOLLSTAENDIG)]
+
+    _setze_quelle(monkeypatch, pruefe)
+    assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if trocken else [])]) == 0
+    assert gehalten == [True]
+    sperre.nimm(wurzel, wartezeit=0).freigeben()  # nach dem Lauf frei
+
+
+# Kodierstand im CLI-Lauf (Plan Medien-zweistufig §7.2, §7.3; M5, M6)
+
+def test_ausstehende_dateien_je_kurs_geloggt(wurzel, monkeypatch):
+    class Panda:
+        name = "panda"
+        braucht_zugang = False
+
+        def __init__(self):
+            self.bestaetigte_dateien = {}
+            self.ausstehende_dateien = {}
+
+        def synchronisiere(self, u):
+            self.bestaetigte_dateien = {980011: {wurzel / "data/a.pdf"}}
+            self.ausstehende_dateien = {980011: {wurzel / "data/v.mp4", wurzel / "data/w.mp4"}}
+            return [Bereich("panda:kursliste", Zustand.VOLLSTAENDIG)]
+
+    monkeypatch.setitem(cli.QUELLEN, "panda", Panda)
+    assert cli.main(["--quelle", "panda"]) == 0
+    (z,) = [z for z in _log(wurzel) if z.get("kennzahl") == "kodierung_ausstehend"]
+    assert (z["ids"], z["wert"], z["quelle"]) == ([980011], 2, "panda")
+
+
+@pytest.mark.parametrize("quelle", ["uni-web", "paul"])
+def test_paul_oder_uniweb_lauf_laesst_gemeldet_marke_bytegleich(wurzel, monkeypatch, tmp_path_factory, quelle):
+    """MZ-R3: nur PANDA-Läufe setzen `kodiermeldungen` (Plan Medien-zweistufig §4.3a)."""
+    from panda_sync.ablage import state as zustand
+    from panda_sync.ablage.ablage import Ablage
+    from panda_sync.ausgabe.log import Log
+    from panda_sync.geheim.register import SecretRegister
+    from panda_sync.netz.antwort import NetzFehler
+
+    r = SecretRegister()
+    a = Ablage(wurzel, r, Log.nur_stderr(r, streng=True))
+    zustand.speichere(a, zustand.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}}))
+    d = zustand.neuer_dienststand()
+    d["epoche"] = "e" * 32
+    d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_fehler",
+                       "zeit": "2026-11-03T09:00:00.000000Z"}]
+    d["naechste_nr"] = 3
+    zustand.speichere_dienststand(a, d)
+
+    def marke():
+        roh = json.loads((wurzel / "state/state.json").read_text(encoding="utf-8"))
+        return json.dumps(roh["kodiermeldungen"], sort_keys=True).encode()
+
+    vorher = marke()
+    # Produktive Quelle; das Netz scheitert, der Lauf endet trotzdem regulär.
+    monkeypatch.setattr("panda_sync.netz.transport.Transport.sende",
+                        lambda *a, **kw: (_ for _ in ()).throw(NetzFehler("timeout")))
+    zugang = tmp_path_factory.mktemp("secret") / "uni_zugang"
+    zugang.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
+    monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(zugang))
+    assert cli.main(["--quelle", quelle]) == 1
+    assert marke() == vorher
+    assert any(z.get("schritt") == "lauf_ende" for z in _log(wurzel))
+    assert not any(z.get("schritt") in ("kodierung_stand", "kodierung_meldung") for z in _log(wurzel))

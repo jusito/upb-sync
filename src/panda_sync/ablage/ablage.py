@@ -184,6 +184,25 @@ class Ablage:
             self._secret_gefunden(schritt, vergleich=exc.vergleich)
         return pfad.stat().st_size
 
+    def pruefe_teil(self, pfad: Path) -> None:
+        """Erneute Secretprüfung eines vollständigen Teils, nur lesend; ein Treffer löscht nichts.
+
+        Plan Medien-zweistufig §4.4: Rohdateien offener Kodieraufträge werden nie zum Schreiben geöffnet;
+        über Auftrag und Löschen entscheidet der Aufrufer.
+        """
+        teile = self._teile(pfad, (STATE,))
+        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+            raise PfadUngueltig
+        self._pruefe_namen(*teile)
+        pruefer = self._register.strompruefer()
+        try:
+            with open(pfad, "rb") as quelle:
+                while chunk := quelle.read(65536):
+                    pruefer.freigeben(chunk)
+            pruefer.abschliessen()
+        except SecretImStrom as exc:
+            self._secret_gefunden("secret_teil_resume", vergleich=exc.vergleich)
+
     def loesche_teil(self, pfad: Path) -> None:
         teile = self._teile(pfad, (STATE,))
         if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):

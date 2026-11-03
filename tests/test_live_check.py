@@ -50,9 +50,17 @@ if os.environ.get('FAKE_BELEG'):
     log.ereignis(schritt='lauf_start', quelle='panda', ids=[980011], vergleich='schreibend')
     bereiche = [Bereich('panda:'+n, Zustand.VOLLSTAENDIG) for n in (
         'kursliste','kurs:980011','bewertungen:980011','ankuendigungen:980011',
-        'termine-ics','termine-monatsansicht','termine-html:980011')]
+        'termine-ics','termine-monatsansicht','termine-html:980011','kodierung')]
     protokolliere_bereiche(log, 'panda', bereiche)
+    log.ereignis(quelle='panda', schritt='kodierung_stand', kennzahl='auftraege', wert=0, anzahl=0,
+                 vergleich='dienst_aktiv')
     log.ereignis(quelle='panda', kennzahl='bestaetigte_dateien', wert=0, ids=[980011])
+    log.ereignis(quelle='panda', kennzahl='kodierung_ausstehend', wert=0, ids=[980011])
+    if os.environ.get('FAKE_DIENSTLOG'):
+        # Der laufende Kodierdienst legt während des F-Laufs ein eigenes Log an (Plan Medien-zweistufig §6.4).
+        dienst = Log.oeffne(Path('logs'), SecretRegister(), streng=True, stderr=io.StringIO(), praefix='kodierung-')
+        dienst.ereignis(schritt='dienst_start')
+        dienst.schliessen()
     for regel in ('P1','P2','P3','P4','P8','P9','P10','P11','P13'):
         log.ereignis(quelle='panda', methode='POST' if regel in ('P2','P9','P11') else 'GET',
                      regel=regel, host='panda.uni-paderborn.de', status=200, dauer_ms=0)
@@ -216,3 +224,19 @@ sys.exit(modul['main'](['--quelle','paul']))
     assert result.returncode == 143
     assert json.loads(result.stdout)['vollstaendig'] is False
     assert result.stderr == ''
+
+
+
+def test_neue_dienstlogdatei_aendert_den_f_bericht_nicht(facade):
+    """M14: `kodierung-<UTC>.log` passt nicht auf das Logmuster des F-Laufs."""
+    env = {**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH'], 'FAKE_BELEG': 'eigen'}
+    args = [os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','panda','--kurs','980011']
+    ohne = subprocess.run(args, cwd=facade, capture_output=True, text=True, env=env, timeout=10)
+    mit = subprocess.run(args, cwd=facade, capture_output=True, text=True, env={**env, 'FAKE_DIENSTLOG': '1'},
+                         timeout=10)
+    assert ohne.returncode == mit.returncode == 0
+    a, b = json.loads(ohne.stdout), json.loads(mit.stdout)
+    for bericht in (a, b):
+        del bericht['lauf'], bericht['wandzeit_ms']
+    assert a == b and a['vollstaendig'] is True
+    assert any(p.name.startswith('kodierung-') for p in (facade/'logs').iterdir())

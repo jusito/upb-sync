@@ -1,9 +1,15 @@
 import json
 import subprocess
 import pytest
-from panda_sync.medien.video import kodiere
+from panda_sync.medien.video import kodiere_strom
 from panda_sync.ablage.ablage import Ablage
 from panda_sync.medien.mp4info import untersuche
+
+
+def kodiere(quelle, ziel, ablage, register, log, **optionen):
+    """Kodierdienst-Weg: geprüfter memfd, danach erst der Schreibweg der Ablage (Plan Medien-zweistufig §6.1)."""
+    with kodiere_strom(quelle, ablage.wurzel, register, log, **optionen) as strom:
+        ablage.schreibe_strom(ziel, strom)
 
 
 @pytest.mark.parametrize("audio", ["aac", "mp3", "still"])
@@ -272,3 +278,65 @@ def test_anzeigeverhaeltnis_auch_bei_nicht_quadratischen_pixeln(netz, tmp_path):
     v = info["streams"][0]
     assert (v["width"], v["height"]) == (720, 540)
     assert v["sample_aspect_ratio"] == "1:1" and v["display_aspect_ratio"] == "4:3"
+
+
+# kodiere_strom (Plan Medien-zweistufig §6.1, M24)
+
+def _baum(wurzel):
+    return {str(p.relative_to(wurzel)): p.read_bytes() for p in sorted(wurzel.rglob("*")) if p.is_file()}
+
+
+def test_kodiere_strom_liefert_geprueften_memfd_und_schreibt_nichts(netz, tmp_path, clips):
+    import os
+    from pathlib import Path
+    from panda_sync.netz.unterprozess import FfmpegStrom
+
+    a = Ablage(tmp_path, netz.register, netz.log)
+    q = tmp_path / "state/teile/ein.teil"
+    a.schreibe(q, clips["aac"].read_bytes())
+    vorher = _baum(tmp_path / "state")
+    with kodiere_strom(q, tmp_path, netz.register, netz.log) as strom:
+        assert isinstance(strom, FfmpegStrom)
+        info = untersuche(strom)
+        assert info.video and info.aac and info.faststart
+        assert any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+        assert _baum(tmp_path / "state") == vorher and not (tmp_path / "data").exists()
+        daten = b"".join(strom)
+        assert b"".join(strom) == daten  # mehrfach lesbar, z. B. für erneute Übernahmeversuche
+    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert b"crf=27.0" in daten and b"subme=10" in daten
+
+
+def test_fortschritt_je_poll_eines_lebenden_prozesses(netz, tmp_path, fake_ffmpeg):
+    a = Ablage(tmp_path, netz.register, netz.log)
+    q = tmp_path / "state/teile/ein.teil"
+    a.schreibe(q, fake_ffmpeg.ausgabe.read_bytes())
+    fake_ffmpeg.konfiguriere(schlaf=1.3)
+    polls = []
+    with kodiere_strom(q, tmp_path, netz.register, netz.log, fortschritt=lambda: polls.append(1)) as strom:
+        assert untersuche(strom).faststart
+    assert 2 <= len(polls) <= 4
+    fake_ffmpeg.konfiguriere()
+    polls.clear()
+    with kodiere_strom(q, tmp_path, netz.register, netz.log, fortschritt=lambda: polls.append(1)):
+        pass
+    assert len(fake_ffmpeg.starts()) == 2
+
+
+def test_ungueltige_ausgabe_ist_ffmpeg_fehler_ohne_schreiben(netz, tmp_path, fake_ffmpeg):
+    import os
+    from pathlib import Path
+    from panda_sync.ausgabe.fehler import Fehler
+    from panda_sync.netz.unterprozess import FfmpegFehler
+
+    a = Ablage(tmp_path, netz.register, netz.log)
+    q = tmp_path / "state/teile/ein.teil"
+    a.schreibe(q, fake_ffmpeg.ausgabe.read_bytes())
+    fake_ffmpeg.konfiguriere(modus="muell")
+    vorher = _baum(tmp_path / "state")
+    with pytest.raises(FfmpegFehler) as fehler:
+        with kodiere_strom(q, tmp_path, netz.register, netz.log):
+            raise AssertionError("ungeprüfte Ausgabe freigegeben")
+    assert fehler.value.fehler == Fehler.FFMPEG_FEHLER
+    assert _baum(tmp_path / "state") == vorher and not (tmp_path / "data").exists()
+    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())

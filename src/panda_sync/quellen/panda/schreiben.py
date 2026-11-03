@@ -57,6 +57,12 @@ def _verschiebe(ablage, ziel, suffix, state):
             pfad = ablage.wurzel/teil['ziel']
             if pfad.is_relative_to(alt):
                 teil['ziel'] = str((ziel/pfad.relative_to(alt)).relative_to(ablage.wurzel))
+    # Hauptziele offener Kodieraufträge folgen über `teile`; Kopien stehen nur im Auftrag.
+    for auftrag in state.kodierung.values():
+        for kopie in auftrag.get('kopien', []):
+            pfad = ablage.wurzel/kopie['ziel']
+            if pfad.is_relative_to(alt):
+                kopie['ziel'] = str((ziel/pfad.relative_to(alt)).relative_to(ablage.wurzel))
 
 
 def schreibe_kurs(u, kurs, semester, struktur, ziele, kursseite, seiten, bewertungen, ankuendigungen, state):

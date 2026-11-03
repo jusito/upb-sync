@@ -29,8 +29,9 @@ class UnterprozessAbgelehnt(Exception):
 
 
 class FfmpegFehler(Exception):
-    def __init__(self, fehler: Fehler):
+    def __init__(self, fehler: Fehler, *, signal: bool = False):
         self.fehler = fehler
+        self.signal = signal  # durch ein fremdes Signal beendet, z. B. OOM (Plan Medien-zweistufig §6.3)
         super().__init__(fehler.value)
 
 
@@ -154,7 +155,9 @@ def ffmpeg_strom(
     *,
     timeout: float = 14400,
     max_bytes: int = 2048 * 1024 * 1024,
+    fortschritt=None,
 ):
+    """`fortschritt` läuft je Poll eines noch lebenden Prozesses; eine Ausnahme darin beendet ihn (Kodierdienst)."""
     _pruefe(a, register, wurzeln)
     if timeout <= 0 or max_bytes <= 0:
         raise UnterprozessAbgelehnt
@@ -182,12 +185,16 @@ def ffmpeg_strom(
                 code = proc.wait(timeout=min(0.5, rest))
                 break
             except subprocess.TimeoutExpired:
+                if fortschritt is not None:
+                    fortschritt()
                 continue
         # Ein schneller Prozess kann die Grenze zwischen zwei Polls überschreiten und Exit 0 liefern.
         if os.fstat(fd).st_size > max_bytes:
             raise FfmpegFehler(Fehler.VIDEO_ZU_GROSS)
         if code != 0:
-            raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+            # ffmpeg fängt SIGTERM/SIGINT selbst ab und endet dann mit 255 statt per Signal; beides ist eine
+            # Unterbrechung (Fall 2, D63), kein Kodierfehler der Eingabe.
+            raise FfmpegFehler(Fehler.FFMPEG_FEHLER, signal=code < 0 or code == 255)
         log.ereignis(
             schritt="ffmpeg", kennzahl="exit_code", wert=code, dauer_ms=int((time.monotonic() - beginn) * 1000)
         )

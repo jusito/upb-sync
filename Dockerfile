@@ -31,7 +31,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv sync --frozen --no-dev --no-editable;
 
-# One-shot-Job ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
+# Sync (One-shot-Job) und Kodierdienst encode-videos ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
 FROM ${PYTHON_IMAGE} AS runtime
 ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
 RUN --mount=type=bind,source=scripts/build/install_ffmpeg.sh,target=/usr/local/bin/install_ffmpeg.sh \

@@ -6,7 +6,7 @@ import pytest
 from hilfen.panda_routen import HOST, PandaSzenario, ajax_aufrufe
 from panda_sync.ablage.state import lade
 from panda_sync.ausgabe.fehler import Fehler
-from panda_sync.lauf import Zustand, exit_code
+from panda_sync.lauf import Bereich, Zustand, exit_code
 from panda_sync.medien.auftrag import MedienErgebnis
 from panda_sync.quellen.panda import PandaQuelle
 
@@ -23,20 +23,26 @@ def frischer_lauf(u, netz):
     return replace(u, kontext=kontext, client=PolicyClient(kontext,u.log,u.register,Transport(netz.umgebogen)))
 
 
+class _Aufrufe(list):
+    kurse = None  # ausgewertete Kurse des letzten Kodierstands
+
+
 def fake_medien(monkeypatch, netz, *, fehlerkurs=None):
-    calls = []
+    calls = _Aufrufe()
 
     def verarbeite(links,u):
         links = tuple(links)
         calls.append(('verarbeite',len(netz.server.anfragen),links))
         return MedienErgebnis(True,frozenset({u.ablage.wurzel/'data/download.pdf'}),())
 
-    def kodiere(u):
-        calls.append(('kodiere',len(netz.server.anfragen),()))
-        return {980011:MedienErgebnis(fehlerkurs!=980011,frozenset({u.ablage.wurzel/'data/video.mp4'}),())}
+    def kodierstand(u, kurse, *, pilot=False):
+        calls.append(('kodierstand',len(netz.server.anfragen),()))
+        calls.kurse = tuple(sorted(kurse))
+        return Bereich('panda:kodierung', Zustand.UNVOLLSTAENDIG if fehlerkurs in kurse else Zustand.VOLLSTAENDIG,
+                       Fehler.FFMPEG_FEHLER if fehlerkurs in kurse else None)
 
     monkeypatch.setattr('panda_sync.medien.sync.verarbeite',verarbeite)
-    monkeypatch.setattr('panda_sync.medien.sync.kodiere_ausstehende',kodiere)
+    monkeypatch.setattr('panda_sync.medien.kodierung.kodierstand',kodierstand)
     return calls
 
 
@@ -55,9 +61,10 @@ def test_vier_kurse_positive_rolle_und_kein_lehrenden_exitfehler(panda, netz, mo
     assert state.kurse['980012']['rolle'] == 'lehrend'
     assert state.kurse['980090']['rolle'] == 'unklar'
     assert state.kurse['980013']['inprogress']
-    assert calls[-1][0] == 'kodiere' and sum(c[0]=='kodiere' for c in calls)==1
+    assert calls[-1][0] == 'kodierstand' and sum(c[0]=='kodierstand' for c in calls)==1
     assert calls[-1][1] == len(netz.server.anfragen)
-    assert {'data/download.pdf','data/video.mp4'} <= {str(p.relative_to(u.ablage.wurzel)) for p in quelle.bestaetigte_dateien[980011]}
+    assert calls.kurse == (980011, 980013)  # ausgewertete Kurse, ohne Lehrende und Unklare
+    assert {'data/download.pdf'} <= {str(p.relative_to(u.ablage.wurzel)) for p in quelle.bestaetigte_dateien[980011]}
     assert not any(a.pfad.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.pfad for a in netz.server.anfragen)
     assert all(a['args']['classification']!='all' for a in ajax_aufrufe(netz.server) if 'classification' in a['args'])
     assert not any(z.get('fehler') in ('rolle_fehlt','a1_fehlt','herkunft_fehlt') for z in netz.logzeilen())
@@ -77,13 +84,15 @@ def test_einfacher_lauf_produktives_ce_und_integritaet(panda, netz):
     assert not any(z.get('fehler') for z in request_logs)
 
 
-def test_kodierfehler_nur_betroffener_kurs(panda, netz, monkeypatch):
+def test_kodierfehler_nur_im_meldebereich(panda, netz, monkeypatch):
+    """Plan Medien-zweistufig §7.3: ein Kodierfehler macht den Kursbereich nicht mehr unvollständig."""
     u,r = panda
     PandaSzenario(r,vier=False)
     fake_medien(monkeypatch,netz,fehlerkurs=980011)
     result = PandaQuelle(jetzt=JETZT).synchronisiere(u)
-    assert next(b for b in result if b.name=='panda:kurs:980011').zustand == Zustand.UNVOLLSTAENDIG
-    assert next(b for b in result if b.name=='panda:kurs:980013').zustand == Zustand.VOLLSTAENDIG
+    assert next(b for b in result if b.name=='panda:kurs:980011').zustand == Zustand.VOLLSTAENDIG
+    assert next(b for b in result if b.name=='panda:kodierung').fehler == Fehler.FFMPEG_FEHLER
+    assert exit_code(result) == 1
 
 
 @pytest.mark.parametrize('bruch',['timeout','login','fremder_kurs','struktur'])
@@ -376,3 +385,169 @@ def test_pilot_bewahrt_globalen_monatsfortschritt_fuer_spaeteren_gesamtlauf(pand
     # Ein späterer Pilot darf einen vorhandenen globalen Fortschritt ebenfalls nicht verändern.
     assert exit_code(PandaQuelle(kurs=980011, jetzt=datetime(2026,11,20,10,tzinfo=UTC)).synchronisiere(frischer_lauf(u,netz))) == 0
     assert lade(u.ablage).abrufe['panda-monatsansicht'] == fortschritt
+
+
+# Kodierstand, Meldebereich panda:kodierung und Gemeldet-Marke (Plan Medien-zweistufig §4.3a, §7.3; M5, M6)
+
+from datetime import timedelta
+
+from panda_sync.ablage import state as zustand
+from panda_sync.medien import kodierung
+
+SEIT = '2026-11-03T09:00:00.000000Z'
+
+
+def _auftrag_im_state(u, k, kurs, *, cmid=None, kopien=()):
+    s = lade(u.ablage)
+    s.kodierung[k] = {'eingaben':[k], 'quellinhalt_sha256':'1'*64, 'quellpfad':f'vimp/m{cmid or 1}',
+                      'version':{'etag':None,'groesse':1,'last_modified':None}, 'quellidentitaet':None,
+                      'spuren':[], 'audio':None, 'dauer':None, 'kurs':kurs, 'cmid':cmid,
+                      'kopien':[dict(k) for k in kopien], 'seit':SEIT}
+    zustand.speichere(u.ablage, s)
+
+
+def _dienststand(u, *, herzschlag=0, epoche='e'*32, verworfen=(), wiederholungen=None):
+    d = zustand.neuer_dienststand()
+    d['epoche'] = epoche
+    d['herzschlag'] = None if herzschlag is None else zustand.zeitstempel(datetime.now(UTC)-timedelta(minutes=herzschlag))
+    d['verworfen'] = [{'nr':nr, 'auftrag':f'{nr:016x}', 'kurs':kurs, 'cmid':cmid, 'fehler':fehler, 'zeit':SEIT}
+                      for nr, kurs, cmid, fehler in verworfen]
+    d['wiederholungen'] = {f'{nr:016x}':{'nr':nr, 'kurs':kurs, 'cmid':cmid, 'fehler':fehler, 'anzahl':anzahl,
+                                         'zuletzt':SEIT} for nr, kurs, cmid, fehler, anzahl in (wiederholungen or ())}
+    d['naechste_nr'] = 1 + max([m[0] for m in verworfen] + [m[0] for m in (wiederholungen or ())] + [0])
+    zustand.speichere_dienststand(u.ablage, d)
+
+
+def _zeilen(netz, schritt):
+    return [z for z in netz.logzeilen() if z.get('schritt') == schritt]
+
+
+@pytest.fixture
+def ku(panda):
+    u, _ = panda
+    return u
+
+
+def test_standzeile_offene_auftraege_bei_aktivem_dienst_vollstaendig(ku, netz):
+    _auftrag_im_state(ku, 'a'*16, 980011, cmid=5)
+    _auftrag_im_state(ku, 'b'*16, 980013)
+    _dienststand(ku, herzschlag=1)
+    b = kodierung.kodierstand(ku, {980011, 980013})
+    assert b == Bereich('panda:kodierung', Zustand.VOLLSTAENDIG)
+    (z,) = _zeilen(netz, 'kodierung_stand')
+    assert (z['kennzahl'], z['wert'], z['anzahl'], z['vergleich']) == ('auftraege', 2, 0, 'dienst_aktiv')
+    assert z['quelle'] == 'panda'
+
+
+@pytest.mark.parametrize('herz,erwartet', [('fehlt', 'kodierdienst_fehlt'), ('ungueltig', 'kodierdienst_fehlt'),
+                                           (16, 'kodierdienst_still')])
+def test_offen_ohne_aktiven_dienst_exit_1(ku, netz, herz, erwartet):
+    _auftrag_im_state(ku, 'a'*16, 980011)
+    if herz == 'ungueltig':
+        (ku.ablage.wurzel/'state/kodierdienst.json').write_text('{"version": 1}')
+    elif herz != 'fehlt':
+        _dienststand(ku, herzschlag=herz)
+    b = kodierung.kodierstand(ku, {980011})
+    assert b.zustand == Zustand.UNVOLLSTAENDIG and b.fehler == Fehler(erwartet)
+    assert exit_code([b]) == 1
+    assert _zeilen(netz, 'kodierung_stand')[0]['vergleich'] == erwartet.replace('kodierdienst', 'dienst')
+
+
+def test_herzschlag_aelter_15_min_still_mit_gepatchter_uhr(ku, monkeypatch):
+    """M11: hängt die Hauptschleife, altert der Herzschlag; nach 15 min meldet der Sync still."""
+    _auftrag_im_state(ku, 'a'*16, 980011)
+    _dienststand(ku, herzschlag=0)
+    assert kodierung.kodierstand(ku, {980011}).zustand == Zustand.VOLLSTAENDIG
+    jetzt = datetime.now(UTC)
+    monkeypatch.setattr(kodierung, '_jetzt', lambda: jetzt + timedelta(minutes=14))
+    assert kodierung.kodierstand(ku, {980011}).zustand == Zustand.VOLLSTAENDIG
+    monkeypatch.setattr(kodierung, '_jetzt', lambda: jetzt + timedelta(minutes=15, seconds=1))
+    assert kodierung.kodierstand(ku, {980011}).fehler == Fehler.KODIERDIENST_STILL
+
+
+def test_keine_offenen_auftraege_vollstaendig_ohne_dienst(ku, netz):
+    assert kodierung.kodierstand(ku, {980011}) == Bereich('panda:kodierung', Zustand.VOLLSTAENDIG)
+    assert _zeilen(netz, 'kodierung_stand')[0]['vergleich'] == 'dienst_fehlt'
+
+
+def test_verworfene_meldung_einmal_gemeldet_marke_gesetzt(ku, netz):
+    _dienststand(ku, verworfen=[(1, 980011, 5, 'ffmpeg_timeout'), (2, 980013, None, 'ffmpeg_fehler')],
+                 wiederholungen=[(3, 980011, 6, 'kodierung_absturz', 2)])
+    b = kodierung.kodierstand(ku, {980011, 980013})
+    assert b.zustand == Zustand.UNVOLLSTAENDIG and b.fehler == Fehler.FFMPEG_TIMEOUT
+    zeilen = _zeilen(netz, 'kodierung_meldung')
+    assert [(z['stufe'], z['fehler'], z['ids'], z['vergleich']) for z in zeilen] == [
+        ('fehler', 'auftrag_verworfen', [980011, 5], 'ffmpeg_timeout'),
+        ('fehler', 'auftrag_verworfen', [980013], 'ffmpeg_fehler'),
+        ('warnung', 'auftrag_wiederholung', [980011, 6], 'kodierung_absturz')]
+    assert _zeilen(netz, 'kodierung_stand')[0]['anzahl'] == 2
+    assert lade(ku.ablage).kodiermeldungen == {'980011':{'epoche':'e'*32,'nr':3}, '980013':{'epoche':'e'*32,'nr':2}}
+    # Nächster Lauf ohne neue Meldung: vollständig, Exit 0.
+    assert kodierung.kodierstand(ku, {980011, 980013}) == Bereich('panda:kodierung', Zustand.VOLLSTAENDIG)
+    assert len(_zeilen(netz, 'kodierung_meldung')) == 3
+
+
+def test_wiederholung_allein_ist_warnung_exit_0(ku, netz):
+    _dienststand(ku, wiederholungen=[(1, 980011, 6, 'ablage_schreibfehler', 1)])
+    b = kodierung.kodierstand(ku, {980011})
+    assert b.zustand == Zustand.VOLLSTAENDIG and exit_code([b]) == 0
+    assert _zeilen(netz, 'kodierung_meldung')[0]['stufe'] == 'warnung'
+
+
+def test_verwerfung_nach_auswertung_kommt_im_naechsten_lauf(ku, netz):
+    _dienststand(ku, verworfen=[(1, 980011, None, 'ffmpeg_fehler')])
+    kodierung.kodierstand(ku, {980011})
+    # Der Dienst verwirft zwischen Auswertung und Laufende einen weiteren Auftrag (höhere nr).
+    _dienststand(ku, verworfen=[(1, 980011, None, 'ffmpeg_fehler'), (2, 980011, None, 'video_zu_gross')])
+    b = kodierung.kodierstand(ku, {980011})
+    assert b.fehler == Fehler.VIDEO_ZU_GROSS and exit_code([b]) == 1
+    assert [z['vergleich'] for z in _zeilen(netz, 'kodierung_meldung')] == ['ffmpeg_fehler', 'video_zu_gross']
+
+
+def test_pilot_meldet_nur_eigenen_kurs_und_zaehlt_nur_eigene_auftraege(ku, netz):
+    _auftrag_im_state(ku, 'a'*16, 980013)  # fremder offener Auftrag, Dienst fehlt
+    _dienststand(ku, herzschlag=None, verworfen=[(1, 980013, None, 'ffmpeg_fehler')])
+    (ku.ablage.wurzel/'state/kodierdienst.json').unlink()
+    assert kodierung.kodierstand(ku, {980011}, pilot=True) == Bereich('panda:kodierung', Zustand.VOLLSTAENDIG)
+    assert _zeilen(netz, 'kodierung_stand')[0]['wert'] == 0
+    _dienststand(ku, herzschlag=0, verworfen=[(1, 980013, None, 'ffmpeg_fehler')])
+    assert kodierung.kodierstand(ku, {980011}, pilot=True).zustand == Zustand.VOLLSTAENDIG
+    assert lade(ku.ablage).kodiermeldungen == {}
+    # Der nächste Lauf mit Kurs 980013 meldet die Verwerfung.
+    assert kodierung.kodierstand(ku, {980011, 980013}).fehler == Fehler.FFMPEG_FEHLER
+    # Eine Kopie im Pilotkurs zählt als eigener Auftrag.
+    _auftrag_im_state(ku, 'c'*16, 980013, kopien=[{'ziel':'data/k.mp4','kurs':980011,'cmid':None}])
+    kodierung.kodierstand(ku, {980011}, pilot=True)
+    assert _zeilen(netz, 'kodierung_stand')[-1]['wert'] == 1
+
+
+def test_neue_epoche_meldet_alle_meldungen_des_kurses_neu(ku, netz):
+    _dienststand(ku, verworfen=[(1, 980011, None, 'ffmpeg_fehler')])
+    kodierung.kodierstand(ku, {980011})
+    _dienststand(ku, epoche='f'*32, verworfen=[(1, 980011, None, 'ffmpeg_fehler')])
+    assert kodierung.kodierstand(ku, {980011}).fehler == Fehler.FFMPEG_FEHLER
+    assert lade(ku.ablage).kodiermeldungen['980011'] == {'epoche':'f'*32, 'nr':1}
+
+
+def test_dry_run_meldet_marke_bytegleich(ku, netz):
+    _dienststand(ku, verworfen=[(1, 980011, None, 'ffmpeg_fehler')])
+    zustand.speichere(ku.ablage, lade(ku.ablage))
+    vorher = (ku.ablage.wurzel/'state/state.json').read_bytes()
+    ku.dry_run = ku.ablage.dry_run = True
+    assert kodierung.kodierstand(ku, {980011}).fehler == Fehler.FFMPEG_FEHLER
+    assert (ku.ablage.wurzel/'state/state.json').read_bytes() == vorher
+    assert len(_zeilen(netz, 'kodierung_stand')) == 1
+
+
+def test_panda_lauf_mit_offenem_auftrag_ohne_dienst(panda, netz):
+    """M5/M6 durch B: Standzeile genau einmal, Bereich panda:kodierung, Kursbereich bleibt vollständig."""
+    u, r = panda
+    PandaSzenario(r, vier=False)
+    _auftrag_im_state(u, 'a'*16, 980011)
+    result = PandaQuelle(jetzt=JETZT).synchronisiere(u)
+    kod = next(b for b in result if b.name == 'panda:kodierung')
+    assert kod.fehler == Fehler.KODIERDIENST_FEHLT and exit_code(result) == 1
+    assert all(b.zustand == Zustand.VOLLSTAENDIG for b in result if b.name != 'panda:kodierung')
+    assert len(_zeilen(netz, 'kodierung_stand')) == 1
+    _dienststand(u, herzschlag=0)
+    assert exit_code(PandaQuelle(jetzt=JETZT).synchronisiere(frischer_lauf(u, netz))) == 0

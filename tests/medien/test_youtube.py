@@ -24,7 +24,8 @@ import pytest
 
 @pytest.mark.parametrize("variante", ["manifest", "live", "fremdhost", "consent", "sorry", "cookie", "id"])
 def test_replay_varianten_bleiben_unvollstaendig_ohne_nebenwege(netz, tmp_path, clips, variante):
-    from panda_sync.medien import verarbeite, kodiere_ausstehende
+    from panda_sync.medien import verarbeite
+    from panda_sync.ablage.state import lade
     from panda_sync.ablage.ablage import Ablage
     from panda_sync.quellen.basis import Umgebung
 
@@ -50,7 +51,7 @@ def test_replay_varianten_bleiben_unvollstaendig_ohne_nebenwege(netz, tmp_path, 
     assert not r.vollstaendig
     if variante in ("manifest", "live"):
         assert r.fehler[0].value == "youtube_kein_format"
-    assert not r.dateien and kodiere_ausstehende(u) == {}
+    assert not r.dateien and not r.ausstehend and lade(u.ablage).kodierung == {}
     assert not (tmp_path / "data").exists()
     assert netz.kontext.aktueller_aufruf is None
     assert all(a.host in ("www.youtube.com",) for a in netz.server.anfragen)
@@ -107,3 +108,22 @@ def test_formatwahl_ziel720_fallback1080(netz, tmp_path, clips, hoehen, erwartet
             assert next(s["height"] for s in spuren if s.get("vcodec") != "none") == erwartet
     finally:
         netz.kontext.beende_ytdlp(aufruf)
+
+
+def test_stueckrequests_alle_y3_mit_herkunft_im_aufruf(netz, tmp_path, clips):
+    """Plan Medien-zweistufig §10 (M23): Kopfrunde und Stücke laufen unverändert unter Y3."""
+    from panda_sync.medien import verarbeite
+    from panda_sync.ablage.ablage import Ablage
+    from panda_sync.quellen.basis import Umgebung
+
+    youtube_replay(netz, clips)
+    u = Umgebung(netz.client, netz.kontext, Ablage(tmp_path, netz.register, netz.log), netz.log, netz.register, False)
+    r = verarbeite([MedienLink(Art.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
+    assert r.vollstaendig, r.fehler
+    medien = [a for a in netz.server.anfragen if a.host.endswith("googlevideo.com")]
+    assert [a.header["Range"].startswith("bytes=0-") for a in medien] == [True] * 4
+    assert sum(a.header["Range"] == "bytes=0-0" for a in medien) == 2  # je Spur 1 + ⌈Größe / 10 MiB⌉
+    gesendet = [z for z in netz.logzeilen() if z.get("host", "").endswith("googlevideo.com") and "dauer_ms" in z]
+    assert len(gesendet) == 4 and {z["regel"] for z in gesendet} == {"Y3"}
+    assert not any(z.get("methode") and z.get("fehler") for z in netz.logzeilen())
+    assert netz.kontext.aktueller_aufruf is None

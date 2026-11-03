@@ -8,6 +8,7 @@ from panda_sync.ablage import state as zustand
 from panda_sync.ablage.ablage import PfadUngueltig, SecretInAusgabe
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.lauf import Bereich, Zustand
+from panda_sync.medien import kodierung
 from panda_sync.medien import sync as medien
 from panda_sync.netz.antwort import AntwortZuGross, NetzFehler
 from panda_sync.netz.kontext import Rolle
@@ -56,12 +57,14 @@ class PandaQuelle:
         self.grenzen = tuple(grenzen)
         self.jetzt = jetzt
         self.bestaetigte_dateien = {}
+        self.ausstehende_dateien = {}
 
     def synchronisiere(self, umgebung):
         u = umgebung
         jetzt = self.jetzt or datetime.now(UTC)
         s = Sitzung(u)
         self.bestaetigte_dateien = {}
+        self.ausstehende_dateien = {}
         self._roh = {}
         try:
             s.login()
@@ -110,14 +113,8 @@ class PandaQuelle:
                 aktuell.kurse.update(state.kurse)
                 state = aktuell
         ics, monate = self._kalender(s, state, jetzt)
-        # Der letzte Netzabruf (auch Kalender) liegt vor der teuren Kodierung.
-        kodiert = medien.kodiere_ausstehende(u)
-        for kurs, result in kodiert.items():
-            self.bestaetigte_dateien.setdefault(kurs, set()).update(result.dateien)
-            if not result.vollstaendig:
-                code = next(iter(result.fehler), Fehler.FFMPEG_FEHLER)
-                bereiche = [replace(b, zustand=Zustand.UNVOLLSTAENDIG, fehler=code)
-                            if b.name == f'panda:kurs:{kurs}' else b for b in bereiche]
+        # Kodiert wird im Kodierdienst; hier nur Warteschlange, Dienst und Meldungen der ausgewerteten Kurse.
+        bereiche.append(kodierung.kodierstand(u, set(self.bestaetigte_dateien), pilot=self.kurs is not None))
         roh = PandaTermineRoh(ics, jetzt, monate, jetzt, tuple(self._roh.values()))
         plan = termine.bereite_panda_vor(u, roh, PandaZiele(ziele, kurznamen, self.grenzen), jetzt=jetzt)
         if self.kurs is not None:
@@ -182,6 +179,7 @@ class PandaQuelle:
             zustand.speichere(u.ablage, state)
         result = medien.verarbeite(links, u)
         self.bestaetigte_dateien[kurs.id] = set(result.dateien)
+        self.ausstehende_dateien[kurs.id] = set(result.ausstehend)
         u.log.ereignis(stufe='info', quelle='panda', kennzahl='aktivitaeten', wert=len(struktur.aktivitaeten), ids=[kurs.id])
         code = None if result.vollstaendig else next(iter(result.fehler), Fehler.DOWNLOAD_UNVOLLSTAENDIG)
         return ziele.kurs, [_bereich(f'panda:kurs:{kurs.id}', code), _bereich(f'panda:bewertungen:{kurs.id}'),

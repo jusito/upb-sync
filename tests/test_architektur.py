@@ -192,3 +192,45 @@ def test_eingefuegter_verstoss_wird_gemeldet(tmp_path, datei, einschub, art):
     ziel.write_text(ziel.read_text(encoding="utf-8") + "\n" + einschub + "\n", encoding="utf-8")
     funde = verstoesse(kopie)
     assert any(f.startswith(datei) and f.endswith(art) for f in funde), funde
+
+
+# Plan Medien-zweistufig §3: Dienstmodule ohne direkte Netz-, yt-dlp- und Zugangsimporte (M15).
+
+DIENST_MODULE = ("medien/kodierdienst.py", "medien/kodierung.py")
+VERBOTEN_IM_DIENST = {"panda_sync.netz.transport", "panda_sync.netz.client", "panda_sync.netz.ytdlp",
+                      "panda_sync.geheim.zugang"}
+
+
+def importe(quelltext: str) -> set[str]:
+    namen = set()
+    for knoten in ast.walk(ast.parse(quelltext)):
+        if isinstance(knoten, ast.Import):
+            namen |= {a.name for a in knoten.names}
+        elif isinstance(knoten, ast.ImportFrom) and knoten.module:
+            namen.add(knoten.module)
+            namen |= {f"{knoten.module}.{a.name}" for a in knoten.names}
+    return namen
+
+
+def test_dienstmodule_ohne_netz_ytdlp_und_zugang():
+    for rel in DIENST_MODULE:
+        assert not importe((SRC / rel).read_text(encoding="utf-8")) & VERBOTEN_IM_DIENST, rel
+
+
+@pytest.mark.parametrize("einschub", ["from panda_sync.netz.client import PolicyClient",
+                                      "from panda_sync.netz import transport", "import panda_sync.netz.ytdlp",
+                                      "from panda_sync.geheim.zugang import lade"])
+def test_dienstimportregel_erkennt_verstoss(einschub):
+    assert importe(einschub) & VERBOTEN_IM_DIENST
+
+
+# Plan Medien-zweistufig §7.1 (M1): der Sync startet nie ffmpeg.
+
+OHNE_KODIERUNG = ("panda_sync.medien.video", "panda_sync.netz.unterprozess")
+
+
+def test_sync_und_quellen_ohne_kodierung_und_unterprozess():
+    dateien = [SRC / "medien/sync.py", SRC / "medien/kodierung.py", *sorted((SRC / "quellen").rglob("*.py"))]
+    for datei in dateien:
+        namen = importe(datei.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in namen for m in OHNE_KODIERUNG), datei

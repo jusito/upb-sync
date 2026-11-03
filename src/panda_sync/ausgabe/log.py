@@ -4,7 +4,8 @@ Erste Linie: Jedes Feld ist typisiert und geprüft, Freitext gibt es nicht.
 Zweite Linie: Das SecretRegister prüft jede fertige Zeile; ein Treffer ersetzt
 die Zeile durch `fehler=secret_gefiltert`.
 
-Ziel: `logs/<UTC-Zeitstempel>.log`, kompakt auch auf stderr. stdout bleibt leer.
+Ziel: `logs/<UTC-Zeitstempel>.log` (Kodierdienst: `logs/kodierung-<UTC-Zeitstempel>.log`), kompakt auch
+auf stderr. stdout bleibt leer.
 """
 
 import json
@@ -84,12 +85,13 @@ class Log:
         self._netz = Counter()
 
     @classmethod
-    def oeffne(cls, verzeichnis: Path, register: SecretRegister, *, streng: bool, stderr=None, lauf=None) -> "Log":
+    def oeffne(cls, verzeichnis: Path, register: SecretRegister, *, streng: bool, stderr=None, lauf=None,
+               praefix: str = "") -> "Log":
         verzeichnis = Path(verzeichnis)
         verzeichnis.mkdir(parents=True, exist_ok=True)
         stempel = _jetzt().strftime("%Y%m%dT%H%M%SZ")
         for n in range(1000):
-            name = f"{stempel}.log" if n == 0 else f"{stempel}-{n}.log"
+            name = f"{praefix}{stempel}.log" if n == 0 else f"{praefix}{stempel}-{n}.log"
             try:
                 datei = open(verzeichnis / name, "x", encoding="utf-8")
                 break

@@ -9,7 +9,7 @@ from hilfen.policy_faelle import P7_URL, V1_URL, V
 from panda_sync.ablage.ablage import Ablage, SecretInAusgabe
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.geheim.register import MAX_AUSSTEHEND
-from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
+from panda_sync.medien import Art, MedienLink, verarbeite
 from panda_sync.medien.download import MedienFehler
 from panda_sync.medien.vimp import bereite_vor
 from panda_sync.netz.antwort import NetzFehler
@@ -187,9 +187,10 @@ def test_medien_secretfehler_bleibt_mit_cmid_korreliert(netz, tmp_path):
 
 
 def test_mediengrenzen_korrelieren_download_und_spaete_kodierung(netz, tmp_path, monkeypatch):
+    from contextlib import contextmanager
     from hilfen.medien_routen import range_route
     from urllib.parse import urlsplit
-    from panda_sync.medien import sync
+    from panda_sync.medien import kodierdienst
     from panda_sync.netz.unterprozess import FfmpegFehler
 
     url = urlsplit(P7_URL)
@@ -198,14 +199,22 @@ def test_mediengrenzen_korrelieren_download_und_spaete_kodierung(netz, tmp_path,
     link = MedienLink(Art.VIDEO, P7_URL, 1, tmp_path / 'data/kurs', 106)
     assert verarbeite([link], u).vollstaendig
 
+    @contextmanager
     def fehler(*args, **kw):
         raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+        yield
 
-    monkeypatch.setattr(sync, 'kodiere', fehler)
-    assert not kodiere_ausstehende(u)[1].vollstaendig
+    monkeypatch.setattr(kodierdienst, 'kodiere_strom', fehler)
+    dienst = kodierdienst.Dienst(tmp_path, netz.log, warte=lambda s: None)
+    dienst.starte(herzschlag=False)
+    try:
+        dienst.takt()
+    finally:
+        dienst.beende()
     assert any(z.get('schritt') == 'medien_start' and z['ids'] == [1, 106] for z in netz.logzeilen())
-    assert netz.logzeilen()[-1]['schritt'] == 'medien_kodierung'
-    assert netz.logzeilen()[-1]['ids'] == [1, 106]
+    (start,) = [z for z in netz.logzeilen() if z.get('schritt') == 'auftrag_start']
+    (verworfen,) = [z for z in netz.logzeilen() if z.get('schritt') == 'auftrag_verworfen']
+    assert start['ids'] == verworfen['ids'] == [1, 106] and verworfen['fehler'] == 'ffmpeg_fehler'
 
 
 def test_youtube_versionsdiagnose_bleibt_bis_zum_log_erhalten(netz, tmp_path, clips):

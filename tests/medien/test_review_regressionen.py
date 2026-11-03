@@ -6,10 +6,11 @@ import pytest
 from panda_sync.ablage.ablage import Ablage
 from panda_sync.ablage.state import State, lade
 from panda_sync.medien.download import Lader
-from panda_sync.medien import Art, MedienLink, verarbeite, kodiere_ausstehende
+from panda_sync.medien import Art, MedienLink, verarbeite
 from panda_sync.netz.antwort import NetzFehler
 from panda_sync.netz.kontext import Herkunft
 from panda_sync.quellen.basis import Umgebung
+from hilfen.kodierdienst import kodiere_auftraege
 from hilfen.medien_routen import range_route
 from hilfen.policy_faelle import P
 
@@ -29,21 +30,19 @@ def test_distinct_video_filenames_survive(netz, tmp_path, clips, art):
         bind(netz, url, clips[clip].read_bytes(), **{"Content-Type": "video/mp4"})
     result = verarbeite([MedienLink(art, url, 1, tmp_path / "data/kurs") for url in urls], env)
     assert result.vollstaendig, result.fehler
-    encoded = kodiere_ausstehende(env)[1]
+    encoded = kodiere_auftraege(a)
     persisted = lade(a)
     print(
         "COLLISION",
         art,
-        "complete=",
-        encoded.vollstaendig,
+        "verworfen=",
+        encoded.verworfen,
         "files=",
         len(encoded.dateien),
-        "errors=",
-        encoded.fehler,
         "state_sources=",
         [e.quellpfad for e in persisted.dateien],
     )
-    assert encoded.vollstaendig and len(encoded.dateien) == 2
+    assert encoded.verworfen == [] and len(encoded.dateien) == 2
 
 
 def test_resume_is_bound_to_source(netz, tmp_path):
@@ -118,7 +117,7 @@ def test_source_switch_through_public_api(netz, tmp_path):
 
 def test_all_output_audio_tracks_are_aac(netz, tmp_path, clips):
     import subprocess, json
-    from panda_sync.medien.video import kodiere
+    from tests.medien.test_video import kodiere  # Dienstweg: kodiere_strom, dann Ablage
 
     a = Ablage(tmp_path, netz.register, netz.log)
     source = tmp_path / "state/teile/mixed.teil"
@@ -270,8 +269,8 @@ def test_mp4_kollisionen_bleiben_in_folgelauf_und_umgekehrter_reihenfolge_stabil
     for key, teil in teile.items():
         assert key == env._medien_lauf.lader.schluessel(tmp_path / teil["ziel"])
         assert (tmp_path / "state/teile" / f"{key}.teil").exists()
-    first = kodiere_ausstehende(env)[1]
-    assert first.vollstaendig and len(first.dateien) == 2
+    first = kodiere_auftraege(a)
+    assert first.verworfen == [] and len(first.dateien) == 2
     vorher = {p: p.read_bytes() for p in first.dateien}
     state = lade(a)
     assert {e.lokaler_pfad for e in state.dateien} == {str(p.relative_to(tmp_path)) for p in first.dateien}
@@ -284,7 +283,7 @@ def test_mp4_kollisionen_bleiben_in_folgelauf_und_umgekehrter_reihenfolge_stabil
     monkeypatch.setattr(a, "schreibe_teil", verboten)
     second = verarbeite(reversed(links), replace(env))
     assert second.vollstaendig and second.dateien == first.dateien
-    assert kodiere_ausstehende(env) == {}
+    assert lade(a).kodierung == {}
     assert {p: p.read_bytes() for p in second.dateien} == vorher
 
 
@@ -344,7 +343,7 @@ def test_normaler_dateiname_im_adapterordner_bleibt_unveraendert(netz, tmp_path)
 def test_alle_gemappten_audiospuren_sind_nachweislich_aac(netz, tmp_path, clips, codecs):
     import json, subprocess
     from panda_sync.medien.mp4info import untersuche
-    from panda_sync.medien.video import kodiere
+    from tests.medien.test_video import kodiere  # Dienstweg: kodiere_strom, dann Ablage
 
     a = Ablage(tmp_path, netz.register, netz.log)
     source = tmp_path / "state/teile/multi.teil"
@@ -427,8 +426,11 @@ def test_youtube_generischer_pfad_bindet_queryressource_und_vollcache(netz, tmp_
     call = netz.kontext.starte_ytdlp(YT_LINK, 1)
     netz.kontext.merke_link(new, Herkunft("Y2", aufruf=call.id, video=call.video))
     if not wechsel:
+        strom = Antwort.strom
 
         def verboten(self, *args, **kwargs):
+            if self.kopf.get("content-range", "").startswith("bytes 0-0/"):  # Kopfrunde (Plan Medien-zweistufig §10)
+                return strom(self, *args, **kwargs)
             raise AssertionError("Gleiche Ressource erneut geladen")
 
         monkeypatch.setattr(Antwort, "strom", verboten)
@@ -468,9 +470,10 @@ def test_bestehender_adapter_state_schuetzt_auch_nicht_festgelegten_namen(netz, 
 def test_unveraenderte_rohe_mp4_wird_bei_video_klassifikation_kodiert(
     netz, tmp_path, clips, monkeypatch, klassifikation, fehlversuch
 ):
+    from contextlib import contextmanager
     from panda_sync.netz.antwort import Antwort
     from panda_sync.medien.mp4info import untersuche
-    from panda_sync.medien import sync
+    from panda_sync.medien import kodierdienst
 
     a = Ablage(tmp_path, netz.register, netz.log)
     env = Umgebung(netz.client, netz.kontext, a, netz.log, netz.register, False)
@@ -486,46 +489,52 @@ def test_unveraenderte_rohe_mp4_wird_bei_video_klassifikation_kodiert(
         link = replace(link, art=Art.VIDEO)
     else:
         bind(netz, url, original, **{"Content-Type": "video/mp4"})
+    strom = Antwort.strom
+    bodies = []
 
-    def kein_body(self, *args, **kwargs):
-        raise AssertionError("Unveränderte lokale Quelle erneut geladen")
+    def zaehle(self, *args, **kwargs):
+        for chunk in strom(self, *args, **kwargs):
+            bodies.append(len(chunk))
+            yield chunk
 
-    monkeypatch.setattr(Antwort, "strom", kein_body)
+    monkeypatch.setattr(Antwort, "strom", zaehle)
     second_env = replace(env)
     second = verarbeite([link], second_env)
-    assert second.vollstaendig and not second.dateien
-    assert target.read_bytes() == original and not lade(a).dateien[0].kodiert
+    assert second.vollstaendig and not second.dateien and second.ausstehend == {target}
+    assert target.read_bytes() == original and not lade(a).dateien[0].kodiert and bodies == []
+    # Ein zweiter Lauf vor der Übernahme bestätigt den offenen Auftrag ohne Body und ohne Kopie.
+    (auftrag,) = lade(a).kodierung
+    wiederholt = verarbeite([link], replace(env))
+    assert wiederholt.ausstehend == {target} and bodies == [] and list(lade(a).kodierung) == [auftrag]
     if fehlversuch:
+        # D63: Kodierfehler → Auftrag und Rohkopie verworfen; der rohe Bestand bleibt, der nächste Lauf reiht neu ein.
         from panda_sync.ausgabe.fehler import Fehler
         from panda_sync.netz.unterprozess import FfmpegFehler
 
-        original_kodiere = sync.kodiere
-
+        @contextmanager
         def scheitert(*args, **kwargs):
             raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+            yield
 
-        monkeypatch.setattr(sync, "kodiere", scheitert)
-        fehlgeschlagen = kodiere_ausstehende(second_env)[1]
-        assert not fehlgeschlagen.vollstaendig and target.read_bytes() == original
-        assert not lade(a).dateien[0].kodiert and lade(a).teile
-        second_env = replace(env)
-        wiederholt = verarbeite([link], second_env)
-        assert wiederholt.vollstaendig and not wiederholt.dateien
-        monkeypatch.setattr(sync, "kodiere", original_kodiere)
-    encoded = kodiere_ausstehende(second_env)[1]
-    assert encoded.vollstaendig and encoded.dateien == {target}
+        with monkeypatch.context() as m:
+            m.setattr(kodierdienst, "kodiere_strom", scheitert)
+            assert kodiere_auftraege(a).verworfen == ["ffmpeg_fehler"]
+        assert target.read_bytes() == original and not lade(a).dateien[0].kodiert
+        assert not lade(a).teile and not lade(a).kodierung
+        wiederholt = verarbeite([link], replace(env))
+        assert wiederholt.vollstaendig and wiederholt.ausstehend == {target} and bodies == []
+    encoded = kodiere_auftraege(a)
+    assert encoded.verworfen == [] and encoded.dateien == {target}
     assert lade(a).dateien[0].kodiert
     assert untersuche(target).faststart and b"crf=27.0" in target.read_bytes()
     assert b"subme=10" in target.read_bytes() and b"me=umh" in target.read_bytes()
-    # Bereits korrekt kodiert: im nächsten Lauf weder Quellkopie noch Encoder starten.
+    # Bereits korrekt kodiert: im nächsten Lauf weder Quellkopie noch Auftrag.
     danach = target.read_bytes()
 
     def verboten(*args, **kwargs):
         raise AssertionError("Bereits kodiertes unverändertes Video erneut verarbeitet")
 
     monkeypatch.setattr(a, "schreibe_teil", verboten)
-    monkeypatch.setattr(sync, "kodiere", verboten)
-    third_env = replace(env)
-    third = verarbeite([link], third_env)
-    assert third.vollstaendig and third.dateien == {target}
-    assert kodiere_ausstehende(third_env) == {} and target.read_bytes() == danach
+    third = verarbeite([link], replace(env))
+    assert third.vollstaendig and third.dateien == {target} and not third.ausstehend
+    assert lade(a).kodierung == {} and target.read_bytes() == danach

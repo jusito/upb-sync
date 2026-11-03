@@ -1,4 +1,4 @@
-# Opt-in für vorhandene Hostbestände; Initialisierung sieht sie nicht.
+# Opt-in für vorhandene Hostbestände in Sync und Kodierdienst; Initialisierung sieht sie nicht.
 services:
   sync:
     volumes:
@@ -10,6 +10,23 @@ services:
       - type: bind
         source: ./.local/export/abgaben
         target: /srv/panda/abgaben
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/panda/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/state
+        target: /srv/panda/state
+        bind:
+          create_host_path: false
+  encode-videos:
+    volumes:
+      - type: bind
+        source: ./.local/export/data
+        target: /srv/panda/data
         bind:
           create_host_path: false
       - type: bind

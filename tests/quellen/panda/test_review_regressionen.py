@@ -13,7 +13,6 @@ from panda_sync.ablage.ablage import PfadUngueltig
 from panda_sync.ablage.state import State, lade
 from panda_sync.ausgabe.fehler import Fehler
 from panda_sync.lauf import exit_code
-from panda_sync.medien import sync as medien
 from panda_sync.medien.auftrag import Art
 from panda_sync.netz.antwort import Antwort
 from panda_sync.netz.kontext import YtDlpAbgelehnt
@@ -155,7 +154,36 @@ def test_r4_url_redirect_videoauftrag_oder_nur_linkdaten(panda, netz, monkeypatc
             u.kontext.starte_ytdlp(ziel,980013)
 
 
-def test_r4_youtube_redirect_mit_produktivem_e_exportiert_video(panda, netz, clips):
+def _aktiver_dienst(u):
+    """Laufender Kodierdienst mit frischem Herzschlag (Plan Medien-zweistufig §7.3)."""
+    from datetime import UTC, datetime
+    from panda_sync.ablage import state as zustand
+    stand=zustand.lade_dienststand(u.ablage) or zustand.neuer_dienststand()
+    stand['herzschlag']=zustand.zeitstempel(datetime.now(UTC))
+    zustand.speichere_dienststand(u.ablage,stand)
+
+
+def _dienst(u, monkeypatch, *, encodes, scheitert):
+    """Dienst arbeitet die Warteschlange ab; zählt Kodierungen, optional mit Kodierfehler (D63)."""
+    from contextlib import contextmanager
+    from hilfen.kodierdienst import kodiere_auftraege
+    from panda_sync.medien import kodierdienst
+    original=kodierdienst.kodiere_strom
+
+    @contextmanager
+    def zaehle(*args,**kwargs):
+        encodes.append(args[0])
+        if scheitert:
+            raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
+        with original(*args,**kwargs) as strom:
+            yield strom
+
+    with monkeypatch.context() as m:
+        m.setattr(kodierdienst,'kodiere_strom',zaehle)
+        return kodiere_auftraege(u.ablage)
+
+
+def test_r4_youtube_redirect_mit_produktivem_e_exportiert_video(panda, netz, clips, monkeypatch):
     from hilfen.medien_routen import youtube_replay
     from hilfen.policy_faelle import YT_LINK
 
@@ -164,11 +192,14 @@ def test_r4_youtube_redirect_mit_produktivem_e_exportiert_video(panda, netz, cli
     scenario.zustaende[980013]['cm'][0]['module']='url'
     netz.server.route('GET',HOST,'/mod/url/view.php',status=303,header={'Location':YT_LINK})
     youtube_replay(netz,clips)
+    _aktiver_dienst(u)
     quelle=PandaQuelle(jetzt=JETZT)
     assert exit_code(quelle.synchronisiere(u))==0
+    (ziel,)=quelle.ausstehende_dateien[980013]
+    assert not ziel.exists() and any(a.host.endswith('googlevideo.com') for a in netz.server.anfragen)
+    assert _dienst(u,monkeypatch,encodes=[],scheitert=False).dateien=={ziel}
     (video,)=list((u.ablage.wurzel/'data').rglob('*.mp4'))
-    assert video in quelle.bestaetigte_dateien[980013] and video.stat().st_size>0
-    assert any(a.host.endswith('googlevideo.com') for a in netz.server.anfragen)
+    assert video==ziel and video.stat().st_size>0
 
 
 @pytest.mark.parametrize('erstes_encoding_fehlt', [False,True])
@@ -190,15 +221,7 @@ def test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung(panda, netz
         return route
 
     r.server.routen[('GET',HOST,'/mod/page/view.php')]=activity
-    original_encode=medien.kodiere
     encodes,bodies,queues=[],[],[]
-
-    def encode(*args,**kwargs):
-        encodes.append(args[1])
-        if erstes_encoding_fehlt and phase[0]==0:
-            raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
-        return original_encode(*args,**kwargs)
-
     original_strom=Antwort.strom
 
     def strom(antwort,*args,**kwargs):
@@ -206,17 +229,8 @@ def test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung(panda, netz
             bodies.append(antwort.url)
         yield from original_strom(antwort,*args,**kwargs)
 
-    original_finish=medien.kodiere_ausstehende
-
-    def finish(umgebung):
-        lauf=umgebung._medien_lauf
-        assert all(d.teil.is_file() for v in lauf.videos for d in v.downloads)
-        queues.append([(v.kurs,v.ziel,tuple(d.teil for d in v.downloads)) for v in lauf.videos])
-        return original_finish(umgebung)
-
-    monkeypatch.setattr(medien,'kodiere',encode)
-    monkeypatch.setattr(medien,'kodiere_ausstehende',finish)
     monkeypatch.setattr(Antwort,'strom',strom)
+    _aktiver_dienst(u)
     counts=[]
     previous=None
     unveraendert=None
@@ -227,33 +241,40 @@ def test_r5_zweiter_kurs_bewegt_nach_erstem_e_aufruf_keine_neuladung(panda, netz
             scenario.kurse[980013]['shortname']='Langzeitkurs umbenannt'
         lauf=u if n==0 else frischer_lauf(u,netz)
         result=PandaQuelle(jetzt=JETZT).synchronisiere(lauf)
-        assert exit_code(result)==(1 if n==0 and erstes_encoding_fehlt else 0)
+        # Ein verworfener Auftrag erscheint im folgenden PANDA-Lauf als Meldung (D63).
+        assert exit_code(result)==(1 if n==1 and erstes_encoding_fehlt else 0)
         state=lade(lauf.ablage)
+        assert all(teil.is_file() for a in state.kodierung.values()
+                   for teil in (lauf.ablage.wurzel/'state/teile'/f'{e}.teil' for e in a['eingaben']))
+        queues.append(sorted(a['kurs'] for a in state.kodierung.values()))
+        if n>=1:
+            current=next((lauf.ablage.wurzel/'data').rglob('*__980013'))
+            assert current!=previous and not previous.exists()
+            assert all(not (lauf.ablage.wurzel/e.lokaler_pfad).is_relative_to(previous) for e in state.dateien)
+            assert all(not (lauf.ablage.wurzel/t['ziel']).is_relative_to(previous) for t in state.teile.values())
+            assert all(not p.is_relative_to(previous) for p in lauf._medien_lauf.belegt)
+        _dienst(lauf,monkeypatch,encodes=encodes,scheitert=erstes_encoding_fehlt and n==0)
+        state=lade(lauf.ablage)
+        assert not state.kodierung and not state.teile and not list((lauf.ablage.wurzel/'state/teile').glob('*.teil'))
+        assert all((lauf.ablage.wurzel/e.lokaler_pfad).exists() for e in state.dateien)
         if n==0:
             previous=next((lauf.ablage.wurzel/'data').rglob('*__980013'))
             if not erstes_encoding_fehlt:
                 (video,)=list(previous.rglob('*.mp4'))
                 unveraendert=(video.read_bytes(),video.stat().st_mtime_ns)
-        else:
+        elif unveraendert is not None:
             current=next((lauf.ablage.wurzel/'data').rglob('*__980013'))
-            assert current!=previous and not previous.exists()
-            assert all(not (lauf.ablage.wurzel/e.lokaler_pfad).is_relative_to(previous) for e in state.dateien)
-            assert not state.teile and not list((lauf.ablage.wurzel/'state/teile').glob('*.teil'))
-            assert all((lauf.ablage.wurzel/e.lokaler_pfad).exists() for e in state.dateien)
-            assert all(not p.is_relative_to(previous) for p in lauf._medien_lauf.belegt)
-            if unveraendert is not None:
-                (video,)=list(current.rglob('*.mp4'))
-                assert (video.read_bytes(),video.stat().st_mtime_ns)==unveraendert
+            (video,)=list(current.rglob('*.mp4'))
+            assert (video.read_bytes(),video.stat().st_mtime_ns)==unveraendert
         counts.append((len(bodies),len(encodes)))
         requests.append(sum(a.pfad.split('?')[0] in (first,second) for a in netz.server.anfragen))
-    assert counts==([(1,1),(2,3),(2,3)] if erstes_encoding_fehlt else [(1,1),(2,2),(2,2)])
-    assert queues[1][0][0]==980011
-    assert len(queues[1])==(2 if erstes_encoding_fehlt else 1)
-    assert queues[2]==[]
+    # Nach einem Kodierfehler lädt der nächste Sync das Original neu (D63); sonst keine Neuladung.
+    assert counts==([(1,1),(3,3),(3,3)] if erstes_encoding_fehlt else [(1,1),(2,2),(2,2)])
+    assert queues==([[980013],[980011,980013],[]] if erstes_encoding_fehlt else [[980013],[980011],[]])
     assert requests==[1,3,5]
 
 
-def test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten(panda, netz, clips, monkeypatch):
+def test_r5_youtube_spuren_nach_kodierfehler_und_kursbewegung(panda, netz, clips, monkeypatch):
     from hilfen.medien_routen import youtube_replay
     from hilfen.policy_faelle import YT_LINK
 
@@ -262,41 +283,37 @@ def test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten(panda, n
     scenario.zustaende[980013]['cm'][0]['module']='url'
     netz.server.route('GET',HOST,'/mod/url/view.php',status=303,header={'Location':YT_LINK})
     youtube_replay(netz,clips)
-    original_encode,original_strom=medien.kodiere,Antwort.strom
-    phase=[0]
+    original_strom=Antwort.strom
     encodes,bodies=[],[]
-
-    def encode(*args,**kwargs):
-        encodes.append(args[1])
-        if phase[0]==0:
-            raise FfmpegFehler(Fehler.FFMPEG_FEHLER)
-        return original_encode(*args,**kwargs)
 
     def strom(antwort,*args,**kwargs):
         if antwort.regel=='Y3':
             bodies.append(antwort.url)
         yield from original_strom(antwort,*args,**kwargs)
 
-    monkeypatch.setattr(medien,'kodiere',encode)
     monkeypatch.setattr(Antwort,'strom',strom)
+    _aktiver_dienst(u)
     counts=[]
     alt=None
     requests=[]
     unveraendert=None
     for n in range(3):
-        phase[0]=n
         if n==1:
             scenario.kurse[980013]['shortname']='YouTube-Kurs umbenannt'
         lauf=u if n==0 else frischer_lauf(u,netz)
-        assert exit_code(PandaQuelle(jetzt=JETZT).synchronisiere(lauf))==(1 if n==0 else 0)
+        assert exit_code(PandaQuelle(jetzt=JETZT).synchronisiere(lauf))==(1 if n==1 else 0)
         state=lade(lauf.ablage)
         if n==0:
             alt=next((lauf.ablage.wurzel/'data').rglob('*__980013'))
-            assert len(state.teile)==2
+            assert len(state.teile)==2 and len(state.kodierung)==1
             assert all(t['vollstaendig'] for t in state.teile.values())
         else:
-            assert not alt.exists() and not state.teile
-            assert not list((lauf.ablage.wurzel/'state/teile').glob('*.teil'))
+            assert not alt.exists()
+            assert all(not (lauf.ablage.wurzel/t['ziel']).is_relative_to(alt) for t in state.teile.values())
+        _dienst(lauf,monkeypatch,encodes=encodes,scheitert=n==0)
+        state=lade(lauf.ablage)
+        assert not state.teile and not list((lauf.ablage.wurzel/'state/teile').glob('*.teil'))
+        if n>=1:
             assert all(not (lauf.ablage.wurzel/e.lokaler_pfad).is_relative_to(alt) for e in state.dateien)
             (eintrag,)=state.dateien
             assert eintrag.kodiert and len(eintrag.spuren)==2
@@ -308,5 +325,7 @@ def test_r5_youtube_spuren_nach_encoderfehler_und_kursbewegung_erhalten(panda, n
                 assert (video.read_bytes(),video.stat().st_mtime_ns)==unveraendert
         counts.append((len(bodies),len(encodes)))
         requests.append(sum(a.host.endswith('googlevideo.com') for a in netz.server.anfragen))
-    assert counts==[(2,1),(2,2),(2,2)]
-    assert requests==[2,4,6]
+    # Kodierfehler → verworfen → der nächste Sync lädt neu (D63); danach unverändert, nur die Kopfrunde.
+    # Je Spur ein Kopf `bytes=0-0` und ein Stück (Plan Medien-zweistufig §10).
+    assert counts==[(4,1),(8,2),(10,2)]
+    assert requests==[4,8,10]
