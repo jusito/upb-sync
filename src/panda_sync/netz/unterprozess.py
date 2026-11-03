@@ -192,7 +192,9 @@ def ffmpeg_strom(
         if os.fstat(fd).st_size > max_bytes:
             raise FfmpegFehler(Fehler.VIDEO_ZU_GROSS)
         if code != 0:
-            raise FfmpegFehler(Fehler.FFMPEG_FEHLER, signal=code < 0)
+            # ffmpeg fängt SIGTERM/SIGINT selbst ab und endet dann mit 255 statt per Signal; beides ist eine
+            # Unterbrechung (Fall 2, D63), kein Kodierfehler der Eingabe.
+            raise FfmpegFehler(Fehler.FFMPEG_FEHLER, signal=code < 0 or code == 255)
         log.ereignis(
             schritt="ffmpeg", kennzahl="exit_code", wert=code, dauer_ms=int((time.monotonic() - beginn) * 1000)
         )

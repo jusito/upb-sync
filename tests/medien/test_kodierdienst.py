@@ -396,10 +396,18 @@ def wurzel_main(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.parametrize("fall", ["argument", "speicher_text", "speicher_null", "logs_fehlt", "state_ro"])
+@pytest.mark.parametrize("fall", ["argument", "speicher_text", "speicher_null", "logs_fehlt", "state_ro",
+                                  "sperre_symlink", "stand_verzeichnis", "stand_symlink"])
 def test_startfehler_exit_4_vor_dem_log(wurzel_main, monkeypatch, capsys, fall):
     argv = []
-    if fall == "argument":
+    if fall == "sperre_symlink":  # MZ-R6: Dienstsperre nicht nutzbar
+        (wurzel_main / "fremd").write_bytes(b"")
+        (wurzel_main / "state/.kodierdienst.sperre").symlink_to(wurzel_main / "fremd")
+    elif fall == "stand_verzeichnis":  # MZ-R6: Dienststand nicht schreibbar
+        (wurzel_main / "state/kodierdienst.json").mkdir()
+    elif fall == "stand_symlink":
+        (wurzel_main / "state/kodierdienst.json").symlink_to(wurzel_main / "fremd")
+    elif fall == "argument":
         argv = ["irgendwas"]
     elif fall == "speicher_text":
         monkeypatch.setenv("PANDA_VIDEO_MAX_MIB", "viel")
@@ -665,6 +673,18 @@ def test_fremdes_signal_sofort_erneut_beim_dritten_verworfen(anlage):
     assert anlage.state().kodierung == {} and anlage.stand()["verworfen"][0]["fehler"] == "ffmpeg_fehler"
 
 
+def test_exit_255_nach_fremdem_sigterm_ist_unterbrechung(anlage):
+    """MZ-R5: ffmpeg fängt SIGTERM/SIGINT selbst ab und endet mit 255 statt per Signal."""
+    k = anlage.auftrag()
+    anlage.fake.konfiguriere(modus="exit255")
+    d = anlage.dienst()
+    assert d.takt() == 0
+    stand = anlage.stand()
+    assert stand["fehlschlaege"][k]["anzahl"] == 1 and stand["verworfen"] == []
+    assert anlage.schritte("auftrag_wiederholung")[-1]["vergleich"] == "signal"
+    assert k in anlage.state().kodierung and anlage.uhr.gewartet == []
+
+
 def test_offener_versuch_beim_start_ist_absturz(anlage):
     k = anlage.auftrag()
     qi = anlage.state().kodierung[k]["quellinhalt_sha256"]
@@ -832,6 +852,43 @@ def test_auftrag_zwischen_entscheidung_und_commit_geaendert_keine_meldung(anlage
     assert anlage.stand()["verworfen"] == []
     (z,) = anlage.schritte("auftrag_verworfen")
     assert z["vergleich"] == "auftrag_geaendert"
+
+
+def test_verwerfen_commit_meldung_und_loeschen_unter_der_ablagesperre(anlage, monkeypatch):
+    """MZ-R2: Reihenfolge nach N-7 (Commit → Meldung → Löschen), alles unter der Ablagesperre."""
+    k = anlage.auftrag()
+    d = anlage.dienst()
+    ereignisse = []
+
+    def gesperrt():
+        try:
+            sperre.nimm(anlage.wurzel, wartezeit=0).freigeben()
+            return False
+        except sperre.Gesperrt:
+            return True
+
+    original_state, original_stand, original_loesche = zustand.speichere, kodierdienst.Stand.speichere, d.ablage.loesche_teil
+
+    def commit(ablage, s):
+        ereignisse.append(("commit", gesperrt()))
+        return original_state(ablage, s)
+
+    def meldung(self):
+        if self.daten["verworfen"]:
+            ereignisse.append(("meldung", gesperrt()))
+        return original_stand(self)
+
+    def loeschen(pfad):
+        ereignisse.append(("loeschen", gesperrt()))
+        return original_loesche(pfad)
+
+    monkeypatch.setattr(zustand, "speichere", commit)
+    monkeypatch.setattr(kodierdienst.Stand, "speichere", meldung)
+    monkeypatch.setattr(d.ablage, "loesche_teil", loeschen)
+    fehler_beim_kodieren(monkeypatch, FfmpegFehler(Fehler.FFMPEG_FEHLER))
+    d.takt()
+    assert ereignisse[:3] == [("commit", True), ("meldung", True), ("loeschen", True)]
+    assert anlage.state().kodierung == {} and anlage.teildateien() == [] and len(anlage.stand()["verworfen"]) == 1
 
 
 def test_absturz_nach_schritt_eins_des_verwerfens_ohne_meldung(anlage, monkeypatch):

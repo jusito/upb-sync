@@ -30,6 +30,8 @@ try:
         os.kill(os.getpid(), signal.SIGKILL)
     if modus == "exit":
         sys.exit(1)
+    if modus == "exit255":  # so endet ffmpeg nach selbst abgefangenem SIGTERM/SIGINT
+        sys.exit(255)
     with open(sys.argv[-1], "wb") as aus:
         aus.write(b"kein mp4" if modus == "muell" else Path(konf["ausgabe"]).read_bytes())
 finally:

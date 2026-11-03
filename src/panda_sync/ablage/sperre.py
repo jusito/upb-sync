@@ -36,6 +36,13 @@ class Sperre:
         self.freigeben()
 
 
+def pruefe(wurzel: Path, name: str) -> None:
+    """Sperrdatei anlegen und öffnen, ohne zu sperren; `OSError`, wenn sie nicht nutzbar ist."""
+    if name not in (ABLAGE, DIENST):
+        raise ValueError
+    os.close(os.open(Path(wurzel) / "state" / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600))
+
+
 def nimm(wurzel: Path, name: str = ABLAGE, *, wartezeit: float | None = 600, takt: float = 1.0,
          beim_warten=None) -> Sperre:
     """Exklusiv nehmen; belegt alle `takt` Sekunden erneut, nach `wartezeit` `Gesperrt` (None: unbegrenzt).

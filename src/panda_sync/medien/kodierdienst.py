@@ -468,34 +468,32 @@ class Dienst:
                           anzahl=anzahl, ids=_ids(auftrag))
 
     def _verwerfe(self, k: str, auftrag: dict, fehler: Fehler) -> None:
-        """D63: State-Commit unter der Ablagesperre, danach Meldung, danach Rohdateien löschen (N-7)."""
+        """D63 unter der Ablagesperre: State-Commit, danach Meldung, danach Rohdateien löschen (N-7)."""
         with self._ablagesperre():
             aktuell = zustand.lade(self.ablage)
             a = aktuell.kodierung.get(k)
-            besteht = (a is not None and a["quellinhalt_sha256"] == auftrag["quellinhalt_sha256"]
-                       and a["seit"] == auftrag["seit"])
-            if besteht:
-                del aktuell.kodierung[k]
-                for e in a["eingaben"]:
-                    aktuell.teile.pop(e, None)
-                zustand.speichere(self.ablage, aktuell)
-        if not besteht:
+            if (a is None or a["quellinhalt_sha256"] != auftrag["quellinhalt_sha256"]
+                    or a["seit"] != auftrag["seit"]):
+                with self.stand as d:
+                    d["versuch"] = None
+                    d["fehlschlaege"].pop(k, None)
+                self.stand.speichere()
+                self.log.ereignis(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(auftrag))
+                return
+            del aktuell.kodierung[k]
+            for e in a["eingaben"]:
+                aktuell.teile.pop(e, None)
+            zustand.speichere(self.ablage, aktuell)
             with self.stand as d:
-                d["versuch"] = None
+                nr = d["naechste_nr"]
+                d["naechste_nr"] = nr + 1
+                d["verworfen"].append({"nr": nr, "auftrag": k, "kurs": auftrag["kurs"], "cmid": auftrag["cmid"],
+                                       "fehler": Fehler(fehler).value, "zeit": zeitstempel(self.uhr())})
+                d["wiederholungen"].pop(k, None)
                 d["fehlschlaege"].pop(k, None)
+                d["versuch"] = None
             self.stand.speichere()
-            self.log.ereignis(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(auftrag))
-            return
-        with self.stand as d:
-            nr = d["naechste_nr"]
-            d["naechste_nr"] = nr + 1
-            d["verworfen"].append({"nr": nr, "auftrag": k, "kurs": auftrag["kurs"], "cmid": auftrag["cmid"],
-                                   "fehler": Fehler(fehler).value, "zeit": zeitstempel(self.uhr())})
-            d["wiederholungen"].pop(k, None)
-            d["fehlschlaege"].pop(k, None)
-            d["versuch"] = None
-        self.stand.speichere()
-        self._loesche_rohdateien(a)
+            self._loesche_rohdateien(a)
         self._nicht_vor.pop(k, None)
         self.log.ereignis(stufe="fehler", schritt="auftrag_verworfen", fehler=fehler, vergleich="neu_laden",
                           ids=_ids(auftrag))
@@ -516,6 +514,19 @@ def _verzeichnisse_bereit(wurzel: Path, meldung: Log) -> bool:
     return bereit
 
 
+def _state_bereit(wurzel: Path, meldung: Log) -> bool:
+    """Dienstsperre und Dienststand vor dem Log prüfen; sonst legte jeder Neustart eine Logdatei an (MZ-R6)."""
+    stand = wurzel / "state" / zustand.DIENST_DATEI
+    try:
+        sperre.pruefe(wurzel, sperre.DIENST)
+        if stand.is_symlink() or (stand.exists() and not stand.is_file()):
+            raise OSError
+    except OSError:
+        meldung.ereignis(stufe="fehler", schritt="pruefe_state", fehler=Fehler.PFAD_UNGUELTIG)
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     """`encode-videos` ohne Argumente; Startfehler enden mit 4 vor dem Öffnen des Logs, nur auf stderr."""
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -525,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
         meldung.ereignis(stufe="fehler", fehler=Fehler.UNGUELTIGER_AUFRUF)
         return EXIT_AUFRUF
     wurzel = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
-    if not _verzeichnisse_bereit(wurzel, meldung):
+    if not _verzeichnisse_bereit(wurzel, meldung) or not _state_bereit(wurzel, meldung):
         return EXIT_AUFRUF
     try:
         log = Log.oeffne(wurzel / "logs", register, streng=False, praefix="kodierung-")
