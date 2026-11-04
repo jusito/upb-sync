@@ -611,7 +611,7 @@ def test_html_from_v3_is_html_type(tmp_path, net):
 
 
 def test_html_from_y3_is_rejected():
-    """Y3 heads go through the same check without HTML; the YouTube path reports it as `youtube_version`."""
+    """Y3 heads go through the same check without HTML (OD15)."""
     from types import SimpleNamespace
     from panda_sync.media.download import head
 

@@ -634,7 +634,9 @@ class Loader:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range")
         try:
             v, area = head(a)
-        except MediaError:
+        except MediaError as exc:
+            if exc.comparison == "html_type":  # HTML from Y3 is html_type like from V3 (plan ops-diagnostics §5)
+                raise
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_first_head" if first else "youtube_range_head") from None
         if area[2] != total:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_total_size")
@@ -786,7 +788,7 @@ class Loader:
                 self._save(part_key=key)
             return downloads, versions, False
         except MediaError as exc:
-            if exc.error == ErrorCode.YOUTUBE_NO_FORMAT:
+            if exc.error == ErrorCode.YOUTUBE_NO_FORMAT or exc.comparison == "html_type":
                 raise
             step = exc.step or step
         raise MediaError(ErrorCode.YOUTUBE_VERSION, step=step)
