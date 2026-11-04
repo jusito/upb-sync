@@ -226,3 +226,17 @@ def test_run_start_without_version_or_commit_is_incomplete(tmp_path, missing):
     path.write_text(''.join(json.dumps(z) + '\n' for z in lines))
     report = evaluate(path, quelle='panda', kurs=980011)
     assert report['complete'] is False and 'report_incomplete' in report['errors'] and missing not in report
+
+
+def test_intentional_skips_are_no_report_errors_od16(tmp_path):
+    """Plan ops-diagnostics OD16: skip lines without error leave the F report complete."""
+    path = full_evidence(tmp_path)
+    lines = [json.loads(z) for z in path.read_text().splitlines()]
+    base = {k: lines[0][k] for k in ('time', 'run')}
+    lines[1:1] = [{**base, 'level': 'info', 'source': 'panda', 'step': 'activity_skipped', 'ids': [9900003],
+                   'comparison': 'blocked_d42'},
+                  {**base, 'level': 'info', 'source': 'panda', 'step': 'course_skipped', 'ids': [980012],
+                   'comparison': 'role_teaching'}]
+    path.write_text(''.join(json.dumps(z) + '\n' for z in lines))
+    report = evaluate(path, quelle='panda', kurs=980011)
+    assert report['complete'] is True and report['errors'] == []

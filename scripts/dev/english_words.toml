@@ -1693,6 +1693,7 @@ words = [
     "admitted", "image", "takes",
     "classify", "dot", "keyword", "rpartition", "sets", "unmapped", "where",
     "across", "bounded", "moodle", "whitespace",
+    "intentional", "skipped",
     "answer", "called", "levels", "span", "german", "every", "spans", "dbfee", "golden", "halted", "layout", "variable", "variables",
     "aac", "aart", "abbrev", "abbreviation", "abc", "abort", "aborted", "aborts", "abs", "absolute",
     "acceptance", "accepts", "access", "acquire", "act", "action", "active", "activities", "activity",

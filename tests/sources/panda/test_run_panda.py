@@ -68,7 +68,12 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     assert not any(a.path.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.path for a in net.server.requests)
     assert all(a['args']['classification']!='all' for a in ajax_calls(net.server) if 'classification' in a['args'])
     assert not any(z.get('error') in ('role_missing','a1_missing','origin_missing') for z in net.log_lines())
-    assert any(z.get('step')=='course_skipped' and z.get('error')=='role_teaching' for z in net.log_lines())
+    # Plan ops-diagnostics OD16: the teaching course is an info skip without error; unclear stays a warning.
+    skipped = {z['ids'][0]: z for z in net.log_lines() if z.get('step')=='course_skipped'}
+    assert skipped[980012]['level']=='info' and skipped[980012]['comparison']=='role_teaching'
+    assert 'error' not in skipped[980012]
+    assert (skipped[980090]['level'], skipped[980090]['error']) == ('warning', 'role_unclear')
+    assert 'error=role_teaching' not in net.log._stderr.getvalue()
 
 
 def test_simple_run_productive_ce_and_integrity(panda, net):
@@ -130,6 +135,8 @@ def test_edit_switch_after_role_skips(panda, net, monkeypatch):
     assert not any(b.name=='panda:kurs:980011' for b in result)
     assert load(u.storage).kurse['980011']['rolle']=='lehrend'
     assert not list((u.storage.root/'data').rglob('*__980011'))
+    (z,) = [z for z in net.log_lines() if z.get('step')=='course_skipped']
+    assert (z['level'], z['comparison'], z['ids']) == ('info', 'role_teaching', [980011]) and 'error' not in z
 
 
 def test_dry_run_no_write(panda, net, monkeypatch):
@@ -577,3 +584,14 @@ def test_folder_index_html_is_kept_od14(panda, net):
     assert file.read_bytes() == body
     assert any(e.lokaler_pfad == str(file.relative_to(u.storage.root)) for e in load(u.storage).dateien)
     assert not [z for z in net.log_lines() if z["level"] != "info"]
+
+
+def test_only_teaching_course_skipped_is_exit_0_od16(panda, net, monkeypatch):
+    """Plan ops-diagnostics OD16 (D54): a course with the teaching role alone gives exit 0."""
+    u,r = panda
+    scenario = PandaScenario(r)
+    scenario.kurse.pop(980090)
+    fake_media(monkeypatch,net)
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0
+    assert not [z for z in net.log_lines() if z.get('error')]

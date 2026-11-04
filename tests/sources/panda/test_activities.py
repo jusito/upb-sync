@@ -105,3 +105,16 @@ def test_unregistrable_vimp_token_is_page_error(panda):
     with pytest.raises(PandaError):
         media_links('<iframe src="https://videos.uni-paderborn.de/media/embed?key=x"></iframe>',u,
                     rule='P5',kurs=980011,dir=u.storage.root/'data/aktivitaet')
+
+
+@pytest.mark.parametrize('module_name,reason', [('quiz', 'blocked_d42'), ('workshop', 'blocked_n27')])
+def test_quiz_and_workshop_skipped_without_error_code_od16(panda, net, module_name, reason):
+    """Plan ops-diagnostics OD16 (D42, D44): no request, an info line with the reason in comparison."""
+    u, r = panda
+    s = Session(u)
+    before = len(net.server.requests)
+    result = read_activity(s, Activity(9900003, 'Test', module_name, 970001, 1), 980011, u.storage.root/'data/x')
+    assert result.links == () and len(net.server.requests) == before
+    (z,) = [z for z in net.log_lines() if z.get('step') == 'activity_skipped']
+    assert (z['level'], z['source'], z['ids'], z['comparison']) == ('info', 'panda', [9900003], reason)
+    assert 'error' not in z

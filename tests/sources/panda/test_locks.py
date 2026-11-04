@@ -29,7 +29,14 @@ def test_quiz_workshop_only_metadata_and_no_lang_requests(panda, net, monkeypatc
     forbidden=('/mod/quiz/','/mod/workshop/','/comment/')
     assert not any(a.path.startswith(forbidden) or any(x in a.path for x in ('lang=','action=','userview','assignfeedback_')) for a in net.server.requests)
     assert any(p.name=='bewertung.json' for p in (u.storage.root/'data').rglob('*__m9900003/*'))
-    assert {z['error'] for z in net.log_lines() if z.get('error','').startswith('blocked_')}=={'blocked_d42','blocked_n27'}
+    # Plan ops-diagnostics OD16: an intentional skip is info with its reason in comparison, never an error code.
+    skipped = [z for z in net.log_lines() if z.get('step')=='activity_skipped']
+    assert {(z['comparison'], tuple(z['ids'])) for z in skipped}=={('blocked_d42',(9900003,)),('blocked_n27',(9900004,))}
+    assert all(z['level']=='info' and z['source']=='panda' and 'error' not in z for z in skipped)
+    assert not any(z.get('error','').startswith('blocked_') for z in net.log_lines())
+    assert 'error=blocked_' not in net.log._stderr.getvalue()
+    assert '[panda-sync][INFO] source=panda step=activity_skipped ids=[9900003] comparison=blocked_d42' in \
+        net.log._stderr.getvalue().splitlines()
     assert all('lang=' not in link.url for _,_,links in calls for link in links)
 
 
