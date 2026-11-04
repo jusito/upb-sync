@@ -1,4 +1,4 @@
-"""Exit-Codes nach spec.md §6 und Plan A-2."""
+"""Exit codes per spec.md §6 and plan A-2."""
 
 import pytest
 

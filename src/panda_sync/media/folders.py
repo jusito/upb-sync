@@ -1,4 +1,4 @@
-"""Dateiname aus dem Quellpfad, niemals aus Content-Disposition."""
+"""File name from the source path, never from Content-Disposition."""
 
 import re
 from pathlib import Path
@@ -7,7 +7,7 @@ from panda_sync.storage import paths
 from panda_sync.storage.storage import PathInvalid
 
 
-# Spec §4 und AP B: Dieser Namensraum gehört den Adaptern, auch vor deren erstem Schreiben.
+# Spec §4 and AP B: this namespace belongs to the adapters, even before their first write.
 ADAPTER_FILES = frozenset(
     {
         "kurs.json",

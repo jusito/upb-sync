@@ -1,4 +1,4 @@
-"""Compose-Startadapter: Auswahl und RAM-Prüfung vor der ersten CLI-Ausführung."""
+"""Compose start adapter: selection and RAM check before the first CLI execution."""
 
 import importlib.util
 from pathlib import Path

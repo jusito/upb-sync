@@ -1,4 +1,4 @@
-"""Smoke-Test: Paket importierbar, Netzsperre aktiv."""
+"""Smoke test: package importable, network block active."""
 
 import socket
 

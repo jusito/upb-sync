@@ -1,4 +1,4 @@
-"""Offline-Abbildung der von B gelesenen PANDA-Daten; keine Requests."""
+"""Offline mapping of the PANDA data read by B; no requests."""
 
 import re
 from collections.abc import Mapping
@@ -257,7 +257,7 @@ def _simultaneous(a,b):
 
 
 def join(ics, months, html, inventory):
-    """Verbindet Quelldaten; bestand enthält ausschließlich weiter zu behaltende Events."""
+    """Joins source data; the inventory contains only events that are to be kept."""
     delivered = {t.id:t for t in ics}
     warnings = set()
     for t in months:
@@ -265,7 +265,7 @@ def join(ics, months, html, inventory):
             i = delivered[t.id]
             t = replace(t,titel=i.titel,zeit=i.zeit,herkunft=i.herkunft|t.herkunft)
         delivered[t.id] = t
-    # Nicht gelieferte Events dürfen weiterhin HTML-Daten aufnehmen, z.B. außerhalb des Fensters.
+    # Events that were not delivered may still take HTML data, e.g. outside the window.
     candidates = {t.id:t for t in inventory if t.id.startswith('panda:event:')}
     candidates.update(delivered)
     html_groups = {}
@@ -322,10 +322,10 @@ def _fetch(zeit, intervals):
 
 
 def prepare_panda(environment, unparsed, destinations, *, now):
-    """Liest und plant; verändert weder Nutzdaten noch State."""
+    """Reads and plans; changes neither payload data nor state."""
     storage = environment.storage
     dateien = {f'kurs-{kurs}':dir/'termine.json' for kurs,dir in destinations.kurse.items()}
-    # Vorhandene allgemeine Dateien gehören zum Lauf; ausgeschlossene Kurse gehören nicht dazu.
+    # Existing general files belong to the run; excluded courses do not.
     for path in (storage.root/'data').glob('*/allgemein/termine.json'):
         entry_key = f'allgemein-{path.parent.parent.name}'
         if re.fullmatch(r'allgemein-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})',entry_key):
@@ -354,13 +354,13 @@ def prepare_panda(environment, unparsed, destinations, *, now):
     if unparsed.months is not None:
         for month, payload in sorted(unparsed.months.items()):
             try:
-                month_intervals([month])  # auch den Monatsschlüssel validieren
+                month_intervals([month])  # also validate the month key
                 months.extend(build_month(payload,unparsed.months_fetched))
                 was_read.append(month)
             except ValueError:
                 months_ok = False
     if months_ok:
-        # Ein Event kann in mehreren Tagen oder Monaten vorkommen.
+        # An event can occur on several days or in several months.
         deduplicated = {}
         for t in months:
             if t.id in deduplicated and deduplicated[t.id] != t:
@@ -394,7 +394,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
             AreaStatus.COMPLETE if r.complete else AreaStatus.INCOMPLETE,error))
     for quelle in (Subsource.PANDA_HTML,Subsource.PANDA_ASSIGNMENT_PAGE):
         metrics[quelle] = sum(quelle in t.herkunft for t in html)
-    # HTML bleibt roh: Aktuelle und behaltene Events müssen gemeinsam um den Zeit-Treffer konkurrieren.
+    # HTML stays raw: current and kept events must compete together for the time match.
     connected = join(ics,months,(),())
     warnings.update(connected.warnings)
     delivered = {}
@@ -405,7 +405,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
             entry_key = f'kurs-{t.kurs}'
         else:
             if isinstance(t.zeit,Unknown):
-                continue  # HTML ohne Zeit ist immer einem Kurs zugeordnet.
+                continue  # HTML without a time is always assigned to a course.
             date_value = t.zeit.start.date() if isinstance(t.zeit,TimePoint) else t.zeit.start
             sem = semester_of(date_value,destinations.boundaries)
             entry_key = f'allgemein-{sem}'
@@ -452,7 +452,7 @@ def _join_kept_events(plan, delete):
 
 
 def write_panda(environment, plan, state, *, complete, delete=frozenset()):
-    """Erst Ersatz in allen Dateien sichern, danach dateiübergreifend bereinigen."""
+    """First secure the replacement in all files, then clean up across files."""
     if not complete <= plan.complete or not delete <= complete:
         raise ValueError('Lösch- oder Vollständigkeitsfreigabe')
     dateien,warnings = _join_kept_events(plan,delete)
@@ -465,7 +465,7 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
                    'panda:termine-monatsansicht':Subsource.PANDA_MONTH_VIEW }.get(area.name)
         if area.name.startswith('panda:termine-html:'):
             quelle = Subsource.PANDA_HTML
-        # H4 kann die Lese-Vollständigkeit nach dem Vorbereiten zurücknehmen.
+        # H4 can withdraw read completeness after preparation.
         if area.status is AreaStatus.COMPLETE and quelle is not None and quelle not in complete:
             area = replace(area,status=AreaStatus.INCOMPLETE)
         areas.append(area)
@@ -480,13 +480,13 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
             superseded = frozenset(t.id for t in d.inventory.cal_events if t.id.startswith('panda:cm:') and any(
                 e.aktivitaet == t.aktivitaet and e.typ == t.typ and e.herkunft & delete
                 for e in d.new if e.id.startswith('panda:event:')))
-            # Global gelieferte IDs bleiben bis zur erfolgreichen Sicherung aller Ersatzziele erhalten.
+            # Globally delivered IDs are kept until all replacement targets have been secured successfully.
             protected = tuple(t for t in d.inventory.cal_events if t.id in owner and owner[t.id] != entry_key)
             new = (*d.new,*protected)
             r = merge(d.inventory.cal_events,new,coverage,superseded)
             write(environment.storage,environment.register,entry_key,d.path,r.cal_events)
             phase_one[entry_key] = r.cal_events
-        # Phase 2 startet ausschließlich nach Erfolg jeder ungesperrten Datei in Phase 1.
+        # Phase 2 starts only after every unblocked file succeeded in phase 1.
         for entry_key,d in dateien.items():
             if entry_key not in phase_one:
                 continue

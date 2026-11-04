@@ -1,8 +1,8 @@
-"""Secret-Kanäle Ende-zu-Ende (Plan Schritt 9; spec.md S3, T-05 Teil A).
+"""Secret channels end to end (plan step 9; spec.md S3, T-05 part A).
 
-Die CLI läuft als Unterprozess mit einem Fake-Adapter gegen den lokalen
-Server. Alle Secrets sind synthetisch und werden zur Laufzeit erzeugt. Ein
-Scan-Thread prüft Dateinamen und Inhalte schon während des Laufs.
+The CLI runs as a subprocess with a fake adapter against the local
+server. All secrets are synthetic and generated at runtime. A
+scan thread checks file names and contents already during the run.
 """
 
 import base64
@@ -22,7 +22,7 @@ PANDA = "panda.uni-paderborn.de"
 
 
 def _variants(secret: str) -> set[bytes]:
-    """Unabhängig vom SecretRegister: roh, URL, Base64, Hex, HTML."""
+    """Independent of the SecretRegister: raw, URL, Base64, hex, HTML."""
     unparsed = secret.encode()
     v = {unparsed, quote(secret, safe="").encode(), quote_plus(secret).encode(), unparsed.hex().encode(),
          unparsed.hex().upper().encode(), html.escape(secret).encode(), html.escape(secret, quote=False).encode()}
@@ -37,7 +37,7 @@ def _variants(secret: str) -> set[bytes]:
 
 
 def _views(payload: bytes) -> list[bytes]:
-    """Unabhängige Dekodierung: Prozentcodes beliebiger Schreibweise, HTML-Entitäten."""
+    """Independent decoding: percent codes in any spelling, HTML entities."""
     return [payload, unquote_to_bytes(payload), unquote_to_bytes(payload.replace(b"+", b" ")),
             html.unescape(payload.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")]
 
@@ -150,7 +150,7 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     kurs = root / "data" / "WS2026-27" / "Kurs__1"
     md = (kurs / "anweisungen.md").read_text(encoding="utf-8")
     assert f"[Kurs](https://{PANDA}/course/view.php?id=1)" in md
-    assert md.count("[Link entfernt]") == 5  # ViMP, PAUL und drei externe Links mit Secret
+    assert md.count("[Link entfernt]") == 5  # ViMP, PAUL and three external links with a secret
     assert "[Frei](https://example.org/frei)" in md
     for file in ("seite_roh.html", f"{paul_session}.ics", "download.bin", "abbruch.bin", f"{sesskey}.txt",
                   "daten.json", "daten2.json"):

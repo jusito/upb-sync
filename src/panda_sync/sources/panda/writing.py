@@ -1,4 +1,4 @@
-"""Kursausgabe erst nach vollständigem Lesen; Identitäten bewegen, unveränderte Bytes bewahren."""
+"""Course output only after complete reading; move identities, preserve unchanged bytes."""
 
 import json
 from dataclasses import dataclass
@@ -57,7 +57,7 @@ def _move(storage, destination, suffix, state):
             path = storage.root/part['ziel']
             if path.is_relative_to(old):
                 part['ziel'] = str((destination/path.relative_to(old)).relative_to(storage.root))
-    # Hauptziele offener Kodieraufträge folgen über `teile`; Kopien stehen nur im Auftrag.
+    # Main targets of open encoding jobs follow via `teile`; copies exist only in the job.
     for job in state.kodierung.values():
         for copy_item in job.get('kopien', []):
             path = storage.root/copy_item['ziel']
@@ -116,7 +116,7 @@ def write_course(u, kurs, semester, structure, destinations, course_page, pages,
     for a in announcements:
         text(destinations.kurs/'ankuendigungen'/(a.stem+'.md'), a.html)
         links.extend(a.links)
-    # Alle Textausgaben vor der ersten Ordnerbewegung prüfen, auch im dry-run.
+    # Check all text outputs before the first folder move, also in dry-run.
     for path, content in drafts:
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or u.register.contains(content):

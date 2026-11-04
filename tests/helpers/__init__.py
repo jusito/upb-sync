@@ -1,1 +1,1 @@
-"""Gemeinsame Testhilfen (Policy-Fälle, Testserver)."""
+"""Shared test helpers (policy cases, test server)."""

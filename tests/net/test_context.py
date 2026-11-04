@@ -1,4 +1,4 @@
-"""Kontext: Bedingungen aus Plan §2.2, P6-Sperrbedingung (T-04), Abbruch."""
+"""Context: conditions from plan §2.2, P6 lock condition (T-04), abort."""
 
 import pytest
 
@@ -95,10 +95,10 @@ def test_start_ytdlp_embed_is_watch():
 @pytest.mark.parametrize(
     "url, kurs",
     [
-        (YT_EMBED_TEACHING, 2),  # Kurs ohne Rolle studierend
-        (YT_LINK, 2),  # Link nur unter Kurs 1 gemerkt
-        (f"{YT}/watch?v={VIDEO_B}", 1),  # nie gemerkt
-        (f"{YT}/playlist?list=PL123", 1),  # kein Einzelvideo
+        (YT_EMBED_TEACHING, 2),  # course without the student role
+        (YT_LINK, 2),  # link remembered only under course 1
+        (f"{YT}/watch?v={VIDEO_B}", 1),  # never remembered
+        (f"{YT}/playlist?list=PL123", 1),  # no single video
     ],
 )
 def test_start_ytdlp_rejected(url, kurs):

@@ -1,10 +1,10 @@
-"""Kodierdienst `encode-videos` (Plan Medien-zweistufig §4.3, §5, §6; D58–D63).
+"""Encoding service `encode-videos` (plan Medien-zweistufig §4.3, §5, §6; D58–D63).
 
-Ohne Netz und ohne Secrets (leeres Register, §8), streng seriell: höchstens ein `ffmpeg` (D60). Wählt ohne
-Sperre aus einem Snapshot von `state.json`, kodiert in einen memfd und übernimmt unter der Ablagesperre nur,
-wenn Auftrag und Rohquelle noch gelten. Fehler nach D63: Kodierfehler sofort verwerfen, Unterbrechungen sofort
-erneut, I/O- und Übernahmefehler mit Abstand; nach drei Fehlschlägen in Folge verwerfen. Der nächste Sync lädt
-ein verworfenes Original neu.
+Without network and without secrets (empty register, §8), strictly serial: at most one `ffmpeg` (D60). Selects
+without the lock from a snapshot of `state.json`, encodes into a memfd and takes over under the storage lock only
+if job and raw source are still valid. Errors per D63: discard encoding errors immediately, retry interruptions
+immediately, I/O and takeover errors with spacing; discard after three consecutive failures. The next sync
+reloads a discarded original.
 """
 
 import copy
@@ -30,7 +30,7 @@ from panda_sync.media.encoding import source_content
 from panda_sync.media.video import encode_stream
 from panda_sync.net.subprocesses import FfmpegError, SubprocessRejected
 
-# Feste Takte und Grenzen (Plan §3); keine Konfiguration.
+# Fixed ticks and limits (plan §3); no configuration.
 TICK = 60
 HEARTBEAT = 60
 LOCK_INTERVAL = 5
@@ -42,7 +42,7 @@ DIRECTORIES = ("data", "logs", "state")
 
 
 def spacing(count: int) -> int:
-    """1, 2, 4, … Minuten, höchstens 60 (Sekunden)."""
+    """1, 2, 4, … minutes, at most 60 (seconds)."""
     return min(3600, 60 * 2 ** (count - 1))
 
 
@@ -51,22 +51,22 @@ def _ids(entry) -> list[int]:
 
 
 class Ended(Exception):
-    """SIGTERM oder SIGINT: `ffmpeg` beenden, nichts zu Ende kodieren; der Auftrag bleibt offen (§6.2)."""
+    """SIGTERM or SIGINT: stop `ffmpeg`, do not finish encoding; the job stays open (§6.2)."""
 
 
 class _Failure(Exception):
-    """Auftragsbezogener Fehlschlag; `art` ist `unterbrechung` (ohne Abstand) oder `io` (mit Abstand)."""
+    """Job-related failure; `kind` is `unterbrechung` (without spacing) or `io` (with spacing)."""
 
     def __init__(self, error: ErrorCode, kind: str, *, comparison: str | None = None, takeover: bool = False):
         self.error = error
         self.kind = kind
         self.comparison = comparison
-        self.takeover = takeover  # mit derselben Ausgabe erneut übernehmbar
+        self.takeover = takeover  # can be taken over again with the same output
         super().__init__(error.value)
 
 
 class Snapshot:
-    """Dienststand im Speicher; Hauptschleife und Herzschlag-Thread ändern ihn nur unter dem Lock (N-2)."""
+    """Service state in memory; main loop and heartbeat thread change it only under the lock (N-2)."""
 
     def __init__(self, storage: Storage, payload: dict):
         self._storage = storage
@@ -81,7 +81,7 @@ class Snapshot:
         self._lock.release()
 
     def save(self) -> None:
-        """Einziger Schreibweg für `state/kodierdienst.json`: Abbild und Schreiben unter demselben Lock."""
+        """The only write path for `state/kodierdienst.json`: snapshot and write under the same lock."""
         with self._lock:
             status.save_service_state(self._storage, copy.deepcopy(self.payload))
 
@@ -90,7 +90,7 @@ class Service:
     def __init__(self, root: Path, log: Log, *, time_of_day=None, wait=None):
         self.root = Path(root).absolute()
         self.log = log
-        self.register = SecretRegister()  # leer: der Dienst kennt kein Laufsecret (§8)
+        self.register = SecretRegister()  # empty: the service knows no run secret (§8)
         self.storage = Storage(self.root, self.register, log)
         self.time_of_day = time_of_day or (lambda: datetime.now(UTC))
         self._wait = wait
@@ -102,7 +102,7 @@ class Service:
         self._not_before: dict[str, tuple[str, datetime]] = {}
         self._ended = False
 
-    # Lebenszyklus
+    # Life cycle
 
     def start(self, *, heartbeat: bool = True) -> None:
         self.log.event(schritt="dienst_start")
@@ -148,7 +148,7 @@ class Service:
             self.log.event(schritt="dienst_ende")
 
     def run(self) -> int:
-        """Nach dem Start endet die Schleife nur auf Signal; Ausnahmen sind Dienstfehler mit Abstand."""
+        """After the start, the loop ends only on a signal; exceptions are service errors with spacing."""
         error = 0
         try:
             while True:
@@ -167,10 +167,10 @@ class Service:
         except Ended:
             return EXIT_OK
 
-    # Fortschritt und Warten
+    # Progress and waiting
 
     def progress(self) -> None:
-        """Herzschlag meldet den letzten Fortschritt, nicht die Uhrzeit; ein Stop-Signal endet hier."""
+        """The heartbeat reports the last progress, not the clock time; a stop signal ends here."""
         if self.stop.is_set():
             raise Ended
         with self.state_now as d:
@@ -190,10 +190,10 @@ class Service:
     def _storage_lock(self):
         return lock.take(self.root, wait_time=None, tick=LOCK_INTERVAL, on_wait=self.progress)
 
-    # Takt
+    # Tick
 
     def tick(self) -> float:
-        """Ein Durchgang; liefert die Pause bis zum nächsten (0 nach einem bearbeiteten Auftrag)."""
+        """One pass; returns the pause until the next one (0 after a processed job)."""
         self.progress()
         snapshot = status.load(self.storage)
         self._clean(snapshot)
@@ -240,7 +240,7 @@ class Service:
             self.state_now.save()
 
     def _crash(self, snapshot) -> None:
-        """Ein offener Versuch ohne `abbruch` stammt von einem Absturz: Unterbrechung `kodierung_absturz`."""
+        """An open attempt without `abbruch` comes from a crash: interruption `kodierung_absturz`."""
         with self.state_now as d:
             attempt = d["versuch"]
         if attempt is None:
@@ -267,10 +267,10 @@ class Service:
         _, k = min(candidates)
         return k, snapshot.kodierung[k]
 
-    # Prüfungen
+    # Checks
 
     def _inputs(self, job, s) -> list[Path]:
-        """Größe und SHA-256 jeder Rohdatei gegen `teile` und den Quellinhalt des Auftrags."""
+        """Size and SHA-256 of each raw file against `teile` and the source content of the job."""
         paths, hashes = [], []
         for k in job["eingaben"]:
             part = s.teile.get(k) or {}
@@ -301,7 +301,7 @@ class Service:
             raise _Failure(ErrorCode.PATH_INVALID, "io", comparison="ziel_belegt", takeover=takeover)
 
     def _destination(self, job, s, *, takeover: bool) -> Path:
-        """Hauptziel ist das aktuelle `teile[eingaben[0]].ziel`, das B bei Ordnerbewegungen mitführt."""
+        """The main target is the current `teile[eingaben[0]].ziel`, which B carries along on folder moves."""
         rel = (s.teile.get(job["eingaben"][0]) or {}).get("ziel")
         try:
             if not is_data_path(rel):
@@ -313,7 +313,7 @@ class Service:
         self._check_occupancy(s, rel, job["quellpfad"], takeover)
         return destination
 
-    # Bearbeitung
+    # Processing
 
     def _process(self, k: str, job: dict, snapshot) -> None:
         try:
@@ -360,7 +360,7 @@ class Service:
             raise
 
     def _take_over(self, k: str, job: dict, stream) -> bool:
-        """Höchstens drei Übernahmeversuche mit derselben Ausgabe, Abstand 1 und 2 min."""
+        """At most three takeover attempts with the same output, spacing 1 and 2 min."""
         for nr in range(MAX_TAKEOVERS):
             try:
                 with self._storage_lock():
@@ -369,10 +369,10 @@ class Service:
                 if not f.takeover or nr == MAX_TAKEOVERS - 1:
                     raise
             self.wait(spacing(nr + 1))
-        return False  # nicht erreichbar
+        return False  # unreachable
 
     def _takeover(self, k: str, job: dict, stream) -> bool:
-        """Unter der Ablagesperre (Plan §5): prüfen, schreiben, ein State-Commit, danach Rohdateien löschen."""
+        """Under the storage lock (plan §5): check, write, one state commit, then delete raw files."""
         current = status.load(self.storage)
         a = current.kodierung.get(k)
         if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
@@ -411,7 +411,7 @@ class Service:
                 destination_copy = self.root / copy_item["ziel"]
                 self.storage.write_stream(destination_copy, read(destination), before_replace=entry(destination_copy))
             except (OSError, PathInvalid, _Failure) as exc:
-                # Die Hauptübernahme gilt; die Kopie holt der nächste Sync über `_kopiere` nach.
+                # The main takeover counts; the next sync catches up on the copy via `_copy`.
                 del entries[previously:]
                 code = ErrorCode.STORAGE_WRITE_ERROR if isinstance(exc, OSError) else ErrorCode.PATH_INVALID
                 self.log.event(stufe="warnung", schritt="auftrag_uebernommen", fehler=code, ids=_ids(copy_item))
@@ -441,7 +441,7 @@ class Service:
         self.log.event(schritt="auftrag_uebernommen", ids=_ids(job))
 
     def _failure(self, k: str, job: dict, f: _Failure) -> None:
-        """Zählt aufeinanderfolgende Fehlschläge desselben Auftrags mit demselben Quellinhalt und `seit`."""
+        """Counts consecutive failures of the same job with the same source content and `seit`."""
         with self.state_now as d:
             old = d["fehlschlaege"].get(k)
             equal = (old is not None and old["quellinhalt_sha256"] == job["quellinhalt_sha256"]
@@ -468,7 +468,7 @@ class Service:
                           anzahl=count, ids=_ids(job))
 
     def _discard(self, k: str, job: dict, error: ErrorCode) -> None:
-        """D63 unter der Ablagesperre: State-Commit, danach Meldung, danach Rohdateien löschen (N-7)."""
+        """D63 under the storage lock: state commit, then report, then delete raw files (N-7)."""
         with self._storage_lock():
             current = status.load(self.storage)
             a = current.kodierung.get(k)
@@ -515,7 +515,7 @@ def _directories_ready(root: Path, message: Log) -> bool:
 
 
 def _state_ready(root: Path, message: Log) -> bool:
-    """Dienstsperre und Dienststand vor dem Log prüfen; sonst legte jeder Neustart eine Logdatei an (MZ-R6)."""
+    """Check service lock and service state before the log; otherwise every restart would create a log file (MZ-R6)."""
     state_now = root / "state" / status.SERVICE_FILE
     try:
         lock.check(root, lock.SERVICE)
@@ -528,7 +528,7 @@ def _state_ready(root: Path, message: Log) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`encode-videos` ohne Argumente; Startfehler enden mit 4 vor dem Öffnen des Logs, nur auf stderr."""
+    """`encode-videos` without arguments; start errors end with 4 before the log is opened, only on stderr."""
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)

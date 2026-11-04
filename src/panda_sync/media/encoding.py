@@ -1,8 +1,8 @@
-"""Kodieraufträge: Quellinhalt, Einreihen, Umstellen und Kodierstand (Plan Medien-zweistufig §4, §7).
+"""Encoding jobs: source content, enqueueing, switching and encoding state (plan Medien-zweistufig §4, §7).
 
-Der Sync speichert nach vollständigem, geprüftem Download einen dauerhaften Auftrag und startet nie `ffmpeg`.
-Rohdateien eines gespeicherten Auftrags werden weder verändert noch gelöscht, solange er auf sie verweist;
-den Verweis lösen hier nur Umstellung und Verwerfen nach Secret-Treffer, jeweils in einem State-Commit.
+After a complete, checked download, the sync stores a durable job and never starts `ffmpeg`.
+Raw files of a stored job are neither changed nor deleted while it references them;
+only switching and discarding after a secret hit release the reference here, each in one state commit.
 """
 
 import hashlib
@@ -27,7 +27,7 @@ def _now() -> datetime:
 
 
 def source_content(quellpfad: str, hashes: list[str]) -> str:
-    """ViMP und direkte Videos: SHA-256 der einen Rohdatei; YouTube: Digest über alle Spuren in Reihenfolge."""
+    """ViMP and direct videos: SHA-256 of the single raw file; YouTube: digest over all tracks in order."""
     if quellpfad.startswith("youtube/"):
         canonical = json.dumps(["youtube-quellinhalt-v1", list(hashes)], ensure_ascii=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("ascii")).hexdigest()
@@ -56,7 +56,7 @@ def inputs_valid(loader, job: dict) -> bool:
 
 
 def _remove(loader, k: str) -> None:
-    """Auftrag und Eingabe-`teile` in einem State-Commit entfernen, Rohdateien erst danach löschen."""
+    """Remove the job and the input `teile` in one state commit, delete raw files only afterwards."""
     s = status.load(loader.storage)
     job = s.kodierung.pop(k, None)
     if job is None:
@@ -70,7 +70,7 @@ def _remove(loader, k: str) -> None:
 
 
 def check_job(loader, k: str) -> None:
-    """Cachetreffer eines offenen Auftrags: Secretprüfung nur lesend; ein Treffer entfernt den Auftrag."""
+    """Cache hit of an open job: secret check read-only; a hit removes the job."""
     try:
         for e in loader.state.kodierung[k]["eingaben"]:
             loader.storage.check_part(_part(loader, e))
@@ -80,10 +80,10 @@ def check_job(loader, k: str) -> None:
 
 
 def confirm_byte_identical(loader, downloads, destination: Path, spuren) -> bool:
-    """YouTube (§7.1, D61): bestätigter, intakter Eintrag mit gleichem Quellinhalt → kein Auftrag.
+    """YouTube (§7.1, D61): confirmed, intact entry with the same source content → no job.
 
-    Die neuen Spurdaten werden übernommen, das Ziel bleibt (Bytes und mtime). Mit offenem Auftrag für das Ziel
-    entscheidet `reihe_ein`, damit kein älterer Auftrag die bestätigte Fassung später überschreibt.
+    The new track data is taken over, the target stays (bytes and mtime). With an open job for the target,
+    `enqueue` decides, so that no older job later overwrites the confirmed version.
     """
     old = loader.entry(destination)
     if old is None or not old.kodiert or loader.open_job(destination, copies=True) is not None:
@@ -101,17 +101,17 @@ def confirm_byte_identical(loader, downloads, destination: Path, spuren) -> bool
 
 def enqueue(loader, downloads, destination: Path, *, kurs: int, cmid: int | None, audio: str | None = None,
               duration=None, spuren=()) -> str:
-    """Auftrag nach vollständigem, geprüftem Download speichern oder einen offenen umstellen (§4.4, §7.1)."""
+    """Store a job after a complete, checked download or switch an open one (§4.4, §7.1)."""
     inputs = [r.entry_key for r in downloads]
     content = source_content(downloads[0].quellpfad, [loader.state.teile[k]["sha256"] for k in inputs])
-    # Auch ein Auftrag, der das Ziel als Kopie führt, ist derselbe Auftrag (MZ-R1: umgekehrte Linkreihenfolge).
+    # A job that holds the target as a copy is the same job, too (MZ-R1: reversed link order).
     open = loader.open_job(destination, copies=True)
     if open is not None:
         old_k, old = open
         if old["eingaben"] == inputs:
             return old_k
         if old["quellinhalt_sha256"] == content and inputs_valid(loader, old):
-            # Gleicher Quellinhalt: neue Rohdateien verwerfen, der Auftrag bleibt samt `seit`.
+            # Same source content: discard the new raw files, the job stays including `seit`.
             for r in downloads:
                 loader.remove(r)
             return old_k
@@ -121,9 +121,9 @@ def enqueue(loader, downloads, destination: Path, *, kurs: int, cmid: int | None
     r = downloads[0]
     copies = []
     if open is not None:
-        # Das neue Hauptziel verlässt die Kopien, ein bisheriges anderes Hauptziel wird Kopie.
+        # The new main target leaves the copies; a previous different main target becomes a copy.
         rel = _rel(loader, destination)
-        # Ein kaputter Auftrag ohne Teil-Eintrag hat kein bekanntes Hauptziel; er wird nur ersetzt (§7.1, MZ-R8).
+        # A broken job without a part entry has no known main target; it is only replaced (§7.1, MZ-R8).
         main = (loader.state.teile.get(open[1]["eingaben"][0]) or {}).get("ziel")
         copies = [dict(k) for k in open[1]["kopien"] if k["ziel"] != rel]
         if main is not None and main != rel:
@@ -150,7 +150,7 @@ def enqueue(loader, downloads, destination: Path, *, kurs: int, cmid: int | None
         for e in old_items:
             s.teile.pop(e, None)
     s.kodierung[inputs[0]] = job
-    status.save(loader.storage, s)  # ein Commit: neuer Auftrag, alter Auftrag und alte teile weg
+    status.save(loader.storage, s)  # one commit: new job, old job and old teile gone
     loader.state = s
     for e in old_items:
         loader.storage.delete_part(_part(loader, e))
@@ -158,7 +158,7 @@ def enqueue(loader, downloads, destination: Path, *, kurs: int, cmid: int | None
 
 
 def add_copy(loader, k: str, destination: Path, kurs: int, cmid: int | None) -> bool:
-    """Weiteres Ziel derselben offenen YouTube-Quelle; False, wenn dort schon ein intakter gleicher Eintrag liegt."""
+    """Another target of the same open YouTube source; False if an intact identical entry is already there."""
     job = loader.state.kodierung[k]
     entry = loader.entry(destination)
     if (entry is not None and entry.quellinhalt_sha256 == job["quellinhalt_sha256"]
@@ -179,7 +179,7 @@ def _ids(m) -> list[int]:
 
 
 def encoding_state(u, kurse, *, pilot: bool = False) -> Area:
-    """Warteschlange, Dienststand und Gemeldet-Marke für die ausgewerteten Kurse (Plan §4.3a, §7.3)."""
+    """Queue, service state and reported marker for the evaluated courses (plan §4.3a, §7.3)."""
     kurse = set(kurse)
     s = status.load(u.storage)
     state_now = status.load_service_state(u.storage)

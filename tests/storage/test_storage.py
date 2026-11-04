@@ -1,4 +1,4 @@
-"""Ablage: einziger Schreibweg (Plan §2.3, §2.4; T-14, T-15 Teil A)."""
+"""Storage: the only write path (plan §2.3, §2.4; T-14, T-15 part A)."""
 
 import hashlib
 import io
@@ -161,12 +161,12 @@ def test_find_and_place_rename_reorder_move(storage, root):
     old = storage.place(data / "WS2026-27" / "Kurs__7" / "01_Alt__s3" / "02_Blatt__m42", "__m42")
     storage.write(old / "blatt.pdf", b"pdf")
     inode = (old / "blatt.pdf").stat().st_ino
-    # umbenennen und umsortieren
+    # rename and reorder
     new = data / "WS2026-27" / "Kurs__7" / "01_Alt__s3" / "05_Blatt neu__m42"
     assert storage.find("__m42", data) == old
     assert storage.place(new, "__m42") == new
     assert not old.exists()
-    # in anderen Abschnitt und anderes Semester verschieben
+    # move into another section and another semester
     further = data / "SS2027" / "Kurs neu__7" / "02_Anderer__s9" / "01_Blatt neu__m42"
     assert storage.place(further, "__m42") == further
     assert (further / "blatt.pdf").stat().st_ino == inode
@@ -187,9 +187,9 @@ def test_submission_dir_and_protection(storage, root):
     dir = storage.submission_dir("WS2026-27", "Analysis", 7, "Blatt 1", 42)
     assert dir == submissions / "WS2026-27" / "Analysis__7" / "Blatt 1__m42"
     assert dir.is_dir()
-    (dir / "meine_loesung.pdf").write_bytes(b"eigene Arbeit")  # vom Nutzer
+    (dir / "meine_loesung.pdf").write_bytes(b"eigene Arbeit")  # by the user
     before = _tree(submissions)
-    # zweimal, Kurs umbenannt, anderes Semester: nichts Neues
+    # twice, course renamed, other semester: nothing new
     assert storage.submission_dir("WS2026-27", "Analysis", 7, "Blatt 1", 42) == dir
     assert storage.submission_dir("WS2026-27", "Analysis neu", 7, "Blatt eins", 42) == dir
     assert storage.submission_dir("SS2027", "Analysis", 7, "Blatt 1", 42) == dir
@@ -204,7 +204,7 @@ def test_submission_dir_and_protection(storage, root):
         with pytest.raises(SubmissionsProtected):
             attempt()
     assert _tree(submissions) == before
-    # neuer Abgabeordner im umbenannten Kurs landet im vorhandenen Kursordner
+    # new submission folder in the renamed course ends up in the existing course folder
     second = storage.submission_dir("WS2026-27", "Analysis neu", 7, "Blatt 2", 43)
     assert second == submissions / "WS2026-27" / "Analysis__7" / "Blatt 2__m43"
 
@@ -236,7 +236,7 @@ def test_write_json_checks_values_before_the_serialization(storage, root, regist
 
 
 def test_stream_with_html_entities_over_chunk_boundary(storage, root, register):
-    secret = secrets.token_urlsafe(18)  # 24 Byte, kodiert 216 Byte
+    secret = secrets.token_urlsafe(18)  # 24 bytes, encoded 216 bytes
     register.remember(secret)
     kodiert = "".join(f"&#{ord(z):07d};" for z in secret).encode()
     destination = root / "data" / "k" / "seite.html"
@@ -249,12 +249,12 @@ def test_stream_with_html_entities_over_chunk_boundary(storage, root, register):
 def test_temp_file_contains_before_the_next_chunk_no_secret(storage, root, register):
     secret = secrets.token_urlsafe(18)
     register.remember(secret)
-    kodiert = "".join(f"&#{ord(z)};" for z in secret)[:-1]  # letzte Entität ohne Semikolon: noch offen
+    kodiert = "".join(f"&#{ord(z)};" for z in secret)[:-1]  # last entity without semicolon: still open
     dir = root / "data" / "k"
     seen = []
 
     def stream():
-        yield b"<p>" + b"f" * 70000 + kodiert.encode()  # > Schreibpuffer: Freigegebenes liegt sofort auf der Platte
+        yield b"<p>" + b"f" * 70000 + kodiert.encode()  # > write buffer: released data is on disk immediately
         for temp in dir.glob(".tmp-*"):
             seen.append(temp.read_bytes())
         yield b"x</p>"
@@ -283,7 +283,7 @@ def test_stream_with_full_percent_encoded_secret_over_chunk_boundary(storage, ro
     ("beide", "variantenfund_und_kodierung_grenze"),
 ])
 def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, register, log, mode, kind, comparison):
-    # Hexzeichen erlauben den gleichzeitigen Fund erst nach dem ersten Resume-Chunk.
+    # Hex characters allow the simultaneous match only after the first resume chunk.
     secret = b"deadbeefcafebabe"
     register.remember(secret)
     boundary = b"&#x" + b"0" * (MAX_PENDING - 3)
@@ -294,7 +294,7 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
     if mode == "strom":
         storage.write(destination, b"alt")
     elif mode == "resume":
-        destination.write_bytes(payload)  # Synthetischer ungepruefter Altbestand.
+        destination.write_bytes(payload)  # Synthetic unchecked old inventory.
     with pytest.raises(SecretInOutput) as info:
         if mode == "strom":
             storage.write_stream(destination, [payload])

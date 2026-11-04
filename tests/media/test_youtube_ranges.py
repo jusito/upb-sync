@@ -90,10 +90,10 @@ def test_follow_up_piece_must_version_and_exact_area_bind(case, mode):
     assert not (a.root / "data/x.mp4").exists()
 
 
-# Plan Medien-zweistufig §10 (M20, M21): ersetzt den Einantwort-Fallback ohne starken ETag.
+# Plan Medien-zweistufig §10 (M20, M21): replaces the single-response fallback without a strong ETag.
 
 def _open_counter(n, monkeypatch):
-    """Zählt, wie viele Y3-Antworten beim Senden einer neuen noch offen sind."""
+    """Counts how many Y3 responses are still open when a new one is sent."""
     replies, concurrent = [], []
     original = n.client.send
 
@@ -124,7 +124,7 @@ def test_head_round_per_track_a_byte_never_two_open_unchanged_without_body(case,
         ("137", "bytes=0-0"), ("140", "bytes=0-0"), ("137", "bytes=0-299"), ("140", "bytes=0-199")]
     assert all(r.header["Accept-Encoding"] == "identity" for r in n.server.requests)
     assert max(concurrent) == 0
-    # Unverändert und Ziel intakt: nur die Kopfrunde, kein Medienbody.
+    # Unchanged and destination intact: only the head round, no media body.
     a.write(destination, b"kodiert")
     l.state.dateien = [FileEntry("youtube/" + VIDEO_A, None, 300, None, sha256(destination), "data/x.mp4", True, vs)]
     before = len(n.server.requests)
@@ -153,7 +153,7 @@ def test_server_caps_replies_over_10_mib_anyway_complete(case):
         r = normal(req)
         m = re.fullmatch(r"bytes=([0-9]+)-([0-9]*)", req.header.get("Range", ""))
         if m is None or not m[2] or int(m[2]) - int(m[1]) + 1 > PIECE:
-            r.abort_after = PIECE // 2  # beobachtete Kappung langer Einzelantworten
+            r.abort_after = PIECE // 2  # observed capping of long single responses
         return r
 
     set(n, caps)
@@ -324,10 +324,10 @@ def test_version_diagnosis_distinguishes_transferred_byte_count(case, monkeypatc
     def reply(_):
         nonlocal nr
         nr += 1
-        if nr == 1:  # Kopfrunde korrekt
+        if nr == 1:  # head round correct
             return httpx.Response(206, headers={'ETag':'"v1"', 'Content-Range':'bytes 0-0/10'},
                                   stream=httpx.ByteStream(b'x'))
-        # Starker Validator und vollständiges Stück; Bodymenge absichtlich falsch.
+        # Strong validator and complete piece; body size deliberately wrong.
         return httpx.Response(206, headers={'ETag':'"v1"', 'Content-Range':'bytes 0-9/10'},
                               stream=httpx.ByteStream(b'x'*length))
 

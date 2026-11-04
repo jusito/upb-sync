@@ -1,5 +1,5 @@
 #!/opt/venv/bin/python
-"""Compose-Auswahl validieren, dann die unveränderte fachliche CLI übernehmen."""
+"""Validate the Compose selection, then hand over to the unchanged domain CLI."""
 
 import os
 import re

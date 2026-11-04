@@ -1,4 +1,4 @@
-"""CLI: Hilfe, Aufruffehler, leere Adapter, fehlendes Secret, Ausnahmen, Abbruch, --dry-run."""
+"""CLI: help, call errors, empty adapters, missing secret, exceptions, abort, --dry-run."""
 
 import json
 import os
@@ -144,7 +144,7 @@ def test_dry_run_writes_nothing(root, monkeypatch):
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, writes)
-    (root / "state" / ".sperre").write_bytes(b"")  # Ablagesperre vorab angelegt (Plan Medien-zweistufig M17)
+    (root / "state" / ".sperre").write_bytes(b"")  # storage lock created beforehand (plan Medien-zweistufig M17)
     assert cli.main(["--quelle", "uni-web", "--dry-run"]) == 0
     assert list((root / "data").iterdir()) == []
     assert [p.name for p in (root / "state").iterdir()] == [".sperre"]
@@ -176,7 +176,7 @@ def test_not_writable_directory_is_preparation_error_4(root, capsys, name):
 def test_config_must_only_be_readable(root):
     (root / "config").chmod(0o555)
     try:
-        assert cli.main(["--quelle", "uni-web"]) == 1  # Quellenfehler, kein Vorbereitungsfehler
+        assert cli.main(["--quelle", "uni-web"]) == 1  # source error, not a preparation error
     finally:
         (root / "config").chmod(0o755)
 
@@ -257,7 +257,7 @@ def test_operator_env_invalid_before_transport(root, monkeypatch, tmp_path):
     assert cli.main(['--quelle','panda'])==4
 
 
-# Ablagesperre je Lauf (Plan Medien-zweistufig §5, M7)
+# storage lock per run (plan Medien-zweistufig §5, M7)
 
 def _tree(root):
     return {str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None) for p in sorted(root.rglob("*"))}
@@ -289,7 +289,7 @@ def test_occupied_storage_lock_exit_4_after_ten_minutes_before_log_and_request(r
     finally:
         holder.release()
     assert time_of_day["jetzt"] == 600 and time_of_day["schlaefe"] == 600
-    assert _tree(root) == before  # Δ0: kein Log, kein State
+    assert _tree(root) == before  # Δ0: no log, no state
     assert "fehler=ablage_gesperrt" in capsys.readouterr().err
 
 
@@ -301,7 +301,7 @@ def test_sync_waits_only_the_duration_one_takeover(root, monkeypatch):
 
     def sleep(s):
         time_of_day["jetzt"] += s
-        if time_of_day["jetzt"] >= 3:  # der Dienst gibt nach seinem Commit frei
+        if time_of_day["jetzt"] >= 3:  # the service releases after its commit
             holder.release()
 
     monkeypatch.setattr(lock, "_clock", lambda: time_of_day["jetzt"])
@@ -326,10 +326,10 @@ def test_run_holds_storage_lock_until_end(root, monkeypatch, dry):
     _set_source(monkeypatch, check)
     assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if dry else [])]) == 0
     assert held == [True]
-    lock.take(root, wait_time=0).release()  # nach dem Lauf frei
+    lock.take(root, wait_time=0).release()  # released after the run
 
 
-# Kodierstand im CLI-Lauf (Plan Medien-zweistufig §7.2, §7.3; M5, M6)
+# encoding state in the CLI run (plan Medien-zweistufig §7.2, §7.3; M5, M6)
 
 def test_pending_files_per_course_logged(root, monkeypatch):
     class Panda:
@@ -353,7 +353,7 @@ def test_pending_files_per_course_logged(root, monkeypatch):
 
 @pytest.mark.parametrize("quelle", ["uni-web", "paul"])
 def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatch, tmp_path_factory, quelle):
-    """MZ-R3: nur PANDA-Läufe setzen `kodiermeldungen` (Plan Medien-zweistufig §4.3a)."""
+    """MZ-R3: only PANDA runs set `kodiermeldungen` (plan Medien-zweistufig §4.3a)."""
     from panda_sync.storage import state as status
     from panda_sync.storage.storage import Storage
     from panda_sync.output.log import Log
@@ -375,7 +375,7 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
         return json.dumps(unparsed["kodiermeldungen"], sort_keys=True).encode()
 
     before = marker()
-    # Produktive Quelle; das Netz scheitert, der Lauf endet trotzdem regulär.
+    # Productive source; the network fails, the run still ends regularly.
     monkeypatch.setattr("panda_sync.net.transport.Transport.send",
                         lambda *a, **kw: (_ for _ in ()).throw(NetError("timeout")))
     credentials = tmp_path_factory.mktemp("secret") / "uni_zugang"

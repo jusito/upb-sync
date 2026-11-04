@@ -1,4 +1,4 @@
-"""Version 1 von termine.json und stundenplan.json; strikter Leser."""
+"""Version 1 of termine.json and stundenplan.json; strict reader."""
 
 from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
@@ -84,7 +84,7 @@ class TimePoint:
             _text(self.raw_text)
 
     def _comparison(self):
-        # datetime vergleicht bei gleicher tzinfo fold=0 und fold=1 als gleich.
+        # With equal tzinfo, datetime compares fold=0 and fold=1 as equal.
         return (self.start.astimezone(UTC), self.finish.astimezone(UTC) if self.finish else None,
                 self.ambiguous, self.raw_text)
 
@@ -255,7 +255,7 @@ def from_json(unparsed):
         if type(unparsed['version']) is not int or unparsed['version'] != 1 or not isinstance(unparsed['termine'], list):
             raise ValueError('Schema-Version')
         cal_events = tuple(Event.from_json(t) for t in unparsed['termine'])
-        to_json(cal_events)  # einschließlich Eindeutigkeit
+        to_json(cal_events)  # including uniqueness
         return tuple(sorted(cal_events, key=sort_key))
     except (TypeError, KeyError, OverflowError) as exc:
         raise ValueError('Termin-JSON') from exc

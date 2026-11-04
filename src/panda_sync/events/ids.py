@@ -1,4 +1,4 @@
-"""Quellidentität; Anzeigenamen sind ausschließlich bei vorläufigen Prüfungen Teil der ID."""
+"""Source identity; display names are part of the ID only for provisional exams."""
 
 import re
 import unicodedata

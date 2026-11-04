@@ -1,4 +1,4 @@
-"""Ablagesperre und Dienstsperre (Plan Medien-zweistufig §5, M7, M10)."""
+"""Storage lock and service lock (plan Medien-zweistufig §5, M7, M10)."""
 
 import fcntl
 import os
@@ -63,7 +63,7 @@ def test_occupied_waits_each_second_until_ten_minutes(root, time_of_day):
     assert time_of_day.now == 600
     assert set(time_of_day.sleeps) == {1.0} and len(time_of_day.sleeps) == 600
     assert len(seen) == 600
-    # Nach dem Abbruch hält der Wartende keinen Deskriptor mehr.
+    # After the abort the waiter holds no descriptor anymore.
     assert _free(root / "state" / ".sperre")
 
 
@@ -75,8 +75,8 @@ def test_waiting_gets_lock_after_release(root, time_of_day):
             first.release()
 
     with lock.take(root, on_wait=release):
-        assert time_of_day.now == 31  # Freigabe im 30. Wartezyklus, nächster Versuch eine Sekunde später
-    first.release()  # doppelte Freigabe ist harmlos
+        assert time_of_day.now == 31  # release in the 30th wait cycle, next attempt one second later
+    first.release()  # double release is harmless
 
 
 def test_service_waits_without_time_limit_in_own_tick(root, time_of_day):
@@ -91,7 +91,7 @@ def test_service_waits_without_time_limit_in_own_tick(root, time_of_day):
         with pytest.raises(Stop):
             lock.take(root, lock.SERVICE, wait_time=None, tick=5, on_wait=stop)
     assert set(time_of_day.sleeps) == {5}
-    # Dienstsperre und Ablagesperre sind getrennte Dateien.
+    # Service lock and storage lock are separate files.
     with lock.take(root, lock.SERVICE), lock.take(root):
         assert (root / "state" / ".kodierdienst.sperre").is_file()
 

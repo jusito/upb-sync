@@ -1,4 +1,4 @@
-"""Vollständig gelesene Zeitfenster und Aktivitäten, unabhängig von Löschfreigaben."""
+"""Completely read time windows and activities, independent of deletion releases."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -44,7 +44,7 @@ def covers(coverage: Coverage, cal_event):
     if isinstance(cal_event.zeit, Date):
         range_start = datetime.combine(cal_event.zeit.start, time(), BERLIN).astimezone(UTC)
         finish = datetime.combine(cal_event.zeit.finish+timedelta(days=1), time(), BERLIN).astimezone(UTC)
-        # Benachbarte Monate decken gemeinsam einen mehrtägigen Termin.
+        # Adjacent months together cover a multi-day event.
         rest = range_start
         for interval in sorted(coverage, key=lambda i:i.from_):
             if interval.from_ > rest:

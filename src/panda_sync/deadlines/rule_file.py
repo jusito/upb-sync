@@ -1,4 +1,4 @@
-"""Strikte, ausschließlich mit SafeLoader gelesene Fristen-Regeldatei."""
+"""Strict deadline rule file, read exclusively with SafeLoader."""
 import re
 from dataclasses import dataclass
 from datetime import date, time

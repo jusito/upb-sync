@@ -1,8 +1,8 @@
-"""Einzige Stelle mit Netzzugriff. Nimmt nur `GepruefterRequest` an.
+"""The only place with network access. Accepts only `CheckedRequest`.
 
-`httpx.HTTPTransport` direkt, ohne `httpx.Client`: kein Cookie-Jar, keine
-automatischen Redirects, keine Retries (`retries=0`, N-18), kein Proxy und keine
-TLS-Einstellungen aus der Umgebung (`trust_env=False`).
+`httpx.HTTPTransport` directly, without `httpx.Client`: no cookie jar, no
+automatic redirects, no retries (`retries=0`, N-18), no proxy and no
+TLS settings from the environment (`trust_env=False`).
 """
 
 import httpx

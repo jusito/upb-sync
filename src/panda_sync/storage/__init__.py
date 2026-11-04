@@ -1,1 +1,1 @@
-"""Ablage: Pfade, einziger Schreibweg nach data/, abgaben/ und state/."""
+"""Storage: paths, the only write path to data/, abgaben/ and state/."""

@@ -1,4 +1,4 @@
-"""PANDA-Antworten für den bestehenden Loopback-Testserver; keine echten Secrets."""
+"""PANDA responses for the existing loopback test server; no real secrets."""
 
 import json
 import secrets
@@ -73,7 +73,7 @@ def ajax_calls(server):
 
 
 class PandaScenario:
-    """Synthetisch rekonstruierter konsistenter Lauf; reale Snapshotabweichungen bleiben separat."""
+    """Synthetically reconstructed consistent run; real snapshot deviations stay separate."""
 
     def __init__(self, routes, *, four=True, subtopics=False):
         self.r = routes

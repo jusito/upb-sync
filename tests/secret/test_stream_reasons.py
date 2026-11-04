@@ -1,4 +1,4 @@
-"""Feste Stromdiagnosen unterscheiden Musterfund, Kodierungsgrenze und beides."""
+"""Fixed stream diagnoses distinguish pattern match, encoding boundary and both."""
 
 import pytest
 

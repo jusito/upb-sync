@@ -1,4 +1,4 @@
-"""PANDA-Seiten nur nach positivem Struktur- und Identitätsnachweis lesen."""
+"""Read PANDA pages only after positive proof of structure and identity."""
 
 from bs4 import BeautifulSoup
 

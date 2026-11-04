@@ -1,4 +1,4 @@
-"""Uni-Web-Tabellen und die zwei fachlichen Fristenpanels; keine Requests."""
+"""Uni-Web tables and the two subject-specific deadline panels; no requests."""
 import hashlib
 import re
 from dataclasses import dataclass

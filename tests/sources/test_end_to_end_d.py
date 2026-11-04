@@ -1,4 +1,4 @@
-"""Produktive CLI im Unterprozess, ausschließlich über Loopback-Transport."""
+"""Productive CLI in a subprocess, exclusively via loopback transport."""
 import json,os,secrets,subprocess,sys
 from pathlib import Path
 import pytest
@@ -56,7 +56,7 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,quelle,d
     from urllib.parse import urlsplit,parse_qs
     if quelle=='uni-web':assert [urlsplit(a.path).path for a in testserver.requests]==['/zv/3-3/studienorganisation/termine/','/studium/paul-info/fristen-und-termine']
     else:
-        assert len(testserver.requests)==22  # 7 Login + 2 Listen + C4 + 6*(C5,C7).
+        assert len(testserver.requests)==22  # 7 login + 2 lists + C4 + 6*(C5,C7).
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
     logs=[json.loads(z) for p in (root/'logs').iterdir() for z in p.read_text().splitlines()]
@@ -66,7 +66,7 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,quelle,d
 
 
 def test_login_abort_prevents_subsequent_w1(tmp_path,testserver,paul_mock):
-    # PANDA im Gesamtquellenlauf wird gezielt übersprungen; PAUL und Uni-Web bleiben produktiv.
+    # PANDA is deliberately skipped in the all-sources run; PAUL and Uni-Web stay productive.
     code=CODE.replace('from panda_sync.cli import main','from panda_sync import cli\ncli.SOURCES.pop("panda")\nfrom panda_sync.cli import main')
     from unittest.mock import patch
     paul_mock.a3_status=200

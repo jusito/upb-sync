@@ -1,4 +1,4 @@
-"""Pfadbausteine (Notizen §2, spec.md §4): bereinigte Namen mit ID-Suffix."""
+"""Path building blocks (notes §2, spec.md §4): cleaned names with an ID suffix."""
 
 import hashlib
 import html
@@ -12,7 +12,7 @@ _ID_SUFFIX = re.compile(r"__([a-z]?)([0-9]+)$")
 
 
 def clean(name: str) -> str:
-    """Steuer- und Formatzeichen, `\\xa0`, weiche Trennstriche und doppeltes Escaping entfernen; `/` ersetzen."""
+    """Remove control and format characters, `\\xa0`, soft hyphens and double escaping; replace `/`."""
     text = name
     for _ in range(5):
         new = html.unescape(text)
@@ -40,7 +40,7 @@ def id_from_name(name: str) -> tuple[str, int] | None:
 
 
 def segment(name: str, prefix: str, source_id: int, *, nn: int | None = None) -> str:
-    """`[NN_]<bereinigt>__<praefix><id>`, höchstens 120 Byte; das Suffix bleibt immer erhalten."""
+    """`[NN_]<cleaned>__<prefix><id>`, at most 120 bytes; the suffix is always kept."""
     head = f"{nn:02d}_" if nn is not None else ""
     suffix = id_suffix(prefix, source_id)
     space = MAX_SEGMENT_BYTES - len(head.encode()) - len(suffix.encode())
@@ -49,6 +49,6 @@ def segment(name: str, prefix: str, source_id: int, *, nn: int | None = None) ->
 
 
 def collision(name: str, quellpfad: str) -> str:
-    """Namenskollision innerhalb einer Aktivität: `~<8 Hex>` aus dem SHA-256 des Quellpfads."""
+    """Name collision inside an activity: `~<8 hex>` from the SHA-256 of the source path."""
     stem, extension = os.path.splitext(name)
     return f"{stem}~{hashlib.sha256(quellpfad.encode('utf-8')).hexdigest()[:8]}{extension}"

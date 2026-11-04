@@ -1,7 +1,7 @@
-"""Gemeinsame Test-Infrastruktur.
+"""Shared test infrastructure.
 
-Netzsperre (autouse): Tests dürfen nur 127.0.0.1 erreichen. Jede andere
-Verbindung, auch eine DNS-Auflösung fremder Namen, schlägt fehl.
+Network block (autouse): tests may only reach 127.0.0.1. Every other
+connection, even a DNS lookup of foreign names, fails.
 """
 
 import io
@@ -62,7 +62,7 @@ def testserver():
 
 
 class NetEnvironment:
-    """Produktiver PolicyClient mit Test-Transport gegen den lokalen Server."""
+    """Productive PolicyClient with the test transport against the local server."""
 
     def __init__(self, server, log_dir):
         from helpers.policy_cases import base

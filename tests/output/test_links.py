@@ -1,4 +1,4 @@
-"""Kanonische Links nach spec.md §7.1."""
+"""Canonical links per spec.md §7.1."""
 
 import secrets
 

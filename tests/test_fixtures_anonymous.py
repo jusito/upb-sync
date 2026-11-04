@@ -1,4 +1,4 @@
-"""PAUL/Uni-Web-Fixtures enthalten ausschließlich technische Struktur und fiktive Daten."""
+"""PAUL/Uni-Web fixtures contain only technical structure and fictitious data."""
 import re
 from pathlib import Path
 

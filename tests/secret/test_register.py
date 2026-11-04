@@ -1,4 +1,4 @@
-"""SecretRegister: findet Secrets roh und in Kodierungsvarianten."""
+"""SecretRegister: finds secrets raw and in encoding variants."""
 
 import base64
 import html
@@ -14,7 +14,7 @@ from panda_sync.secret.register import SecretRegister, SecretTooShort
 
 @pytest.fixture
 def secret():
-    # Synthetisches Secret mit Zeichen, die in allen Kodierungen anders aussehen
+    # Synthetic secret with characters that look different in every encoding
     return "Gx/" + secrets.token_hex(8) + "&+ä<"
 
 
@@ -78,7 +78,7 @@ def test_short_secrets_are_not_silently_discarded(val):
 
 @pytest.fixture
 def special():
-    # Nicht hexadezimal, mit JSON-, HTML- und URL-Sonderzeichen
+    # Not hexadecimal, with JSON, HTML and URL special characters
     return 'q"' + secrets.token_urlsafe(6) + '\\/<&>+ %ä'
 
 
@@ -87,7 +87,7 @@ def test_json_escaped(special):
     r.remember(special)
     assert r.contains(json.dumps({"x": special}))
     assert r.contains(json.dumps({"x": special}, ensure_ascii=False))
-    assert r.contains(json.dumps({"x": special}).replace("/", "\\/"))  # PHP-Stil
+    assert r.contains(json.dumps({"x": special}).replace("/", "\\/"))  # PHP style
 
 
 def test_percent_codes_small_and_mixed(special):

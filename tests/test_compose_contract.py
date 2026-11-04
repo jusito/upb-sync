@@ -1,4 +1,4 @@
-"""Betriebsgrenzen bleiben in der aufgelösten Compose-Struktur sichtbar."""
+"""Operational limits stay visible in the resolved Compose structure."""
 
 from pathlib import Path
 import yaml
@@ -32,7 +32,7 @@ def test_bind_opt_in_touches_no_initializer_mounts():
     service=c['services']['encode-videos']
     assert [m['target'] for m in service['volumes']]==['/srv/panda/'+n for n in ('data','logs','state')]
     sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
-    assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # dieselben Hostpfade (V3)
+    assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # the same host paths (V3)
 
 
 def test_encoding_service_without_net_secrets_and_submissions():

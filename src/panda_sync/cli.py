@@ -1,8 +1,8 @@
-"""Einstieg `panda-sync`: Quellenauswahl, Lauf, Exit-Code, oberster Fehlerfang.
+"""Entry point `panda-sync`: source selection, run, exit code, top-level error handling.
 
-stdout bleibt leer außer bei `--help`. Fehler gehen nur als Code und `ort` ins
-Log, nie als Text (spec.md §7.1). Ungültiger Aufruf und fehlendes Secret enden
-mit 4 (Plan A-2), weil argparse' eigene 2 „zurückgestellt“ hieße.
+stdout stays empty except for `--help`. Errors go to the log only as code and
+`ort`, never as text (spec.md §7.1). An invalid call and a missing secret end
+with 4 (plan A-2), because argparse's own 2 would mean "deferred".
 """
 
 import argparse
@@ -54,7 +54,7 @@ class _CallError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):  # Nachricht kann Eingaben des Aufrufs enthalten: nie ausgeben
+    def error(self, message):  # The message can contain inputs of the call: never print it
         raise _CallError
 
 
@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
     if not _directories_ready(root, register):
         return EXIT_USAGE
-    # Nie zwei Syncs zugleich; der Kodierdienst nimmt sie nur für einen Commit (Plan Medien-zweistufig §5).
+    # Never two syncs at once; the encoding service takes the lock only for one commit (plan Medien-zweistufig §5).
     try:
         storage_lock = lock.take(root)
     except lock.Blocked:
@@ -137,7 +137,7 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
 
 
 def _directories_ready(root: Path, register: SecretRegister) -> bool:
-    """Schreib-/Leserechte vor Requests prüfen: Exit 4, kein interner Fehler."""
+    """Check write/read permissions before any request: exit 4, not an internal error."""
     message = Log.only_stderr(register, strict=False)
     ready = True
     for name in (*WRITABLE, *READABLE):
@@ -195,7 +195,7 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
     finally:
         transport.close()
 
-    if context.aborted is not None:  # D35, N-18: Abbruch ist immer Exit 1
+    if context.aborted is not None:  # D35, N-18: an abort always means exit 1
         log.event(stufe="fehler", fehler=context.aborted)
     code = exit_code(areas, error=context.aborted is not None)
     if not arguments.dry_run:

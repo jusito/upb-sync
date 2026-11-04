@@ -1,4 +1,4 @@
-"""Nur Metadatenextraktion durch yt-dlp; Medienbytes laden ausschließlich über Lader/Y3."""
+"""Only metadata extraction through yt-dlp; media bytes are loaded exclusively via Loader/Y3."""
 
 from urllib.parse import urlsplit
 from panda_sync.output.errors import ErrorCode

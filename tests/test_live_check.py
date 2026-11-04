@@ -157,7 +157,7 @@ def test_new_log_must_prove_exactly_own_run(facade, kind, expected):
 
 
 def test_present_old_log_no_confirmation_of_new_run(facade):
-    # Ein früherer erfolgreicher Aufruf hinterlässt ein gültiges Log.
+    # An earlier successful call leaves a valid log.
     env = {**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH']}
     args = [os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','panda','--kurs','980011']
     assert subprocess.run(args, cwd=facade, capture_output=True, env={**env,'FAKE_BELEG':'eigen'}, timeout=10).returncode == 0
@@ -190,7 +190,7 @@ assert modul['main'](['--quelle','panda','--kurs','980011','--bericht',sys.argv[
 
 def test_f_child_goes_through_ram_check_before_requests(facade):
     shutil.copy(ROOT/'scripts/runtime/start_sync.py', facade/'bin/panda-start')
-    # Der Image-Shebang ist absichtlich fest; Hosttest startet ihn über den Testinterpreter.
+    # The image shebang is fixed on purpose; the host test starts it via the test interpreter.
     p = facade/'bin/panda-start'
     p.write_text('#!'+os.sys.executable+'\n'+p.read_text().split('\n',1)[1])
     p.chmod(0o755)
@@ -228,7 +228,7 @@ sys.exit(modul['main'](['--quelle','paul']))
 
 
 def test_new_service_log_file_changes_the_f_report_not(facade):
-    """M14: `kodierung-<UTC>.log` passt nicht auf das Logmuster des F-Laufs."""
+    """M14: `kodierung-<UTC>.log` does not match the log pattern of the F run."""
     env = {**os.environ, 'PATH': str(facade/'bin')+os.pathsep+os.environ['PATH'], 'FAKE_BELEG': 'eigen'}
     args = [os.sys.executable, str(facade/'scripts/runtime/live_check.py'), '--quelle','panda','--kurs','980011']
     without = subprocess.run(args, cwd=facade, capture_output=True, text=True, env=env, timeout=10)

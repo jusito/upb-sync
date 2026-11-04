@@ -1,4 +1,4 @@
-"""Begrenzter ISO-BMFF-Leser; keine externen Programme und keine Medienpayload im RAM."""
+"""Bounded ISO BMFF reader; no external programs and no media payload in RAM."""
 
 import io
 import struct
@@ -37,7 +37,7 @@ def boxes(f, start, finish):
 
 
 def _aac_esds(payload):
-    # DecoderConfigDescriptor (tag 4) mit variabler Descriptorlänge und OTI 0x40.
+    # DecoderConfigDescriptor (tag 4) with variable descriptor length and OTI 0x40.
     for i, tag in enumerate(payload):
         if tag != 4:
             continue

@@ -1,4 +1,4 @@
-"""Einziger yt-dlp-Import und Request-Director; Audit ist ergänzender Schutz (AP E §2.5)."""
+"""The only yt-dlp import and request director; the audit hook is additional protection (AP E §2.5)."""
 
 import io
 import os
@@ -24,7 +24,7 @@ _INSTALLED = False
 
 
 class YoutubeNoFormat(Exception):
-    """Der gepinnte Extraktor oder die feste Formatwahl findet kein verwendbares Format."""
+    """The pinned extractor or the fixed format choice finds no usable format."""
 
 
 class YtdlpLock(Exception):
@@ -99,7 +99,7 @@ class PolicyRH(RequestHandler):
 
     def _check_extensions(self, extensions):
         super()._check_extensions(extensions)
-        # Das Cookie-Jar wird ausdrücklich nicht gelesen oder gesendet.
+        # The cookie jar is explicitly neither read nor sent.
         for k in ("cookiejar", "timeout", "keep_header_casing"):
             extensions.pop(k, None)
 
@@ -142,7 +142,7 @@ class PolicyRH(RequestHandler):
             raise RequestError("policy_oder_netz") from None
 
 
-# Keine freien Parameter: nur Extraktion, niemals Downloader/Postprozessor/JS/Plugins.
+# No free parameters: extraction only, never downloader/postprocessor/JS/plugins.
 class PandaYoutubeDL(YoutubeDL):
     def __init__(self, client, log):
         self._policy_client = client

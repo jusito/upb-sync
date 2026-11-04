@@ -1,8 +1,8 @@
-"""Zustandsbehaftete Secret-Erkennung über Chunk-Grenzen (Re-Review AP A, Blocker 1).
+"""Stateful secret detection across chunk boundaries (re-review AP A, blocker 1).
 
-Kodierungen können beliebig lang sein (HTML-Entitäten mit führenden Nullen), darum
-reicht kein fester Überlappungspuffer auf den Rohbytes: jede Sicht dekodiert
-fortlaufend und hält unvollständige Kodierungen am Chunk-Ende zurück.
+Encodings can be arbitrarily long (HTML entities with leading zeros), so
+a fixed overlap buffer on the raw bytes is not enough: every view decodes
+continuously and holds back incomplete encodings at the chunk end.
 """
 
 import json
@@ -16,7 +16,7 @@ from panda_sync.secret.register import SecretRegister
 
 @pytest.fixture
 def secret():
-    return secrets.token_urlsafe(18)  # 24 Byte
+    return secrets.token_urlsafe(18)  # 24 bytes
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def register(secret):
 
 def _encodings(secret: str) -> dict[str, bytes]:
     return {
-        "html_dezimal_gepolstert": "".join(f"&#{ord(z):07d};" for z in secret).encode(),  # 24 → 216 Byte
+        "html_dezimal_gepolstert": "".join(f"&#{ord(z):07d};" for z in secret).encode(),  # 24 → 216 bytes
         "html_hex_gemischt": "".join(f"&#X{ord(z):04x};" for z in secret).encode(),
         "html_ohne_semikolon": "".join(f"&#{ord(z)}" for z in secret).encode(),
         "prozent_klein": "".join(f"%{b:02x}" for b in secret.encode()).encode(),
@@ -82,7 +82,7 @@ def test_json_escape_over_boundary(register, secret):
 def test_released_is_only_checked_part(register, secret):
     from panda_sync.secret.register import SecretInStream
 
-    kodiert = "".join(f"&#{ord(z)};" for z in secret)[:-1].encode()  # letzte Entität ohne Semikolon
+    kodiert = "".join(f"&#{ord(z)};" for z in secret)[:-1].encode()  # last entity without semicolon
     checker = register.stream_checker()
     released = checker.release(b"<p>" + kodiert)
     assert not register.contains(released)

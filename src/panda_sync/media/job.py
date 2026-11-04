@@ -1,4 +1,4 @@
-"""Öffentliche Übergabe von B an die Medienverarbeitung (D50)."""
+"""Public handover from B to media processing (D50)."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -25,6 +25,6 @@ class MediaLink:
 @dataclass(frozen=True)
 class MediaResult:
     complete: bool
-    dateien: frozenset[Path]  # von diesem Lauf bestätigt
+    dateien: frozenset[Path]  # confirmed by this run
     error: tuple[ErrorCode, ...]
-    pending: frozenset[Path] = frozenset()  # Ziele und Kopien mit offenem Kodierauftrag (Plan Medien-zweistufig §7.2)
+    pending: frozenset[Path] = frozenset()  # Targets and copies with an open encoding job (plan Medien-zweistufig §7.2)

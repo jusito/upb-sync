@@ -1,4 +1,4 @@
-"""Kodierdienst als Prozess (Plan Medien-zweistufig §5, §6.2; M10, M12): Sperren, SIGTERM, SIGKILL."""
+"""Encoding service as a process (plan Medien-zweistufig §5, §6.2; M10, M12): locks, SIGTERM, SIGKILL."""
 
 import hashlib
 import json
@@ -111,7 +111,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
             wait_until(lambda: load(_Storage(root).storage).kodierung == {})
             wait_until(lambda: any('"dienst_wartet"' in p.read_text() for p in (root / "logs").iterdir()))
             assert finish(first) == 0
-            time.sleep(0.5)  # der zweite übernimmt die Dienstsperre und findet nichts mehr
+            time.sleep(0.5)  # the second one takes over the service lock and finds nothing left
         finally:
             assert finish(second) == 0
     finally:
@@ -125,7 +125,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
     assert len(logs) == 2 and all(p.name.startswith("kodierung-") for p in logs)
     waits = sorted(sum(json.loads(z).get("schritt") == "dienst_wartet" for z in p.read_text().splitlines())
                     for p in logs)
-    assert waits == [0, 1]  # nur der zweite Dienst wartet, und meldet es einmal
+    assert waits == [0, 1]  # only the second service waits, and reports it once
 
 
 def test_sigkill_during_ffmpeg_releases_locks(root, fake_ffmpeg, clips):
@@ -136,7 +136,7 @@ def test_sigkill_during_ffmpeg_releases_locks(root, fake_ffmpeg, clips):
         wait_until(lambda: fake_ffmpeg.starts())
         assert not is_free(root, lock.SERVICE)
         finish(service, signal.SIGKILL)
-        # Das verwaiste Fake-ffmpeg läuft weiter, hält aber keinen Sperr-Deskriptor.
+        # The orphaned fake ffmpeg keeps running but holds no lock descriptor.
         os.kill(fake_ffmpeg.starts()[0]["pid"], 0)
         assert is_free(root, lock.STORAGE) and is_free(root, lock.SERVICE)
         assert not any(".sperre" in fd for fd in fake_ffmpeg.starts()[0]["fds"])
@@ -177,7 +177,7 @@ def test_sigterm_on_wait_on_storage_lock(root, fake_ffmpeg, clips):
     service = start(root, fake_ffmpeg)
     try:
         wait_until(lambda: fake_ffmpeg.starts())
-        time.sleep(1.0)  # fertige Ausgabe wartet auf die Sperre
+        time.sleep(1.0)  # finished output waits for the lock
         assert finish(service) == 0
     finally:
         holder.release()

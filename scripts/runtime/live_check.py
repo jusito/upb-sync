@@ -1,5 +1,5 @@
 #!/opt/venv/bin/python
-"""Image-Einstieg: ein CLI-Quelllauf oder reine Auswertung eines vorhandenen Logs."""
+"""Image entry point: one CLI source run or a pure evaluation of an existing log."""
 
 import argparse
 import json
@@ -53,7 +53,7 @@ def _source_run(arguments, root, run):
         command.extend(['--kurs', str(arguments.kurs)])
     if arguments.dry_run:
         command.append('--dry-run')
-    # Handler stehen vor dem Start: auch ein Signal während Popen bleibt beim eigenen Kind.
+    # Handlers are installed before the start: even a signal during Popen stays with our own child.
     received, process = [], None
     def forward(number, frame):
         received.append(number)
@@ -63,7 +63,7 @@ def _source_run(arguments, root, run):
     try:
         if received:
             return 128+received[0]
-        # Externe Ausgabe ist kein Belegkanal: niemals mitschneiden oder weiterreichen.
+        # External output is not an evidence channel: never capture or pass it on.
         with subprocess.Popen(command, cwd=root, env={**os.environ, 'PANDA_LAUF_ID': run},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
             if received:
@@ -99,13 +99,13 @@ def main(argv=None):
             try:
                 new = _logs(root)-before
             except OSError:
-                # Fehlender Nachweis darf den bereits erhaltenen Fehler-/Signalstatus nicht ersetzen.
+                # Missing evidence must not replace an error/signal status already received.
                 new = set()
             report = evaluate(next(iter(new)) if len(new)==1 else None, quelle=a.quelle, kurs=a.kurs, run=run)
             if report.get('exit_code') != code:
                 report['vollstaendig'] = False
                 report['fehler'] = sorted(set(report['fehler']) | {ErrorCode.REPORT_INCOMPLETE.value})
-            # Fehler-/Signalstatus des Quelllaufs bleibt erhalten. Fehlender Beleg kann Erfolg nicht bestätigen.
+            # The error/signal status of the source run is kept. Missing evidence cannot confirm success.
             if code == 0 and not report['vollstaendig']:
                 code = 1
         print(json.dumps(report, ensure_ascii=True, allow_nan=False))

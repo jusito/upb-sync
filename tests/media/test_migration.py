@@ -1,7 +1,7 @@
-"""Migration ohne eigenen Schritt (Plan Medien-zweistufig §4.5; M19).
+"""Migration without a dedicated step (plan Medien-zweistufig §4.5; M19).
 
-Ausgangsstand wie 131b068 nach einem Encoderfehler: vollständiger ViMP-Quellcache in `teile`, kein Auftrag,
-kein Kodierdienststand. Der erste neue Lauf übernimmt ihn ohne ViMP-Body und reiht ein; der Dienst kodiert.
+Starting point as in 131b068 after an encoder error: complete ViMP source cache in `teile`, no job,
+no encoding service state. The first new run takes it over without a ViMP body and queues it; the service encodes.
 """
 
 import json
@@ -41,7 +41,7 @@ def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips,
         return url
 
     destination = tmp_path / "data/kurs/video.mp4"
-    # Alter Lauf: Quelle vollständig geladen, Kodierung gescheitert, Cache bleibt.
+    # Old run: source fully loaded, encoding failed, cache remains.
     Loader(net.client, a, load(a)).load(page(), 1, destination, quellpfad="vimp/m106", resumption=False)
     unparsed = json.loads((tmp_path / "state/state.json").read_text())
     assert "kodierung" not in unparsed and len(unparsed["teile"]) == 1 and next(iter(unparsed["teile"].values()))["vollstaendig"]
@@ -61,7 +61,7 @@ def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips,
     u = Environment(net.client, net.context, a, net.log, net.register, False)
     r = process([MediaLink(Kind.VIMP, V1_URL, 1, destination.parent, 106)], u)
     assert r.complete and r.pending == {destination}
-    assert was_read == []  # kein ViMP-Body
+    assert was_read == []  # no ViMP body
     s = load(a)
     (k,) = s.kodierung
     assert s.kodierung[k]["eingaben"] == list(unparsed["teile"])

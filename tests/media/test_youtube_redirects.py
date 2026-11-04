@@ -1,4 +1,4 @@
-"""Redirects in allen Y3-Abrufphasen; Ressourcen- und Versionsbindung bleiben strikt."""
+"""Redirects in all Y3 fetch phases; resource and version binding stay strict."""
 
 from urllib.parse import urlsplit
 
@@ -55,7 +55,7 @@ def test_first_and_follow_up_ranges_follow_original_source_without_extra_probes(
     route(n,TARGET,range_route(payload))
     ds, vs, equal = load(l,a,payload)
     assert not equal and ds[0].part.read_bytes() == payload
-    assert len(n.server.requests) == (6 if multiple else 4)  # Kopfrunde plus Stücke, je Redirect und Ziel
+    assert len(n.server.requests) == (6 if multiple else 4)  # head round plus pieces, each with redirect and destination
     assert vs[0]['quellidentitaet'] != _source_identity(SOURCE,PATH,'137')
     for nr in range(0,len(n.server.requests),2):
         x,y = n.server.requests[nr:nr+2]
@@ -64,7 +64,7 @@ def test_first_and_follow_up_ranges_follow_original_source_without_extra_probes(
 
 
 def test_without_etag_pieces_bound_to_redirect_destination_of_head(case):
-    """Plan Medien-zweistufig §10 (M21): ersetzt den Einantwort-Fallback; Kopf und Stücke enden am selben Ziel."""
+    """Plan Medien-zweistufig §10 (M21): replaces the single-response fallback; head and pieces end at the same destination."""
     l,a,n,_ = case
     payload = b'x'*(10*1024*1024+5)
     route(n,SOURCE,lambda req: Route(302,{'Location':TARGET},b''))
@@ -89,7 +89,7 @@ def test_follow_up_range_may_no_resource_or_version_mix(case, fraction):
     normal = range_route(payload)
     def terminal(req):
         r = normal(req)
-        if nr == 3:  # Kopf, erstes Stück, Folgestück
+        if nr == 3:  # head, first piece, follow-up piece
             if fraction == 'etag': r.header['ETag'] = '"new"'
             if fraction == 'range': r.header['Content-Range'] = 'bytes 10485759-10485763/10485765'
             if fraction == 'gesamt': r.header['Content-Range'] = 'bytes 10485760-10485764/10485766'
@@ -190,7 +190,7 @@ def test_loader_respects_chain_limit_and_closes_all_replies(case,hops):
     else:
         with pytest.raises(MediaError) as info: load(l,a,b'x'*10)
         assert info.value.step == 'youtube_redirect_limit'
-    assert len(n.server.requests) == (12 if hops == 5 else 6)  # Kopf und Stück folgen je der ganzen Kette
+    assert len(n.server.requests) == (12 if hops == 5 else 6)  # head and piece each follow the whole chain
 
 
 @pytest.mark.parametrize('length',[9,11])
@@ -203,7 +203,7 @@ def test_body_size_after_redirect_stays_strict(case,monkeypatch,length):
         nr += 1
         if str(checked.request().url) == SOURCE:
             return httpx.Response(302,headers={'Location':TARGET},stream=httpx.ByteStream(b''))
-        if checked.request().headers.get('Range') == 'bytes=0-0':  # Kopfrunde korrekt
+        if checked.request().headers.get('Range') == 'bytes=0-0':  # head round correct
             return httpx.Response(206,headers={'ETag':'"v1"','Content-Range':'bytes 0-0/10'},
                                   stream=httpx.ByteStream(b'x'))
         return httpx.Response(206,headers={'ETag':'"v1"','Content-Range':'bytes 0-9/10'},
@@ -269,7 +269,7 @@ def test_error_closing_redirect_also_closes_target(case,monkeypatch):
 @pytest.mark.parametrize('mode',['dry_run','cache','status'])
 @pytest.mark.parametrize('both_errors',[False,True])
 def test_all_track_replies_despite_close_error_close(case,monkeypatch,mode,both_errors):
-    """Nie zwei offene Y3-Antworten (Plan Medien-zweistufig §10): der erste Schließfehler beendet die Spur."""
+    """Never two open Y3 responses (plan Medien-zweistufig §10): the first close error ends the track."""
     import httpx
     from panda_sync.net.response import NetError
     l,a,n,replies=case
@@ -304,9 +304,9 @@ def test_all_track_replies_despite_close_error_close(case,monkeypatch,mode,both_
         l.state.dateien=[FileEntry(PATH,**version,sha256=sha256(destination),lokaler_pfad='data/video.mp4',
                                      kodiert=True,spuren=vs,quellidentitaet=vs[0]['quellidentitaet'])]
     with pytest.raises(NetError) as info:l.load_youtube(spuren,1,destination,PATH)
-    assert info.value.kind=='netz'  # erster bereinigter Fehler bleibt maßgeblich
+    assert info.value.kind=='netz'  # first cleaned error stays authoritative
     assert info.value.__cause__ is None and info.value.__context__ is None
-    assert len(streams)==len(replies)==2  # Redirect und Kopf der ersten Spur; danach öffnet keine weitere
+    assert len(streams)==len(replies)==2  # redirect and head of the first track; no further one opens afterwards
     assert all(r.closed for r in replies) and all(s.closed for s in streams)
     assert not n.context._y3_replies and n.context._y3_redirect is None
     assert destination.read_bytes()==b'alter bestand'
@@ -350,16 +350,16 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     from panda_sync.storage import state as status
     from panda_sync.storage.storage import Storage
     from panda_sync.secret.register import SecretRegister
-    state_now=status.newer_service_state()  # laufender Kodierdienst (Plan Medien-zweistufig §7.3)
+    state_now=status.newer_service_state()  # running encoding service (plan Medien-zweistufig §7.3)
     state_now['herzschlag']=status.timestamp(datetime.now(UTC))
     status.save_service_state(Storage(tmp_path,SecretRegister(),net.log),state_now)
     assert cli.main(['--quelle','panda','--kurs','980011']) == 0
     (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
               json.loads(p.read_text().splitlines()[0])['lauf']=='fedcba9876543210']
     report=evaluate(log,quelle='panda',kurs=980011)
-    assert report['vollstaendig'] and report['requests']['Y3']==8  # je Spur Kopf und ein Stück, je über Redirect
+    assert report['vollstaendig'] and report['requests']['Y3']==8  # per track head and one piece, each via redirect
     assert sum(report['requests'].values())==len(net.server.requests)
-    assert report['ffmpeg']['erfolgreich']==0  # kodiert wird nur im Kodierdienst (D58)
+    assert report['ffmpeg']['erfolgreich']==0  # encoding happens only in the encoding service (D58)
     assert len(status.load(Storage(tmp_path,SecretRegister(),net.log)).kodierung)==1
     assert private not in log.read_text()+capsys.readouterr().err
     assert all(private not in p.read_text() for p in (tmp_path/'state').rglob('*.json'))

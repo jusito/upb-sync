@@ -24,7 +24,7 @@ def fresh_run(u, net):
 
 
 class _Calls(list):
-    kurse = None  # ausgewertete Kurse des letzten Kodierstands
+    kurse = None  # evaluated courses of the last encoding state
 
 
 def fake_media(monkeypatch, net, *, error_course=None):
@@ -63,7 +63,7 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     assert state.kurse['980013']['inprogress']
     assert calls[-1][0] == 'kodierstand' and sum(c[0]=='kodierstand' for c in calls)==1
     assert calls[-1][1] == len(net.server.requests)
-    assert calls.kurse == (980011, 980013)  # ausgewertete Kurse, ohne Lehrende und Unklare
+    assert calls.kurse == (980011, 980013)  # evaluated courses, without teaching and unclear ones
     assert {'data/download.pdf'} <= {str(p.relative_to(u.storage.root)) for p in quelle.confirmed_files[980011]}
     assert not any(a.path.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.path for a in net.server.requests)
     assert all(a['args']['classification']!='all' for a in ajax_calls(net.server) if 'classification' in a['args'])
@@ -85,7 +85,7 @@ def test_simple_run_productive_ce_and_integrity(panda, net):
 
 
 def test_encoding_error_only_in_report_area(panda, net, monkeypatch):
-    """Plan Medien-zweistufig §7.3: ein Kodierfehler macht den Kursbereich nicht mehr unvollständig."""
+    """Plan Medien-zweistufig §7.3: an encoding error no longer makes the course area incomplete."""
     u,r = panda
     PandaScenario(r,four=False)
     fake_media(monkeypatch,net,error_course=980011)
@@ -240,7 +240,7 @@ def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(pan
     from urllib.parse import parse_qs, urlsplit
     u, r = panda
     s = PandaScenario(r, four=False)
-    # Fremden Bestand und Rolleninfo durch einen vollständigen Lauf anlegen.
+    # Create foreign inventory and role info through a complete run.
     assert exit_code(PandaSource(now=NOW).sync(u)) == 0
     foreign = next((u.storage.root/'data').rglob('*__980013'))
     before = {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in foreign.rglob('*') if p.is_file()}
@@ -337,7 +337,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     if url_redirect:
         assert any(z.get('schritt') == 'ziel_nur_gelesen' for z in lines)
         assert report['requests']['P5'] == sum(z.get('regel') == 'P5' and 'dauer_ms' in z for z in lines)
-        # Derselbe produktive Quellpfad durch die F-Orchestrierung: Erfolg bleibt 0.
+        # The same productive source path through the F orchestration: success stays 0.
         import importlib.util
         from pathlib import Path
         spec = importlib.util.spec_from_file_location('live_check_probe', Path(__file__).resolve().parents[3]/'scripts/runtime/live_check.py')
@@ -374,7 +374,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     foreign = next((u.storage.root/'data').rglob('*__980013'))/'termine.json'
     cal_events = json.loads(foreign.read_text())['termine']
     assert any(t['id'] == 'panda:event:93008881' for t in cal_events)
-    # Frischer Gesamtlauf ist die unabhängige Bestands-/Quell-ID-Kontrolle.
+    # A fresh full run is the independent inventory/source ID check.
     control = tmp_path/'kontrolle'
     for name in ('data','state','abgaben'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
@@ -382,12 +382,12 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     control_events = json.loads((next((control/'data').rglob('*__980013'))/'termine.json').read_text())['termine']
     assert cal_events == control_events
     assert load(fresh.storage).abrufe['panda-monatsansicht'] == progress
-    # Ein späterer Pilot darf einen vorhandenen globalen Fortschritt ebenfalls nicht verändern.
+    # A later pilot must not change an existing global progress either.
     assert exit_code(PandaSource(kurs=980011, now=datetime(2026,11,20,10,tzinfo=UTC)).sync(fresh_run(u,net))) == 0
     assert load(u.storage).abrufe['panda-monatsansicht'] == progress
 
 
-# Kodierstand, Meldebereich panda:kodierung und Gemeldet-Marke (Plan Medien-zweistufig §4.3a, §7.3; M5, M6)
+# encoding state, report area panda:kodierung and reported marker (plan Medien-zweistufig §4.3a, §7.3; M5, M6)
 
 from datetime import timedelta
 
@@ -454,7 +454,7 @@ def test_open_without_active_service_exit_1(ku, net, heart, expected):
 
 
 def test_heartbeat_older_15_min_silent_with_patched_clock(ku, monkeypatch):
-    """M11: hängt die Hauptschleife, altert der Herzschlag; nach 15 min meldet der Sync still."""
+    """M11: if the main loop hangs, the heartbeat ages; after 15 min the sync reports silently."""
     _job_in_state(ku, 'a'*16, 980011)
     _service_state(ku, heartbeat=0)
     assert kodierung.encoding_state(ku, {980011}).status == AreaStatus.COMPLETE
@@ -482,7 +482,7 @@ def test_discarded_message_once_reported_marker_set(ku, net):
         ('warnung', 'auftrag_wiederholung', [980011, 6], 'kodierung_absturz')]
     assert _lines(net, 'kodierung_stand')[0]['anzahl'] == 2
     assert load(ku.storage).kodiermeldungen == {'980011':{'epoche':'e'*32,'nr':3}, '980013':{'epoche':'e'*32,'nr':2}}
-    # Nächster Lauf ohne neue Meldung: vollständig, Exit 0.
+    # Next run without a new report: complete, exit 0.
     assert kodierung.encoding_state(ku, {980011, 980013}) == Area('panda:kodierung', AreaStatus.COMPLETE)
     assert len(_lines(net, 'kodierung_meldung')) == 3
 
@@ -497,7 +497,7 @@ def test_repetition_alone_is_warning_exit_0(ku, net):
 def test_discard_after_evaluation_comes_in_next_run(ku, net):
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
     kodierung.encoding_state(ku, {980011})
-    # Der Dienst verwirft zwischen Auswertung und Laufende einen weiteren Auftrag (höhere nr).
+    # Between evaluation and end of run the service discards another job (higher nr).
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler'), (2, 980011, None, 'video_zu_gross')])
     b = kodierung.encoding_state(ku, {980011})
     assert b.error == ErrorCode.VIDEO_TOO_LARGE and exit_code([b]) == 1
@@ -505,7 +505,7 @@ def test_discard_after_evaluation_comes_in_next_run(ku, net):
 
 
 def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
-    _job_in_state(ku, 'a'*16, 980013)  # fremder offener Auftrag, Dienst fehlt
+    _job_in_state(ku, 'a'*16, 980013)  # foreign open job, service missing
     _service_state(ku, heartbeat=None, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
     (ku.storage.root/'state/kodierdienst.json').unlink()
     assert kodierung.encoding_state(ku, {980011}, pilot=True) == Area('panda:kodierung', AreaStatus.COMPLETE)
@@ -513,9 +513,9 @@ def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
     _service_state(ku, heartbeat=0, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
     assert kodierung.encoding_state(ku, {980011}, pilot=True).status == AreaStatus.COMPLETE
     assert load(ku.storage).kodiermeldungen == {}
-    # Der nächste Lauf mit Kurs 980013 meldet die Verwerfung.
+    # The next run with course 980013 reports the discard.
     assert kodierung.encoding_state(ku, {980011, 980013}).error == ErrorCode.FFMPEG_ERROR
-    # Eine Kopie im Pilotkurs zählt als eigener Auftrag.
+    # A copy in the pilot course counts as an own job.
     _job_in_state(ku, 'c'*16, 980013, copies=[{'ziel':'data/k.mp4','kurs':980011,'cmid':None}])
     kodierung.encoding_state(ku, {980011}, pilot=True)
     assert _lines(net, 'kodierung_stand')[-1]['wert'] == 1
@@ -540,7 +540,7 @@ def test_dry_run_reports_marker_byte_identical(ku, net):
 
 
 def test_panda_run_with_open_job_without_service(panda, net):
-    """M5/M6 durch B: Standzeile genau einmal, Bereich panda:kodierung, Kursbereich bleibt vollständig."""
+    """M5/M6 through B: state line exactly once, area panda:kodierung, course area stays complete."""
     u, r = panda
     PandaScenario(r, four=False)
     _job_in_state(u, 'a'*16, 980011)

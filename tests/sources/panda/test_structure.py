@@ -20,7 +20,7 @@ def test_real_16_subtopics_and_technical_module_type():
             assert child.parents == int(parent['id'])
             assert child.position == parent['cmlist'].index(cm['id'])+1
     soup = read((FIXTURES/'html/kurs_unterabschnitte.html').read_bytes(), 'kurs', kurs=980011)
-    # HTML-Speicherung und HAR stammen aus unterschiedlichen Zeitpunkten.
+    # HTML save and HAR come from different points in time.
     with pytest.raises(PandaError):
         check_course_page(s, soup)
     reconstructed = read((FIXTURES/'html/kurs_unterabschnitte_rekonstruiert.html').read_bytes(), 'kurs', kurs=980011)
@@ -55,7 +55,7 @@ def test_course_page_cm_reconciliation():
     soup = read((FIXTURES/'html/kurs.html').read_bytes(), 'kurs', kurs=980013)
     with pytest.raises(PandaError):
         check_course_page(s, soup)
-    # Ein konsistentes Paar ist synthetisch; das reale Paar wird nie still angeglichen.
+    # A consistent pair is synthetic; the real pair is never silently aligned.
     soup = read((FIXTURES/'html/kurs_rekonstruiert.html').read_bytes(), 'kurs', kurs=980013)
     check_course_page(s, soup)
     soup.select_one('[id^="module-"]').decompose()

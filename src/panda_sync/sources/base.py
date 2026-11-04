@@ -1,4 +1,4 @@
-"""Protokoll `Quelle` und die Umgebung, die jeder Adapter bekommt (Plan §2.2)."""
+"""Protocol `Source` and the environment every adapter receives (plan §2.2)."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -19,7 +19,7 @@ class Environment:
     context: Context
     storage: Storage
     log: Log
-    register: SecretRegister  # Adapter registrieren sesskey, Tokens, PAUL-Session beim Empfang
+    register: SecretRegister  # Adapters register sesskey, tokens and the PAUL session on receipt
     dry_run: bool
     credentials: Credentials | None = None
 
@@ -32,7 +32,7 @@ class Source(Protocol):
 
 
 class EmptySource:
-    """Adapter ohne Umsetzung: meldet seinen Bereich als unvollständig (Plan A-5)."""
+    """Adapter without implementation: reports its area as incomplete (plan A-5)."""
 
     name = ""
     needs_credentials = False

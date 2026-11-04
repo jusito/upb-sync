@@ -1,4 +1,4 @@
-"""Diagnosen unterscheiden reale Fehler, ohne Quellwerte auszugeben."""
+"""Diagnoses distinguish real errors without emitting source values."""
 
 import json
 
@@ -87,7 +87,7 @@ def test_secret_protection_shows_location_without_secret(net, tmp_path, kind, st
     encoded = ''.join(f'&#{ord(c)};' for c in secret)[:-1].encode()
     if kind == 'resume':
         destination.parent.mkdir(parents=True)
-        destination.write_bytes(secret.encode())  # Altbestand wird vor Wiederaufnahme erneut geprüft.
+        destination.write_bytes(secret.encode())  # Old inventory is checked again before resumption.
     with pytest.raises(SecretInOutput) as info:
         if kind == 'pfad':
             a.write(destination.with_name(secret), b'safe')
@@ -143,7 +143,7 @@ def test_net_phase_class_and_request_counter(net, tmp_path, monkeypatch, phase, 
     diagnosis = [z for z in net.log_lines() if z.get('schritt') == f'netz_{phase}']
     assert len(diagnosis) == 1 and diagnosis[0]['vergleich'] == klass
     assert diagnosis[0]['ids'] == [1]
-    net.log.net_completion('panda')  # Client ohne Quelle zählt im None-Bucket.
+    net.log.net_completion('panda')  # A client without a source counts in the None bucket.
     assert sum('methode' in z for z in net.log_lines()) == 1
     assert net.log._net[(None, 'gesendet')] == 1
     assert secret not in _channels(net)
@@ -260,7 +260,7 @@ def test_secret_reasons_reach_jsonl_and_stderr_with_cmid(net, tmp_path, kind, co
     assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
     lines = net.log_lines()
     diagnosis = [z for z in lines if z.get('schritt') == 'secret_teil_strom']
-    assert len(diagnosis) == 2  # Ablage und anschliessende korrelierte Medienmeldung.
+    assert len(diagnosis) == 2  # Storage and the subsequent correlated media message.
     assert all(z['vergleich'] == comparison and z['fehler'] == 'secret_in_ausgabe' for z in diagnosis)
     assert diagnosis[-1]['ids'] == [1, 106]
     stderr = net.log._stderr.getvalue()

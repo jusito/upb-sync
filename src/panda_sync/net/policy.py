@@ -1,9 +1,9 @@
-"""Prüfung jedes Requests gegen request-policy.md, Standard ist Ablehnen.
+"""Check of every request against request-policy.md; the default is reject.
 
-Geprüft wird der fertig gebaute `httpx.Request` (URL-Bytes, Header, Body),
-nicht die Eingaben. Nur diese Datei erzeugt `GepruefterRequest`; nur ihn nimmt
-`transport.py` an. Sein Fingerabdruck sichert, dass danach nichts mehr am
-Request geändert wurde.
+The check covers the fully built `httpx.Request` (URL bytes, headers, body),
+not the inputs. Only this file creates `CheckedRequest`; only that is accepted by
+`transport.py`. Its fingerprint ensures that nothing was changed on the
+request afterwards.
 """
 
 import hashlib
@@ -25,7 +25,7 @@ _HEADER_DEFAULT = frozenset(("host", "accept", "accept-encoding", "connection", 
 _Y_REGISTRATION = ("cookie", "authorization", "password", "sapisid", "oauth")
 _MAX_BATCH = 50
 
-# Stufen, um bei mehreren Varianten einer Regel die aussagekräftigste Ablehnung zu wählen
+# Levels to choose the most meaningful rejection when a rule has several variants
 _PATH, _HEADER, _FORBIDDEN, _NAMES, _SCHEMA, _JSON, _CONDITION = range(1, 8)
 
 
@@ -47,7 +47,7 @@ def _fingerprint(request: httpx.Request) -> bytes:
 
 
 class CheckedRequest:
-    """Versiegelter, geprüfter Request. Nur `policy.pruefe` erzeugt ihn."""
+    """Sealed, checked request. Only `policy.check` creates it."""
 
     __slots__ = ("_request", "_imprint", "rule", "kurs")
 
@@ -73,7 +73,7 @@ class CheckedRequest:
 class Allowed:
     rule: R.Rule
     request: CheckedRequest
-    a4_destination: str | None = None  # bei A3: das einzige erlaubte A4-Ziel, bindet der Client beim Senden
+    a4_destination: str | None = None  # for A3: the only allowed A4 target, bound by the client when sending
 
 
 class _Storage(Exception):
@@ -114,7 +114,7 @@ def _no_constant(name):
 
 
 def _json_strict(body: bytes):
-    """JSON, wie der Server es liest, ohne Mehrdeutigkeit: keine doppelten Schlüssel, kein NaN/Infinity."""
+    """JSON as the server reads it, without ambiguity: no duplicate keys, no NaN/Infinity."""
     return json.loads(body.decode("utf-8"), object_pairs_hook=_without_duplicate_key,
                       parse_constant=_no_constant)
 
@@ -152,7 +152,7 @@ def check(
     y3_attempt = context._y3_redirect is not None
     try:
         request.content
-    except httpx.RequestNotRead:  # Strom: Bytes vor dem Senden nicht prüfbar
+    except httpx.RequestNotRead:  # Stream: bytes cannot be checked before sending
         context._y3_redirect = None
         return Rejected(None, ErrorCode.BODY_INVALID)
     y3_redirect = context._consume_y3_redirect(_client, request, kurs, provenance)
@@ -178,7 +178,7 @@ def check(
         _check_path(path)
         if not candidates:
             raise _Storage(_without_rule(path, prg))
-        # Direkte Herkunft darf einen beschädigten Redirectnachweis nicht ersetzen.
+        # Direct origin must not replace a damaged redirect proof.
         if (y3_attempt or (provenance is not None and provenance.rule == "Y3")) and (candidate != "Y3" or not y3_redirect):
             raise _Storage(ErrorCode.ORIGIN_MISSING)
         for r in candidates:
@@ -212,8 +212,8 @@ def _without_rule(path: str, prg: str | None) -> ErrorCode:
 
 
 def _check_url(url: httpx.URL, input_url: str | None) -> None:
-    """Policy §1.1. Ändert der URL-Parser die Eingabe (Großschreibung, `..`, IDN, Leerzeichen), im Zweifel
-    ablehnen. Ein ausgeschriebenes `:443` ist gleichwertig und wird wie die Form ohne Port behandelt."""
+    """Policy §1.1. If the URL parser changes the input (capitalization, `..`, IDN, spaces), reject
+    when in doubt. A written-out `:443` is equivalent and is treated like the form without a port."""
     if input_url is not None:
         try:
             netloc = urlsplit(input_url).netloc
@@ -228,14 +228,14 @@ def _check_url(url: httpx.URL, input_url: str | None) -> None:
         raise _Storage(ErrorCode.POLICY_SCHEMA)
     if url.port not in (None, 443):
         raise _Storage(ErrorCode.POLICY_PORT)
-    if url.userinfo:  # ein Fragment wird nie gesendet und ist darum erlaubt
+    if url.userinfo:  # a fragment is never sent and is therefore allowed
         raise _Storage(ErrorCode.POLICY_URL)
     if not R.host_known(url.host):
         raise _Storage(ErrorCode.POLICY_HOST)
 
 
 def _check_path(path: str | None) -> None:
-    """Policy §1.3: kein `..`, kein `//`, nur unreservierte Zeichen und Prozentkodierung."""
+    """Policy §1.3: no `..`, no `//`, only unreserved characters and percent encoding."""
     if path is None or not path.startswith("/") or not _PATH_CHARS.fullmatch(path) or "//" in path:
         raise _Storage(ErrorCode.POLICY_PATH)
     for segment in path.split("/")[1:]:
@@ -250,7 +250,7 @@ def _check_path(path: str | None) -> None:
 
 def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: str, query_raw: bytes,
                   y3_redirect=False) -> None:
-    # Pfaddetails der Regel
+    # Path details of the rule
     if any(path.startswith(a) or path == a.rstrip("/") for a in r.path_exempt):
         raise _Storage(ErrorCode.POLICY_PATH, _PATH)
     if "%" in path and not r.percent_in_path:
@@ -261,7 +261,7 @@ def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: st
             raise _Storage(ErrorCode.POLICY_PATH, _PATH)
     _check_header(r, request)
 
-    # Parameter (§1.4, §1.5, §1.11)
+    # Parameters (§1.4, §1.5, §1.11)
     query = _parameter(query_raw, _NAMES)
     form, payload = [], None
     body = request.content
@@ -281,7 +281,7 @@ def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: st
         raise _Storage(ErrorCode.LANG_INADMISSIBLE, _FORBIDDEN)
     if ("sesskey" in names_q and r.id != "P11") or ("sesskey" in names_b and r.id != "P9"):
         raise _Storage(ErrorCode.SESSKEY_INADMISSIBLE, _FORBIDDEN)
-    if not r.id.startswith("Y"):  # Policy §2.6: Regel 4 gilt nicht für Y1–Y3
+    if not r.id.startswith("Y"):  # Policy §2.6: rule 4 does not apply to Y1–Y3
         for names in ([n for n, _ in query], [n for n, _ in form]):
             if len(names) != len(set(names)):
                 raise _Storage(ErrorCode.PARAMETER_DUPLICATE, _NAMES)
@@ -309,9 +309,9 @@ def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: st
 
 
 def _check_header(r: R.Rule, request: httpx.Request) -> None:
-    """Policy §1.8: Cookies nie an Y, nie `Authorization`; `Range` nur, wo die Regel es erlaubt."""
+    """Policy §1.8: never cookies to Y, never `Authorization`; `Range` only where the rule allows it."""
     names = {k.lower() for k in request.headers.keys()}
-    if request.headers.get_list("host") != [request.url.host]:  # Host nur aus der URL
+    if request.headers.get_list("host") != [request.url.host]:  # Host only from the URL
         raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)
     if any("authorization" in n for n in names):
         raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)
@@ -343,7 +343,7 @@ def _check_schema(schema, pairs, names_pattern: str | None) -> None:
 
 
 def _check_batch(payload, info, context: Context, kurs) -> None:
-    """Policy §1.7: jedes Element einzeln; ein unzulässiges → nichts senden."""
+    """Policy §1.7: each element on its own; one inadmissible element → send nothing."""
     invalid = _Storage(ErrorCode.BATCH_INVALID, _JSON)
     if not isinstance(payload, list) or not 0 < len(payload) <= _MAX_BATCH:
         raise invalid
@@ -368,9 +368,9 @@ def _check_batch(payload, info, context: Context, kurs) -> None:
         raise invalid
     if info != ",".join(names):
         raise invalid
-    for element in payload:  # Policy §1.12: Rolle für kursgebundene Funktionen
+    for element in payload:  # Policy §1.12: role for course-bound functions
         function = R.P11_FUNCTIONS[element["methodname"]]
-        if function.module_from is not None:  # nur bekannte Module dieses Kurses und Typs
+        if function.module_from is not None:  # only known modules of this course and type
             course_arg, listing, types = function.module_from
             course_id = element["args"][course_arg]
             if not all(context.course_of_cm(e["id"]) == course_id and context.type_of_cm(e["id"]) in types

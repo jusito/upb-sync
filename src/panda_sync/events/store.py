@@ -1,4 +1,4 @@
-"""Maßgeblicher State-Bestand und identische, wiederherstellbare Nutzdatei."""
+"""Authoritative state inventory and an identical, restorable payload file."""
 
 import json
 import re
@@ -25,7 +25,7 @@ def state_path(storage, entry_key):
 def read(storage, entry_key, path):
     state = state_path(storage,entry_key)
     try:
-        # Derselbe Pfadschutz wie beim Schreiben, auch für maßgebliche Lesedaten.
+        # The same path protection as when writing, also for authoritative read data.
         storage._parts(state,('state',))
         storage._parts(path,('data',))
         quelle = state if state.exists() else path
@@ -54,7 +54,7 @@ def write(storage, register, entry_key, path, cal_events):
     unparsed = json.dumps(payload,ensure_ascii=False,indent=1,sort_keys=True).encode('utf-8')
     if storage._register.contains_structure(payload) or storage._register.contains(unparsed):
         storage._secret_found()
-    # State zuerst: selbst bei nachfolgendem Fehler bleibt die nächste Wiederherstellung möglich.
+    # State first: even after a subsequent error, the next restoration stays possible.
     for destination in (state_path(storage,entry_key),path):
         teile = storage._parts(destination,('state','data'))
         storage._check_names(*teile)

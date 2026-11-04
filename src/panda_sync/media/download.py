@@ -1,4 +1,4 @@
-"""Kopfprüfung, Versionsvergleich und geprüfte Teildateien für P7/V3/Y3."""
+"""Head check, version comparison and checked part files for P7/V3/Y3."""
 
 import hashlib
 import json
@@ -15,12 +15,12 @@ from panda_sync.net.response import Reply, NetError
 from panda_sync.net.rules import HOST_VIMP
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
-PIECE = 10 * 1024 * 1024  # YouTube-Range-Stück (Plan Medien-zweistufig §10)
+PIECE = 10 * 1024 * 1024  # YouTube range piece (plan Medien-zweistufig §10)
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
 
 
 def _close(reply, *, report: bool = False) -> None:
-    """Schließt immer; ein Schließfehler wird nur ohne vorherigen Fehler und ohne Ausnahmekette gemeldet."""
+    """Always closes; a close error is reported only without a previous error and without an exception chain."""
     try:
         reply.close()
         return
@@ -81,7 +81,7 @@ def head(reply):
 
 
 def _source_identity(url: str, *binding: str) -> str:
-    """Nur ein Digest verlässt den Speicher; unterschiedliche Request-URIs sind verschiedene Ressourcen."""
+    """Only a digest leaves memory; different request URIs are different resources."""
     canonical = json.dumps([normalize(url), *binding], ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
@@ -97,7 +97,7 @@ def _vimp_resource(url: str, kurs: int, quellpfad: str | None):
 
 
 def _vimp_identity(url: str, kurs: int, quellpfad: str | None) -> str | None:
-    """Enge Inhaltsannahme: nur der eindeutige Auth-token-Wert ist nicht inhaltsbestimmend."""
+    """Narrow content assumption: only the unique auth token value does not determine content."""
     u = _vimp_resource(url, kurs, quellpfad)
     if u is None:
         return None
@@ -147,7 +147,7 @@ class Download:
     destination: Path | None = None
     vimp: bool = False
     quellinhalt_sha256: str | None = None
-    job: str | None = None  # Cachetreffer: offener Kodierauftrag für dieses Ziel (Plan Medien-zweistufig §4.4)
+    job: str | None = None  # Cache hit: open encoding job for this target (plan Medien-zweistufig §4.4)
     _encoding_proof: FileEntry | None = field(default=None, init=False, repr=False)
 
 
@@ -156,7 +156,7 @@ class Loader:
         self.client, self.storage, self.state = client, storage, state
 
     def _save(self, *, part_key=None, file=None):
-        # B/C können zwischen Download und Kodierung denselben State weitergeschrieben haben.
+        # B/C may have written further to the same state between download and encoding.
         current = load(self.storage) if (self.storage.root / "state/state.json").exists() else self.state
         if part_key is not None:
             if part_key in self.state.teile:
@@ -169,16 +169,16 @@ class Loader:
         self.state = current
 
     def entry_key(self, destination: Path, *, second: bool = False) -> str:
-        """K0 = sha256(rel. ziel)[:16]; K1 mit Suffix `#2` für den Neuabruf neben einem offenen Auftrag."""
+        """K0 = sha256(rel. target)[:16]; K1 with suffix `#2` for the refetch next to an open job."""
         rel = str(destination.relative_to(self.storage.root)) + ("#2" if second else "")
         return hashlib.sha256(rel.encode()).hexdigest()[:16]
 
     def referenced(self) -> set[str]:
-        """Teilschlüssel, auf die ein gespeicherter Kodierauftrag verweist; sie bleiben unberührt (§4.4)."""
+        """Part keys referenced by a stored encoding job; they stay untouched (§4.4)."""
         return {e for a in self.state.kodierung.values() for e in a["eingaben"]}
 
     def open_job(self, destination: Path, *, copies: bool = False):
-        """Offener Auftrag mit diesem Hauptziel; mit `kopien` auch einer, der das Ziel als Kopie führt."""
+        """Open job with this main target; with `kopien` also one that holds the target as a copy."""
         rel = str(destination.relative_to(self.storage.root))
         for k, a in self.state.kodierung.items():
             if (self.state.teile.get(a["eingaben"][0]) or {}).get("ziel") == rel:
@@ -190,7 +190,7 @@ class Loader:
         return None
 
     def job_match(self, destination: Path, quellpfad: str, identities, version) -> tuple[str, str] | None:
-        """Offener Auftrag, dessen vollständige Eingabe zu Identität, Version und SHA-256 passt: kein Abruf."""
+        """Open job whose complete input matches identity, version and SHA-256: no fetch."""
         open = self.open_job(destination)
         if open is None or len(open[1]["eingaben"]) != 1 or open[1]["quellpfad"] != quellpfad:
             return None
@@ -208,7 +208,7 @@ class Loader:
         return (k, e) if valid else None
 
     def _check_cache(self, part: Path) -> None:
-        """Erneute Secretprüfung eines unreferenzierten Quellcaches, nur lesend; ein Treffer löscht ihn (wie bisher)."""
+        """Repeated secret check of an unreferenced source cache, read-only; a hit deletes it (as before)."""
         try:
             self.storage.check_part(part)
         except SecretInOutput:
@@ -224,10 +224,10 @@ class Loader:
         return bool(entry and destination.is_file() and sha256(destination) == entry.sha256)
 
     def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, quellpfad=None, second=None):
-        # Nach einem B-Ordnerwechsel darf der alte, ressourcengebundene Teil weiterleben.
+        # After a folder change by B, the old resource-bound part may live on.
         rel = str(destination.relative_to(self.storage.root))
         identities = (identity,) if legacy is None else (identity, legacy)
-        occupied = self.referenced()  # Rohdateien offener Aufträge sind kein Cache und kein Schreibziel
+        occupied = self.referenced()  # Raw files of open jobs are neither a cache nor a write target
         matching = [k for k,v in self.state.teile.items()
                    if k not in occupied and v.get("ziel") == rel and v.get("quellidentitaet") in identities
                    and (quellpfad is None or v.get("quellpfad") == quellpfad)]
@@ -246,7 +246,7 @@ class Loader:
             self.state.teile[key].get("ziel") != rel
             or (quellpfad is not None and self.state.teile[key].get("quellpfad") != quellpfad)
         ):
-            # Der alte Standardschlüssel kann nach einer Bewegung einem anderen Ziel gehören.
+            # After a move, the old default key may belong to another target.
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         return key
 
@@ -327,7 +327,7 @@ class Loader:
                     self.storage._parts(final_destination, ("data",))
                     if final_destination != destination:
                         if start:
-                            # Der Typwechsel hat auch den lokalen Teilschlüssel geändert.
+                            # The type change has also changed the local part key.
                             reply.close()
                             return self.load(url, kurs, final_destination, quellpfad=quellpfad, resumption=resumption)
                         destination = final_destination
@@ -363,11 +363,11 @@ class Loader:
                 identities = (identity,) if legacy is None else (identity, legacy)
                 match = self.job_match(destination, r.quellpfad, identities, version)
                 if match is not None:
-                    # Offener Auftrag mit passender Rohdatei: kein Body; der Aufrufer prüft nur lesend.
+                    # Open job with a matching raw file: no body; the caller checks read-only.
                     r.job, r.entry_key = match
                     r.part = self.storage.root / "state" / "teile" / f"{r.entry_key}.teil"
                     return r
-                # Vollständige, unreferenzierte Videoquelle weiterverwenden (z. B. aus einem Lauf vor D58).
+                # Reuse a complete, unreferenced video source (e.g. from a run before D58).
                 if (
                     before.get("vollstaendig")
                     and part.exists()
@@ -427,7 +427,7 @@ class Loader:
         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
 
     def check_source_content(self, r: Download):
-        """Vor Encoder und Replace denselben vollständigen, auftragsgebundenen Input verlangen."""
+        """Require the same complete, job-bound input before encoder and replace."""
         if not r.vimp:
             return None
         before = self.state.teile.get(r.entry_key, {})
@@ -456,17 +456,17 @@ class Loader:
         self.check_source_content(r)
         if (old and old.kodiert is True and old.quellpfad == r.quellpfad
                 and old.quellinhalt_sha256 == r.quellinhalt_sha256 and self.intact(r.destination, old)):
-            # Nach dem Quellenlesen erneut geprüft; alte Encoded-Bytes niemals neu "bestätigen".
+            # Checked again after reading the source; never "confirm" old encoded bytes again.
             self._save(file=replace(old, **r.version, quellidentitaet=r.quellidentitaet))
             self.remove(r)
             r.unchanged = True
 
     def _prepare_reencoding(self, r: Download, destination: Path):
-        """Ein bestätigter, noch roher lokaler Bestand ist die Quelle für die nötige Kodierung."""
+        """A confirmed, still raw local inventory is the source for the required encoding."""
         if not self.storage.dry_run:
             raw_hash = self.entry(destination).sha256 if r.vimp else None
             if r.entry_key in self.state.teile:
-                # Vor Überschreiben darf kein älterer Cache-Nachweis die neuen Bytes beschreiben.
+                # Before overwriting, no older cache proof may describe the new bytes.
                 self.state.teile.pop(r.entry_key)
                 self._save(part_key=r.entry_key)
             try:
@@ -500,7 +500,7 @@ class Loader:
             self.storage.planned.append(("schreibe", destination))
             return
         if not kodiert:
-            # Identische Bytes ohne Validator nicht erneut ersetzen.
+            # Do not replace identical bytes without a validator again.
             if not destination.exists() or sha256(destination) != sha256(r.part):
                 self.storage.write_stream(
                     destination, read(r.part), before_replace=lambda temp: self.check_entry(r, destination, temp)
@@ -571,7 +571,7 @@ class Loader:
             raise
 
     def _check_piece(self, a, start: int, finish: int, total: int, bezug: dict | None = None) -> dict:
-        """206, exakter `Content-Range` mit `gesamt`, identity und gleiche Validatoren wie der Kopf (§10)."""
+        """206, exact `Content-Range` with `gesamt`, identity and the same validators as the head (§10)."""
         first = bezug is None
         if a.status != 206:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_rangestatus" if a.status == 200
@@ -604,7 +604,7 @@ class Loader:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_zu_kurz")
 
     def _pieces(self, url: str, kurs: int, v: dict, terminal: str):
-        """Range-Stücke zu höchstens 10 MiB, streng nacheinander; nie zwei offene Y3-Antworten."""
+        """Range pieces of at most 10 MiB, strictly one after another; never two open Y3 replies."""
         start = 0
         while start < v["groesse"]:
             finish = min(start + PIECE, v["groesse"]) - 1
@@ -616,16 +616,16 @@ class Loader:
                 self._check_piece(a, start, finish, v["groesse"], v)
                 yield from self._exact_body(a, finish - start + 1)
             except BaseException:
-                _close(a)  # der erste Fehler bleibt maßgeblich
+                _close(a)  # the first error stays authoritative
                 raise
             _close(a, report=True)
             start = finish + 1
 
     def load_youtube(self, spuren: list[dict], kurs: int, destination: Path, quellpfad: str):
-        """Y3 (Plan Medien-zweistufig §10): Kopfrunde `bytes=0-0` je Spur, dann Stücke ≤ 10 MiB.
+        """Y3 (plan Medien-zweistufig §10): head round `bytes=0-0` per track, then pieces ≤ 10 MiB.
 
-        Ohne starken `ETag` binden die signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche
-        mit der `filesize` als Gesamtgröße, identity und gleiche Validator-Header die Stücke an eine Version (D61).
+        Without a strong `ETag`, the signed track URI of the call, the same redirect target, exact ranges
+        with the `filesize` as total size, identity and the same validator headers bind the pieces to one version (D61).
         """
         versions, destinations = [], []
         step = "youtube_erstkopf"
@@ -646,7 +646,7 @@ class Loader:
                 except BaseException:
                     _close(a)
                     raise
-                _close(a, report=True)  # vollständig gelesen und geschlossen, bevor die nächste öffnet
+                _close(a, report=True)  # completely read and closed before the next one opens
                 versions.append(
                     {
                         "format_id": str(track["format_id"]),

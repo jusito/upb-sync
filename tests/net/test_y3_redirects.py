@@ -1,4 +1,4 @@
-"""Y3-Location-Nachweise entstehen aus echten Clientantworten, niemals aus Behauptungen."""
+"""Y3 location proofs come from real client responses, never from claims."""
 
 from dataclasses import replace
 
@@ -44,7 +44,7 @@ def test_redirect_only_bound_with_range_and_without_other_header(y3, status, rel
             assert b.rule == 'Y3' and b.hop == 1
         before = n.state_now()
         assert isinstance(n.client.redirect(a, kurs=1), DestinationRejected)
-        assert n.state_now() == before  # derselbe Nachweis ist verbraucht
+        assert n.state_now() == before  # the same proof is consumed
     req = n.server.requests[-1]
     assert req.header['Range'] == 'bytes=0-9' and req.header['Accept-Encoding'] == 'identity'
     assert not {'Cookie','Authorization','X-Private'} & req.header.keys()
@@ -70,7 +70,7 @@ def test_inadmissible_location_not_in_transport(y3, location):
     'url', 'rule', 'method', 'chain', 'hop', 'provenance', 'status', 'location', 'js'])
 def test_no_authority_through_forged_or_changed_binding(y3, fraction):
     n = y3
-    # Ein ohnehin bekannter Ziel-Link darf den fehlenden Antwortnachweis nicht verdecken.
+    # A destination link that is known anyway must not hide the missing response proof.
     call = n.context.current_call
     n.context.remember_link(TARGET, Origin('Y2', call=call.id, video=VIDEO_A))
     a = start(n)

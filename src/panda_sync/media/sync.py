@@ -1,4 +1,4 @@
-"""Medien laden und Videos einreihen; kodiert wird nur im Kodierdienst (Plan Medien-zweistufig §7)."""
+"""Load media and enqueue videos; encoding happens only in the encoding service (plan Medien-zweistufig §7)."""
 
 from urllib.parse import urlsplit
 
@@ -20,10 +20,10 @@ from panda_sync.net.ytdlp import YtdlpLock
 class _Run:
     def __init__(self, u):
         self.loader = Loader(u.client, u.storage, load(u.storage))
-        # Vollständige lokale Integritätsaufnahme vor dem ersten Netzabruf.
+        # Complete local integrity scan before the first network fetch.
         for entry in self.loader.state.dateien:
             self.loader.intact(u.storage.root / entry.lokaler_pfad, entry)
-        self.youtube = {}  # Video-ID → bestätigtes Ziel (Path) oder offener Auftrag (Auftrags-ID)
+        self.youtube = {}  # Video ID → confirmed target (Path) or open job (job ID)
         self._index(u)
 
     def _index(self, u):
@@ -42,7 +42,7 @@ class _Run:
                 self.occupied.setdefault(destination, part["quellpfad"])
                 if part["quellpfad"].startswith("/pluginfile.php/"):
                     self.destinations[(destination.parent, part["quellpfad"])] = destination
-        # Kopienziele offener Aufträge sind nur in der Warteschlange bekannt.
+        # Copy targets of open jobs are known only in the queue.
         for job in self.loader.state.kodierung.values():
             for copy_item in job["kopien"]:
                 destination = u.storage.root / copy_item["ziel"]
@@ -54,7 +54,7 @@ def _run(u):
     if not hasattr(u, "_media_run"):
         u._media_run = _Run(u)
     elif not u.dry_run:
-        # B kann zwischen zwei Batches Kurse verschoben und deren Statepfade aktualisiert haben.
+        # Between two batches, B may have moved courses and updated their state paths.
         u._media_run.loader.state = load(u.storage)
         u._media_run._index(u)
     return u._media_run
@@ -139,13 +139,13 @@ def process(links, environment) -> MediaResult:
                 vid = video_id(link.url)
                 destination = reserve(link.dir / f"youtube__{vid}.mp4", f"youtube/{vid}", run.occupied)
                 u.storage._parts(destination, ("data",))
-                # Auch lokale Duplikate brauchen Rolle und PANDA-Herkunft im aktuellen Kurs.
+                # Local duplicates also need role and PANDA origin in the current course.
                 call = u.context.start_ytdlp(link.url, link.kurs)
                 try:
                     if vid in run.youtube:
                         before = run.youtube[vid]
                         if isinstance(before, str):
-                            # Offene Quelle: weiteres Ziel ohne Doppel in `kopien` (Plan §7.1).
+                            # Open source: another target without duplicates in `kopien` (plan §7.1).
                             if kodierung.add_copy(loader, before, destination, link.kurs, link.cmid):
                                 pending.add(destination)
                             else:
@@ -204,12 +204,12 @@ def process(links, environment) -> MediaResult:
             destination = r.destination
             video = r.video or link.kind in (Kind.VIDEO, Kind.VIMP)
             if r.job is not None:
-                # Offener Auftrag mit passender Rohdatei: er bleibt; erneute Secretprüfung nur lesend.
+                # Open job with a matching raw file: it stays; repeated secret check read-only.
                 kodierung.check_job(loader, r.job)
                 pending.add(destination)
                 continue
             if r.unchanged and video and not loader.entry(destination).kodiert:
-                # Bestätigter, noch roher Bestand (Klassifikationswechsel): er bleibt bis zur Übernahme.
+                # Confirmed, still raw inventory (classification change): it stays until the takeover.
                 match = None if u.dry_run else loader.job_match(destination, r.quellpfad, (r.quellidentitaet,),
                                                                        r.version)
                 if match is not None:

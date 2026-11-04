@@ -1,4 +1,4 @@
-"""ViMP-Folgeläufe und beweisgebundene Migration durch den produktiven Lader."""
+"""ViMP follow-up runs and proof-bound migration through the productive loader."""
 
 import json
 import secrets
@@ -346,7 +346,7 @@ def test_moved_vimp_cache_keeps_key_and_newer_adapterstate(vimp, legacy):
     f = vimp
     r, state = legacy_cache(f)
     if not legacy:
-        # Der erste Download liefert bereits den neuen Nachweis, bevor die Fixture ihn zurücksetzt.
+        # The first download already delivers the new proof before the fixture resets it.
         state.teile[r.entry_key]['quellidentitaet'] = r.quellidentitaet
     f.destination = f.destination.with_name('verschoben.mp4')
     state.teile[r.entry_key]['ziel'] = str(f.destination.relative_to(f.a.root))

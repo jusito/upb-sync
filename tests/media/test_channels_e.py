@@ -1,4 +1,4 @@
-"""Synthetische Secrets werden vor jedem Dateischreiben abgefangen, auch im memfd-Ergebnis."""
+"""Synthetic secrets are caught before every file write, also in the memfd result."""
 
 import base64
 import json
@@ -42,7 +42,7 @@ def test_secret_download_never_on_disk(net, tmp_path, kodierung):
 
 
 def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr(net, tmp_path, clips):
-    """M15 (Plan Medien-zweistufig §8): synthetische Secrets in URLs, Headern und Fehlern des Syncs."""
+    """M15 (plan Medien-zweistufig §8): synthetic secrets in URLs, headers and errors of the sync."""
     import io
     from helpers.policy_cases import P, V, V1_URL
     from panda_sync.output.log import Log

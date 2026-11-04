@@ -38,7 +38,7 @@ def test_write_stable_ids_labels_and_idempotence(panda):
     write_course(u,kurs,'WS2026-27',s,p,soup,pages,{},(),state)
     assert first == {f:f.stat().st_mtime_ns for f in first}
     assert submission.stat().st_mtime_ns == zeit
-    # Ein selbst hinzugefügter Alt-Export bleibt bei Umbenennung und Umsortierung erhalten.
+    # A self-added old export survives renaming and reordering.
     old = assignment/'bewertung.json'
     old.write_text('{"grade":"10"}')
     file=assignment/'geladen.pdf'
@@ -70,7 +70,7 @@ def test_dry_run_writes_nothing(panda):
 
 
 def test_move_leads_copies_open_jobs_with(panda):
-    """Plan Medien-zweistufig §7.2, M9: B aktualisiert auch `kodierung[*].kopien[*].ziel`."""
+    """Plan Medien-zweistufig §7.2, M9: B also updates `kodierung[*].kopien[*].ziel`."""
     u, _ = panda
     kurs = CourseEntry(980011,'L.999.00001.WS2627','Kurs',0,True)
     soup = BeautifulSoup('<li class="section" data-id="970001"><div class="summary">x</div></li>', 'html.parser')

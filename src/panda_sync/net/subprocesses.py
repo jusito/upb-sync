@@ -1,4 +1,4 @@
-"""Einziger Prozessweg: feste ffmpeg-Argumente, geprüfte lokale Eingaben, eigener memfd."""
+"""The only process path: fixed ffmpeg arguments, checked local inputs, own memfd."""
 
 import os
 import re
@@ -18,20 +18,20 @@ FFMPEG = "ffmpeg"
 AUDIO = {"copy": ("copy",), "aac": ("aac", "-b:a", "128k")}
 _PROTOCOL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 MAX_PATH_BYTES = 4096
-# Nutzer, 2026-10-27: 720p als Zielgrenze, ohne Upscale; gerade Encodermaße.
+# User, 2026-10-27: 720p as the target limit, no upscaling; even encoder dimensions.
 SCALING = (
     "scale=w='trunc(min(min(iw,1280),min(ih,720)*dar)/2)*2':h='trunc(min(min(ih,720),min(iw,1280)/dar)/2)*2',setsar=1"
 )
 
 
 class SubprocessRejected(Exception):
-    """Aufruf nicht erlaubt; kein fremder Text."""
+    """Call not allowed; no foreign text."""
 
 
 class FfmpegError(Exception):
     def __init__(self, error: ErrorCode, *, signal: bool = False):
         self.error = error
-        self.signal = signal  # durch ein fremdes Signal beendet, z. B. OOM (Plan Medien-zweistufig §6.3)
+        self.signal = signal  # terminated by a foreign signal, e.g. OOM (plan Medien-zweistufig §6.3)
         super().__init__(error.value)
 
 
@@ -124,7 +124,7 @@ def call(
 
 
 class FfmpegStream:
-    """Seekbarer, nur lesbarer Zugriff für MP4-Prüfung und anschließendes Schreiben."""
+    """Seekable, read-only access for the MP4 check and the subsequent write."""
 
     def __init__(self, fd: int):
         self._fd = fd
@@ -157,7 +157,7 @@ def ffmpeg_stream(
     max_bytes: int = 2048 * 1024 * 1024,
     progress=None,
 ):
-    """`fortschritt` läuft je Poll eines noch lebenden Prozesses; eine Ausnahme darin beendet ihn (Kodierdienst)."""
+    """`progress` runs on each poll of a still living process; an exception in it ends the process (encoding service)."""
     _check(a, register, roots)
     if timeout <= 0 or max_bytes <= 0:
         raise SubprocessRejected
@@ -165,7 +165,7 @@ def ffmpeg_stream(
     proc = None
     begin = time.monotonic()
     try:
-        _check(a, register, roots)  # unmittelbar vor dem Start auch beide Eingaben erneut prüfen
+        _check(a, register, roots)  # re-check both inputs immediately before the start as well
         proc = subprocess.Popen(
             command(a, fd),
             stdin=subprocess.DEVNULL,
@@ -188,12 +188,12 @@ def ffmpeg_stream(
                 if progress is not None:
                     progress()
                 continue
-        # Ein schneller Prozess kann die Grenze zwischen zwei Polls überschreiten und Exit 0 liefern.
+        # A fast process can cross the limit between two polls and still exit with 0.
         if os.fstat(fd).st_size > max_bytes:
             raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE)
         if code != 0:
-            # ffmpeg fängt SIGTERM/SIGINT selbst ab und endet dann mit 255 statt per Signal; beides ist eine
-            # Unterbrechung (Fall 2, D63), kein Kodierfehler der Eingabe.
+            # ffmpeg catches SIGTERM/SIGINT itself and then exits with 255 instead of by signal; both are an
+            # interruption (case 2, D63), not an encoding error of the input.
             raise FfmpegError(ErrorCode.FFMPEG_ERROR, signal=code < 0 or code == 255)
         log.event(
             schritt="ffmpeg", kennzahl="exit_code", wert=code, dauer_ms=int((time.monotonic() - begin) * 1000)
@@ -207,5 +207,5 @@ def ffmpeg_stream(
         os.close(fd)
 
 
-# Die Ausführung bietet ausschließlich den geprüften Strom, niemals eine Dateiausgabe.
+# The execution only offers the checked stream, never a file output.
 execute = ffmpeg_stream

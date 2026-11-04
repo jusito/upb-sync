@@ -1,17 +1,17 @@
-"""Einziger Schreibweg für data/, abgaben/ und state/ (Plan §2.3, §2.4).
+"""The only write path for data/, abgaben/ and state/ (plan §2.3, §2.4).
 
-Vor dem ersten Byte wird geprüft: jeder Pfadbestandteil (auch Temp-Namen),
-Text- und JSON-Inhalt, bei Strömen jedes Stück mit Überlappung. Ein Treffer
-im SecretRegister bricht ab, löscht die Temp-Datei, schreibt nichts an den
-Zielort und meldet `fehler=secret_in_ausgabe`.
+Checked before the first byte: every path component (also temp names),
+text and JSON content, for streams every piece with overlap. A match
+in the SecretRegister aborts, deletes the temp file, writes nothing to the
+target and reports `fehler=secret_in_ausgabe`.
 
-- `data/`: atomar schreiben (Temp-Datei im Zielordner, fsync, os.replace),
-  Ordner über ihr ID-Suffix finden und verschieben, löschen.
-- `state/`: nur atomar schreiben.
-- `abgaben/`: nur `abgabeordner` legt leere Ordner an; alles andere wirft
-  `AbgabenGeschuetzt` (D13, D33).
-- Symlinks in Wurzeln und Pfaden werden abgelehnt. `--dry-run` sammelt die
-  geplanten Operationen, statt sie auszuführen.
+- `data/`: write atomically (temp file in the target folder, fsync, os.replace),
+  find folders by their ID suffix and move them, delete.
+- `state/`: write atomically only.
+- `abgaben/`: only `submission_dir` creates empty folders; everything else raises
+  `SubmissionsProtected` (D13, D33).
+- Symlinks in roots and paths are rejected. `--dry-run` collects the
+  planned operations instead of executing them.
 """
 
 import json
@@ -30,15 +30,15 @@ DATA, SUBMISSIONS, STATE = "data", "abgaben", "state"
 
 
 class SubmissionsProtected(Exception):
-    """Schreiben, Löschen oder Umbenennen unter abgaben/."""
+    """Writing, deleting or renaming below abgaben/."""
 
 
 class PathInvalid(Exception):
-    """Pfad außerhalb der erlaubten Wurzel, mit `..` oder über einen Symlink."""
+    """Path outside the allowed root, with `..` or through a symlink."""
 
 
 class SecretInOutput(Exception):
-    """Ein Secret stünde im Pfad oder im Inhalt. Trägt keinen Text."""
+    """A secret would end up in the path or in the content. Carries no text."""
 
     def __init__(self, step: str = "secret_struktur", *, comparison: str | None = None):
         self.step = step
@@ -54,7 +54,7 @@ class Storage:
         self.dry_run = dry_run
         self.planned: list[tuple[str, Path]] = []
 
-    # Prüfungen
+    # Checks
 
     def _parts(self, path: Path, allowed: tuple[str, ...]) -> tuple[str, ...]:
         path = Path(path)
@@ -97,10 +97,10 @@ class Storage:
         for o in reversed(missing):
             os.mkdir(o)
 
-    # Schreiben
+    # Writing
 
     def write_json(self, path: Path, payload) -> None:
-        """Prüft jeden Schlüssel und Wert vor der Serialisierung, dann wie `schreibe`."""
+        """Checks every key and value before serialization, then like `write`."""
         if self._register.contains_structure(payload):
             self._secret_found("secret_json")
         self.write(path, json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True))
@@ -124,11 +124,11 @@ class Storage:
             with open(temp, "xb") as file:
                 for chunk in chunks:
                     try:
-                        free = checker.release(chunk)  # nur Geprüftes; offene Kodierungen bleiben zurück
+                        free = checker.release(chunk)  # only checked bytes; open encodings stay withheld
                     except SecretInStream as exc:
                         self._secret_found("secret_strom", comparison=exc.comparison)
                     file.write(free)
-                    file.flush()  # die Temp-Datei enthält genau das Freigegebene
+                    file.flush()  # the temp file contains exactly the released bytes
                 try:
                     free = checker.finalize()
                 except SecretInStream as exc:
@@ -149,7 +149,7 @@ class Storage:
             os.close(directory)
 
     def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
-        """Nur freigegebene Bytes persistieren; beim Resume den ganzen Prüferzustand aufbauen."""
+        """Persist only released bytes; on resume rebuild the whole checker state."""
         teile = self._parts(path, (STATE,))
         if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
             raise PathInvalid
@@ -185,10 +185,10 @@ class Storage:
         return path.stat().st_size
 
     def check_part(self, path: Path) -> None:
-        """Erneute Secretprüfung eines vollständigen Teils, nur lesend; ein Treffer löscht nichts.
+        """Repeat the secret check of a complete part, read-only; a match deletes nothing.
 
-        Plan Medien-zweistufig §4.4: Rohdateien offener Kodieraufträge werden nie zum Schreiben geöffnet;
-        über Auftrag und Löschen entscheidet der Aufrufer.
+        Plan Medien-zweistufig §4.4: raw files of open encoding jobs are never opened for writing;
+        the caller decides about the job and deletion.
         """
         teile = self._parts(path, (STATE,))
         if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
@@ -210,7 +210,7 @@ class Storage:
         if not self.dry_run:
             path.unlink(missing_ok=True)
 
-    # Ordner in data/ über die Quell-ID
+    # Folders in data/ via the source ID
 
     def find(self, id_suffix: str, under: Path) -> Path | None:
         match = [
@@ -239,13 +239,13 @@ class Storage:
             raise PathInvalid
         self._create_dir(destination.parent)
         if present is not None:
-            os.rename(present, destination)  # gleiches Dateisystem: data/
+            os.rename(present, destination)  # same file system: data/
         else:
             os.mkdir(destination)
         return destination
 
     def delete(self, path: Path) -> None:
-        """Nur unter data/, folgt keinen Symlinks. Die Entscheidung trifft AP G."""
+        """Only below data/, follows no symlinks. AP G makes the decision."""
         self._parts(path, (DATA,))
         path = Path(path)
         if not path.exists():
@@ -261,7 +261,7 @@ class Storage:
     # abgaben/ (D13, D33)
 
     def submission_dir(self, semester: str, course_short: str, course_id: int, aktivitaet: str, cmid: int) -> Path:
-        """Legt `abgaben/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/` an, nur wenn es noch keinen gibt."""
+        """Creates `abgaben/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
         submissions = self.root / SUBMISSIONS
         if submissions.is_symlink() or not submissions.is_dir():
             raise PathInvalid

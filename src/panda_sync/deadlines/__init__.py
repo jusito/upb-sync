@@ -1,1 +1,1 @@
-"""Gepflegte Fristenregeln und reine Kalenderberechnung."""
+"""Maintained deadline rules and pure calendar calculation."""

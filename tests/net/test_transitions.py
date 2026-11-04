@@ -1,4 +1,4 @@
-"""Weiterleitungen nach Policy §1.6 (T-02): Location, refresh, JS; Kette, Endziel, nur lesen."""
+"""Redirects per policy §1.6 (T-02): Location, refresh, JS; chain, final destination, read only."""
 
 import pytest
 

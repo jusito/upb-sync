@@ -1,4 +1,4 @@
-"""Uni-Web lesen, dann gemeinsam mit PAUL unabhängig planbare Termine schreiben."""
+"""Read Uni-Web, then write events that can be planned independently, together with PAUL."""
 from dataclasses import dataclass,replace
 from datetime import UTC,date,datetime
 from pathlib import Path

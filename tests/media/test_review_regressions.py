@@ -1,4 +1,4 @@
-"""Gegenproben aus dem unabhängigen AP-E-Erstreview (73e06cb6), 2026-10-27."""
+"""Counter-checks from the independent initial AP-E review (73e06cb6), 2026-10-27."""
 
 from dataclasses import replace
 from urllib.parse import urlsplit
@@ -117,7 +117,7 @@ def test_source_switch_through_public_api(net, tmp_path):
 
 def test_all_output_audio_tracks_are_aac(net, tmp_path, clips):
     import subprocess, json
-    from tests.media.test_video import encode_video  # Dienstweg: kodiere_strom, dann Ablage
+    from tests.media.test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
     source = tmp_path / "state/teile/mixed.teil"
@@ -223,7 +223,7 @@ def test_source_binding_over_persisted_media_runs(net, tmp_path, complete, chang
     new = P + f"/pluginfile.php/{66 if change else 55}/mod_resource/content/0/file.pdf"
     bind(net, old, b"a" * 200000, abort_after=None if complete else 100000)
     if complete:
-        # Vollständige Quelle nach abgebrochenem Sichtbarmachen: kein Dateieintrag reserviert den Namen.
+        # Complete source after an aborted make-visible step: no file entry reserves the name.
         Loader(net.client, a, State()).load(old, 1, tmp_path / "data/kurs/file.pdf")
     else:
         assert not process([MediaLink(Kind.FILE, old, 1, tmp_path / "data/kurs")], env).complete
@@ -343,7 +343,7 @@ def test_normal_filename_in_adapter_dir_stays_unchanged(net, tmp_path):
 def test_all_mapped_audio_tracks_are_provably_aac(net, tmp_path, clips, codecs):
     import json, subprocess
     from panda_sync.media.mp4info import inspect
-    from tests.media.test_video import encode_video  # Dienstweg: kodiere_strom, dann Ablage
+    from tests.media.test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
     source = tmp_path / "state/teile/multi.teil"
@@ -429,7 +429,7 @@ def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path,
         stream = Reply.stream
 
         def forbidden(self, *args, **kwargs):
-            if self.head.get("content-range", "").startswith("bytes 0-0/"):  # Kopfrunde (Plan Medien-zweistufig §10)
+            if self.head.get("content-range", "").startswith("bytes 0-0/"):  # head round (plan Medien-zweistufig §10)
                 return stream(self, *args, **kwargs)
             raise AssertionError("Gleiche Ressource erneut geladen")
 
@@ -502,12 +502,12 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     second = process([link], second_env)
     assert second.complete and not second.dateien and second.pending == {target}
     assert target.read_bytes() == original and not load(a).dateien[0].kodiert and bodies == []
-    # Ein zweiter Lauf vor der Übernahme bestätigt den offenen Auftrag ohne Body und ohne Kopie.
+    # A second run before the takeover confirms the open job without body and without copy.
     (job,) = load(a).kodierung
     repeated = process([link], replace(env))
     assert repeated.pending == {target} and bodies == [] and list(load(a).kodierung) == [job]
     if failed_attempt:
-        # D63: Kodierfehler → Auftrag und Rohkopie verworfen; der rohe Bestand bleibt, der nächste Lauf reiht neu ein.
+        # D63: encoding error → job and raw copy discarded; the raw inventory stays, the next run re-queues.
         from panda_sync.output.errors import ErrorCode
         from panda_sync.net.subprocesses import FfmpegError
 
@@ -528,7 +528,7 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     assert load(a).dateien[0].kodiert
     assert inspect(target).faststart and b"crf=27.0" in target.read_bytes()
     assert b"subme=10" in target.read_bytes() and b"me=umh" in target.read_bytes()
-    # Bereits korrekt kodiert: im nächsten Lauf weder Quellkopie noch Auftrag.
+    # Already correctly encoded: in the next run neither a source copy nor a job.
     afterwards = target.read_bytes()
 
     def forbidden(*args, **kwargs):

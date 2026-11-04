@@ -1,9 +1,9 @@
-"""Lokaler Testserver auf 127.0.0.1 und ein Test-Transport, der dorthin umbiegt.
+"""Local test server on 127.0.0.1 and a test transport that redirects to it.
 
-Der Server zeichnet jeden Request auf (Methode, Host-Header, Pfad, Header, Body)
-und antwortet nach Routen `(methode, host, pfad) → Antwort`. Der Test-Transport
-schreibt `https://<host>` auf `http://127.0.0.1:<port>` um und lässt den
-`Host`-Header stehen; er zählt seine Aufrufe (Transportdelta).
+The server records every request (method, Host header, path, headers, body)
+and responds by routes `(method, host, path) → response`. The test transport
+rewrites `https://<host>` to `http://127.0.0.1:<port>` and keeps the
+`Host` header; it counts its calls (transport delta).
 """
 
 import threading
@@ -87,7 +87,7 @@ class Testserver:
             daemon_threads = True
 
             def handle_error(self, request, client_address) -> None:
-                pass  # abgebrochene Verbindungen (Timeout-Test) nicht ausgeben
+                pass  # do not print aborted connections (timeout test)
 
         self._httpd = Server(("127.0.0.1", 0), Handler)
         self.port = self._httpd.server_address[1]
@@ -103,7 +103,7 @@ class Testserver:
 
 
 class RedirectingTransport(httpx.BaseTransport):
-    """Test-Transport: gleiche Bytes, nur das Ziel ist der lokale Server."""
+    """Test transport: same bytes, only the target is the local server."""
 
     def __init__(self, port: int) -> None:
         self._port = port

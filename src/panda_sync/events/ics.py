@@ -1,11 +1,11 @@
-"""RFC-5545-Inhaltszeilen und Komponenten, ohne quellabhängige Zeitdeutung."""
+"""RFC 5545 content lines and components, without source-specific time interpretation."""
 
 import re
 from dataclasses import dataclass
 
 
 class IcsInvalid(ValueError):
-    """Kein vollständig lesbarer Kalender; enthält keine Quelldaten."""
+    """Not a completely readable calendar; contains no source data."""
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ class Component:
 
 
 def _parts(text, separator):
-    # Parameterwerte dürfen Doppelpunkte und Semikola in Anführungszeichen tragen.
+    # Parameter values may carry colons and semicolons inside quotes.
     teile, range_start, quote = [], 0, False
     for i, chars in enumerate(text):
         if chars == '"':

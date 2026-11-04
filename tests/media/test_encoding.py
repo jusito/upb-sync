@@ -1,4 +1,4 @@
-"""Rohdatei-Invariante und Teilschlüssel beim Neuabruf (Plan Medien-zweistufig §4.4; M4)."""
+"""Raw file invariant and part keys on refetch (plan Medien-zweistufig §4.4; M4)."""
 
 import builtins
 import hashlib
@@ -102,11 +102,11 @@ def test_aborted_refetch_does_not_change_job(net, environment, with_job):
 def test_same_content_job_stays_including_since(net, environment, with_job, monkeypatch):
     k, a, unparsed, mtime = with_job
     was_read = body_counter(monkeypatch)
-    route(net, b"erste fassung " * 100, etag='"v2"')  # neue Version, gleiche Bytes
+    route(net, b"erste fassung " * 100, etag='"v2"')  # new version, same bytes
     r = run(environment)
     assert r.complete and r.pending == {environment.storage.root / REL}
-    assert sum(was_read) == len(unparsed)  # neu geladen ...
-    assert job(environment) == (k, a)  # ... aber Auftrag, ID und seit bleiben
+    assert sum(was_read) == len(unparsed)  # loaded again ...
+    assert job(environment) == (k, a)  # ... but job, ID and seit stay
     assert part_files(environment) == [K0] and part(environment, k).stat().st_mtime_ns == mtime
     assert set(load(environment.storage).teile) == {K0}
 
@@ -126,9 +126,9 @@ def test_other_content_a_commit_new_id_old_raw_file_afterwards_away(net, environ
     new_k, new_a = job(environment)
     assert new_k == K1 and new_a["quellinhalt_sha256"] != a["quellinhalt_sha256"]
     switch = [c for c in commits if K1 in c[0]]
-    assert switch[0] == ({K1}, {K1}, True)  # alter Auftrag und alte teile im selben Commit weg
+    assert switch[0] == ({K1}, {K1}, True)  # old job and old parts gone in the same commit
     assert part_files(environment) == [K1]
-    # Und umgekehrt: Auftrag auf K1 → der nächste Neuabruf schreibt nach K0.
+    # And vice versa: job on K1 → the next refetch writes to K0.
     route(net, b"dritte fassung " * 100, etag='"v3"')
     assert run(environment).complete
     assert job(environment)[0] == K0 and part_files(environment) == [K0]
@@ -175,7 +175,7 @@ def test_secret_on_cache_check_job_and_parts_in_a_commit_then_delete(net, enviro
     route(net, b"anfang " * 50 + secret.encode() + b" ende")
     assert run(environment).complete
     k, _ = job(environment)
-    net.register.remember(secret)  # erst später bekannt: Prüfung bei der Wiederverwendung
+    net.register.remember(secret)  # known only later: check on reuse
     commits = []
     original = status.save
 
@@ -203,7 +203,7 @@ def test_two_unreferenced_match_stay_error(net, environment):
     with pytest.raises(MediaError) as error:
         l.load(P7_URL, 1, environment.storage.root / REL, destination_choose=None)
     assert error.value.error == ErrorCode.DOWNLOAD_INCOMPLETE
-    # Ein referenzierter Schlüssel zählt nicht als Treffer.
+    # A referenced key does not count as a match.
     s = load(environment.storage)
     s.kodierung["a" * 16] = {
         "eingaben": ["a" * 16], "quellinhalt_sha256": "1" * 64, "quellpfad": urlsplit(P7_URL).path,

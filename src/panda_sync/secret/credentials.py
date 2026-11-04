@@ -1,8 +1,8 @@
-"""Zugangsdaten aus der Secret-Datei `uni_zugang` (Plan A-3).
+"""Credentials from the secret file `uni_zugang` (plan A-3).
 
-Ein IMT-Account für PANDA und PAUL. UTF-8, Zeilen `benutzer=…` und
-`passwort=…`; Leerzeilen und `#`-Kommentare sind erlaubt. Beide Werte kommen
-sofort ins SecretRegister. `repr` und `str` zeigen keine Werte.
+One IMT account for PANDA and PAUL. UTF-8, lines `benutzer=…` and
+`passwort=…`; empty lines and `#` comments are allowed. Both values go
+into the SecretRegister immediately. `repr` and `str` show no values.
 """
 
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ _KEY = ("benutzer", "passwort")
 
 
 class CredentialsMissing(Exception):
-    """Secret-Datei fehlt, ist leer oder ungültig. Trägt keinen Inhalt."""
+    """Secret file is missing, empty or invalid. Carries no content."""
 
 
 @dataclass(frozen=True, repr=False)
@@ -69,7 +69,7 @@ def _register(values, register):
 
 
 def load_operator_env(path: str | Path, register: SecretRegister) -> Credentials:
-    """Nur zwei streng quotierte IMT-Zeilen; keine allgemeine dotenv-Auswertung."""
+    """Only two strictly quoted IMT lines; no general dotenv parsing."""
     try:
         with open(path, "rb") as file:
             unparsed = file.read(64 * 1024 + 1)

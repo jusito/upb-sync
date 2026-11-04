@@ -1,4 +1,4 @@
-"""PAUL-HTML als Rohdatensätze; Aktionslinks werden niemals übernommen."""
+"""PAUL HTML as raw records; action links are never taken over."""
 import re
 from dataclasses import dataclass
 from datetime import date,datetime

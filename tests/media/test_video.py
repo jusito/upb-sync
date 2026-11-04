@@ -7,7 +7,7 @@ from panda_sync.media.mp4info import inspect
 
 
 def encode_video(quelle, destination, storage, register, log, **options):
-    """Kodierdienst-Weg: geprüfter memfd, danach erst der Schreibweg der Ablage (Plan Medien-zweistufig §6.1)."""
+    """Encoding service path: checked memfd, only then the storage write path (plan Medien-zweistufig §6.1)."""
     with encode_stream(quelle, storage.root, register, log, **options) as stream:
         storage.write_stream(destination, stream)
 
@@ -16,7 +16,7 @@ def encode_video(quelle, destination, storage, register, log, **options):
 def test_video_real_encoding(net, tmp_path, clips, audio):
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/aus.mp4"
-    # Quelle unter erlaubter Wurzel.
+    # source under an allowed root.
     quelle = tmp_path / "state/teile/ein.teil"
     a.write(quelle, clips[audio].read_bytes())
     encode_video(quelle, destination, a, net.register, net.log)
@@ -280,7 +280,7 @@ def test_aspect_ratio_also_on_not_square_pixels(net, tmp_path):
     assert v["sample_aspect_ratio"] == "1:1" and v["display_aspect_ratio"] == "4:3"
 
 
-# kodiere_strom (Plan Medien-zweistufig §6.1, M24)
+# encode_stream (plan Medien-zweistufig §6.1, M24)
 
 def _tree(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
@@ -302,7 +302,7 @@ def test_encode_stream_delivers_checked_memfd_and_writes_nothing(net, tmp_path, 
         assert any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
         assert _tree(tmp_path / "state") == before and not (tmp_path / "data").exists()
         payload = b"".join(stream)
-        assert b"".join(stream) == payload  # mehrfach lesbar, z. B. für erneute Übernahmeversuche
+        assert b"".join(stream) == payload  # readable multiple times, e.g. for repeated takeover attempts
     assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
     assert b"crf=27.0" in payload and b"subme=10" in payload
 

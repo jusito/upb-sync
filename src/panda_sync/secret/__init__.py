@@ -1,1 +1,1 @@
-"""Secrets: Zugangsdaten laden und Secrets in allen Ausgabekanälen erkennen."""
+"""Secrets: load credentials and detect secrets in all output channels."""

@@ -1,4 +1,4 @@
-"""YouTube-Quellinhalt (Plan Medien-zweistufig §4.2, §7.1, §10; M22): bytegleiche Quellen nicht neu kodieren."""
+"""YouTube source content (plan Medien-zweistufig §4.2, §7.1, §10; M22): do not re-encode byte-identical sources."""
 
 import hashlib
 import json
@@ -27,7 +27,7 @@ def environment(net, tmp_path):
 
 
 def signed(net, clips, nr, **kw):
-    """Neue signierte Spur-URIs je Lauf (`sig`), wie YouTube sie jedem yt-dlp-Aufruf ausgibt."""
+    """New signed track URIs per run (`sig`), as YouTube hands them out for every yt-dlp call."""
     def change(player):
         for s in player["streamingData"]["adaptiveFormats"]:
             s["url"] += f"&sig=synthetic{nr}"
@@ -68,7 +68,7 @@ def test_new_signed_uri_same_bytes_no_job(net, environment, clips, kodiert, monk
     was_read = media_bytes(monkeypatch)
     r = process([link], replace(environment))
     assert r.complete and r.dateien == {destination} and not r.pending
-    assert sum(was_read) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size  # Bodies geladen
+    assert sum(was_read) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size  # bodies loaded
     s = load(environment.storage)
     assert s.kodierung == {} and s.teile == {} and not list((environment.storage.root / "state/teile").iterdir())
     assert (destination.read_bytes(), destination.stat().st_mtime_ns) == before

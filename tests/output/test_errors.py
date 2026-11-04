@@ -1,4 +1,4 @@
-"""Fehlerkatalog und Code-Stelle."""
+"""Error catalog and code location."""
 
 from panda_sync.output.errors import ErrorCode, location_of
 

@@ -1,4 +1,4 @@
-"""Pfadbausteine (Notizen §2, spec.md §4)."""
+"""Path building blocks (notes §2, spec.md §4)."""
 
 import pytest
 
@@ -35,7 +35,7 @@ def test_segment_at_most_120_byte_suffix_stays():
     seg = paths.segment(lang, "m", 123456789)
     assert len(seg.encode("utf-8")) <= 120
     assert seg.endswith("__m123456789")
-    seg.encode("utf-8").decode("utf-8")  # keine halben Zeichen
+    seg.encode("utf-8").decode("utf-8")  # no half characters
 
 
 def test_nn_two_digit():

@@ -1,4 +1,4 @@
-"""Kodierdienst im Testprozess: arbeitet alle offenen Aufträge ab wie der laufende Dienst (Plan §6)."""
+"""Encoding service in the test process: works off all open jobs like the running service (plan §6)."""
 
 import io
 from dataclasses import dataclass
@@ -12,8 +12,8 @@ from panda_sync.media.encoding_service import Service
 
 @dataclass
 class Result:
-    dateien: set[Path]  # Ziele und Kopien der übernommenen Aufträge
-    discarded: list[str]  # Fehlercodes neu verworfener Aufträge
+    dateien: set[Path]  # Targets and copies of the taken-over jobs
+    discarded: list[str]  # Error codes of newly discarded jobs
 
 
 def encode_jobs(storage) -> Result:

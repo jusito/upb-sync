@@ -228,7 +228,7 @@ def test_override_html_origin_protects_on_later_html_partial_outage(tmp_path,spe
     env,targets,old = run_with_current_and_kept_override(tmp_path)
     path = targets.kurse[980001]/'termine.json'
     if specify_correct_origin:
-        # Kontrollprobe: Bei richtiger Herkunft muss der bestehende Löschschutz greifen.
+        # Control check: with the correct origin the existing deletion protection must apply.
         ts = [replace(t,herkunft=t.herkunft|{Subsource.PANDA_HTML}) if t.id == old.id else t
               for t in inventory(env,targets)]
         write(env.storage,env.register,'kurs-980001',path,ts)

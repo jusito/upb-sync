@@ -1,4 +1,4 @@
-"""Antwort eines gesendeten Requests (Kontextmanager) und Netzfehler ohne URL."""
+"""Reply of a sent request (context manager) and network errors without a URL."""
 
 from collections.abc import Iterator
 
@@ -8,7 +8,7 @@ from panda_sync.net.context import Provenance
 
 DEFAULT_CHUNK = 64 * 1024
 
-# Feste Kategorien statt Klassenname oder Originaltext fremder Exceptions.
+# Fixed categories instead of class name or original text of foreign exceptions.
 _NET_CLASSES = (
     (httpx.ConnectTimeout, "connect_timeout"), (httpx.ReadTimeout, "read_timeout"),
     (httpx.WriteTimeout, "write_timeout"), (httpx.PoolTimeout, "pool_timeout"),
@@ -26,7 +26,7 @@ def net_class(exc):
 
 
 class NetError(Exception):
-    """Timeout oder Netzfehler. Trägt nur die Art, keine URL und keinen Originaltext."""
+    """Timeout or network error. Carries only the kind, no URL and no original text."""
 
     def __init__(self, kind: str) -> None:
         super().__init__(kind)
@@ -34,7 +34,7 @@ class NetError(Exception):
 
 
 class ReplyWithheld(Exception):
-    """Antwort gesendet, aber nicht freigegeben; der Lauf ist abgebrochen. Trägt nur den Fehlercode."""
+    """Reply sent but not released; the run is aborted. Carries only the error code."""
 
     def __init__(self, error) -> None:
         super().__init__(error.value)
@@ -42,7 +42,7 @@ class ReplyWithheld(Exception):
 
 
 class ResponseTooLarge(Exception):
-    """Mehr Bytes als `max_bytes`."""
+    """More bytes than `max_bytes`."""
 
 
 def _read(iterator_factory, diagnosis=None) -> Iterator[bytes]:
@@ -78,13 +78,13 @@ class Reply:
         self.chain = chain
         self.provenance = provenance
         self.hop = provenance.hop if provenance is not None else 0
-        # Requestfakten für die Ressourcenbindung, unabhängig von öffentlichen Metadaten.
+        # Request facts for the resource binding, independent of public metadata.
         self._request_uri, self._request_hop = url, self.hop
         self.target_read_only = target_read_only
         self._diagnosis = diagnosis
         self._y3 = _y3
         self._on_close = _on_close
-        # Set-Cookie hat der Client schon übernommen; hier nur lesend und ohne Cookies
+        # The client has already taken over Set-Cookie; here only read-only and without cookies
         self._head = httpx.Headers(
             [(k, v) for k, v in response.headers.multi_items() if k.lower() != "set-cookie"]
         )
@@ -98,11 +98,11 @@ class Reply:
         return httpx.Headers(self._head)
 
     def stream(self, chunk: int = DEFAULT_CHUNK) -> Iterator[bytes]:
-        """Für Downloads: Bytes in Stücken, ohne alles im Speicher zu halten."""
+        """For downloads: bytes in chunks, without holding everything in memory."""
         yield from _read(lambda: self._response.iter_bytes(chunk_size=chunk), self._diagnosis)
 
     def content(self, max_bytes: int) -> bytes:
-        """Für kleine Seiten: ganzer Inhalt, höchstens `max_bytes`."""
+        """For small pages: the whole content, at most `max_bytes`."""
         teile, length = [], 0
         for part in self.stream():
             length += len(part)

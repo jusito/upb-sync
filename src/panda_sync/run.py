@@ -1,8 +1,8 @@
-"""Bereiche eines Laufs und Exit-Code (spec.md §5.1, §6; Plan A-2).
+"""Areas of a run and exit code (spec.md §5.1, §6; plan A-2).
 
-0 = alle Bereiche vollständig; 1 = Fehler oder ein Bereich unvollständig;
-2 = vollständig, aber Löschungen nach H2/H3 zurückgestellt;
-4 = ungültiger Aufruf, fehlendes Secret oder Verzeichnisse nicht vorbereitet (Ergänzung, Plan A-2).
+0 = all areas complete; 1 = error or an area incomplete;
+2 = complete, but deletions deferred per H2/H3;
+4 = invalid call, missing secret or directories not prepared (addition, plan A-2).
 """
 
 from dataclasses import dataclass
@@ -30,7 +30,7 @@ class Area:
 
 
 def exit_code(areas: list[Area], *, error: bool = False) -> int:
-    """Ohne einen einzigen Bereich gilt nichts als gelesen: 1."""
+    """Without a single area nothing counts as read: 1."""
     if error or not areas or any(b.status is AreaStatus.INCOMPLETE for b in areas):
         return EXIT_ERROR
     if any(b.status is AreaStatus.DEFERRED for b in areas):

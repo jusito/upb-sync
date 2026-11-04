@@ -1,4 +1,4 @@
-"""PANDA lesen, vollständige Kurse schreiben und gemergte C/E-Verträge bedienen."""
+"""Read PANDA, write complete courses and serve the merged C/E contracts."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -83,7 +83,7 @@ class PandaSource:
         areas = [_area('panda:kursliste', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
         destinations = {}
         frequency = Counter(k.shortname for k in course_list.kurse)
-        # C muss auch ausgeschlossene Kurse erkennen, um deren ICS-Termine zu verwerfen.
+        # C must also recognize excluded courses to discard their ICS events.
         short_names = {k.shortname:k.id for k in course_list.kurse if frequency[k.shortname] == 1}
         kurse = course_list.kurse
         if self.kurs is not None:
@@ -108,17 +108,17 @@ class PandaSource:
                 u.log.event(stufe='fehler', quelle='panda', fehler=code, ids=[kurs.id])
                 areas.extend(_area(f'panda:{part}:{kurs.id}', code) for part in ('kurs', 'bewertungen', 'ankuendigungen'))
             if not u.dry_run:
-                # E persistiert seinen eigenen Dateistand; dessen Änderungen nicht überschreiben.
+                # E persists its own file state; do not overwrite its changes.
                 current = status.load(u.storage)
                 current.kurse.update(state.kurse)
                 state = current
         ics, months = self._calendar(s, state, now)
-        # Kodiert wird im Kodierdienst; hier nur Warteschlange, Dienst und Meldungen der ausgewerteten Kurse.
+        # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
         areas.append(kodierung.encoding_state(u, set(self.confirmed_files), pilot=self.kurs is not None))
         unparsed = PandaEventsRaw(ics, now, months, now, tuple(self._unparsed.values()))
         plan = cal_events.prepare_panda(u, unparsed, PandaDestinations(destinations, short_names, self.boundaries), now=now)
         if self.kurs is not None:
-            # Verwarfene fremde Kurstermine sind beim späteren Gesamtlauf noch ungelesen.
+            # Discarded foreign course events are still unread in the later full run.
             plan = replace(plan, abrufe={k:v for k,v in plan.abrufe.items() if k != 'panda-monatsansicht'})
         current = status.load(u.storage) if not u.dry_run else state
         current.kurse.update(state.kurse)

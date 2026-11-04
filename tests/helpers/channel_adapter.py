@@ -1,8 +1,8 @@
-"""Fake-Adapter nur für den Kanal-Test (Plan Schritt 9, S3, T-05 Teil A).
+"""Fake adapter only for the channel test (plan step 9, S3, T-05 part A).
 
-Läuft im Unterprozess der CLI. Er lernt seine Secrets wie ein echter Adapter
-aus den Antworten des lokalen Servers und registriert sie, dann versucht er,
-sie über jeden Ausgabekanal hinauszutragen.
+Runs in the CLI subprocess. Like a real adapter it learns its secrets
+from the responses of the local server and registers them, then tries
+to carry them out through every output channel.
 """
 
 import json
@@ -49,7 +49,7 @@ class ChannelAdapter:
             for match in re.finditer(r"geheim:([0-9a-f]{8,})", text):
                 reg.remember(match.group(1))
 
-        # Login: Cookie (Set-Cookie), logintoken (Antwort), Passwort (Body)
+        # Login: cookie (Set-Cookie), logintoken (response), password (body)
         with c.send("GET", f"{P}/login/index.php") as r:
             page = r.content(1 << 20).decode()
         token = re.search(r'name="logintoken" value="([0-9a-f]+)"', page).group(1)
@@ -59,7 +59,7 @@ class ChannelAdapter:
             with c.redirect(r) as test:
                 assert c.redirect(test) == ChainEnded("P2")
 
-        # sesskey aus der Antwort, dann Bibliothekslogging und warnings mit Secret
+        # sesskey from the response, then library logging and warnings with a secret
         with c.send("GET", f"{P}/my/courses.php") as r:
             sesskey = re.search(r'"sesskey":"([0-9a-f]+)"', r.content(1 << 20).decode()).group(1)
         reg.remember(sesskey)
@@ -75,7 +75,7 @@ class ChannelAdapter:
                       json=batch) as r:
             r.content(1 << 20)
 
-        # Antwort mit Secrets und Links; Markdown-Links kanonisch, Rohseite abgelehnt
+        # Response with secrets and links; Markdown links canonical, raw page rejected
         with c.send("GET", f"{P}/course/view.php?id=1", kurs=1) as r:
             page = r.content(1 << 20).decode()
         learn(page)
@@ -103,7 +103,7 @@ class ChannelAdapter:
             except SecretInOutput:
                 incomplete += 1
 
-        # Content-Disposition mit PAUL-Session und Byte-Strom mit Secret über die Chunk-Grenze
+        # Content-Disposition with PAUL session and byte stream with a secret across the chunk boundary
         k.remember_link(P7, Origin(rule="P4", kurs=1))
         with c.send("GET", P7, kurs=1) as r:
             name = re.search(r'filename="([^"]+)"', r.head["content-disposition"]).group(1)
@@ -117,13 +117,13 @@ class ChannelAdapter:
             except SecretInOutput:
                 incomplete += 1
 
-        # Unterprozess: Fake-ffmpeg schreibt das Secret auf stdout und stderr
+        # Subprocess: fake ffmpeg writes the secret to stdout and stderr
         a.write(kurs / "ein.mp4", b"\x00" * 16)
         roots = (a.root / "data",)
         with execute(call("ffmpeg", str(kurs / "ein.mp4"), reg, roots), log, reg, roots) as stream_ffmpeg:
             list(stream_ffmpeg)
 
-        # Abbruch mitten in schreibe_strom (langsam, damit der Scan die Temp-Datei sieht)
+        # Abort in the middle of write_stream (slow, so that the scan sees the temp file)
         def stream():
             yield b"a" * 1000
             time.sleep(0.3)
@@ -137,7 +137,7 @@ class ChannelAdapter:
             log.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
 
         assert incomplete == 8
-        # Ausnahme mit Secrets im Text, bis zur CLI
+        # Exception with secrets in the text, up to the CLI
         raise ValueError(f"Ausnahme {sesskey} {u.credentials.user_password}")
         return [Area("panda", AreaStatus.INCOMPLETE)]
 

@@ -1,4 +1,4 @@
-"""Europe/Berlin, ohne ergänzte Uhrzeiten oder implizite Zeitzonen."""
+"""Europe/Berlin, without added times of day or implicit time zones."""
 
 from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo

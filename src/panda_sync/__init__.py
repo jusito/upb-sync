@@ -1,1 +1,1 @@
-"""panda-sync: einseitiger Spiegel von PANDA, PAUL und Uni-Web."""
+"""panda-sync: one-way mirror of PANDA, PAUL and Uni-Web."""

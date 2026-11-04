@@ -1,4 +1,4 @@
-"""Ein Login je Lauf; PANDA-HTML, AJAX und die rein lesende Kalenderkette."""
+"""One login per run; PANDA HTML, AJAX and the purely reading calendar chain."""
 
 import json
 import re

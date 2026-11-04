@@ -1,4 +1,4 @@
-"""Begrenzter F-Beleg aus dem vorhandenen typisierten Lauf-Log; keine Netz-/Secretladung."""
+"""Bounded F evidence from the existing typed run log; no network or secret loading."""
 
 import json
 import math
@@ -12,7 +12,7 @@ from panda_sync.secret.register import SecretRegister
 from panda_sync.net.rules import RULES
 
 _SEM = r"(?:WS([0-9]{4})-([0-9]{2})|SS([0-9]{4}))"
-# Namen werden ausschließlich hier klassifiziert, niemals durchgereicht.
+# Names are classified only here, never passed through.
 _PATTERN = {
     'panda': (
         (r'panda', 'quelle'),
@@ -57,7 +57,7 @@ _REQUIRED_RULES = {'panda': frozenset(('P1','P2','P3','P4','P8','P9','P10','P11'
 
 
 def _request_kind(z, quelle):
-    """Pflichtfelder je Netzereignis; reguläre Nicht-Requests bleiben ausdrücklich sichtbar."""
+    """Required fields per network event; regular non-requests stay explicitly visible."""
     step = z.get('schritt')
     if not _NET_FIELDS & z.keys() and step not in ('kette_beendet','ziel_nur_gelesen'):
         return None
@@ -86,7 +86,7 @@ def _request_kind(z, quelle):
 
 
 def log_areas(log, quelle, areas):
-    """Vorhandene Bereichsnamen vor dem Loggen auf feste Typen und Zahlen reduzieren."""
+    """Reduce existing area names to fixed types and numbers before logging."""
     for area in areas:
         for pattern, typ in _PATTERN.get(quelle, ()):
             match = re.fullmatch(pattern, area.name)
@@ -126,7 +126,7 @@ def _line(text):
 
 
 def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: str | None = None, register=None) -> dict:
-    """Eine vollständige einzelne Logdatei auswerten; Rohdaten verlassen diese Funktion nie."""
+    """Evaluate one complete single log file; raw data never leaves this function."""
     report = {'quelle': quelle, 'ids': [] if kurs is None else [kurs], 'vollstaendig': False,
                'bereiche': [], 'requests': {}, 'abgelehnt': 0,
                'ffmpeg': {'erfolgreich': 0, 'dauer_ms': []}, 'bestaetigte_dateien': [],
@@ -201,7 +201,7 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                         field = 'bestaetigte_dateien' if z['kennzahl'] == 'bestaetigte_dateien' else 'ausstehende_dateien'
                         report[field].append({'ids': [kurs], 'anzahl': z['wert']})
                     if z.get('schritt') == 'kodierung_stand':
-                        # Plan Medien-zweistufig §7.3: offene Aufträge, ungemeldete Verwerfungen, Dienstzustand.
+                        # Plan Medien-zweistufig §7.3: open jobs, unreported discards, service state.
                         if (z.get('kennzahl') != 'auftraege' or type(z.get('wert')) is not int or z['wert'] < 0
                                 or z.get('vergleich') not in _SERVICE or type(z.get('anzahl')) is not int):
                             raise ValueError

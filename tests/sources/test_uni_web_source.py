@@ -107,7 +107,7 @@ def test_unknown_uniweb_label_as_other(d_environment):
 
 def test_kw_summer_deadline_2028_stays_nonbinding(d_environment):
     u=d_environment;prepare(u)
-    # Synthetischer Semesterrahmen; geprüft wird allein die allgemeine KW-Regel.
+    # Synthetic semester frame; only the general calendar-week rule is checked.
     t='<table class="contenttable"><tr><td><strong>Sommersemester 2028</strong></td><td></td></tr><tr><td>Semester</td><td>01.04.2028 - 30.09.2028</td></tr></table>'
     _,b,_=run(u,replace(unparsed(),cal_events=t),now=datetime(2028,4,28,10,tzinfo=UTC))
     r=next(x for x in cal_events(u,'SS2028') if x.id=='regeln:SS2028:pruefung-phase-1-kw')

@@ -1,4 +1,4 @@
-"""Log: Positivliste, Secret-Filter als zweite Linie, Ausgabeziele."""
+"""Log: allowlist, secret filter as second line, output targets."""
 
 import io
 import json
@@ -128,7 +128,7 @@ def test_error_channels_log_only_class_and_location(tmp_path, register, stderr):
             sys.excepthook(*sys.exc_info())
         with warnings.catch_warnings():
             warnings.simplefilter("always")
-            warnings.showwarning = logmod._show_warning  # catch_warnings setzt zurück
+            warnings.showwarning = logmod._show_warning  # catch_warnings resets
             warnings.warn(secret, UserWarning)
     finally:
         sys.excepthook, threading.excepthook, warnings.showwarning = old

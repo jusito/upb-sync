@@ -97,7 +97,7 @@ def test_video_follow_up_run_version_and_integrity(net, environment, clips, monk
 
 
 def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeypatch):
-    """D63: der Dienst verwirft Auftrag und Rohdatei; der nächste Sync lädt das Original neu."""
+    """D63: the service discards job and raw file; the next sync reloads the original."""
     from contextlib import contextmanager
     from panda_sync.media import encoding_service
     from panda_sync.net.subprocesses import FfmpegError
@@ -152,7 +152,7 @@ def test_youtube_in_run_only_once_load_and_local_copy(net, environment, clips, m
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
     r = process([link, replace(link, dir=link.dir / "weitere")], environment)
     assert r.complete and len(r.pending) == 2
-    # je Spur ein Byte Kopfrunde plus die vollständige Spur in Stücken (Plan Medien-zweistufig §10)
+    # per track a one-byte head round plus the complete track in pieces (plan Medien-zweistufig §10)
     assert sum(media_bytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
     (job,) = load(environment.storage).kodierung.values()
     assert len(job["kopien"]) == 1
@@ -301,7 +301,7 @@ def test_youtube_role_teaching_starts_no_request(net, environment):
 
 
 def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, monkeypatch):
-    """D63: nach dem Verwerfen gibt es keinen Spur-Cache mehr; der nächste Sync lädt neu."""
+    """D63: after discarding there is no track cache left; the next sync reloads."""
     from contextlib import contextmanager
     from helpers.media_routes import youtube_replay
     from helpers.policy_cases import YT_LINK
@@ -336,6 +336,6 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
     monkeypatch.setattr(Reply, "stream", count)
     new = replace(environment)
     assert process([link], new).complete
-    # je Spur ein Byte Kopfrunde plus die vollständige Spur in Stücken (Plan Medien-zweistufig §10)
+    # per track a one-byte head round plus the complete track in pieces (plan Medien-zweistufig §10)
     assert sum(media_bytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
     assert len(encode_jobs(new.storage).dateien) == 1

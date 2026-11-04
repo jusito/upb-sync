@@ -1,4 +1,4 @@
-"""State-Schema (Notizen §4) über den Schreibweg der Ablage."""
+"""State schema (notes §4) via the storage write path."""
 
 import io
 import json
@@ -143,7 +143,7 @@ def test_source_content_only_for_confirmed_vimp_encode(environment, quellpfad, k
     with pytest.raises(ValueError): state.save(storage, state.State(dateien=[e]))
 
 
-# Medien-zweistufig (Plan §4, M3, M19)
+# Medien-zweistufig (plan §4, M3, M19)
 
 TIME = "2026-11-03T10:00:00.000000Z"
 
@@ -195,7 +195,7 @@ def test_queue_roundtrip_and_empty_without_field(environment):
     {"eingaben": []},
     {"eingaben": ["a" * 16, "a" * 16]},
     {"eingaben": ["a" * 16, "b" * 16, "c" * 16]},
-    {"eingaben": ["b" * 16]},  # Schlüssel ist die erste Eingabe
+    {"eingaben": ["b" * 16]},  # key is the first input
     {"eingaben": ["A" * 16]},
     {"quellinhalt_sha256": "x"},
     {"quellpfad": "/video.mp4?token=syntheticsecret"},
@@ -270,7 +270,7 @@ def test_synthetic_secrets_in_job_never_in_state(environment):
 
 
 def test_reader_reads_state_of_131b068_unchanged(environment):
-    """M19: Format des alten Writers (ohne kodierung, ohne YouTube-Quellhash) bleibt bytegleich."""
+    """M19: format of the old writer (without kodierung, without YouTube source hash) stays byte-identical."""
     root, _, storage = environment
     old = {
         "version": 1,
@@ -303,7 +303,7 @@ def test_reader_reads_state_of_131b068_unchanged(environment):
     assert path.read_bytes() == before
 
 
-# Dienststand state/kodierdienst.json (Plan §4.3)
+# service state state/kodierdienst.json (plan §4.3)
 
 def service_state(**change):
     d = {

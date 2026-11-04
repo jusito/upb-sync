@@ -1,4 +1,4 @@
-"""Bytevergleich bestätigt eine vorhandene Kodierung erst nach vollständigem Quellenlesen."""
+"""Byte comparison confirms an existing encoding only after the source was read completely."""
 
 import json
 import hashlib
@@ -69,7 +69,7 @@ def film(net, tmp_path, clips, monkeypatch):
         return process([f.link], f.u)
 
     def encode():
-        """Kodierdienst nach dem Sync; Form wie früher: {} ohne Auftrag, sonst {Kurs: vollständig?}."""
+        """Encoding service after the sync; same shape as before: {} without a job, else {course: complete?}."""
         if not load(f.a).kodierung:
             return {}
         encode_jobs(f.a)
@@ -264,7 +264,7 @@ def test_encode_state_commit_error_has_no_wrong_confirmation(film, monkeypatch, 
     new = load(f.a).dateien[0]
     assert new == old and load(f.a).teile and load(f.a).kodierung
     assert (sha256(f.destination) == new.sha256) == (not after_replace)
-    # Der offene Auftrag ist der Cache: kein Body, die nächste Übernahme bestätigt.
+    # The open job is the cache: no body, the next takeover confirms.
     assert f.download().complete and f.bytes == 0
     assert f.encode()[1].complete
     assert sha256(f.destination) == load(f.a).dateien[0].sha256 != old.sha256
@@ -359,7 +359,7 @@ def test_sourcehash_bypasses_no_secret_protection(film, monkeypatch, channel):
 @pytest.mark.parametrize('mutation', ['keine','headers','kopie','kopie_fehler'])
 def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, mutation):
     f = film
-    # Gültiger alter V3-Bestand, der noch keinen Kodiernachweis hat.
+    # Valid old V3 inventory that has no encoding proof yet.
     assert f.download().complete
     s = load(f.a)
     ((k, job),) = s.kodierung.items()
@@ -390,7 +390,7 @@ def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, muta
                         if i == 0:
                             if mutation == 'kopie_fehler':
                                 raise OSError('synthetic-private-rawcopy')
-                            # Nach dem ersten kopierten Chunk, vor Lesen des letzten Chunks.
+                            # After the first copied chunk, before reading the last chunk.
                             change_same_length(f.destination)
                 return write(path, pieces(), **kw)
             m.setattr(f.a, 'write_part', copy)
@@ -403,7 +403,7 @@ def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, muta
         assert not result.complete and f.encode() == {} and f.starts == 0
         assert load(f.a).dateien[0] == old and not load(f.a).teile
         assert not list((f.a.root/'state/teile').glob('*.teil'))
-        # Ohne neue Kopiermutation darf nur der bewiesene Rohbestand oder ein echter Neuabruf dienen.
+        # Without a new copy mutation only the proven raw inventory or a real refetch may serve.
         assert f.download().complete
         assert f.bytes == (0 if mutation == 'kopie_fehler' else len(f.body))
         assert f.encode()[1].complete and f.starts == 1

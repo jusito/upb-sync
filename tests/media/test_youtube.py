@@ -111,7 +111,7 @@ def test_format_choice_destination720_fallback1080(net, tmp_path, clips, heights
 
 
 def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
-    """Plan Medien-zweistufig §10 (M23): Kopfrunde und Stücke laufen unverändert unter Y3."""
+    """Plan Medien-zweistufig §10 (M23): head round and pieces run unchanged under Y3."""
     from panda_sync.media import process
     from panda_sync.storage.storage import Storage
     from panda_sync.sources.base import Environment
@@ -122,7 +122,7 @@ def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
     assert r.complete, r.error
     media = [a for a in net.server.requests if a.host.endswith("googlevideo.com")]
     assert [a.header["Range"].startswith("bytes=0-") for a in media] == [True] * 4
-    assert sum(a.header["Range"] == "bytes=0-0" for a in media) == 2  # je Spur 1 + ⌈Größe / 10 MiB⌉
+    assert sum(a.header["Range"] == "bytes=0-0" for a in media) == 2  # per track 1 + ⌈size / 10 MiB⌉
     sent = [z for z in net.log_lines() if z.get("host", "").endswith("googlevideo.com") and "dauer_ms" in z]
     assert len(sent) == 4 and {z["regel"] for z in sent} == {"Y3"}
     assert not any(z.get("methode") and z.get("fehler") for z in net.log_lines())

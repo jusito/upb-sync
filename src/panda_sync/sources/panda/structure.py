@@ -1,4 +1,4 @@
-"""Technische Module und ID-Baum aus `get_state`; keine lokalisierten Typnamen."""
+"""Technical modules and ID tree from `get_state`; no localized type names."""
 
 import json
 import re

@@ -1,7 +1,7 @@
-"""Fake-`ffmpeg` im PATH (Plan Medien-zweistufig §11): zählt Starts und Gleichzeitigkeit, Verhalten je Test.
+"""Fake `ffmpeg` in PATH (plan Medien-zweistufig §11): counts starts and concurrency, behavior per test.
 
-Das Skript bekommt von `ffmpeg_strom` nur PATH; Konfiguration und Zähler liegen deshalb unter einem fest
-eingetragenen Verzeichnis. Ausgabe ist eine vorbereitete, gültige MP4 oder ein gewolltes Fehlverhalten.
+The script gets only PATH from `ffmpeg_stream`; configuration and counters therefore live below a fixed
+directory. Output is a prepared valid MP4 or a deliberate misbehavior.
 """
 
 import json

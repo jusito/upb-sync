@@ -1,4 +1,4 @@
-"""Operator-Eingabe ist Daten; nur die zwei IMT-Werte werden interpretiert."""
+"""Operator input is data; only the two IMT values are interpreted."""
 
 import pytest
 

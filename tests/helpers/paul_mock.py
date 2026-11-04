@@ -1,4 +1,4 @@
-"""Eigene PAUL-Routen; sämtliche Sitzungswerte entstehen nur zur Testlaufzeit."""
+"""Own PAUL routes; all session values are created only at test run time."""
 import html
 import secrets
 from pathlib import Path

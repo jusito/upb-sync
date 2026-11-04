@@ -1,4 +1,4 @@
-"""Fester memfd-Vertrag, auch bei direkten oder nachträglich veränderten Aufrufen."""
+"""Fixed memfd contract, also for direct or subsequently modified calls."""
 
 import io
 import pytest

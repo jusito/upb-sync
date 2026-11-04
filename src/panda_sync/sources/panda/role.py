@@ -1,4 +1,4 @@
-"""Positiver P13-Nachweis; A1 verlangt unabhängige Entwarnung aus zwei Quellen."""
+"""Positive P13 proof; A1 requires an independent all-clear from two sources."""
 
 from dataclasses import dataclass
 

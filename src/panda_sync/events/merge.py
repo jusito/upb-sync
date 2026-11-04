@@ -1,4 +1,4 @@
-"""Dateiweiser, rein funktionaler Abgleich mit ausschließlich freigegebener Abdeckung."""
+"""File-wise, purely functional reconciliation using only released coverage."""
 
 from dataclasses import dataclass
 

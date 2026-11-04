@@ -126,10 +126,10 @@ def test_missing_confirmed_inventory_count_is_no_complete_evaluation(tmp_path):
 
 
 
-# Kodierstand im F-Bericht (Plan Medien-zweistufig §7.3; M6)
+# encoding state in the F report (plan Medien-zweistufig §7.3; M6)
 
 def full_evidence(tmp_path):
-    """Sonst vollständiger PANDA-Pilotbeleg; nur der Kodierstand variiert."""
+    """Otherwise complete PANDA pilot evidence; only the encoding state varies."""
     log = Log.open_in(tmp_path, SecretRegister(), strict=True, stderr=io.StringIO(), run='0123456789abcdef')
     log.event(schritt='lauf_start', quelle='panda', ids=[980011], vergleich='schreibend')
     areas = [Area('panda:'+name, AreaStatus.COMPLETE)

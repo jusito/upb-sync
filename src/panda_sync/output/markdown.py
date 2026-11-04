@@ -1,4 +1,4 @@
-"""Kleine HTML-Abbildung; sämtliche ausgegebenen URLs gehen durch die Linkgrenze."""
+"""Small HTML mapping; every emitted URL passes the link boundary."""
 
 import re
 from urllib.parse import urljoin

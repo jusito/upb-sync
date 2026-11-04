@@ -105,7 +105,7 @@ def test_identical_canonicalized_bytes_preserve_state_and_data_mtime(tmp_path):
     write(storage,register,'kurs-980001',path,[original])
     state=tmp_path/'state/termine/kurs-980001.json'
     before={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in (state,path)}
-    # Unterschiedliche Quell-URL, identische endgültige Ausgabe.
+    # Different source URL, identical final output.
     equal=replace(original,titel=original.titel.replace('EXAMPLE','OTHER_EXAMPLE'))
     write(storage,register,'kurs-980001',path,[equal])
     assert before=={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in before}

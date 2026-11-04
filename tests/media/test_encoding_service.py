@@ -1,7 +1,7 @@
-"""Kodierdienst `encode-videos` im Prozess (Plan Medien-zweistufig §4.3, §5, §6; M7–M9, M11, M13–M15).
+"""Encoding service `encode-videos` in-process (plan Medien-zweistufig §4.3, §5, §6; M7–M9, M11, M13–M15).
 
-Aufträge entstehen direkt im State (Plan §12 Schritt 4). `ffmpeg` ist der Fake aus `helpers.fake_ffmpeg`;
-Uhr und Warten sind gepatcht, damit Takte, Abstände und Herzschlag ohne echte Wartezeit prüfbar sind.
+Jobs are created directly in the state (plan §12 step 4). `ffmpeg` is the fake from `helpers.fake_ffmpeg`;
+clock and waiting are patched so that ticks, spacing and heartbeat can be checked without real waiting.
 """
 
 import errno
@@ -138,14 +138,14 @@ def creation(tmp_path, fake_ffmpeg, clips):
 
 
 def crash(creation, d):
-    """Prozessende ohne Aufräumen: Speicherstand verloren, Sperren frei (wie nach SIGKILL)."""
+    """Process end without cleanup: saved state lost, locks released (as after SIGKILL)."""
     creation._services.remove(d)
     d._end_heartbeat.set()
     d._service_lock.release()
 
 
 def full_under_data(monkeypatch, d):
-    """ENOSPC nur für Schreibvorgänge nach data/; State und Dienststand bleiben schreibbar."""
+    """ENOSPC only for writes below data/; state and service state stay writable."""
     original = d.storage.write_stream
 
     def full(path, *a, **kw):
@@ -157,7 +157,7 @@ def full_under_data(monkeypatch, d):
 
 
 def intervention(monkeypatch, action):
-    """Zwischen fertiger Kodierung und Übernahme in den Stand eingreifen."""
+    """Intervene between finished encoding and takeover into the state."""
     original = encoding_service.encode_stream
 
     @contextmanager
@@ -178,7 +178,7 @@ def error_while_encoding(monkeypatch, exception):
     monkeypatch.setattr(encoding_service, "encode_stream", raises)
 
 
-# M8 Übernahme
+# M8 takeover
 
 def test_success_entry_job_and_parts_away_raw_file_after_commit(creation):
     old = FileEntry("panda/termine/1", None, 2, None, "0" * 64, "data/fremd.json")
@@ -204,7 +204,7 @@ def test_success_entry_job_and_parts_away_raw_file_after_commit(creation):
     assert [z["schritt"] for z in creation.log_lines() if z.get("schritt") in
             ("auftrag_start", "ffmpeg", "auftrag_uebernommen")] == ["auftrag_start", "ffmpeg", "auftrag_uebernommen"]
     assert creation.steps("auftrag_uebernommen")[0]["ids"] == [980011, 106]
-    assert d.tick() == encoding_service.TICK  # leer: warten
+    assert d.tick() == encoding_service.TICK  # empty: wait
 
 
 def test_direct_video_without_source_content_in_entry(creation):
@@ -298,7 +298,7 @@ def test_foreign_entry_at_destination_nothing_written(creation):
     k = creation.job()
     creation.service().tick()
     assert destination.read_bytes() == b"fremd" and creation.state().dateien == [foreign]
-    assert creation.fake.starts() == []  # schon vor ffmpeg erkannt
+    assert creation.fake.starts() == []  # already detected before ffmpeg
     z = creation.steps("auftrag_wiederholung")[0]
     assert z["fehler"] == "pfad_ungueltig" and z["vergleich"] == "ziel_belegt"
     assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
@@ -319,14 +319,14 @@ def test_error_before_replace_without_loss_and_retry_after_replace(creation, mon
 
     monkeypatch.setattr(status, "save", state_write_error)
     d.tick()
-    # Erster Commit scheiterte nach dem Replace; zweiter Übernahmeversuch mit derselben Ausgabe gelingt.
+    # First commit failed after the replace; a second takeover attempt with the same output succeeds.
     assert len(creation.fake.starts()) == 1 and creation.time_of_day.waited == [60]
     assert destination.read_bytes() == creation.fake.output.read_bytes()
     s = creation.state()
     assert s.kodierung == {} and [e.lokaler_pfad for e in s.dateien] == [DESTINATION] and s.dateien[0].kodiert
     assert not list(destination.parent.glob(".tmp-*"))
 
-    # Schreibfehler vor dem Replace: alte Datei bleibt bytegleich, keine Temp-Datei.
+    # Write error before the replace: old file stays byte-identical, no temp file.
     k2 = creation.job(destination=DESTINATION, since="2026-11-03T09:30:00.000000Z")
     before = destination.read_bytes()
     full_under_data(monkeypatch, d)
@@ -335,7 +335,7 @@ def test_error_before_replace_without_loss_and_retry_after_replace(creation, mon
     assert creation.state_now()["fehlschlaege"][k2]["anzahl"] == 1
 
 
-# M9 Kopien
+# M9 copies
 
 def test_youtube_in_two_courses_a_encoding_two_entries(creation):
     copy_item = "data/WS2026-27/zwei__2/youtube__AbCdEfGhIj0.mp4"
@@ -386,7 +386,7 @@ def test_failed_copy_main_destination_applies(creation):
     assert any(z.get("stufe") == "warnung" and z.get("ids") == [2, 7] for z in creation.log_lines())
 
 
-# M11 Start, Takt, Herzschlag
+# M11 start, tick, heartbeat
 
 @pytest.fixture
 def root_main(tmp_path, monkeypatch):
@@ -400,10 +400,10 @@ def root_main(tmp_path, monkeypatch):
                                   "sperre_symlink", "stand_verzeichnis", "stand_symlink"])
 def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case):
     argv = []
-    if case == "sperre_symlink":  # MZ-R6: Dienstsperre nicht nutzbar
+    if case == "sperre_symlink":  # MZ-R6: service lock not usable
         (root_main / "fremd").write_bytes(b"")
         (root_main / "state/.kodierdienst.sperre").symlink_to(root_main / "fremd")
-    elif case == "stand_verzeichnis":  # MZ-R6: Dienststand nicht schreibbar
+    elif case == "stand_verzeichnis":  # MZ-R6: service state not writable
         (root_main / "state/kodierdienst.json").mkdir()
     elif case == "stand_symlink":
         (root_main / "state/kodierdienst.json").symlink_to(root_main / "fremd")
@@ -493,7 +493,7 @@ def test_heartbeat_thread_writes_last_progress(creation, monkeypatch):
                 break
             threading.Event().wait(0.02)
         assert creation.state_now()["herzschlag"] == expected
-        # Hängt die Hauptschleife, schreibt der Thread weiter, aber der Herzschlag altert.
+        # If the main loop hangs, the thread keeps writing, but the heartbeat ages.
         creation.time_of_day.now += timedelta(minutes=20)
         threading.Event().wait(0.2)
         assert creation.state_now()["herzschlag"] == expected
@@ -511,11 +511,11 @@ def test_heartbeat_in_each_state(creation, monkeypatch):
         original()
 
     monkeypatch.setattr(d, "progress", remember)
-    d.tick()  # Auswahl ohne Auftrag
+    d.tick()  # selection without a job
     assert len(seen) == 1
     creation.job()
     creation.fake.configure(sleep=1.2)
-    d.tick()  # Auswahl, ffmpeg-Polls
+    d.tick()  # selection, ffmpeg polls
     assert len(seen) >= 3
 
 
@@ -560,7 +560,7 @@ def test_concurrent_write_only_over_save(creation, monkeypatch):
     assert invalid == [] and foreign == []
 
 
-# M7 Ablagesperre im Dienst
+# M7 storage lock in the service
 
 def test_service_writes_state_only_under_storage_lock(creation, monkeypatch):
     original = status.save
@@ -595,7 +595,7 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     def sleep(seconds):
         creation.time_of_day.now += timedelta(seconds=seconds)
         while creation.time_of_day.now >= next[0]:
-            d.state_now.save()  # wie der Herzschlag-Thread alle 60 s
+            d.state_now.save()  # like the heartbeat thread every 60 s
             heart = status.from_timestamp(creation.state_now()["herzschlag"])
             old.append((creation.time_of_day.now - heart).total_seconds())
             next[0] += timedelta(seconds=encoding_service.HEARTBEAT)
@@ -606,8 +606,8 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     d.tick()
     assert len(old) >= 19 and max(old) <= 65
     assert creation.state().kodierung == {}
-    assert creation.state_now()["fehlschlaege"] == {}  # Warten zählt nicht
-    # Sicht des Syncs: der Dienst gilt laut gepatchter Uhr als aktiv.
+    assert creation.state_now()["fehlschlaege"] == {}  # waiting does not count
+    # Sync's view: according to the patched clock the service counts as active.
     from types import SimpleNamespace
     from panda_sync.run import AreaStatus
     from panda_sync.media import encoding as kodierung
@@ -618,7 +618,7 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     assert creation.steps("kodierung_stand")[-1]["vergleich"] == "dienst_aktiv"
 
 
-# M13 Fehlerklassen und Verwerfen (D63)
+# M13 error classes and discarding (D63)
 
 @pytest.mark.parametrize("case,code", [
     ("exit", "ffmpeg_fehler"), ("muell", "ffmpeg_fehler"), ("timeout", "ffmpeg_timeout"),
@@ -667,14 +667,14 @@ def test_foreign_signal_immediately_again_on_third_discarded(creation):
         state_now = creation.state_now()
         assert state_now["fehlschlaege"][k]["anzahl"] == count and state_now["versuch"] is None
         assert creation.steps("auftrag_wiederholung")[-1]["vergleich"] == "signal"
-    assert creation.time_of_day.waited == []  # kein Abstand
+    assert creation.time_of_day.waited == []  # no spacing
     d.tick()
     assert len(creation.fake.starts()) == 3
     assert creation.state().kodierung == {} and creation.state_now()["verworfen"][0]["fehler"] == "ffmpeg_fehler"
 
 
 def test_exit_255_after_foreign_sigterm_is_interruption(creation):
-    """MZ-R5: ffmpeg fängt SIGTERM/SIGINT selbst ab und endet mit 255 statt per Signal."""
+    """MZ-R5: ffmpeg catches SIGTERM/SIGINT itself and exits with 255 instead of by signal."""
     k = creation.job()
     creation.fake.configure(mode="exit255")
     d = creation.service()
@@ -694,7 +694,7 @@ def test_open_attempt_on_start_is_crash(creation):
             d.state_now.payload["versuch"] = {"auftrag": k, "quellinhalt_sha256": qi, "beginn": TIME, "abbruch": None}
         d.state_now.save()
         crash(creation, d)
-        d = creation.service()  # Neustart liest den offenen Versuch; die Prüfung läuft am Anfang des Takts
+        d = creation.service()  # A restart reads the open attempt; the check runs at the start of the tick
         d._crash(creation.state())
         state_now = creation.state_now()
         assert state_now["versuch"] is None
@@ -743,7 +743,7 @@ def test_missing_raw_file_spacing_grows_third_discarded(creation):
     d = creation.service()
     d.tick()
     assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
-    assert d.tick() == encoding_service.TICK  # im Abstand nicht berechtigt
+    assert d.tick() == encoding_service.TICK  # not eligible within the spacing
     creation.time_of_day.now += timedelta(minutes=1)
     d.tick()
     assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 2
@@ -761,7 +761,7 @@ def test_counter_per_job_a_and_b(creation, monkeypatch):
     b = creation.job(since="2026-11-03T08:30:00.000000Z", destination=DESTINATION.replace("video", "b"))
     creation.fake.configure(mode="sigkill")
     d = creation.service()
-    d.tick()  # A scheitert (ältester)
+    d.tick()  # A fails (oldest)
     original = d._choose
 
     def only(id_):
@@ -772,7 +772,7 @@ def test_counter_per_job_a_and_b(creation, monkeypatch):
 
     creation.fake.configure()
     monkeypatch.setattr(d, "_choose", only(b))
-    d.tick()  # B dazwischen übernommen
+    d.tick()  # B taken over in between
     assert b not in creation.state().kodierung
     creation.fake.configure(mode="sigkill")
     monkeypatch.setattr(d, "_choose", original)
@@ -789,7 +789,7 @@ def test_success_and_newer_source_content_set_counter_back(creation):
     d = creation.service()
     d.tick()
     assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
-    # Neuer Quellinhalt unter derselben ID: Zähler beginnt bei 1.
+    # New source content under the same ID: counter starts at 1.
     s = creation.state()
     part = creation.root / "state/teile" / f"{k}.teil"
     part.write_bytes(creation.clips["mp3"].read_bytes())
@@ -841,7 +841,7 @@ def test_job_between_decision_and_commit_changed_no_message(creation, monkeypatc
     @contextmanager
     def error_and_change(*a, **kw):
         s = creation.state()
-        s.kodierung[k]["seit"] = "2026-11-03T09:59:00.000000Z"  # Sync hat neu eingereiht
+        s.kodierung[k]["seit"] = "2026-11-03T09:59:00.000000Z"  # sync has re-queued
         save(creation.storage, s)
         raise FfmpegError(ErrorCode.FFMPEG_ERROR)
         yield
@@ -855,7 +855,7 @@ def test_job_between_decision_and_commit_changed_no_message(creation, monkeypatc
 
 
 def test_discard_commit_message_and_delete_under_the_storage_lock(creation, monkeypatch):
-    """MZ-R2: Reihenfolge nach N-7 (Commit → Meldung → Löschen), alles unter der Ablagesperre."""
+    """MZ-R2: order per N-7 (commit → report → delete), all under the storage lock."""
     k = creation.job()
     d = creation.service()
     events = []
@@ -900,7 +900,7 @@ def test_crash_after_step_one_the_discarding_without_message(creation, monkeypat
 
     def dies(self):
         counter.append(1)
-        if len(counter) == 2:  # 1: Versuch setzen, 2: Meldung nach dem State-Commit
+        if len(counter) == 2:  # 1: set attempt, 2: report after the state commit
             raise SystemExit("Absturz")
         return original(self)
 
@@ -910,9 +910,9 @@ def test_crash_after_step_one_the_discarding_without_message(creation, monkeypat
     monkeypatch.setattr(encoding_service.Snapshot, "save", original)
     crash(creation, d)
     assert creation.state().kodierung == {}
-    assert creation.state_now()["verworfen"] == []  # keine falsche Exit-1-Meldung
+    assert creation.state_now()["verworfen"] == []  # no false exit-1 report
     d2 = creation.service()
-    d2.tick()  # offener Versuch gilt einem verschwundenen Auftrag: still verworfen
+    d2.tick()  # open attempt belongs to a vanished job: silently discarded
     state_now = creation.state_now()
     assert state_now["versuch"] is None and state_now["verworfen"] == [] and state_now["fehlschlaege"] == {}
 
@@ -948,7 +948,7 @@ def test_ffmpeg_error_on_changed_input_is_raw_source_changed(creation, monkeypat
     assert creation.state_now()["wiederholungen"][k]["fehler"] == "rohquelle_geaendert"
 
 
-# Meldungen ohne Verdrängen (N-9) und Gemeldet-Marke (N-6)
+# reports without displacement (N-9) and reported marker (N-6)
 
 def test_retries_a_entry_per_job_discard_stays(creation):
     k = creation.job()
@@ -958,7 +958,7 @@ def test_retries_a_entry_per_job_discard_stays(creation):
     d._discard(v, snapshot.kodierung[v], ErrorCode.FFMPEG_ERROR)
     job = creation.state().kodierung[k]
     save = d.state_now.save
-    d.state_now.save = lambda: None  # 5000 fsyncs sparen; der Inhalt wird am Ende einmal geschrieben
+    d.state_now.save = lambda: None  # save 5000 fsyncs; the content is written once at the end
     for i in range(5000):
         with d.state_now:
             d.state_now.payload["fehlschlaege"].pop(k, None)
@@ -999,7 +999,7 @@ def test_over_1000_unreported_oldest_falls_out(creation):
     assert z["anzahl"] == 1
 
 
-# M14 Dienstlog
+# M14 service log
 
 def test_service_log_only_allowlist(creation):
     creation.job()

@@ -1,4 +1,4 @@
-"""Zweistufige Medien im Sync (Plan Medien-zweistufig §7; M1–M3, M5, M9, M13, M17, M18)."""
+"""Two-stage media in the sync (plan Medien-zweistufig §7; M1–M3, M5, M9, M13, M17, M18)."""
 
 import hashlib
 import json
@@ -41,7 +41,7 @@ def route(net, url, payload, **kw):
 
 
 def vimp_page(net, f):
-    """ViMP-Einbettung mit synthetischem Key/Token; beide gelten als Secrets des Laufs."""
+    """ViMP embed with synthetic key/token; both count as secrets of the run."""
     template = (Path(__file__).parents[1] / "fixtures/vimp/embed.html").read_text()
     key, token = secrets.token_hex(16), secrets.token_hex(16)
     for s in (key, token):
@@ -61,7 +61,7 @@ def new(u):
 
 
 def test_sync_starts_never_ffmpeg(net, environment, clips, fake_ffmpeg, monkeypatch):
-    """M1: ViMP, direktes Video, YouTube und Klassifikationswechsel nur laden und einreihen."""
+    """M1: ViMP, direct video, YouTube and classification change are only loaded and queued."""
     starts = []
     original = subprocess.Popen
 
@@ -89,13 +89,13 @@ def test_sync_starts_never_ffmpeg(net, environment, clips, fake_ffmpeg, monkeypa
         "data/kurs/Blatt 1.mp4", "data/kurs/clip.mp4", "data/kurs/vimp/video.mp4",
         f"data/kurs/youtube__{YT_LINK.rsplit('=', 1)[1]}.mp4"}
     assert r.dateien == frozenset() and len(r.pending) == 4
-    # Klassifikationswechsel: die rohe Datei bleibt bis zur Übernahme.
+    # Classification change: the raw file stays until the takeover.
     assert (dir / "clip.mp4").read_bytes() == unparsed
     assert not (dir / "Blatt 1.mp4").exists() and not (dir / "vimp").exists()
 
 
 def test_data_gets_no_raw_version_old_stays_until_takeover(net, environment, clips, fake_ffmpeg):
-    """M2: Beobachter über data/ während des Syncs."""
+    """M2: observer on data/ during the sync."""
     dir = environment.storage.root / "data/kurs"
     route(net, P7_URL, clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, dir)
@@ -133,7 +133,7 @@ def test_data_gets_no_raw_version_old_stays_until_takeover(net, environment, cli
 
 
 def test_abort_in_download_no_job(net, environment, clips):
-    """M3: ein Auftrag erst nach vollständigen, geprüften Eingaben."""
+    """M3: a job only after complete, checked inputs."""
     route(net, P7_URL, clips["aac"].read_bytes(), abort_after=1000)
     r = process([MediaLink(Kind.VIDEO, P7_URL, 1, environment.storage.root / "data/kurs")], environment)
     assert not r.complete and not r.pending
@@ -141,7 +141,7 @@ def test_abort_in_download_no_job(net, environment, clips):
 
 
 def test_synthetic_secrets_the_urls_never_in_state(net, environment, clips):
-    """M3: ViMP-Key und -Token stehen weder im Auftrag noch sonst in state/."""
+    """M3: ViMP key and token appear neither in the job nor anywhere else in state/."""
     from tests.secret.test_channels import _hit, _variants
 
     key, token = vimp_page(net, clips["aac"].read_bytes())
@@ -153,7 +153,7 @@ def test_synthetic_secrets_the_urls_never_in_state(net, environment, clips):
 
 
 def test_pending_contains_destination_and_copies(net, environment, clips):
-    """M5, M9: YouTube in zwei Kursen ergibt einen Auftrag mit Kopie; ausstehend je Kurs."""
+    """M5, M9: YouTube in two courses yields one job with a copy; pending per course."""
     net.context.set_role(5, Role.STUDENT)
     net.context.remember_link(YT_LINK, Origin("P4", 5))
     youtube_replay(net, clips)
@@ -168,8 +168,8 @@ def test_pending_contains_destination_and_copies(net, environment, clips):
     assert r5.pending == {five.dir / f"youtube__{vid}.mp4"} and not r5.dateien
     (job,) = load(environment.storage).kodierung.values()
     assert job["kopien"] == [{"ziel": f"data/fuenf/youtube__{vid}.mp4", "kurs": 5, "cmid": 55}]
-    assert sum(a.host.endswith("googlevideo.com") for a in net.server.requests) == media  # nur einmal geladen
-    # Ein zweiter Link derselben Quelle erzeugt keine doppelte Kopie.
+    assert sum(a.host.endswith("googlevideo.com") for a in net.server.requests) == media  # loaded only once
+    # A second link to the same source creates no duplicate copy.
     process([five], environment)
     (job,) = load(environment.storage).kodierung.values()
     assert len(job["kopien"]) == 1
@@ -178,7 +178,7 @@ def test_pending_contains_destination_and_copies(net, environment, clips):
 
 
 def test_new_file_same_named_beside_open_destination_keeps_suffix(net, environment, clips):
-    """M9: belegte Namen umfassen Ziele und Kopien offener Aufträge."""
+    """M9: occupied names include destinations and copies of open jobs."""
     dir = environment.storage.root / "data/kurs"
     route(net, P7_URL, clips["aac"].read_bytes())
     assert process([MediaLink(Kind.VIDEO, P7_URL, 1, dir)], environment).complete
@@ -188,7 +188,7 @@ def test_new_file_same_named_beside_open_destination_keeps_suffix(net, environme
     (file,) = r.dateien
     assert file.name.startswith("Blatt 1~") and len(file.stem.split("~")[1]) == 8
     assert not (dir / "Blatt 1.mp4").exists()
-    # Kopienziele offener Aufträge sind ebenso belegt.
+    # Copy destinations of open jobs are occupied as well.
     s = load(environment.storage)
     (k,) = s.kodierung
     s.kodierung[k]["kopien"] = [{"ziel": "data/kopie/belegt.mp4", "kurs": 1, "cmid": None}]
@@ -200,7 +200,7 @@ def test_new_file_same_named_beside_open_destination_keeps_suffix(net, environme
 
 
 def test_after_encoding_error_next_sync_reloads_and_queues(net, environment, clips, fake_ffmpeg, monkeypatch):
-    """M13: verworfen → Original fehlt → genau ein neuer Download je Sync."""
+    """M13: discarded → original missing → exactly one new download per sync."""
     was_read = []
     stream = Reply.stream
 
@@ -228,7 +228,7 @@ def test_after_encoding_error_next_sync_reloads_and_queues(net, environment, cli
 
 
 def test_dry_run_no_raw_file_no_job_state_byte_identical(net, environment, clips):
-    """M17: geplante download/kodiere, sonst nichts."""
+    """M17: planned download/encode, nothing else."""
     (environment.storage.root / "state").mkdir()
     (environment.storage.root / "state/.sperre").write_bytes(b"")
     route(net, P7_URL, clips["aac"].read_bytes())
@@ -247,7 +247,7 @@ def test_dry_run_no_raw_file_no_job_state_byte_identical(net, environment, clips
 
 
 def test_integrity_is_over_job_and_service_restored(net, environment, clips, fake_ffmpeg):
-    """M18: lokale Abweichung eines Videos → Auftrag; die abweichende Datei bleibt bis zur Übernahme."""
+    """M18: local deviation of a video → job; the deviating file stays until the takeover."""
     dir = environment.storage.root / "data/kurs"
     route(net, P7_URL, clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, dir)
@@ -264,7 +264,7 @@ def test_integrity_is_over_job_and_service_restored(net, environment, clips, fak
 
 @pytest.mark.parametrize("different", [False, True])
 def test_youtube_reversed_order_a_job(net, environment, clips, fake_ffmpeg, tmp_path, different):
-    """MZ-R1: Lauf 1 mit [a, b], Lauf 2 mit [b, a] ergibt genau einen Auftrag für dieselbe Quelle."""
+    """MZ-R1: run 1 with [a, b], run 2 with [b, a] yields exactly one job for the same source."""
     youtube_replay(net, clips)
     vid = YT_LINK.rsplit("=", 1)[1]
     a = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/a", 11)
@@ -283,7 +283,7 @@ def test_youtube_reversed_order_a_job(net, environment, clips, fake_ffmpeg, tmp_
     s = load(environment.storage)
     ((k2, job),) = s.kodierung.items()
     if different:
-        # Umgestellt: neues Hauptziel b, das alte Hauptziel a ist Kopie; alte Rohdateien sind weg.
+        # Switched: new main destination b, the old main destination a is a copy; old raw files are gone.
         assert s.teile[k2]["ziel"] == str(destination_b.relative_to(environment.storage.root))
         assert job["kopien"] == [{"ziel": str(destination_a.relative_to(environment.storage.root)), "kurs": 1, "cmid": 11}]
         assert set(s.teile) == set(job["eingaben"]) and not set(before["eingaben"]) & set(s.teile)
@@ -295,7 +295,7 @@ def test_youtube_reversed_order_a_job(net, environment, clips, fake_ffmpeg, tmp_
 
 
 def test_broken_job_without_parts_on_copy_is_switched(net, environment, clips):
-    """MZ-R8: Auftrag, dessen Eingabe-teile fehlen, über ein Kopieziel gefunden → Neuabruf und Umstellung (§7.1)."""
+    """MZ-R8: job whose input parts are missing, found via a copy destination → refetch and switch (§7.1)."""
     from panda_sync.storage.state import save
 
     youtube_replay(net, clips)
@@ -307,7 +307,7 @@ def test_broken_job_without_parts_on_copy_is_switched(net, environment, clips):
     s = load(environment.storage)
     ((old_k, old),) = s.kodierung.items()
     for e in old["eingaben"]:
-        del s.teile[e]  # beschädigt: Auftrag ohne Teil-Einträge
+        del s.teile[e]  # damaged: job without part entries
     save(environment.storage, s)
     r = process([b, a], new(environment))
     assert r.complete, r.error

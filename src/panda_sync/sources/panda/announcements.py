@@ -1,4 +1,4 @@
-"""News-Foren nach einmaliger Präferenzprüfung; Beiträge ausschließlich über P11."""
+"""News forums after a one-time preference check; posts only via P11."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,7 +34,7 @@ def _preferences(session):
                                      'value' not in p or type(p['value']) not in (str,int,bool,type(None)) for p in prefs):
                 raise PandaError(ErrorCode.FORUM_PREFERENCE)
             values[name] = prefs[0]['value'] if prefs else None
-        # None bleibt fehlend: Experimental-UI aus, Displaymodus nach Site-Default (Policy §3.2).
+        # None stays missing: experimental UI off, display mode per site default (policy §3.2).
         session.u.context.set_preferences(values[names[0]], values[names[1]])
         session._forum_preferences_ok = session.u.context.preference_ok
     if not session._forum_preferences_ok:

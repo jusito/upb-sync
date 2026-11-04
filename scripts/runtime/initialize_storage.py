@@ -1,5 +1,5 @@
 #!/opt/venv/bin/python
-"""Nur frische, leere Volume-Wurzeln vorbereiten; Bestandsinhalte nie anfassen."""
+"""Prepare only fresh, empty volume roots; never touch existing contents."""
 
 import argparse
 import os

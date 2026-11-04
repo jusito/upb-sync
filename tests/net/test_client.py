@@ -1,4 +1,4 @@
-"""PolicyClient mit Test-Transport: jeder Fall aus Plan §4 zum zweiten Mal, Cookies, Antwort, Timeouts."""
+"""PolicyClient with test transport: every case from plan §4 a second time, cookies, response, timeouts."""
 
 import secrets
 
@@ -104,7 +104,7 @@ def test_timeout_is_net_error_without_url(net):
     line = net.log_lines()[-1]
     assert line["fehler"] == ErrorCode.NET_TIMEOUT
     assert line["regel"] == "P2"
-    # N-18, T-26: kein zweiter Login, auch nicht nach einem Timeout
+    # N-18, T-26: no second login, not even after a timeout
     before = net.state_now()
     with pytest.raises(PolicyRejected) as info:
         net.client.send("POST", f"{P}/login/index.php", form=form)

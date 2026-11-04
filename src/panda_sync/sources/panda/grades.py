@@ -1,4 +1,4 @@
-"""P13-Zeilen lesen; fehlende Bewertungen berechtigen zu keiner Entfernung alter Exporte."""
+"""Read P13 rows; missing grades never justify removing old exports."""
 
 import re
 from dataclasses import dataclass

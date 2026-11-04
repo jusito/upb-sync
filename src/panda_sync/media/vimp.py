@@ -1,4 +1,4 @@
-"""ViMP V1 → V2, Quellenwahl aus Embed-Daten; jede weitere URL durch die Policy."""
+"""ViMP V1 → V2, source choice from embed data; every further URL through the policy."""
 
 import html
 import json
@@ -24,7 +24,7 @@ def _register(url, register):
                 raise SecretTooShort
             register.remember(key)
         for name, val in parse_qsl(u.query, keep_blank_values=True):
-            # Format nach Feldrolle ausnehmen, übrige Metadaten nur am passenden Endpunkt.
+            # Exempt the format by field role, other metadata only at the matching endpoint.
             if vimp and (
                 (medium and name == "format")
                 or (u.path == "/media/playercomm" and (
@@ -60,7 +60,7 @@ def prepare(link, environment):
             raise ValueError
         sources, _ = json.JSONDecoder().raw_decode(text[match.start(1) :])
         step = "vimp_registrierung"
-        # Alle Quell-Keys/-Tokens registrieren, bevor daraus etwas persistieren könnte.
+        # Register all source keys/tokens before anything derived from them could be persisted.
         for source in sources:
             source["src"] = urljoin(link.url, html.unescape(source["src"]))
             _register(source["src"], environment.register)
@@ -82,7 +82,7 @@ def prepare(link, environment):
         elif fallback:
             source = min(fallback, key=height)
         else:
-            # Unbekanntes Default-Label bleibt wie bisher zulässig; Zielgrenze erzwingt ffmpeg.
+            # An unknown default label stays admissible as before; ffmpeg enforces the target limit.
             source = next(s for s in sources if s.get("selected") is True)
         v3 = source["src"]
         step = "vimp_medienpfad"
@@ -101,7 +101,7 @@ def prepare(link, environment):
         duration = float(m[1])
     except ValueError, TypeError, KeyError, StopIteration, SecretTooShort:
         defective = True
-    if defective:  # keine verkettete Parserexception mit Antworttext/Quellwerten
+    if defective:  # no chained parser exception with reply text/source values
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step=step)
     environment.context.remember_link(v2, Origin("V1", link.kurs))
     environment.context.remember_link(v3, Origin("V1", link.kurs))

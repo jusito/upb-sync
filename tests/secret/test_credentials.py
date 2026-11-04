@@ -1,4 +1,4 @@
-"""Secret-Datei `uni_zugang` (Plan A-3): UTF-8, Zeilen benutzer=…, passwort=…."""
+"""Secret file `uni_zugang` (plan A-3): UTF-8, lines benutzer=…, passwort=…."""
 
 import secrets
 

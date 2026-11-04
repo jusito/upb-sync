@@ -1,11 +1,11 @@
-"""Lauf-Log: JSON Lines mit fester Positivliste (Notizen §4, spec.md §7.1).
+"""Run log: JSON Lines with a fixed allowlist (notes §4, spec.md §7.1).
 
-Erste Linie: Jedes Feld ist typisiert und geprüft, Freitext gibt es nicht.
-Zweite Linie: Das SecretRegister prüft jede fertige Zeile; ein Treffer ersetzt
-die Zeile durch `fehler=secret_gefiltert`.
+First line of defense: every field is typed and checked, there is no free text.
+Second line: the SecretRegister checks every finished line; a match replaces
+the line with `fehler=secret_gefiltert`.
 
-Ziel: `logs/<UTC-Zeitstempel>.log` (Kodierdienst: `logs/kodierung-<UTC-Zeitstempel>.log`), kompakt auch
-auf stderr. stdout bleibt leer.
+Target: `logs/<UTC timestamp>.log` (encoding service: `logs/kodierung-<UTC timestamp>.log`), compact also
+on stderr. stdout stays empty.
 """
 
 import json
@@ -63,7 +63,7 @@ ORDER = ("zeit", "lauf", *CHECKER)
 
 
 class LogFieldInadmissible(Exception):
-    """Feld nicht in der Positivliste oder Wert ungültig. Trägt nur den Feldnamen."""
+    """Field not in the allowlist or value invalid. Carries only the field name."""
 
 
 def new_run_id() -> str:
@@ -123,7 +123,7 @@ class Log:
 
     def event(self, **fields) -> None:
         valid, discarded = self._check(fields)
-        # Nur tatsächliche Request-/Ablehnungsereignisse, keine gelesenen Redirectziele.
+        # Only actual request/rejection events, no read redirect targets.
         if 'methode' in valid:
             kind = 'gesendet' if 'dauer_ms' in valid else 'abgelehnt' if 'fehler' in valid else None
             if kind is not None:
@@ -134,7 +134,7 @@ class Log:
             self._write({"stufe": "warnung", "fehler": ErrorCode.LOG_FIELD_INADMISSIBLE.value})
 
     def net_completion(self, quelle: str) -> None:
-        """Fester Gegenbeleg zu den ausgegebenen Requestzeilen, vor dem CLI-Laufabschluss."""
+        """Fixed counter-evidence for the emitted request lines, before the CLI run completion."""
         with self._lock:
             sent = self._net[(quelle, 'gesendet')]
             rejected = self._net[(quelle, 'abgelehnt')]
@@ -171,7 +171,7 @@ class Log:
                 self._file = None
 
 
-# Bibliothekslogging (Plan §2.3): Handler entfernen, Nachrichten verwerfen.
+# Library logging (plan §2.3): remove handlers, discard messages.
 
 _ROOT_HANDLER: logging.Handler | None = None
 _ACTIVE: Log | None = None
@@ -197,12 +197,12 @@ class _DiscardingHandler(logging.Handler):
         except Exception:
             pass
 
-    def handleError(self, record) -> None:  # nie Traceback mit Nachricht ausgeben
+    def handleError(self, record) -> None:  # never print a traceback with a message
         pass
 
 
 def tame_libraries(log: Log) -> None:
-    """Beim Start und nach jedem Fremdimport aufrufen (in E nach `yt_dlp`)."""
+    """Call at startup and after every third-party import (in E after `yt_dlp`)."""
     global _ROOT_HANDLER
     logging.lastResort = None
     for logger in list(logging.root.manager.loggerDict.values()):
@@ -225,7 +225,7 @@ def untame_libraries() -> None:
         _ROOT_HANDLER = None
 
 
-# Fehlerkanäle (Plan §2.3): nur Klasse bzw. Kategorie und Ort.
+# Error channels (plan §2.3): only class or category and location.
 
 
 def _excepthook(typ, val, tb) -> None:

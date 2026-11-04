@@ -1,11 +1,11 @@
-"""State-Schema (Notizen §4) und atomares Schreiben über die Ablage.
+"""State schema (notes §4) and atomic writing via the storage.
 
-Nur diese Felder: je Datei Quellpfad ohne Query, ETag, Größe, Last-Modified,
-SHA-256 und lokaler Pfad; Quell-IDs mit Semesterzuordnung (`kurse`);
-Abrufzeiten und Intervalle je Teilquelle (`abrufe`); Health-Kennzahlen und
-zurückgestellte Löschungen; Zeit und Exit-Code der letzten Läufe.
-A schreibt selbst nur `laeufe`. Dazu die Kodier-Warteschlange `kodierung`, die Gemeldet-Marke
-`kodiermeldungen` und der Dienststand `state/kodierdienst.json` (Plan Medien-zweistufig §4).
+Only these fields: per file the source path without query, ETag, size, Last-Modified,
+SHA-256 and local path; source IDs with semester assignment (`kurse`);
+fetch times and intervals per subsource (`abrufe`); health metrics and
+deferred deletions; time and exit code of the last runs.
+A itself writes only `laeufe`. In addition the encoding queue `kodierung`, the reported marker
+`kodiermeldungen` and the service state `state/kodierdienst.json` (plan Medien-zweistufig §4).
 """
 
 import json
@@ -82,7 +82,7 @@ def _is_text(w) -> bool:
 
 
 def is_data_path(w) -> bool:
-    """Relativer Pfad unter `data/` ohne leere, `.`- oder `..`-Bestandteile."""
+    """Relative path below `data/` without empty, `.` or `..` components."""
     if not isinstance(w, str) or "\x00" in w:
         return False
     teile = w.split("/")
@@ -223,7 +223,7 @@ def load(storage: Storage) -> State:
 
 def save(storage: Storage, state: State) -> None:
     for entry in state.dateien:
-        entry.__post_init__()  # Einträge/Spuren sind während des Laufs veränderlich.
+        entry.__post_init__()  # Entries/tracks are mutable during the run.
     _check_parts(state.teile)
     _check_encoding(state.kodierung)
     _check_reports(state.kodiermeldungen)
@@ -231,7 +231,7 @@ def save(storage: Storage, state: State) -> None:
     for entry in payload["dateien"]:
         if entry["quellinhalt_sha256"] is None:
             del entry["quellinhalt_sha256"]
-    for empty in ("kodierung", "kodiermeldungen"):  # fehlt, wenn leer: Format von 131b068 bleibt bytegleich
+    for empty in ("kodierung", "kodiermeldungen"):  # missing when empty: the format of 131b068 stays byte-identical
         if not payload[empty]:
             del payload[empty]
     storage.write_json(storage.root / STATE / FILE, payload)
@@ -244,7 +244,7 @@ def record_run(storage: Storage, *, exit_code: int, zeit: str | None = None) -> 
     save(storage, state)
 
 
-# Dienststand state/kodierdienst.json: schreibt nur der Kodierdienst, der Sync liest ihn (Plan §4.3).
+# Service state state/kodierdienst.json: written only by the encoding service, read by the sync (plan §4.3).
 
 _SERVICE_FIELDS = frozenset({"version", "epoche", "naechste_nr", "herzschlag", "versuch", "fehlschlaege",
                             "verworfen", "wiederholungen"})
@@ -283,7 +283,7 @@ def check_service_state(d) -> None:
 
 
 def load_service_state(storage: Storage) -> dict | None:
-    """Fehlend oder ungültig → None; der Sync wertet das wie fehlend, der Dienst beginnt neu."""
+    """Missing or invalid → None; the sync treats it as missing, the service starts anew."""
     try:
         with open(storage.root / STATE / SERVICE_FILE, encoding="utf-8") as file:
             payload = json.load(file)

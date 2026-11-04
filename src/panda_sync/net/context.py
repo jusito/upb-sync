@@ -1,9 +1,9 @@
-"""Laufzustand, gegen den die Policy ihre Bedingungen auswertet (Plan §2.2).
+"""Run state against which the policy evaluates its conditions (plan §2.2).
 
-Der Kontext hält nur Fakten, die die Adapter liefern (Rolle, A1, Präferenzen,
-Herkunft von Links, PAUL-Sitzung, yt-dlp-Aufruf) und was der Client gesendet
-hat. Er berechnet die P6-Sperrbedingung (Policy §3.2), startet yt-dlp-Aufrufe
-und verbraucht clientgebundene Y3-Redirectnachweise gegen den tatsächlichen Request.
+The context holds only facts supplied by the adapters (role, A1, preferences,
+origin of links, PAUL session, yt-dlp call) and what the client has sent.
+It computes the P6 lock condition (policy §3.2), starts yt-dlp calls
+and consumes client-bound Y3 redirect proofs against the actual request.
 """
 
 import itertools
@@ -28,7 +28,7 @@ class Role(StrEnum):
 
 @dataclass(frozen=True)
 class Origin:
-    """In welcher Antwort ein Link stand."""
+    """The reply in which a link appeared."""
 
     rule: str | None = None
     kurs: int | None = None
@@ -38,7 +38,7 @@ class Origin:
 
 @dataclass(frozen=True)
 class Provenance:
-    """Weiterleitung: `regel` der Antwort, `art` location|refresh|js, `kette` = Startregel."""
+    """Redirect: `rule` of the reply, `kind` location|refresh|js, `chain` = start rule."""
 
     rule: str
     kind: str
@@ -56,7 +56,7 @@ class Call:
 
 @dataclass(frozen=True, repr=False)
 class _Y3Redirect:
-    """Nur für den nächsten unveränderten Y3-Request im ausstellenden Client."""
+    """Only for the next unchanged Y3 request in the issuing client."""
 
     client: object
     call: Call
@@ -67,7 +67,7 @@ class _Y3Redirect:
 
 
 class YtDlpRejected(Exception):
-    """Start eines yt-dlp-Aufrufs nicht erlaubt. Trägt keinen Text."""
+    """Starting a yt-dlp call is not allowed. Carries no text."""
 
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -75,12 +75,12 @@ _PANDA_RULES = frozenset(f"P{i}" for i in range(1, 14))
 
 
 def normalize(url: str) -> str:
-    """Form, in der der Request gesendet wird: `:443` entfällt, ein Fragment wird nie gesendet."""
+    """Form in which the request is sent: `:443` is dropped, a fragment is never sent."""
     return str(httpx.URL(url).copy_with(fragment=None))
 
 
 def video_id(url: str) -> str | None:
-    """Video-ID eines Einzelvideo-Links (`watch?v=`, `/embed/<id>`, `youtu.be/<id>`)."""
+    """Video ID of a single-video link (`watch?v=`, `/embed/<id>`, `youtu.be/<id>`)."""
     try:
         teile = urlsplit(url)
     except ValueError:
@@ -131,7 +131,7 @@ class Context:
                     and str(request.url) == proof.destination
                     and tuple((n, v) for n, v in request.headers.items() if n != "host") == proof.headers)
 
-    # Rolle und Kursbindung
+    # Role and course binding
     def set_role(self, kurs: int, role: Role) -> None:
         self._roles[kurs] = Role(role)
 
@@ -139,7 +139,7 @@ class Context:
         return self._roles.get(kurs) if kurs is not None else None
 
     def assign_cm(self, cmid: int, kurs: int, typ: str | None = None) -> None:
-        """Adapterfakt aus `core_courseformat_get_state`: Modul, Kurs und technischer Typ (`module`)."""
+        """Adapter fact from `core_courseformat_get_state`: module, course and technical type (`module`)."""
         self._cm[cmid] = kurs
         if typ is not None:
             self._cm_type[cmid] = typ
@@ -158,7 +158,7 @@ class Context:
     def a1_fulfilled(self, cmid: int) -> bool:
         return cmid in self._a1
 
-    # P6-Sperrbedingung, request-policy.md §3.2
+    # P6 lock condition, request-policy.md §3.2
     def set_preferences(self, useexperimentalui, displaymode) -> None:
         ux_from = _is_false(useexperimentalui)
         dm_ok = displaymode is None or str(displaymode) != "4"
@@ -168,7 +168,7 @@ class Context:
     def preference_ok(self) -> bool:
         return self._preference_ok
 
-    # Herkunft von Links
+    # Origin of links
     def remember_link(self, url: str, herkunft: Origin) -> None:
         self._links.setdefault(normalize(url), set()).add(herkunft)
 
@@ -188,7 +188,7 @@ class Context:
     def paul_session(self) -> str | None:
         return self._paul_session
 
-    # PAUL-Login: A4 ist genau die ReturnUrl, die A3 gesendet hat (Policy §2.3)
+    # PAUL login: A4 is exactly the ReturnUrl that A3 sent (policy §2.3)
     def bind_a4(self, url: str) -> None:
         self._a4_destination = normalize(url)
 
@@ -224,7 +224,7 @@ class Context:
     def current_call(self) -> Call | None:
         return self._call
 
-    # Abbruch (D35, N-18)
+    # Abort (D35, N-18)
     def abort(self, error: ErrorCode) -> None:
         if self._abort is None:
             self._abort = ErrorCode(error)
@@ -233,7 +233,7 @@ class Context:
     def aborted(self) -> ErrorCode | None:
         return self._abort
 
-    # Gesendete Requests (Login-Zähler, P13 je Kurs)
+    # Sent requests (login counter, P13 per course)
     def record(self, rule_id: str, kurs: int | None) -> None:
         self._sent[(rule_id, None)] += 1
         if kurs is not None:

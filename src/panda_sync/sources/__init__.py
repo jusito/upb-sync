@@ -1,1 +1,1 @@
-"""Quellen-Adapter: PANDA, PAUL, Uni-Web. In AP A nur die Schnittstelle."""
+"""Source adapters: PANDA, PAUL, Uni-Web. In AP A only the interface."""

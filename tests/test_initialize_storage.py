@@ -1,4 +1,4 @@
-"""Initializer verändert ausschließlich frische Wurzeln, nie enthaltene Dateien."""
+"""The initializer changes only fresh roots, never contained files."""
 
 import importlib.util
 import os

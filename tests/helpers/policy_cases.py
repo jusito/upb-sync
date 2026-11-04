@@ -1,8 +1,8 @@
-"""Policy-Fälle nach Plan AP A §4.
+"""Policy cases per plan AP A §4.
 
-Jeder Fall läuft zweimal: als Unit-Test von `policy.pruefe` und durch den
-produktiven `PolicyClient` mit Test-Transport (Transportdelta 0 bei Ablehnung).
-Secrets sind synthetisch und werden zur Laufzeit erzeugt.
+Each case runs twice: as a unit test of `policy.check` and through the
+productive `PolicyClient` with the test transport (transport delta 0 on rejection).
+Secrets are synthetic and created at run time.
 """
 
 import json
@@ -52,7 +52,7 @@ MODULE_COURSE1 = {101: "resource", 102: "folder", 103: "page", 104: "url", 105: 
 
 
 def base(k: Context) -> None:
-    """Typischer Laufzustand: Kurs 1 studierend, 2 lehrend, 3 unklar, 4 noch ohne Rolle."""
+    """Typical run state: course 1 student, 2 teaching, 3 unclear, 4 without a role yet."""
     k.set_role(1, Role.STUDENT)
     k.set_role(2, Role.TEACHING)
     k.set_role(3, Role.UNCLEAR)
@@ -94,7 +94,7 @@ class Case:
     url: str
     form: dict | None = None
     json: object = None
-    unparsed: bytes | None = None  # Body als Rohbytes (application/json), z. B. mit doppelten Schlüsseln
+    unparsed: bytes | None = None  # Body as raw bytes (application/json), e.g. with duplicate keys
     headers: dict = field(default_factory=dict)
     kurs: int | None = None
     provenance: Provenance | None = None
@@ -114,7 +114,7 @@ def no(name, rule, error, method, url, **kw) -> Case:
 
 
 def batch(*elements, info=None, index=None):
-    """P11-Request: (methodname, args) → URL und JSON-Body."""
+    """P11 request: (methodname, args) → URL and JSON body."""
     names = [m for m, _ in elements]
     body = [
         {"index": (index[i] if index else i), "methodname": m, "args": a}
@@ -284,7 +284,7 @@ def _p2_form(**extra):
 
 
 CASES: list[Case] = [
-    # §1.1 Schema, Port, Host, Label
+    # §1.1 scheme, port, host, label
     no("http statt https", "P3", F.POLICY_SCHEMA, "GET", "http://panda.uni-paderborn.de/my/courses.php"),
     no("Port 8443", "P3", F.POLICY_PORT, "GET", "https://panda.uni-paderborn.de:8443/my/courses.php"),
     ok("Port 443 ausgeschrieben", "P3", "GET", "https://panda.uni-paderborn.de:443/my/courses.php"),
@@ -300,12 +300,12 @@ CASES: list[Case] = [
     no("Punkt am Ende", None, F.POLICY_HOST, "GET", "https://panda.uni-paderborn.de./my/courses.php"),
     no("kein Fallback upb.de", None, F.POLICY_HOST, "GET", "https://panda.upb.de/my/courses.php"),
     no("fremder Host", None, F.POLICY_HOST, "GET", "https://example.org/"),
-    # §1.2 Methoden
+    # §1.2 methods
     no("PUT auf P4", "P4", F.POLICY_METHOD, "PUT", f"{P}/course/view.php?id=1", kurs=1),
     no("HEAD auf P4", "P4", F.POLICY_METHOD, "HEAD", f"{P}/course/view.php?id=1", kurs=1),
     no("DELETE auf P4", "P4", F.POLICY_METHOD, "DELETE", f"{P}/course/view.php?id=1", kurs=1),
     no("POST auf P4", "P4", F.POLICY_METHOD, "POST", f"{P}/course/view.php?id=1", kurs=1),
-    # §1.3 Pfad
+    # §1.3 path
     no("Pfad mit ..", "P3", F.POLICY_URL, "GET", f"{P}/course/../my/courses.php"),
     no("Pfad mit //", None, F.POLICY_PATH, "GET", f"{P}//my/courses.php"),
     no("Pfad %2e%2e", None, F.POLICY_PATH, "GET", f"{P}/%2e%2e/my/courses.php"),
@@ -323,7 +323,7 @@ CASES: list[Case] = [
     # §1.5 sesskey
     no("sesskey in Query von P4", "P4", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&sesskey={SESSKEY}", kurs=1),
     no("sesskey in GET P8", "P8", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/calendar/export.php?sesskey={SESSKEY}"),
-    # §1.8 Cookies und Authorization an Y
+    # §1.8 cookies and Authorization to Y
     no("Cookie an Y1", "Y1", F.HEADER_INADMISSIBLE, "GET", YT_LINK, headers={"Cookie": "SID=" + secrets.token_hex(8)}, preparation=ytdlp),
     no("Authorization an Y1", "Y1", F.HEADER_INADMISSIBLE, "GET", YT_LINK, headers={"Authorization": "Bearer " + secrets.token_hex(8)}, preparation=ytdlp),
     no("Cookie an Y3", "Y3", F.HEADER_INADMISSIBLE, "GET", GV_URL, headers={"Cookie": "x=" + secrets.token_hex(8)}, preparation=ytdlp_with_medium()),
@@ -385,7 +385,7 @@ CASES: list[Case] = [
     no("P5 resource Kurs lehrend", "P5", F.ROLE_MISSING, "GET", f"{P}/mod/resource/view.php?id=201", kurs=2),
     no("P5 cm aus anderem Kurs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/resource/view.php?id=201", kurs=1),
     no("P5 unbekannter Modultyp", None, F.POLICY_NO_RULE, "GET", f"{P}/mod/lesson/view.php?id=101", kurs=1),
-    # P6, S2 (T-04) und Kursbindung
+    # P6, S2 (T-04) and course binding
     ok("P6 Präferenzen (0, 1)", "P6", "GET", f"{P}/mod/forum/view.php?id=107", kurs=1),
     ok("P6 mit Seite", "P6", "GET", f"{P}/mod/forum/view.php?id=107&p=2", kurs=1),
     no("P6 Präferenzen (1, 1)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", kurs=1, preparation=preference("1", "1")),
@@ -400,7 +400,7 @@ CASES: list[Case] = [
     no("P6 Forum aus Kurs 2 mit kurs=1", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=201", kurs=1),
     no("P6 Forum ohne Zuordnung", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=999", kurs=1),
     no("P6 Kurs lehrend", "P6", F.ROLE_MISSING, "GET", f"{P}/mod/forum/view.php?id=201", kurs=2),
-    # P7, Kursbindung
+    # P7, course binding
     ok("P7 mit Range", "P7", "GET", P7_URL, kurs=1, headers={"Range": "bytes=100-"}),
     ok("P7 Link aus P3-Antwort", "P7", "GET", P7_URL_FROM_P3, kurs=1),
     *[
@@ -439,7 +439,7 @@ CASES: list[Case] = [
          unparsed=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"courseid":NaN}}]'),
     no("Y2 doppelter Schlüssel videoId", "Y2", F.BODY_INVALID, "POST", f"{YT}/youtubei/v1/player",
          unparsed=f'{{"videoId":"{VIDEO_B}","videoId":"{VIDEO_A}"}}'.encode(), preparation=ytdlp),
-    # P12, C6 gesperrt
+    # P12, C6 blocked
     no("P12 gesperrt", "P12", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", kurs=1),
     no("C6 gesperrt", "C6", F.BLOCKED_O6, "GET", paul("COURSEDETAILS", "000434")),
     # P13, S6
@@ -452,7 +452,7 @@ CASES: list[Case] = [
     no("P13 group", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&group=3", kurs=1),
     no("grade/report/overview", None, F.POLICY_FORBIDDEN, "GET", f"{P}/grade/report/overview/index.php?id=1"),
     no("grade/report/index.php", None, F.POLICY_FORBIDDEN, "GET", f"{P}/grade/report/index.php?id=1"),
-    # Verbotsliste §2.1
+    # Prohibition list §2.1
     *[
         no(f"verboten {path}", None, F.POLICY_FORBIDDEN, method, f"{P}{path}")
         for method, path in (

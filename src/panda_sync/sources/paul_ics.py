@@ -1,4 +1,4 @@
-"""PAUL-UTF-16LE und geprüfte CampusNetZeit auf dem gemeinsamen ICS-Grundleser."""
+"""PAUL UTF-16LE and checked CampusNet time on the shared ICS base reader."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import re
@@ -28,8 +28,8 @@ def _zone(zone):
         for k in zone.components:
             month,hour,from_,until=(10,3,'+0200','+0100') if k.name=='STANDARD' else (3,2,'+0100','+0200')
             if k.components:raise ValueError('Kinder')
-            # Nur die beobachtete RRULE bestimmt Übergänge; RDATE/EXDATE/EXRULE
-            # und unbekannte Eigenschaften werden nicht still übergangen.
+            # Only the observed RRULE determines transitions; RDATE/EXDATE/EXRULE
+            # and unknown properties are not silently skipped.
             allowed={'DTSTART','RRULE','TZOFFSETFROM','TZOFFSETTO','TZNAME','COMMENT'}
             if any(e.name not in allowed for e in k.properties):raise ValueError('Übergangseigenschaft')
             if any(k.one(n).parameter for n in ('DTSTART','TZOFFSETFROM','TZOFFSETTO')):raise ValueError('Übergangsparameter')

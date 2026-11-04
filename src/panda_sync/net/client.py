@@ -1,9 +1,9 @@
-"""PolicyClient: prüfen → senden → loggen. Weiterleitungen nur Schritt für Schritt.
+"""PolicyClient: check → send → log. Redirects only step by step.
 
-Jeder Request wird gebaut, von `policy.pruefe` geprüft und nur als
-`GepruefterRequest` an den Transport gegeben. Cookies hält der Client nur im
-Speicher, je exaktem Host; an Y-Hosts gehen nie Cookies (Policy §1.8). Jeder
-gesendete und jeder abgelehnte Request ergibt genau eine Logzeile (§1.10).
+Every request is built, checked by `policy.check` and passed to the transport only as
+`CheckedRequest`. The client keeps cookies only in
+memory, per exact host; Y hosts never get cookies (policy §1.8). Every
+sent and every rejected request results in exactly one log line (§1.10).
 """
 
 import time
@@ -34,7 +34,7 @@ _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 
 
 class PolicyRejected(Exception):
-    """Request nicht gesendet. Trägt nur Fehlercode und Regel-ID."""
+    """Request not sent. Carries only the error code and the rule ID."""
 
     def __init__(self, error: ErrorCode, rule: str | None) -> None:
         super().__init__(error.value)
@@ -44,14 +44,14 @@ class PolicyRejected(Exception):
 
 @dataclass(frozen=True)
 class ChainEnded:
-    """Ziel ist das Endziel der Regel (z. B. `/my/` bei P2): nicht abgerufen, kein Fehler."""
+    """The target is the final target of the rule (e.g. `/my/` for P2): not fetched, not an error."""
 
     rule: str
 
 
 @dataclass(frozen=True)
 class TargetReadOnly:
-    """Ziel nur als Datum (P5 `url`), nicht abgerufen."""
+    """Target only as data (P5 `url`), not fetched."""
 
     url: str
 
@@ -64,7 +64,7 @@ class DestinationRejected:
 
 @dataclass(frozen=True, repr=False)
 class _Y3ReplyProof:
-    """Freigabefakten des Clients; mutable Antwortfelder stiften keine Herkunft."""
+    """Release facts of the client; mutable reply fields do not establish origin."""
 
     client: object
     call: Call
@@ -114,7 +114,7 @@ class PolicyClient:
                 destination = destination.copy_merge_params(query)
             host = destination.host
             if not rules.is_y_host(host):
-                if any(k.lower() == "cookie" for k in head):  # Cookies setzt nur der Client (§1.8)
+                if any(k.lower() == "cookie" for k in head):  # Only the client sets cookies (§1.8)
                     self._log_event(method=method, host=host, stufe="warnung",
                                         fehler=ErrorCode.HEADER_INADMISSIBLE)
                     raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
@@ -139,7 +139,7 @@ class PolicyClient:
             raise PolicyRejected(result.error, result.rule)
 
         rule = result.rule
-        self._context.record(rule.id, kurs)  # vor dem Senden: zählt auch bei Timeout (N-18)
+        self._context.record(rule.id, kurs)  # before sending: counts even on timeout (N-18)
         if result.a4_destination is not None:
             self._context.bind_a4(result.a4_destination)
         begin = time.monotonic()
@@ -153,14 +153,14 @@ class PolicyClient:
             kind = "netz"
             klass = net_class(exc)
         duration_ms = int((time.monotonic() - begin) * 1000)
-        if kind is not None:  # außerhalb des except-Blocks: kein __context__ mit URL
+        if kind is not None:  # outside the except block: no __context__ with a URL
             self._net_diagnosis("netz_kopf", klass, kurs)
             self._log_event(method=method, host=host, stufe="fehler", regel=rule.id, dauer_ms=duration_ms,
                                 fehler=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
             raise NetError(kind)
 
         if not self._take_over_cookies(host, response):
-            # Ein Cookie-Wert unter 4 Byte ist als Secret nicht erkennbar: Antwort nicht freigeben, Lauf abbrechen
+            # A cookie value below 4 bytes cannot be recognized as a secret: do not release the reply, abort the run
             response.close()
             self._context.abort(ErrorCode.SECRET_TOO_SHORT)
             self._log_event(method=method, host=host, stufe="fehler", regel=rule.id,
@@ -182,12 +182,12 @@ class PolicyClient:
         return reply
 
     def _net_diagnosis(self, step, klass, kurs):
-        # Keine Requestfelder: der Request wurde bereits genau einmal protokolliert.
+        # No request fields: the request was already logged exactly once.
         self._log.event(quelle=self._source, schritt=step, vergleich=klass,
                            ids=[kurs] if type(kurs) is int and kurs >= 0 else [])
 
     def _take_over_cookies(self, host: str, response: httpx.Response) -> bool:
-        """Registriert und speichert Cookies; False, wenn ein Wert zu kurz zum Erkennen ist (nichts gespeichert)."""
+        """Registers and stores cookies; False if a value is too short to be recognized (nothing stored)."""
         new_items = []
         for line in response.headers.get_list("set-cookie"):
             pair, _, attribute = line.partition(";")
@@ -201,7 +201,7 @@ class PolicyClient:
             new_items.append((name, val, attribute))
         for name, val, attribute in new_items:
             if rules.is_y_host(host):
-                continue  # Policy §1.8: an Y-Hosts gehen keine Cookies, also auch keine speichern
+                continue  # Policy §1.8: Y hosts get no cookies, so do not store any either
             deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
             jar = self._cookies.setdefault(host, {})
             if deleted or not val:
@@ -210,7 +210,7 @@ class PolicyClient:
                 jar[name] = val
         return True
 
-    # Weiterleitungen, Policy §1.6
+    # Redirects, policy §1.6
 
     def redirect(self, reply: Reply, *, kurs=None):
         if reply._y3 or reply.rule == "Y3":
@@ -223,7 +223,7 @@ class PolicyClient:
         return self._sequence(reply, urljoin(reply.url, ort), "location", kurs)
 
     def destination(self, url: str, *, kind: str, from_: Reply, kurs=None):
-        """PAUL-`refresh`-Header und JS-Weiterleitungen: neuer, voll geprüfter GET."""
+        """PAUL `refresh` headers and JS redirects: a new, fully checked GET."""
         if kind not in ("refresh", "js"):
             raise ValueError("art muss refresh oder js sein")
         if from_._y3 or from_.rule == "Y3":

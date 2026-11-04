@@ -1,1 +1,1 @@
-"""Ausgabe: Log, Fehlerkatalog, kanonische Links."""
+"""Output: log, error catalog, canonical links."""

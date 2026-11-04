@@ -1,9 +1,9 @@
-"""Architekturtests (AST, Plan Schritt 10).
+"""Architecture tests (AST, plan step 10).
 
-- Netzzugriff nur in `net/transport.py`
-- Unterprozesse nur in `net/subprocesses.py`
-- `print` nur in `cli.py`
-- schreibende Dateizugriffe nur in `ablage/` und `output/log.py`; lesendes `open` überall
+- network access only in `net/transport.py`
+- subprocesses only in `net/subprocesses.py`
+- `print` only in `cli.py`
+- writing file access only in `ablage/` and `output/log.py`; reading `open` everywhere
 """
 
 import ast
@@ -43,7 +43,7 @@ def _write_mode(call: ast.Call, position: int) -> bool:
     if mode is None:
         return False
     if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
-        return True  # nicht prüfbar: als schreibend werten
+        return True  # not checkable: treat as writing
     return any(z in mode.value for z in "wax+")
 
 
@@ -141,7 +141,7 @@ def test_architecture_respected():
 
 
 def test_allowed_sites_use_their_right():
-    # Sonst prüft der Test nichts: die erlaubten Module müssen die Muster wirklich enthalten
+    # Otherwise the test checks nothing: the allowed modules must really contain the patterns
     transport = (SRC / "net" / "transport.py").read_text(encoding="utf-8")
     assert "httpx.HTTPTransport" in transport
     assert "subprocess.Popen" in (SRC / "net" / "subprocesses.py").read_text(encoding="utf-8")
@@ -172,7 +172,7 @@ def test_allowed_sites_use_their_right():
         ("secret/credentials.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),
         ("net/context.py", "import os\nos.replace('a', 'b')", "schreiben"),
         ("cli.py", "import shutil", "schreiben"),
-        # Importaliase und dynamische Importe
+        # import aliases and dynamic imports
         ("net/client.py", "import httpx as hx\n_x = hx.Client()", "net"),
         ("net/policy.py", "import httpx as hx\n_x = hx.get('https://example.org/')", "net"),
         ("sources/panda/__init__.py", "import os as o\no.system('true')", "prozess"),
@@ -194,7 +194,7 @@ def test_inserted_violation_is_reported(tmp_path, file, insertion, kind):
     assert any(f.startswith(file) and f.endswith(kind) for f in findings), findings
 
 
-# Plan Medien-zweistufig §3: Dienstmodule ohne direkte Netz-, yt-dlp- und Zugangsimporte (M15).
+# Plan Medien-zweistufig §3: service modules without direct net, yt-dlp and credential imports (M15).
 
 SERVICE_MODULE = ("media/encoding_service.py", "media/encoding.py")
 FORBIDDEN_IN_SERVICE = {"panda_sync.net.transport", "panda_sync.net.client", "panda_sync.net.ytdlp",
@@ -224,7 +224,7 @@ def test_service_import_rule_detects_violation(insertion):
     assert imports(insertion) & FORBIDDEN_IN_SERVICE
 
 
-# Plan Medien-zweistufig §7.1 (M1): der Sync startet nie ffmpeg.
+# Plan Medien-zweistufig §7.1 (M1): the sync never starts ffmpeg.
 
 WITHOUT_ENCODING = ("panda_sync.media.video", "panda_sync.net.subprocesses")
 

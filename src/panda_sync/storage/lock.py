@@ -1,7 +1,7 @@
-"""Ablagesperre `state/.sperre` und Dienstsperre `state/.kodierdienst.sperre` (Plan Medien-zweistufig §5).
+"""Storage lock `state/.sperre` and service lock `state/.kodierdienst.sperre` (plan Medien-zweistufig §5).
 
-`flock` exklusiv je offener Dateibeschreibung; Deskriptoren mit `O_CLOEXEC`, damit `ffmpeg` keinen erbt.
-Reihenfolge immer Dienstsperre → Ablagesperre. Wirkt nur auf demselben lokalen Dateisystem (V3).
+`flock` exclusive per open file description; descriptors with `O_CLOEXEC` so that `ffmpeg` inherits none.
+Order is always service lock → storage lock. Works only on the same local file system (V3).
 """
 
 import fcntl
@@ -17,7 +17,7 @@ _sleep = time.sleep
 
 
 class Blocked(Exception):
-    """Die Sperre blieb über die Wartezeit belegt."""
+    """The lock stayed occupied for the whole wait time."""
 
 
 class Lock:
@@ -26,7 +26,7 @@ class Lock:
 
     def release(self) -> None:
         if self.fd is not None:
-            os.close(self.fd)  # schließt die Dateibeschreibung und gibt den flock frei
+            os.close(self.fd)  # closes the file description and releases the flock
             self.fd = None
 
     def __enter__(self):
@@ -37,7 +37,7 @@ class Lock:
 
 
 def check(root: Path, name: str) -> None:
-    """Sperrdatei anlegen und öffnen, ohne zu sperren; `OSError`, wenn sie nicht nutzbar ist."""
+    """Create and open the lock file without locking; `OSError` if it is not usable."""
     if name not in (STORAGE, SERVICE):
         raise ValueError
     os.close(os.open(Path(root) / "state" / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600))
@@ -45,9 +45,9 @@ def check(root: Path, name: str) -> None:
 
 def take(root: Path, name: str = STORAGE, *, wait_time: float | None = 600, tick: float = 1.0,
          on_wait=None) -> Lock:
-    """Exklusiv nehmen; belegt alle `takt` Sekunden erneut, nach `wartezeit` `Gesperrt` (None: unbegrenzt).
+    """Take exclusively; if occupied retry every `tick` seconds, after `wait_time` raise `Blocked` (None: unlimited).
 
-    `beim_warten` läuft je Wartezyklus und darf das Warten durch eine Ausnahme beenden.
+    `on_wait` runs once per wait cycle and may end the wait by raising an exception.
     """
     if name not in (STORAGE, SERVICE):
         raise ValueError

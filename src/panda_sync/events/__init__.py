@@ -1,4 +1,4 @@
-"""Gemeinsames, netzfreies Terminmodell für die Quelladapter."""
+"""Shared, network-free event model for the source adapters."""
 
 from panda_sync.events.coverage import months_to_read
 

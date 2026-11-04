@@ -1,16 +1,16 @@
-"""SecretRegister: alle Secrets des Laufs und ihre Kodierungsvarianten.
+"""SecretRegister: all secrets of the run and their encoding variants.
 
-Jeder Ausgabekanal (Log, State, Ablage, Dateinamen) fragt das Register, bevor
-etwas geschrieben wird (spec.md §2 Garantie 3, §7.1). Gesucht wird in mehreren
-Sichten auf die Daten, ohne den Klartext zu verändern:
+Every output channel (log, state, storage, file names) asks the register before
+anything is written (spec.md §2 guarantee 3, §7.1). It searches several
+views of the data without changing the plaintext:
 
-- roh, mit normalisierten Prozentcodes (`%2f` → `%2F`), prozentdekodiert (auch
-  `+` als Leerzeichen) und HTML-dekodiert (alle Entitätsformen);
-- darin nach dem Secret selbst sowie nach seiner URL-, JSON- (auch `\\/`), HTML-,
-  Hex- und Base64-Form (jede Lage im größeren Blob).
+- raw, with normalized percent codes (`%2f` → `%2F`), percent-decoded (also
+  `+` as space) and HTML-decoded (all entity forms);
+- in each, for the secret itself and for its URL, JSON (also `\\/`), HTML,
+  hex and Base64 form (any position inside a larger blob).
 
-Strukturierte Werte prüft `enthaelt_struktur` vor der Serialisierung. Secrets
-kürzer als 4 Byte werden nicht still verworfen, sondern abgelehnt.
+`contains_structure` checks structured values before serialization. Secrets
+shorter than 4 bytes are not silently discarded but rejected.
 """
 
 import base64
@@ -24,14 +24,14 @@ _PERCENT_CODE = re.compile(rb"%[0-9a-fA-F]{2}")
 
 
 class SecretTooShort(ValueError):
-    """Ein Secret unter 4 Byte ließe sich nicht zuverlässig erkennen. Trägt keinen Wert."""
+    """A secret below 4 bytes could not be detected reliably. Carries no value."""
 
 
 def _base64_cores(unparsed: bytes) -> set[bytes]:
-    """Base64-Fragmente, die unabhängig von der Lage im größeren Blob gleich bleiben.
+    """Base64 fragments that stay the same regardless of the position in a larger blob.
 
-    Je Versatz k (0..2 Bytes davor) sind nur die Zeichen sicher, deren 6 Bit
-    vollständig aus dem Secret stammen.
+    For each offset k (0..2 bytes before) only the characters whose 6 bits
+    come entirely from the secret are reliable.
     """
     cores = set()
     for k in range(3):
@@ -68,7 +68,7 @@ _JSON_SIMPLE = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f", 
                  b"t": b"\t"}
 _HTML_OPEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
 _JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
-MAX_PENDING = 64 * 1024  # längere unvollständige Kodierung am Chunk-Ende: geschlossen scheitern
+MAX_PENDING = 64 * 1024  # longer incomplete encoding at the chunk end: fail closed
 STREAM_REASONS = frozenset(("variantenfund", "offene_kodierung_grenze", "variantenfund_und_kodierung_grenze"))
 
 
@@ -107,7 +107,7 @@ def _open_json(payload: bytes) -> int:
     return len(payload) - match.start() if before % 2 == 0 else 0
 
 
-# Sichten auf die Daten: (Name, am Chunk-Ende zurückzuhalten, Dekodierung)
+# Views of the data: (name, to withhold at the chunk end, decoding)
 _VIEWS = (
     ("roh", lambda d: 0, lambda d: d),
     ("prozent_normalisiert", _open_percent, lambda d: _PERCENT_CODE.sub(lambda m: m.group(0).upper(), d)),
@@ -123,7 +123,7 @@ def _views(payload: bytes) -> list[bytes]:
 
 
 class SecretInStream(Exception):
-    """Variantenfund oder konservativer Abbruch. Trägt höchstens eine feste Grundkennung."""
+    """Variant match or conservative abort. Carries at most one fixed base identifier."""
 
     def __init__(self, *, comparison: str | None = None):
         self.comparison = comparison if comparison in STREAM_REASONS else None
@@ -131,16 +131,16 @@ class SecretInStream(Exception):
 
 
 class StreamChecker:
-    """Erkennt Secrets in einem Byte-Strom über Chunk-Grenzen hinweg und gibt nur Geprüftes frei.
+    """Detects secrets in a byte stream across chunk boundaries and releases only checked bytes.
 
-    Jede Sicht dekodiert fortlaufend; eine am Chunk-Ende unvollständige Kodierung
-    (HTML-Entität beliebiger Länge, Prozentcode, JSON-Escape) wird zurückgehalten und
-    mit dem nächsten Chunk dekodiert. Auf der dekodierten Seite reicht dann eine
-    Überlappung von (längste Variante − 1) Bytes.
+    Each view decodes continuously; an encoding that is incomplete at the chunk end
+    (HTML entity of any length, percent code, JSON escape) is withheld and
+    decoded with the next chunk. On the decoded side an overlap of
+    (longest variant − 1) bytes is then enough.
 
-    `freigeben(chunk)` liefert nur Bytes, die jede Sicht schon dekodiert und geprüft hat;
-    den zurückgehaltenen Rest gibt erst ein späterer Aufruf bzw. `abschliessen()` frei.
-    Wer schreibt, bekommt so nie ungeprüfte Bytes in die Hand.
+    `release(chunk)` returns only bytes that every view has already decoded and checked;
+    the withheld remainder is released only by a later call or by `finalize()`.
+    A writer therefore never gets unchecked bytes.
     """
 
     def __init__(self, register: "SecretRegister") -> None:
@@ -175,7 +175,7 @@ class StreamChecker:
         self._reasons.clear()
         if not self._register._variants:
             return False
-        # Alle Sichten auswerten: Decoderzustand und gleichzeitige Gründe erhalten.
+        # Evaluate all views: keep decoder state and concurrent reasons.
         return any([self._view(i, bytes(chunk), False) for i in range(len(_VIEWS))])
 
     def finish(self) -> bool:
@@ -185,7 +185,7 @@ class StreamChecker:
         return any([self._view(i, b"", True) for i in range(len(_VIEWS))])
 
     def release(self, chunk: bytes) -> bytes:
-        """Prüft den Chunk und liefert die geprüften Bytes; wirft `SecretImStrom` bei einem Treffer."""
+        """Checks the chunk and returns the checked bytes; raises `SecretInStream` on a match."""
         chunk = bytes(chunk)
         if self.check(chunk):
             raise SecretInStream(comparison=self._comparison())
@@ -196,7 +196,7 @@ class StreamChecker:
         return free
 
     def finalize(self) -> bytes:
-        """Prüft den zurückgehaltenen Rest am Stromende und liefert ihn; wirft `SecretImStrom`."""
+        """Checks the withheld remainder at the stream end and returns it; raises `SecretInStream`."""
         if self.finish():
             raise SecretInStream(comparison=self._comparison())
         free, self._withheld = self._withheld, b""
@@ -226,7 +226,7 @@ class SecretRegister:
         return any(v in view for view in _views(unparsed) for v in self._variants)
 
     def contains_structure(self, val) -> bool:
-        """Prüft jeden Schlüssel und Wert einer JSON-artigen Struktur vor der Serialisierung."""
+        """Checks every key and value of a JSON-like structure before serialization."""
         if isinstance(val, (str, bytes)):
             return self.contains(val)
         if isinstance(val, bool) or val is None:

@@ -1,4 +1,4 @@
-"""Range- und Fehlerrouten für AP E; die generische Serverhilfe bleibt quellenunabhängig."""
+"""Range and error routes for AP E; the generic server helper stays source-independent."""
 
 import re
 from helpers.testserver import Route

@@ -1,4 +1,4 @@
-"""Einzige Semesterzuordnung: belegte Grenzen vor dem Oktober/April-Ersatz."""
+"""The single semester assignment: known boundaries before the October/April fallback."""
 
 from dataclasses import dataclass
 from datetime import date

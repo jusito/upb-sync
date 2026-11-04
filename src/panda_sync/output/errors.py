@@ -1,14 +1,14 @@
-"""Fester Fehlerkatalog und Code-Stelle (`ort`) für Log und State.
+"""Fixed error catalog and code location (`ort`) for log and state.
 
-Fehler gehen nur als Code aus diesem Katalog und als `ort` = `modul:funktion`
-in Ausgaben, nie als Freitext oder `str(exc)` (spec.md §7.1).
+Errors leave only as a code from this catalog and as `ort` = `module:function`
+in outputs, never as free text or `str(exc)` (spec.md §7.1).
 """
 
 from enum import StrEnum
 
 
 class ErrorCode(StrEnum):
-    # Lauf und Aufruf
+    # Run and call
     CREDENTIALS_MISSING = "zugang_fehlt"
     INVALID_CALL = "ungueltiger_aufruf"
     NOT_IMPLEMENTED = "nicht_umgesetzt"
@@ -20,14 +20,14 @@ class ErrorCode(StrEnum):
     LOGIN_FAILED = "login_fehlgeschlagen"
     PASSWORD_EXPIRED = "passwort_abgelaufen"
     FORUM_PREFERENCE = "forum_praeferenz"
-    # Log und Secrets
+    # Log and secrets
     SECRET_FILTERED = "secret_gefiltert"
     SECRET_IN_OUTPUT = "secret_in_ausgabe"
     SECRET_TOO_SHORT = "secret_zu_kurz"
     LOG_FIELD_INADMISSIBLE = "log_feld_unzulaessig"
     LIBRARY_LOG = "bibliothek_log"
     PYTHON_WARNING = "python_warnung"
-    # Policy, allgemeine Regeln (request-policy.md §1)
+    # Policy, general rules (request-policy.md §1)
     POLICY_URL = "policy_url"
     POLICY_SCHEMA = "policy_schema"
     POLICY_PORT = "policy_port"
@@ -46,7 +46,7 @@ class ErrorCode(StrEnum):
     BODY_INVALID = "body_ungueltig"
     BATCH_INVALID = "batch_ungueltig"
     HEADER_INADMISSIBLE = "header_unzulaessig"
-    # Policy, Bedingungen
+    # Policy, conditions
     ONLY_AS_REDIRECT = "nur_als_redirect"
     ROLE_MISSING = "rolle_fehlt"
     COURSE_ATTRIBUTION = "kurs_zuordnung"
@@ -58,17 +58,17 @@ class ErrorCode(StrEnum):
     BLOCKED_D42 = "gesperrt_d42"
     BLOCKED_N27 = "gesperrt_n27"
     BLOCKED_O6 = "gesperrt_o6"
-    # Weiterleitungen (request-policy.md §1.6)
+    # Redirects (request-policy.md §1.6)
     REDIRECT_DESTINATION_REJECTED = "redirect_ziel_abgelehnt"
     REDIRECT_LIMIT = "redirect_limit"
-    # Netz
+    # Network
     NET_TIMEOUT = "netz_timeout"
     NET_ERROR = "netz_fehler"
     RESPONSE_TOO_LARGE = "antwort_zu_gross"
-    # Ablage
+    # Storage
     SUBMISSIONS_PROTECTED = "abgaben_geschuetzt"
     PATH_INVALID = "pfad_ungueltig"
-    # Termine (AP C; gemeinsam mit PAUL/Uni-Web)
+    # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_ungueltig"
     MONTH_VIEW_UNKNOWN = "monatsansicht_unbekannt"
     TIMEZONE_UNKNOWN = "zeitzone_unbekannt"
@@ -77,7 +77,7 @@ class ErrorCode(StrEnum):
     EVENT_TIME_DEVIATION = "termin_zeit_abweichung"
     EVENT_AMBIGUOUS = "termin_mehrdeutig"
     EVENTS_INVENTORY_INVALID = "termine_bestand_ungueltig"
-    # PAUL, Uni-Web und Fristen (AP D)
+    # PAUL, Uni-Web and deadlines (AP D)
     PAUL_LOGIN_FORM = "paul_login_formular"
     PAUL_LOGIN_CHAIN = "paul_login_kette"
     PAUL_PAGE_UNKNOWN = "paul_seite_unbekannt"
@@ -108,7 +108,7 @@ class ErrorCode(StrEnum):
     GRADE_UNKNOWN = "bewertung_unbekannt"
     SUBMISSION_UNKNOWN = "abgabe_unbekannt"
     ANNOUNCEMENTS_UNKNOWN = "ankuendigungen_unbekannt"
-    # Unterprozesse
+    # Subprocesses
     DOWNLOAD_INCOMPLETE = "download_unvollstaendig"
     DOWNLOAD_REPLY = "download_antwort"
     VIMP_STRUCTURE = "vimp_struktur"
@@ -121,7 +121,7 @@ class ErrorCode(StrEnum):
     FFMPEG_TIMEOUT = "ffmpeg_timeout"
     VIDEO_TOO_LARGE = "video_zu_gross"
     SUBPROCESS_REJECTED = "unterprozess_abgelehnt"
-    # Zweistufige Medien (Plan Medien-zweistufig §5–§7)
+    # Two-stage media (plan Medien-zweistufig §5–§7)
     STORAGE_BLOCKED = "ablage_gesperrt"
     STORAGE_WRITE_ERROR = "ablage_schreibfehler"
     RAW_SOURCE_CHANGED = "rohquelle_geaendert"
@@ -136,7 +136,7 @@ UNKNOWN = "unbekannt:unbekannt"
 
 
 def location_of(exc: BaseException) -> str:
-    """`modul:funktion` der innersten Stelle des Tracebacks, ohne Text der Ausnahme."""
+    """`module:function` of the innermost traceback location, without the exception text."""
     tb = exc.__traceback__
     if tb is None:
         return UNKNOWN

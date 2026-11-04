@@ -1,4 +1,4 @@
-"""OIDC-Login über PolicyClient: höchstens ein A3, keine Wiederanmeldung."""
+"""OIDC login via PolicyClient: at most one A3, no re-login."""
 import re
 from urllib.parse import urlencode,urljoin,urlsplit,parse_qs
 from bs4 import BeautifulSoup
@@ -72,7 +72,7 @@ def log_in(environment):
                 raise PaulLoginError(ErrorCode.LOGIN_FAILED)
             attempt=False
             a4=_reply(client.redirect(a3),'A4')
-        # Nach dem gebundenen A4 ist ein Fehler ein unvollständiger PAUL-Bereich.
+        # After the bound A4 an error means an incomplete PAUL area.
         attempt=False
         with a4:
             if a4.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)

@@ -34,7 +34,7 @@ def clips(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def done_mp4(clips, tmp_path_factory):
-    """Gültige, MP4-geprüfte Kodierausgabe (H.264, AAC, faststart) für den Fake-ffmpeg."""
+    """Valid, MP4-checked encoding output (H.264, AAC, faststart) for the fake ffmpeg."""
     destination = tmp_path_factory.mktemp("fertig") / "fertig.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(clips["aac"]), "-c:v", "libx264", "-preset", "ultrafast",
                     "-c:a", "copy", "-movflags", "+faststart", "-y", str(destination)], check=True, capture_output=True)

@@ -1,9 +1,9 @@
-"""request-policy.md als Daten.
+"""request-policy.md as data.
 
-Jede Zeile der Tabellen in request-policy.md §2 ist hier eine oder mehrere
-`Regel`n mit derselben ID (P5 je Modultyp, P1 mit und ohne `testsession`).
-Der Doku-Abgleich-Test prüft, dass die IDs hier und in der Policy gleich sind.
-Was hier nicht steht, lehnt `policy.pruefe` ab.
+Every row of the tables in request-policy.md §2 is one or more
+`Rule`s with the same ID here (P5 per module type, P1 with and without `testsession`).
+The docs reconciliation test checks that the IDs here and in the policy are equal.
+Whatever is not listed here, `policy.check` rejects.
 """
 
 import re
@@ -33,7 +33,7 @@ _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def matches_placeholder(host: str, domain: str) -> bool:
-    """`*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>` (Policy §1.1)."""
+    """`*.<domain>` matches only whole DNS labels before `.<domain>` (policy §1.1)."""
     if not host.endswith("." + domain):
         return False
     labels = host[: -len(domain) - 1].split(".")
@@ -48,7 +48,7 @@ def is_y_host(host: str) -> bool:
     return host in HOSTS_Y or matches_placeholder(host, DOMAIN_GOOGLEVIDEO)
 
 
-# Werttypen für Query- und Formularparameter (Werte sind dekodierte Strings)
+# Value types for query and form parameters (values are decoded strings)
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ def optional(typ: EventType) -> Param:
 NO = schema()
 
 
-# Bedingungen (Plan §2.2), ausgewertet in policy.py gegen den Kontext
+# Conditions (plan §2.2), evaluated in policy.py against the context
 
 
 @dataclass(frozen=True)
@@ -122,19 +122,19 @@ class RoleStudent:
 
 @dataclass(frozen=True)
 class OnceBeforeRole:
-    """P13: vor der Rollenprüfung einmal je Kurs, danach nur bei Rolle studierend."""
+    """P13: once per course before the role check, afterwards only with role student."""
 
 
 @dataclass(frozen=True)
 class CourseId:
-    """Kursbindung: Parameter `param` == `kurs`."""
+    """Course binding: parameter `param` == `kurs`."""
 
     param: str
 
 
 @dataclass(frozen=True)
 class CourseCm:
-    """Kursbindung: Kontext ordnet die cmid in `param` dem Kurs `kurs` zu."""
+    """Course binding: the context assigns the cmid in `param` to the course `kurs`."""
 
     param: str
 
@@ -151,8 +151,8 @@ class PreferenceOk:
 
 @dataclass(frozen=True)
 class FromOrigin:
-    """Die URL steht als Link in einer Antwort dieser Regeln (None: einer Regel aus
-    `ERLAUBTE_ANTWORT_REGELN`), bei Kursbindung im selben Kurs."""
+    """The URL appears as a link in a reply of these rules (None: of a rule from
+    `ALLOWED_REPLY_RULES`), with course binding in the same course."""
 
     rules: frozenset[str] | None
     course_bound: bool = False
@@ -161,12 +161,12 @@ class FromOrigin:
 
 @dataclass(frozen=True)
 class YtDlpCall:
-    """Nur in einem offenen yt-dlp-Aufruf; `/watch?v=` bzw. `videoId` = Video des Aufrufs."""
+    """Only within an open yt-dlp call; `/watch?v=` or `videoId` = video of the call."""
 
 
 @dataclass(frozen=True)
 class BoundA4Destination:
-    """A4: exakt die URL aus der ReturnUrl, die A3 im selben Lauf gesendet hat."""
+    """A4: exactly the URL from the ReturnUrl that A3 sent in the same run."""
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ class AtMostOnce:
 
 @dataclass(frozen=True)
 class PaulSession:
-    """Erstes ARGUMENTS-Element eigene Session, zweites die Menü-ID (Policy §2.4)."""
+    """First ARGUMENTS element is the own session, the second the menu ID (policy §2.4)."""
 
     menu: str | None = None
     body_field: str | None = None
@@ -195,7 +195,7 @@ class Rule:
     method: str
     path: str | re.Pattern
     evidence: str
-    query: Mapping[str, Param] | None = NO  # None: Namen frei (Y1–Y3, A4, C7)
+    query: Mapping[str, Param] | None = NO  # None: names free (Y1–Y3, A4, C7)
     body: Mapping[str, Param] | None = NO
     body_kind: str | None = None  # None | "form" | "json"
     json: str | None = None  # "p11" | "y2"
@@ -212,7 +212,7 @@ class Rule:
     target_read_only: bool = False
     equal: tuple[tuple[str, str], ...] = ()
     redirect_307: bool = False
-    binds_a4: str | None = None  # Body-Feld, dessen Wert das einzige erlaubte A4-Ziel wird
+    binds_a4: str | None = None  # Body field whose value becomes the only allowed A4 target
 
     def matches_host(self, host: str) -> bool:
         return any(host == h or (h.startswith("*.") and matches_placeholder(host, h[2:])) for h in self.hosts)
@@ -225,7 +225,7 @@ class Rule:
         return self.path.fullmatch(path) or False
 
 
-# P11-Funktionen (Policy §2.1, zweite Tabelle). JSON-Typen sind exakt.
+# P11 functions (policy §2.1, second table). JSON types are exact.
 
 
 def j_int(w) -> bool:
@@ -263,10 +263,10 @@ def _tocheck(w) -> bool:
 @dataclass(frozen=True)
 class P11Function:
     args: Mapping[str, tuple[Callable, bool]]
-    before_role: bool = False  # Policy §1.12: vor der Rollenprüfung erlaubt
-    course_arg: str | None = None  # Kurs-ID in args (SITEID 1 = alle Kurse)
-    course_from_call: bool = False  # Kurs nur über `kurs` im senden-Aufruf
-    module_from: tuple[str, str, frozenset[str]] | None = None  # (Kurs-Arg, Liste, Modultypen) bekannt im Kontext
+    before_role: bool = False  # Policy §1.12: allowed before the role check
+    course_arg: str | None = None  # Course ID in args (SITEID 1 = all courses)
+    course_from_call: bool = False  # Course only via `kurs` in the send call
+    module_from: tuple[str, str, frozenset[str]] | None = None  # (course arg, list, module types) known in the context
 
 
 def _args(**a) -> Mapping[str, tuple[Callable, bool]]:
@@ -297,7 +297,7 @@ P11_FUNCTIONS: Mapping[str, P11Function] = MappingProxyType({
 })
 
 
-# A1: redirect_uri = LOGINCHECK-URL aus C1 ohne code/scope/session_state
+# A1: redirect_uri = LOGINCHECK URL from C1 without code/scope/session_state
 
 
 def _is_logincheck(val: str) -> bool:
@@ -396,7 +396,7 @@ RULES: tuple[Rule, ...] = (
           "request-policy.md §2.2 V3",
           query=None, percent_in_path=True, range=True,
           conditions=(_STUDENT, FromOrigin(frozenset({"V1", "V2"}), course_bound=True))),
-    # PAUL-Login, request-policy.md §2.3
+    # PAUL login, request-policy.md §2.3
     Rule("A1", (HOST_PAUL_DSF,), "GET", "/IdentityServer/connect/authorize", "request-policy.md §2.3 A1",
           query=schema(client_id=Fixed("ClassicWeb"), scope=Fixed("openid DSF email"), response_mode=Fixed("query"),
                        response_type=Fixed("code"), redirect_uri=LOGINCHECK_URL)),
@@ -433,7 +433,7 @@ RULES: tuple[Rule, ...] = (
     # Uni-Web, request-policy.md §2.5
     Rule("W1", (HOST_UNIWEB,), "GET", "/zv/3-3/studienorganisation/termine/", "request-policy.md §2.5 W1"),
     Rule("W2", (HOST_UNIWEB,), "GET", "/studium/paul-info/fristen-und-termine", "request-policy.md §2.5 W2"),
-    # YouTube, request-policy.md §2.6 (Regel 4 gilt nicht)
+    # YouTube, request-policy.md §2.6 (rule 4 does not apply)
     Rule("Y1", HOSTS_YOUTUBE, "GET", "", "request-policy.md §2.6 Y1", query=None, path_any=True,
           path_exempt=("/embed/", "/iframe_api", "/s/_/ytembeds/", "/generate_204"),
           conditions=(YtDlpCall(),)),
@@ -443,10 +443,10 @@ RULES: tuple[Rule, ...] = (
           query=None, range=True, conditions=(YtDlpCall(), FromOrigin(frozenset({"Y1", "Y2"}), ytdlp=True))),
 )
 
-# Regel-IDs, deren Antwort erlaubt sein kann: mindestens eine Variante ist nicht gesperrt (also ohne P12, C6)
+# Rule IDs whose reply may be allowed: at least one variant is not blocked (i.e. without P12, C6)
 ALLOWED_REPLY_RULES = frozenset(r.id for r in RULES if r.blocked is None)
 
-# Ausdrücklich verboten (request-policy.md §2.1, §2.4); nur für den Fehlercode
+# Explicitly forbidden (request-policy.md §2.1, §2.4); only for the error code
 FORBIDDEN_PATHS = frozenset((
     "/mod/forum/discuss.php", "/login/logout.php", "/mod/folder/download_folder.php",
     "/comment/comment_ajax.php", "/mod/quiz/startattempt.php", "/mod/quiz/attempt.php",

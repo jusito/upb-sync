@@ -1,9 +1,9 @@
-"""Ausgegebene Links nach spec.md §7.1.
+"""Emitted links according to spec.md §7.1.
 
-Links auf `*.uni-paderborn.de` und `*.upb.de` werden nur kanonisch neu gebildet
-(PANDA-Kurs, -Aktivität, -Diskussion, `pluginfile.php` ohne Query); alle anderen
-Links dorthin werden zu „[Link entfernt]“. Links auf andere Hosts bleiben, außer
-sie enthalten ein Secret.
+Links to `*.uni-paderborn.de` and `*.upb.de` are only rebuilt canonically
+(PANDA course, activity, discussion, `pluginfile.php` without query); all other
+links there become „[Link entfernt]“. Links to other hosts stay unless
+they contain a secret.
 """
 
 import re
@@ -75,7 +75,7 @@ def canonical(url: str, register: SecretRegister) -> str:
 
 
 def replace_links(text: str, register: SecretRegister) -> str:
-    """Ersetzt jede URL in Text oder Markdown durch ihre kanonische Form."""
+    """Replaces every URL in text or Markdown with its canonical form."""
 
     def replace(m: re.Match) -> str:
         url = m.group(0)

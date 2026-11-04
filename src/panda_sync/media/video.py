@@ -1,4 +1,4 @@
-"""Neukodierung: lokale Quelle → eigener memfd → MP4-Prüfung; geschrieben wird erst danach (Kodierdienst)."""
+"""Reencoding: local source → own memfd → MP4 check; writing happens only afterwards (encoding service)."""
 
 import os
 from contextlib import contextmanager
@@ -12,7 +12,7 @@ from panda_sync.output.errors import ErrorCode
 @contextmanager
 def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=None, duration=None,
                   progress=None):
-    """Liefert die MP4-geprüfte Ausgabe im memfd; schreibt nichts. Eingaben nur unter state/ oder data/."""
+    """Returns the MP4-checked output in the memfd; writes nothing. Inputs only below state/ or data/."""
     info = inspect(quelle)
     sound = inspect(audio_input) if audio_input is not None else info
     mode = audio or ("copy" if sound.aac else "aac")

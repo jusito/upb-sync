@@ -1,4 +1,4 @@
-"""Priorität nach Spec §5.4; der einzige datumsgestützte Semesterrechner ist AP C."""
+"""Priority per spec §5.4; the only date-based semester calculator is AP C."""
 
 import re
 from datetime import UTC, datetime

@@ -1,4 +1,4 @@
-"""PAUL-Abruf, reine Vorbereitung und separat freigegebenes Schreiben über C."""
+"""PAUL fetch, pure preparation and separately released writing via C."""
 import json
 import re
 from dataclasses import dataclass,field,replace

@@ -1,4 +1,4 @@
-"""Beide Timeline-Sichten vollständig lesen; ein Sicherheitslimit ist kein Listenende."""
+"""Read both timeline views completely; a safety limit is not the end of the list."""
 
 from dataclasses import dataclass, replace
 

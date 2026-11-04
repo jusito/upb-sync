@@ -1,4 +1,4 @@
-"""Unabhängige Reviewfälle APB-R1–R5 und ihre normalen Gegenkontrollen."""
+"""Independent review cases APB-R1–R5 and their normal counter-checks."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -130,7 +130,7 @@ def test_r3_p4_descriptions_all_activities_without_detail_loss(panda, net, monke
     ('https://youtu.be/abcdefghijk',True),
     ('https://example.org/watch?v=abcdefghijk',False),
     ('https://www.youtube.com/playlist?list=PLsynthetisch',False),
-    # E canonicalisiert eine explizite Video-ID und setzt noplaylist=True.
+    # E canonicalizes an explicit video ID and sets noplaylist=True.
     ('https://www.youtube.com/watch?v=abcdefghijk&list=PLsynthetisch',True),
     ('https://www.youtube.com/channel/synthetisch',False),
 ])
@@ -155,7 +155,7 @@ def test_r4_url_redirect_video_job_or_only_link_data(panda, net, monkeypatch, de
 
 
 def _active_service(u):
-    """Laufender Kodierdienst mit frischem Herzschlag (Plan Medien-zweistufig §7.3)."""
+    """Running encoding service with a fresh heartbeat (plan Medien-zweistufig §7.3)."""
     from datetime import UTC, datetime
     from panda_sync.storage import state as status
     state_now=status.load_service_state(u.storage) or status.newer_service_state()
@@ -164,7 +164,7 @@ def _active_service(u):
 
 
 def _service(u, monkeypatch, *, encodes, fails):
-    """Dienst arbeitet die Warteschlange ab; zählt Kodierungen, optional mit Kodierfehler (D63)."""
+    """Service works off the queue; counts encodings, optionally with an encoding error (D63)."""
     from contextlib import contextmanager
     from helpers.encoding_service import encode_jobs
     from panda_sync.media import encoding_service
@@ -241,7 +241,7 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
             scenario.kurse[980013]['shortname']='Langzeitkurs umbenannt'
         run=u if n==0 else fresh_run(u,net)
         result=PandaSource(now=NOW).sync(run)
-        # Ein verworfener Auftrag erscheint im folgenden PANDA-Lauf als Meldung (D63).
+        # A discarded job shows up as a report in the following PANDA run (D63).
         assert exit_code(result)==(1 if n==1 and first_encoding_missing else 0)
         state=load(run.storage)
         assert all(part.is_file() for a in state.kodierung.values()
@@ -268,7 +268,7 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
             assert (video.read_bytes(),video.stat().st_mtime_ns)==unchanged
         counts.append((len(bodies),len(encodes)))
         requests.append(sum(a.path.split('?')[0] in (first,second) for a in net.server.requests))
-    # Nach einem Kodierfehler lädt der nächste Sync das Original neu (D63); sonst keine Neuladung.
+    # After an encoding error the next sync reloads the original (D63); otherwise no reload.
     assert counts==([(1,1),(3,3),(3,3)] if first_encoding_missing else [(1,1),(2,2),(2,2)])
     assert queues==([[980013],[980011,980013],[]] if first_encoding_missing else [[980013],[980011],[]])
     assert requests==[1,3,5]
@@ -325,7 +325,7 @@ def test_r5_youtube_tracks_after_encoding_error_and_course_move(panda, net, clip
                 assert (video.read_bytes(),video.stat().st_mtime_ns)==unchanged
         counts.append((len(bodies),len(encodes)))
         requests.append(sum(a.host.endswith('googlevideo.com') for a in net.server.requests))
-    # Kodierfehler → verworfen → der nächste Sync lädt neu (D63); danach unverändert, nur die Kopfrunde.
-    # Je Spur ein Kopf `bytes=0-0` und ein Stück (Plan Medien-zweistufig §10).
+    # Encoding error → discarded → the next sync reloads (D63); afterwards unchanged, only the head round.
+    # Per track one head `bytes=0-0` and one piece (plan Medien-zweistufig §10).
     assert counts==[(4,1),(8,2),(10,2)]
     assert requests==[4,8,10]

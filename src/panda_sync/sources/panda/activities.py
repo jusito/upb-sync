@@ -1,4 +1,4 @@
-"""Aktivitätsseiten lesen und belegte Medienlinks an E übergeben; keine Downloads."""
+"""Read activity pages and pass proven media links to E; no downloads."""
 
 from dataclasses import dataclass
 from pathlib import Path

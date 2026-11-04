@@ -1,4 +1,4 @@
-"""policy.pruefe gegen alle Fälle aus Plan §4; Doku-Abgleich; Meta-Test."""
+"""policy check against all cases from plan §4; docs reconciliation; meta test."""
 
 import re
 from collections import defaultdict

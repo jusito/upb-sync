@@ -1,4 +1,4 @@
-"""Reine Datumsberechnung; fehlende Pflichtbezüge verwerfen das ganze Semester."""
+"""Pure date calculation; missing required references discard the whole semester."""
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from panda_sync.deadlines.holidays import next_workday
@@ -47,7 +47,7 @@ def calculate(file, semester, *, references, exams=()):
         if 'tag_monat' in a:
             s=a['tag_monat'][aart];tag,month=int(s[:2]),int(s[3:5]);d=date(calendar_year(month,sequence),month,tag)
         elif 'datum' in a:
-            # Konkrete Semesterwerte haben keinen impliziten Ersatz.
+            # Concrete semester values have no implicit fallback.
             key=f'WS{j}-{(j+1)%100:02d}' if aart=='WS' else f'SS{j}'
             if key not in a['datum']:raise ReferenceMissing('regel_bezug_fehlt')
             v=a['datum'][key];d=v if type(v) is date else date.fromisoformat(v)

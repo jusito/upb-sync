@@ -1,4 +1,4 @@
-"""Öffentliche ViMP-Metadaten dürfen keine Secretfilter aktivieren."""
+"""Public ViMP metadata must not activate secret filters."""
 
 import json
 import secrets
@@ -144,7 +144,7 @@ def test_real_secrets_also_equal_format_further_before_disk_write_protected(net,
 
 @pytest.mark.parametrize('site', ['playercomm', 'format'])
 def test_metadata_exception_removed_no_known_secrets(net, tmp_path, site):
-    net.register.remember('embeded')  # Derselbe Text kann an anderer Stelle ein echtes Secret sein.
+    net.register.remember('embeded')  # The same text can be a real secret elsewhere.
     url = (f'{V}/getMedium/{KEY}.mp4?format=embeded&token={TOKEN}' if site == 'format'
            else f'{V}/media/playercomm?action=mediaview&context=embeded&id=1&token={TOKEN}')
     _register(url, net.register)

@@ -1,4 +1,4 @@
-"""Fixturevertrag: klein, vollständig belegt, keine Identitäten oder Secrets."""
+"""Fixture contract: small, fully covered, no identities or secrets."""
 
 import json
 import re
