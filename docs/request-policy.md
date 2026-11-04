@@ -1,6 +1,7 @@
 # Request-Policy
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41) · Teil des Sicherheitsvertrags aus
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Delta Kalender-Sync (§1, §2.7, D108): Entwurf 2026-11-04,
+Freigabe nach D71 · Teil des Sicherheitsvertrags aus
 [spec.md](spec.md) §2 und §7. Jede Änderung dieser Datei ist reviewpflichtig
 wie eine Spec-Änderung. Beleg für Moodle: Code `MOODLE_405_STABLE`.
 **[V]** = Vermutung; Klärung in spec.md §9.
@@ -8,12 +9,19 @@ wie eine Spec-Änderung. Beleg für Moodle: Code `MOODLE_405_STABLE`.
 Standard ist Ablehnen. Der Client prüft jeden Request vor dem Senden gegen
 diese Datei; was keine Regel erlaubt, geht nicht raus.
 
+**Nachtrag 2026-11-04 (Kalender-Sync, D96–D108; Vertragsänderung, reviewpflichtig):** Diese Datei hat zwei
+disjunkte Regelsätze. Der Sync prüft nur gegen §2.1–§2.6, der Kalenderdienst `calendar-sync` nur gegen §2.7
+(K1–K5). Jeder Prozess baut seinen Regelsatz beim Start; es gibt keinen gemeinsamen Client. Der Kalenderdienst
+kann damit keine Quelle erreichen, und der Sync erreicht den DAV-Host nicht. Wo §1 für K1–K5 abweicht, steht es
+bei der Regel.
+
 ## 1. Allgemeine Regeln
 
 1. Nur `https`, Port 443, Host exakt wie in §2, keine IP-Adressen, keine
    Zugangsdaten in der URL. Kein Fallback auf `*.upb.de`. Ein Platzhalter
-   `*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>`.
-2. Nur GET und POST.
+   `*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>`. Für K1–K5 sind Host und Port die aus
+   `DAV_SERVER` (§2.7); auch dort nur `https`, keine IP-Adresse, keine Zugangsdaten in der URL.
+2. Nur GET und POST; für K1–K5 nur PROPFIND, MKCALENDAR, PUT und DELETE (§2.7).
 3. Pfad exakt nach Normalisierung; kein `..`, kein `//`. Prozentkodierung
    nur im Dateinamensteil von `pluginfile.php` und `getMedium`.
 4. **Parameter:** Jeder Name ist für seine Regel ausdrücklich erlaubt, kommt
@@ -29,16 +37,18 @@ diese Datei; was keine Regel erlaubt, geht nicht raus.
    gleiche Methode und Body, also nur, wenn die Regel das erlaubt. Höchstens
    5 Sprünge. Ein unerlaubtes Ziel wird nicht abgerufen. Ob der Schritt dann
    scheitert, regelt die Regel. Wo eine Regel es sagt, wird das Ziel nur als
-   Datum gelesen.
+   Datum gelesen. Ausnahme K1 (§2.7): Umleitung nur auf denselben Ursprung, mit derselben Methode, demselben
+   Body und demselben `Depth` (RFC 6764); K2–K5 folgen nie.
 7. **AJAX-Batches:** Jedes Element wird einzeln geprüft (`index` eindeutig
    ab 0, `methodname` erlaubt, `args` nach Schema). Ein unzulässiges Element
    → der ganze Request wird nicht gesendet. `info` = die `methodname`s,
    kommagetrennt in Reihenfolge.
 8. **Cookies** gehen nur an den Host, der sie gesetzt hat. An Y-Hosts gehen
-   keine Cookies und kein `Authorization`-Header.
+   keine Cookies und kein `Authorization`-Header. An den DAV-Host gehen keine Cookies; `Set-Cookie` wird
+   verworfen. `Authorization: Basic` geht nur in K1–K5 und nur an den Ursprung aus `DAV_SERVER`.
 9. **Unterprozesse:** `ffmpeg` ohne Netzwerk. `yt-dlp` nur für Y1–Y3; jeder
    seiner Requests wird vor dem Senden gegen diese Datei geprüft. Andere
-   Unterprozesse mit Netzwerkzugriff gibt es nicht.
+   Unterprozesse mit Netzwerkzugriff gibt es nicht. Der Kalenderdienst startet keine Unterprozesse.
 10. Jeder gesendete und jeder abgelehnte Request wird mit seiner Regel-ID
     protokolliert.
 11. **`lang`** steht in keinem Request, weder in der Query noch im Body.
@@ -178,12 +188,39 @@ Nicht erlaubt: `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS` (D24), `ACTION`
   unter Y1–Y3 fallen (Abnahme spec.md §8, S5). Ein Update braucht einen neuen
   Nachweis.
 
+### 2.7 DAV-Server des Nutzers (nur Kalenderdienst; Nachtrag 2026-11-04, D108)
+
+Host, Port und Startpfad stammen aus `DAV_SERVER` (spec §6, Plan calendar-sync §3). Erlaubt ist nur `https` mit
+DNS-Namen. Der Host darf kein Host aus §2.1–§2.6 sein und nicht auf `uni-paderborn.de`, `upb.de`,
+`youtube.com`, `youtu.be` oder `googlevideo.com` enden; sonst startet der Dienst nicht (Exit 4). Zertifikate
+werden immer geprüft (CA des Images), ohne Proxy oder TLS-Einstellungen aus der Umgebung; kein `http`, keine
+eigene CA (Nutzer: „Nur https (Empfohlen)“, D109). `<home>` ist das
+`calendar-home-set` aus K1, `<kal>` = `<home>panda/`. Alle Ziele liegen auf demselben Ursprung; ein `href` auf
+einen anderen Ursprung wird nie angefragt.
+
+| ID | Methode | Pfad | Bedingung |
+|---|---|---|---|
+| K1 | PROPFIND, `Depth: 0` | Startpfad aus `DAV_SERVER`, `/.well-known/caldav`, Principal und `<home>` aus K1-Antworten, `<kal>` | fester Body: `current-user-principal`, `calendar-home-set`, `resourcetype`, `supported-calendar-component-set`, `displayname`. Umleitung nach §1.6 (Ausnahme K1), höchstens 5 |
+| K2 | MKCALENDAR | nur `<kal>` | nur, wenn K1 auf genau `<kal>` in derselben Discovery 404 ergab; fester Body: `displayname` `panda`, `supported-calendar-component-set` VEVENT, `calendar-timezone` Europe/Berlin |
+| K3 | PROPFIND, `Depth: 1` | nur `<kal>` | fester Body: `getetag`, `resourcetype`, `getcontenttype` |
+| K4 | PUT | `<kal><32 kleine hex>.ics` | `Content-Type: text/calendar; charset=utf-8`; genau eine Bedingung: `If-None-Match: *` oder `If-Match` mit dem ETag dieser Ressource aus dem letzten K3; Body ≤ 64 KiB, ein `VCALENDAR` ohne `METHOD` |
+| K5 | DELETE | direktes Kind von `<kal>` aus dem letzten K3, nie `<kal>` selbst, keine Collection | `If-Match` mit dem ETag aus diesem K3 |
+
+- Header nur `Host`, `Authorization` (Basic), `Depth` (K1, K3), `Content-Type`, `Content-Length`, `If-Match`,
+  `If-None-Match`, `Accept`, `Accept-Encoding: identity`, `User-Agent`. Kein Cookie, keine Query.
+- Pfad nach Normalisierung ohne `..` und `//`; Prozentkodierung nur, wie sie der Server im `href` geliefert hat.
+- Antworten: 207 höchstens 8 MiB, sonst 64 KiB; Antworten mit `<!DOCTYPE` oder `<!ENTITY` werden nicht geparst.
+- **Nebenwirkungen:** K2, K4 und K5 schreiben, aber nur in den Kalender `<kal>` auf dem Server des Nutzers. Das
+  ist erlaubt (D98). Garantie 1 „nur lesen“ für die Quellen bleibt unberührt. Der Dienst setzt keine
+  Eigenschaften (`PROPPATCH`) und fasst andere Collections nicht an.
+
 ## 3. Nebenwirkungen erlaubter Abrufe
 
 Geprüft wurden alle Regeln aus §2 (Gesamtprüfung 2026-10-27, Tabelle mit Belegen in
 `docs/nebenwirkungen.md`, N-1 bis N-57). Die Grundlast jedes Requests
 (Zugriffsprotokoll, Sitzung mit Ablauf, Caches) gilt als nicht dauerhaft (Annahme A1, erlaubt
-nach D44). Zugriffszeiten (`user_accesstime_log()`) gehören zu D31.
+nach D44). Zugriffszeiten (`user_accesstime_log()`) gehören zu D31. K1–K5 (§2.7) betreffen keine Quelle;
+ihre Schreibwirkung auf den DAV-Server des Nutzers ist dort geregelt.
 
 **Kategorie technische Merker (D46, AGENTS.md):** Rein technische Merker und Zwischenspeicher,
 die PANDA, PAUL oder ViMP beim normalen Ansehen einer Seite selbst setzen, sind ohne

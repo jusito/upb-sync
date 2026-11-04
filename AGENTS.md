@@ -61,6 +61,28 @@ Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
   Urteil des Autors.
 - **Parallelität:** Reine Doku-Pakete dürfen parallel laufen. Code-Pakete, die dieselben
   Module ändern, laufen nacheinander.
+- **Pakete nachvollziehbar halten:** Ziel: Jede Änderung ist je Paket nachvollziehbar und
+  als Benchmark für andere Agenten oder Skills wiederholbar. `main` ändert sich nur durch
+  einen Merge des Hauptagenten nach bestandenem Review-Gate.
+  - **Slug:** Jedes Paket hat einen Slug, gleich für Branch `<art>/<slug>`, Worktree
+    `.local/agents/worktrees/<slug>`, Tags und Plandatei `docs/plans/<slug>.md`. Spec-
+    und Umsetzungsphase sind zwei Pakete: `<slug>-spec` und `<slug>`; der Abschluss der
+    Spec-Phase steht in `docs/plans/<slug>-spec.md`, der Abschluss der Umsetzung am Ende
+    von `docs/plans/<slug>.md`. Auch kleine Pakete erhalten eine kurze Plandatei mit
+    Auftrag und Abschluss.
+  - **Abschluss im Plan:** steht vor der letzten Gate-Runde auf dem Branch: Auftrag
+    (Nutzerzitate, Abnahmekriterien bzw. Plan-Commit, ab dem umgesetzt wurde),
+    Basis-Commit, Review-Runden mit Befunden je Runde, Abnahme (Suite, Docker),
+    Nutzerentscheidungen. Letzte Gate-Runde und Merge-Commit hält die Annotation von
+    `pkg/<slug>/done` fest.
+  - **Vor dem Merge:** `git merge-base --is-ancestor main <branch>` muss gelten, sonst
+    integriert ein Subagent zuerst `main` in den Branch und es folgt eine neue Gate-Runde.
+    Der Baum der Branch-Spitze muss dem zuletzt geprüften Indexbaum entsprechen. Erst dann
+    `git merge --no-ff`; dessen Baum ist damit identisch mit dem geprüften.
+  - **Merge-Nachricht:** Conventional Commits, z. B. `feat(<slug>)!: …` oder
+    `docs(<slug>): …`, mit Trailer `Package: <slug>`.
+  - **Tags:** `pkg/<slug>/start` auf dem Basis-Commit, `pkg/<slug>/done` annotiert auf dem
+    Merge. Danach werden Worktree und Branch entfernt.
 - **Mit dem Nutzer sprechen:** nur bei abgeschlossenen großen Paketen, bei nötigen
   Entscheidungen oder auf Nachfrage; keine Zwischenstände. Verstöße gegen „Daten und
   Sicherheit“ meldet er sofort.
@@ -113,9 +135,14 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
   `.local/agents/har-redacted/` und `.local/agents/samples/` arbeiten.
 - Zugangsdaten und Tokens nie in Dateien im Repository, auch nicht unter
   `.local/agents/`. Enge Ausnahme (Nutzer 2026-10-28, D57): Der Operator darf
-  seine IMT-Zugangsdaten selbst in der ignorierten lokalen `.env` als
+  seine IMT- und DAV-Zugangsdaten (`DAV_PASSWORD`) selbst in der ignorierten lokalen `.env` als
   Startkonfiguration pflegen. Agenten lesen, erzeugen oder ändern darin keine
   echten Zugangsdaten. Die Datei und ihre Sicherungskopien werden weder
-  versioniert noch in den Buildkontext aufgenommen. Diese Eingabe erlaubt
+  versioniert noch in den Buildkontext aufgenommen. Weg nach D112 und D114, ab
+  Schritt 1 des Plans calendar-sync (bis dahin, und als Rückfall, falls dessen
+  Docker-Gate scheitert, der Mount der ganzen `.env` nach D57): Jeder Dienst
+  erhält nur seine Einträge einzeln als Umgebungsvariable über `environment:`;
+  kein Mount der ganzen `.env`, kein `env_file`. Die Anwendung loggt und
+  schreibt keine Werte aus der Umgebung. Diese Eingabe erlaubt
   keine Secret-Schreibzugriffe der Anwendung in Ablage, Logs oder `state/`.
 - Heruntergeladene Kursinhalte nicht versionieren.
