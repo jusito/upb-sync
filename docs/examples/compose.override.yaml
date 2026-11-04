@@ -1,4 +1,5 @@
 # Opt-in für vorhandene Hostbestände in Sync und Kodierdienst; Initialisierung sieht sie nicht.
+# Als compose.override.yaml in den Repository-Root kopieren; Compose lädt sie dann automatisch.
 services:
   sync:
     volumes:

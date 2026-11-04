@@ -1,0 +1,44 @@
+# UPB Sync: richtet die Ablage-Wurzeln ein (One-shot, root, ohne Netz); Image upb-sync-util.
+# Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/util/compose.yaml`.
+name: upb-sync
+
+services:
+  initialize-storage:
+    build:
+      context: ../..
+      dockerfile: services/util/Dockerfile
+      target: runtime
+    image: upb-sync-util:local
+    pull_policy: build
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    network_mode: none
+    cap_add:
+      - CHOWN
+    entrypoint: [initialize-storage]
+    command: [--uid, "${SYNC_UID:-1000}", --gid, "${SYNC_GID:-1000}"]
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/panda/data
+      - type: volume
+        source: submissions
+        target: /srv/panda/submissions
+      - type: volume
+        source: logs
+        target: /srv/panda/logs
+      - type: volume
+        source: state
+        target: /srv/panda/state
+
+volumes:
+  data:
+  submissions:
+  logs:
+  state:

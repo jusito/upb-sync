@@ -309,12 +309,12 @@ def test_repository_has_no_old_contract_names(capsys):
 ])
 def test_check_finds_injected_old_names(tmp_path, capsys, injected, kind):
     module = load()
-    for rel in ("scripts/dev", "packages", "services", "tests", "docs", "config"):
+    for rel in ("scripts/dev", "packages", "services", "tests", "docs"):
         source = ROOT / rel
         if source.is_dir():
             import shutil
             shutil.copytree(source, tmp_path / rel, ignore=shutil.ignore_patterns("__pycache__"))
-    for rel in ("README.md", "template.env", "compose.yaml", "compose.bind.yaml"):
+    for rel in ("README.md", "template.env", "compose.yaml"):
         (tmp_path / rel).write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "packages/core/src/upb_sync_core/injected.py").write_text(injected, encoding="utf-8")
     assert module.main(["check-contracts", "--root", str(tmp_path)]) == 1
