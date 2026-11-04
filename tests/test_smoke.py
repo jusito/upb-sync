@@ -1,11 +1,11 @@
-"""Smoke-Test: Paket importierbar, Netzsperre aktiv."""
+"""Smoke test: package importable, network block active."""
 
 import socket
 
 import pytest
 
 
-def test_paket_importierbar_und_netz_gesperrt():
+def test_package_importable_and_net_blocked():
     import panda_sync
 
     assert panda_sync.__name__ == "panda_sync"

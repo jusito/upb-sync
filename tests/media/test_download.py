@@ -1,0 +1,411 @@
+import pytest
+from panda_sync.storage.storage import Storage
+from panda_sync.storage.state import State
+from panda_sync.media.download import Loader, MediaError
+from panda_sync.net.context import Origin
+from helpers.policy_cases import P7_URL
+
+
+@pytest.fixture
+def loader(net, tmp_path):
+    a = Storage(tmp_path, net.register, net.log)
+    return Loader(net.client, a, State()), a
+
+
+def route(net, **kw):
+    from urllib.parse import urlsplit
+
+    u = urlsplit(P7_URL)
+    net.server.route("GET", u.hostname, u.path, **kw)
+
+
+def test_head_unchanged_and_integrity(net, loader):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=b"datei")
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == b"datei"
+    r = l.load(P7_URL, 1, destination)
+    assert r.unchanged
+    destination.write_bytes(b"kaputt")
+    r = l.load(P7_URL, 1, destination)
+    assert not r.unchanged
+    l.confirm(r, destination)
+    assert destination.read_bytes() == b"datei"
+
+
+@pytest.mark.parametrize(
+    "status,header",
+    [
+        (500, {}),
+        (303, {"Location": "/login/index.php"}),
+        (200, {"Content-Type": "text/html"}),
+        (200, {"Content-Encoding": "gzip"}),
+    ],
+)
+def test_preservation(net, loader, status, header):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    route(net, status=status, header=header)
+    with pytest.raises(MediaError):
+        l.load(P7_URL, 1, destination)
+    assert destination.read_bytes() == b"alt"
+
+
+def test_without_origin_delta0(net, loader):
+    l, a = loader
+    state_now = net.state_now()
+    with pytest.raises(Exception):
+        l.load(P7_URL.replace("Blatt%201", "nicht_gemerkt"), 1, a.root / "data/x")
+    assert state_now == net.state_now()
+
+
+@pytest.mark.parametrize('case',['gleich','andere_quelle','anderes_ziel','validator','mehrdeutig',
+                                 'symlink','secret_name','ungueltiger_schluessel'])
+def test_moved_part_stays_unique_resource_bound_and_checked(net,loader,case):
+    from urllib.parse import urlsplit
+    from helpers.media_routes import range_route
+    from panda_sync.storage.storage import PathInvalid, SecretInOutput
+    from panda_sync.net.response import NetError
+
+    l,a=loader
+    old=a.root/'data/alt__1/x.pdf'
+    destination=a.root/'data/neu__1/x.pdf'
+    a.write(old,b'Alter Bestand')
+    payload=b'a'*200000
+    parts_order=urlsplit(P7_URL)
+    route_key=('GET',parts_order.hostname,parts_order.path)
+    net.server.routes[route_key]=range_route(payload,abort_after=100000)
+    with pytest.raises(NetError):
+        l.load(P7_URL,1,old)
+    (key,)=l.state.teile
+    part=a.root/'state/teile'/(key+'.teil')
+    inventory=part.read_bytes()
+    assert len(inventory)==65536
+    a.place(destination.parent,'__1')
+    l.state.teile[key]['ziel']=str(destination.relative_to(a.root))
+    request=P7_URL
+    new=payload
+    if case=='andere_quelle':
+        request=P7_URL.replace('Blatt%201','fremde_quelle')
+        net.context.remember_link(request,Origin('P5',1))
+        new=b'b'*200000
+    if case=='anderes_ziel':
+        l.state.teile[key]['ziel']='data/anderes__2/x.pdf'
+    if case=='mehrdeutig':
+        l.state.teile['f'*16]=dict(l.state.teile[key])
+    if case=='symlink':
+        extern=a.root.parent/(a.root.name+'-teil')
+        extern.write_bytes(inventory)
+        part.unlink()
+        part.symlink_to(extern)
+    if case=='secret_name':
+        net.register.remember(key)
+    if case=='ungueltiger_schluessel':
+        l.state.teile={'../fremd':l.state.teile[key]}
+    if case=='validator':
+        new=b'b'*200000
+    url=urlsplit(request)
+    net.server.routes[('GET',url.hostname,url.path)]=range_route(new,etag='"v2"' if case=='validator' else '"v1"')
+    before=net.state_now()
+    if case in ('mehrdeutig','symlink','secret_name','ungueltiger_schluessel'):
+        error={'mehrdeutig':MediaError,'symlink':PathInvalid,'secret_name':SecretInOutput,
+               'ungueltiger_schluessel':PathInvalid}[case]
+        with pytest.raises(error):
+            l.load(request,1,destination)
+        assert net.state_now()==before and destination.read_bytes()==b'Alter Bestand'
+    else:
+        r=l.load(request,1,destination)
+        l.confirm(r,destination)
+        assert destination.read_bytes()==new
+        ranges=[x.header['Range'] for x in net.server.requests[before[1]:]]
+        assert ranges==(['bytes=65536-','bytes=0-'] if case=='validator' else
+                        ['bytes=65536-'] if case=='gleich' else ['bytes=0-'])
+        if case in ('andere_quelle','anderes_ziel'):
+            assert part.read_bytes()==inventory and key in l.state.teile
+        else:
+            assert not part.exists() and key not in l.state.teile
+
+
+@pytest.mark.parametrize('case',['gleiche_quelle','andere_quelle','quellenwechsel_gleiches_ziel'])
+def test_partial_fallback_preserves_moved_foreign_inventory(net,loader,case):
+    from urllib.parse import urlsplit
+    from helpers.media_routes import range_route
+    from panda_sync.net.response import NetError
+
+    l,a=loader
+    old=a.root/'data/alt__1/x.pdf'
+    destination=a.root/'data/neu__1/x.pdf'
+    a.write(old,b'Alter Bestand')
+    payload=b'a'*200000
+    url=urlsplit(P7_URL)
+    net.server.routes[('GET',url.hostname,url.path)]=range_route(payload,abort_after=100000)
+    with pytest.raises(NetError):
+        l.load(P7_URL,1,old)
+    (key,)=l.state.teile
+    part=a.root/'state/teile'/(key+'.teil')
+    inventory=part.read_bytes()
+    assert len(inventory)==65536
+    if case!='quellenwechsel_gleiches_ziel':
+        a.place(destination.parent,'__1')
+        l.state.teile[key]['ziel']=str(destination.relative_to(a.root))
+    before=dict(l.state.teile[key])
+    request=P7_URL
+    if case!='gleiche_quelle':
+        request=P7_URL.replace('Blatt%201','andere_quelle')
+        net.context.remember_link(request,Origin('P5',1))
+        payload=b'b'*200000
+    url=urlsplit(request)
+    net.server.routes[('GET',url.hostname,url.path)]=range_route(payload)
+    state_now=net.state_now()
+    if case=='quellenwechsel_gleiches_ziel':
+        r=l.load(request,1,old)
+        l.confirm(r,old)
+        assert old.read_bytes()==payload
+        assert net.server.requests[-1].header['Range']=='bytes=0-'
+        assert not part.exists() and key not in l.state.teile
+    else:
+        with pytest.raises(MediaError):
+            l.load(request,1,old)
+        assert net.state_now()==state_now
+        assert part.read_bytes()==inventory and l.state.teile[key]==before
+        assert destination.read_bytes()==b'Alter Bestand' and not old.exists()
+        url=urlsplit(P7_URL)
+        net.server.routes[('GET',url.hostname,url.path)]=range_route(b'a'*200000)
+        r=l.load(P7_URL,1,destination)
+        l.confirm(r,destination)
+        assert destination.read_bytes()==b'a'*200000
+        assert net.server.requests[-1].header['Range']=='bytes=65536-'
+        assert not part.exists() and key not in l.state.teile
+
+
+@pytest.mark.parametrize("etag", ['"v1"', None, 'W/"v1"'])
+def test_abort_and_resumption(net, loader, etag):
+    from helpers.media_routes import range_route
+    from panda_sync.net.response import NetError
+    from urllib.parse import urlsplit
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    payload = b"a" * 200000
+    u = urlsplit(P7_URL)
+    key = ("GET", u.hostname, u.path)
+    net.server.routes[key] = range_route(payload, etag=etag, abort_after=100000)
+    with pytest.raises(NetError):
+        l.load(P7_URL, 1, destination)
+    teile = list((a.root / "state/teile").glob("*.teil"))
+    assert bool(teile) == (etag == '"v1"')
+    if teile:
+        assert teile[0].stat().st_size == 65536
+    net.server.routes[key] = range_route(payload, etag=etag)
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == payload
+    assert net.server.requests[-1].header["Range"] == ("bytes=65536-" if etag == '"v1"' else "bytes=0-")
+
+
+@pytest.mark.parametrize("variant", ["etag", "start", "gesamt", "416", "200", "weak", "kaputt"])
+def test_resume_deviation_restart_without_mix(net, loader, variant):
+    from helpers.media_routes import range_route
+    from helpers.testserver import Route
+    from panda_sync.net.response import NetError
+    from urllib.parse import urlsplit
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    payload = b"a" * 200000
+    u = urlsplit(P7_URL)
+    key = ("GET", u.hostname, u.path)
+    net.server.routes[key] = range_route(payload, abort_after=100000)
+    with pytest.raises(NetError):
+        l.load(P7_URL, 1, destination)
+    new = b"b" * 200000
+    normal = range_route(new)
+    count = 0
+
+    def false(req):
+        nonlocal count
+        count += 1
+        if count > 1:
+            return normal(req)
+        r = normal(req)
+        if variant == "etag":
+            r.header["ETag"] = '"v2"'
+        if variant == "weak":
+            r.header["ETag"] = 'W/"v1"'
+        if variant == "start":
+            r.header["Content-Range"] = "bytes 65535-199998/200000"
+        if variant == "gesamt":
+            r.header["Content-Range"] = "bytes 65536-199999/200001"
+        if variant == "kaputt":
+            r.header["Content-Range"] = "nonsense"
+        if variant == "416":
+            return Route(416, {}, b"")
+        if variant == "200":
+            return Route(200, {"ETag": '"v2"'}, new)
+        return r
+
+    net.server.routes[key] = false
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == new
+    assert count == (1 if variant == "200" else 2)
+
+
+@pytest.mark.parametrize(
+    "head_a,head_b,unchanged",
+    [
+        ({"ETag": '"a"'}, {"ETag": '"a"'}, True),
+        ({"ETag": '"a"'}, {"ETag": '"b"'}, False),
+        ({"Last-Modified": "Mon, 26 Oct 2026 12:00:00 GMT"}, {"Last-Modified": "Mon, 26 Oct 2026 12:00:00 GMT"}, True),
+        ({}, {}, False),
+        ({"ETag": 'W/"a"'}, {"ETag": 'W/"a"'}, False),
+    ],
+)
+def test_version_validators(net, loader, head_a, head_b, unchanged):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header=head_a, body=b"abc")
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    route(net, header=head_b, body=b"abc")
+    r = l.load(P7_URL, 1, destination)
+    assert r.unchanged == unchanged
+
+
+@pytest.mark.parametrize("kind", ["herkunft", "lehrend", "feedback"])
+def test_policy_prohibitions_in_loader_delta0(net, loader, kind):
+    from helpers.policy_cases import P7_URL_FEEDBACK, P7_URL_COURSE2
+
+    l, a = loader
+    url = {"herkunft": P7_URL.replace("Blatt%201", "unbekannt"), "lehrend": P7_URL_COURSE2, "feedback": P7_URL_FEEDBACK}[
+        kind
+    ]
+    kurs = 2 if kind == "lehrend" else 1
+    if kind == "feedback":
+        net.context.remember_link(url, Origin("P5", 1))
+    state_now = net.state_now()
+    with pytest.raises(Exception):
+        l.load(url, kurs, a.root / "data/x.pdf")
+    assert net.state_now() == state_now
+
+
+def test_secret_in_metadata_before_replace_checked(net, loader):
+    from panda_sync.storage.storage import SecretInOutput
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    secret = "syntheticmetadatasecret"
+    net.register.remember(secret)
+    route(net, header={"ETag": '"' + secret + '"'}, body=b"neu")
+    with pytest.raises(SecretInOutput):
+        r = l.load(P7_URL, 1, destination)
+        l.confirm(r, destination)
+    assert destination.read_bytes() == b"alt"
+
+
+def test_content_disposition_is_no_name_channel(net, loader):
+    l, a = loader
+    secret = "syntheticfilename-secret"
+    net.register.remember(secret)
+    route(net, header={"Content-Disposition": f'attachment; filename="{secret}.pdf"'}, body=b"datei")
+    destination = a.root / "data/x.pdf"
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == b"datei"
+    assert not any(secret in str(p) for p in a.root.rglob("*"))
+
+
+def test_chunked_without_length_and_without_validator(net, loader, monkeypatch):
+    import os
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    payload = b"a" * 131073
+    route(net, body=payload, chunked=True)
+    r = l.load(P7_URL, 1, destination)
+    assert r.version["groesse"] is None
+    l.confirm(r, destination)
+    assert destination.read_bytes() == payload
+    replaces = []
+    original = os.replace
+
+    def remember(quelle, destination_):
+        if destination_ == destination:
+            replaces.append(destination_)
+        return original(quelle, destination_)
+
+    monkeypatch.setattr(os, "replace", remember)
+    r = l.load(P7_URL, 1, destination)
+    assert not r.unchanged
+    l.confirm(r, destination)
+    assert replaces == []
+
+
+def test_validator_applies_only_for_same_source_path(net, loader):
+    from panda_sync.net.context import Origin
+    from urllib.parse import urlsplit
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=b"alt")
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    other = P7_URL.replace("Blatt%201", "andere")
+    net.context.remember_link(other, Origin("P5", 1))
+    from helpers.media_routes import range_route
+
+    u = urlsplit(other)
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"neu")
+    r = l.load(other, 1, destination)
+    assert not r.unchanged
+    l.confirm(r, destination)
+    assert destination.read_bytes() == b"neu"
+
+
+def test_timeout_and_too_short_range_preserve_old_file(net, loader, monkeypatch):
+    from panda_sync.net.response import NetError
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    route(net, delay=0.1, body=b"neu")
+    original = net.client.send
+
+    def short(*args, **kw):
+        return original(*args, **kw, timeout=0.01)
+
+    monkeypatch.setattr(net.client, "send", short)
+    with pytest.raises(NetError):
+        l.load(P7_URL, 1, destination)
+    assert destination.read_bytes() == b"alt"
+    monkeypatch.setattr(net.client, "send", original)
+    route(net, status=206, header={"ETag": '"v1"', "Content-Range": "bytes 0-99/200"}, body=b"a" * 100)
+    with pytest.raises(MediaError) as e:
+        l.load(P7_URL, 1, destination)
+    assert e.value.error.value == "download_unvollstaendig" and destination.read_bytes() == b"alt"
+
+
+def test_secret_in_state_source_path_is_before_os_replace_rejected(net, loader):
+    from panda_sync.storage.storage import SecretInOutput
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    secret = "synthetic-source-secret"
+    net.register.remember(secret)
+    route(net, body=b"neu")
+    from panda_sync.storage.state import State, save
+
+    save(a, State(kurse={"1": {"semester": "WS2026-27"}}))
+    state_path = a.root / "state/state.json"
+    state_before = state_path.read_bytes()
+    with pytest.raises(SecretInOutput):
+        r = l.load(P7_URL, 1, destination, quellpfad="vimp/" + secret)
+        l.confirm(r, destination)
+    assert destination.read_bytes() == b"alt"
+    assert state_path.read_bytes() == state_before
+    assert not list(a.root.rglob(".tmp-*"))

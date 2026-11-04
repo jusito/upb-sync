@@ -1,5 +1,5 @@
 #!/opt/venv/bin/python
-"""Nur frische, leere Volume-Wurzeln vorbereiten; Bestandsinhalte nie anfassen."""
+"""Prepare only fresh, empty volume roots; never touch existing contents."""
 
 import argparse
 import os
@@ -8,7 +8,7 @@ import stat
 import sys
 from pathlib import Path
 
-PFADE = tuple(Path('/srv/panda')/name for name in ('data', 'abgaben', 'logs', 'state'))
+PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'abgaben', 'logs', 'state'))
 
 
 class _Parser(argparse.ArgumentParser):
@@ -16,24 +16,24 @@ class _Parser(argparse.ArgumentParser):
         raise ValueError
 
 
-def _id(wert):
-    if re.fullmatch(r'[1-9][0-9]*', wert) is None or int(wert) > 4294967294:
+def _id(val):
+    if re.fullmatch(r'[1-9][0-9]*', val) is None or int(val) > 4294967294:
         raise ValueError
-    return int(wert)
+    return int(val)
 
 
-def initialisiere(pfad, uid, gid):
-    info = pfad.lstat()
+def initialize(path, uid, gid):
+    info = path.lstat()
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError
     if (info.st_uid, info.st_gid) == (uid, gid):
         if stat.S_IMODE(info.st_mode) != 0o750:
             raise ValueError
         return
-    if (info.st_uid, info.st_gid) != (0, 0) or any(pfad.iterdir()):
+    if (info.st_uid, info.st_gid) != (0, 0) or any(path.iterdir()):
         raise ValueError
-    pfad.chmod(0o750)
-    os.chown(pfad, uid, gid)
+    path.chmod(0o750)
+    os.chown(path, uid, gid)
 
 
 def main(argv=None):
@@ -42,10 +42,10 @@ def main(argv=None):
     parser.add_argument('--gid', type=_id, required=True)
     try:
         a = parser.parse_args(argv)
-        if not all(os.path.ismount(p) for p in PFADE):
+        if not all(os.path.ismount(p) for p in PATHS):
             raise ValueError
-        for pfad in PFADE:
-            initialisiere(pfad, a.uid, a.gid)
+        for path in PATHS:
+            initialize(path, a.uid, a.gid)
         return 0
     except (OSError, ValueError):
         print('{"stufe":"fehler","fehler":"verzeichnis_nicht_beschreibbar","schritt":"initialisiere_speicher"}', file=sys.stderr)

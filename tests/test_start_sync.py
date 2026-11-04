@@ -1,4 +1,4 @@
-"""Compose-Startadapter: Auswahl und RAM-Prüfung vor der ersten CLI-Ausführung."""
+"""Compose start adapter: selection and RAM check before the first CLI execution."""
 
 import importlib.util
 from pathlib import Path
@@ -14,12 +14,12 @@ def load():
     return module
 
 
-def test_auswahl_und_dryrun_oder_explizite_argumente():
+def test_selection_and_dry_run_or_explicit_arguments():
     start=load()
     env={'PANDA_QUELLE':'panda','PANDA_KURS':'980011','PANDA_DRY_RUN':'true'}
-    assert start.argumente([],env)==['--quelle','panda','--kurs','980011','--dry-run']
-    assert start.argumente(['--quelle','uni-web'],env)==['--quelle','uni-web']
-    assert start.argumente([],{})==[]
+    assert start.arguments([],env)==['--quelle','panda','--kurs','980011','--dry-run']
+    assert start.arguments(['--quelle','uni-web'],env)==['--quelle','uni-web']
+    assert start.arguments([],{})==[]
 
 
 @pytest.mark.parametrize('env', [
@@ -29,16 +29,16 @@ def test_auswahl_und_dryrun_oder_explizite_argumente():
     {'PANDA_VIDEO_MAX_MIB':'nan'}, {'PANDA_VIDEO_MAX_MIB':'1.5'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
 ])
-def test_ungueltige_umgebung(env):
+def test_invalid_environment(env):
     with pytest.raises(ValueError):
-        load().argumente([],env)
+        load().arguments([],env)
 
 
 @pytest.mark.parametrize('args', [[], ['--quelle','panda','--kurs','980011']])
-def test_ram_auch_mit_expliziten_argumenten_vor_exec(monkeypatch,capsys,args):
+def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
     start=load(); monkeypatch.setenv('PANDA_VIDEO_MAX_MIB','synthetic-invalid-secret')
-    def verboten(*a): raise AssertionError('CLI trotz falscher RAM-Grenze')
-    monkeypatch.setattr(start.os,'execvp',verboten)
+    def forbidden(*a): raise AssertionError('CLI trotz falscher RAM-Grenze')
+    monkeypatch.setattr(start.os,'execvp',forbidden)
     assert start.main(args)==4
     captured=capsys.readouterr()
     assert 'synthetic-invalid-secret' not in captured.out+captured.err

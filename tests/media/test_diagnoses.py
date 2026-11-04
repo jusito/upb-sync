@@ -1,0 +1,289 @@
+"""Diagnoses distinguish real errors without emitting source values."""
+
+import json
+
+import httpx
+import pytest
+
+from helpers.policy_cases import P7_URL, V1_URL, V
+from panda_sync.storage.storage import Storage, SecretInOutput
+from panda_sync.output.errors import ErrorCode
+from panda_sync.secret.register import MAX_PENDING
+from panda_sync.media import Kind, MediaLink, process
+from panda_sync.media.download import MediaError
+from panda_sync.media.vimp import prepare
+from panda_sync.net.response import NetError
+from panda_sync.sources.base import Environment
+
+
+def _environment(net, tmp_path):
+    return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log),
+                    net.log, net.register, False)
+
+
+def _channels(net):
+    return json.dumps(net.log_lines()) + net.log._stderr.getvalue()
+
+
+def _without_chain(exc):
+    assert exc.__cause__ is None and exc.__context__ is None
+
+
+@pytest.mark.parametrize(('change', 'step'), [
+    ('sources', 'vimp_sources'), ('json', 'vimp_sources'),
+    ('registrierung', 'vimp_reg_query'), ('auswahl', 'vimp_quellenwahl'),
+    ('pfad', 'vimp_medienpfad'), ('playercomm', 'vimp_playercomm'),
+    ('dauer', 'vimp_dauer'), ('embed_status', 'vimp_embed_status'),
+    ('playercomm_status', 'vimp_playercomm_status'),
+])
+def test_vimp_structure_error_show_the_step(net, tmp_path, change, step):
+    secret = 'synthetic-vimp-source-secret'
+    token = 'synthetic-vimp-query-secret'
+    src = f'{V}/getMedium/{secret}.mp4?format&token={token}'
+    sources = [{'src': src, 'height': 720}]
+    if change == 'registrierung':
+        sources[0]['src'] += '&other=abc'
+    if change == 'auswahl':
+        sources[0].pop('height')
+    if change == 'pfad':
+        sources[0]['src'] = f'{V}/private-{secret}?token={token}'
+    text = f'sources: {json.dumps(sources)}; jQuery.get("/media/playercomm?action=mediaview&context=embeded&id=4711&token={token}"); videoDuration: 3;'
+    if change == 'sources':
+        text = text.replace('sources:', f'private-{secret}:')
+    if change == 'json':
+        text = f'sources: ["{secret}", broken'
+    if change == 'playercomm':
+        text = text.replace('jQuery.get', 'privateCall')
+    if change == 'dauer':
+        text = text.replace('videoDuration', 'privateDuration')
+    net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed',
+                      status=503 if change == 'embed_status' else 200, body=text.encode())
+    net.server.route('GET', 'videos.uni-paderborn.de', '/media/playercomm',
+                      status=503 if change == 'playercomm_status' else 200)
+    link = MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / f'data/private-{secret}', 106)
+    with pytest.raises(MediaError) as info:
+        prepare(link, net)
+    assert info.value.error == ErrorCode.VIMP_STRUCTURE
+    assert info.value.step == step
+    _without_chain(info.value)
+    r = process([link], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.VIMP_STRUCTURE,)
+    z = net.log_lines()[-1]
+    assert z['schritt'] == step and z['ids'] == [1, 106]
+    assert secret not in _channels(net) and token not in _channels(net)
+
+
+@pytest.mark.parametrize(('kind', 'step'), [
+    ('pfad', 'secret_pfad'), ('json', 'secret_json'),
+    ('strom', 'secret_strom'), ('abschluss', 'secret_strom_abschluss'),
+    ('teil', 'secret_teil_strom'), ('teilabschluss', 'secret_teil_abschluss'),
+    ('resume', 'secret_teil_resume'),
+])
+def test_secret_protection_shows_location_without_secret(net, tmp_path, kind, step):
+    secret = 'synthetic-write-secret'
+    net.register.remember(secret)
+    a = Storage(tmp_path, net.register, net.log)
+    destination = tmp_path / ('state/teile/0123456789abcdef.teil' if kind in ('teil', 'teilabschluss', 'resume') else 'data/safe.txt')
+    encoded = ''.join(f'&#{ord(c)};' for c in secret)[:-1].encode()
+    if kind == 'resume':
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(secret.encode())  # Old inventory is checked again before resumption.
+    with pytest.raises(SecretInOutput) as info:
+        if kind == 'pfad':
+            a.write(destination.with_name(secret), b'safe')
+        elif kind == 'json':
+            a.write_json(destination, {'private': secret})
+        elif kind in ('teil', 'teilabschluss', 'resume'):
+            a.write_part(destination, [] if kind == 'resume' else [encoded if kind == 'teilabschluss' else secret.encode()],
+                           append=kind == 'resume')
+        else:
+            a.write_stream(destination, [encoded if kind == 'abschluss' else secret.encode()])
+    assert info.value.step == step
+    assert net.log_lines()[-1]['schritt'] == step
+    comparison = 'variantenfund' if kind in ('strom', 'abschluss', 'teil', 'teilabschluss', 'resume') else None
+    assert info.value.comparison == comparison
+    assert net.log_lines()[-1].get('vergleich') == comparison
+    assert secret not in _channels(net)
+    assert not destination.exists() and not list(tmp_path.rglob('.tmp-*'))
+
+
+@pytest.mark.parametrize(('phase', 'typ', 'klass'), [
+    ('kopf', httpx.ConnectError, 'connect_error'),
+    ('kopf', httpx.ReadTimeout, 'read_timeout'),
+    ('kopf', httpx.PoolTimeout, 'pool_timeout'),
+    ('kopf', httpx.WriteTimeout, 'write_timeout'),
+    ('kopf', httpx.ConnectTimeout, 'connect_timeout'),
+    ('kopf', httpx.ProxyError, 'proxy_error'),
+    ('kopf', httpx.TransportError, 'transport_error'),
+    ('body', httpx.ReadError, 'read_error'),
+    ('body', httpx.RemoteProtocolError, 'remote_protocol_error'),
+    ('body', httpx.ReadTimeout, 'read_timeout'),
+    ('body', httpx.TimeoutException, 'timeout'),
+    ('body', httpx.TransportError, 'transport_error'),
+])
+def test_net_phase_class_and_request_counter(net, tmp_path, monkeypatch, phase, typ, klass):
+    secret = 'synthetic-private-exception-url-and-title'
+
+    class Stream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'safe'
+            raise typ(f'https://private.example/{secret}?token={secret}')
+
+    def send(_):
+        if phase == 'kopf':
+            raise typ(f'https://private.example/{secret}?token={secret}')
+        return httpx.Response(200, stream=Stream())
+
+    monkeypatch.setattr(net.client._transport, 'send', send)
+    with pytest.raises(NetError) as info:
+        with net.client.send('GET', P7_URL, kurs=1) as reply:
+            reply.content(1000)
+    _without_chain(info.value)
+    assert info.value.kind == ('timeout' if issubclass(typ, httpx.TimeoutException) else 'netz')
+    diagnosis = [z for z in net.log_lines() if z.get('schritt') == f'netz_{phase}']
+    assert len(diagnosis) == 1 and diagnosis[0]['vergleich'] == klass
+    assert diagnosis[0]['ids'] == [1]
+    net.log.net_completion('panda')  # A client without a source counts in the None bucket.
+    assert sum('methode' in z for z in net.log_lines()) == 1
+    assert net.log._net[(None, 'gesendet')] == 1
+    assert secret not in _channels(net)
+    assert secret not in repr(info.value.args)
+
+
+def test_secret_in_file_entry_prevents_replace(net, tmp_path):
+    from panda_sync.storage.state import State
+    from panda_sync.media.download import Download, Loader
+
+    u = _environment(net, tmp_path)
+    destination = tmp_path / 'data/safe.txt'
+    u.storage.write(destination, b'alt')
+    secret = 'synthetic-metadata-secret'
+    net.register.remember(secret)
+    r = Download(None, '', '/safe', {'etag': secret, 'groesse': 3, 'last_modified': None})
+    loader = Loader(net.client, u.storage, State())
+    with pytest.raises(SecretInOutput) as info:
+        u.storage.write_stream(destination, [b'neu'], before_replace=lambda temp: loader.check_entry(r, destination, temp))
+    assert info.value.step == 'secret_dateieintrag'
+    assert destination.read_bytes() == b'alt'
+    assert not list(tmp_path.rglob('.tmp-*'))
+    assert secret not in _channels(net)
+
+
+def test_media_secret_error_stays_with_cmid_correlated(net, tmp_path):
+    from helpers.media_routes import range_route
+    from urllib.parse import urlsplit
+
+    secret = 'synthetic-stream-secret'
+    net.register.remember(secret)
+    url = urlsplit(P7_URL)
+    net.server.routes[('GET', url.hostname, url.path)] = range_route(secret.encode())
+    u = _environment(net, tmp_path)
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], u)
+    assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
+    assert net.log_lines()[-1]['schritt'] == 'secret_teil_strom'
+    assert net.log_lines()[-1]['ids'] == [1, 106]
+    assert secret not in _channels(net)
+    assert not list((tmp_path/'state').rglob('*.teil'))
+
+
+def test_media_boundaries_correlate_download_and_late_encoding(net, tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from helpers.media_routes import range_route
+    from urllib.parse import urlsplit
+    from panda_sync.media import encoding_service
+    from panda_sync.net.subprocesses import FfmpegError
+
+    url = urlsplit(P7_URL)
+    net.server.routes[('GET', url.hostname, url.path)] = range_route(b'video')
+    u = _environment(net, tmp_path)
+    link = MediaLink(Kind.VIDEO, P7_URL, 1, tmp_path / 'data/kurs', 106)
+    assert process([link], u).complete
+
+    @contextmanager
+    def error(*args, **kw):
+        raise FfmpegError(ErrorCode.FFMPEG_ERROR)
+        yield
+
+    monkeypatch.setattr(encoding_service, 'encode_stream', error)
+    service = encoding_service.Service(tmp_path, net.log, wait=lambda s: None)
+    service.start(heartbeat=False)
+    try:
+        service.tick()
+    finally:
+        service.terminate()
+    assert any(z.get('schritt') == 'medien_start' and z['ids'] == [1, 106] for z in net.log_lines())
+    (start,) = [z for z in net.log_lines() if z.get('schritt') == 'auftrag_start']
+    (discarded,) = [z for z in net.log_lines() if z.get('schritt') == 'auftrag_verworfen']
+    assert start['ids'] == discarded['ids'] == [1, 106] and discarded['fehler'] == 'ffmpeg_fehler'
+
+
+def test_youtube_version_diagnosis_preserved_until_log(net, tmp_path, clips):
+    from helpers.media_routes import youtube_replay, range_route
+    from helpers.policy_cases import YT_LINK
+
+    youtube_replay(net, clips)
+    normal = range_route(clips['video'].read_bytes())
+
+    def false(req):
+        r = normal(req)
+        r.header['Content-Range'] = 'synthetic-private-response-text'
+        return r
+
+    net.server.routes[('GET', 'rr1---sn-test.googlevideo.com', '/videoplayback')] = false
+    u = _environment(net, tmp_path)
+    r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path/'data/kurs', 106)], u)
+    assert r.error == (ErrorCode.YOUTUBE_VERSION,)
+    z = net.log_lines()[-1]
+    assert z['schritt'] == 'youtube_erstkopf' and z['ids'] == [1, 106]
+    assert 'synthetic-private' not in _channels(net)
+    assert not list((tmp_path/'state').rglob('*.teil'))
+
+
+@pytest.mark.parametrize(('kind', 'comparison'), [
+    ('muster', 'variantenfund'),
+    ('grenze', 'offene_kodierung_grenze'),
+    ('beide', 'variantenfund_und_kodierung_grenze'),
+])
+def test_secret_reasons_reach_jsonl_and_stderr_with_cmid(net, tmp_path, kind, comparison):
+    from helpers.media_routes import range_route
+    from urllib.parse import urlsplit
+
+    secret = b'deadbeefcafebabe'
+    net.register.remember(secret)
+    boundary = b'&#x' + b'0' * (MAX_PENDING - 3)
+    payload = {'muster': secret, 'grenze': boundary + b'0', 'beide': boundary + secret}[kind]
+    assert net.register.contains(payload) is (kind != 'grenze')
+    url = urlsplit(P7_URL)
+    net.server.routes[('GET', url.hostname, url.path)] = range_route(payload)
+    u = _environment(net, tmp_path)
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], u)
+    assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
+    lines = net.log_lines()
+    diagnosis = [z for z in lines if z.get('schritt') == 'secret_teil_strom']
+    assert len(diagnosis) == 2  # Storage and the subsequent correlated media message.
+    assert all(z['vergleich'] == comparison and z['fehler'] == 'secret_in_ausgabe' for z in diagnosis)
+    assert diagnosis[-1]['ids'] == [1, 106]
+    stderr = net.log._stderr.getvalue()
+    correlated = [z for z in stderr.splitlines() if 'schritt=secret_teil_strom' in z and 'ids=[1, 106]' in z]
+    assert len(correlated) == 1 and f'vergleich={comparison}' in correlated[0]
+    assert secret.decode() not in _channels(net)
+    assert len([z for z in lines if 'methode' in z]) == sum(net.log._net.values())
+    assert not list((tmp_path/'state').rglob('*.teil'))
+
+
+@pytest.mark.parametrize('comparison', [None, 'synthetic-private-diagnostic-text'])
+def test_legacy_secret_error_without_free_diagnosis_pass_on(net, tmp_path, monkeypatch, comparison):
+    from panda_sync.media.download import Loader
+
+    def error(*args, **kwargs):
+        if comparison is None:
+            raise SecretInOutput('secret_teil_strom')
+        raise SecretInOutput('secret_teil_strom', comparison=comparison)
+
+    monkeypatch.setattr(Loader, 'load', error)
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
+    line = net.log_lines()[-1]
+    assert line['schritt'] == 'secret_teil_strom' and line['ids'] == [1, 106]
+    assert 'vergleich' not in line
+    assert 'synthetic-private' not in _channels(net)

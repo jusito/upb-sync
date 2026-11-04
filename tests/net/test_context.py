@@ -1,0 +1,128 @@
+"""Context: conditions from plan §2.2, P6 lock condition (T-04), abort."""
+
+import pytest
+
+from helpers.policy_cases import P, VIDEO_A, VIDEO_B, YT, YT_EMBED_TEACHING, YT_LINK, base
+from panda_sync.output.errors import ErrorCode
+from panda_sync.net.context import Origin, Context, Role, YtDlpRejected
+
+
+@pytest.mark.parametrize(
+    "ux, dm, ok",
+    [
+        (None, None, True),
+        ("0", "1", True),
+        (None, "1", True),
+        ("0", None, True),
+        (0, 1, True),
+        ("1", "1", False),
+        ("1", None, False),
+        (1, 3, False),
+        ("0", "4", False),
+        (None, "4", False),
+        (0, 4, False),
+        ("true", "1", False),
+        ("x", "1", False),
+    ],
+)
+def test_preference_check_t04(ux, dm, ok):
+    k = Context()
+    assert k.preference_ok is False
+    k.set_preferences(useexperimentalui=ux, displaymode=dm)
+    assert k.preference_ok is ok
+
+
+def test_abort_is_final():
+    k = Context()
+    assert k.aborted is None
+    k.abort(ErrorCode.LOGIN_FAILED)
+    k.abort(ErrorCode.PASSWORD_EXPIRED)
+    assert k.aborted == ErrorCode.LOGIN_FAILED
+
+
+def test_role_and_cm_attribution():
+    k = Context()
+    assert k.role(1) is None
+    k.set_role(1, Role.STUDENT)
+    k.assign_cm(10, 1, "quiz")
+    k.assign_cm(12, 1)
+    assert k.role(1) is Role.STUDENT
+    assert k.course_of_cm(10) == 1
+    assert k.type_of_cm(10) == "quiz"
+    assert k.type_of_cm(12) is None
+    assert k.course_of_cm(11) is None
+
+
+def test_origin_multiple_courses_and_normalization():
+    k = Context()
+    url = f"{P}/pluginfile.php/1/course/section/0/a.pdf"
+    k.remember_link(url, Origin(rule="P4", kurs=1))
+    k.remember_link(url, Origin(rule="P4", kurs=2))
+    assert {h.kurs for h in k.origins(url)} == {1, 2}
+    assert k.origins(url + "?x=1") == ()
+
+
+def test_record_counts():
+    k = Context()
+    assert k.count_sent("P2") == 0
+    k.record("P2", None)
+    k.record("P13", 4)
+    assert k.count_sent("P2") == 1
+    assert k.count_sent("P13", 4) == 1
+    assert k.count_sent("P13", 5) == 0
+
+
+def test_start_ytdlp_with_panda_link():
+    k = Context()
+    base(k)
+    call = k.start_ytdlp(YT_LINK, kurs=1)
+    assert call.video == VIDEO_A
+    assert call.start_url == f"{YT}/watch?v={VIDEO_A}"
+    assert k.current_call == call
+    k.stop_ytdlp(call)
+    assert k.current_call is None
+
+
+def test_start_ytdlp_embed_is_watch():
+    k = Context()
+    base(k)
+    k.set_role(2, Role.STUDENT)
+    call = k.start_ytdlp(YT_EMBED_TEACHING, kurs=2)
+    assert call.video == VIDEO_B
+    assert call.start_url == f"{YT}/watch?v={VIDEO_B}"
+
+
+@pytest.mark.parametrize(
+    "url, kurs",
+    [
+        (YT_EMBED_TEACHING, 2),  # course without the student role
+        (YT_LINK, 2),  # link remembered only under course 1
+        (f"{YT}/watch?v={VIDEO_B}", 1),  # never remembered
+        (f"{YT}/playlist?list=PL123", 1),  # no single video
+    ],
+)
+def test_start_ytdlp_rejected(url, kurs):
+    k = Context()
+    base(k)
+    k.remember_link(f"{YT}/playlist?list=PL123", Origin(rule="P5", kurs=1))
+    with pytest.raises(YtDlpRejected):
+        k.start_ytdlp(url, kurs=kurs)
+    assert k.current_call is None
+
+
+def test_start_ytdlp_only_one_open_call():
+    k = Context()
+    base(k)
+    k.start_ytdlp(YT_LINK, kurs=1)
+    with pytest.raises(YtDlpRejected):
+        k.start_ytdlp(YT_LINK, kurs=1)
+
+
+def test_stop_ytdlp_makes_origin_invalid():
+    k = Context()
+    base(k)
+    call = k.start_ytdlp(YT_LINK, kurs=1)
+    medium = "https://rr2---sn-x.googlevideo.com/videoplayback?id=1"
+    k.remember_link(medium, Origin(rule="Y2", call=call.id, video=VIDEO_A))
+    k.stop_ytdlp(call)
+    assert k.origins(medium) == ()

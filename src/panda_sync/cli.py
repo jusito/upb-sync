@@ -1,8 +1,8 @@
-"""Einstieg `panda-sync`: Quellenauswahl, Lauf, Exit-Code, oberster Fehlerfang.
+"""Entry point `panda-sync`: source selection, run, exit code, top-level error handling.
 
-stdout bleibt leer außer bei `--help`. Fehler gehen nur als Code und `ort` ins
-Log, nie als Text (spec.md §7.1). Ungültiger Aufruf und fehlendes Secret enden
-mit 4 (Plan A-2), weil argparse' eigene 2 „zurückgestellt“ hieße.
+stdout stays empty except for `--help`. Errors go to the log only as code and
+`ort`, never as text (spec.md §7.1). An invalid call and a missing secret end
+with 4 (plan A-2), because argparse's own 2 would mean "deferred".
 """
 
 import argparse
@@ -13,26 +13,26 @@ import threading
 import warnings
 from pathlib import Path
 
-from panda_sync.ablage import sperre, state
-from panda_sync.ablage.ablage import Ablage
-from panda_sync.ausgabe.fehler import Fehler, ort_von
-from panda_sync.ausgabe.log import Log, entzaehme_bibliotheken, installiere_fehlerkanaele, zaehme_bibliotheken
-from panda_sync.ausgabe.pilotbericht import protokolliere_bereiche
-from panda_sync.geheim.register import SecretRegister
-from panda_sync.geheim.zugang import STANDARD_PFAD, ZugangFehlt
-from panda_sync.geheim.zugang import lade as lade_zugang
-from panda_sync.lauf import EXIT_AUFRUF, EXIT_FEHLER, Bereich, Zustand, exit_code
-from panda_sync.netz.client import PolicyClient
-from panda_sync.netz.kontext import Kontext
-from panda_sync.netz.transport import Transport
-from panda_sync.quellen.basis import Umgebung
-from panda_sync.quellen.panda import PandaQuelle
-from panda_sync.quellen.paul import PaulQuelle
-from panda_sync.quellen.uni_web import UniWebQuelle
+from panda_sync.storage import lock, state
+from panda_sync.storage.storage import Storage
+from panda_sync.output.errors import ErrorCode, location_of
+from panda_sync.output.log import Log, untame_libraries, install_error_channels, tame_libraries
+from panda_sync.output.pilot_report import log_areas
+from panda_sync.secret.register import SecretRegister
+from panda_sync.secret.credentials import DEFAULT_PATH, CredentialsMissing
+from panda_sync.secret.credentials import load as load_credentials
+from panda_sync.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, exit_code
+from panda_sync.net.client import PolicyClient
+from panda_sync.net.context import Context
+from panda_sync.net.transport import Transport
+from panda_sync.sources.base import Environment
+from panda_sync.sources.panda import PandaSource
+from panda_sync.sources.paul import PaulSource
+from panda_sync.sources.uni_web import UniWebSource
 
-QUELLEN = {"panda": PandaQuelle, "paul": PaulQuelle, "uni-web": UniWebQuelle}
-SCHREIBBAR = ("data", "abgaben", "logs", "state")
-LESBAR = ("config",)
+SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
+WRITABLE = ("data", "abgaben", "logs", "state")
+READABLE = ("config",)
 
 EPILOG = """\
 Umgebung:
@@ -49,19 +49,19 @@ Exit-Codes:
 """
 
 
-class _AufrufFehler(Exception):
+class _CallError(Exception):
     pass
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):  # Nachricht kann Eingaben des Aufrufs enthalten: nie ausgeben
-        raise _AufrufFehler
+    def error(self, message):  # The message can contain inputs of the call: never print it
+        raise _CallError
 
 
-def _kurs_id(wert: str) -> int:
-    if re.fullmatch(r"[1-9][0-9]*", wert) is None:
-        raise _AufrufFehler
-    return int(wert)
+def _course_id(val: str) -> int:
+    if re.fullmatch(r"[1-9][0-9]*", val) is None:
+        raise _CallError
+    return int(val)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -72,8 +72,8 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
-    parser.add_argument("--quelle", choices=list(QUELLEN), help="nur diese Quelle (Standard: alle)")
-    parser.add_argument("--kurs", type=_kurs_id, help="positive Kurs-ID, nur mit --quelle panda")
+    parser.add_argument("--quelle", choices=list(SOURCES), help="nur diese Quelle (Standard: alle)")
+    parser.add_argument("--kurs", type=_course_id, help="positive Kurs-ID, nur mit --quelle panda")
     parser.add_argument("--dry-run", action="store_true", help="geplante Änderungen nur loggen, nichts schreiben")
     return parser
 
@@ -81,124 +81,124 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     register = SecretRegister()
     try:
-        argumente = _parser().parse_args(argv)
-        lauf_id = os.environ.get("PANDA_LAUF_ID")
-        if lauf_id is not None and re.fullmatch(r"[0-9a-f]{16}", lauf_id) is None:
-            raise _AufrufFehler
-        if argumente.kurs is not None and argumente.quelle != "panda":
-            raise _AufrufFehler
-    except _AufrufFehler:
-        Log.nur_stderr(register, streng=False).ereignis(stufe="fehler", fehler=Fehler.UNGUELTIGER_AUFRUF)
-        return EXIT_AUFRUF
-    except SystemExit as ende:  # --help
-        return ende.code if isinstance(ende.code, int) else EXIT_AUFRUF
+        arguments = _parser().parse_args(argv)
+        run_id = os.environ.get("PANDA_LAUF_ID")
+        if run_id is not None and re.fullmatch(r"[0-9a-f]{16}", run_id) is None:
+            raise _CallError
+        if arguments.kurs is not None and arguments.quelle != "panda":
+            raise _CallError
+    except _CallError:
+        Log.only_stderr(register, strict=False).event(stufe="fehler", fehler=ErrorCode.INVALID_CALL)
+        return EXIT_USAGE
+    except SystemExit as finish:  # --help
+        return finish.code if isinstance(finish.code, int) else EXIT_USAGE
 
-    wurzel = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
-    if not _verzeichnisse_bereit(wurzel, register):
-        return EXIT_AUFRUF
-    # Nie zwei Syncs zugleich; der Kodierdienst nimmt sie nur für einen Commit (Plan Medien-zweistufig §5).
+    root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+    if not _directories_ready(root, register):
+        return EXIT_USAGE
+    # Never two syncs at once; the encoding service takes the lock only for one commit (plan Medien-zweistufig §5).
     try:
-        ablagesperre = sperre.nimm(wurzel)
-    except sperre.Gesperrt:
-        Log.nur_stderr(register, streng=False).ereignis(stufe="fehler", fehler=Fehler.ABLAGE_GESPERRT)
-        return EXIT_AUFRUF
+        storage_lock = lock.take(root)
+    except lock.Blocked:
+        Log.only_stderr(register, strict=False).event(stufe="fehler", fehler=ErrorCode.STORAGE_BLOCKED)
+        return EXIT_USAGE
     except OSError:
-        Log.nur_stderr(register, streng=False).ereignis(
-            stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort="panda_sync.cli:main"
+        Log.only_stderr(register, strict=False).event(
+            stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort="panda_sync.cli:main"
         )
-        return EXIT_FEHLER
+        return EXIT_ERROR
     try:
-        return _mit_sperre(argumente, wurzel, register, lauf_id)
+        return _with_lock(arguments, root, register, run_id)
     finally:
-        ablagesperre.freigeben()
+        storage_lock.release()
 
 
-def _mit_sperre(argumente, wurzel: Path, register: SecretRegister, lauf_id: str | None) -> int:
+def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | None) -> int:
     try:
-        log = Log.oeffne(wurzel / "logs", register, streng=False, lauf=lauf_id)
+        log = Log.open_in(root / "logs", register, strict=False, run=run_id)
     except OSError:
-        Log.nur_stderr(register, streng=False).ereignis(
-            stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort="panda_sync.cli:main"
+        Log.only_stderr(register, strict=False).event(
+            stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort="panda_sync.cli:main"
         )
-        return EXIT_FEHLER
+        return EXIT_ERROR
 
-    alte_kanaele = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
     try:
-        installiere_fehlerkanaele(log)
-        zaehme_bibliotheken(log)
-        return _lauf(argumente, wurzel, register, log)
-    except BaseException as ausnahme:
-        log.ereignis(stufe="fehler", fehler=Fehler.INTERNER_FEHLER, ort=ort_von(ausnahme))
-        return EXIT_FEHLER
+        install_error_channels(log)
+        tame_libraries(log)
+        return _run(arguments, root, register, log)
+    except BaseException as exception:
+        log.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
+        return EXIT_ERROR
     finally:
-        entzaehme_bibliotheken()
-        sys.excepthook, threading.excepthook, warnings.showwarning = alte_kanaele
-        log.schliessen()
+        untame_libraries()
+        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        log.close()
 
 
-def _verzeichnisse_bereit(wurzel: Path, register: SecretRegister) -> bool:
-    """Schreib-/Leserechte vor Requests prüfen: Exit 4, kein interner Fehler."""
-    meldung = Log.nur_stderr(register, streng=False)
-    bereit = True
-    for name in (*SCHREIBBAR, *LESBAR):
-        pfad = wurzel / name
-        if pfad.is_symlink() or not pfad.is_dir():
-            fehler = Fehler.VERZEICHNIS_FEHLT
-        elif name in SCHREIBBAR and not os.access(pfad, os.W_OK | os.X_OK):
-            fehler = Fehler.VERZEICHNIS_NICHT_BESCHREIBBAR
-        elif not os.access(pfad, os.R_OK | os.X_OK):
-            fehler = Fehler.VERZEICHNIS_NICHT_LESBAR
+def _directories_ready(root: Path, register: SecretRegister) -> bool:
+    """Check write/read permissions before any request: exit 4, not an internal error."""
+    message = Log.only_stderr(register, strict=False)
+    ready = True
+    for name in (*WRITABLE, *READABLE):
+        path = root / name
+        if path.is_symlink() or not path.is_dir():
+            error = ErrorCode.DIRECTORY_MISSING
+        elif name in WRITABLE and not os.access(path, os.W_OK | os.X_OK):
+            error = ErrorCode.DIRECTORY_NOT_WRITABLE
+        elif not os.access(path, os.R_OK | os.X_OK):
+            error = ErrorCode.DIRECTORY_NOT_READABLE
         else:
             continue
-        meldung.ereignis(stufe="fehler", schritt=f"pruefe_{name}", fehler=fehler)
-        bereit = False
-    return bereit
+        message.event(stufe="fehler", schritt=f"pruefe_{name}", fehler=error)
+        ready = False
+    return ready
 
 
-def _lauf(argumente, wurzel: Path, register: SecretRegister, log: Log) -> int:
-    if argumente.kurs is not None:
-        quellen = [QUELLEN["panda"](kurs=argumente.kurs)]
+def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
+    if arguments.kurs is not None:
+        sources = [SOURCES["panda"](kurs=arguments.kurs)]
     else:
-        quellen = [QUELLEN[argumente.quelle]()] if argumente.quelle else [q() for q in QUELLEN.values()]
-    log.ereignis(schritt="lauf_start", quelle=argumente.quelle, ids=[argumente.kurs] if argumente.kurs else None,
-                 vergleich="dry_run" if argumente.dry_run else "schreibend")
+        sources = [SOURCES[arguments.quelle]()] if arguments.quelle else [q() for q in SOURCES.values()]
+    log.event(schritt="lauf_start", quelle=arguments.quelle, ids=[arguments.kurs] if arguments.kurs else None,
+                 vergleich="dry_run" if arguments.dry_run else "schreibend")
 
-    zugang = None
-    if any(q.braucht_zugang for q in quellen):
+    credentials = None
+    if any(q.needs_credentials for q in sources):
         try:
-            zugang = lade_zugang(os.environ.get("PANDA_ZUGANG_DATEI", STANDARD_PFAD), register,
+            credentials = load_credentials(os.environ.get("PANDA_ZUGANG_DATEI", DEFAULT_PATH), register,
                                  format=os.environ.get("PANDA_ZUGANG_FORMAT", "datei"))
-        except ZugangFehlt:
-            log.ereignis(stufe="fehler", fehler=Fehler.ZUGANG_FEHLT)
-            return EXIT_AUFRUF
+        except CredentialsMissing:
+            log.event(stufe="fehler", fehler=ErrorCode.CREDENTIALS_MISSING)
+            return EXIT_USAGE
 
-    kontext = Kontext()
-    ablage = Ablage(wurzel, register, log, dry_run=argumente.dry_run)
+    context = Context()
+    storage = Storage(root, register, log, dry_run=arguments.dry_run)
     transport = Transport()
-    bereiche: list[Bereich] = []
+    areas: list[Area] = []
     try:
-        for quelle in quellen:
-            client = PolicyClient(kontext, log, register, transport, quelle=quelle.name)
-            umgebung = Umgebung(client, kontext, ablage, log, register, argumente.dry_run, zugang)
+        for quelle in sources:
+            client = PolicyClient(context, log, register, transport, quelle=quelle.name)
+            environment = Environment(client, context, storage, log, register, arguments.dry_run, credentials)
             try:
-                neue = quelle.synchronisiere(umgebung)
-            except Exception as ausnahme:
-                log.ereignis(stufe="fehler", quelle=quelle.name, fehler=Fehler.INTERNER_FEHLER, ort=ort_von(ausnahme))
-                neue = [Bereich(quelle.name, Zustand.UNVOLLSTAENDIG, Fehler.INTERNER_FEHLER)]
-            bereiche.extend(neue)
-            protokolliere_bereiche(log, quelle.name, neue)
-            for kurs, dateien in getattr(quelle, "bestaetigte_dateien", {}).items():
-                log.ereignis(quelle=quelle.name, kennzahl="bestaetigte_dateien", ids=[kurs], wert=len(dateien))
-            for kurs, dateien in getattr(quelle, "ausstehende_dateien", {}).items():
-                log.ereignis(quelle=quelle.name, kennzahl="kodierung_ausstehend", ids=[kurs], wert=len(dateien))
-            log.netz_abschluss(quelle.name)
+                new_items = quelle.sync(environment)
+            except Exception as exception:
+                log.event(stufe="fehler", quelle=quelle.name, fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
+                new_items = [Area(quelle.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
+            areas.extend(new_items)
+            log_areas(log, quelle.name, new_items)
+            for kurs, dateien in getattr(quelle, "confirmed_files", {}).items():
+                log.event(quelle=quelle.name, kennzahl="bestaetigte_dateien", ids=[kurs], wert=len(dateien))
+            for kurs, dateien in getattr(quelle, "pending_files", {}).items():
+                log.event(quelle=quelle.name, kennzahl="kodierung_ausstehend", ids=[kurs], wert=len(dateien))
+            log.net_completion(quelle.name)
     finally:
-        transport.schliessen()
+        transport.close()
 
-    if kontext.abgebrochen is not None:  # D35, N-18: Abbruch ist immer Exit 1
-        log.ereignis(stufe="fehler", fehler=kontext.abgebrochen)
-    code = exit_code(bereiche, fehler=kontext.abgebrochen is not None)
-    if not argumente.dry_run:
-        state.vermerke_lauf(ablage, exit_code=code)
-    log.ereignis(schritt="lauf_ende", kennzahl="exit_code", wert=code, anzahl=len(bereiche))
+    if context.aborted is not None:  # D35, N-18: an abort always means exit 1
+        log.event(stufe="fehler", fehler=context.aborted)
+    code = exit_code(areas, error=context.aborted is not None)
+    if not arguments.dry_run:
+        state.record_run(storage, exit_code=code)
+    log.event(schritt="lauf_ende", kennzahl="exit_code", wert=code, anzahl=len(areas))
     return code

@@ -1,0 +1,236 @@
+"""Architecture tests (AST, plan step 10).
+
+- network access only in `net/transport.py`
+- subprocesses only in `net/subprocesses.py`
+- `print` only in `cli.py`
+- writing file access only in `ablage/` and `output/log.py`; reading `open` everywhere
+"""
+
+import ast
+import shutil
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "panda_sync"
+
+NET_MODULE = {"socket", "urllib.request", "http.client", "httpcore", "requests", "urllib3", "aiohttp", "ssl"}
+NET_HTTPX = {"Client", "AsyncClient", "HTTPTransport", "AsyncHTTPTransport",
+              "get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
+PROCESS_MODULE = {"subprocess", "pty", "multiprocessing"}
+PROCESS_OS = {"system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp"}
+WRITE_METHODS = {"write_text", "write_bytes", "mkdir", "unlink", "rename", "touch", "symlink_to",
+                    "hardlink_to", "chmod", "rmdir"}
+WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedirs", "rmdir", "removedirs",
+              "symlink", "link", "chmod", "chown", "truncate", "open", "mkfifo", "mknod"}
+
+ALLOWED_NET = {"net/transport.py"}
+ALLOWED_PROCESS = {"net/subprocesses.py"}
+ALLOWED_PRINT = {"cli.py"}
+
+
+def _write_allowed(rel: str) -> bool:
+    return rel.startswith("storage/") or rel == "output/log.py"
+
+
+def _module(name: str) -> str:
+    return name.split(".")[0] if name.split(".")[0] in {"socket", "subprocess", "httpcore", "pty", "ssl"} else name
+
+
+def _write_mode(call: ast.Call, position: int) -> bool:
+    mode = call.args[position] if len(call.args) > position else next(
+        (k.value for k in call.keywords if k.arg == "mode"), None)
+    if mode is None:
+        return False
+    if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+        return True  # not checkable: treat as writing
+    return any(z in mode.value for z in "wax+")
+
+
+def _aliases(tree: ast.AST) -> dict[str, str]:
+    """`import httpx as hx` → {"hx": "httpx"}; `import os.path` → {"os": "os"}."""
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
+                else:
+                    aliases[alias.name.split(".")[0]] = alias.name.split(".")[0]
+    return aliases
+
+
+def violations(root: Path) -> list[str]:
+    findings = []
+    for file in sorted(root.rglob("*.py")):
+        rel = file.relative_to(root).as_posix()
+        tree = ast.parse(file.read_text(encoding="utf-8"), filename=rel)
+        aliases = _aliases(tree)
+
+        def resolved(name: ast.expr) -> str | None:
+            return aliases.get(name.id, name.id) if isinstance(name, ast.Name) else None
+
+        for node in ast.walk(tree):
+            kind = None
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if _module(alias.name) in NET_MODULE or alias.name.startswith("urllib.request"):
+                        kind = "net"
+                    if alias.name.split(".")[0] in PROCESS_MODULE:
+                        kind = "prozess"
+                    if alias.name in ("shutil", "tempfile") and not _write_allowed(rel):
+                        kind = "schreiben"
+            elif isinstance(node, ast.ImportFrom):
+                module_name = node.module or ""
+                names = {a.name for a in node.names}
+                if _module(module_name) in NET_MODULE or (module_name == "urllib" and "request" in names) \
+                        or (module_name == "http" and "client" in names) or (module_name == "httpx" and names & NET_HTTPX):
+                    kind = "net"
+                if module_name.split(".")[0] in PROCESS_MODULE or (module_name == "os" and names & PROCESS_OS):
+                    kind = "prozess"
+                if module_name == "sys" and "addaudithook" in names and rel != "net/ytdlp.py":
+                    kind = "audit"
+                if module_name == "os" and "memfd_create" in names and rel != "net/subprocesses.py":
+                    kind = "memfd"
+                if (module_name in ("shutil", "tempfile") or (module_name == "os" and names & WRITE_OS)) \
+                        and not _write_allowed(rel):
+                    kind = "schreiben"
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                m = resolved(node.value)
+                if m == "httpx" and node.attr in NET_HTTPX:
+                    kind = "net"
+                if m == "os" and (node.attr in PROCESS_OS or node.attr.startswith(("exec", "spawn"))):
+                    kind = "prozess"
+                if m == "os" and node.attr in WRITE_OS and not _write_allowed(rel):
+                    kind = "schreiben"
+                if m == "importlib" and node.attr == "import_module":
+                    kind = "dynamisch"
+                if m == "builtins" and node.attr == "print" and rel not in ALLOWED_PRINT:
+                    kind = "print"
+            elif isinstance(node, ast.Call):
+                f = node.func
+                if isinstance(f, ast.Name) and f.id == "print" and rel not in ALLOWED_PRINT:
+                    kind = "print"
+                if isinstance(f, ast.Name) and f.id == "__import__":
+                    kind = "dynamisch"
+                if isinstance(f, ast.Name) and f.id == "open" and _write_mode(node, 1) and not _write_allowed(rel):
+                    kind = "schreiben"
+                if isinstance(f, ast.Attribute) and not _write_allowed(rel):
+                    if f.attr in WRITE_METHODS or (f.attr == "open" and _write_mode(node, 0)):
+                        kind = "schreiben"
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                module = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                          else [node.module or ""])
+                if any(m.split(".")[0] == "yt_dlp" for m in module) and rel != "net/ytdlp.py":
+                    kind = "ytdlp"
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                m = resolved(node.value)
+                if m == "sys" and node.attr == "addaudithook" and rel != "net/ytdlp.py":
+                    kind = "audit"
+                if m == "os" and node.attr == "memfd_create" and rel != "net/subprocesses.py":
+                    kind = "memfd"
+            if kind == "net" and rel in ALLOWED_NET or kind == "prozess" and rel in ALLOWED_PROCESS:
+                continue
+            if kind:
+                findings.append(f"{rel}:{node.lineno}: {kind}")
+    return findings
+
+
+def test_architecture_respected():
+    assert violations(SRC) == []
+
+
+def test_allowed_sites_use_their_right():
+    # Otherwise the test checks nothing: the allowed modules must really contain the patterns
+    transport = (SRC / "net" / "transport.py").read_text(encoding="utf-8")
+    assert "httpx.HTTPTransport" in transport
+    assert "subprocess.Popen" in (SRC / "net" / "subprocesses.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "file, insertion, kind",
+    [
+        ("net/client.py", "_x = httpx.Client()", "net"),
+        ("events/panda.py", "import socket", "net"),
+        ("events/ics.py", "from httpx import Client", "net"),
+        ("events/store.py", "open('/tmp/x', 'w')", "schreiben"),
+        ("events/store.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),
+        ("net/policy.py", "from httpx import Client", "net"),
+        ("sources/panda/__init__.py", "import socket", "net"),
+        ("sources/paul.py", "import urllib.request", "net"),
+        ("sources/uni_web.py", "from http import client", "net"),
+        ("net/client.py", "import subprocess", "prozess"),
+        ("sources/panda/__init__.py", "import os\nos.system('true')", "prozess"),
+        ("sources/panda/__init__.py", "import yt_dlp", "ytdlp"),
+        ("sources/panda/__init__.py", "from yt_dlp import YoutubeDL", "ytdlp"),
+        ("net/client.py", "import sys\nsys.addaudithook(lambda *a: None)", "audit"),
+        ("net/client.py", "from sys import addaudithook as hook", "audit"),
+        ("net/client.py", "import os\nos.memfd_create('x')", "memfd"),
+        ("net/client.py", "from os import memfd_create as memfd", "memfd"),
+        ("run.py", "print('x')", "print"),
+        ("sources/panda/__init__.py", "open('/tmp/x', 'w')", "schreiben"),
+        ("secret/credentials.py", "from pathlib import Path\nPath('/tmp/x').write_text('x')", "schreiben"),
+        ("net/context.py", "import os\nos.replace('a', 'b')", "schreiben"),
+        ("cli.py", "import shutil", "schreiben"),
+        # import aliases and dynamic imports
+        ("net/client.py", "import httpx as hx\n_x = hx.Client()", "net"),
+        ("net/policy.py", "import httpx as hx\n_x = hx.get('https://example.org/')", "net"),
+        ("sources/panda/__init__.py", "import os as o\no.system('true')", "prozess"),
+        ("sources/paul.py", "import os as o\no.execv('/bin/true', ['true'])", "prozess"),
+        ("net/context.py", "import os as o\no.replace('a', 'b')", "schreiben"),
+        ("run.py", "import builtins as b\nb.print('x')", "print"),
+        ("run.py", "import builtins as b\nb.open('/tmp/x', 'w')", "schreiben"),
+        ("sources/panda/__init__.py", "_s = __import__('socket')", "dynamisch"),
+        ("sources/panda/__init__.py", "import importlib\n_s = importlib.import_module('socket')", "dynamisch"),
+        ("sources/panda/__init__.py", "import importlib as il\n_s = il.import_module('subprocess')", "dynamisch"),
+    ],
+)
+def test_inserted_violation_is_reported(tmp_path, file, insertion, kind):
+    copy_item = tmp_path / "panda_sync"
+    shutil.copytree(SRC, copy_item)
+    destination = copy_item / file
+    destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
+    findings = violations(copy_item)
+    assert any(f.startswith(file) and f.endswith(kind) for f in findings), findings
+
+
+# Plan Medien-zweistufig §3: service modules without direct net, yt-dlp and credential imports (M15).
+
+SERVICE_MODULE = ("media/encoding_service.py", "media/encoding.py")
+FORBIDDEN_IN_SERVICE = {"panda_sync.net.transport", "panda_sync.net.client", "panda_sync.net.ytdlp",
+                      "panda_sync.secret.credentials"}
+
+
+def imports(source_text: str) -> set[str]:
+    names = set()
+    for node in ast.walk(ast.parse(source_text)):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+            names |= {f"{node.module}.{a.name}" for a in node.names}
+    return names
+
+
+def test_service_modules_without_net_ytdlp_and_credentials():
+    for rel in SERVICE_MODULE:
+        assert not imports((SRC / rel).read_text(encoding="utf-8")) & FORBIDDEN_IN_SERVICE, rel
+
+
+@pytest.mark.parametrize("insertion", ["from panda_sync.net.client import PolicyClient",
+                                      "from panda_sync.net import transport", "import panda_sync.net.ytdlp",
+                                      "from panda_sync.secret.credentials import load"])
+def test_service_import_rule_detects_violation(insertion):
+    assert imports(insertion) & FORBIDDEN_IN_SERVICE
+
+
+# Plan Medien-zweistufig §7.1 (M1): the sync never starts ffmpeg.
+
+WITHOUT_ENCODING = ("panda_sync.media.video", "panda_sync.net.subprocesses")
+
+
+def test_sync_and_sources_without_encoding_and_subprocess():
+    dateien = [SRC / "media/sync.py", SRC / "media/encoding.py", *sorted((SRC / "quellen").rglob("*.py"))]
+    for file in dateien:
+        names = imports(file.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in names for m in WITHOUT_ENCODING), file

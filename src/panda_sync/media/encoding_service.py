@@ -1,0 +1,568 @@
+"""Encoding service `encode-videos` (plan Medien-zweistufig §4.3, §5, §6; D58–D63).
+
+Without network and without secrets (empty register, §8), strictly serial: at most one `ffmpeg` (D60). Selects
+without the lock from a snapshot of `state.json`, encodes into a memfd and takes over under the storage lock only
+if job and raw source are still valid. Errors per D63: discard encoding errors immediately, retry interruptions
+immediately, I/O and takeover errors with spacing; discard after three consecutive failures. The next sync
+reloads a discarded original.
+"""
+
+import copy
+import os
+import re
+import signal
+import sys
+import threading
+import time
+import warnings
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from panda_sync.storage import lock
+from panda_sync.storage import state as status
+from panda_sync.storage.storage import Storage, PathInvalid
+from panda_sync.storage.state import SOURCE_CONTENT_PATH, FileEntry, is_data_path, timestamp
+from panda_sync.output.errors import ErrorCode, location_of
+from panda_sync.output.log import Log, untame_libraries, install_error_channels, tame_libraries
+from panda_sync.secret.register import SecretRegister
+from panda_sync.media.download import read, sha256
+from panda_sync.media.encoding import source_content
+from panda_sync.media.video import encode_stream
+from panda_sync.net.subprocesses import FfmpegError, SubprocessRejected
+
+# Fixed ticks and limits (plan §3); no configuration.
+TICK = 60
+HEARTBEAT = 60
+LOCK_INTERVAL = 5
+MAX_FAILURES = 3
+MAX_TAKEOVERS = 3
+MAX_DISCARDED = 1000
+EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 4
+DIRECTORIES = ("data", "logs", "state")
+
+
+def spacing(count: int) -> int:
+    """1, 2, 4, … minutes, at most 60 (seconds)."""
+    return min(3600, 60 * 2 ** (count - 1))
+
+
+def _ids(entry) -> list[int]:
+    return [i for i in (entry["kurs"], entry["cmid"]) if i is not None]
+
+
+class Ended(Exception):
+    """SIGTERM or SIGINT: stop `ffmpeg`, do not finish encoding; the job stays open (§6.2)."""
+
+
+class _Failure(Exception):
+    """Job-related failure; `kind` is `unterbrechung` (without spacing) or `io` (with spacing)."""
+
+    def __init__(self, error: ErrorCode, kind: str, *, comparison: str | None = None, takeover: bool = False):
+        self.error = error
+        self.kind = kind
+        self.comparison = comparison
+        self.takeover = takeover  # can be taken over again with the same output
+        super().__init__(error.value)
+
+
+class Snapshot:
+    """Service state in memory; main loop and heartbeat thread change it only under the lock (N-2)."""
+
+    def __init__(self, storage: Storage, payload: dict):
+        self._storage = storage
+        self.payload = payload
+        self._lock = threading.RLock()
+
+    def __enter__(self):
+        self._lock.acquire()
+        return self.payload
+
+    def __exit__(self, *_):
+        self._lock.release()
+
+    def save(self) -> None:
+        """The only write path for `state/kodierdienst.json`: snapshot and write under the same lock."""
+        with self._lock:
+            status.save_service_state(self._storage, copy.deepcopy(self.payload))
+
+
+class Service:
+    def __init__(self, root: Path, log: Log, *, time_of_day=None, wait=None):
+        self.root = Path(root).absolute()
+        self.log = log
+        self.register = SecretRegister()  # empty: the service knows no run secret (§8)
+        self.storage = Storage(self.root, self.register, log)
+        self.time_of_day = time_of_day or (lambda: datetime.now(UTC))
+        self._wait = wait
+        self.stop = threading.Event()
+        self.state_now: Snapshot | None = None
+        self._service_lock = None
+        self._end_heartbeat = threading.Event()
+        self._heartbeat = None
+        self._not_before: dict[str, tuple[str, datetime]] = {}
+        self._ended = False
+
+    # Life cycle
+
+    def start(self, *, heartbeat: bool = True) -> None:
+        self.log.event(schritt="dienst_start")
+        reported = []
+
+        def wait():
+            if self.stop.is_set():
+                raise Ended
+            if not reported:
+                reported.append(True)
+                self.log.event(schritt="dienst_wartet")
+
+        self._service_lock = lock.take(self.root, lock.SERVICE, wait_time=None, tick=LOCK_INTERVAL,
+                                         on_wait=wait)
+        self.state_now = Snapshot(self.storage, status.load_service_state(self.storage) or status.newer_service_state())
+        self.progress()
+        self.state_now.save()
+        if heartbeat:
+            self._heartbeat = threading.Thread(target=self._heartbeat_loop, name="herzschlag", daemon=True)
+            self._heartbeat.start()
+
+    def _heartbeat_loop(self) -> None:
+        while not self._end_heartbeat.wait(HEARTBEAT):
+            try:
+                self.state_now.save()
+            except Exception as exc:
+                self.log.event(stufe="fehler", schritt="dienst_fehler", fehler=ErrorCode.INTERNAL_ERROR,
+                                  ort=location_of(exc))
+
+    def terminate(self) -> None:
+        if self._ended:
+            return
+        self._ended = True
+        self._end_heartbeat.set()
+        if self._heartbeat is not None:
+            self._heartbeat.join()
+        try:
+            if self.state_now is not None:
+                self.state_now.save()
+        finally:
+            if self._service_lock is not None:
+                self._service_lock.release()
+            self.log.event(schritt="dienst_ende")
+
+    def run(self) -> int:
+        """After the start, the loop ends only on a signal; exceptions are service errors with spacing."""
+        error = 0
+        try:
+            while True:
+                try:
+                    pause = self.tick()
+                    error = 0
+                except Ended:
+                    raise
+                except Exception as exc:
+                    error += 1
+                    self.log.event(stufe="fehler", schritt="dienst_fehler", fehler=ErrorCode.INTERNAL_ERROR,
+                                      ort=location_of(exc))
+                    pause = spacing(error)
+                if pause:
+                    self.wait(pause)
+        except Ended:
+            return EXIT_OK
+
+    # Progress and waiting
+
+    def progress(self) -> None:
+        """The heartbeat reports the last progress, not the clock time; a stop signal ends here."""
+        if self.stop.is_set():
+            raise Ended
+        with self.state_now as d:
+            d["herzschlag"] = timestamp(self.time_of_day())
+
+    def wait(self, seconds: float) -> None:
+        if self._wait is not None:
+            self._wait(seconds)
+        else:
+            finish = time.monotonic() + seconds
+            while (rest := finish - time.monotonic()) > 0:
+                if self.stop.wait(min(LOCK_INTERVAL, rest)):
+                    raise Ended
+                self.progress()
+        self.progress()
+
+    def _storage_lock(self):
+        return lock.take(self.root, wait_time=None, tick=LOCK_INTERVAL, on_wait=self.progress)
+
+    # Tick
+
+    def tick(self) -> float:
+        """One pass; returns the pause until the next one (0 after a processed job)."""
+        self.progress()
+        snapshot = status.load(self.storage)
+        self._clean(snapshot)
+        self._crash(snapshot)
+        chosen = self._choose(snapshot)
+        if chosen is None:
+            return TICK
+        self._process(*chosen, snapshot)
+        return 0
+
+    def _clean(self, snapshot) -> None:
+        jobs = snapshot.kodierung
+        displaced = 0
+        with self.state_now as d:
+            changed = False
+            for k, f in list(d["fehlschlaege"].items()):
+                a = jobs.get(k)
+                if a is None or a["quellinhalt_sha256"] != f["quellinhalt_sha256"] or a["seit"] != f["seit"]:
+                    del d["fehlschlaege"][k]
+                    changed = True
+            for k in list(d["wiederholungen"]):
+                if k not in jobs:
+                    del d["wiederholungen"][k]
+                    changed = True
+
+            def reported(m):
+                marker = snapshot.kodiermeldungen.get(str(m["kurs"]))
+                return marker is not None and marker["epoche"] == d["epoche"] and marker["nr"] >= m["nr"]
+
+            kept = [m for m in d["verworfen"] if not reported(m)]
+            if len(kept) > MAX_DISCARDED:
+                displaced = len(kept) - MAX_DISCARDED
+                kept = kept[displaced:]
+            if len(kept) != len(d["verworfen"]):
+                d["verworfen"] = kept
+                changed = True
+        for k in list(self._not_before):
+            if k not in jobs:
+                del self._not_before[k]
+        if displaced:
+            self.log.event(stufe="fehler", schritt="dienst_fehler", vergleich="meldungen_verdraengt",
+                              anzahl=displaced)
+        if changed:
+            self.state_now.save()
+
+    def _crash(self, snapshot) -> None:
+        """An open attempt without `abbruch` comes from a crash: interruption `kodierung_absturz`."""
+        with self.state_now as d:
+            attempt = d["versuch"]
+        if attempt is None:
+            return
+        a = snapshot.kodierung.get(attempt["auftrag"])
+        if attempt["abbruch"] is None and a is not None and a["quellinhalt_sha256"] == attempt["quellinhalt_sha256"]:
+            self._failure(attempt["auftrag"], a, _Failure(ErrorCode.ENCODING_CRASH, "unterbrechung"))
+            return
+        with self.state_now as d:
+            d["versuch"] = None
+        self.state_now.save()
+
+    def _choose(self, snapshot):
+        now = self.time_of_day()
+        candidates = []
+        for k, a in snapshot.kodierung.items():
+            blocked = self._not_before.get(k)
+            if blocked is not None and blocked[0] == a["seit"] and now < blocked[1]:
+                continue
+            if all((snapshot.teile.get(e) or {}).get("vollstaendig") is True for e in a["eingaben"]):
+                candidates.append((a["seit"], k))
+        if not candidates:
+            return None
+        _, k = min(candidates)
+        return k, snapshot.kodierung[k]
+
+    # Checks
+
+    def _inputs(self, job, s) -> list[Path]:
+        """Size and SHA-256 of each raw file against `teile` and the source content of the job."""
+        paths, hashes = [], []
+        for k in job["eingaben"]:
+            part = s.teile.get(k) or {}
+            path = self.root / "state" / "teile" / f"{k}.teil"
+            try:
+                valid = (part.get("vollstaendig") is True and not path.is_symlink() and path.is_file()
+                           and path.stat().st_size == part.get("laenge") and sha256(path) == part.get("sha256"))
+            except OSError:
+                valid = False
+            if not valid:
+                raise _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io")
+            paths.append(path)
+            hashes.append(part["sha256"])
+        if source_content(job["quellpfad"], hashes) != job["quellinhalt_sha256"]:
+            raise _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io")
+        return paths
+
+    def _unchanged(self, job, s) -> bool:
+        try:
+            self._inputs(job, s)
+            return True
+        except _Failure:
+            return False
+
+    def _check_occupancy(self, s, rel: str, quellpfad: str, takeover: bool) -> None:
+        present = next((e for e in s.dateien if e.lokaler_pfad == rel), None)
+        if present is not None and present.quellpfad != quellpfad:
+            raise _Failure(ErrorCode.PATH_INVALID, "io", comparison="ziel_belegt", takeover=takeover)
+
+    def _destination(self, job, s, *, takeover: bool) -> Path:
+        """The main target is the current `teile[eingaben[0]].ziel`, which B carries along on folder moves."""
+        rel = (s.teile.get(job["eingaben"][0]) or {}).get("ziel")
+        try:
+            if not is_data_path(rel):
+                raise PathInvalid
+            destination = self.root / rel
+            self.storage._parts(destination, ("data",))
+        except PathInvalid:
+            raise _Failure(ErrorCode.PATH_INVALID, "io", takeover=takeover) from None
+        self._check_occupancy(s, rel, job["quellpfad"], takeover)
+        return destination
+
+    # Processing
+
+    def _process(self, k: str, job: dict, snapshot) -> None:
+        try:
+            inputs = self._inputs(job, snapshot)
+            self._destination(job, snapshot, takeover=False)
+        except _Failure as f:
+            self._failure(k, job, f)
+            return
+        with self.state_now as d:
+            d["versuch"] = {"auftrag": k, "quellinhalt_sha256": job["quellinhalt_sha256"],
+                            "beginn": timestamp(self.time_of_day()), "abbruch": None}
+        self.state_now.save()
+        self.log.event(schritt="auftrag_start", ids=_ids(job))
+        try:
+            try:
+                with encode_stream(inputs[0], self.root, self.register, self.log,
+                                   audio_input=inputs[1] if len(inputs) == 2 else None,
+                                   audio=job["audio"], duration=job["dauer"],
+                                   progress=self.progress) as stream:
+                    taken_over = self._take_over(k, job, stream)
+                if taken_over:
+                    self._success(k, job)
+            except _Failure as f:
+                self._failure(k, job, f)
+            except FfmpegError as exc:
+                if exc.signal:
+                    self._failure(k, job, _Failure(exc.error, "unterbrechung", comparison="signal"))
+                elif not self._unchanged(job, snapshot):
+                    self._failure(k, job, _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io"))
+                else:
+                    self._discard(k, job, exc.error)
+            except SubprocessRejected:
+                self._discard(k, job, ErrorCode.SUBPROCESS_REJECTED)
+        except Ended:
+            with self.state_now as d:
+                if d["versuch"] is not None:
+                    d["versuch"]["abbruch"] = timestamp(self.time_of_day())
+            self.state_now.save()
+            raise
+        except Exception:
+            with self.state_now as d:
+                d["versuch"] = None
+            self.state_now.save()
+            raise
+
+    def _take_over(self, k: str, job: dict, stream) -> bool:
+        """At most three takeover attempts with the same output, spacing 1 and 2 min."""
+        for nr in range(MAX_TAKEOVERS):
+            try:
+                with self._storage_lock():
+                    return self._takeover(k, job, stream)
+            except _Failure as f:
+                if not f.takeover or nr == MAX_TAKEOVERS - 1:
+                    raise
+            self.wait(spacing(nr + 1))
+        return False  # unreachable
+
+    def _takeover(self, k: str, job: dict, stream) -> bool:
+        """Under the storage lock (plan §5): check, write, one state commit, then delete raw files."""
+        current = status.load(self.storage)
+        a = current.kodierung.get(k)
+        if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
+                or a["eingaben"] != job["eingaben"]):
+            self.log.event(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(job))
+            with self.state_now as d:
+                d["versuch"] = None
+            self.state_now.save()
+            return False
+        self._inputs(a, current)
+        destination = self._destination(a, current, takeover=True)
+        source_hash = a["quellinhalt_sha256"] if SOURCE_CONTENT_PATH.fullmatch(a["quellpfad"]) else None
+        entries = []
+
+        def entry(path):
+            def build(temp):
+                entries.append(FileEntry(
+                    a["quellpfad"], **a["version"], sha256=sha256(temp),
+                    lokaler_pfad=str(path.relative_to(self.root)), kodiert=True,
+                    spuren=copy.deepcopy(a["spuren"]), quellidentitaet=a["quellidentitaet"],
+                    quellinhalt_sha256=source_hash))
+            return build
+
+        try:
+            self.storage.write_stream(destination, stream, before_replace=entry(destination))
+        except OSError:
+            raise _Failure(ErrorCode.STORAGE_WRITE_ERROR, "io", takeover=True) from None
+        except PathInvalid:
+            raise _Failure(ErrorCode.PATH_INVALID, "io", takeover=True) from None
+        for copy_item in a["kopien"]:
+            previously = len(entries)
+            try:
+                if not is_data_path(copy_item["ziel"]):
+                    raise PathInvalid
+                self._check_occupancy(current, copy_item["ziel"], a["quellpfad"], True)
+                destination_copy = self.root / copy_item["ziel"]
+                self.storage.write_stream(destination_copy, read(destination), before_replace=entry(destination_copy))
+            except (OSError, PathInvalid, _Failure) as exc:
+                # The main takeover counts; the next sync catches up on the copy via `_copy`.
+                del entries[previously:]
+                code = ErrorCode.STORAGE_WRITE_ERROR if isinstance(exc, OSError) else ErrorCode.PATH_INVALID
+                self.log.event(stufe="warnung", schritt="auftrag_uebernommen", fehler=code, ids=_ids(copy_item))
+        new = {e.lokaler_pfad for e in entries}
+        current.dateien = [e for e in current.dateien if e.lokaler_pfad not in new] + entries
+        del current.kodierung[k]
+        for e in a["eingaben"]:
+            current.teile.pop(e, None)
+        try:
+            status.save(self.storage, current)
+        except OSError:
+            raise _Failure(ErrorCode.STORAGE_WRITE_ERROR, "io", takeover=True) from None
+        self._delete_raw_files(a)
+        return True
+
+    def _delete_raw_files(self, job) -> None:
+        for e in job["eingaben"]:
+            self.storage.delete_part(self.root / "state" / "teile" / f"{e}.teil")
+
+    def _success(self, k: str, job: dict) -> None:
+        with self.state_now as d:
+            d["versuch"] = None
+            d["fehlschlaege"].pop(k, None)
+            d["wiederholungen"].pop(k, None)
+        self.state_now.save()
+        self._not_before.pop(k, None)
+        self.log.event(schritt="auftrag_uebernommen", ids=_ids(job))
+
+    def _failure(self, k: str, job: dict, f: _Failure) -> None:
+        """Counts consecutive failures of the same job with the same source content and `seit`."""
+        with self.state_now as d:
+            old = d["fehlschlaege"].get(k)
+            equal = (old is not None and old["quellinhalt_sha256"] == job["quellinhalt_sha256"]
+                      and old["seit"] == job["seit"])
+            count = old["anzahl"] + 1 if equal else 1
+        if count >= MAX_FAILURES:
+            self._discard(k, job, f.error)
+            return
+        now = self.time_of_day()
+        with self.state_now as d:
+            d["fehlschlaege"][k] = {"quellinhalt_sha256": job["quellinhalt_sha256"], "seit": job["seit"],
+                                    "anzahl": count}
+            before = d["wiederholungen"].get(k)
+            nr = d["naechste_nr"]
+            d["naechste_nr"] = nr + 1
+            d["wiederholungen"][k] = {"nr": nr, "kurs": job["kurs"], "cmid": job["cmid"],
+                                      "fehler": ErrorCode(f.error).value,
+                                      "anzahl": before["anzahl"] + 1 if before else 1, "zuletzt": timestamp(now)}
+            d["versuch"] = None
+        self.state_now.save()
+        if f.kind == "io":
+            self._not_before[k] = (job["seit"], now + timedelta(seconds=spacing(count)))
+        self.log.event(stufe="warnung", schritt="auftrag_wiederholung", fehler=f.error, vergleich=f.comparison,
+                          anzahl=count, ids=_ids(job))
+
+    def _discard(self, k: str, job: dict, error: ErrorCode) -> None:
+        """D63 under the storage lock: state commit, then report, then delete raw files (N-7)."""
+        with self._storage_lock():
+            current = status.load(self.storage)
+            a = current.kodierung.get(k)
+            if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
+                    or a["seit"] != job["seit"]):
+                with self.state_now as d:
+                    d["versuch"] = None
+                    d["fehlschlaege"].pop(k, None)
+                self.state_now.save()
+                self.log.event(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(job))
+                return
+            del current.kodierung[k]
+            for e in a["eingaben"]:
+                current.teile.pop(e, None)
+            status.save(self.storage, current)
+            with self.state_now as d:
+                nr = d["naechste_nr"]
+                d["naechste_nr"] = nr + 1
+                d["verworfen"].append({"nr": nr, "auftrag": k, "kurs": job["kurs"], "cmid": job["cmid"],
+                                       "fehler": ErrorCode(error).value, "zeit": timestamp(self.time_of_day())})
+                d["wiederholungen"].pop(k, None)
+                d["fehlschlaege"].pop(k, None)
+                d["versuch"] = None
+            self.state_now.save()
+            self._delete_raw_files(a)
+        self._not_before.pop(k, None)
+        self.log.event(stufe="fehler", schritt="auftrag_verworfen", fehler=error, vergleich="neu_laden",
+                          ids=_ids(job))
+
+
+def _directories_ready(root: Path, message: Log) -> bool:
+    ready = True
+    for name in DIRECTORIES:
+        path = root / name
+        if path.is_symlink() or not path.is_dir():
+            error = ErrorCode.DIRECTORY_MISSING
+        elif not os.access(path, os.W_OK | os.X_OK):
+            error = ErrorCode.DIRECTORY_NOT_WRITABLE
+        else:
+            continue
+        message.event(stufe="fehler", schritt=f"pruefe_{name}", fehler=error)
+        ready = False
+    return ready
+
+
+def _state_ready(root: Path, message: Log) -> bool:
+    """Check service lock and service state before the log; otherwise every restart would create a log file (MZ-R6)."""
+    state_now = root / "state" / status.SERVICE_FILE
+    try:
+        lock.check(root, lock.SERVICE)
+        if state_now.is_symlink() or (state_now.exists() and not state_now.is_file()):
+            raise OSError
+    except OSError:
+        message.event(stufe="fehler", schritt="pruefe_state", fehler=ErrorCode.PATH_INVALID)
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`encode-videos` without arguments; start errors end with 4 before the log is opened, only on stderr."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    register = SecretRegister()
+    message = Log.only_stderr(register, strict=False)
+    if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("PANDA_VIDEO_MAX_MIB", "2048")) is None:
+        message.event(stufe="fehler", fehler=ErrorCode.INVALID_CALL)
+        return EXIT_USAGE
+    root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+    if not _directories_ready(root, message) or not _state_ready(root, message):
+        return EXIT_USAGE
+    try:
+        log = Log.open_in(root / "logs", register, strict=False, prefix="kodierung-")
+    except OSError:
+        message.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort="panda_sync.media.encoding_service:main")
+        return EXIT_ERROR
+    service = Service(root, log)
+    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    old_signals = {s: signal.signal(s, lambda number, frame: service.stop.set())
+                    for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        install_error_channels(log)
+        tame_libraries(log)
+        try:
+            service.start()
+            return service.run()
+        except Ended:
+            return EXIT_OK
+        finally:
+            service.terminate()
+    except BaseException as exception:
+        log.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
+        return EXIT_ERROR
+    finally:
+        untame_libraries()
+        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        for s, handler in old_signals.items():
+            signal.signal(s, handler)
+        log.close()
