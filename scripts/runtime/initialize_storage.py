@@ -9,6 +9,14 @@ import sys
 from pathlib import Path
 
 DESCRIPTION = 'Initialize fresh, empty data volumes for the non-root runtime.'
+EPILOG = '''\
+Environment:
+  none; the volume roots data, submissions, logs and state below /srv/panda are fixed.
+
+Exit codes:
+  0  every root is prepared or already belongs to the runtime with mode 0750
+  4  invalid call, a root is not a mount point, not empty, or has a foreign owner or mode
+'''
 PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'submissions', 'logs', 'state'))
 
 
@@ -38,7 +46,7 @@ def initialize(path, uid, gid):
 
 
 def main(argv=None):
-    parser = _Parser(description=DESCRIPTION)
+    parser = _Parser(description=DESCRIPTION, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--uid', type=_id, required=True)
     parser.add_argument('--gid', type=_id, required=True)
     try:

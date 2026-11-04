@@ -50,11 +50,12 @@ def test_error_line_uses_english_names(capsys):
 
 
 def test_help_is_english_ec6(capsys):
+    """Plan english-contracts EC6, §4.3: description, environment and exit codes in English."""
     from test_cli import GERMAN_HELP_WORDS
     import re
-    module = load()
     with pytest.raises(SystemExit) as info:
-        module._Parser(description=module.DESCRIPTION).parse_args(['--help'])
+        load().main(['--help'])
     assert info.value.code == 0
     out = capsys.readouterr().out
+    assert 'Environment:' in out and 'Exit codes:' in out and '/srv/panda' in out
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]

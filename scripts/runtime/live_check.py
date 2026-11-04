@@ -29,8 +29,22 @@ def _course(val):
     return int(val)
 
 
+EPILOG = """\
+Environment:
+  PANDA_ROOT  root with logs/, which the source run writes (default: .)
+  The source run (panda-start) gets a fresh PANDA_RUN_ID; the report evaluates only its log.
+
+Exit codes:
+  0      source run and report complete
+  1      error, or the report is incomplete
+  4      invalid call, or the source run could not start
+  other  exit code of the source run; 128 + signal number after SIGINT or SIGTERM
+"""
+
+
 def _parser():
-    parser = _Parser(prog='panda-live-check', allow_abbrev=False,
+    parser = _Parser(prog='panda-live-check', allow_abbrev=False, epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description='Exactly one source run with a safe JSON report; live permission is needed separately.')
     parser.add_argument('--source', required=True, choices=('panda', 'paul', 'uni-web'))
     parser.add_argument('--course', type=_course, help='positive course ID; required for PANDA, not allowed otherwise')

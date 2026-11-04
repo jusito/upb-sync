@@ -253,6 +253,7 @@ def test_help_and_old_options_ec6(capsys):
     assert live_check.main(['--help']) == 0
     out = capsys.readouterr().out
     assert '--report REPORT' in out and '--course COURSE' in out
+    assert 'Environment:' in out and 'PANDA_ROOT' in out and 'PANDA_RUN_ID' in out and 'Exit codes:' in out
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]
     for args in (['--quelle', 'paul'], ['--source', 'uni-web', '--bericht', 'x']):
         assert live_check.main(args) == 4
