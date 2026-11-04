@@ -12,7 +12,8 @@ from panda_sync.run import Area, AreaStatus
 def evidence(tmp_path, *, status=AreaStatus.COMPLETE):
     register = SecretRegister()
     log = Log.open_in(tmp_path, register, strict=True, stderr=io.StringIO(), run='0123456789abcdef')
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing')
+    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+              version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+name, status if name=='kurs:980011' else AreaStatus.COMPLETE)
                 for name in ('kursliste', 'kurs:980011', 'bewertungen:980011', 'ankuendigungen:980011',
                              'termine-ics', 'termine-monatsansicht', 'termine-html:980011', 'kodierung')]
@@ -131,7 +132,8 @@ def test_missing_confirmed_inventory_count_is_no_complete_evaluation(tmp_path):
 def full_evidence(tmp_path):
     """Otherwise complete PANDA pilot evidence; only the encoding state varies."""
     log = Log.open_in(tmp_path, SecretRegister(), strict=True, stderr=io.StringIO(), run='0123456789abcdef')
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing')
+    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+              version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+name, AreaStatus.COMPLETE)
                 for name in ('kursliste', 'kurs:980011', 'bewertungen:980011', 'ankuendigungen:980011',
                              'termine-ics', 'termine-monatsansicht', 'termine-html:980011', 'kodierung')]
@@ -198,7 +200,7 @@ def test_report_keys_and_old_log_names_ec8(tmp_path):
     report = evaluate(full_evidence(tmp_path), quelle='panda', kurs=980011)
     assert set(report) == {'source', 'ids', 'complete', 'areas', 'requests', 'rejected', 'ffmpeg', 'confirmed_files',
                            'pending_files', 'resources', 'errors', 'mode', 'exit_code', 'wall_time_ms', 'run',
-                           'encoding'}
+                           'encoding', 'version', 'commit'}
     assert set(report['areas'][0]) == {'type', 'ids', 'status'}
     assert report['resources'] == {'body_transfer': 'not_measured', 'ram_peak': 'not_measured'}
     old = tmp_path / 'old.log'
@@ -206,3 +208,21 @@ def test_report_keys_and_old_log_names_ec8(tmp_path):
                                'stufe': 'info', 'schritt': 'lauf_start'}) + '\n')
     result = evaluate(old, quelle='panda', kurs=980011)
     assert result['complete'] is False and 'report_incomplete' in result['errors']
+
+
+# Plan ops-diagnostics OD9: version and commit from `run_start` in the report.
+
+def test_report_takes_version_and_commit_from_run_start(tmp_path):
+    report = evaluate(full_evidence(tmp_path), quelle='panda', kurs=980011)
+    assert (report['version'], report['commit']) == ('0.1.0', '0123456789abcdef0123456789abcdef01234567')
+    assert report['complete'] is True
+
+
+@pytest.mark.parametrize('missing', ['version', 'commit'])
+def test_run_start_without_version_or_commit_is_incomplete(tmp_path, missing):
+    path = full_evidence(tmp_path)
+    lines = [json.loads(z) for z in path.read_text().splitlines()]
+    del lines[0][missing]
+    path.write_text(''.join(json.dumps(z) + '\n' for z in lines))
+    report = evaluate(path, quelle='panda', kurs=980011)
+    assert report['complete'] is False and 'report_incomplete' in report['errors'] and missing not in report

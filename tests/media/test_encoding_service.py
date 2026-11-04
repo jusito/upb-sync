@@ -461,6 +461,8 @@ def test_main_logs_the_encoder_settings_at_service_start(root_main, monkeypatch,
     lines = [json.loads(z) for z in log.read_text().splitlines()]
     expected = ("medium", "1") if environ.get("VIDEO_PRESET") else ("veryslow", "auto")
     assert (lines[0]["step"], lines[0]["video_preset"], lines[0]["video_threads"]) == ("service_start", *expected)
+    from panda_sync import build_info
+    assert (lines[0]["version"], lines[0]["commit"]) == (build_info.version(), "unknown")  # OD5: no image here
     assert not any(z.get("error") == "log_field_inadmissible" for z in lines)
 
 

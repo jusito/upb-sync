@@ -425,3 +425,28 @@ def test_old_options_are_invalid_calls_ec6(root, capsys, args):
     assert cli.main(args) == 4
     assert "error=invalid_call" in capsys.readouterr().err
     assert not list((root / "logs").iterdir())
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_run_start_names_version_and_commit_od9(root, monkeypatch, tmp_path_factory, dry):
+    """Plan ops-diagnostics OD9 (D65): version and commit of the image at the start, also with --dry-run."""
+    from panda_sync import build_info
+
+    commit_file = tmp_path_factory.mktemp("image") / "build-commit"
+    commit_file.write_text("0123456789abcdef0123456789abcdef01234567\n")
+    monkeypatch.setattr(build_info, "COMMIT_FILE", commit_file)
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 0
+    start = _log(root)[0]
+    assert start["step"] == "run_start"
+    assert (start["version"], start["commit"]) == (build_info.version(), "0123456789abcdef0123456789abcdef01234567")
+    assert build_info.version() != "unknown"
+
+
+def test_run_start_without_image_commit_is_unknown_od9(root, monkeypatch, tmp_path):
+    from panda_sync import build_info
+
+    monkeypatch.setattr(build_info, "COMMIT_FILE", tmp_path / "missing")
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert _log(root)[0]["commit"] == "unknown"

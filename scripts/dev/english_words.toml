@@ -1690,6 +1690,7 @@ words = [
     "decoders", "defaults", "filters", "gives", "implicit", "importers", "presets", "raising", "readers", "reencode", "settings",
     "admits", "ctx", "detached", "dockerfile", "dockerignore", "git", "ignore", "instructions", "joined", "loose",
     "mounted", "packed", "peeled", "refs", "staged", "stages", "which",
+    "admitted", "image", "takes",
     "answer", "called", "levels", "span", "german", "every", "spans", "dbfee", "golden", "halted", "layout", "variable", "variables",
     "aac", "aart", "abbrev", "abbreviation", "abc", "abort", "aborted", "aborts", "abs", "absolute",
     "acceptance", "accepts", "access", "acquire", "act", "action", "active", "activities", "activity",

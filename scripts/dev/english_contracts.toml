@@ -65,8 +65,11 @@ ids = "ids"
 status = "status"
 bytes = "bytes"
 # Plan ops-diagnostics (Paket 3): new English fields, no old name
+version = "version"
+commit = "commit"
 video_preset = "video_preset"
 video_threads = "video_threads"
+file_class = "file_class"
 
 [log_values.level]
 warnung = "warning"

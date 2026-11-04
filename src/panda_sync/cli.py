@@ -13,6 +13,7 @@ import threading
 import warnings
 from pathlib import Path
 
+from panda_sync import build_info
 from panda_sync.storage import lock, state
 from panda_sync.storage.storage import Storage
 from panda_sync.output.errors import ErrorCode, location_of
@@ -167,7 +168,8 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
-                 comparison="dry_run" if arguments.dry_run else "writing")
+                 comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
+                 commit=build_info.commit())
 
     credentials = None
     if any(q.needs_credentials for q in sources):

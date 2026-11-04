@@ -621,8 +621,11 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `value` | Zahl |
 | `comparison` | Bezeichner |
 | `count` | nichtnegative Ganzzahl |
+| `version` | Paketversion `[0-9A-Za-z][0-9A-Za-z.+!-]{0,39}` oder `unknown` (D65) |
+| `commit` | 40 oder 64 kleine Hexziffern oder `unknown` (D65) |
 | `video_preset` | `veryslow`, `medium` (Kodierdienst, D64) |
 | `video_threads` | `auto`, `1` (Kodierdienst, D64) |
+| `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
@@ -648,7 +651,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
 Messung `not_measured`), `errors`, dazu je nach Log `mode` (`dry_run` \| `writing`), `exit_code`,
-`wall_time_ms`, `run` und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
+`wall_time_ms`, `run`, `version` und `commit` (aus der Startzeile des Laufs, D65) und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
 `{"complete": false, "errors": [...]}`.
 
 ## 8. Abnahme

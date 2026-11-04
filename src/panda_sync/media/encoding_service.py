@@ -18,6 +18,7 @@ import warnings
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from panda_sync import build_info
 from panda_sync.storage import lock
 from panda_sync.storage import state as status
 from panda_sync.storage.storage import Storage, PathInvalid
@@ -108,8 +109,8 @@ class Service:
     # Life cycle
 
     def start(self, *, heartbeat: bool = True) -> None:
-        self.log.event(step="service_start", video_preset=self.settings.preset,
-                       video_threads=self.settings.threads)
+        self.log.event(step="service_start", version=build_info.version(), commit=build_info.commit(),
+                       video_preset=self.settings.preset, video_threads=self.settings.threads)
         reported = []
 
         def wait():
