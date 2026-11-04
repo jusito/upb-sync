@@ -626,6 +626,9 @@ umgeschrieben; Kollisionen in der Doku (z. B. `ort` in `termine.json` gegenüber
 Umsetzung von Hand zu, Grundlage ist die Befundliste von `check-contracts`. Die Übergangssätze in spec §6
 („Bis zur Umsetzung von Paket 2b …“), §7.3 („Gilt ab der Umsetzung …“) und im Nachtrag von
 `ops-diagnostics.md` entfernt bzw. kürzt der Umsetzungscommit (§8 Schritt 3) von Hand.
+Die ausgenommenen Dokumente stehen in der Liste `[scope].migration_docs` in
+`scripts/dev/english_contracts.toml`: außer `decisions.md` und diesem Plan auch `readability.md` (Paket 4).
+Regel: Ein Plan mit einer Migrationstabelle alt → neu kommt auf diese Liste.
 
 ## 7. Pflichten → Tests (Test zuerst)
 

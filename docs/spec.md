@@ -623,7 +623,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `count` | nichtnegative Ganzzahl |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
-`[panda-sync][INFO|WARN|ERROR] feld=value …` ohne `time`, `run` und `level`.
+`[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
 **Fehlerkatalog** (112 Codes):
 
