@@ -354,3 +354,76 @@ Basis: `main` nach Medien-zweistufig und Paket 2; Worktree und Branch `feat/ops-
 - README und `template.env` aktualisiert; `git diff --check` sauber; Commits nach Conventional Commits über
   `.githooks/pre-commit`, ohne `--no-verify`.
 - Unabhängiges Review (D71) ohne Befunde high oder critical.
+
+## Abschluss
+
+Entwurf 2026-11-04, vor dem Code-Review.
+
+- **Auftrag:** Root-Agent: Plan ops-diagnostics (Paket 3, OD1–OD18) testfirst umsetzen, mit den englischen Namen
+  nach D75 und dem Nachtrag 2026-11-04. Umgesetzt wurde der Planstand von `edc5172` (letzte Änderung der Plandatei vor
+  der Basis). Nutzerentscheidungen: D64–D67, D72; Root-Ausformungen D73, D74, D79.
+- **Basis-Commit:** 6356c1c
+- **Commits:**
+  - Umsetzung: 151b67e (encode: preset, threads), 1fe9500 (build: Commit im Image), 3ab50d5 (log: version,
+    commit), 4a0e9ce (media: Ursachenklassen, `os_error`, `file_class`), 523b2d2 (media: HTML aus P7),
+    c6c92e0 (log: Überspringen ohne `error`), 7589ad5 (cli: Abbruch per Signal), b7b3773 (docs: README).
+  - ffd310a: Merge von `main` 0343f95, ohne Konflikte.
+  - 008a374: `test(architecture)`, der Architekturtest prüft jetzt wirklich `sources/`.
+- **Suite:**
+  - Baseline auf 6356c1c: `2126 passed in 156.09s`.
+  - Nach jedem Schritt grün; nach Schritt 7 `2425 passed in 171.42s`.
+  - Nach dem Merge von `main`: `2425 passed in 172.63s`.
+  - `rename_to_english.py check` und `check-contracts`: je 0 Befunde. `git diff --check` sauber.
+- **Docker-Abnahme:** Wegwerfklon in `/tmp`, Compose-Projekt `pkg3-accept`, eigenes Image-Tag, Volumes des
+  Projekts, kein Bind-Mount. Die Ressourcen sind danach entfernt.
+  - **Compose:** `docker compose config --quiet` ergibt 0. Per Assertion: `sync` ohne `VIDEO_*`;
+    `encode-videos` genau `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET`, `VIDEO_THREADS`.
+  - **Build aus dem Klon:** `HEAD` ist ein loser Ref. Die Build-Commit-Datei enthält
+    `008a3741f784013dc08a61a507810059741b9faf`, gleich `HEAD`. `build_info` im Image ergibt
+    `0.1.0 008a3741…`.
+  - **packed-refs:** Zweiter Klon nach `git pack-refs --all`, Stage `build-info` → derselbe Commit.
+  - **Build aus dem Worktree:** `.git` ist eine Datei → `unknown`, Build mit Exit 0.
+  - **Buildkontext:** Eine Listing-Stage (`--output type=cacheonly`) zeigt aus `.git` nur `HEAD`,
+    `packed-refs` und `refs/…`, dazu 0 `.env*`-Dateien.
+  - **Skript und Shebang:** Die Stage `build-info` ruft `read_build_commit.py` über den nackten Namen auf (`DONE`).
+    Damit wirken das ausführbare Bit über den Bind-Mount und `#!/usr/bin/env -S python3 -I`. `env -S` läuft
+    auch im Image.
+  - **Runtime-Image:** kein `.git`, `packed-refs` oder `read_build_commit.py`; nur
+    `/usr/local/share/panda-sync/build-commit` (41 Byte).
+  - **Kodierdienst, `VIDEO_PRESET=medium`, `VIDEO_THREADS=1`:** Synthetischer Auftrag, ffmpeg 7.1.5.
+    - `service_start version=0.1.0 commit=008a3741… video_preset=medium video_threads=1`.
+    - Danach `job_start`, `ffmpeg` mit Wert 0 und `job_taken_over`.
+    - x264-Kennsatz: `subme=7`, `me=hex`, ` threads=1 `, `lookahead_threads=1`; kein `subme=10`, kein `me=umh`.
+  - **Kodierdienst ohne Werte:** `service_start … video_preset=veryslow video_threads=auto`. Kennsatz
+    `subme=10`, `me=umh`, `ref=16`, kein ` threads=1 `. Das zuvor kodierte Video blieb unverändert (`subme=7`).
+  - **`VIDEO_PRESET=slow`:** Container `restarting`, Exit 4, 8 Neustarts in 25 s; stderr je Versuch
+    `error=invalid_call comparison=video_preset`, ohne den Wert. Kodierdienst-Logs vorher 2, nachher 2.
+  - **SIGTERM per `docker compose stop sync`:**
+    - Laufender Lauf (Zugangsdatei als FIFO, blockiert vor jedem Request; `network_mode: none`): Exit 143. Log:
+      `run_start`, `run_aborted` (`warning`, `sigterm`), `run_end` mit Wert 143; 0 Requestzeilen.
+    - Wartend auf die Ablagesperre: Exit 143, stderr `[panda-sync][WARN] error=run_aborted comparison=sigterm`;
+      Sync-Logs vorher 2, nachher 2.
+  - **Zwischenfall:** Ein erster Stop-Versuch mit `PANDA_SOURCE=uni-web` brauchte keine Zugangsdaten. Der Sync
+    versuchte deshalb W1 und W2 und lief durch. Wegen `network_mode: none` endeten beide mit `connect_error`;
+    nichts verließ den Container. Der Lauf endete regulär mit Exit 1.
+- **Abweichungen vom Plan:**
+  1. `video_preset` und `video_threads` kamen schon in Schritt 1 in die Positivliste, weil der strenge
+     Testlog im Dienst das verlangt. `file_class` kam in Schritt 3 dazu.
+  2. HTML aus Y3: `head()` meldet `html_type`. Der YouTube-Pfad bildet Kopffehler weiterhin auf
+     `youtube_version` ab (`step=youtube_first_head`). OD15 prüft deshalb `head()` direkt.
+  3. Nach einem Abbruch oder ab dem Endabschnitt bleiben SIGTERM und SIGINT bis zum Prozessende ignoriert.
+     `cli.main` stellt die alten Handler nur her, wenn beides nicht eintrat. Grund: Ein zweites Signal nach
+     schnellem Ausrollen beendete den Prozess sonst mit -2. `tests/conftest.py` stellt die Handler je Test her.
+  4. Testinfrastruktur:
+     - `Route.pause_after` im Testserver;
+     - `tests/helpers/signal_sync.py` startet die echte CLI als Unterprozess mit umgeleitetem Transport und
+       Socket-Sperre;
+     - `encode_jobs()` nimmt Settings.
+  5. Neue Felder und Codes stehen als Identitätseinträge in `scripts/dev/english_contracts.toml`, neue
+     englische Wörter in `english_words.toml`; beides verlangen `test_english_contracts` und `check`.
+- **Vorgefundene Probleme:**
+  - `test_sync_and_sources_without_encoding_and_subprocess` durchsuchte `quellen/` und prüfte damit keine
+    Quelle. Behoben in 008a374; der Test ist danach grün.
+  - Pytest-Artefakt, auch auf 6356c1c: Werden Testdateien aus `tests/media` gemischt mit `tests/*.py`
+    übergeben, fehlen Fixtures („fixture 'clips' not found“). Die volle Suite ist nicht betroffen.
+- **Review-Runden:** ausstehend.
