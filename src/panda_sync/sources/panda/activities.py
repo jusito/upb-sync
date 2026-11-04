@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 from panda_sync.output.errors import ErrorCode
 from panda_sync.secret.register import SecretTooShort
 from panda_sync.media.job import Kind, MediaLink
-from panda_sync.net.client import TargetReadOnly
+from panda_sync.net.client import DestinationReadOnly
 from panda_sync.net.context import Origin, video_id
 from panda_sync.sources.panda.pages import PandaError, date_lines, read
 from panda_sync.sources.panda.session import HTML_LIMIT, PANDA
@@ -82,7 +82,7 @@ def read_activity(session, aktivitaet, kurs, dir):
         if reply.status in (301, 302, 303, 307, 308):
             if typ == 'url':
                 destination = u.client.redirect(reply, kurs=kurs)
-                if not isinstance(destination, TargetReadOnly):
+                if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
                 html = '<a href="'+destination.url.replace('&', '&amp;').replace('"', '&quot;')+'">Ziel</a>'
                 links = media_links(html, u, rule='P5', kurs=kurs, dir=dir, cmid=cmid) if video_id(destination.url) else ()

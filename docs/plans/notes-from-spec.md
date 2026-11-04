@@ -129,7 +129,7 @@ Die folgenden Belege bleiben die Herkunft der Parserstruktur; der Live-Abgleich 
 
 ### PAUL
 
-Umsetzung und Offline-Matrix: [AP D](AP-D.md), `panda_sync.quellen.paul`. Die offenen
+Umsetzung und Offline-Matrix: [AP D](AP-D.md), `panda_sync.sources.paul`. Die offenen
 Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollständig.
 
 - Login: A1 (feste `authorize`-URL) → 302 auf A2 → Formular mit
@@ -159,12 +159,12 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 
 ## 2. Pfade (AP A)
 
-Übernommen in [AP-A.md](AP-A.md) §2.4 und umgesetzt in `src/panda_sync/ablage/pfade.py`.
+Übernommen in [AP-A.md](AP-A.md) §2.4 und umgesetzt in `src/panda_sync/storage/paths.py`.
 
 ## 3. Downloads und Wiederaufnahme (AP E)
 
-Übernommen in [AP-E.md](AP-E.md) §2.3–2.6 und umgesetzt in `src/panda_sync/medien/`,
-`src/panda_sync/netz/ytdlp.py` und `src/panda_sync/netz/unterprozess.py`.
+Übernommen in [AP-E.md](AP-E.md) §2.3–2.6 und umgesetzt in `src/panda_sync/media/`,
+`src/panda_sync/net/ytdlp.py` und `src/panda_sync/net/subprocesses.py`.
 
 - Wiederaufnahme nur mit starkem `ETag` (kein `W/`) per
   `Range: bytes=<n>-`.
@@ -188,8 +188,8 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 
 ## 4. Log- und State-Schema (AP A)
 
-Übernommen in [AP-A.md](AP-A.md) §2.3 und umgesetzt in `src/panda_sync/ausgabe/log.py`
-(Positivliste) und `src/panda_sync/ablage/state.py`.
+Übernommen in [AP-A.md](AP-A.md) §2.3 und umgesetzt in `src/panda_sync/output/log.py`
+(Positivliste) und `src/panda_sync/storage/state.py`.
 
 ## 5. Testfälle (AP A bis E; Fixtures `tests/fixtures/`, lokaler Mock)
 
@@ -241,7 +241,7 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 ## 7. Regelmenge der Fristen-Seite (Stand 2026-10-27, Ausgangsstand für `config/fristen-regeln.yaml`)
 
 Gepflegte Regeldatei und Berechnung: [AP D](AP-D.md), `config/fristen-regeln.yaml` und
-`panda_sync.fristen`; Uhrzeiten ausschließlich mit einem Beleg je Semester/Phase.
+`panda_sync.deadlines`; Uhrzeiten ausschließlich mit einem Beleg je Semester/Phase.
 
 | Thema | Geltungsbereich | Inhalt laut Seite |
 |---|---|---|
@@ -257,7 +257,7 @@ Nicht modelliert: Abweichungen von WiWi und ZfS (nur verlinkt), implizite Prüfu
 ## 8. Felder von `termine.json` (aus spec.md §4.1)
 
 Gemeinsames Modell, State-Kopie und Offline-Abgleich: [AP C](AP-C.md),
-`panda_sync.termine`. B liefert die Rohdaten; D nutzt dasselbe Modell für
+`panda_sync.events`. B liefert die Rohdaten; D nutzt dasselbe Modell für
 PAUL, Uni-Web und Regeln. Der JSON-Leser lehnt unbekannte Felder und
 inkonsistente Zeitzonen ab; Löschungen brauchen die Freigabe des Aufrufers.
 

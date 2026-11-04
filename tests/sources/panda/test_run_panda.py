@@ -392,7 +392,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
 from datetime import timedelta
 
 from panda_sync.storage import state as status
-from panda_sync.media import encoding as kodierung
+from panda_sync.media import encoding
 
 SINCE = '2026-11-03T09:00:00.000000Z'
 
@@ -432,7 +432,7 @@ def test_state_line_open_jobs_on_active_service_complete(ku, net):
     _job_in_state(ku, 'a'*16, 980011, cmid=5)
     _job_in_state(ku, 'b'*16, 980013)
     _service_state(ku, heartbeat=1)
-    b = kodierung.encoding_state(ku, {980011, 980013})
+    b = encoding.encoding_state(ku, {980011, 980013})
     assert b == Area('panda:kodierung', AreaStatus.COMPLETE)
     (z,) = _lines(net, 'kodierung_stand')
     assert (z['kennzahl'], z['wert'], z['anzahl'], z['vergleich']) == ('auftraege', 2, 0, 'dienst_aktiv')
@@ -447,7 +447,7 @@ def test_open_without_active_service_exit_1(ku, net, heart, expected):
         (ku.storage.root/'state/kodierdienst.json').write_text('{"version": 1}')
     elif heart != 'fehlt':
         _service_state(ku, heartbeat=heart)
-    b = kodierung.encoding_state(ku, {980011})
+    b = encoding.encoding_state(ku, {980011})
     assert b.status == AreaStatus.INCOMPLETE and b.error == ErrorCode(expected)
     assert exit_code([b]) == 1
     assert _lines(net, 'kodierung_stand')[0]['vergleich'] == expected.replace('kodierdienst', 'dienst')
@@ -457,23 +457,23 @@ def test_heartbeat_older_15_min_silent_with_patched_clock(ku, monkeypatch):
     """M11: if the main loop hangs, the heartbeat ages; after 15 min the sync reports silently."""
     _job_in_state(ku, 'a'*16, 980011)
     _service_state(ku, heartbeat=0)
-    assert kodierung.encoding_state(ku, {980011}).status == AreaStatus.COMPLETE
+    assert encoding.encoding_state(ku, {980011}).status == AreaStatus.COMPLETE
     now = datetime.now(UTC)
-    monkeypatch.setattr(kodierung, '_now', lambda: now + timedelta(minutes=14))
-    assert kodierung.encoding_state(ku, {980011}).status == AreaStatus.COMPLETE
-    monkeypatch.setattr(kodierung, '_now', lambda: now + timedelta(minutes=15, seconds=1))
-    assert kodierung.encoding_state(ku, {980011}).error == ErrorCode.ENCODING_SERVICE_SILENT
+    monkeypatch.setattr(encoding, '_now', lambda: now + timedelta(minutes=14))
+    assert encoding.encoding_state(ku, {980011}).status == AreaStatus.COMPLETE
+    monkeypatch.setattr(encoding, '_now', lambda: now + timedelta(minutes=15, seconds=1))
+    assert encoding.encoding_state(ku, {980011}).error == ErrorCode.ENCODING_SERVICE_SILENT
 
 
 def test_no_open_jobs_complete_without_service(ku, net):
-    assert kodierung.encoding_state(ku, {980011}) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert encoding.encoding_state(ku, {980011}) == Area('panda:kodierung', AreaStatus.COMPLETE)
     assert _lines(net, 'kodierung_stand')[0]['vergleich'] == 'dienst_fehlt'
 
 
 def test_discarded_message_once_reported_marker_set(ku, net):
     _service_state(ku, discarded=[(1, 980011, 5, 'ffmpeg_timeout'), (2, 980013, None, 'ffmpeg_fehler')],
                  retries=[(3, 980011, 6, 'kodierung_absturz', 2)])
-    b = kodierung.encoding_state(ku, {980011, 980013})
+    b = encoding.encoding_state(ku, {980011, 980013})
     assert b.status == AreaStatus.INCOMPLETE and b.error == ErrorCode.FFMPEG_TIMEOUT
     lines = _lines(net, 'kodierung_meldung')
     assert [(z['stufe'], z['fehler'], z['ids'], z['vergleich']) for z in lines] == [
@@ -483,23 +483,23 @@ def test_discarded_message_once_reported_marker_set(ku, net):
     assert _lines(net, 'kodierung_stand')[0]['anzahl'] == 2
     assert load(ku.storage).kodiermeldungen == {'980011':{'epoche':'e'*32,'nr':3}, '980013':{'epoche':'e'*32,'nr':2}}
     # Next run without a new report: complete, exit 0.
-    assert kodierung.encoding_state(ku, {980011, 980013}) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert encoding.encoding_state(ku, {980011, 980013}) == Area('panda:kodierung', AreaStatus.COMPLETE)
     assert len(_lines(net, 'kodierung_meldung')) == 3
 
 
 def test_repetition_alone_is_warning_exit_0(ku, net):
     _service_state(ku, retries=[(1, 980011, 6, 'ablage_schreibfehler', 1)])
-    b = kodierung.encoding_state(ku, {980011})
+    b = encoding.encoding_state(ku, {980011})
     assert b.status == AreaStatus.COMPLETE and exit_code([b]) == 0
     assert _lines(net, 'kodierung_meldung')[0]['stufe'] == 'warnung'
 
 
 def test_discard_after_evaluation_comes_in_next_run(ku, net):
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
-    kodierung.encoding_state(ku, {980011})
+    encoding.encoding_state(ku, {980011})
     # Between evaluation and end of run the service discards another job (higher nr).
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler'), (2, 980011, None, 'video_zu_gross')])
-    b = kodierung.encoding_state(ku, {980011})
+    b = encoding.encoding_state(ku, {980011})
     assert b.error == ErrorCode.VIDEO_TOO_LARGE and exit_code([b]) == 1
     assert [z['vergleich'] for z in _lines(net, 'kodierung_meldung')] == ['ffmpeg_fehler', 'video_zu_gross']
 
@@ -508,24 +508,24 @@ def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
     _job_in_state(ku, 'a'*16, 980013)  # foreign open job, service missing
     _service_state(ku, heartbeat=None, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
     (ku.storage.root/'state/kodierdienst.json').unlink()
-    assert kodierung.encoding_state(ku, {980011}, pilot=True) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert encoding.encoding_state(ku, {980011}, pilot=True) == Area('panda:kodierung', AreaStatus.COMPLETE)
     assert _lines(net, 'kodierung_stand')[0]['wert'] == 0
     _service_state(ku, heartbeat=0, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
-    assert kodierung.encoding_state(ku, {980011}, pilot=True).status == AreaStatus.COMPLETE
+    assert encoding.encoding_state(ku, {980011}, pilot=True).status == AreaStatus.COMPLETE
     assert load(ku.storage).kodiermeldungen == {}
     # The next run with course 980013 reports the discard.
-    assert kodierung.encoding_state(ku, {980011, 980013}).error == ErrorCode.FFMPEG_ERROR
+    assert encoding.encoding_state(ku, {980011, 980013}).error == ErrorCode.FFMPEG_ERROR
     # A copy in the pilot course counts as an own job.
     _job_in_state(ku, 'c'*16, 980013, copies=[{'ziel':'data/k.mp4','kurs':980011,'cmid':None}])
-    kodierung.encoding_state(ku, {980011}, pilot=True)
+    encoding.encoding_state(ku, {980011}, pilot=True)
     assert _lines(net, 'kodierung_stand')[-1]['wert'] == 1
 
 
 def test_new_epoch_reports_all_reports_the_course_new(ku, net):
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
-    kodierung.encoding_state(ku, {980011})
+    encoding.encoding_state(ku, {980011})
     _service_state(ku, epoch='f'*32, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
-    assert kodierung.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
+    assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
     assert load(ku.storage).kodiermeldungen['980011'] == {'epoche':'f'*32, 'nr':1}
 
 
@@ -534,7 +534,7 @@ def test_dry_run_reports_marker_byte_identical(ku, net):
     status.save(ku.storage, load(ku.storage))
     before = (ku.storage.root/'state/state.json').read_bytes()
     ku.dry_run = ku.storage.dry_run = True
-    assert kodierung.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
+    assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
     assert (ku.storage.root/'state/state.json').read_bytes() == before
     assert len(_lines(net, 'kodierung_stand')) == 1
 

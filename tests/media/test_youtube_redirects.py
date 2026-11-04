@@ -244,7 +244,7 @@ def test_raw_header_error_after_redirect_has_no_exception_chain(case,monkeypatch
     assert 'synthetic-private' not in str(n.log_lines())+n.log._stderr.getvalue()+repr(info.value.args)
 
 
-def test_error_closing_redirect_also_closes_target(case,monkeypatch):
+def test_error_closing_redirect_also_closes_destination(case,monkeypatch):
     import httpx
     from panda_sync.net.response import NetError
     l,a,n,_=case

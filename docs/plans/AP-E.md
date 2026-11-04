@@ -49,27 +49,27 @@ Aufbewahrung (G). E meldet nur, welche Dateien dieser Lauf bestätigt hat, und o
 ## 2. Dateien und Struktur
 
 ```
-src/panda_sync/medien/
+src/panda_sync/media/
   __init__.py  exportiert Art, MedienLink, MedienErgebnis, verarbeite, kodiere_ausstehende (D50)
-  auftrag.py   MedienLink, Art, MedienErgebnis (Schnittstelle zu B, §2.2)
+  job.py   MedienLink, Art, MedienErgebnis (Schnittstelle zu B, §2.2)
   download.py  Lader: Kopf prüfen, Version vergleichen, Wiederaufnahme, Teildatei, Größe prüfen
-  ordner.py    Zielname aus der P7-URL (Unterordner bei mod_folder), Bereinigung, Kollision
+  folders.py    Zielname aus der P7-URL (Unterordner bei mod_folder), Bereinigung, Kollision
   mp4info.py   ISO-BMFF-Boxen lesen: Audio-Codec (mp4a/OTI 0x40 = AAC), Dauer, Videospur; ohne ffprobe
   video.py     Neukodierung über FfmpegAufruf, Ausgabe in memfd, dann durch den StromPruefer; Timeout, Erhalt
   vimp.py      V1-Antwort lesen → V2 → V3; Secrets registrieren
   youtube.py   starte_ytdlp → Extraktion → Formatwahl → Y3 über download.py → beende_ytdlp
   sync.py      verarbeite (Downloads je Kurs), kodiere_ausstehende (am Ende); Integritätsprüfung
-src/panda_sync/netz/ytdlp.py   PolicyRH, PandaYoutubeDL (nur dieser Handler), Audit-Hook als Zusatzschutz
-tests/hilfen/medien_routen.py  eigene Routen (D51): Range, ETag-Varianten, Abbruch, ViMP, YouTube-Replay
-Änderungen an A: netz/unterprozess.py, ablage/ablage.py, ablage/state.py, ausgabe/fehler.py,
-  tests/test_architektur.py, pyproject.toml, uv.lock, Dockerfile, compose.yaml (`PANDA_VIDEO_MAX_MIB`); tests/hilfen/testserver.py nur
+src/panda_sync/net/ytdlp.py   PolicyRH, PandaYoutubeDL (nur dieser Handler), Audit-Hook als Zusatzschutz
+tests/helpers/media_routes.py  eigene Routen (D51): Range, ETag-Varianten, Abbruch, ViMP, YouTube-Replay
+Änderungen an A: net/subprocesses.py, storage/storage.py, storage/state.py, output/errors.py,
+  tests/test_architecture.py, pyproject.toml, uv.lock, Dockerfile, compose.yaml (`PANDA_VIDEO_MAX_MIB`); tests/helpers/testserver.py nur
   generisch (Route als Funktion der Anfrage, `abbruch_nach` Bytes), nach D51 nur, wenn E zuerst merged
-tests/medien/  test_download.py test_ordner.py test_mp4info.py test_video.py test_vimp.py
-               test_youtube.py test_sync.py test_kanaele_e.py; tests/netz/test_ytdlp.py
+tests/media/  test_download.py test_folders.py test_mp4info.py test_video.py test_vimp.py
+               test_youtube.py test_sync.py test_channels_e.py; tests/net/test_ytdlp.py
 tests/fixtures/vimp/embed.html  tests/fixtures/youtube/{watch.html,player.json}  (synthetisch, D29)
 ```
 
-**Begründung:** `yt_dlp` wird nur in `netz/ytdlp.py` importiert. Dort liegt auch die einzige Brücke zum
+**Begründung:** `yt_dlp` wird nur in `net/ytdlp.py` importiert. Dort liegt auch die einzige Brücke zum
 `PolicyClient`. Der Architekturtest prüft das, ebenso `sys.addaudithook` nur dort. Medien kommen
 nie aus dem Repo; Testclips erzeugt eine Session-Fixture mit `ffmpeg -f lavfi`.
 
@@ -102,7 +102,7 @@ def verarbeite(links: Iterable[MedienLink], umgebung: Umgebung) -> MedienErgebni
 def kodiere_ausstehende(umgebung: Umgebung) -> dict[int, MedienErgebnis]            # sync.py, einmal am Ende
 ```
 
-Die Typen gehören zu E (`panda_sync.medien`, D50); B erzeugt sie und importiert sie aus `panda_sync.medien`,
+Die Typen gehören zu E (`panda_sync.media`, D50); B erzeugt sie und importiert sie aus `panda_sync.media`,
 so wie AP-B §Schnittstellen es annimmt (`Art`, `MedienLink`, `MedienErgebnis`, `medien.sync.verarbeite`).
 `verarbeite` lädt nur: P7, V1–V3 und Y1–Y3, solange die Sitzung lebt. Videos landen als vollständige
 Teildatei in einer Warteschlange im Lauf. `kodiere_ausstehende` ruft der PANDA-Adapter nach dem letzten Kurs
@@ -265,7 +265,7 @@ steuert; Key/Pfad, `format` und alle übrigen Queryunterschiede bleiben gebunden
 Vendor-FAQ zu URL-Signing behandelt HLS und belegt diese Rolle am konkreten `getMedium`-MP4-
 Endpunkt nicht. Dessen genaue Serversemantik und der private URI-Wechsel sind nicht live verifiziert.
 Die produktiven Mehrlauf-/Migrations- und Schutzregressionen stehen in
-`tests/medien/test_vimp_identitaet.py`; `download.py` nutzt das bestehende Digestfeld.
+`tests/media/test_vimp_identity.py`; `download.py` nutzt das bestehende Digestfeld.
 
 #### Nachtrag: ViMP-Quellinhaltshash spart bytegleiche Neukodierung (umgesetzt 2026-10-28)
 
@@ -330,7 +330,7 @@ Kosten: ein optionaler Digest pro bestätigtem ViMP-Encode, zusätzliche vollst�
 und erneut lokale Integritätsprüfung; unveränderte URI-Wechsel können weiter volle Netzbytes
 und Secretprüfung kosten. Kein Durchsatzversprechen oder Parallelitäts-/Preset-/Qualitätswechsel.
 Die produktiven Mehrlauf-, Mutations- und Fehlerpositionsproben stehen in
-`tests/medien/test_vimp_quellinhalt.py`, die Schemafälle in `tests/ablage/test_state.py`.
+`tests/media/test_vimp_source_content.py`, die Schemafälle in `tests/storage/test_state.py`.
 
 ### 2.5 YouTube: Strategie für `yt-dlp` unter der Policy (D32, Policy §1.9, §2.6)
 
@@ -486,8 +486,8 @@ Abnahmematrix der Umsetzung, jeweils Test zuerst → Implementierung → gezielt
 
 Abschluss Phase 2: volle Offlinesuite in eigener venv, Rootgegenproben, unabhängige Codereview,
 neuer eingefrorener Subject/Patch; Gate und Merge liegen beim Root. Kein Agent-Live-/Dockerlauf.
-Die Offline-Nachweise liegen in `tests/netz/test_y3_redirects.py` und
-`tests/medien/test_youtube_redirects.py`: einschließlich produktivem PANDA-Kurslauf mit
+Die Offline-Nachweise liegen in `tests/net/test_y3_redirects.py` und
+`tests/media/test_youtube_redirects.py`: einschließlich produktivem PANDA-Kurslauf mit
 CDN-Redirect, Kodierung und strengem F-Bericht; beschädigte Requestbelege bleiben ungültig.
 Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne rohe HTTPX-Exceptiontexte.
 
@@ -516,7 +516,7 @@ Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne 
     oder Grenze wirft er. `__exit__` garantiert in **jedem** Fall (Ende, Timeout, Grenze, Secret-Treffer,
     Schreibfehler, `KeyboardInterrupt`): `kill()`, falls noch aktiv; `wait()`; `os.close(fd)`. Es bleiben
     kein Kindprozess, kein Zombie und kein offener memfd zurück. `os.memfd_create` gibt es nur in
-    `netz/unterprozess.py` (Architekturtest).
+    `net/subprocesses.py` (Architekturtest).
   - Sonst gelten die festen Argumente: `libx264`, `-crf 27`, `-preset veryslow`, Audio `copy` oder
     `aac -b:a 128k`, feste Skalierung auf maximal 1280×720 ohne Upscale unter Erhalt des Seitenverhältnisses
     und mit geraden Maßen (D56). Die alte Datei-Ausgabe von A entfällt, weil sie am `StromPruefer` vorbeischreibt.
@@ -563,18 +563,18 @@ Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne 
 
 | # | Schritt (zuerst Test rot, dann Code) | Prüfung → erwartet |
 |---|---|---|
-| 1 | `yt-dlp==2026.10.26` in `pyproject.toml`, `uv lock`; Architekturtest: `yt_dlp` und `sys.addaudithook` nur in `netz/ytdlp.py`; Fehlercodes in `fehler.py` | `uv run python -c "import yt_dlp.version as v; print(v.__version__)"` → `2026.10.26`; `uv run pytest tests/test_architektur.py -q` → grün, ein `import yt_dlp` in `medien/sync.py` (Testkopie) wird gemeldet |
-| 2 | `tests/hilfen/medien_routen.py` (D51): Range (206/416, `Content-Range`), ETag-Varianten, Abbruch mitten im Body, chunked ohne Länge; in `testserver.py` nur die generische Funktionsroute. Session-Fixture `clip` (3 s, 320×200, AAC; Varianten MP3, ohne Ton, getrennte H.264- und AAC-Spur) | `uv run pytest tests/hilfen tests/netz -q` → grün (A-Tests unverändert); Clip < 300 KB, nur in `tmp_path` |
-| 3 | Ablage/State: Teildateien unter `state/teile/` mit Neuaufbau des Prüfers beim Anhängen, Rückruf vor `os.replace`, `DateiEintrag.kodiert`/`spuren`, `State.teile` | `uv run pytest tests/ablage -q` → grün; Secret roh, Hex, Prozent und HTML über die Grenze Teildatei/Anhang verteilt → `secret_in_ausgabe`, kein Ziel; ein Beobachter-Thread scannt `data/` und `state/` (auch `.tmp-*`, `.teil`) während des Schreibens → nie ein Treffer |
-| 4 | `download.py` (T-16, T-17): Kopf zuerst, Version, Wiederaufnahme, Größe, Erhalt | `uv run pytest tests/medien/test_download.py -q` → grün; zweiter Lauf: je Datei genau 1 Request, 0 Body-Bytes geschrieben |
-| 5 | `ordner.py`: Name, Unterordner aus `mod_folder`, Kollision, Prozentkodierung, `..`, Secret im Namen | `uv run pytest tests/medien/test_ordner.py -q` → grün |
-| 6 | `mp4info.py`: AAC, MP3, ohne Ton, `moov` am Ende, kaputte Box | `uv run pytest tests/medien/test_mp4info.py -q` → grün; kaputt → „unbekannt“, keine Ausnahme |
-| 7 | `unterprozess.py` (`audio_eingabe` mit denselben Prüfungen, Ausgabe nur `/dev/fd/<n>` des eigenen memfd, Obergrenze, Context Manager `ffmpeg_strom`) und `video.py` mit echtem `ffmpeg` (T-20, E5) | `uv run pytest tests/medien/test_video.py tests/netz/test_unterprozess.py -q` → grün; zweite Eingabe als URL, mit `%`, außerhalb der Wurzel oder nachträglich verändert → abgelehnt, auch direkt vor dem Start; andere Ausgabe (Datei, `pipe:1`, fremdes `/dev/fd/<n>`) → abgelehnt; Fake-ffmpeg schreibt ein Secret in den memfd → nie auf der Platte (Beobachter-Thread), `secret_in_ausgabe`; Schreibfehler (`OSError`) in `schreibe_strom`; schweigender Fake (schläft ohne Ausgabe) → `ffmpeg_timeout` zur Frist; Fake wächst über eine kleine Grenze (`max_bytes` = 100 KiB) → `video_zu_gross`, das nächste Video läuft; danach in allen Fällen kein Kindprozess (`os.kill(pid, 0)` → `ProcessLookupError`), kein `memfd:panda-ffmpeg` mehr unter `/proc/self/fd` und keine `.tmp-*`; MP4-Abnahme (120-s-Clip): `faststart`, Dauer, Keyframes, A/V-Sync, Sprung nach §2.6; Ausgabe `h264`/`aac` (ffprobe im Test), Bytes enthalten `crf=27.0`, `subme=10`, `me=umh`, `ref=16`; AAC-Spur bitgleich kopiert (MD5 über `-c copy -f md5`), MP3 → AAC |
-| 8 | `vimp.py` gegen `fixtures/vimp/embed.html` (synthetisch, Struktur wie Eintrag 37 der geschwärzten Kopie `/workspace/panda/.local/agents/har-redacted/aswe_lecture1_video.har`) | `uv run pytest tests/medien/test_vimp.py -q` → grün; Reihenfolge V1, V2, V3; kein PANDA-Cookie an `videos.` |
-| 9 | `netz/ytdlp.py`: `PolicyRH`, `PandaYoutubeDL`, feste Parameter, Netzpfad-Tabelle als Tests, Audit-Hook mit Registrierungsprobe (Unit, ohne YouTube-Mock) | `uv run pytest tests/netz/test_ytdlp.py -q` → grün; Director genau `{"Policy"}`; `find_spec` für `requests`, `urllib3`, `websockets`, `curl_cffi` → `None`; Abhängigkeiten aus `uv.lock` = erwartete Menge; `Popen` und `socket.connect` aus dem Aufruf → gesperrt, Δ0; Probe ohne Hook (gepatcht) → kein Aufruf, `sperre_fehlt` |
-| 10 | `youtube.py` + synthetischer Replay-Mock (S5, T-08 nach §7) samt Varianten, Manifest-Routen und Versionsbindung | `uv run pytest tests/medien/test_youtube.py -q` → grün; vollständige, abspielbare MP4 (ffprobe), jede Aufzeichnung des Servers ∈ Y1–Y3 laut Log, Manifest-Routen 0 Treffer, 0 Audit-Ereignisse `subprocess.Popen` |
-| 11 | `sync.py`: `verarbeite`, `kodiere_ausstehende`, Integritätsprüfung, `--dry-run`, Fehler je Datei (E2, E-8); `MedienLink`s im Test direkt gebaut (E-9) | `uv run pytest tests/medien/test_sync.py -q` → grün; `verarbeite` startet kein ffmpeg, alle Kodierungen erst in `kodiere_ausstehende`; `grep -rn "quellen.panda" tests/medien tests/netz/test_ytdlp.py` → leer |
-| 12 | Secret-Kanäle E (T-05 Teil E): ViMP-`key`/`token`, Cookies, yt-dlp-Logger und -Warnungen, Fehlerpfade, ffmpeg-Ausgabe | `uv run pytest tests/medien/test_kanaele_e.py -q` → kein Treffer (roh, URL, Base64, Hex, HTML, JSON) in `logs/`, `state/`, `data/`, Namen, stdout, stderr |
+| 1 | `yt-dlp==2026.10.26` in `pyproject.toml`, `uv lock`; Architekturtest: `yt_dlp` und `sys.addaudithook` nur in `net/ytdlp.py`; Fehlercodes in `errors.py` | `uv run python -c "import yt_dlp.version as v; print(v.__version__)"` → `2026.10.26`; `uv run pytest tests/test_architecture.py -q` → grün, ein `import yt_dlp` in `media/sync.py` (Testkopie) wird gemeldet |
+| 2 | `tests/helpers/media_routes.py` (D51): Range (206/416, `Content-Range`), ETag-Varianten, Abbruch mitten im Body, chunked ohne Länge; in `testserver.py` nur die generische Funktionsroute. Session-Fixture `clip` (3 s, 320×200, AAC; Varianten MP3, ohne Ton, getrennte H.264- und AAC-Spur) | `uv run pytest tests/helpers tests/net -q` → grün (A-Tests unverändert); Clip < 300 KB, nur in `tmp_path` |
+| 3 | Ablage/State: Teildateien unter `state/teile/` mit Neuaufbau des Prüfers beim Anhängen, Rückruf vor `os.replace`, `DateiEintrag.kodiert`/`spuren`, `State.teile` | `uv run pytest tests/storage -q` → grün; Secret roh, Hex, Prozent und HTML über die Grenze Teildatei/Anhang verteilt → `secret_in_ausgabe`, kein Ziel; ein Beobachter-Thread scannt `data/` und `state/` (auch `.tmp-*`, `.teil`) während des Schreibens → nie ein Treffer |
+| 4 | `download.py` (T-16, T-17): Kopf zuerst, Version, Wiederaufnahme, Größe, Erhalt | `uv run pytest tests/media/test_download.py -q` → grün; zweiter Lauf: je Datei genau 1 Request, 0 Body-Bytes geschrieben |
+| 5 | `folders.py`: Name, Unterordner aus `mod_folder`, Kollision, Prozentkodierung, `..`, Secret im Namen | `uv run pytest tests/media/test_folders.py -q` → grün |
+| 6 | `mp4info.py`: AAC, MP3, ohne Ton, `moov` am Ende, kaputte Box | `uv run pytest tests/media/test_mp4info.py -q` → grün; kaputt → „unbekannt“, keine Ausnahme |
+| 7 | `subprocesses.py` (`audio_eingabe` mit denselben Prüfungen, Ausgabe nur `/dev/fd/<n>` des eigenen memfd, Obergrenze, Context Manager `ffmpeg_strom`) und `video.py` mit echtem `ffmpeg` (T-20, E5) | `uv run pytest tests/media/test_video.py tests/net/test_subprocesses.py -q` → grün; zweite Eingabe als URL, mit `%`, außerhalb der Wurzel oder nachträglich verändert → abgelehnt, auch direkt vor dem Start; andere Ausgabe (Datei, `pipe:1`, fremdes `/dev/fd/<n>`) → abgelehnt; Fake-ffmpeg schreibt ein Secret in den memfd → nie auf der Platte (Beobachter-Thread), `secret_in_ausgabe`; Schreibfehler (`OSError`) in `schreibe_strom`; schweigender Fake (schläft ohne Ausgabe) → `ffmpeg_timeout` zur Frist; Fake wächst über eine kleine Grenze (`max_bytes` = 100 KiB) → `video_zu_gross`, das nächste Video läuft; danach in allen Fällen kein Kindprozess (`os.kill(pid, 0)` → `ProcessLookupError`), kein `memfd:panda-ffmpeg` mehr unter `/proc/self/fd` und keine `.tmp-*`; MP4-Abnahme (120-s-Clip): `faststart`, Dauer, Keyframes, A/V-Sync, Sprung nach §2.6; Ausgabe `h264`/`aac` (ffprobe im Test), Bytes enthalten `crf=27.0`, `subme=10`, `me=umh`, `ref=16`; AAC-Spur bitgleich kopiert (MD5 über `-c copy -f md5`), MP3 → AAC |
+| 8 | `vimp.py` gegen `fixtures/vimp/embed.html` (synthetisch, Struktur wie Eintrag 37 der geschwärzten Kopie `/workspace/panda/.local/agents/har-redacted/aswe_lecture1_video.har`) | `uv run pytest tests/media/test_vimp.py -q` → grün; Reihenfolge V1, V2, V3; kein PANDA-Cookie an `videos.` |
+| 9 | `net/ytdlp.py`: `PolicyRH`, `PandaYoutubeDL`, feste Parameter, Netzpfad-Tabelle als Tests, Audit-Hook mit Registrierungsprobe (Unit, ohne YouTube-Mock) | `uv run pytest tests/net/test_ytdlp.py -q` → grün; Director genau `{"Policy"}`; `find_spec` für `requests`, `urllib3`, `websockets`, `curl_cffi` → `None`; Abhängigkeiten aus `uv.lock` = erwartete Menge; `Popen` und `socket.connect` aus dem Aufruf → gesperrt, Δ0; Probe ohne Hook (gepatcht) → kein Aufruf, `sperre_fehlt` |
+| 10 | `youtube.py` + synthetischer Replay-Mock (S5, T-08 nach §7) samt Varianten, Manifest-Routen und Versionsbindung | `uv run pytest tests/media/test_youtube.py -q` → grün; vollständige, abspielbare MP4 (ffprobe), jede Aufzeichnung des Servers ∈ Y1–Y3 laut Log, Manifest-Routen 0 Treffer, 0 Audit-Ereignisse `subprocess.Popen` |
+| 11 | `sync.py`: `verarbeite`, `kodiere_ausstehende`, Integritätsprüfung, `--dry-run`, Fehler je Datei (E2, E-8); `MedienLink`s im Test direkt gebaut (E-9) | `uv run pytest tests/media/test_sync.py -q` → grün; `verarbeite` startet kein ffmpeg, alle Kodierungen erst in `kodiere_ausstehende`; `grep -rn "quellen.panda" tests/media tests/net/test_ytdlp.py` → leer |
+| 12 | Secret-Kanäle E (T-05 Teil E): ViMP-`key`/`token`, Cookies, yt-dlp-Logger und -Warnungen, Fehlerpfade, ffmpeg-Ausgabe | `uv run pytest tests/media/test_channels_e.py -q` → kein Treffer (roh, URL, Base64, Hex, HTML, JSON) in `logs/`, `state/`, `data/`, Namen, stdout, stderr |
 | 13 | Dockerfile: `ffmpeg` (`ARG FFMPEG_VERSION`, `--no-install-recommends`) im Runtime-Image; README: Videos, Dauer, Platz | `docker compose build` → 0; `docker compose run --rm --entrypoint /usr/bin/which sync ffmpeg` → Pfad; `… which sync deno node bun qjs` → Exit 1, leer; `check_dockerfile_style.sh Dockerfile` → `ok` |
 | 14 | Gesamtlauf | `uv run pytest -q` → grün, ohne Netz; Laufzeit der Medientests < 60 s |
 
@@ -616,7 +616,7 @@ Auch Fehler beim Schließen einer Zwischenantwort schließen das neue Ziel ohne 
 |---|---|
 | Ohne JS-Runtime fehlen live Formate oder YouTube sperrt `visionos` (E-3) | Fehler je Video, Rest läuft; Live-Check F. Ausweg nur nach Nutzerentscheidung F9: `deno` ohne `--allow-net` (yt-dlp setzt `--no-remote`, `--cached-only`, `--no-npm`, `deno.py` Z. 37 ff.); das ändert Policy §1.9 und die Netzpfad-Tabelle, reviewpflichtig |
 | Live leitet YouTube auf `consent.youtube.com` um, weil kein `SOCS`-Cookie gesendet wird | Policy lehnt ab (gewollt); Video fehlt, Fehler im Log; O12 klärt im Live-Check |
-| `googlevideo` leitet auf einen anderen `*.googlevideo.com`-Host um | Ziel hat keine Herkunft → abgelehnt. Belegt der Live-Check das, kommt ein Herkunftseintrag aus der Y3-Antwort hinzu (Änderung an `regeln.py`, reviewpflichtig) |
+| `googlevideo` leitet auf einen anderen `*.googlevideo.com`-Host um | Ziel hat keine Herkunft → abgelehnt. Belegt der Live-Check das, kommt ein Herkunftseintrag aus der Y3-Antwort hinzu (Änderung an `rules.py`, reviewpflichtig) |
 | Synthetischer Mock weicht vom echten Verkehr ab (E-2) | Felder aus dem Parser der gepinnten Version; der Live-Check im Log zeigt jede Ablehnung mit Regel-ID; ein yt-dlp-Update braucht einen neuen Nachweis |
 | Lange Kodierung sprengt das Lauffenster; wenige Kerne | Timeout aus der Dauer; Kodierung ohne neuen Download im nächsten Lauf; Dauer im Log; G entscheidet über den Zeitplan |
 | Platte voll durch Teildateien und Temp | Teildatei nach Erfolg löschen; verwaiste Teildateien räumt G auf (nur `state/teile/`) |
@@ -708,12 +708,12 @@ Lookup aus gespeichertem Zielpfad und Quellidentität erreichbar; deren opake Sc
 stabil. Format-, Validator-, Hash-, Pfad- und Secretguards bleiben erforderlich, fremde Quellen,
 andere Ziele und mehrdeutige Treffer werden nicht übernommen.
 
-Der Orchestrator hat den Scope ausdrücklich auf `medien/sync.py`, den privaten Teil-Lookup
-in `medien/download.py` und zugehörige Regressionen begrenzt. Öffentliche APIs, Stateformat
+Der Orchestrator hat den Scope ausdrücklich auf `media/sync.py`, den privaten Teil-Lookup
+in `media/download.py` und zugehörige Regressionen begrenzt. Öffentliche APIs, Stateformat
 und A bleiben unverändert. Produktive Drei-Lauf-Proben in
-`tests/quellen/panda/test_review_regressionen.py` prüfen beide Kurse, Queue und Teil-Cleanup,
+`tests/sources/panda/test_review_regressions.py` prüfen beide Kurse, Queue und Teil-Cleanup,
 Bytes/mtime sowie getrennte Request-/Body-/Kodierzähler auch nach Encoderfehler; die gezielten
-Ressourcen-/Validator-/Guard-Gegenfälle stehen in `tests/medien/test_download.py`.
+Ressourcen-/Validator-/Guard-Gegenfälle stehen in `tests/media/test_download.py`.
 
 Die ergänzende B-Re-Reviewkorrektur APB-R6 sperrt im selben privaten Lookup den
 Standardschlüssel, wenn dieser nach einer Bewegung einem anderen Ziel gehört.

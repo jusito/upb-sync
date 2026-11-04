@@ -55,20 +55,20 @@ Regel, Löschentscheidung, Zeitplan sonntags (G); Live-Login (F); `config/kurse.
 ```
 config/fristen-regeln.yaml          Regelmenge Stand 2026-10-27 (Notizen §7), geprueft-Datum
 src/panda_sync/
-  quellen/paul_login.py             OIDC-Kette, Formularprüfung, Sitzungsnummer → Kontext + Register
-  quellen/paul_seiten.py            Seitentyp und Version, EXAMREGISTRATION, Exportformular, Exportlink
-  quellen/paul_ics.py               UTF-16LE, VTIMEZONE-Prüfung, VEVENTs (naive Ortszeit); Lesen über C `termine/ics.py`
-  quellen/paul.py                   PaulQuelle: Ablauf, Bereiche, Abbildung auf C-Termine
-  quellen/uni_web_seiten.py         W1 → Semesterzeilen; W2 → Hash der Panels 4 und 5
-  quellen/uni_web.py                UniWebQuelle: W1, W2, Regeln berechnen, Abbildung
-  fristen/regeldatei.py             YAML laden und validieren
-  fristen/feiertage.py              NRW-Feiertage (Osterformel), naechster_werktag
-  fristen/berechnung.py             Regeln → (Datum, Uhrzeit|None)-Paare je Semester; T−2
-  ausgabe/fehler.py                 + Codes aus §2.4
+  sources/paul_login.py             OIDC-Kette, Formularprüfung, Sitzungsnummer → Kontext + Register
+  sources/paul_pages.py            Seitentyp und Version, EXAMREGISTRATION, Exportformular, Exportlink
+  sources/paul_ics.py               UTF-16LE, VTIMEZONE-Prüfung, VEVENTs (naive Ortszeit); Lesen über C `events/ics.py`
+  sources/paul.py                   PaulQuelle: Ablauf, Bereiche, Abbildung auf C-Termine
+  sources/uni_web_pages.py         W1 → Semesterzeilen; W2 → Hash der Panels 4 und 5
+  sources/uni_web.py                UniWebQuelle: W1, W2, Regeln berechnen, Abbildung
+  deadlines/rule_file.py             YAML laden und validieren
+  deadlines/holidays.py              NRW-Feiertage (Osterformel), naechster_werktag
+  deadlines/calculation.py             Regeln → (Datum, Uhrzeit|None)-Paare je Semester; T−2
+  output/errors.py                 + Codes aus §2.4
 tests/fixtures/paul/  tests/fixtures/uniweb/   anonymisiert (D29), §2.3
-tests/quellen/  tests/fristen/  tests/test_fixtures_anonym.py
-tests/hilfen/paul_mock.py           eigene Routen-Datei (D51): PRGNAME und Body; Platzhalter zur Laufzeit
-tests/hilfen/testserver.py          unverändert; vorhandene callable Route aus AP E verwendet
+tests/sources/  tests/deadlines/  tests/test_fixtures_anonymous.py
+tests/helpers/paul_mock.py           eigene Routen-Datei (D51): PRGNAME und Body; Platzhalter zur Laufzeit
+tests/helpers/testserver.py          unverändert; vorhandene callable Route aus AP E verwendet
 ```
 
 Parser liefern einfache Rohdatensätze (`SitzungRoh`, `PruefungRoh`, `SemesterZeile`,
@@ -77,7 +77,7 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
 
 ### 2.1 Abläufe
 
-- **Login:** A1 (feste URL aus `regeln.py`) → `redirect` → A2 → Formular lesen: Felder genau
+- **Login:** A1 (feste URL aus `rules.py`) → `redirect` → A2 → Formular lesen: Felder genau
   `ReturnUrl`, `CancelUrl`, `Username`, `Password`, `RememberLogin`, `button`,
   `__RequestVerificationToken`, sonst `paul_login_formular` vor A3 → A3 (`RememberLogin=false`)
   → 302 → A4 → 302 → C1 → `refresh` über `client.ziel(art="refresh")` → C2 `STARTPAGE_DISPATCH`
@@ -99,7 +99,7 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
   C5 → `a.img_arrowRight[href*="filetransfer.exe"]` → `merke_link(Herkunft(regel="C5"))`, Link
   ins Register → C7 (`inhalt(max_bytes=2 MiB)`, `text/calendar`). `Content-Disposition` wird
   nie gelesen. Zielmonat nicht angeboten → Monat unvollständig (`paul_monat_fehlt`).
-- **ICS:** UTF-16LE ohne BOM (BOM toleriert) dekodieren, dann C `termine/ics.py`. Gültig nur
+- **ICS:** UTF-16LE ohne BOM (BOM toleriert) dekodieren, dann C `events/ics.py`. Gültig nur
   mit `BEGIN/END:VCALENDAR` und `VTIMEZONE` `CampusNetZeit` genau nach Europe/Berlin (STANDARD
   `-1SU` Okt. 03:00 +0200→+0100, DAYLIGHT `-1SU` März 02:00 +0100→+0200), sonst `ics_zeitzone`
   bzw. `ics_ungueltig` (H1). `DTSTART`/`DTEND` nur mit `TZID=CampusNetZeit`, andere Formen
@@ -129,7 +129,7 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
 
 ### 2.2 Schnittstelle zu C (schmal; nach [AP-C.md](AP-C.md) §2.1, Entwurf vom selben Tag)
 
-D nutzt aus `panda_sync.termine` nur dies, und nur in `paul.py`, `uni_web.py`, `paul_ics.py`:
+D nutzt aus `panda_sync.events` nur dies, und nur in `paul.py`, `uni_web.py`, `paul_ics.py`:
 
 | C-Modul | D nutzt | wofür |
 |---|---|---|
@@ -223,17 +223,17 @@ Vorher (D52): C und E sind auf `main` gemergt; Branch auf aktuellem `main`; `git
 
 | # | Schritt (zuerst Test rot, dann Code) | Prüfung → erwartet |
 |---|---|---|
-| 1 | Fixtures erzeugen (§2.3); `test_fixtures_anonym.py`: jede Ziffernfolge ≥ 12 ist `0{14}1` oder `999\d{12}`; kein `filetransfer.exe?` außer `{{FILETRANSFER}}`; keine `mailto:`; keine `-N` mit 15 Ziffern außer der anonymen; Template-Kommentare vorhanden; das A2-Fixture trägt die Markierung „rekonstruiert“ | `uv run pytest tests/test_fixtures_anonym.py -q` → grün; `grep -rniFf .local/agents/commit-denylist.txt tests/fixtures/` → leer; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
-| 2 | `fristen/feiertage.py`: Feiertage 2024, 2026, 2027 als Liste; `naechster_werktag` für Sa, So, Ostermontag | `uv run pytest tests/fristen/test_feiertage.py -q` → grün; 2026-08-15 → 2026-08-17, 2024-04-01 → 2024-04-02 |
-| 3 | `fristen/regeldatei.py` und `config/fristen-regeln.yaml`; `uv add pyyaml==<aktuell, Wheel cp314>` | `uv run pytest tests/fristen/test_regeldatei.py -q` → grün: echte Datei lädt, jeder `uhrzeiten`-Eintrag hat `beleg`; unbekannter Schlüssel, nur eine Uhrzeit, fehlender Beleg, doppelte ID, Zyklus → `regeln_ungueltig` |
-| 4 | `fristen/berechnung.py` (T-13) | `uv run pytest tests/fristen/test_berechnung.py -q` → grün mit den Werten aus §4 „Regeln“ |
-| 5 | `uni_web_seiten.py` mit `beautifulsoup4` (`uv add`, falls B noch fehlt); Namen aus `Wintersemester 2026/27`, `Vorschau Sommersemester 2027`, `WS 2026/27` über C `semester` | `uv run pytest tests/quellen/test_uni_web_seiten.py -q` → WS 2026/27 und SS 2027 mit je 3 bzw. 2 Zeilen; `–` und `-`; kaputtes Datum, fehlende Tabelle → Fehler; W2-Hash ändert sich nur mit Panel 4/5 |
-| 6 | `quellen/paul_ics.py` auf C `termine/ics.py` | `uv run pytest tests/quellen/test_paul_ics.py -q` → 12 Sitzungen mit `LOCATION`; gefaltete Zeile, Escapes, BOM; leerer Kalender = 0; fremde `VTIMEZONE`, `TZID` ≠ CampusNetZeit, fehlendes `END:VCALENDAR` → Fehler |
-| 7 | `quellen/paul_seiten.py` (`beautifulsoup4`, Namen über C `semester`) | `uv run pytest tests/quellen/test_paul_seiten.py -q` → 8 Prüfungen unter 6 LVs, 4 mit `k.Terminbuchung`; Semesteroptionen mit `selected`; Exportformular, Exportlink; in keinem Ergebnis ein `REGEXAM`-, `EXAMUNREG`- oder `EXAMDETAILS`-Link; doppelte Bezeichnung je LV → `paul_pruefung_id_kollision`; Tabelle ohne `tbdata` und bekanntes Template mit fremder Zeilenstruktur → `paul_pruefungen_unbekannt` |
-| 8 | `quellen/paul_login.py` und `tests/hilfen/paul_mock.py` (D51). Dispatch über den Erweiterungspunkt in `testserver.py`: `route_funktion(fn)`, `fn(Aufzeichnung) → Route | None`, vor den festen Routen gefragt. Wie AP-E §2 („Route als Funktion der Anfrage“); E merged nach D52 zuerst und baut ihn, D nutzt ihn und ergänzt höchstens, was fehlt. Unterklasse allein reicht nicht, weil `_bearbeite` die Routen im inneren Handler sucht | `uv run pytest tests/quellen/test_paul_login.py -q` → Requestfolge genau A1, A2, A3, A4, C1, C2, C2; Fälle aus §4 „Login“ |
-| 9 | `paul.py`, `uni_web.py`: `bereite_*_vor`/`schreibe_*`, Abbildung auf C, Teilquellen, Bereiche, T−2, LV-Zuordnung, State | `uv run pytest tests/quellen/test_paul_quelle.py tests/quellen/test_uni_web_quelle.py -q` → grün; `bereite_*_vor` schreibt nichts (Verzeichnis-Hash gleich); State-Kopie und `data/` byte-gleich |
-| 10 | Ende-zu-Ende über die CLI im Unterprozess gegen den Mock, mit Secret-Scan (Hilfen aus AP A Schritt 9) | `uv run pytest tests/quellen/test_ende_zu_ende_d.py -q` → `--quelle uni-web` Exit 0; `--quelle paul` Exit 0; Fälle aus §4 „S3“ und „Bereiche“ |
-| 11 | Gesamtsuite, Architektur, Doku | `uv run pytest -q` → grün ohne Netz; `tests/test_architektur.py` unverändert grün; README-Abschnitt Regeldatei; Notizen §1 PAUL/Uni-Web und §7 auf diesen Plan verwiesen |
+| 1 | Fixtures erzeugen (§2.3); `test_fixtures_anonymous.py`: jede Ziffernfolge ≥ 12 ist `0{14}1` oder `999\d{12}`; kein `filetransfer.exe?` außer `{{FILETRANSFER}}`; keine `mailto:`; keine `-N` mit 15 Ziffern außer der anonymen; Template-Kommentare vorhanden; das A2-Fixture trägt die Markierung „rekonstruiert“ | `uv run pytest tests/test_fixtures_anonymous.py -q` → grün; `grep -rniFf .local/agents/commit-denylist.txt tests/fixtures/` → leer; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
+| 2 | `deadlines/holidays.py`: Feiertage 2024, 2026, 2027 als Liste; `naechster_werktag` für Sa, So, Ostermontag | `uv run pytest tests/deadlines/test_holidays.py -q` → grün; 2026-08-15 → 2026-08-17, 2024-04-01 → 2024-04-02 |
+| 3 | `deadlines/rule_file.py` und `config/fristen-regeln.yaml`; `uv add pyyaml==<aktuell, Wheel cp314>` | `uv run pytest tests/deadlines/test_rule_file.py -q` → grün: echte Datei lädt, jeder `uhrzeiten`-Eintrag hat `beleg`; unbekannter Schlüssel, nur eine Uhrzeit, fehlender Beleg, doppelte ID, Zyklus → `regeln_ungueltig` |
+| 4 | `deadlines/calculation.py` (T-13) | `uv run pytest tests/deadlines/test_calculation.py -q` → grün mit den Werten aus §4 „Regeln“ |
+| 5 | `uni_web_pages.py` mit `beautifulsoup4` (`uv add`, falls B noch fehlt); Namen aus `Wintersemester 2026/27`, `Vorschau Sommersemester 2027`, `WS 2026/27` über C `semester` | `uv run pytest tests/sources/test_uni_web_pages.py -q` → WS 2026/27 und SS 2027 mit je 3 bzw. 2 Zeilen; `–` und `-`; kaputtes Datum, fehlende Tabelle → Fehler; W2-Hash ändert sich nur mit Panel 4/5 |
+| 6 | `sources/paul_ics.py` auf C `events/ics.py` | `uv run pytest tests/sources/test_paul_ics.py -q` → 12 Sitzungen mit `LOCATION`; gefaltete Zeile, Escapes, BOM; leerer Kalender = 0; fremde `VTIMEZONE`, `TZID` ≠ CampusNetZeit, fehlendes `END:VCALENDAR` → Fehler |
+| 7 | `sources/paul_pages.py` (`beautifulsoup4`, Namen über C `semester`) | `uv run pytest tests/sources/test_paul_pages.py -q` → 8 Prüfungen unter 6 LVs, 4 mit `k.Terminbuchung`; Semesteroptionen mit `selected`; Exportformular, Exportlink; in keinem Ergebnis ein `REGEXAM`-, `EXAMUNREG`- oder `EXAMDETAILS`-Link; doppelte Bezeichnung je LV → `paul_pruefung_id_kollision`; Tabelle ohne `tbdata` und bekanntes Template mit fremder Zeilenstruktur → `paul_pruefungen_unbekannt` |
+| 8 | `sources/paul_login.py` und `tests/helpers/paul_mock.py` (D51). Dispatch über den Erweiterungspunkt in `testserver.py`: `route_funktion(fn)`, `fn(Aufzeichnung) → Route | None`, vor den festen Routen gefragt. Wie AP-E §2 („Route als Funktion der Anfrage“); E merged nach D52 zuerst und baut ihn, D nutzt ihn und ergänzt höchstens, was fehlt. Unterklasse allein reicht nicht, weil `_bearbeite` die Routen im inneren Handler sucht | `uv run pytest tests/sources/test_paul_login.py -q` → Requestfolge genau A1, A2, A3, A4, C1, C2, C2; Fälle aus §4 „Login“ |
+| 9 | `paul.py`, `uni_web.py`: `bereite_*_vor`/`schreibe_*`, Abbildung auf C, Teilquellen, Bereiche, T−2, LV-Zuordnung, State | `uv run pytest tests/sources/test_paul_source.py tests/sources/test_uni_web_source.py -q` → grün; `bereite_*_vor` schreibt nichts (Verzeichnis-Hash gleich); State-Kopie und `data/` byte-gleich |
+| 10 | Ende-zu-Ende über die CLI im Unterprozess gegen den Mock, mit Secret-Scan (Hilfen aus AP A Schritt 9) | `uv run pytest tests/sources/test_end_to_end_d.py -q` → `--quelle uni-web` Exit 0; `--quelle paul` Exit 0; Fälle aus §4 „S3“ und „Bereiche“ |
+| 11 | Gesamtsuite, Architektur, Doku | `uv run pytest -q` → grün ohne Netz; `tests/test_architecture.py` unverändert grün; README-Abschnitt Regeldatei; Notizen §1 PAUL/Uni-Web und §7 auf diesen Plan verwiesen |
 
 ## 4. Abbildung Spec und Policy → Tests
 
@@ -286,7 +286,7 @@ Der Adapter versucht es nicht (keine Logzeile mit `policy_verboten`).
 | PAUL-Update ändert Templates | Template-Kommentar als Seitentyp (H1), Versionswarnung; Fixtures je Seite |
 | Sitzung läuft mitten im Lauf ab | Seite als Login erkannt → Bereich unvollständig; kein neuer Login |
 | Mehrere C5 ohne erneutes C4 scheitern (O-D2) | Monat unvollständig, Bestand bleibt; Live-Check in F |
-| Fixtures tragen Namen oder Sitzungsdaten | Skript ersetzt, `test_fixtures_anonym.py`, Denylist, Pre-Commit-Hook; Werte zur Laufzeit |
+| Fixtures tragen Namen oder Sitzungsdaten | Skript ersetzt, `test_fixtures_anonymous.py`, Denylist, Pre-Commit-Hook; Werte zur Laufzeit |
 | Pre-Commit-Hook meldet Testdaten (`-N` + 15 Ziffern) | Platzhalter, gekürzte Semester-IDs, `-N…` zur Laufzeit gebildet |
 | Regel falsch gelesen (Bezug, Verschiebung) | Abgleich mit den Beispielen der Seite (T-13), `verbindlich: false`, `geprueft`-Warnung |
 | `zoneinfo` findet `Europe/Berlin` im Image nicht | regelt C (C-7, AP-C Schritt 11); D verlässt sich darauf |
@@ -309,7 +309,7 @@ Der Adapter versucht es nicht (keine Logzeile mit `policy_verboten`).
 - `uv run pytest -q` ist grün, ohne Netz; jeder Fall aus §4 hat einen Test.
 - Im Ende-zu-Ende-Test ist die Requestliste genau die erwartete; kein Request auf einen
   verbotenen `PRGNAME`; höchstens ein A3.
-- Fixtures bestehen `test_fixtures_anonym.py`, Denylist-Grep und Pre-Commit-Hook ohne `--no-verify`.
+- Fixtures bestehen `test_fixtures_anonymous.py`, Denylist-Grep und Pre-Commit-Hook ohne `--no-verify`.
 - `config/fristen-regeln.yaml` ergibt für WS 26/27 die Beispieldaten (Notizen §7).
 - Commits nach Conventional Commits (`feat(paul):`, `feat(uni-web):`, `feat(fristen):`, `test:`,
   `docs:`) mit Attributionszeile; `.local/agents/plan.md` aktualisiert; Notizen §1 PAUL/Uni-Web
@@ -319,7 +319,7 @@ Der Adapter versucht es nicht (keine Logzeile mit `policy_verboten`).
 
 Die Umsetzung nutzt C und den aus E vorhandenen Erweiterungspunkt: Routenwerte können
 `fn(Aufzeichnung) → Route` sein. PAUL registriert seine eigenen Funktionen in
-`tests/hilfen/paul_mock.py`; der gemeinsame Handler bleibt unverändert. Parser-Pins:
+`tests/helpers/paul_mock.py`; der gemeinsame Handler bleibt unverändert. Parser-Pins:
 `beautifulsoup4==4.15.0`, `PyYAML==6.0.3` (offizielle PyPI-Metadaten und CP314-Wheels geprüft).
 Bis AP G übergeben die produktiven Adapter keine Löschfreigaben. Die freigegebene Übergabe
 liefert einen staged Snapshot; Commit und Merge erfolgen ausschließlich beim Hauptagenten.
@@ -334,36 +334,36 @@ vorhandenen öffentlichen Snapshots vom 2026-10-27; nur Tabellen beziehungsweise
 Fristenpanels wurden übernommen. Für die Umsetzung gab es keine neuen Uni-Requests.
 
 Die Fälle aus §4 werden durch folgende Tests einschließlich Gegenproben abgedeckt
-(unter `tests/quellen/`, sofern nicht anders angegeben):
+(unter `tests/sources/`, sofern nicht anders angegeben):
 
 | Matrixbereich | konkrete Prüfung |
 |---|---|
-| S1, genaue Requests, verbotene Ziele | `test_ende_zu_ende_d.py::test_cli_ganzlauf_und_secretkanäle`, `test_paul_quelle.py::test_request_monate_semester_und_keine_aktionslinks` |
-| Verbotene Links nie gemerkt, C6 gesperrt | `test_paul_quelle.py::test_c7_ohne_c5_delta_null_und_verbotene_links_nie_gemerkt` |
-| C7 nur aus demselben Lauf und nach C5 | `test_paul_quelle.py::test_c7_herkunft_nur_im_selben_lauf`, `test_c7_ohne_c5_delta_null_und_verbotene_links_nie_gemerkt` |
-| N-18, A3 nur einmal, Timeout, späteres W1 | `test_paul_login.py::test_a3_timeout_bricht_lauf_ab_kein_zweiter_versuch`, `test_ende_zu_ende_d.py::test_loginabbruch_verhindert_nachfolgendes_w1` |
-| Formular, Kette, Netzfehler, Sessionwiderspruch | `test_paul_login.py::test_login_gegenproben`, `test_netzfehler_ausserhalb_a3_kein_laufabbruch`, `test_fremdes_a4_ziel_nach_a3_abbruch_vor_dem_get` |
-| Frischer Login, Register und RememberLogin | `test_paul_login.py::test_login_genaue_kette_und_secrets` |
-| S3 alle Kanäle, Kodierungsvarianten, Dateinamen | `test_ende_zu_ende_d.py::test_cli_ganzlauf_und_secretkanäle` mit gemeinsamem `SecretRegister`-Scanner |
-| IDs, Vorbehalte, Zeiten, Orte | `test_paul_quelle.py::test_readonly_prepare_c_zeit_modell_ids_und_orte`, `test_uni_web_quelle.py::test_prepare_pur_und_state_nutzdatei_gleich` |
-| Eindeutiger/doppelter/fehlender LV-Treffer | `test_paul_quelle.py::test_lv_nur_eindeutig_aus_shortname` |
-| Zeitumstellung, 00:01, unbekanntes Datum, fremde Zone | `test_paul_quelle.py::test_zeitumstellungen_ueber_c`, `test_paul_seiten.py::test_datumsformen`, `test_paul_ics.py::test_strukturelle_gegenproben` |
-| Monats-/Semesterplanung, State oder Ersatz | `test_paul_quelle.py::test_request_monate_semester_und_keine_aktionslinks`, `test_state_grenzen_und_frueher_gewaehltes_semester`, `test_monatsgrenze_nach_berliner_ortsdatum` |
-| Fehlender Monat, Teilausfall, legitimes leeres ICS | `test_paul_quelle.py::test_fehler_eines_monats_verhindert_andere_monate_nicht`, `test_teilmonate_loginfehler_und_legitime_nullbestände` |
-| Unbelegte Null-Prüfungsliste, unbekannte Zeilen, Bestand | `test_paul_quelle.py::test_unbelegte_leerliste_erhaelt_pruefungen_und_t2`, `test_paul_seiten.py::test_leer_keine_unbelegte_null_liste_und_kollision` |
-| NRW-Feiertage, feste Tage, Werktage, Bezüge, Folgesemester | `tests/fristen/test_feiertage.py`, `tests/fristen/test_berechnung.py` |
-| Gepflegte WS-Beispiele, SS ohne erfundene Uhrzeiten | `tests/fristen/test_berechnung.py::test_ws_beispiele`, `test_ss_keine_erfundenen_pruefungsuhrzeiten`, `test_ostermontag_verschiebt_tatsaechlichen_bezug` |
-| Strikte Regeldatei, doppelte IDs/Schlüssel, Zyklen, Belege | `tests/fristen/test_regeldatei.py` |
-| Fehlender Pflichtbezug oder Regeldateifehler schützt alles | `test_uni_web_quelle.py::test_regelfehler_kein_teilweises_ersetzen` |
-| Vorschau oder nur aktuelles Semester | `test_uni_web_quelle.py::test_prepare_pur_und_state_nutzdatei_gleich`, `test_nur_aktuelles_semester_ohne_vorschau` |
-| D-6a: PAUL → Uni-Web → weggefallene Prüfung | `test_paul_quelle.py::test_getrennte_laeufe_t2_vollstaendig_neu` |
-| Löschfreigaben für Sitzungen, Prüfungen und Regeln | `test_paul_quelle.py::test_sitzungen_loeschfreigabe_monat_aussen`, `test_pruefungen_und_regeln_brauchen_eigene_loeschfreigabe`, `test_uni_web_quelle.py::test_regel_loeschen_braucht_freigabe` |
-| Außerhalb der Abdeckung, spätes H4 | `test_paul_quelle.py::test_vergangener_monat_und_semester_werden_nicht_gedeckt`, `test_spaete_h4_freigabe_keine_abrufe_keine_loeschung` |
-| Maßgeblicher State, lokale Änderung/Löschung, gesperrt | `test_paul_quelle.py::test_c_state_massgeblich_gesperrt_bleibt` |
-| W2-Änderungswarnung und fehlender Button | `test_uni_web_quelle.py::test_w2_warnung_bis_geprueft_und_unvollstaendige_panels`, `test_uni_web_seiten.py::test_hash_nur_panels_4_5_und_normalisierter_text` |
-| Unbekannte W1-Zeile, Template-/Versionsprüfung, relative Form | `test_uni_web_quelle.py::test_unbekanntes_uniweb_label_als_sonstiges`, `test_paul_quelle.py::test_export_versionswarnungen_bleiben_sichtbar`, `test_paul_seiten.py::test_beobachtetes_relatives_exportziel_und_week_select` |
-| dry-run und Handlauf am Mittwoch | `test_ende_zu_ende_d.py::test_cli_ganzlauf_und_secretkanäle`, `test_uni_web_quelle.py::test_uniweb_dry_run_und_mittwoch` |
-| Fixtureanonymität und Architektur | `tests/test_fixtures_anonym.py`, unveränderte `tests/test_architektur.py`, vollständige gemeinsame Denylist und Pre-Commit-Hook |
+| S1, genaue Requests, verbotene Ziele | `test_end_to_end_d.py::test_cli_full_run_and_secret_channels`, `test_paul_source.py::test_request_months_semester_and_no_action_links` |
+| Verbotene Links nie gemerkt, C6 gesperrt | `test_paul_source.py::test_c7_without_c5_delta_null_and_forbidden_links_never_remembered` |
+| C7 nur aus demselben Lauf und nach C5 | `test_paul_source.py::test_c7_origin_only_in_same_run`, `test_c7_ohne_c5_delta_null_und_verbotene_links_nie_gemerkt` |
+| N-18, A3 nur einmal, Timeout, späteres W1 | `test_paul_login.py::test_a3_timeout_aborts_run_no_second_attempt`, `test_end_to_end_d.py::test_login_abort_prevents_subsequent_w1` |
+| Formular, Kette, Netzfehler, Sessionwiderspruch | `test_paul_login.py::test_login_counter_checks`, `test_netzfehler_ausserhalb_a3_kein_laufabbruch`, `test_fremdes_a4_ziel_nach_a3_abbruch_vor_dem_get` |
+| Frischer Login, Register und RememberLogin | `test_paul_login.py::test_login_exact_chain_and_secrets` |
+| S3 alle Kanäle, Kodierungsvarianten, Dateinamen | `test_end_to_end_d.py::test_cli_full_run_and_secret_channels` mit gemeinsamem `SecretRegister`-Scanner |
+| IDs, Vorbehalte, Zeiten, Orte | `test_paul_source.py::test_readonly_prepare_c_time_model_ids_and_locations`, `test_uni_web_source.py::test_prepare_pure_and_state_payload_file_equal` |
+| Eindeutiger/doppelter/fehlender LV-Treffer | `test_paul_source.py::test_lv_only_unique_from_shortname` |
+| Zeitumstellung, 00:01, unbekanntes Datum, fremde Zone | `test_paul_source.py::test_dst_changes_over_c`, `test_paul_pages.py::test_date_forms`, `test_paul_ics.py::test_structural_counter_checks` |
+| Monats-/Semesterplanung, State oder Ersatz | `test_paul_source.py::test_request_months_semester_and_no_action_links`, `test_state_grenzen_und_frueher_gewaehltes_semester`, `test_monatsgrenze_nach_berliner_ortsdatum` |
+| Fehlender Monat, Teilausfall, legitimes leeres ICS | `test_paul_source.py::test_error_of_one_month_does_not_prevent_other_months`, `test_teilmonate_loginfehler_und_legitime_nullbestände` |
+| Unbelegte Null-Prüfungsliste, unbekannte Zeilen, Bestand | `test_paul_source.py::test_unoccupied_empty_list_keeps_exams_and_t2`, `test_paul_pages.py::test_empty_no_unoccupied_null_listing_and_collision` |
+| NRW-Feiertage, feste Tage, Werktage, Bezüge, Folgesemester | `tests/deadlines/test_holidays.py`, `tests/deadlines/test_calculation.py` |
+| Gepflegte WS-Beispiele, SS ohne erfundene Uhrzeiten | `tests/deadlines/test_calculation.py::test_ws_examples`, `test_ss_keine_erfundenen_pruefungsuhrzeiten`, `test_ostermontag_verschiebt_tatsaechlichen_bezug` |
+| Strikte Regeldatei, doppelte IDs/Schlüssel, Zyklen, Belege | `tests/deadlines/test_rule_file.py` |
+| Fehlender Pflichtbezug oder Regeldateifehler schützt alles | `test_uni_web_source.py::test_rule_error_no_partial_replace` |
+| Vorschau oder nur aktuelles Semester | `test_uni_web_source.py::test_prepare_pure_and_state_payload_file_equal`, `test_nur_aktuelles_semester_ohne_vorschau` |
+| D-6a: PAUL → Uni-Web → weggefallene Prüfung | `test_paul_source.py::test_separate_runs_t2_complete_new` |
+| Löschfreigaben für Sitzungen, Prüfungen und Regeln | `test_paul_source.py::test_sessions_deletion_release_month_outer`, `test_pruefungen_und_regeln_brauchen_eigene_loeschfreigabe`, `test_uni_web_source.py::test_rule_delete_needs_release` |
+| Außerhalb der Abdeckung, spätes H4 | `test_paul_source.py::test_past_month_and_semester_are_not_covered`, `test_spaete_h4_freigabe_keine_abrufe_keine_loeschung` |
+| Maßgeblicher State, lokale Änderung/Löschung, gesperrt | `test_paul_source.py::test_c_state_authoritative_blocked_stays` |
+| W2-Änderungswarnung und fehlender Button | `test_uni_web_source.py::test_w2_warning_until_checked_and_incomplete_panels`, `test_uni_web_pages.py::test_hash_only_panels_4_5_and_normalized_text` |
+| Unbekannte W1-Zeile, Template-/Versionsprüfung, relative Form | `test_uni_web_source.py::test_unknown_uniweb_label_as_other`, `test_paul_source.py::test_export_version_warnings_stay_visible`, `test_paul_pages.py::test_observed_relative_export_destination_and_week_select` |
+| dry-run und Handlauf am Mittwoch | `test_end_to_end_d.py::test_cli_full_run_and_secret_channels`, `test_uni_web_source.py::test_uniweb_dry_run_and_wednesday` |
+| Fixtureanonymität und Architektur | `tests/test_fixtures_anonymous.py`, unveränderte `tests/test_architecture.py`, vollständige gemeinsame Denylist und Pre-Commit-Hook |
 
 Die offenen Fakten O-D1–O-D6 bleiben unverändert für F. Die Tests sind kein Nachweis eines
 Live-Logins, einer leeren echten Prüfungsliste oder der mehrfachen echten C5-Nutzung.

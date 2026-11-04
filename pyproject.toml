@@ -13,7 +13,7 @@ dependencies = [
 
 [project.scripts]
 panda-sync = "panda_sync.cli:main"
-encode-videos = "panda_sync.medien.kodierdienst:main"
+encode-videos = "panda_sync.media.encoding_service:main"
 
 [dependency-groups]
 dev = [

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from panda_sync.storage.storage import SecretInOutput, PathInvalid
 from panda_sync.storage.state import load
 from panda_sync.output.errors import ErrorCode
-from panda_sync.media import encoding as kodierung
+from panda_sync.media import encoding
 from panda_sync.media.job import Kind, MediaResult
 from panda_sync.media.download import Download, Loader, MediaError, read
 from panda_sync.media.folders import raw_destination, reserve
@@ -146,7 +146,7 @@ def process(links, environment) -> MediaResult:
                         before = run.youtube[vid]
                         if isinstance(before, str):
                             # Open source: another target without duplicates in `kopien` (plan §7.1).
-                            if kodierung.add_copy(loader, before, destination, link.kurs, link.cmid):
+                            if encoding.add_copy(loader, before, destination, link.kurs, link.cmid):
                                 pending.add(destination)
                             else:
                                 dateien.add(destination)
@@ -164,12 +164,12 @@ def process(links, environment) -> MediaResult:
                     run.youtube[vid] = destination
                 elif u.dry_run:
                     u.storage.planned.append(("kodiere", destination))
-                elif kodierung.confirm_byte_identical(loader, downloads, destination, versions):
+                elif encoding.confirm_byte_identical(loader, downloads, destination, versions):
                     dateien.add(destination)
                     run.youtube[vid] = destination
                 else:
                     audio = next((s.get("acodec", "") for s in reversed(spuren) if s.get("acodec") != "none"), "")
-                    run.youtube[vid] = kodierung.enqueue(
+                    run.youtube[vid] = encoding.enqueue(
                         loader, downloads, destination, kurs=link.kurs, cmid=link.cmid,
                         audio="copy" if audio.startswith("mp4a") else "aac", duration=info.get("duration"),
                         spuren=versions)
@@ -205,7 +205,7 @@ def process(links, environment) -> MediaResult:
             video = r.video or link.kind in (Kind.VIDEO, Kind.VIMP)
             if r.job is not None:
                 # Open job with a matching raw file: it stays; repeated secret check read-only.
-                kodierung.check_job(loader, r.job)
+                encoding.check_job(loader, r.job)
                 pending.add(destination)
                 continue
             if r.unchanged and video and not loader.entry(destination).kodiert:
@@ -213,7 +213,7 @@ def process(links, environment) -> MediaResult:
                 match = None if u.dry_run else loader.job_match(destination, r.quellpfad, (r.quellidentitaet,),
                                                                        r.version)
                 if match is not None:
-                    kodierung.check_job(loader, match[0])
+                    encoding.check_job(loader, match[0])
                     pending.add(destination)
                     continue
                 loader._prepare_reencoding(r, destination)
@@ -223,7 +223,7 @@ def process(links, environment) -> MediaResult:
                 if u.dry_run:
                     u.storage.planned.append(("kodiere", destination))
                 else:
-                    kodierung.enqueue(loader, [r], destination, kurs=link.kurs, cmid=link.cmid, duration=duration)
+                    encoding.enqueue(loader, [r], destination, kurs=link.kurs, cmid=link.cmid, duration=duration)
                     pending.add(destination)
             else:
                 step = "medien_bestaetigung"

@@ -41,25 +41,25 @@ pyproject.toml  uv.lock  .python-version  .dockerignore  Dockerfile  compose.yam
 scripts/deploy/prepare_host_dirs.sh   Host-Verzeichnisse mit passender UID anlegen
 src/panda_sync/
   cli.py          argparse, Quellenauswahl, Exit-Code, oberster Fehlerfang
-  lauf.py         Lauf-ID, Bereiche (vollständig | unvollständig | zurückgestellt) → Exit-Code
-  quellen/        basis.py (Protokoll Quelle), panda.py, paul.py, uni_web.py (leer)
+  run.py         Lauf-ID, Bereiche (vollständig | unvollständig | zurückgestellt) → Exit-Code
+  quellen/        base.py (Protokoll Quelle), panda.py, paul.py, uni_web.py (leer)
   netz/
-    regeln.py     Policy als Daten: Regeltabelle P1–Y3, P11-Funktionen, Verbotsliste
+    rules.py     Policy als Daten: Regeltabelle P1–Y3, P11-Funktionen, Verbotsliste
     policy.py     prüfe(request, kontext) → Erlaubt(regel) | Abgelehnt(regel|None, fehler)
-    kontext.py    Laufzustand: Fakten, Herkunft von URLs, Login-Zähler, Abbruch
+    context.py    Laufzustand: Fakten, Herkunft von URLs, Login-Zähler, Abbruch
     client.py     PolicyClient: prüfen → senden → loggen; Redirect-Schritt; Cookies je Host
     transport.py  einzige Stelle mit httpx; nimmt nur GepruefterRequest
-    unterprozess.py  Schnittstellen ffmpeg (ohne Netz) und yt-dlp (Request-Handler)
-  geheim/         zugang.py (Secret-Datei, maskiertes repr), register.py (Secrets und Kodierungen finden)
-  ausgabe/        log.py (JSON Lines, Positivliste), fehler.py (Katalog, ort), links.py (spec.md §7.1)
+    subprocesses.py  Schnittstellen ffmpeg (ohne Netz) und yt-dlp (Request-Handler)
+  geheim/         credentials.py (Secret-Datei, maskiertes repr), register.py (Secrets und Kodierungen finden)
+  ausgabe/        log.py (JSON Lines, Positivliste), errors.py (Katalog, ort), links.py (spec.md §7.1)
   ablage/
-    pfade.py      Bereinigung, ID-Suffix, NN, 120 Byte, Kollision (Notizen §2)
-    ablage.py     einziger Schreibweg: data/ atomar, abgaben/ nur anlegen, Index nach ID
+    paths.py      Bereinigung, ID-Suffix, NN, 120 Byte, Kollision (Notizen §2)
+    storage.py     einziger Schreibweg: data/ atomar, abgaben/ nur anlegen, Index nach ID
     state.py      State-Schema (Notizen §4) und atomares Schreiben
 tests/            conftest.py (Netzsperre, lokaler Server), je Modul ein Ordner, fixtures/ (D29)
 ```
 
-**Begründung:** Je Verantwortung ein Modul. Nur `netz/transport.py` hat Netzzugriff, also gilt
+**Begründung:** Je Verantwortung ein Modul. Nur `net/transport.py` hat Netzzugriff, also gilt
 „nichts ohne Prüfung“ strukturell. Der Architekturtest verbietet außerhalb davon nur
 Netzzugriff: `httpx.Client`, `AsyncClient`, `HTTPTransport`, `httpx.get/post/stream`,
 `socket`, `urllib.request`, `http.client`. Ein Import von `httpx.Request` als Typ ist erlaubt.
@@ -212,15 +212,15 @@ Vorher: `git config core.hooksPath` liefert `.githooks`; Worktree auf Branch `ap
 | # | Schritt (zuerst Test rot, dann Code) | Prüfung → erwartet |
 |---|---|---|
 | 1 | Projekt: `pyproject.toml`, `uv lock`, Paket- und Testskelett, `conftest.py` mit Netzsperre (`socket.connect` nur zu 127.0.0.1) und Smoke-Test | `uv run pytest -q` → `1 passed`; `uv run python -c "import panda_sync"` → Exit 0 |
-| 2 | `ausgabe/` und `geheim/register.py`: Positivliste, Fehlerkatalog, Kodierungsvarianten | `uv run pytest tests/ausgabe tests/geheim -q` → grün; Test „unbekanntes Feld“ und „Base64-Secret“ zuerst rot gesehen |
-| 3 | `netz/regeln.py` und `policy.py`: allgemeine Regeln §1.1–§1.11 und die Tabelle; Doku-Abgleich (IDs aus `request-policy.md` per Regex `^\| ([PVACWY]\d+) \|` = IDs im Code) | `uv run pytest tests/netz/test_policy*.py -q` → grün; Meta-Test: jede ID hat einen Fall „erlaubt“ und einen „abgelehnt“, außer gesperrten (P12, C6) |
-| 4 | `kontext.py`: Bedingungen aus §2.2, P6-Sperrbedingung (T-04), Abbruch | `uv run pytest tests/netz/test_kontext.py -q` → grün |
-| 5 | `transport.py`, `client.py`, `Antwort`, Weiterleitungsergebnisse; Testserver (`ThreadingHTTPServer` auf 127.0.0.1, zeichnet jeden Request auf; Test-Transport biegt `https://<host>` auf den Server um und lässt `Host` stehen) | `uv run pytest tests/netz/test_client.py tests/netz/test_uebergaenge.py -q` → grün; jeder Abgelehnt-Fall aus §4 mit Transportdelta 0 und Logzeile mit `regel` und `fehler`; Timeout → `NetzFehler` ohne URL; nach `with` ist die Verbindung geschlossen |
-| 6 | `unterprozess.py`: Protokolle und Startsperre | Test: `ffmpeg` ohne `-protocol_whitelist file` und mit URL-Eingabe → abgelehnt; `curl` → abgelehnt |
-| 7 | `ablage/`: Pfade, Index, Verschieben, atomares Schreiben, Abgabenschutz, `--dry-run` | `uv run pytest tests/ablage -q` → grün; der Hash über den `abgaben/`-Baum ist nach allen Operationen unverändert |
-| 8 | `cli.py`, `lauf.py`, leere Adapter | `uv run panda-sync --help` → Exit 0, zeigt `--quelle {panda,paul,uni-web}` und `--dry-run`; `--foo` → 4; `--quelle uni-web` → 1 mit `nicht_umgesetzt`; panda ohne Secret → 4 `zugang_fehlt`; Exit-Mapping 0/1/2 als Unit-Test |
-| 9 | Secret-Kanäle Ende-zu-Ende (S3, T-05 Teil A): ein Fake-Adapter nur im Test sendet gegen den Mock mit synthetischen Secrets (zur Laufzeit per `secrets.token_hex` erzeugt) in Cookie, Query, Body, Antwort, `Content-Disposition`, Exception, Markdown-Link, Datei- und Ordnername, Byte-Strom (Secret über eine Chunk-Grenze). Zusätzlich: ein vor dem Start an `httpx`/`httpcore` und Root gehängter `StreamHandler` loggt eine Meldung mit Secret; `warnings.warn` mit Secret; ein Fake-`ffmpeg` im Test-`PATH` schreibt das Secret auf stdout und stderr; Abbruch mitten in `schreibe_strom`. CLI als Unterprozess | `uv run pytest tests/geheim/test_kanaele.py -q` → kein Treffer (roh, URL, Base64, Hex, HTML) in `logs/`, `state/`, `data/`, Datei- und Ordnernamen, Temp-Dateien (Verzeichnis-Scan während und nach dem Lauf), stdout, stderr; Zieldatei mit Secret existiert nicht, `fehler=secret_in_ausgabe` |
-| 10 | Architekturtests (AST): Netzzugriff (Liste in §2) nur in `netz/transport.py`, `subprocess` nur in `netz/unterprozess.py`, `print` nur in `cli.py` (Help), schreibende Dateizugriffe (`open` mit Modus `w`/`a`/`x`/`+`, `write_*`, `os.replace`/`os.rename`/`mkdir`/`unlink`) nur in `ablage/` und `ausgabe/log.py`; lesendes `open` (z. B. `geheim/zugang.py`) erlaubt | `uv run pytest tests/test_architektur.py -q` → grün; ein absichtlich eingefügtes `httpx.Client()` in einer Testkopie wird gemeldet |
+| 2 | `ausgabe/` und `secret/register.py`: Positivliste, Fehlerkatalog, Kodierungsvarianten | `uv run pytest tests/output tests/secret -q` → grün; Test „unbekanntes Feld“ und „Base64-Secret“ zuerst rot gesehen |
+| 3 | `net/rules.py` und `policy.py`: allgemeine Regeln §1.1–§1.11 und die Tabelle; Doku-Abgleich (IDs aus `request-policy.md` per Regex `^\| ([PVACWY]\d+) \|` = IDs im Code) | `uv run pytest tests/net/test_policy*.py -q` → grün; Meta-Test: jede ID hat einen Fall „erlaubt“ und einen „abgelehnt“, außer gesperrten (P12, C6) |
+| 4 | `context.py`: Bedingungen aus §2.2, P6-Sperrbedingung (T-04), Abbruch | `uv run pytest tests/net/test_context.py -q` → grün |
+| 5 | `transport.py`, `client.py`, `Antwort`, Weiterleitungsergebnisse; Testserver (`ThreadingHTTPServer` auf 127.0.0.1, zeichnet jeden Request auf; Test-Transport biegt `https://<host>` auf den Server um und lässt `Host` stehen) | `uv run pytest tests/net/test_client.py tests/net/test_transitions.py -q` → grün; jeder Abgelehnt-Fall aus §4 mit Transportdelta 0 und Logzeile mit `regel` und `fehler`; Timeout → `NetzFehler` ohne URL; nach `with` ist die Verbindung geschlossen |
+| 6 | `subprocesses.py`: Protokolle und Startsperre | Test: `ffmpeg` ohne `-protocol_whitelist file` und mit URL-Eingabe → abgelehnt; `curl` → abgelehnt |
+| 7 | `ablage/`: Pfade, Index, Verschieben, atomares Schreiben, Abgabenschutz, `--dry-run` | `uv run pytest tests/storage -q` → grün; der Hash über den `abgaben/`-Baum ist nach allen Operationen unverändert |
+| 8 | `cli.py`, `run.py`, leere Adapter | `uv run panda-sync --help` → Exit 0, zeigt `--quelle {panda,paul,uni-web}` und `--dry-run`; `--foo` → 4; `--quelle uni-web` → 1 mit `nicht_umgesetzt`; panda ohne Secret → 4 `zugang_fehlt`; Exit-Mapping 0/1/2 als Unit-Test |
+| 9 | Secret-Kanäle Ende-zu-Ende (S3, T-05 Teil A): ein Fake-Adapter nur im Test sendet gegen den Mock mit synthetischen Secrets (zur Laufzeit per `secrets.token_hex` erzeugt) in Cookie, Query, Body, Antwort, `Content-Disposition`, Exception, Markdown-Link, Datei- und Ordnername, Byte-Strom (Secret über eine Chunk-Grenze). Zusätzlich: ein vor dem Start an `httpx`/`httpcore` und Root gehängter `StreamHandler` loggt eine Meldung mit Secret; `warnings.warn` mit Secret; ein Fake-`ffmpeg` im Test-`PATH` schreibt das Secret auf stdout und stderr; Abbruch mitten in `schreibe_strom`. CLI als Unterprozess | `uv run pytest tests/secret/test_channels.py -q` → kein Treffer (roh, URL, Base64, Hex, HTML) in `logs/`, `state/`, `data/`, Datei- und Ordnernamen, Temp-Dateien (Verzeichnis-Scan während und nach dem Lauf), stdout, stderr; Zieldatei mit Secret existiert nicht, `fehler=secret_in_ausgabe` |
+| 10 | Architekturtests (AST): Netzzugriff (Liste in §2) nur in `net/transport.py`, `subprocess` nur in `net/subprocesses.py`, `print` nur in `cli.py` (Help), schreibende Dateizugriffe (`open` mit Modus `w`/`a`/`x`/`+`, `write_*`, `os.replace`/`os.rename`/`mkdir`/`unlink`) nur in `ablage/` und `output/log.py`; lesendes `open` (z. B. `secret/credentials.py`) erlaubt | `uv run pytest tests/test_architecture.py -q` → grün; ein absichtlich eingefügtes `httpx.Client()` in einer Testkopie wird gemeldet |
 | 11 | Container: `Dockerfile`, `.dockerignore`, `compose.yaml`, `prepare_host_dirs.sh`, `README.md` (Start, Secret-Datei, Verzeichnisse, Exit-Codes) | `docker compose config --quiet` → 0; `bash ~/.claude/skills/container-style/scripts/check_dockerfile_style.sh Dockerfile` → `ok`; `shellcheck` und `bash -n` für `prepare_host_dirs.sh` → leer; ohne Argument → 4; ZIEL unter einem Verzeichnis mit `chmod 0555` → 5 |
 | 12 | Abnahme aus frischem Checkout: `git clone <worktree> /tmp/ap-a-frisch`, dort `scripts/deploy/prepare_host_dirs.sh .`, `docker compose build --no-cache` | `docker compose run --rm sync --help` → Exit 0; `docker compose run --rm sync` (kein Secret) → Exit 4, `zugang_fehlt` in `logs/`; `docker compose run --rm --entrypoint id sync` → `uid=1000`; `docker compose run --rm --entrypoint sh sync -c 'command -v uv'` → leer |
 
@@ -311,10 +311,10 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
 1. **Branch:** Umsetzung auf dem Worktree-Branch `worktree-agent-a290a9da698b3236e` statt
    `ap-a-geruest` (Vorgabe des Orchestrators: auf dem Worktree-Branch bleiben).
 2. **Schritte 3 und 4 in einem Test-zuerst-Zyklus:** Die Bedingungen der Policy brauchen den
-   Kontext. Beide Testdateien zuerst geschrieben und rot gesehen, dann `regeln.py`, `policy.py`,
-   `kontext.py`; zwei Commits (Policy mit Kontext, Kontext-Tests).
-3. **Zusätzliche Dateien:** `netz/antwort.py` (Antwort, `NetzFehler`, `AntwortZuGross`; vermeidet
-   einen Importzyklus mit `client.py`). Testhilfen unter `tests/hilfen/` (Fallmatrix aus §4,
+   Kontext. Beide Testdateien zuerst geschrieben und rot gesehen, dann `rules.py`, `policy.py`,
+   `context.py`; zwei Commits (Policy mit Kontext, Kontext-Tests).
+3. **Zusätzliche Dateien:** `net/response.py` (Antwort, `NetzFehler`, `AntwortZuGross`; vermeidet
+   einen Importzyklus mit `client.py`). Testhilfen unter `tests/helpers/` (Fallmatrix aus §4,
    Testserver mit umbiegendem Transport, Fake-Adapter für Schritt 9); pytest mit
    `--import-mode=importlib` und `pythonpath = ["tests"]`.
 4. **`Umgebung` enthält das `SecretRegister`:** Adapter registrieren `sesskey`, Tokens und
@@ -358,7 +358,7 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
      Host gibt es keine `regel` (keine Einschränkung, nur Logging).
 7. **Testdaten und Pre-Commit-Hook:** Der Hook meldet jedes `-N` mit 15 Ziffern als
    PAUL-Session und `password=…` als Zuweisung. Darum ist die Semester-ID im PAUL-Testfall
-   gekürzt (`-N15178`) und die Feldnamen `password`/`Password` stehen in `regeln.py` als
+   gekürzt (`-N15178`) und die Feldnamen `password`/`Password` stehen in `rules.py` als
    Dict-Literal. Kein `--no-verify`.
 8. **`check_dockerfile_style.sh Dockerfile` endet mit 1 ohne Ausgabe.** Ursache im Prüfskript
    (Zeile 46): `grep` ohne Treffer unter `pipefail`, wenn das Dockerfile kein `.sh` referenziert.
@@ -376,7 +376,7 @@ Stand 2026-10-27, Umsetzung durch Subagent im Worktree. Jede Abweichung ist mini
      false`): `bind source path does not exist: …/data`, Exit 1 von Compose; es entsteht kein
      Verzeichnis (vor Review: Docker legte sie als root an).
 10. **Code-Review 1 (Codex), Änderungen über den Plan hinaus:**
-    - `unterprozess.py`: fachlich enge Schnittstelle `FfmpegAufruf(eingabe, ausgabe, audio)` statt
+    - `subprocesses.py`: fachlich enge Schnittstelle `FfmpegAufruf(eingabe, ausgabe, audio)` statt
       freier Argumentliste; die Argumente baut das Modul (D12/D20, Notizen §3), `fuehre_aus`
       prüft vor jedem Start erneut. `aufruf()` und `fuehre_aus()` bekommen Register und Wurzeln.
     - `SecretRegister`: sucht zusätzlich in prozentdekodierter, code-normalisierter und

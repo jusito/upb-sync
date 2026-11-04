@@ -22,7 +22,7 @@ from panda_sync.net.transport import Transport
 
 __all__ = [
     "PolicyClient", "PolicyRejected", "NetError", "ResponseTooLarge", "ReplyWithheld", "Reply",
-    "ChainEnded", "TargetReadOnly", "DestinationRejected",
+    "ChainEnded", "DestinationReadOnly", "DestinationRejected",
 ]
 
 DEFAULT_TIMEOUT = {"connect": 10.0, "read": 60.0, "write": 60.0, "pool": 10.0}
@@ -50,7 +50,7 @@ class ChainEnded:
 
 
 @dataclass(frozen=True)
-class TargetReadOnly:
+class DestinationReadOnly:
     """Target only as data (P5 `url`), not fetched."""
 
     url: str
@@ -170,7 +170,7 @@ class PolicyClient:
                             dauer_ms=duration_ms)
         reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
                        chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
-                       target_read_only=rule.target_read_only,
+                       destination_read_only=rule.destination_read_only,
                        diagnosis=lambda klass: self._net_diagnosis("netz_body", klass, kurs),
                        _y3=rule.id == "Y3",
                        _on_close=self._close_y3_proof if rule.id == "Y3" else None)
@@ -292,9 +292,9 @@ class PolicyClient:
         if from_.chain in _FINAL_DESTINATIONS and self._is_final_destination(destination, *_FINAL_DESTINATIONS[from_.chain]):
             self._log_event(method="GET", host=None, regel=from_.chain, schritt="kette_beendet")
             return ChainEnded(from_.chain)
-        if from_.target_read_only:
+        if from_.destination_read_only:
             self._log_event(method="GET", host=None, regel=from_.rule, schritt="ziel_nur_gelesen")
-            return TargetReadOnly(destination)
+            return DestinationReadOnly(destination)
         try:
             return self.send("GET", destination, kurs=kurs,
                                provenance=Provenance(rule=from_.rule, kind=kind, chain=from_.chain, hop=hop))

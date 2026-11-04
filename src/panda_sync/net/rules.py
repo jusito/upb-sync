@@ -209,7 +209,7 @@ class Rule:
     conditions: tuple = ()
     blocked: ErrorCode | None = None
     final_destination: str | None = None
-    target_read_only: bool = False
+    destination_read_only: bool = False
     equal: tuple[tuple[str, str], ...] = ()
     redirect_307: bool = False
     binds_a4: str | None = None  # Body field whose value becomes the only allowed A4 target
@@ -356,7 +356,7 @@ RULES: tuple[Rule, ...] = (
     _p5("resource", query=schema(id=INT, redirect=optional(Fixed("1")))),
     _p5("folder"),
     _p5("page"),
-    _p5("url", target_read_only=True),
+    _p5("url", destination_read_only=True),
     _p5("assign", conditions=(*_P5_BASE, A1Fulfilled("id"))),
     _p5("vimp"),
     _p5("quiz", blocked=ErrorCode.BLOCKED_D42),

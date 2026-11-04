@@ -4,7 +4,7 @@ import pytest
 
 from helpers.policy_cases import A, A3_FORM, C, P, P7_URL, P9_FORM, SESSION, W, paul
 from panda_sync.output.errors import ErrorCode
-from panda_sync.net.client import ChainEnded, DestinationRejected, TargetReadOnly
+from panda_sync.net.client import ChainEnded, DestinationRejected, DestinationReadOnly
 from panda_sync.net.response import Reply
 
 PANDA = "panda.uni-paderborn.de"
@@ -97,7 +97,7 @@ def test_p5_url_destination_only_read(net):
     with net.client.send("GET", f"{P}/mod/url/view.php?id=104", kurs=1) as reply:
         before = net.state_now()
         result = net.client.redirect(reply, kurs=1)
-    assert result == TargetReadOnly("https://example.org/x")
+    assert result == DestinationReadOnly("https://example.org/x")
     assert net.state_now() == before
     assert all("fehler" not in z for z in net.log_lines())
 

@@ -69,7 +69,7 @@ def _read(iterator_factory, diagnosis=None) -> Iterator[bytes]:
 
 class Reply:
     def __init__(self, response: httpx.Response, *, method: str, url: str, rule: str, chain: str,
-                 provenance: Provenance | None, target_read_only: bool = False, diagnosis=None,
+                 provenance: Provenance | None, destination_read_only: bool = False, diagnosis=None,
                  _y3=False, _on_close=None) -> None:
         self._response = response
         self.method = method
@@ -80,7 +80,7 @@ class Reply:
         self.hop = provenance.hop if provenance is not None else 0
         # Request facts for the resource binding, independent of public metadata.
         self._request_uri, self._request_hop = url, self.hop
-        self.target_read_only = target_read_only
+        self.destination_read_only = destination_read_only
         self._diagnosis = diagnosis
         self._y3 = _y3
         self._on_close = _on_close

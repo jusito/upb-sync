@@ -8,7 +8,7 @@ from panda_sync.storage import state as status
 from panda_sync.storage.storage import PathInvalid, SecretInOutput
 from panda_sync.output.errors import ErrorCode
 from panda_sync.run import Area, AreaStatus
-from panda_sync.media import encoding as kodierung
+from panda_sync.media import encoding
 from panda_sync.media import sync as media
 from panda_sync.net.response import ResponseTooLarge, NetError
 from panda_sync.net.context import Role
@@ -114,7 +114,7 @@ class PandaSource:
                 state = current
         ics, months = self._calendar(s, state, now)
         # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
-        areas.append(kodierung.encoding_state(u, set(self.confirmed_files), pilot=self.kurs is not None))
+        areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.kurs is not None))
         unparsed = PandaEventsRaw(ics, now, months, now, tuple(self._unparsed.values()))
         plan = cal_events.prepare_panda(u, unparsed, PandaDestinations(destinations, short_names, self.boundaries), now=now)
         if self.kurs is not None:

@@ -610,11 +610,11 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     # Sync's view: according to the patched clock the service counts as active.
     from types import SimpleNamespace
     from panda_sync.run import AreaStatus
-    from panda_sync.media import encoding as kodierung
-    monkeypatch.setattr(kodierung, "_now", lambda: creation.time_of_day.now)
+    from panda_sync.media import encoding
+    monkeypatch.setattr(encoding, "_now", lambda: creation.time_of_day.now)
     creation.job(since="2026-11-03T09:30:00.000000Z", destination=DESTINATION.replace("video", "offen"))
     u = SimpleNamespace(storage=creation.storage, log=creation.log, dry_run=False)
-    assert kodierung.encoding_state(u, {980011}).status == AreaStatus.COMPLETE
+    assert encoding.encoding_state(u, {980011}).status == AreaStatus.COMPLETE
     assert creation.steps("kodierung_stand")[-1]["vergleich"] == "dienst_aktiv"
 
 

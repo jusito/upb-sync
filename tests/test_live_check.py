@@ -171,13 +171,13 @@ def test_pure_report_imported_no_transport_or_secret_loader(tmp_path):
     code = """
 import builtins, runpy, sys
 original = builtins.__import__
-def pruefe(name, *args, **kwargs):
-    if name in ('panda_sync.netz.transport','panda_sync.geheim.zugang','panda_sync.cli'):
+def check(name, *args, **kwargs):
+    if name in ('panda_sync.net.transport','panda_sync.secret.credentials','panda_sync.cli'):
         raise AssertionError('Unzulaessiger Import')
     return original(name, *args, **kwargs)
-builtins.__import__ = pruefe
-modul = runpy.run_path(sys.argv[1])
-assert modul['main'](['--quelle','panda','--kurs','980011','--bericht',sys.argv[2]]) == 1
+builtins.__import__ = check
+module_name = runpy.run_path(sys.argv[1])
+assert module_name['main'](['--quelle','panda','--kurs','980011','--bericht',sys.argv[2]]) == 1
 """
     result = subprocess.run([str(Path(os.sys.executable)), '-c', code,
         str(ROOT/'scripts/runtime/live_check.py'), str(tmp_path/'fehlt')],

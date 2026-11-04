@@ -8,7 +8,7 @@ parallel zu E, D52) · Grundlage: [spec.md](../spec.md) §2, §4.1–§4.3, §5.
 
 ## 1. Ziel und Abgrenzung
 
-**Ziel:** (1) ein gemeinsames, getestetes Terminmodell `panda_sync.termine` (Schema von
+**Ziel:** (1) ein gemeinsames, getestetes Terminmodell `panda_sync.events` (Schema von
 `termine.json`/`stundenplan.json`, Zeitmodell, IDs, Abdeckung, Zusammenführung, Lesen und
 Schreiben), das D für PAUL, Uni-Web und Regeln nutzt; (2) PANDA-Termine aus Kalender-ICS,
 Monatsansicht (AJAX) und Aktivitätsdaten der Kursseite, zusammengeführt und je Kurs sowie in
@@ -22,7 +22,7 @@ Health H2/H3, Erstlauf-Regel, Lösch- und Aufbewahrungsentscheidung (G); ICS-Aus
 - C-1 B führt alle PANDA-Requests aus und übergibt Rohdaten nach §2.2; C sendet nichts und sieht
   die Export-URL nie (spec.md §3: nie speichern). B nutzt die Fixtures aus `tests/fixtures/termine/`
   als Mock-Antworten für P10 und P11 (AP-B §5.1); C braucht keine Testserver-Routen (sonst nach D51
-  in `tests/hilfen/termine_routen.py`).
+  in `tests/helpers/termine_routen.py`).
 - C-2 Monatsansicht nur per AJAX `core_calendar_get_calendar_monthly_view` (`courseid=1`, alle Monate in
   einem Batch, Notizen §1). Ihr JSON ist **nicht belegt** (HAR-Eintrag #0 ist die HTML-Ansicht); das
   Fixture folgt dem Moodle-4.5-Exporter und den sechs Events aus #0 [V]. Unbekannte Struktur → Bereich
@@ -55,19 +55,19 @@ Health H2/H3, Erstlauf-Regel, Lösch- und Aufbewahrungsentscheidung (G); ICS-Aus
 ## 2. Dateien und Schnittstellen
 
 ```
-src/panda_sync/termine/           gemeinsames Modell (Schnittstelle für B und D, D49), ohne Netz
+src/panda_sync/events/           gemeinsames Modell (Schnittstelle für B und D, D49), ohne Netz
   __init__.py        exportiert monate_zu_lesen (Schreibweise in AP-B)
-  modell.py          Termin, Zeit, Enums; zu_json / von_json, Invarianten
-  zeit.py            BERLIN, aus_utc, aus_unix, aus_ortszeit, ganztags, unbekannt, sortierschluessel
+  model.py          Termin, Zeit, Enums; zu_json / von_json, Invarianten
+  times.py            BERLIN, aus_utc, aus_unix, aus_ortszeit, ganztags, unbekannt, sortierschluessel
   ids.py             ID-Konstruktoren und Prüfmuster je Herkunft (spec.md §4.2)
   ics.py             RFC-5545-Leser: Entfalten, Escapes, Parameter, Komponenten; IcsUngueltig
-  abdeckung.py       Intervall, Abdeckung, ics_fenster, monatsintervalle, monate_zu_lesen, deckt
-  zusammenfuehrung.py  fuehre_zusammen(bestand, neu, abdeckung) → Ergebnis
-  speicher.py        lese(ablage, schluessel, pfad) → Bestand; schreibe(ablage, register, schluessel, pfad, termine)
+  coverage.py       Intervall, Abdeckung, ics_fenster, monatsintervalle, monate_zu_lesen, deckt
+  merge.py  fuehre_zusammen(bestand, neu, abdeckung) → Ergebnis
+  store.py        lese(ablage, schluessel, pfad) → Bestand; schreibe(ablage, register, schluessel, pfad, termine)
   semester.py        Semestergrenze, semester_von(datum, grenzen=()), Namen WS2026-27 / SS2027
   panda.py           Rohdaten-Typen (von B), ICS-/Monats-/HTML-Abbildung, Typtabellen, bereite_panda_vor, schreibe_panda
-src/panda_sync/ausgabe/fehler.py  neue Codes (§2.4)
-tests/termine/                    test_<modul>.py je Modul, test_ende_zu_ende.py
+src/panda_sync/output/errors.py  neue Codes (§2.4)
+tests/events/                    test_<modul>.py je Modul, test_end_to_end.py
 tests/fixtures/termine/           §2.5
 ```
 
@@ -93,7 +93,7 @@ tests/fixtures/termine/           §2.5
   `{"art": "zeitpunkt", "start": "2026-11-08T23:59:00+01:00", "ende"?, "mehrdeutig"?: true, "rohtext"?}`,
   `{"art": "datum", "start": "2026-12-24", "ende": "2026-12-24"}`, `{"art": "unbekannt", "rohtext": "…"}`.
   Optionale Felder fehlen statt `null`. `von_json` ist streng (unbekanntes Feld, falscher Offset → Fehler).
-- **zeit.py:** `aus_utc(dt)` und `aus_unix(s)` → `Zeitpunkt` mit dem Offset des Zeitpunkts.
+- **times.py:** `aus_utc(dt)` und `aus_unix(s)` → `Zeitpunkt` mit dem Offset des Zeitpunkts.
   `aus_ortszeit(naiv, rohtext)`: doppelte Ortszeit → früherer Offset, `mehrdeutig=True`; nicht
   existente → `Unbekannt(rohtext)`; Erkennung über `fold=0/1` und Rundreise über UTC.
   `ganztags(start, ende_inkl)`, `unbekannt(rohtext)`. Uhrzeiten werden nie ergänzt.
@@ -103,14 +103,14 @@ tests/fixtures/termine/           §2.5
   `pruefe(id, quelle)`. `pruefung` ist der Rest einer PAUL-Prüfungs-ID nach `paul:pruefung:`, also
   auch die vorläufige Form `<LV-Nummer>:<Bezeichnung>`. Jeder Freitextteil (UID, Bezeichnung) ist
   ohne `:` und Steuerzeichen, sonst Fehler.
-- **abdeckung.py:** `Intervall(von, bis)` UTC, halboffen; `Abdeckung = tuple[Intervall, ...] | GANZ |
+- **coverage.py:** `Intervall(von, bis)` UTC, halboffen; `Abdeckung = tuple[Intervall, ...] | GANZ |
   Aktivitaeten(cmids)` (`GANZ`: ohne Zeitfenster, z. B. eine vollständig gelesene Kursseite;
   `Aktivitaeten`: nur Termine dieser `aktivitaet`, für C-8). `deckt(abdeckung, termin)`: `Zeitpunkt`
   über `start`, `Datum` nur, wenn alle Tage (00:00 bis Folgetag 00:00 Berlin) innen liegen,
   `Unbekannt` nur bei `GANZ` oder `Aktivitaeten`. `ics_fenster(abruf)` nach C-3; `monatsintervalle(monate)` (Monatsgrenzen
   Berlin → UTC); `monate_zu_lesen(letzter_abruf | None, semesterbeginn, jetzt)` vom Monat der letzten
   erfolgreichen Abrufzeit (Erstlauf: Semesterbeginn) bis zum Monat von `jetzt + 365 d`.
-- **zusammenfuehrung.py:** `fuehre_zusammen(bestand, neu, abdeckung: Mapping[Teilquelle, Abdeckung],
+- **merge.py:** `fuehre_zusammen(bestand, neu, abdeckung: Mapping[Teilquelle, Abdeckung],
   abgeloest: frozenset[str] = ∅) → Ergebnis(termine, neu_ids, geaendert_ids, geloescht_ids,
   behalten_ids)`, je Datei einmal, rein funktional. ID in `neu` → ersetzt den Bestand (ohne Verlauf).
   ID nur im Bestand → gelöscht genau dann, wenn **jede** Teilquelle ihrer `herkunft` in `abdeckung`
@@ -119,7 +119,7 @@ tests/fixtures/termine/           §2.5
   `abgeloest` nur für freigegebene Teilquellen (C-10). Doppelte IDs in `neu` → `ValueError`. Fremde Quellen
   bleiben so unberührt: Ein PANDA-Lauf löscht in `allgemein/` nie PAUL- oder Regeltermine. Für D gilt
   dasselbe: Ein PAUL-Monat ist ein `Intervall` von `paul-ics` und ersetzt den Monat als Ganzes (O4).
-- **speicher.py** (C-9): `lese(ablage, schluessel, pfad) → Bestand(zustand, termine)` mit `zustand`
+- **store.py** (C-9): `lese(ablage, schluessel, pfad) → Bestand(zustand, termine)` mit `zustand`
   `fehlt | gueltig | gesperrt`. Quelle ist die State-Kopie; fehlt sie, gilt die Datei in `data/`
   (Übergang nach State-Verlust), fehlen beide → `fehlt`, leer. Ist die maßgebliche Datei kein gültiges
   JSON oder ist **ein** Datensatz ungültig → `gesperrt`: Diese Datei wird in diesem Lauf weder in
@@ -134,7 +134,7 @@ tests/fixtures/termine/           §2.5
   `WS2026-27`/`SS2027` für die Uni-Web-Köpfe; `semester_von(datum, grenzen=())` → Name aus den Grenzen
   von D, sonst WS = Oktober–März, SS = April–September (spec.md §5.3). B ruft es für `startdate` (§5.4).
 
-### 2.2 Rohdaten-Schnittstelle zu B (in `termine/panda.py`, B füllt sie)
+### 2.2 Rohdaten-Schnittstelle zu B (in `events/panda.py`, B füllt sie)
 
 ```python
 @dataclass(frozen=True)
@@ -235,12 +235,12 @@ B ruft vorher `monate_zu_lesen(letzter_abruf, semesterbeginn, jetzt)` für den B
   `panda:termine-monatsansicht`, `panda:termine-html:<kurs>`; Kennzahlen je Teilquelle
   (`kennzahl=termine_panda_ics`, `wert`) für G. Log nur mit Feldern der Positivliste (IDs als `ids`).
 
-### 2.4 Fehlercodes (Ergänzung `ausgabe/fehler.py`)
+### 2.4 Fehlercodes (Ergänzung `output/errors.py`)
 
 `ics_ungueltig`, `monatsansicht_unbekannt`, `zeitzone_unbekannt`, `datum_unlesbar`,
 `termin_label_unbekannt`, `termin_zeit_abweichung`, `termin_mehrdeutig`, `termine_bestand_ungueltig`
 (Stufe `fehler`, sperrt die Datei). `ics_ungueltig` nutzt D mit (AP-D §2.4); C legt es an, weil C in Welle 1 zuerst merged. Eigener
-Block in `fehler.py`, damit der parallele Branch von E (D52) konfliktarm rebased.
+Block in `errors.py`, damit der parallele Branch von E (D52) konfliktarm rebased.
 
 ### 2.5 Fixtures `tests/fixtures/termine/` (D29: anonymisiert, verkleinert)
 
@@ -262,15 +262,15 @@ Prüfung in Schritt 1.
 | # | Schritt (zuerst Test rot, dann Code) | Prüfung → erwartet |
 |---|---|---|
 | 1 | Fixtures nach §2.5 erzeugen | `python3 -I .local/agents/scratch/termine_fixtures.py pruefe tests/fixtures/termine .local/agents/har-redacted/calender_export.har` → `0 Treffer` (Original-UIDs, -Kurs- und -cm-IDs, -SUMMARY-Wörter außer Bausteinen); `grep -rliF -f /tmp/namen.txt tests/fixtures/termine` (Denylist wie AP-B §5.1) → keine Ausgabe; `git commit` läuft durch `.githooks/pre-commit` |
-| 2 | `modell.py`, `ids.py`: Invarianten, JSON-Rundreise, strenges `von_json` | `uv run pytest tests/termine/test_modell.py tests/termine/test_ids.py -q` → grün; „Regel mit `verbindlich: true`“, „Unbekannt ohne `rohtext`“, „ID-Präfix ≠ Quelle“ zuerst rot; Rundreise beider 02:30-Instanzen vom 25.10.2026 (`+02:00` mit `mehrdeutig`, `+01:00`) ergibt zwei verschiedene, unveränderte Zeitpunkte |
-| 3 | `zeit.py`: UTC, Unix, Ortszeit, Sommerzeit, ganztags | `uv run pytest tests/termine/test_zeit.py -q` → grün: `00:30Z` → `02:30+02:00`, `01:30Z` → `02:30+01:00`; Ortszeit 25.10.2026 02:30 → `+02:00`, `mehrdeutig`; 28.03.2027 02:30 → `unbekannt` mit `rohtext` |
-| 4 | `ics.py`: Entfalten, Escapes, Parameter, `VALUE=DATE`, LF statt CRLF, Strukturfehler | `uv run pytest tests/termine/test_ics.py -q` → grün; fehlendes `END:VEVENT`, HTML-Login-Seite → `IcsUngueltig` |
-| 5 | `abdeckung.py`, `semester.py` | `uv run pytest tests/termine/test_abdeckung.py tests/termine/test_semester.py -q` → grün: T-10-Monatslisten (Lauf 1.11. → ab Nov.; Ausfall 21 d; Erstlauf ab Semesterbeginn), Rand nach C-3, `Datum` am Intervallrand nicht gedeckt; Herbstumstellung: Oktober 2026 = `[2026-09-30T22:00Z, 2026-10-31T23:00Z)`, `Datum` 25.10.2026 deckt 25 h, beide 02:30-Instanzen liegen im Oktober |
-| 6 | `zusammenfuehrung.py` | `uv run pytest tests/termine/test_zusammenfuehrung.py -q` → grün: Löschen nur bei voller Abdeckung aller `herkunft`-Teilquellen; außerhalb behalten; Teilquelle fehlt in `abdeckung` → behalten; fremde Quelle unberührt; `abgeloest` entfernt auch Ungedecktes; doppelte ID → `ValueError` |
-| 7 | `panda.py`: ICS, Monatsansicht, Join, Kurs- und Aufgabenseite, Typtabelle, Zuordnung, Zielwahl | `uv run pytest tests/termine/test_panda.py -q` → grün (Fälle aus §4: T-09, E3, C-4, C-5, C-8) |
-| 8 | `speicher.py` und Fehlercodes | `uv run pytest tests/termine/test_speicher.py tests/ausgabe -q` → grün; Titel mit PANDA-Link samt `sesskey` → kanonisch; synthetisches Secret im Titel → nichts geschrieben, `secret_in_ausgabe`; gemischter Bestand mit einem ungültigen Datensatz → `gesperrt`, State-Kopie und `data/`-Datei byte-gleich |
-| 9 | `bereite_panda_vor` und `schreibe_panda` Ende-zu-Ende mit `tmp_path`-Ablage | `uv run pytest tests/termine/test_ende_zu_ende.py -q` → grün: Kursdateien und `allgemein/` wie erwartet; `bereite_panda_vor` schreibt nichts; zweiter Lauf mit gleichen Rohdaten ändert nur `abgerufen`; `--dry-run` schreibt nichts; Erstlauf, H2/H3 (`loeschen = ∅`) und spätes H4 (`vollstaendig = ∅`) entfernen keinen Bestandstermin; State-Abrufe nur für `vollstaendig`; gegenseitiger Zielwechsel mit Schreibfehler verliert keinen Termin |
-| 10 | Gesamtlauf, Architektur | `uv run pytest -q` → grün, ohne Netz; `tests/test_architektur.py` grün (`termine/` ohne Netz, Schreiben nur über `ablage`) |
+| 2 | `model.py`, `ids.py`: Invarianten, JSON-Rundreise, strenges `von_json` | `uv run pytest tests/events/test_model.py tests/events/test_ids.py -q` → grün; „Regel mit `verbindlich: true`“, „Unbekannt ohne `rohtext`“, „ID-Präfix ≠ Quelle“ zuerst rot; Rundreise beider 02:30-Instanzen vom 25.10.2026 (`+02:00` mit `mehrdeutig`, `+01:00`) ergibt zwei verschiedene, unveränderte Zeitpunkte |
+| 3 | `times.py`: UTC, Unix, Ortszeit, Sommerzeit, ganztags | `uv run pytest tests/events/test_times.py -q` → grün: `00:30Z` → `02:30+02:00`, `01:30Z` → `02:30+01:00`; Ortszeit 25.10.2026 02:30 → `+02:00`, `mehrdeutig`; 28.03.2027 02:30 → `unbekannt` mit `rohtext` |
+| 4 | `ics.py`: Entfalten, Escapes, Parameter, `VALUE=DATE`, LF statt CRLF, Strukturfehler | `uv run pytest tests/events/test_ics.py -q` → grün; fehlendes `END:VEVENT`, HTML-Login-Seite → `IcsUngueltig` |
+| 5 | `coverage.py`, `semester.py` | `uv run pytest tests/events/test_coverage.py tests/events/test_semester.py -q` → grün: T-10-Monatslisten (Lauf 1.11. → ab Nov.; Ausfall 21 d; Erstlauf ab Semesterbeginn), Rand nach C-3, `Datum` am Intervallrand nicht gedeckt; Herbstumstellung: Oktober 2026 = `[2026-09-30T22:00Z, 2026-10-31T23:00Z)`, `Datum` 25.10.2026 deckt 25 h, beide 02:30-Instanzen liegen im Oktober |
+| 6 | `merge.py` | `uv run pytest tests/events/test_merge.py -q` → grün: Löschen nur bei voller Abdeckung aller `herkunft`-Teilquellen; außerhalb behalten; Teilquelle fehlt in `abdeckung` → behalten; fremde Quelle unberührt; `abgeloest` entfernt auch Ungedecktes; doppelte ID → `ValueError` |
+| 7 | `panda.py`: ICS, Monatsansicht, Join, Kurs- und Aufgabenseite, Typtabelle, Zuordnung, Zielwahl | `uv run pytest tests/events/test_panda.py -q` → grün (Fälle aus §4: T-09, E3, C-4, C-5, C-8) |
+| 8 | `store.py` und Fehlercodes | `uv run pytest tests/events/test_store.py tests/output -q` → grün; Titel mit PANDA-Link samt `sesskey` → kanonisch; synthetisches Secret im Titel → nichts geschrieben, `secret_in_ausgabe`; gemischter Bestand mit einem ungültigen Datensatz → `gesperrt`, State-Kopie und `data/`-Datei byte-gleich |
+| 9 | `bereite_panda_vor` und `schreibe_panda` Ende-zu-Ende mit `tmp_path`-Ablage | `uv run pytest tests/events/test_end_to_end.py -q` → grün: Kursdateien und `allgemein/` wie erwartet; `bereite_panda_vor` schreibt nichts; zweiter Lauf mit gleichen Rohdaten ändert nur `abgerufen`; `--dry-run` schreibt nichts; Erstlauf, H2/H3 (`loeschen = ∅`) und spätes H4 (`vollstaendig = ∅`) entfernen keinen Bestandstermin; State-Abrufe nur für `vollstaendig`; gegenseitiger Zielwechsel mit Schreibfehler verliert keinen Termin |
+| 10 | Gesamtlauf, Architektur | `uv run pytest -q` → grün, ohne Netz; `tests/test_architecture.py` grün (`termine/` ohne Netz, Schreiben nur über `ablage`) |
 | 11 | Zeitzonendaten im Image | `docker compose build`, dann `docker compose run --rm --entrypoint /opt/venv/bin/python sync -c "import zoneinfo; print(zoneinfo.ZoneInfo('Europe/Berlin'))"` → `Europe/Berlin` |
 
 ## 4. Abbildung Spec → Tests
@@ -316,7 +316,7 @@ Prüfung in Schritt 1.
 | State-Kopie geht verloren oder wird beschädigt | Rückfall auf `data/` (C-9); Beschädigung sperrt nur diese Datei und meldet Exit 1 |
 | Ablösung entfernt einen Termin, dessen Ersatz nicht geschrieben wird | nur mit Freigabe; Ersatzdatei nicht gesperrt; zwei Phasen: erst alle Ersatztermine sichern, dann bereinigen |
 | Fixtures enthalten echte Namen oder IDs | Prüfskript in Schritt 1, Pre-Commit-Hook, Denylist |
-| Paralleler Branch E (D52) ändert auch `fehler.py` | eigener Block; wer später merged, rebased |
+| Paralleler Branch E (D52) ändert auch `errors.py` | eigener Block; wer später merged, rebased |
 | D braucht weitere Felder oder Typen | Erweiterung von `Typ`/`Teilquelle` reviewpflichtig; Schema-Version bleibt 1, solange nur Optionalfelder dazukommen |
 
 ## 6. Definition of Done
@@ -417,6 +417,6 @@ Die öffentlichen Aufrufe, A.Ablage und das Terminmodell bleiben unverändert.
 Modell-/Struktur-/Secretprüfung sowie Pfad-, Symlink-, Wurzel- und Namensprüfung wirken
 auch vor einem No-op. Die Reihenfolge State vor Data bleibt erhalten; veränderte oder
 gelöschte lokale Nutzdateien werden weiter aus dem maßgeblichen Bestand repariert.
-`test_speicher.py` ergänzt dafür Idempotenz, Reparatur, Schreibreihenfolge und Guard-Gegenproben;
-`test_lauf_panda.py` prüft den vollständigen identischen Zweitlauf. Die bisherigen Prüfungen
+`test_store.py` ergänzt dafür Idempotenz, Reparatur, Schreibreihenfolge und Guard-Gegenproben;
+`test_run_panda.py` prüft den vollständigen identischen Zweitlauf. Die bisherigen Prüfungen
 für gesperrten Bestand gelten weiter. Diese Erweiterung gehört zum unabhängigen B-Review.
