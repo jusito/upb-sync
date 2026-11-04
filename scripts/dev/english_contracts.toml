@@ -3,7 +3,7 @@
 
 [scope]
 python = ["packages", "services", "tests"]
-text = ["README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile", "docs/*.md",
+text = ["README.md", "template.env", "compose.yaml", "compose.bind.yaml", "services/*/Dockerfile", "docs/*.md",
         "docs/plans/*.md"]
 exclude = ["tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
 # Documents that map old names to new ones on purpose (history, migration tables): apply-contracts and

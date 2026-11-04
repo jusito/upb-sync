@@ -1,0 +1,10 @@
+# Buildkontext ist der Repository-Root (D65, plan repo-layout §6.3): nur Workspace-Root, Kern und dieser Dienst.
+*
+!pyproject.toml
+!uv.lock
+!packages/core/
+!services/util/
+**/__pycache__
+# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
+**/*.env*
+**/.env*

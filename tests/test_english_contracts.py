@@ -314,7 +314,7 @@ def test_check_finds_injected_old_names(tmp_path, capsys, injected, kind):
         if source.is_dir():
             import shutil
             shutil.copytree(source, tmp_path / rel, ignore=shutil.ignore_patterns("__pycache__"))
-    for rel in ("README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile"):
+    for rel in ("README.md", "template.env", "compose.yaml", "compose.bind.yaml"):
         (tmp_path / rel).write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "packages/core/src/upb_sync_core/injected.py").write_text(injected, encoding="utf-8")
     assert module.main(["check-contracts", "--root", str(tmp_path)]) == 1

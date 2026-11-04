@@ -19,45 +19,31 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
     --mount=type=bind,source=uv.lock,target=/app/uv.lock \
+    --mount=type=bind,source=packages/core/pyproject.toml,target=/app/packages/core/pyproject.toml \
+    --mount=type=bind,source=services/util/pyproject.toml,target=/app/services/util/pyproject.toml \
     set -eux; \
-    uv sync --frozen --no-dev --no-install-project;
+    uv sync --frozen --no-dev --no-install-workspace --package upb-sync-util;
 
-# Paket als Wheel in /opt/venv; die Quellen bleiben in dieser Stage
+# Util-Member als Wheel in /opt/venv; die Quellen bleiben in dieser Stage
 FROM dependencies AS builder
-COPY pyproject.toml uv.lock README.md /app/
-COPY src/ /app/src/
+COPY pyproject.toml uv.lock /app/
+COPY packages/core/pyproject.toml /app/packages/core/
+COPY services/util/pyproject.toml /app/services/util/
+COPY services/util/src/ /app/services/util/src/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     set -eux; \
-    uv sync --frozen --no-dev --no-editable;
+    uv sync --frozen --no-dev --no-editable --package upb-sync-util;
 
-# Build-Kennung (D65): Commit aus .git/HEAD, refs/ und packed-refs ohne git; nur die Ergebnisdatei gelangt ins Image
-FROM ${PYTHON_IMAGE} AS build-info
-RUN --mount=type=bind,source=.,target=/context \
-    --mount=type=bind,source=scripts/build/read_build_commit.py,target=/usr/local/bin/read_build_commit.py \
-    set -eux; \
-    read_build_commit.py /context /build-info/commit;
-
-# Sync (One-shot-Job) und Kodierdienst encode-videos ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
+# Kleine One-shot-Jobs ohne Netz (D121, D127); je Dienst fester Befehl über `entrypoint:` in Compose, ohne Build-Kennung
 FROM ${PYTHON_IMAGE} AS runtime
-ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
-RUN --mount=type=bind,source=scripts/build/install_ffmpeg.sh,target=/usr/local/bin/install_ffmpeg.sh \
-    set -eux; \
-    install_ffmpeg.sh "${FFMPEG_VERSION}";
 RUN set -eux; \
-    install -d -m 0755 /srv/panda/config; \
     groupadd --gid 1000 panda; \
     useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
 COPY --from=builder /opt/venv /opt/venv
-COPY --chmod=755 scripts/runtime/initialize_storage.py /usr/local/bin/initialize-storage
-COPY --chmod=755 scripts/runtime/start_sync.py /usr/local/bin/panda-start
-COPY --chmod=755 scripts/runtime/live_check.py /usr/local/bin/panda-live-check
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PANDA_ROOT=/srv/panda
-WORKDIR /srv/panda
-COPY --from=build-info /build-info/commit /usr/local/share/panda-sync/build-commit
+    PYTHONUNBUFFERED=1
 USER panda
-ENTRYPOINT ["/opt/venv/bin/panda-sync"]
+ENTRYPOINT ["/opt/venv/bin/initialize-storage"]
 CMD []
