@@ -48,7 +48,7 @@ def main(argv=None):
             initialize(path, a.uid, a.gid)
         return 0
     except (OSError, ValueError):
-        print('{"stufe":"fehler","fehler":"verzeichnis_nicht_beschreibbar","schritt":"initialisiere_speicher"}', file=sys.stderr)
+        print('{"level":"error","error":"directory_not_writable","step":"initialize_storage"}', file=sys.stderr)
         return 4
 
 

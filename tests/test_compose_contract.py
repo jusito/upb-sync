@@ -51,3 +51,19 @@ def test_encoding_service_without_net_secrets_and_submissions():
     assert all(m['type']=='volume' for m in service['volumes'])
     assert [(m['source'],m['target']) for m in service['volumes']]==[
         (n,'/srv/panda/'+n) for n in ('data','logs','state')]
+
+
+def test_contract_names_and_transition_lock_ec5():
+    """Plan english-contracts EC5: new names, plus the two old variables only for the lock (D77)."""
+    c=yaml.safe_load((ROOT/'compose.yaml').read_text())
+    sync=c['services']['sync']
+    env=sync['environment']
+    assert env['PANDA_SOURCE']=='${PANDA_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
+    assert env['PANDA_CREDENTIALS_FORMAT']=='operator-env'
+    assert sync['secrets']==['uni_credentials'] and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
+    assert sync['configs']==[{'source':'deadline_rules','target':'/srv/panda/config/deadline-rules.yaml'}]
+    assert set(c['volumes'])=={'data','submissions','logs','state'}
+    bind=yaml.safe_load((ROOT/'compose.bind.yaml').read_text())
+    sources={m['target']:m['source'] for m in bind['services']['sync']['volumes']}
+    assert sources['/srv/panda/submissions']=='./.local/export/abgaben'

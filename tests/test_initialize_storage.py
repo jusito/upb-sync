@@ -36,3 +36,14 @@ def test_foreign_occupied_inventory_reject(tmp_path):
 def test_owning_but_wrong_mode_reject(tmp_path):
     p=tmp_path/'data';p.mkdir(mode=0o777)
     with pytest.raises(ValueError):load().initialize(p,os.getuid(),os.getgid())
+
+
+def test_only_new_submissions_root_ec9():
+    module = load()
+    assert [p.name for p in module.PATHS] == ['data', 'submissions', 'logs', 'state']
+
+
+def test_error_line_uses_english_names(capsys):
+    assert load().main(['--uid', '1000', '--gid', '1000']) == 4
+    assert capsys.readouterr().err.strip() == \
+        '{"level":"error","error":"directory_not_writable","step":"initialize_storage"}'

@@ -1016,7 +1016,8 @@ def contract_findings_python(src, c, rel):
     found = []
     old_all, old_plain = c.all_old(collisions=True), c.all_old(collisions=False)
     fields = [o for o, n in c.sections["log_fields"].items() if o != n]
-    compact = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, fields)) + r")=")
+    compact = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, fields)) + r")=|\"(" +
+                         "|".join(map(re.escape, fields)) + r")\":")
     partial = [o for n in ("env", "compose", "paths") for o, v in c.sections[n].items() if o != v and not o.startswith(" ")]
     known = {k for t in c.sections.values() for pair in t.items() for k in pair}
     docstrings = _docstring_starts(src)
@@ -1039,11 +1040,11 @@ def contract_findings_python(src, c, rel):
                 continue
             if content in old_plain:
                 found.append(("old-literal", content, tok.start[0]))
-            found += [("compact-field", m.group(1), tok.start[0]) for m in compact.finditer(content)]
+            found += [("compact-field", m.group(1) or m.group(2), tok.start[0]) for m in compact.finditer(content)]
             continue
         if tok.type == tokenize.FSTRING_MIDDLE:
             for m in compact.finditer(tok.string):
-                found.append(("compact-field", m.group(1), tok.start[0]))
+                found.append(("compact-field", m.group(1) or m.group(2), tok.start[0]))
             found += [("partial", o, tok.start[0]) for o in partial if o in tok.string]
             continue
         if tok.type != tokenize.STRING or tok.start in docstrings:
@@ -1058,7 +1059,7 @@ def contract_findings_python(src, c, rel):
             found.append(("reader-literal" if reader else "log-value", body, line))
         elif tok.start in places and _german_value(body, c, known):
             found.append(("german-value", body, line))
-        found += [("compact-field", m.group(1), line) for m in compact.finditer(body)]
+        found += [("compact-field", m.group(1) or m.group(2), line) for m in compact.finditer(body)]
         found += [("partial", o, line) for o in partial if o in body and body != o]
         if any(m in body for m in embedded) and "\\" not in body:
             try:
@@ -1092,10 +1093,9 @@ def contract_findings_text(text, c, rel):
     for token in c.protected:
         text = text.replace(token, "\x00")
     found = []
-    kept = c.kept(rel)
     for name in TOKEN_SECTIONS:
         for old, new in c.sections[name].items():
-            if old == new or old in kept:
+            if old == new:
                 continue
             pattern = re.compile(r"(?m)^" + re.escape(old) + r"$") if old.startswith(" ") else _token_re(old, relative=True)
             found += [("old-token", old.strip(), text.count("\n", 0, m.start()) + 1) for m in pattern.finditer(text)]

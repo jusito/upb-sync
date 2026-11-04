@@ -501,6 +501,66 @@ name = "uniweb_zeilen"
 count = 1
 reason = "old metric prefix on purpose: absence check (EC12)"
 
+[[keep]]
+file = "src/panda_sync/cli.py"
+name = "abgaben"
+count = 1
+reason = "transition lock: old root directory (plan §4.2, D77)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "abgaben"
+count = 1
+reason = "transition lock test (EC9)"
+
+[[keep]]
+file = "tests/test_compose_contract.py"
+name = "PANDA_QUELLE"
+count = 2
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_compose_contract.py"
+name = "PANDA_KURS"
+count = 2
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_start_sync.py"
+name = "PANDA_QUELLE"
+count = 3
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_start_sync.py"
+name = "PANDA_KURS"
+count = 3
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "scripts/runtime/start_sync.py"
+name = "PANDA_QUELLE"
+count = 1
+reason = "transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "scripts/runtime/start_sync.py"
+name = "PANDA_KURS"
+count = 1
+reason = "transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "compose.yaml"
+name = "PANDA_QUELLE"
+count = 2
+reason = "passed through only for the transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "compose.yaml"
+name = "PANDA_KURS"
+count = 2
+reason = "passed through only for the transition lock (plan §4.2, D77)"
+
 # Text that stays even though it contains an old name.
 [protected_tokens]
 tokens = ["./.local/export/abgaben"]

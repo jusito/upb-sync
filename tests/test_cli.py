@@ -386,3 +386,22 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     assert marker() == before
     assert any(z.get("step") == "run_end" for z in _log(root))
     assert not any(z.get("step") in ("encoding_state", "encoding_report") for z in _log(root))
+
+
+@pytest.mark.parametrize("kind", ["dir", "file", "symlink"])
+def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
+    """Plan english-contracts §4.2 (D77): an entry with the old name under the root -> exit 4, no log."""
+    old = root / OLD_SUBMISSIONS
+    if kind == "dir":
+        old.mkdir()
+    elif kind == "file":
+        old.write_text("x")
+    else:
+        old.symlink_to(root / "submissions")
+    assert cli.main(["--source", "uni-web"]) == 4
+    error = capsys.readouterr().err
+    assert "step=check_submissions error=directory_renamed comparison=abgaben" in error
+    assert not list((root / "logs").iterdir())
+
+
+OLD_SUBMISSIONS = "abgaben"

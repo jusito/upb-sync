@@ -43,3 +43,29 @@ def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
     captured=capsys.readouterr()
     assert 'synthetic-invalid-secret' not in captured.out+captured.err
     assert 'invalid_call' in captured.err
+
+
+@pytest.mark.parametrize('names', [('PANDA_QUELLE',), ('PANDA_KURS',), ('PANDA_QUELLE', 'PANDA_KURS')])
+@pytest.mark.parametrize('args', [[], ['--source', 'paul']])
+def test_renamed_environment_stops_before_exec_ec5(monkeypatch, capsys, names, args):
+    """Plan english-contracts §4.2 (D77): old names are recognized, never used; no value is printed."""
+    start = load()
+    for name in names:
+        monkeypatch.setenv(name, 'synthetic-old-value')
+    def forbidden(*a): raise AssertionError('CLI trotz alter Variable')
+    monkeypatch.setattr(start.os, 'execvp', forbidden)
+    assert start.main(args) == 4
+    err = capsys.readouterr().err
+    assert err.splitlines() == [f'[panda-sync][ERROR] step=check_env error=env_renamed comparison={n.lower()}'
+                                for n in names]
+    assert 'synthetic-old-value' not in err
+
+
+def test_empty_old_variables_are_allowed_ec5(monkeypatch):
+    start = load()
+    monkeypatch.setenv('PANDA_QUELLE', '')
+    monkeypatch.setenv('PANDA_KURS', '')
+    called = []
+    monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
+    start.main([])
+    assert called == [('panda-sync', ['panda-sync'])]

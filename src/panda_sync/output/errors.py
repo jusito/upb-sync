@@ -130,6 +130,8 @@ class ErrorCode(StrEnum):
     JOB_RETRY = "job_retry"
     ENCODING_SERVICE_MISSING = "encoding_service_missing"
     ENCODING_SERVICE_SILENT = "encoding_service_silent"
+    ENV_RENAMED = "env_renamed"
+    DIRECTORY_RENAMED = "directory_renamed"
 
 
 UNKNOWN = "unknown:unknown"

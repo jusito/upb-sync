@@ -132,7 +132,7 @@ FILES = {
             assert "fehler" not in z and z["quelle"] and z.get("fehler")
             code = "from shop import a; a.log.event(stufe='warnung')"
             z.update(schritt=1)
-            assert b"stufe=info" in z and b"ffmpeg_fehler" in z
+            assert b"stufe=info" in z and b"ffmpeg_fehler" in z and '{"schritt":"x"}' in z
         ''',
     "compose.yaml": textwrap.dedent('''\
         x-storage: &storage
@@ -239,7 +239,7 @@ def test_check_reports_old_names_and_presence_tests(repo, capsys):
                  "test-presence tests/test_alt.py:2 fehler", "test-presence tests/test_alt.py:2 quelle",
                  "log-keyword tests/test_alt.py:3 stufe", "old-token compose.yaml:8 PANDA_QUELLE",
                  "data-keyword tests/test_alt.py:4 schritt", "old-literal tests/test_alt.py:5 ffmpeg_fehler",
-                 "compact-field tests/test_alt.py:5 stufe",
+                 "compact-field tests/test_alt.py:5 stufe", "compact-field tests/test_alt.py:5 schritt",
                  "old-token docs/x.md:1 --kurs"):
         assert line in out
     assert "src/shop/start.py" not in out and "decisions.md" not in out
@@ -247,7 +247,8 @@ def test_check_reports_old_names_and_presence_tests(repo, capsys):
     capsys.readouterr()
     assert run(module, repo, "check-contracts") == 1
     out = capsys.readouterr().out.splitlines()
-    assert sorted(o.split()[0] for o in out) == ["compact-field", "compact-field", "data-keyword", "old-literal",
+    assert sorted(o.split()[0] for o in out) == ["compact-field", "compact-field", "compact-field", "data-keyword",
+                                                 "old-literal",
                                                  "reader-literal", "reader-literal",
                                                  "test-presence", "test-presence", "test-presence"]
 

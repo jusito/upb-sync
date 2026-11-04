@@ -33,6 +33,7 @@ from panda_sync.sources.uni_web import UniWebSource
 SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
 WRITABLE = ("data", "submissions", "logs", "state")
 READABLE = ("config",)
+OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
 
 EPILOG = """\
 Umgebung:
@@ -140,6 +141,11 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     """Check write/read permissions before any request: exit 4, not an internal error."""
     message = Log.only_stderr(register, strict=False)
     ready = True
+    old = root / OLD_SUBMISSIONS
+    if old.is_symlink() or old.exists():  # plan english-contracts §4.2 (D77): old override target or root
+        message.event(level="error", step="check_submissions", error=ErrorCode.DIRECTORY_RENAMED,
+                      comparison=OLD_SUBMISSIONS)
+        ready = False
     for name in (*WRITABLE, *READABLE):
         path = root / name
         if path.is_symlink() or not path.is_dir():
