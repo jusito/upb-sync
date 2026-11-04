@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -48,8 +48,10 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
    Bei Videos geschieht das zeitversetzt über den Kodierdienst (Vertragsänderung D58, §5.2).
 5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
    vollständig gelesenen Bestand fehlt (§5.1).
-6. **Stabile Identität:** Ordner und Termine werden über Quell-IDs erkannt, nie über
-   Namen, Titel oder Zeitpunkte (§4).
+6. **Stabile Identität:** Ordner, Dateien und Termine werden über Quell-IDs erkannt, nie über
+   Namen, Titel oder Zeitpunkte. Namen in der Ablage tragen keine IDs; die Zuordnung Quell-ID → Pfad
+   steht im Manifest unter `state/` (§4, Nachtrag Paket 4). Nur ohne State (Erstlauf, verlorener State)
+   gilt der deterministische Name aus §4 als Zuordnung; Dateien ohne State-Eintrag werden dann neu geladen.
 
 ## 3. Quellen
 
@@ -104,9 +106,9 @@ Exporte bleiben dann (D40).
 - **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
   leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
-  und eigene Abgabe (`eigene_abgabe/`). Danach kommen Bewertung und Feedback-Text nur aus der
-  Bewertungsübersicht `grade/report/user/index.php?id=<course>` (`bewertung.json`,
-  `feedback.md`), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
+  und eigene Abgabe (`my-submission/`). Danach kommen Bewertung und Feedback-Text nur aus der
+  Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
+  `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
   keine Feedback-Dateien, nichts in `abgaben/`.
 - **Erhalt (D40):** Exportierte Reviews, Bewertungen, Feedback und eigene Abgaben bleiben
   bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
@@ -116,70 +118,117 @@ Exporte bleiben dann (D40).
 
 ## 4. Ablage
 
+**Nachtrag 2026-11-04 (Paket 4, D69, D81–D93):** Dieser Abschnitt beschreibt das Layout ab der Umsetzung
+von Paket 4. Bis dahin gilt das bisherige Layout mit ID-Suffixen; alte Namen und die Zuordnung alt → neu
+stehen nur im [Plan readability](plans/readability.md) §3. Namen in Ablage und `state/` sind englisch (D68),
+Beschriftungen in erzeugten Markdown-Dateien deutsch (D89).
+
 ```
 data/<semester>/                            z. B. WS2026-27, SS2027
-  allgemein/termine.json  stundenplan.json  Semester, Regeln, PAUL-Prüfungen; PAUL-Sitzungen
-  <kurzname>__<courseid>/
-    kurs.json  termine.json  anweisungen.md  ankuendigungen/<datum>__d<discussionid>.md
-    NN_<abschnitt>__s<sectionid>/[NN_<unterabschnitt>__s<sectionid>/]
-      NN_<aktivität>__m<cmid>/  aktivitaet.json  anweisung.md  <dateien>
-        [review__a<attemptid>.md]  [bewertung.json  feedback.md  eigene_abgabe/]
-data/unzugeordnet/<kurzname>__<courseid>/   ohne sichere Semesterzuordnung (§5.4)
-abgaben/<semester>/<kurzname>__<courseid>/<aktivität>__m<cmid>/
-logs/  state/
+  general/events.json  timetable.json       Semester, Regeln, PAUL-Prüfungen; PAUL-Sitzungen
+  <kursname>/
+    instructions.md  events.json  events.md  grades.md
+    announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
+    NN <abschnitt>/[NN <unterabschnitt>/]
+      NN <aktivität>/  [instructions.md]  <dateien>  [<aktivität>.mp4]
+        [review__a<attemptid>.md]  [feedback.md  my-submission/]
+data/unassigned/<kursname>/                 ohne sichere Semesterzuordnung (§5.4)
+submissions/<semester>/<kursname>/<aktivität>/   neue Abgabeordner; vorhandene behalten ihren Namen
+logs/  state/                               state/state.json mit Manifest
 ```
 
-- **Pfade:** Jeder Ordner endet auf seine Quell-ID und wird über sie gefunden. Bei neuem
-  Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder Semester wird er in `data/`
-  verschoben, nicht neu geladen. Unterabschnitte liegen im Elternabschnitt an der Stelle
-  ihrer Aktivität; Labels stehen nur in `anweisungen.md`. Bereinigte Namen behalten das
-  ID-Suffix; Pfade sind kollisionsfrei. Adapterdateinamen bleiben im Zielordner reserviert;
-  gleichnamige Downloads erhalten das bestehende Quellhash-Suffix. PAUL-Dateinamen kommen nie aus der Quelle.
-- **Abgabeordner (D33):** Für jedes Assignment legt der Lauf einen leeren Ordner an, wenn
-  unter `abgaben/` noch keiner mit diesem `__m<cmid>` in einem Ordner `__<courseid>`
-  existiert. Nichts unter `abgaben/` wird je umbenannt, verändert oder gelöscht, auch nicht
-  mit dem Kurs (D13).
+- **Namen** (D81, D83): ohne Quell-ID. Kurse heißen nach ihrem Namen ohne LV-Nummer am Anfang und ohne Sprachzusatz wie
+  „(in English)“ am Ende, ersatzweise nach dem Kurznamen (D93); Abschnitte und Aktivitäten `NN <titel>`
+  (`NN` = Position), Ankündigungen `<datum> <titel>.md` mit gleichnamigem Anhangordner (Datum der ersten Nachricht, Europe/Berlin), ViMP- und
+  YouTube-Videos nach ihrer Aktivität (sonst Abschnitt bzw. Ankündigung) mit Endung `.mp4`. Jedes Segment ist
+  auf Windows, Android, Linux und Mac gültig: `<`, `>`, `:`, `"`, `|`, `?`, `*`, `/`, `\` ersetzt oder
+  entfernt, keine Windows-reservierten Namen (CON, PRN, AUX, NUL, COM1–9, LPT1–9 und Varianten), kein Punkt oder
+  Leerzeichen am Ende, NFC, höchstens 120 Byte. **Pfadlänge (D90):** relativ zu `data/` bzw. `submissions/`,
+  gezählt in UTF-16-Einheiten, ist jeder Dateipfad höchstens 200, jeder Ordnerpfad höchstens 160 und jedes
+  Ordnersegment höchstens 64 Einheiten lang; so bleiben unter Windows (259 je Datei, 247 je Ordner) 58 Einheiten
+  für den Syncthing-Ordner auf dem Gerät. Längere Namen kürzt der Lauf von oben nach unten auf Anfang + `~` +
+  8 Hex von SHA-256 über den vollen Namen + Endung, mit einer Reserve je tieferer PANDA-Ebene; das Ergebnis hängt
+  nur vom eigenen Namen und vom Elternpfad ab. Vorhandene Abgabeordner bleiben unverändert. Geschwister sind auch ohne Unterscheidung von Groß- und
+  Kleinschreibung eindeutig: gleichnamige Elemente mit Quell-ID erhalten ` (2)` … in Reihenfolge der ID, Pfade
+  anderer Manifest-Einträge gelten als belegt und werden nie übernommen, gleichnamige
+  Downloads das bestehende Quellhash-Suffix `~<8 hex>`. Adapterdateinamen und `announcements/` bleiben im
+  Zielordner reserviert. PAUL-Dateinamen kommen nie aus der Quelle. Regeln im Detail: Plan readability §5.
+- **Manifest** (D82): Abschnitt `manifest` in `state/state.json`. Er ordnet jede Kurs-, Abschnitts-,
+  Aktivitäts-, Ankündigungs- und Abgabeordner-ID ihrem Pfad zu und hält Kurs- und Aktivitätsdaten (Name, Art,
+  Link, Abgabestatus) sowie jede Zeile der Bewertungsübersicht mit Werten und Feedback, geschlüsselt über ihre
+  Posten-ID ohne Nutzer-ID; nichts davon liegt als Maschinendatei in der Ablage. Ein
+  Ordner wird über das Manifest gefunden; bei neuem Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder
+  Semester wird er in `data/` verschoben, nicht neu geladen, und alle Pfade in `state/` werden nachgetragen.
+  Videos werden über Ordner und Quellpfad gefunden und bei neuem Namen umbenannt; offene Kodieraufträge folgen.
+  Unterabschnitte liegen im Elternabschnitt an der Stelle ihrer Aktivität. Ohne State gilt Garantie 6.
+- **Lesbare Dateien** (D86): `data/` enthält keine Maschinendateien außer `events.json` und `timetable.json`.
+  Eine Aktivität hat höchstens eine `instructions.md` (Titel, Art, Link „In PANDA öffnen“, Fristen aus
+  `events.json`, Bewertung, Abgabestatus, Beschreibung ohne PANDA-Bedienelemente wie Abschlussbedingungen). Der
+  Kurs hat `instructions.md` (Kursname, Link, Abschnittstexte und Labels), `events.md` (alle Termine aus
+  `events.json` als Tabelle) und `grades.md` (Bewertungsübersicht P13 als Tabelle, ohne Menütext; jede nicht mehr
+  angezeigte Zeile, auch Kategorien, manuelle und berechnete Aspekte, bleibt samt Feedback nach D40). Keine leeren Markdown-Dateien: Leer ist, was nach Entfernen von
+  Leerraum und Überschriften nichts enthält; der erzeugte Rahmen (Titel, Art, Link) zählt nicht. Wird eine
+  erzeugte Datei leer, entfernt sie ein vollständiger Lauf des Kurses; `feedback.md` bleibt nach D40. Eine
+  Zeile, die nur „[Link entfernt]“ enthielte, entfällt (§7.1 bleibt sonst gleich).
+- **Abgabeordner (D33, D87):** Für jedes Assignment legt der Lauf einen leeren Ordner
+  `submissions/<semester>/<kursname>/<aktivität>/` an, wenn das Manifest noch keinen kennt; ein gleichnamiger
+  vorhandener Ordner wird übernommen, wenn kein anderer Eintrag ihn hält, ein Kurs mit vorhandenem Kursordner erhält die neue Aktivität darin.
+  Nichts unter `submissions/` wird je umbenannt, verändert oder gelöscht, auch nicht mit dem Kurs (D13).
+- **Umstellung (D85):** Der erste schreibende Lauf der neuen Version stellt einen Bestand mit State-Version 1 vor
+  jedem Request in einem Schritt um: Umbenennen und Verschieben in `data/` und `state/`, Umschreiben der Schlüssel,
+  Aufbau des Manifests aus den alten Adapterdateien und Suffixen, auch für vorhandene Abgabeordner. Kein
+  Neudownload, SHA-256 und Kodieraufträge bleiben gültig. Ein Journal in `state/` macht die Umstellung
+  idempotent und nach Abbruch fortsetzbar. `--dry-run` vor der Umstellung und jeder nicht fortsetzbare Fall enden
+  mit Exit 4 (`migration_pending` bzw. `migration_failed`) vor jedem Request. Neue Dateien tragen Version 2;
+  ältere Versionen lesen sie nicht und scheitern vor jedem Schreiben. Kein automatischer Downgrade. Ablauf:
+  Plan readability §8.
 
-### 4.1 `termine.json` (auch `stundenplan.json`)
+### 4.1 `events.json` (auch `timetable.json`)
 
-Pflichtfelder: `id` (§4.2), `quelle` (`panda`, `paul`, `uni-web`, `regeln`), `herkunft`
-(beitragende Teilquellen), `typ` (z. B. `abgabe`, `pruefung`, `anmeldung`, `sonstiges`),
-`titel` (Anzeigetext, kein Schlüssel), `zeit` (§4.3), `verbindlich` (`false` nur bei Regeln),
-`zuordnung` (`sicher` über IDs oder `offen`) und `abgerufen` (UTC). Optional sind `vorbehalt`,
-`geltungsbereich`, `ort` (Raum laut Quelle, z. B. PAUL `LOCATION`), `kurs`, `lv_nummer`,
-`aktivitaet`, `bezug` und `url` (nur nach §7.1). Das ganze Schema steht in den Notizen §8.
+`{"version": 2, "events": [...]}`. Pflichtfelder je Termin: `id` (§4.2), `source` (`panda`, `paul`, `uni-web`,
+`rules`), `subsources` (beitragende Teilquellen, z. B. `panda-ics`, `panda-month-view`, `panda-html`,
+`panda-assignment-page`, `paul-ics`, `paul-exams`, `uni-web`, `rules`), `type` (`submission`, `opens`,
+`closes`, `cutoff`, `start`, `exam`, `course-event`, `registration`, `deregistration`, `lecture-period`,
+`semester`, `other`, `grading-opens`, `grading-closes`, `lecture-free`), `title` (Anzeigetext, kein Schlüssel),
+`time` (§4.3), `binding` (`false` nur bei `rules`), `attribution` (`safe` über IDs oder `open`) und `fetched`
+(UTC). Optional sind `caveats` (`cutoff-date-unclear`, `id-provisional`), `scope` (bei Regeln `general`,
+`faculty-kw`, `teaching-units`), `location` (Raum laut Quelle, z. B. PAUL `LOCATION`), `course`,
+`paul_course_number`, `activity`, `related` und `url` (nur nach §7.1). Unbekannte Felder und andere Versionen
+werden abgelehnt. `events.json` ist die Schnittstelle für den Kalender; `events.md` ist nur eine Lesefassung.
+Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 
 ### 4.2 Termin-Identität
 
 | Herkunft | `id` | bis zur Klärung |
 |---|---|---|
 | PANDA-Kalender (ICS, Monatsansicht) | `panda:event:<eventid>` | – |
-| PANDA-Aktivitätsdaten (HTML) | `panda:cm:<cmid>:<typ>` | – |
-| PAUL-Sitzung | `paul:sitzung:<UID>` | ein Monat ersetzt den Monat als Ganzes, auch bei instabiler UID richtig (O4) |
-| PAUL-Prüfung | `paul:pruefung:<prüfungs-id>` | `paul:pruefung:<LV-Nummer>:<Bezeichnung>` mit `vorbehalt: id-vorlaeufig`, später einmalige Umschlüsselung (O5) |
-| Uni-Web, Regel | `uni-web:<semester>:<zeile>`, `regeln:<semester>:<regel-id>[:<prüfungs-id>]` | – |
+| PANDA-Aktivitätsdaten (HTML) | `panda:cm:<cmid>:<type>` | – |
+| PAUL-Sitzung | `paul:session:<UID>` | ein Monat ersetzt den Monat als Ganzes, auch bei instabiler UID richtig (O4) |
+| PAUL-Prüfung | `paul:exam:<prüfungs-id>` | `paul:exam:<LV-Nummer>:<Bezeichnung>` mit `caveats: [id-provisional]`, später einmalige Umschlüsselung (O5) |
+| Uni-Web, Regel | `uni-web:<semester>:<zeile>`, `rules:<semester>:<regel-id>[:<prüfungs-id>]` | – |
 
-- ICS und Monatsansicht mit gleicher Event-ID sind ein Termin. `typ` und `aktivitaet`
+- ICS und Monatsansicht mit gleicher Event-ID sind ein Termin. `type` und `activity`
   kommen aus den Metadaten der Monatsansicht, nie aus dem Anzeigetext; ohne sie gilt
-  `sonstiges` mit `zuordnung: offen`. Ein HTML-Datum mit gleicher `cmid` und gleichem `typ`
+  `other` mit `attribution: open`. Ein HTML-Datum mit gleicher `cmid` und gleichem `type`
   geht im Event auf; weichen die Zeiten ab, gilt das Event, und das Log warnt.
-- Kurs ↔ PAUL-LV ist nur bei einem eindeutigen Treffer der LV-Nummer im Kurznamen
-  `sicher` [V, O7]. Termine werden nie über Titel zugeordnet.
+- Kurs ↔ PAUL-LV ist nur bei einem eindeutigen Treffer der LV-Nummer im Kurznamen eines Kurses im Manifest
+  `safe` [V, O7]. Termine werden nie über Titel zugeordnet.
+- Die Umstellung (§4) bildet alte IDs einmalig und eindeutig auf diese Formen ab (Plan readability §3.6).
 
 ### 4.3 Zeitmodell
 
-| `art` | Felder | Bedeutung |
+| `kind` | Felder | Bedeutung |
 |---|---|---|
-| `zeitpunkt` | `start`, optional `ende`: ISO 8601 mit Offset, Europe/Berlin | exakte Zeit |
-| `datum` | `start`, `ende`: `YYYY-MM-DD`, `ende` inklusive | ganze Tage |
-| `unbekannt` | kein `start`, `rohtext` Pflicht | z. B. `k.Terminbuchung` |
+| `time-point` | `start`, optional `end`: ISO 8601 mit Offset, Europe/Berlin | exakte Zeit |
+| `date` | `start`, `end`: `YYYY-MM-DD`, `end` inklusive | ganze Tage |
+| `unknown` | kein `start`, `raw_text` Pflicht | z. B. `k.Terminbuchung` |
 
-- Uhrzeiten werden nie ergänzt. `rohtext` hält den Anzeigetext der Quelle.
+- Uhrzeiten werden nie ergänzt. `raw_text` hält den Anzeigetext der Quelle.
 - UTC (PANDA-ICS) wird mit dem Offset des Zeitpunkts umgerechnet. `CampusNetZeit` gilt als
   Europe/Berlin, wenn die `VTIMEZONE` dessen Regeln beschreibt, sonst Fehler. HTML-Zeiten
-  gelten nur bei der Profilzeitzone Berlin, sonst `unbekannt` und Fehler.
-- Zeitumstellung: Eine doppelte Ortszeit bekommt den früheren Offset und `mehrdeutig: true`,
-  eine nicht existierende wird `unbekannt`. PAUL `00:01-23:59` bleibt wie angegeben (O11).
+  gelten nur bei der Profilzeitzone Berlin, sonst `unknown` und Fehler.
+- Zeitumstellung: Eine doppelte Ortszeit bekommt den früheren Offset und `ambiguous: true`,
+  eine nicht existierende wird `unknown`. PAUL `00:01-23:59` bleibt wie angegeben (O11).
 
 ## 5. Synchronisierung
 
@@ -628,6 +677,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E12 | HTML aus P7 (D67, D73) | `index.html` aus einem Ordner bytegleich übernommen; Login-Umleitung, Fehlerstatus, Moodle-Merkmale, falsche Endung, HTML aus V3/Y3 → abgelehnt, alte Datei bleibt, Bereich unvollständig (OD14, OD15) |
 | E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `lauf_ende`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
 | E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; nicht leere alte Auswahlvariablen → Exit 4 `env_renamed` ohne Wert; Abgabe-Wurzelordner unter altem Namen → Exit 4 `directory_renamed`, Δ0; alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
+| E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` und neuen Abgabeordnern plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar; Abgabeordner unverändert; `--dry-run` vor der Umstellung → Exit 4 ([Plan](plans/readability.md) §10, RD1–RD29) |
 
 **Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
