@@ -19,7 +19,7 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
 | PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | sonntags |
 | PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | sonntags |
 | Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | sonntags |
-| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
+| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `services/sync/config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
 | Ziel: Kalender (CalDAV, Radicale des Nutzers) | alle Termine der Terminbestände, gelesen aus der maßgeblichen Kopie `state/events/<key>.json` von `events.json`/`timetable.json` (§4.1, §5.5) | nach jedem Sync, sonst stündlich |
 
 ## 2. Garantien
@@ -446,8 +446,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Der Sync bleibt ein One-shot-Job ohne automatischen Neustart; Zeitplan folgt erst in AP G.
   Weitere Läufe: `docker compose run --rm sync` oder erneut `docker compose up -d`. Weil der
   Kodierdienst dauerhaft läuft, endet `docker compose up` im Vordergrund nicht mehr von selbst (D59).
-- **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus demselben
-  Image mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
+- **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus eigenem
+  Image `upb-sync-encode-videos:local` (§6.1) mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
   ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und
   `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt in festem Takt ab, kodiert
@@ -462,7 +462,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   als `Restarting` (Neustart mit Backoff bis 1 min), ohne neue Logdatei je Versuch
   ([Plan](plans/Medien-zweistufig.md) §5–§6, §9).
 - **Kalenderdienst (Nachtrag 2026-11-04, D101–D108):**
-  - **Compose:** eigener Dienst `calendar-sync` aus demselben Image mit Einstieg `calendar-sync` und
+  - **Compose:** eigener Dienst `calendar-sync` aus eigenem Image (§6.1) mit Einstieg `calendar-sync` und
     `restart: unless-stopped`. Er läuft nicht-root mit der UID/GID des Syncs, schreibgeschützt und ohne
     Capabilities, im Standardnetz; die Netzgrenze ist die Policy (§2 Garantie 2).
   - **Einbindungen:** Er sieht nur `logs/` und `state/`, nie `data/` und `submissions/`. Ins Environment kommen
@@ -548,13 +548,14 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - **Einzelnes `$`:** Compose ersetzt ein einzelnes `$` in einem Wert still (Variable oder leer). Kein Prüfschritt
     kann das erkennen; die Vorlage verlangt deshalb `$$` für jedes Dollarzeichen (Plan calendar-sync R3).
   - **Umstieg:** Die `.env` bleibt unverändert; nur `compose.yaml` ändert sich, wirksam mit dem nächsten
-    `docker compose up -d`. Overrides, die nur Volumes setzen (wie `compose.bind.yaml`), sind nicht betroffen. Ein
+    `docker compose up -d`. Overrides, die nur Volumes setzen (wie die Vorlage `docs/examples/compose.override.yaml`), sind nicht betroffen. Ein
     eigenes Override, das `uni_credentials` oder `SYNC_CREDENTIALS_FORMAT` setzt, muss diese Einträge entfernen.
   - Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte. Fehlt die `.env`,
     gelten alle Werte als leer, und `validate-env` stoppt das Projekt. Aufgelöste Compose-Ausgaben
     (`docker compose config`, `docker inspect`) und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
 - **Prüfung der `.env` vor jedem Start (Nachtrag 2026-11-04, D115, D116):** Der One-shot-Dienst `validate-env`
-  läuft aus demselben Image mit `network_mode: none`, `read_only`, ohne Volumes, Socket und Secrets. Er bekommt jede
+  läuft aus dem Util-Image `upb-sync-util:local` (§6.1) mit `network_mode: none`, `read_only`, ohne Volumes, Socket
+  und Secrets. Er bekommt jede
   geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
@@ -578,10 +579,10 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   werden vor Requests gemeldet. Bis zur Umsetzung von D114 muss die UID/GID auch das nur gelesene Datei-Secret
   `.env` lesen können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen. Danach
   liest kein Container mehr die `.env`.
-  `config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
+  `services/sync/config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
 - Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
-  wählt der Operator vor dem ersten neuen Start `compose.bind.yaml` zusätzlich zur Basisdatei
-  über `COMPOSE_FILE=compose.yaml:compose.bind.yaml` in `.env`. Das Override bindet die vier
+  kopiert der Operator vor dem ersten neuen Start die Vorlage `docs/examples/compose.override.yaml` als
+  `compose.override.yaml` in den Repository-Root; Compose lädt sie automatisch. Das Override bindet die vier
   vorhandenen Verzeichnisse mit `create_host_path: false` in den Sync und `data/`, `logs/` und
   `state/` in den Kodierdienst ein; der root-Job sieht sie nicht. Wer eine eigene Kopie des Overrides
   nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `encoding_service_missing`.
@@ -593,7 +594,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`storage_blocked`;
   Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), außerdem umbenannte Env-Variablen
-  (`env_renamed`) und ein Abgabe-Wurzelordner unter altem Namen (`directory_renamed`, D77).
+  (`env_renamed`) und ein Abgabe-Wurzelordner unter altem Namen (`directory_renamed`, D77), ab Paket
+  repo-layout auch ein altes Mount-Ziel im Container (`old_mount_path`, D131, §6.1).
   `130` bzw. `143` = Lauf durch SIGINT bzw. SIGTERM abgebrochen (128 + Signalnummer, D72): Der Sync
   beendet sich geordnet, schreibt `run_aborted` und `run_end` ins Log, vermerkt den Lauf nicht in
   `state/` und löscht nichts. Kommt das Signal vor dem Öffnen des Logs (Verzeichnisprüfung, Warten auf die
@@ -606,10 +608,10 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Auftrag ohne aktiven Kodierdienst (`encoding_service_missing`, `encoding_service_silent`). Derselbe Lauf hat das
   Original schon neu eingereiht; gelingt die Kodierung, endet der nächste Lauf wieder mit 0. Offene
   Aufträge bei aktivem Dienst und Wiederholungsmeldungen ändern den Exit-Code nicht.
-- **Build-Kennung (Nachtrag 2026-11-03, D65):** Das Image trägt die Paketversion und den Commit des
-  Builds. `.dockerignore` lässt aus `.git/` nur `HEAD`, `refs/` und `packed-refs` zu; eine eigene
-  Build-Stage liest daraus ohne git-Binary den Commit und gibt nur ihn an das Runtime-Image weiter, nie
-  Ref-Namen oder `.git`-Dateien. Ist er nicht ermittelbar (Worktree mit `.git` als Datei, fehlender oder
+- **Build-Kennung (Nachtrag 2026-11-03, D65):** Die Images von Sync und Kodierdienst tragen die Paketversion
+  und den Commit des Builds. Ihre `Dockerfile.dockerignore` lässt aus `.git/` nur `HEAD`, `refs/` und
+  `packed-refs` zu; eine eigene Build-Stage liest daraus ohne git-Binary den Commit und gibt nur ihn an das
+  Runtime-Image weiter, nie Ref-Namen oder `.git`-Dateien. Ist er nicht ermittelbar (Worktree mit `.git` als Datei, fehlender oder
   ungültiger Ref), steht dort `unknown`; der Build scheitert daran nie. Ungespeicherte Änderungen sind nicht
   erkennbar (akzeptiert). `run_start` und `service_start` loggen `version` und `commit`; der F-Bericht
   übernimmt beide aus `run_start`.
