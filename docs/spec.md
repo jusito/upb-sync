@@ -312,6 +312,26 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 ## 6. Betrieb
 
+- **Namen der Außenverträge (Nachtrag 2026-11-04, D68, D75–D80; Paket 2b):** Env-Variablen,
+  CLI-Optionen, Compose-Namen und Containerpfade, Log-Felder und -Werte, F-Bericht, Fehlercodes und
+  Hilfetexte heißen englisch. Bis zur Umsetzung von Paket 2b stehen in §6–§8 die bisherigen Namen; die
+  Umsetzung ersetzt sie mechanisch nach der Zuordnung in [Plan english-contracts](plans/english-contracts.md)
+  §3, im selben Commit wie den Code. Neue Namen dieses Nachtrags: `PANDA_SOURCE`, `PANDA_COURSE`,
+  `PANDA_RUN_ID`, `PANDA_CREDENTIALS_FILE`, `PANDA_CREDENTIALS_FORMAT` (`file` \| `operator-env`);
+  `--source`, `--course`, `--report`; Volume `submissions` unter `/srv/panda/submissions` (Wurzelordner
+  `submissions/`), Secret `uni_credentials`, Config `deadline_rules` aus `config/deadline-rules.yaml`,
+  Dienstlog `logs/encoding-<UTC>.log`; Zugangsdatei mit `user=…`/`password=…`. Unverändert bleiben
+  `IMT_USER`, `IMT_PASS`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`, `PANDA_ROOT`, `SYNC_UID`, `SYNC_GID`,
+  `VIDEO_PRESET`, `VIDEO_THREADS`, `--dry-run`, Quellnamen, Regel-IDs, Dienste und Einstiege. Namen unter
+  `state/`, Ablage-Inhalte und `termine.json` folgen mit Paket 4 (D76).
+  **Kein Übergang:** Alte Namen werden nicht gelesen. Fail-closed (D77): Nicht leere alte
+  Auswahlvariablen in der `.env` beenden den Compose-Start vor jeder Arbeit mit Exit 4 (`env_renamed`, ohne
+  Wert); ein Eintrag mit dem alten Namen des Abgabe-Wurzelordners beendet den Sync vor Sperre, Log und
+  Requests mit Exit 4 (`directory_renamed`); alte CLI-Optionen und eine Zugangsdatei mit den alten
+  Zeilennamen scheitern mit Exit 4 wie jeder ungültige Aufruf. Die alten Namen stehen nur im Plan (§3,
+  §4.2) und in `decisions.md`. Alte Logs bleiben unverändert und werden vom F-Bericht nicht ausgewertet;
+  ein Dienststand mit alten Fehlercodes wird neu angelegt (D78). Der Umstieg des Operators (`.env`, eigenes
+  Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; das README verweist darauf.
 - Standardstart (D57, D59): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
   (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
@@ -399,7 +419,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`;
-  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit).
+  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), ab Paket 2b auch umbenannte Env-Variablen
+  (`env_renamed`) und ein Abgabe-Wurzelordner unter altem Namen (`directory_renamed`, D77).
   `130` bzw. `143` = Lauf durch SIGINT bzw. SIGTERM abgebrochen (128 + Signalnummer, D72): Der Sync
   beendet sich geordnet, schreibt `run_aborted` und `lauf_ende` ins Log, vermerkt den Lauf nicht in
   `state/` und löscht nichts. Kommt das Signal vor dem Öffnen des Logs (Verzeichnisprüfung, Warten auf die
@@ -456,7 +477,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
 - Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
-  Positivliste (Notizen §4). Für Fehler gibt es dort `ort`, die Code-Stelle. Der Kodierdienst
+  Positivliste (Notizen §4; Namen ab Paket 2b in §7.3). Für Fehler gibt es dort `ort`, die Code-Stelle. Der Kodierdienst
   schreibt je Dienststart `logs/kodierung-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
   `kodierung` und Dienststand `state/kodierdienst.json` haben eigene Allowlists ([Plan
   Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4).
@@ -524,6 +545,62 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
   erzeugtes JSON und Markdown). Restrisiko: eine Moodle-Seite ohne jedes Merkmal mit HTML-Endung würde als
   Datei gespeichert.
 
+### 7.3 Namensverträge (Nachtrag 2026-11-04, D68, D75–D79; Paket 2b)
+
+Gilt ab der Umsetzung von Paket 2b. Ein Test vergleicht die erste Spalte der Positivliste, die Stufen,
+die Codes des Fehlerkatalogs und die Schlüssel des F-Berichts mit dem Code ([Plan
+english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Felder und Codes hier.
+
+**Positivliste** (Reihenfolge in JSON und Kompaktzeile):
+
+| Feld | Wert |
+|---|---|
+| `time` | UTC-Zeitstempel |
+| `run` | 16 kleine Hexziffern |
+| `level` | Stufe (unten) |
+| `source` | `panda`, `paul`, `uni-web` |
+| `step` | Bezeichner `[a-z][a-z0-9_]{0,39}` |
+| `rule` | Regel-ID der Request-Policy |
+| `method` | HTTP-Methode |
+| `host` | bekannter Host der Policy |
+| `ids` | höchstens 50 nichtnegative Ganzzahlen |
+| `status` | HTTP-Status 100–599 |
+| `duration_ms` | nichtnegative Ganzzahl |
+| `bytes` | nichtnegative Ganzzahl |
+| `error` | Code aus dem Fehlerkatalog |
+| `location` | `modul:funktion` |
+| `metric` | Bezeichner |
+| `value` | Zahl |
+| `comparison` | Bezeichner |
+| `count` | nichtnegative Ganzzahl |
+
+**Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
+`[panda-sync][INFO|WARN|ERROR] feld=wert …` ohne `time`, `run` und `level`.
+
+**Fehlerkatalog** (112 Codes):
+
+| Gruppe | Codes |
+|---|---|
+| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `login_failed`, `password_expired`, `forum_preference`, `env_renamed`, `directory_renamed` |
+| Log und Secrets | `secret_filtered`, `secret_in_output`, `secret_too_short`, `log_field_inadmissible`, `library_log`, `python_warning` |
+| Policy, allgemeine Regeln | `policy_url`, `policy_schema`, `policy_port`, `policy_host`, `policy_method`, `policy_path`, `policy_no_rule`, `policy_forbidden`, `parameter_unknown`, `parameter_duplicate`, `parameter_missing`, `parameter_value`, `parameter_conflict`, `sesskey_inadmissible`, `lang_inadmissible`, `body_invalid`, `batch_invalid`, `header_inadmissible` |
+| Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |
+| Umleitungen | `redirect_destination_rejected`, `redirect_limit` |
+| Netz | `net_timeout`, `net_error`, `response_too_large` |
+| Ablage | `submissions_protected`, `path_invalid` |
+| Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
+| PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
+| PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown` |
+| Medien und Unterprozesse | `download_incomplete`, `download_reply`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
+| Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
+
+**F-Bericht** (JSON auf stdout von `panda-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
+`ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
+`confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
+Messung `not_measured`), `errors`, dazu je nach Log `mode` (`dry_run` \| `writing`), `exit_code`,
+`wall_time_ms`, `run` und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
+`{"complete": false, "errors": [...]}`.
+
 ## 8. Abnahme
 
 Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den Notizen §5.
@@ -550,6 +627,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E11 | Diagnose im Log (D66, D74) | jede `download_antwort`-Zeile mit Ursachenklasse; `OSError` → `os_error` mit errno-Klasse; `file_class` statt Name, auch bei Secret im Namen; Tests, Workshops und Lehrendenkurse ohne `fehler` (OD11–OD13, OD16) |
 | E12 | HTML aus P7 (D67, D73) | `index.html` aus einem Ordner bytegleich übernommen; Login-Umleitung, Fehlerstatus, Moodle-Merkmale, falsche Endung, HTML aus V3/Y3 → abgelehnt, alte Datei bleibt, Bereich unvollständig (OD14, OD15) |
 | E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `lauf_ende`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
+| E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; nicht leere alte Auswahlvariablen → Exit 4 `env_renamed` ohne Wert; Abgabe-Wurzelordner unter altem Namen → Exit 4 `directory_renamed`, Δ0; alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
 
 **Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video

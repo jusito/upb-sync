@@ -10,6 +10,13 @@ und das Englisch-Refactoring (Paket 2) voraus.
 heißen (`lauf_start`, `download_antwort`, `medien/`, `kopf()` …). Bei der Umsetzung gelten deren englische
 Namen aus der Codemod-Tabelle von Paket 2. Alle neuen Namen in diesem Plan sind schon englisch (D68).
 
+**Nachtrag 2026-11-04 (Paket 2b):** Paket 3 wird nach Paket 2b umgesetzt. Dann gelten auch für
+Log-Felder, Log-Werte, Fehlercodes, Env-Variablen und Containerpfade in diesem Plan die englischen Namen
+aus [english-contracts](english-contracts.md) §3; der Umsetzungscommit von 2b schreibt die Namen in diesem
+Plan mechanisch um. Der bisherige Code für gesperrte Requests nach einem Loginfehler heißt `run_halted` (D79);
+`run_aborted` (§4.6) kommt als eigener neuer Code dazu. Neue Felder und Codes trägt Paket 3 in spec §7.3
+ein, sonst scheitert der Katalogtest (EC4); alte Namen im Code meldet `check-contracts` (EC3).
+
 ## 1. Ziel und Abgrenzung
 
 **Ziel:** Der Operator wählt Preset und Threads der Kodierung in der `.env` (D64). Jede Logdatei nennt
