@@ -2353,6 +2353,11 @@ zweit = "second"
 zweite = "second"
 zweiter = "second"
 
+# Review 2026-11-04: names already applied with the old `target` reading of ziel.
+TargetReadOnly = "DestinationReadOnly"
+target_read_only = "destination_read_only"
+test_error_closing_redirect_also_closes_target = "test_error_closing_redirect_also_closes_destination"
+
 [keep]
 # Stay German: the name is serialized as a data key (external contract).
 # `proposal` is the English name for the later key migration.
