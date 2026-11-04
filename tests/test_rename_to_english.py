@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = '''
 [scope]
 python = ["src", "tests"]
-text = ["docs/*.md"]
+text = ["docs/*.md", "pyproject.toml"]
 exclude = []
 module_roots = ["src", "tests"]
 first_party = ["shop", "hilfsmittel"]
@@ -23,6 +23,7 @@ path_prefixes = ["", "src/", "src/shop/", "tests/"]
 "tests/hilfsmittel" = "helpers"
 "tests/lager" = "storage"
 "tests/lager/test_pfade.py" = "test_paths.py"
+"src/shop/kurs.py" = "course.py"
 
 [identifiers]
 lager = "storage"
@@ -82,7 +83,7 @@ words = ["shop", "test", "storage", "paths", "helpers", "write", "file", "conten
          "case", "source", "report", "course", "event", "self", "log", "name", "x", "y", "value",
          "path", "init", "main", "kasse", "a", "monkeypatch", "parametrize", "pytest", "mark",
          "getattr", "hasattr", "all", "str", "import", "assert", "obj", "level", "info", "print",
-         "slots", "dataclass", "dataclasses", "new", "line", "src", "tests", "setattr", "conftest", "options", "extra", "pop", "get", "code", "dict"]
+         "slots", "dataclass", "dataclasses", "new", "line", "src", "tests", "setattr", "conftest", "user", "options", "extra", "pop", "get", "code", "dict"]
 '''
 
 FILES = {
@@ -119,7 +120,7 @@ FILES = {
 
 
         CODE = """from shop.lager import pfade
-        pfade.schreibe(quelle zwei)"""
+        pfade.schreibe(quelle zwei, 'shop.lager.pfade')"""
 
 
         def options(**extra):
@@ -142,6 +143,11 @@ FILES = {
         ''',
     "tests/conftest.py": "from lager.test_pfade import test_schreibe_datei\n",
     "docs/notes.md": "See `shop.lager.pfade`, src/shop/lager/pfade.py and lager/pfade.py; keep lager/ prose.\n",
+    "docs/tests.md": "Tests: lager/test_pfade.py, pfade.py and test_pfade.py::test_schreibe_datei.\n",
+    "pyproject.toml": '[project.scripts]\nshop-write = "shop.lager.pfade:schreibe"\n',
+    "src/shop/kurs.py": "def x():\n    return 1\n",
+    "src/shop/user.py": "from shop import kurs\n\n\ndef f(obj):\n    return kurs.x(), obj.kurs\n",
+    "src/shop/user2.py": "from shop import course as kurs\n\n\ndef g():\n    return kurs.x()\n",
 }
 
 
@@ -187,7 +193,7 @@ def test_apply_moves_files_and_rewrites_code(repo):
     assert '"shop.storage.paths:write", "storage/paths.py"' in kasse
     assert "storage.write(D(paths.File(\"x\")))" in kasse
     assert 'extra.pop("source", None), extra.get("content"), extra["case"], "file" in extra, {"fall": 1}, dict(inhalt=1)' in kasse
-    assert 'CODE = """from shop.storage import paths\npaths.write(source zwei)"""' in kasse
+    assert 'CODE = """from shop.storage import paths\npaths.write(source zwei, \'shop.storage.paths\')"""' in kasse
 
 
 def test_plain_strings_protected_keywords_and_kept_names_stay(repo):
@@ -350,3 +356,19 @@ def test_keywords_that_become_data_keys_stay(repo):
         "def build(**change):\n    a = {\"inhalt\": 1}\n    a.update(change)\n    return a\n\n\nbuild(inhalt=2)\n")
     assert run(module, repo, "apply") == 0
     assert (repo / "src/shop/data.py").read_text().endswith("build(inhalt=2)\n")
+
+
+def test_pyproject_docs_paths_and_bare_file_names(repo):
+    module = load()
+    run(module, repo, "apply")
+    files = snapshot(repo)
+    assert (repo / "pyproject.toml").read_text() == '[project.scripts]\nshop-write = "shop.storage.paths:write"\n'
+    assert files["docs/tests.md"] == "Tests: storage/test_paths.py, paths.py and test_paths.py::test_write_file.\n"
+
+
+def test_module_with_kept_leaf_is_bound_under_its_new_name(repo):
+    module = load()
+    assert run(module, repo, "apply") == 0
+    files = snapshot(repo)
+    assert files["src/shop/user.py"] == "from shop import course\n\n\ndef f(obj):\n    return course.x(), obj.kurs\n"
+    assert files["src/shop/user2.py"] == "from shop import course\n\n\ndef g():\n    return course.x()\n"

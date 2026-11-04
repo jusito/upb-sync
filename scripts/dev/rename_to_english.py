@@ -13,6 +13,11 @@ Run with the project interpreter, it must parse the project's syntax:
   uv run --offline --no-sync --no-env-file python scripts/dev/rename_to_english.py check
 
 Exit codes: 0 ok, 1 findings (check), 2 invalid table or unsafe plan (nothing written).
+
+Limits: collisions are checked per scope (symtable) and per class for members and attributes
+on self/cls; attributes on other receivers are not type-resolved, so the test suite has to
+catch a clash there. apply validates everything before it writes; an I/O error while moving
+or writing leaves a partly applied tree, which `git checkout . && git clean -fd` resets.
 """
 
 import argparse
@@ -32,6 +37,8 @@ WORDS = re.compile(r"_+|[0-9]+|[A-ZÄÖÜ]+(?=[A-ZÄÖÜ][a-zäöüß])|[A-ZÄÖ
 DOTTED = re.compile(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(:[A-Za-z_<>][\w<>]*)?")
 PROSE_DOTTED = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)(:[A-Za-z_]\w*)?")
 PROSE_PATH = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)+/?)")
+PROSE_FILE = re.compile(r"(?<![\w./-])([A-Za-z_]\w*\.py)(?![\w/])")
+PROSE_NODE = re.compile(r"(?<=::)([A-Za-z_]\w*)")
 STRING = re.compile(r"(?i)([rbu]*)('''|\"\"\"|'|\")")
 ATTR_BUILTINS = {"getattr", "setattr", "hasattr", "delattr"}
 NAME_LISTS = {"__all__", "__slots__"}
@@ -61,6 +68,7 @@ class Tables:
 
     import_roots: set = None  # top-level importable names, computed per repository
     explicit_params: dict = None  # protected callee -> its named parameters (renamed normally)
+    root: Path = None  # repository root; path prefixes are only accepted for known paths
 
     def rename(self, name):
         return name if name in self.keep else self.identifiers.get(name, name)
@@ -169,12 +177,28 @@ def rewrite_dotted_text(text, t):
 
 
 def rewrite_path_text(text, t, *, prefixes=None):
+    """Complete a relative path with the first prefix that names a known path (test files: tests/
+    first); a prefix that only happens to contain a renamed directory is not enough."""
     core, slash = text.rstrip("/"), "/" if text.endswith("/") else ""
-    for prefix in prefixes if prefixes is not None else t.path_prefixes:
-        new = map_path(prefix + core, t)
-        if new != prefix + core and new.startswith(prefix):
+    order = list(prefixes if prefixes is not None else t.path_prefixes)
+    if core.rsplit("/", 1)[-1].startswith(("test_", "conftest")):
+        order.sort(key=lambda p: not p.startswith("tests/"))
+    for prefix in order:
+        full = prefix + core
+        new = map_path(full, t)
+        if new != full and new.startswith(prefix) and _known_path(full, new, t):
             return new[len(prefix):] + slash
     return text
+
+
+def _known_path(old, new, t):
+    return old in t.paths or t.root is None or (t.root / old).exists() or (t.root / new).exists()
+
+
+def rewrite_bare_filename(name, t):
+    """`fehler.py` without directory: renamed when every table entry with that basename agrees."""
+    new = {target for key, target in t.paths.items() if key.rsplit("/", 1)[-1] == name}
+    return new.pop() if len(new) == 1 else name
 
 
 def rewrite_prose(text, t):
@@ -188,7 +212,9 @@ def rewrite_prose(text, t):
         if any(candidate.startswith(d + "/") for d in t.python_dirs):  # directories only when repo-rooted
             return rewrite_path_text(candidate, t, prefixes=[""]) + tail
         return m.group(1)
-    return PROSE_PATH.sub(path, text)
+    text = PROSE_PATH.sub(path, text)
+    text = PROSE_FILE.sub(lambda m: rewrite_bare_filename(m.group(1), t), text)
+    return PROSE_NODE.sub(lambda m: t.rename(m.group(1)), text)  # pytest node ids: file.py::test_name
 
 
 class Source:
@@ -325,9 +351,16 @@ def classify(src, t):
     return protected, strings
 
 
+def _renamed_module_leaf(old, new, t):
+    return any(key.rsplit("/", 1)[-1].removesuffix(".py") == old and value.removesuffix(".py") == new
+               for key, value in t.paths.items())
+
+
 def import_edits(src, t):
-    """Replacement text per NAME token inside import statements; external imports stay as they are."""
-    edits, handled = {}, set()
+    """Replacement per NAME token inside import statements (text, or (end, text) for a span);
+    external imports stay as they are. A module whose old leaf is a kept identifier is bound
+    under its new leaf; `module_names` maps the old bound name to it for the Name references."""
+    edits, handled, module_names = {}, set(), {}
     for node in ast.walk(src.tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -354,9 +387,18 @@ def import_edits(src, t):
                 elif first_party or node.level:
                     new = rename_dotted(segments + [tok.string], t)[-1] if first_party else t.rename(tok.string)
                     has_alias = j + 1 < len(items) and items[j + 1].string == "as"
-                    if first_party and new != t.rename(tok.string) and not has_alias:
-                        new = f"{new} as {t.rename(tok.string)}"  # bound name follows the identifier table
-                    edits[tok.start] = new
+                    alias = items[j + 2] if has_alias and j + 2 < len(items) else None
+                    if first_party and alias is not None and alias.string in t.keep \
+                            and _renamed_module_leaf(alias.string, new, t):
+                        edits[tok.start] = (alias.end, new)  # `new as kept_old_leaf` -> `new`
+                        module_names[alias.string] = new
+                    elif first_party and tok.string in t.keep and new != tok.string and not has_alias:
+                        edits[tok.start] = new  # kept identifier: the module is bound under its new leaf
+                        module_names[tok.string] = new
+                    elif first_party and new != t.rename(tok.string) and not has_alias:
+                        edits[tok.start] = f"{new} as {t.rename(tok.string)}"  # bound name follows the table
+                    else:
+                        edits[tok.start] = new
         else:
             groups, current = [], []
             for tok in names[1:]:
@@ -376,7 +418,12 @@ def import_edits(src, t):
                 segments = [tok.string for tok in dotted]
                 if segments and segments[0] in t.import_roots:
                     edits.update({tok.start: new for tok, new in zip(dotted, rename_dotted(segments, t))})
-    return edits, handled
+    return edits, handled, module_names
+
+
+def _module_name_refs(src, module_names):
+    return {src.node_start(n): module_names[n.id] for n in ast.walk(src.tree)
+            if isinstance(n, ast.Name) and n.id in module_names}
 
 
 def rewrite_string(token_text, mode, rel, t):
@@ -399,10 +446,12 @@ def rewrite_string(token_text, mode, rel, t):
                 break
         else:
             embedded = [r for r in t.embedded_code if r["file"] == rel and r["marker"] in body]
+            new = rewrite_dotted_text(body, t)
             if embedded and "\\" not in body:
-                new = rewrite_python(Source(body, rel, tolerant=True), t, [rel])
-            else:
-                new = rewrite_dotted_text(body, t)
+                try:
+                    new = rewrite_python(Source(body, rel, tolerant=True), t, [rel])
+                except (SyntaxError, tokenize.TokenError):
+                    pass  # not code after all: keep the dotted-name rule
             if new == body and re.fullmatch(r"[\w./-]+", body) and body.endswith((".py", "/")):
                 new = rewrite_path_text(body, t)
     return token_text if new == body else prefix + quote + new + quote
@@ -410,13 +459,20 @@ def rewrite_string(token_text, mode, rel, t):
 
 def rewrite_python(src, t, rel_names):
     protected, strings = classify(src, t)
-    imports, handled = import_edits(src, t)
-    edits = []
+    imports, handled, module_names = import_edits(src, t)
+    module_refs = _module_name_refs(src, module_names)
+    edits, skip_until = [], None
     for tok in src.tokens:
-        new = tok.string
+        if skip_until is not None and tok.start < skip_until:
+            continue
+        new, span_end = tok.string, tok.end
         if tok.type == tokenize.NAME:
             if tok.start in handled:
                 new = imports.get(tok.start, tok.string)
+                if isinstance(new, tuple):
+                    (span_end, new), skip_until = new, new[0]
+            elif tok.start in module_refs:
+                new = module_refs[tok.start]
             elif tok.start not in protected:
                 new = t.rename(tok.string)
         elif tok.type == tokenize.STRING:
@@ -430,8 +486,8 @@ def rewrite_python(src, t, rel_names):
             new = rewrite_prose(tok.string, t)
         elif tok.type == tokenize.FSTRING_MIDDLE and not set(tok.string) & set("{}"):
             new = next((r["new"] for r in t.strings if r["file"] in rel_names and r["old"] == tok.string), tok.string)
-        if new != tok.string:
-            edits.append((src.offset(*tok.start), src.offset(*tok.end), new))
+        if new != tok.string or span_end != tok.end:
+            edits.append((src.offset(*tok.start), src.offset(*span_end), new))
     text = src.text
     for start, end, new in sorted(edits, reverse=True):
         text = text[:start] + new + text[end:]
@@ -472,7 +528,24 @@ def collisions(src, t, rel):
         inner = enclosing if table.get_type() == "class" else {**enclosing, **renamed}
         for child in table.get_children():
             visit(child, inner)
-    visit(symtable.symtable(src.text, rel, "exec"), {})
+    root_table = symtable.symtable(src.text, rel, "exec")
+    visit(root_table, {})
+    _, _, module_names = import_edits(src, t)
+
+    def module_name_clash(table, old, new):
+        """The kept name must only be the module binding, the new name must be free."""
+        names = table.get_identifiers()
+        if old in names:
+            sym = table.lookup(old)
+            if (table.get_type() == "function" and sym.is_local()) or (sym.is_assigned() and not sym.is_imported()):
+                return True
+        if new in names and (table.lookup(new).is_assigned() or table.lookup(new).is_imported()
+                             or table.lookup(new).is_parameter()):
+            return True
+        return any(module_name_clash(child, old, new) for child in table.get_children())
+    for old, new in module_names.items():
+        if module_name_clash(root_table, old, new):
+            found.append(f"collision: {rel}: module {old} bound as {new} clashes with a local name")
     for cls in (n for n in ast.walk(src.tree) if isinstance(n, ast.ClassDef)):
         # Class members and attributes used on self/cls in the class body share one namespace.
         attributes = {n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)
@@ -500,6 +573,7 @@ def python_files(root, t):
 
 
 def apply(root, t):
+    t.root = root
     find_import_roots(root, t)
     errors = validate(t)
     rewritten, sources = {}, {}
@@ -541,6 +615,7 @@ def apply(root, t):
 def findings(root, t):
     """Yield (kind, subject, location) for everything that is German but not covered by the tables."""
     seen = set()
+    t.root = root
     find_import_roots(root, t)
 
     def words(name, location):

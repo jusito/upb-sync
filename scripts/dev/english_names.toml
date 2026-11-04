@@ -3,7 +3,7 @@
 
 [scope]
 python = ["src", "tests", "scripts"]
-text = ["README.md", "docs/*.md", "docs/plans/*.md"]
+text = ["README.md", "docs/*.md", "docs/plans/*.md", "pyproject.toml"]
 exclude = ["scripts/dev/rename_to_english.py", "tests/test_rename_to_english.py"]
 module_roots = ["src", "tests", ""]  # "": repository root (`import tests.x`)
 first_party = ["panda_sync", "hilfen"]
@@ -478,7 +478,7 @@ ZURUECKGESTELLT = "DEFERRED"
 Zeit = "Time"
 Zeitpunkt = "TimePoint"
 ZielAbgelehnt = "DestinationRejected"
-ZielNurGelesen = "TargetReadOnly"
+ZielNurGelesen = "DestinationReadOnly"
 Zugang = "Credentials"
 ZugangFehlt = "CredentialsMissing"
 Zuordnung = "Attribution"
@@ -1710,7 +1710,7 @@ test_fehlende_rohdatei_abstand_waechst_dritter_verworfen = "test_missing_raw_fil
 test_fehlender_pflichtbezug_keine_teilergebnisse = "test_missing_required_reference_no_partial_results"
 test_fehlendes_auftragsfeld_abgelehnt = "test_missing_job_field_rejected"
 test_fehlendes_verzeichnis_ist_vorbereitungsfehler_4 = "test_missing_directory_is_preparation_error_4"
-test_fehler_beim_schliessen_des_redirects_schliesst_auch_das_ziel = "test_error_closing_redirect_also_closes_target"
+test_fehler_beim_schliessen_des_redirects_schliesst_auch_das_ziel = "test_error_closing_redirect_also_closes_destination"
 test_fehler_eines_monats_verhindert_andere_monate_nicht = "test_error_of_one_month_does_not_prevent_other_months"
 test_fehler_vor_replace_ohne_verlust_und_retry_nach_replace = "test_error_before_replace_without_loss_and_retry_after_replace"
 test_fehlerkanaele_loggen_nur_klasse_und_ort = "test_error_channels_log_only_class_and_location"
@@ -2330,7 +2330,7 @@ ziel_ = "destination_"
 ziel_a = "destination_a"
 ziel_b = "destination_b"
 ziel_kopie = "destination_copy"
-ziel_nur_lesen = "target_read_only"
+ziel_nur_lesen = "destination_read_only"
 ziel_waehlen = "destination_choose"
 ziele = "destinations"
 zielmonate = "destination_months"
@@ -2484,7 +2484,7 @@ marker = "from hilfen"
 
 [[embedded_code]]
 file = "tests/test_live_check.py"
-marker = "from panda_sync.ausgabe.log import Log"
+marker = "panda_sync"
 
 
 [[embedded_code]]
