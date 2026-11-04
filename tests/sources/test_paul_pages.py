@@ -12,7 +12,7 @@ def test_exams_and_semester_choice_without_action_links():
     assert all(x not in repr(r) for x in ('REGEXAM','EXAMUNREG','EXAMDETAILS','COURSEDETAILS','href'))
     assert any(x.begin==datetime(2027,2,9,0,1) and x.finish==datetime(2027,2,9,23,59) for x in r.exams)
 
-@pytest.mark.parametrize('a,b,code',[('filename: exam_registration.htm','filename: fremd.htm','paul_seite_unbekannt'),('class="tbdata"','class="anders"','paul_pruefungen_unbekannt'),('class="tbdata"','class="tbdata fremd"','paul_pruefungen_unbekannt')])
+@pytest.mark.parametrize('a,b,code',[('filename: exam_registration.htm','filename: fremd.htm','paul_page_unknown'),('class="tbdata"','class="anders"','paul_exams_unknown'),('class="tbdata"','class="tbdata fremd"','paul_exams_unknown')])
 def test_counter_checks(a,b,code):
     with pytest.raises(PaulPageError) as e:exams((F/'pruefungen.html').read_text().replace(a,b))
     assert e.value.error.value==code
@@ -25,7 +25,7 @@ def test_empty_no_unoccupied_null_listing_and_collision():
     with pytest.raises(PaulPageError):exams(str(soup))
     soup=BeautifulSoup(s,'html.parser');row=soup.select_one('tr.tbdata');row.insert_after(BeautifulSoup(str(row),'html.parser'))
     with pytest.raises(PaulPageError) as e:exams(str(soup))
-    assert e.value.error.value=='paul_pruefung_id_kollision'
+    assert e.value.error.value=='paul_exam_id_collision'
 
 @pytest.mark.parametrize('text,start,end',[('Di, 9. Feb. 2027 00:01-23:59',datetime(2027,2,9,0,1),datetime(2027,2,9,23,59)),('9. Feb. 2027',date(2027,2,9),date(2027,2,9)),('k.Terminbuchung',None,None),('9. Fremd. 2027',None,None),('31. Feb. 2027',None,None)])
 def test_date_forms(text,start,end):

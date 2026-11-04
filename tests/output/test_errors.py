@@ -9,15 +9,15 @@ def _raises():
 
 def test_catalog_contains_contract_codes():
     for code in (
-        "zugang_fehlt",
-        "nicht_umgesetzt",
-        "lauf_abgebrochen",
-        "login_fehlgeschlagen",
-        "passwort_abgelaufen",
-        "forum_praeferenz",
-        "secret_gefiltert",
-        "secret_in_ausgabe",
-        "redirect_ziel_abgelehnt",
+        "credentials_missing",
+        "not_implemented",
+        "run_halted",
+        "login_failed",
+        "password_expired",
+        "forum_preference",
+        "secret_filtered",
+        "secret_in_output",
+        "redirect_destination_rejected",
         "redirect_limit",
     ):
         assert ErrorCode(code) == code
@@ -31,4 +31,4 @@ def test_location_is_module_and_function_the_last_site():
 
 
 def test_location_without_traceback():
-    assert location_of(RuntimeError()) == "unbekannt:unbekannt"
+    assert location_of(RuntimeError()) == "unknown:unknown"

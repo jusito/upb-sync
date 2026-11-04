@@ -46,7 +46,7 @@ def test_broken_authoritative_inventory_blocks_completely(tmp_path,broken):
     assert inventory.status == 'gesperrt'
     assert not inventory.cal_events
     assert (state.read_bytes(),path.read_bytes()) == before
-    assert 'termine_bestand_ungueltig' in stderr.getvalue()
+    assert 'events_inventory_invalid' in stderr.getvalue()
 
 
 def test_canonicalization_all_text_fields_and_secret_atomic(tmp_path):

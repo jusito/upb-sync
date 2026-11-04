@@ -9,7 +9,7 @@ services:
           create_host_path: false
       - type: bind
         source: ./.local/export/abgaben
-        target: /srv/panda/abgaben
+        target: /srv/panda/submissions
         bind:
           create_host_path: false
       - type: bind

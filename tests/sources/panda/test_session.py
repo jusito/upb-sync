@@ -44,7 +44,7 @@ def test_p2_warning_goes_further(panda, net, text):
     Session(u).login()
     assert u.context.aborted is None
     assert net.server.requests[-1].path == "/my/courses.php"
-    assert any(x.get("fehler") == "passwort_laeuft_ab" for x in net.log_lines())
+    assert any(x.get("error") == "password_expiring" for x in net.log_lines())
 
 
 def test_unknown_login_field_stops_before_p2(panda, net):
@@ -88,7 +88,7 @@ def test_calendar_only_redirect_export_token_not_returned(panda, net):
     assert u.register.contains(r.secrets["AUTHTOKEN"])
     assert r.secrets["AUTHTOKEN"].encode() not in payload
     assert [a.method for a in net.server.requests[-3:]] == ["GET", "POST", "GET"]
-    assert [x["regel"] for x in net.log_lines() if x.get("status")][-3:] == ["P8", "P9", "P10"]
+    assert [x["rule"] for x in net.log_lines() if x.get("status")][-3:] == ["P8", "P9", "P10"]
 
 
 def test_session_lost_redirect_not_followed(panda, net):

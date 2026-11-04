@@ -14,7 +14,7 @@ NOW=datetime(2026,10,28,10,tzinfo=UTC)
 
 def prepare(u):
     (u.storage.root/'config').mkdir(exist_ok=True)
-    (u.storage.root/'config/fristen-regeln.yaml').write_bytes((Path(__file__).parents[2]/'config/fristen-regeln.yaml').read_bytes())
+    (u.storage.root/'config/deadline-rules.yaml').write_bytes((Path(__file__).parents[2]/'config/deadline-rules.yaml').read_bytes())
 
 
 def unparsed():return UniWebRaw((F/'uniweb/termine.html').read_text(),(F/'uniweb/fristen.html').read_text())
@@ -46,7 +46,7 @@ def test_prepare_pure_and_state_payload_file_equal(d_environment):
 @pytest.mark.parametrize('error',['fehlt','ungueltig','bezug'])
 def test_rule_error_no_partial_replace(d_environment,error):
     u=d_environment;prepare(u);run(u);old=[x for x in cal_events(u) if x.quelle==Source.RULES]
-    p=u.storage.root/'config/fristen-regeln.yaml'
+    p=u.storage.root/'config/deadline-rules.yaml'
     if error=='fehlt':p.unlink()
     elif error=='ungueltig':p.write_text('version: 9')
     else:
@@ -61,11 +61,11 @@ def test_rule_error_no_partial_replace(d_environment,error):
 def test_w2_warning_until_checked_and_incomplete_panels(d_environment):
     u=d_environment;prepare(u);_,_,s=run(u);save(u.storage,s)
     raw=replace(unparsed(),deadlines=unparsed().deadlines.replace('15.08.','16.08.'))
-    p=prepare_uni_web(u,raw,now=NOW+timedelta(days=1));assert 'regeln_pruefen' in p.warnings
+    p=prepare_uni_web(u,raw,now=NOW+timedelta(days=1));assert 'rules_check' in p.warnings
     s2=State();write_uni_web(u,p,s2,complete=p.complete);save(u.storage,s2)
-    p2=prepare_uni_web(u,raw,now=NOW+timedelta(days=2));assert 'regeln_pruefen' in p2.warnings
-    path=u.storage.root/'config/fristen-regeln.yaml';path.write_text(path.read_text().replace("'2026-10-27'","'2026-11-01'"))
-    assert 'regeln_pruefen' not in prepare_uni_web(u,raw,now=NOW+timedelta(days=3)).warnings
+    p2=prepare_uni_web(u,raw,now=NOW+timedelta(days=2));assert 'rules_check' in p2.warnings
+    path=u.storage.root/'config/deadline-rules.yaml';path.write_text(path.read_text().replace("'2026-10-27'","'2026-11-01'"))
+    assert 'rules_check' not in prepare_uni_web(u,raw,now=NOW+timedelta(days=3)).warnings
     assert exit_code(run(u,replace(raw,deadlines='<html>Fehler</html>'))[1])==1
 
 
@@ -92,7 +92,7 @@ def test_only_current_semester_without_preview(d_environment):
 def test_rule_delete_needs_release(d_environment):
     import yaml
     u=d_environment;prepare(u);run(u)
-    path=u.storage.root/'config/fristen-regeln.yaml';d=yaml.safe_load(path.read_text());d['regeln']=[r for r in d['regeln'] if r['id']!='lv-abmeldung'];path.write_text(yaml.safe_dump(d))
+    path=u.storage.root/'config/deadline-rules.yaml';d=yaml.safe_load(path.read_text());d['regeln']=[r for r in d['regeln'] if r['id']!='lv-abmeldung'];path.write_text(yaml.safe_dump(d))
     run(u);assert any(t.id=='regeln:WS2026-27:lv-abmeldung' for t in cal_events(u))
     run(u,delete=True);assert not any(t.id=='regeln:WS2026-27:lv-abmeldung' for t in cal_events(u))
 
@@ -100,7 +100,7 @@ def test_rule_delete_needs_release(d_environment):
 def test_unknown_uniweb_label_as_other(d_environment):
     u=d_environment;prepare(u)
     p,b,_=run(u,replace(unparsed(),cal_events=unparsed().cal_events.replace('Vorlesungszeit*','Sonderzeit')))
-    assert 'termin_label_unbekannt' in p.warnings
+    assert 'event_label_unknown' in p.warnings
     assert any(t.typ=='sonstiges' and t.titel=='Sonderzeit' for t in cal_events(u))
 
 

@@ -81,10 +81,10 @@ class _Logger:
         pass
 
     def warning(self, *args, **kwargs):
-        self.log.event(stufe="warnung", fehler=ErrorCode.LIBRARY_LOG, ort="panda_sync.net.ytdlp:warning")
+        self.log.event(level="warning", error=ErrorCode.LIBRARY_LOG, location="panda_sync.net.ytdlp:warning")
 
     def error(self, *args, **kwargs):
-        self.log.event(stufe="fehler", fehler=ErrorCode.LIBRARY_LOG, ort="panda_sync.net.ytdlp:error")
+        self.log.event(level="error", error=ErrorCode.LIBRARY_LOG, location="panda_sync.net.ytdlp:error")
 
 
 class PolicyRH(RequestHandler):
@@ -109,7 +109,7 @@ class PolicyRH(RequestHandler):
         token = _TRANSPORT.set(True)
         try:
             if request.data is not None and not isinstance(request.data, bytes):
-                raise RequestError("body_ungueltig")
+                raise RequestError("body_invalid")
             reply = self.client.send(
                 request.method,
                 request.url,

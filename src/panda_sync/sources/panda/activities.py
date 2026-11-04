@@ -71,8 +71,8 @@ def read_activity(session, aktivitaet, kurs, dir):
     u = session.u
     cmid, typ = aktivitaet.id, aktivitaet.module
     if typ in ('quiz', 'workshop'):
-        u.log.event(stufe='info', quelle='panda', ids=[cmid],
-                      fehler=ErrorCode.BLOCKED_D42 if typ == 'quiz' else ErrorCode.BLOCKED_N27)
+        u.log.event(level='info', source='panda', ids=[cmid],
+                      error=ErrorCode.BLOCKED_D42 if typ == 'quiz' else ErrorCode.BLOCKED_N27)
         return ActivityPage(None)
     if typ not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)

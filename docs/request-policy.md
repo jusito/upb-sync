@@ -245,7 +245,7 @@ Union ist ein technischer Merker (D45, D46).
   (`mod/forum/settings.php` Z. 29–30).
 - Ist die Bedingung nicht erfüllt, ruft der Lauf kein P6 ab. Ankündigungen
   gelten dann als unvollständiger Bereich: Der bisherige Bestand bleibt,
-  Exit-Code 1, Fehlercode `forum_praeferenz`. Der Nutzer kann das beheben,
+  Exit-Code 1, Fehlercode `forum_preference`. Der Nutzer kann das beheben,
   indem er im Browser die Forumsanzeige umstellt.
 - Für `mod/vimp/view.php` ist der Code des Drittanbieters nicht verfügbar
   (O3). P5 `vimp` ist erlaubt (D44), nur mit `id`.
@@ -260,7 +260,7 @@ Union ist ein technischer Merker (D45, D46).
 - Der Nutzer erlaubt diesen Login trotzdem (D35, 2026-10-27).
 - Zeigt die Antwort die Seite zum Passwortwechsel, bricht der Lauf sofort ab.
   Er sendet keine weiteren Requests, schreibt „Passwort abgelaufen“
-  (Fehlercode `passwort_abgelaufen`) ins Log und endet mit Exit 1.
+  (Fehlercode `password_expired`) ins Log und endet mit Exit 1.
 - Eine bloße Ablaufwarnung (Passwort noch gültig) schreibt keine Präferenz.
   Sie steht als Warnung im Log, der Lauf geht weiter.
 
@@ -295,7 +295,7 @@ und D45 entschieden (doppelt bestätigt). Vorhandene Exporte bleiben in jedem Fa
 | N-13 | Theme Boost Union und Filter beim Seitenaufbau (Caches) | erlaubt |
 | N-14 | Abschluss „angesehen“ löst Badges, Kompetenz-Belege, Kursabschluss aus | erlaubt |
 | N-17 | P2: Benachrichtigung „Neue Anmeldung“ bei neuer IP | erlaubt |
-| N-18 | P2 gescheitert: Fehlversuchszähler, ggf. Kontosperre | erlaubt mit Regel: höchstens ein P2 je Lauf, kein Wiederholen; nach einem Fehlschlag Abbruch mit `login_fehlgeschlagen`, Exit 1 |
+| N-18 | P2 gescheitert: Fehlversuchszähler, ggf. Kontosperre | erlaubt mit Regel: höchstens ein P2 je Lauf, kein Wiederholen; nach einem Fehlschlag Abbruch mit `login_failed`, Exit 1 |
 | N-27 | P5 `workshop`: Phasenwechsel und Zuteilung für den Kurs | **gesperrt**: kein P5 `workshop` |
 | N-28, N-45–N-47 | P5 `vimp`, V1–V3: Aufrufzähler, Cookie | erlaubt |
 | N-31 | P7 bei fehlender Datei: Nachkopie der Altdateien | erlaubt |

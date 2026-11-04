@@ -16,9 +16,9 @@ def _register():
 
 
 @pytest.mark.parametrize(("payload", "comparison", "pattern"), [
-    (SECRET, "variantenfund", True),
-    (BOUNDARY + b"0", "offene_kodierung_grenze", False),
-    (SECRET + b" " + BOUNDARY + b"0", "variantenfund_und_kodierung_grenze", True),
+    (SECRET, "variant_finding", True),
+    (BOUNDARY + b"0", "open_encoding_boundary", False),
+    (SECRET + b" " + BOUNDARY + b"0", "variant_finding_and_encoding_boundary", True),
 ], ids=["muster", "grenze", "beide"])
 def test_different_payloads_distinguish_all_reasons(payload, comparison, pattern):
     register = _register()
@@ -46,7 +46,7 @@ def test_encoding_boundary_over_chunks_without_pattern_match():
     assert checker.release(BOUNDARY) == b""
     with pytest.raises(SecretInStream) as info:
         checker.release(b"0")
-    assert info.value.comparison == "offene_kodierung_grenze"
+    assert info.value.comparison == "open_encoding_boundary"
 
 
 def test_empty_register_blocks_also_over_limit_not():
@@ -67,7 +67,7 @@ def test_completion_keeps_boolean_api_and_reports_variant_finding():
     checker.release(payload)
     with pytest.raises(SecretInStream) as info:
         checker.finalize()
-    assert info.value.comparison == "variantenfund"
+    assert info.value.comparison == "variant_finding"
     assert info.value.args == ()
 
 

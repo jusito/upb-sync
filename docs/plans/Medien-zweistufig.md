@@ -41,7 +41,7 @@ Medien-URLs des Aufrufs; neu sind nur Ladertakt und Versionsbindung (spec §5.2,
   Teilschlüssel bleiben dabei stabil (AP-E, APB-R5).
 - B7 `panda-live-check` erkennt neue Logs nur am Namen `<UTC>.log` und verlangt genau eines
   (live_check.py:47, 104).
-- B8 G ist nicht umgesetzt. `MedienErgebnis.dateien` nutzt B nur als `bestaetigte_dateien`: gezählt
+- B8 G ist nicht umgesetzt. `MedienErgebnis.dateien` nutzt B nur als `confirmed_files`: gezählt
   (cli.py:172) und im F-Bericht genau einmal je Pilotkurs verlangt (pilot_report.py).
 - B9 yt-dlp 2026.10.26 lädt YouTube selbst in 10-MiB-Stücken (`extractor/youtube/_video.py` Z. 3228,
   3612) und prüft dabei nur `Content-Range`, keinen Validator (`downloader/http.py` Z. 119–137).
@@ -85,9 +85,9 @@ src/panda_sync/media/sync.py          reiht ein statt zu kodieren; kein Import v
 src/panda_sync/media/download.py      lade_youtube nach §10; Rohdatei-Invariante (§4.4)
 src/panda_sync/media/job.py       MedienErgebnis.ausstehend: frozenset[Path] = frozenset()
 src/panda_sync/media/__init__.py      exportiert kodierstand statt kodiere_ausstehende
-src/panda_sync/sources/panda/__init__.py  kodierstand statt kodiere_ausstehende; ausstehende_dateien; panda:kodierung
+src/panda_sync/sources/panda/__init__.py  kodierstand statt kodiere_ausstehende; pending_files; panda:kodierung
 src/panda_sync/sources/panda/writing.py _verschiebe bewegt auch kodierung[*].kopien[*].ziel
-src/panda_sync/cli.py                  Ablagesperre je Lauf; Log kodierung_ausstehend je Kurs
+src/panda_sync/cli.py                  Ablagesperre je Lauf; Log encoding_pending je Kurs
 src/panda_sync/output/errors.py       neue Codes (§6.3, §7.3); log.py: Dateipräfix; pilot_report.py: Kodierstand
 pyproject.toml                         [project.scripts] encode-videos = "panda_sync.media.encoding_service:main"
 compose.yaml, compose.bind.yaml        Dienst encode-videos (§9); Dockerfile: nur Kommentar der Runtime-Stage
@@ -152,7 +152,7 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
   Auftrag entfernen ihn. So wächst `wiederholungen` nur mit der Zahl offener Aufträge und kann `verworfen`
   nicht verdrängen. Ein `verworfen`-Eintrag fällt heraus, sobald die Marke seines Kurses ihn abdeckt
   (§4.3a; der Dienst liest sie aus seinem Snapshot von `state.json`). Ungemeldete fallen erst über 1000
-  Einträgen heraus, älteste zuerst, mit Logzeile `dienst_fehler`. Grund: Der Dienst liest den Snapshot
+  Einträgen heraus, älteste zuerst, mit Logzeile `service_error`. Grund: Der Dienst liest den Snapshot
   ohnehin in jedem Takt; die Regel braucht keinen zweiten Schreiber, und 1000 ungemeldete Verwerfungen
   deuten schon auf wochenlang fehlende PANDA-Läufe hin.
 - **Zähler je Auftrag (N-1):** `fehlschlaege` zählt aufeinanderfolgende Fehlschläge desselben Auftrags mit
@@ -212,9 +212,9 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
   (heute `wb` in `schreibe_teil`, storage.py:169, auch über `_bereite_neukodierung_vor`, download.py:393).
 - **Secret-Treffer bei dieser Prüfung** einer Rohdatei eines offenen Auftrags (heute löscht
   `schreibe_teil` die Datei sofort): Die Prüfung löscht nichts. Der Sync entfernt Auftrag und Eingabe-`teile`
-  in einem State-Commit und löscht die Rohdateien erst danach; der Link endet mit `secret_in_ausgabe`
-  (`schritt=secret_teil_resume`), der Kursbereich wird unvollständig wie bisher. Kodiert der Dienst
-  gerade, verwirft er bei der Übernahme (`auftrag_geaendert`).
+  in einem State-Commit und löscht die Rohdateien erst danach; der Link endet mit `secret_in_output`
+  (`step=secret_part_resume`), der Kursbereich wird unvollständig wie bisher. Kodiert der Dienst
+  gerade, verwirft er bei der Übernahme (`job_changed`).
 
 ### 4.5 Reader-, Rollbackgrenze und Migration
 
@@ -234,7 +234,7 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
 - **Ablagesperre** `state/.sperre` (`flock` exklusiv): Jeder `panda-sync`-Lauf, jede Quelle, auch
   `--dry-run` und der F-Kindlauf, nimmt sie nach der Verzeichnisprüfung und vor Log, Zugangslader und
   erstem Request, und hält sie bis zum Ende. Belegt: jede Sekunde erneut, höchstens 10 min; dann Exit 4
-  `ablage_gesperrt` ohne Request (Δ0). Damit laufen nie zwei Syncs zugleich.
+  `storage_blocked` ohne Request (Δ0). Damit laufen nie zwei Syncs zugleich.
 - **Dienst:** Er wählt ohne Sperre aus einem Snapshot von `state.json` (atomar ersetzt). So kodiert er auch
   während eines langen Syncs; eine Auswahl unter der Sperre ließe ihn während jedes Syncs ruhen. Die
   Prüfung bei der Übernahme sichert die Korrektheit. `state.json` schreibt er nur unter der
@@ -243,26 +243,26 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
   für einen Commit und kodiert nie unter ihr. Ein Sync wartet also
   höchstens eine Übernahme.
 - **Dienstsperre** `state/.kodierdienst.sperre`: hält der Dienst vom Start bis zum Ende. Eine zweite
-  Instanz (`--scale`, `compose run`) wartet und meldet einmal `dienst_wartet` (D60). Reihenfolge immer
+  Instanz (`--scale`, `compose run`) wartet und meldet einmal `service_waiting` (D60). Reihenfolge immer
   Dienstsperre → Ablagesperre; der Sync nimmt nur die Ablagesperre, also keine Verklemmung. Alle
   Sperr-Deskriptoren mit `O_CLOEXEC`; `ffmpeg` erbt keinen.
 - **Übernahme** unter der Ablagesperre:
   1. `state.json` neu lesen. Ein Auftrag mit derselben ID, demselben `quellinhalt_sha256` und denselben
-     `eingaben` muss bestehen. Sonst Ausgabe verwerfen (`auftrag_geaendert`).
+     `eingaben` muss bestehen. Sonst Ausgabe verwerfen (`job_changed`).
   2. Alle Eingaben erneut hashen; das Ergebnis muss `quellinhalt_sha256` sein, sonst Ausgabe verwerfen
-     und Fehlschlag `rohquelle_geaendert` (§6.3).
+     und Fehlschlag `raw_source_changed` (§6.3).
   3. Ziel ist das aktuelle `teile[eingaben[0]].ziel`, Kopien sind die aktuellen `kopien`. Es gelten die
      Pfadregeln der Ablage. Ein vorhandener `DateiEintrag` am Ziel muss denselben `quellpfad` haben, sonst
-     `ziel_belegt`: ein transienter Übernahmefehler nach §6.3, wie ein Schreibfehler.
+     `destination_occupied`: ein transienter Übernahmefehler nach §6.3, wie ein Schreibfehler.
   4. Ausgabe über `Ablage.schreibe_strom` (Temp im Zielordner, `fsync`, `os.replace`). `vor_ersetzen` baut
      den `DateiEintrag`: SHA-256 der Temp-Datei, `kodiert: true`, `version`, `spuren` und
      `quellidentitaet` aus dem aktuellen Auftrag, `quellinhalt_sha256` für ViMP und YouTube.
   5. Kopien aus der neuen Datei schreiben (gleiche Einträge, eigener Pfad und Hash). Schlägt eine fehl:
      Warnung; die Hauptübernahme gilt, die Kopie holt der nächste Sync über `_kopiere` nach.
   6. Ein State-Commit: Einträge eintragen, Auftrag und Eingabe-`teile` entfernen. Danach Rohdateien löschen.
-  7. Sperre freigeben, `auftrag_uebernommen` loggen.
+  7. Sperre freigeben, `job_taken_over` loggen.
 
-  Absturz zwischen 4 und 6: Datei neu, State alt. Der nächste Sync meldet `integritaet_abweichung`, der
+  Absturz zwischen 4 und 6: Datei neu, State alt. Der nächste Sync meldet `integrity_deviation`, der
   Auftrag besteht noch, der Dienst übernimmt erneut. Datei- und State-Replace bleiben wie bisher keine
   gemeinsame Transaktion.
 
@@ -274,15 +274,15 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
   sonst Exit 4 **vor dem Öffnen des Logs**, nur auf stderr. So legt kein Neustart nach einem Startfehler
   eine Logdatei an. `restart: unless-stopped` startet den Dienst trotzdem immer wieder, mit Backoff bis
   1 min (B10); `Restarting` in `docker compose ps` ist dann der erwartete Zustand, und der Sync meldet
-  `kodierdienst_fehlt` bzw. `kodierdienst_still`. Jedes Argument → Exit 4.
+  `encoding_service_missing` bzw. `encoding_service_silent`. Jedes Argument → Exit 4.
 - Log öffnen, Fehler- und Bibliothekskanäle wie in `cli.py` zähmen, Dienstsperre nehmen, Dienststand lesen.
-  Ein offener `versuch` ohne `abbruch` zählt als Unterbrechung `kodierung_absturz` (§6.3).
+  Ein offener `versuch` ohne `abbruch` zählt als Unterbrechung `encoding_crash` (§6.3).
 - Herzschlag (N-2): Ab der Dienstsperre schreibt ein eigener Thread alle 60 s über das Stand-Objekt
   (§4.3). Er schreibt als `herzschlag` aber nicht die Uhrzeit, sondern den letzten **Fortschritt** der
   Hauptschleife. Fortschritt melden: jeder Takt der Schleife, jeder Wartezyklus auf die Ablagesperre
   (5 s), jeder Abstandswarteschritt und jeder Poll eines noch lebenden `ffmpeg` (Rückruf aus
   `ffmpeg_strom`, alle 0,5 s). Hängt die Hauptschleife, altert der Herzschlag, und der Sync meldet nach
-  15 min `kodierdienst_still`. Ein lebendes, aber stehendes `ffmpeg` gilt bis zur Frist (600 s + Dauer) als
+  15 min `encoding_service_silent`. Ein lebendes, aber stehendes `ffmpeg` gilt bis zur Frist (600 s + Dauer) als
   Fortschritt; die Frist beendet es dann. Diese Regel ist einfach und braucht keinen Thread-Wächter.
 - Nach dem Start endet der Prozess nur auf Signal. Eine unerwartete Ausnahme in der Schleife ist ein
   Dienstfehler (§6.3), kein Prozessende; Neustarts häufen also keine Logdateien an.
@@ -291,7 +291,7 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
   keinen Abstand und kommt sofort wieder dran. Kein Auftrag →
   warten. Ein Takt ohne Ereignis schreibt keine Logzeile.
 - Vor `ffmpeg`: Größe und SHA-256 der Eingaben gegen Auftrag und `teile`, Zielbelegung wie §5 Schritt 3;
-  Abweichung ist ein Fehlschlag ohne Kodierung. Dann `versuch` setzen, `auftrag_start` loggen.
+  Abweichung ist ein Fehlschlag ohne Kodierung. Dann `versuch` setzen, `job_start` loggen.
 - `video.kodiere_strom` kodiert mit den festen Argumenten, der Audioregel per `mp4info`, der Frist
   600 s + Dauer (ohne Dauer 4 h) und der memfd-Grenze. Er liefert die MP4-geprüfte Ausgabe im memfd.
   Danach Übernahme (§5), dann `versuch` löschen und den `fehlschlaege`-Eintrag des Auftrags entfernen.
@@ -300,7 +300,7 @@ wertet ungültig wie fehlend, der Dienst beginnt dann neu.
 ### 6.2 Signale
 
 SIGTERM und SIGINT beenden `ffmpeg` (`kill`, `wait`), schließen den memfd, hinterlassen keine Temp-Datei,
-setzen `versuch.abbruch` und enden mit Exit 0 (`dienst_ende`). Der Auftrag bleibt unverändert offen; das
+setzen `versuch.abbruch` und enden mit Exit 0 (`service_end`). Der Auftrag bleibt unverändert offen; das
 zählt nicht als Fehlschlag. Kommt das Signal beim Warten auf die Ablagesperre, wird die fertige Ausgabe
 verworfen. `stop_grace_period` von 10 s (B10) genügt, weil der Dienst dabei nichts zu Ende schreibt.
 
@@ -308,19 +308,19 @@ verworfen. `stop_grace_period` von 10 s (B10) genügt, weil der Dienst dabei nic
 
 | Klasse | Fälle (Code) | Wirkung |
 |---|---|---|
-| kein Fehlschlag | SIGTERM (Stop); Auftrag bei der Übernahme geändert oder entfernt (`auftrag_verworfen`, `vergleich=auftrag_geaendert`); Warten auf die Ablagesperre | Ausgabe verworfen bzw. weiter gehalten; Zähler unverändert |
-| Dienstfehler | `state.json` unlesbar, unerwartete Ausnahme (`interner_fehler`) | nicht auftragsbezogen; nächster Takt nach 1, 2, 4, … höchstens 60 min; kein Zähler |
-| Kodierfehler (Fall 1) | `ffmpeg` mit Exit ≠ 0 ohne Signal bei unveränderten Eingaben (`ffmpeg_fehler`); `ffmpeg_timeout`; `video_zu_gross`; MP4-Prüfung der Ausgabe (`ffmpeg_fehler`); abgelehnter Aufruf (`unterprozess_abgelehnt`) | sofort **verwerfen** (unten) |
-| Unterbrechung (Fall 2) | `ffmpeg` durch fremdes Signal beendet, z. B. OOM (`ffmpeg_fehler`, `vergleich=signal`); Dienst endet ohne `abbruch`, z. B. Absturz, Stromausfall, Neustart (`kodierung_absturz`) | `fehlschlaege[auftrag]` + 1; sofort erneut, ohne Abstand; beim 3. Fehlschlag in Folge **verwerfen** |
-| I/O- und Übernahmefehler | `OSError` beim Schreiben, z. B. ENOSPC, EIO (`ablage_schreibfehler`) und Ziel fremd belegt (`pfad_ungueltig`, `vergleich=ziel_belegt`): Ausgabe bleibt im memfd, höchstens 3 Übernahmeversuche im Abstand 1 und 2 min, danach memfd verwerfen und ein Fehlschlag; Rohdatei fehlt oder Größe/SHA-256 weicht ab, vor oder nach `ffmpeg` (`rohquelle_geaendert`); Ziel schon vor `ffmpeg` fremd belegt | `fehlschlaege[auftrag]` + 1; nächster Versuch nach 1, 2, 4, … höchstens 60 min; beim 3. Fehlschlag in Folge **verwerfen** |
+| kein Fehlschlag | SIGTERM (Stop); Auftrag bei der Übernahme geändert oder entfernt (`job_discarded`, `comparison=job_changed`); Warten auf die Ablagesperre | Ausgabe verworfen bzw. weiter gehalten; Zähler unverändert |
+| Dienstfehler | `state.json` unlesbar, unerwartete Ausnahme (`internal_error`) | nicht auftragsbezogen; nächster Takt nach 1, 2, 4, … höchstens 60 min; kein Zähler |
+| Kodierfehler (Fall 1) | `ffmpeg` mit Exit ≠ 0 ohne Signal bei unveränderten Eingaben (`ffmpeg_error`); `ffmpeg_timeout`; `video_too_large`; MP4-Prüfung der Ausgabe (`ffmpeg_error`); abgelehnter Aufruf (`subprocess_rejected`) | sofort **verwerfen** (unten) |
+| Unterbrechung (Fall 2) | `ffmpeg` durch fremdes Signal beendet, z. B. OOM (`ffmpeg_error`, `comparison=signal`); Dienst endet ohne `abbruch`, z. B. Absturz, Stromausfall, Neustart (`encoding_crash`) | `fehlschlaege[auftrag]` + 1; sofort erneut, ohne Abstand; beim 3. Fehlschlag in Folge **verwerfen** |
+| I/O- und Übernahmefehler | `OSError` beim Schreiben, z. B. ENOSPC, EIO (`storage_write_error`) und Ziel fremd belegt (`path_invalid`, `comparison=destination_occupied`): Ausgabe bleibt im memfd, höchstens 3 Übernahmeversuche im Abstand 1 und 2 min, danach memfd verwerfen und ein Fehlschlag; Rohdatei fehlt oder Größe/SHA-256 weicht ab, vor oder nach `ffmpeg` (`raw_source_changed`); Ziel schon vor `ffmpeg` fremd belegt | `fehlschlaege[auftrag]` + 1; nächster Versuch nach 1, 2, 4, … höchstens 60 min; beim 3. Fehlschlag in Folge **verwerfen** |
 
 **Verwerfen** (D63), in dieser Reihenfolge:
 1. Unter der Ablagesperre `state.json` neu lesen; nur wenn der Auftrag mit derselben ID, demselben
    Quellinhalt und demselben `seit` noch besteht: Auftrag und Eingabe-`teile` in einem State-Commit
-   entfernen. Besteht er nicht mehr, endet das Verwerfen ohne Meldung (`auftrag_geaendert`).
+   entfernen. Besteht er nicht mehr, endet das Verwerfen ohne Meldung (`job_changed`).
 2. Erst danach Dienststand: Eintrag `{nr, auftrag, kurs, cmid, fehler, zeit}` an `verworfen` anfügen,
    `wiederholungen`-, `fehlschlaege`-Eintrag und `versuch` entfernen, in einem atomaren Schreiben über das Stand-Objekt.
-3. Danach die Rohdateien löschen; Logzeile `auftrag_verworfen` mit `fehler`, `vergleich=neu_laden`.
+3. Danach die Rohdateien löschen; Logzeile `job_discarded` mit `error`, `comparison=reload`.
 Eine vorhandene alte Endfassung in `data/` und ihr `DateiEintrag` bleiben. Der nächste Sync findet weder
 Auftrag noch Cache, lädt das Original neu und reiht wieder ein. So wird automatisch neu versucht, höchstens
 einmal je Sync und mit frischem Download.
@@ -333,7 +333,7 @@ einmal je Sync und mit frischem Download.
   verworfen. Ein stehengebliebener Zähler passt wegen `seit` zu keinem neu eingereihten Auftrag (§4.3).
   Absturz nach 2, vor 3: Rohdateien ohne `teile`-Eintrag; der nächste Neuabruf löscht den freien
   Schlüssel vor dem Schreiben (§4.4), sonst räumt G sie auf.
-- Ein `ffmpeg`-Fehler bei geänderten Eingaben ist `rohquelle_geaendert`, kein Kodierfehler.
+- Ein `ffmpeg`-Fehler bei geänderten Eingaben ist `raw_source_changed`, kein Kodierfehler.
 - Ein festes Kodierfehler-Ergebnis kostet einen Download und eine Kodierung je Sync; das ist die vom Nutzer
   gewählte automatische Wiederholung. Sichtbar bleibt es über Dienstlog, Meldung und Sync-Bericht (§7.3).
 - Secret-Treffer gibt es im Dienst nicht (leeres Register, §8). Ein Treffer beim Download verhindert den
@@ -345,24 +345,24 @@ einmal je Sync und mit frischem Download.
 
 ### 6.4 Log
 
-- Eine Datei je Dienststart, `logs/kodierung-<UTC-Zeitstempel>.log` (`Log.oeffne` mit Präfix), eigene
-  `lauf`-ID, keine `PANDA_LAUF_ID`, kein `quelle`-Feld; dieselbe Positivliste, Kompaktzeile auf stderr
+- Eine Datei je Dienststart, `logs/encoding-<UTC-Zeitstempel>.log` (`Log.oeffne` mit Präfix), eigene
+  `run`-ID, keine `PANDA_RUN_ID`, kein `source`-Feld; dieselbe Positivliste, Kompaktzeile auf stderr
   (`docker compose logs encode-videos`).
-- `schritt`: `dienst_start`, `dienst_wartet`, `auftrag_start`, `ffmpeg`
-  (wie bisher, `exit_code`, `dauer_ms`), `auftrag_uebernommen`, `auftrag_verworfen`
-  (`vergleich=auftrag_geaendert` ohne Fehler, `vergleich=neu_laden` mit `fehler` nach D63),
-  `auftrag_wiederholung` (Unterbrechung, I/O- und Übernahmefehler, mit `fehler`, `anzahl` = Fehlschläge),
-  `dienst_fehler`, `dienst_ende`;
+- `step`: `service_start`, `service_waiting`, `job_start`, `ffmpeg`
+  (wie bisher, `exit_code`, `duration_ms`), `job_taken_over`, `job_discarded`
+  (`comparison=job_changed` ohne Fehler, `comparison=reload` mit `error` nach D63),
+  `job_retry` (Unterbrechung, I/O- und Übernahmefehler, mit `error`, `count` = Fehlschläge),
+  `service_error`, `service_end`;
   `ids` = [Kurs, cmid].
 - Der Name passt nicht auf das Muster von `panda-live-check` (B7); dessen Logzählung und
-  `PANDA_LAUF_ID`-Korrelation bleiben unberührt. Die Datei wächst nur mit Ereignissen, nicht mit der Zeit.
+  `PANDA_RUN_ID`-Korrelation bleiben unberührt. Die Datei wächst nur mit Ereignissen, nicht mit der Zeit.
 
 ## 7. Sync-Seite
 
 ### 7.1 Einreihen
 
 - ViMP, direkte Videos (`Art.VIDEO`, `video/*`) und Klassifikationswechsel laufen wie bisher bis zum
-  vollständigen, geprüften Teil; statt `lauf.videos` speichert der Sync den Auftrag (§4.1). Bytegleicher
+  vollständigen, geprüften Teil; statt `run.videos` speichert der Sync den Auftrag (§4.1). Bytegleicher
   ViMP-Bestand bleibt ohne Auftrag (AP-E §2.4). Tokenneutrale Identität, Cache-Wiederverwendung und
   Klassifikationswechsel (rohe Datei über den `StromPruefer` nach `state/teile/`) bleiben.
 - YouTube: Abruf nach §10. Bestätigter, intakter Eintrag mit gleichem Quellinhalt → kein Auftrag,
@@ -376,7 +376,7 @@ einmal je Sync und mit frischem Download.
   Links als Cache-Fehlschlag: Neuabruf und Umstellung nach §4.4.
 - `--dry-run` plant `download`/`kodiere` wie bisher und schreibt weder Rohdateien noch Aufträge.
 - `media/sync.py`, `media/encoding.py` und `quellen/` importieren weder `medien.video` noch
-  `netz.unterprozess`. `kodiere_ausstehende` und `lauf.videos` entfallen.
+  `netz.unterprozess`. `kodiere_ausstehende` und `run.videos` entfallen.
 
 ### 7.2 Ausstehend und Kursbereiche
 
@@ -385,8 +385,8 @@ einmal je Sync und mit frischem Download.
   `ausstehend`.
 - Ein Link, der einen Auftrag erzeugt oder bestätigt, gilt als erfolgreich; der Kursbereich bleibt
   vollständig.
-- B führt `ausstehende_dateien[kurs]`; `cli.py` loggt je Kurs `kennzahl=kodierung_ausstehend` mit der
-  Anzahl, wie `bestaetigte_dateien`.
+- B führt `pending_files[kurs]`; `cli.py` loggt je Kurs `metric=encoding_pending` mit der
+  Anzahl, wie `confirmed_files`.
 - G-Vertrag (spec §5.1, §7.2): `dateien ∪ ausstehend` ist vor Löschung geschützt und zählt für die Kennzahl
   Dateien. Rohdateien und `teile` offener Aufträge räumt G nie als verwaist ab.
 - B `_verschiebe` aktualisiert zusätzlich `kodierung[*].kopien[*].ziel`.
@@ -396,14 +396,14 @@ einmal je Sync und mit frischem Download.
 - An der Stelle von `kodiere_ausstehende` (nach dem Kalender) wertet `medien.kodierstand` Warteschlange,
   Dienststand und Gemeldet-Marke aus, auch im `--dry-run`, und setzt danach die Marke der ausgewerteten
   Kurse (§4.3a; im `--dry-run` nicht).
-- Logzeile `schritt=kodierung_stand`, `kennzahl=auftraege`, `wert` = offene Aufträge (gesamt), `anzahl` =
-  ungemeldete verworfene Aufträge der ausgewerteten Kurse, `vergleich` = `dienst_aktiv` (Herzschlag
-  höchstens 15 min alt), `dienst_still` (älter) oder `dienst_fehlt` (fehlt oder ungültig). Jede ungemeldete
-  Meldung dieser Kurse ergibt eine Zeile mit `ids` = [Kurs, cmid] und `fehler`: `auftrag_verworfen`
-  (Stufe Fehler) bzw. `auftrag_wiederholung` (Stufe Warnung).
+- Logzeile `step=encoding_state`, `metric=jobs`, `value` = offene Aufträge (gesamt), `count` =
+  ungemeldete verworfene Aufträge der ausgewerteten Kurse, `comparison` = `service_active` (Herzschlag
+  höchstens 15 min alt), `service_silent` (älter) oder `service_missing` (fehlt oder ungültig). Jede ungemeldete
+  Meldung dieser Kurse ergibt eine Zeile mit `ids` = [Kurs, cmid] und `error`: `job_discarded`
+  (Stufe Fehler) bzw. `job_retry` (Stufe Warnung).
 - Bereich `panda:kodierung` für die Kurse dieses Laufs: unvollständig mit dem Code der ersten ungemeldeten
-  verworfenen Meldung (Hauptkurs des Auftrags); sonst unvollständig mit `kodierdienst_fehlt` bzw.
-  `kodierdienst_still`, wenn ein Auftrag offen und der Dienst nicht aktiv ist; sonst vollständig. Exit 1
+  verworfenen Meldung (Hauptkurs des Auftrags); sonst unvollständig mit `encoding_service_missing` bzw.
+  `encoding_service_silent`, wenn ein Auftrag offen und der Dienst nicht aktiv ist; sonst vollständig. Exit 1
   folgt aus `exit_code`.
 - **Begründung der Exit-Code-Wirkung (D63):** Ein verworfener Auftrag ist ein echter Kodierfehler; heute
   endet jeder Lauf mit Kodierfehler mit Exit 1. Derselbe Sync hat das Original schon neu geladen und
@@ -415,14 +415,14 @@ einmal je Sync und mit frischem Download.
 - `panda:kodierung` ist ein Meldebereich, kein Lesebereich: G wertet ihn nicht für das Löschen. Anders als
   heute macht ein Kodierfehler den Kursbereich nicht mehr unvollständig; das Ziel schützt `ausstehend`.
 - F-Bericht: `_MUSTER` und erwartete PANDA-Typen um `kodierung` erweitern; neue Felder `kodierung`
-  `{offen, verworfen, dienst}` (genau eine Standzeile) und `ausstehende_dateien` (wie `bestaetigte_dateien`).
+  `{offen, verworfen, dienst}` (genau eine Standzeile) und `pending_files` (wie `confirmed_files`).
   `ffmpeg` bleibt im Sync-Bericht 0; ffmpeg-Belege stehen im Dienstlog.
 
 ## 8. Secrets: Vertragsänderung
 
 - **Entfällt:** Der Dienst hat kein Laufregister. Damit entfallen für seine Ausgaben (a) die
   `StromPruefer`-Prüfung der kodierten Datei vor `data/`, bisher `schreibe_strom` im Lauf, (b) die
-  Registerprüfung des neuen `DateiEintrag` (`secret_dateieintrag`) und (c) die zweite Linie für Dienstlog und
+  Registerprüfung des neuen `DateiEintrag` (`secret_file_entry`) und (c) die zweite Linie für Dienstlog und
   Dienststand. Die Pfadprüfungen der Ablage bleiben.
 - **Warum Ablage, State und Logs trotzdem secretfrei bleiben:** (1) Jedes Rohbyte wurde beim Download unter
   dem vollständigen Register des Laufs geprüft, bei jeder Cache-Wiederverwendung erneut (B4); ein Treffer
@@ -454,7 +454,7 @@ einmal je Sync und mit frischem Download.
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
     environment:
       PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
-    volumes:                # data, logs, state; nie abgaben
+    volumes:                # data, logs, state; nie submissions
       - type: volume
         source: data
         target: /srv/panda/data
@@ -478,20 +478,20 @@ einmal je Sync und mit frischem Download.
   kommt als Konsolenskript mit dem Paket ins venv.
 - **Pilot zuerst (AP-F, spec §8 Live):** Vor dem ersten Gesamtlauf startet der Operator nur den Dienst:
   `docker compose up -d encode-videos` (startet `initialize-storage` und `encode-videos`, nicht den Sync).
-  Der Pilot läuft danach über `panda-live-check` mit `--quelle panda --kurs <ID>`. Ein Gesamtstart mit
+  Der Pilot läuft danach über `panda-live-check` mit `--source panda --course <ID>`. Ein Gesamtstart mit
   `docker compose up -d` würde den One-shot-Sync im Umfang der `.env` mitstarten, bei leerer Quelle über
   alle Quellen, und folgt deshalb erst nach erfolgreichem Pilot.
 - **Bedienung (README, Schritt 10):** Pilotreihenfolge wie oben. Danach Normalbetrieb mit
   `docker compose up -d` (D59). Weitere Läufe mit `docker compose run --rm sync` (Prozesscode direkt) oder
   erneut `up -d`. Kodierfehler heilt der nächste Sync selbst durch Neuabruf (D63). `docker compose up` im
   Vordergrund endet nicht mehr von selbst. Status: `docker compose ps`, `docker compose logs encode-videos`,
-  `kodierung_stand` im Sync-Log. `docker compose down` stoppt den Dienst; offene Aufträge bleiben.
+  `encoding_state` im Sync-Log. `docker compose down` stoppt den Dienst; offene Aufträge bleiben.
   Videos-Abschnitt und YouTube-Satz zum Einantwort-Fallback neu fassen; `template.env`: Speichergrenze
   gilt im Kodierdienst.
 - **Migrationshinweis für Operatoren:** Wer `compose.bind.yaml` über `COMPOSE_FILE` nutzt, braucht nichts
   weiter. Wer eine eigene Kopie nutzt (etwa als `compose.override.yaml`), ergänzt den Block
   `encode-videos` mit denselben drei Bind-Mounts vor dem ersten `up -d`. Fehlt er, arbeitet der Dienst auf
-  den benannten Volumes; der Sync meldet `kodierdienst_fehlt` (Exit 1). Rückweg: §4.5.
+  den benannten Volumes; der Sync meldet `encoding_service_missing` (Exit 1). Rückweg: §4.5.
 
 ## 10. YouTube-Stückabruf und Quellinhalt
 
@@ -503,10 +503,10 @@ einmal je Sync und mit frischem Download.
 - **Stücke:** Je Spur, streng nacheinander, Bereiche `[a, min(a + 10 MiB, gesamt) − 1]` ab 0. Jedes
   Stück: 206, `Content-Range` exakt der angefragte Bereich mit demselben `gesamt`, identity, dasselbe
   Redirect-Ziel wie der Kopf, `ETag` und `Last-Modified` gleich denen des Kopfs (auch gleich fehlend),
-  Bodylänge exakt. Sonst `youtube_version` mit dem bestehenden `schritt`, Teil löschen, Bereich
+  Bodylänge exakt. Sonst `youtube_version` mit dem bestehenden `step`, Teil löschen, Bereich
   unvollständig, alte Zieldatei bleibt.
 - **Kein Einantwort-Fallback mehr:** Eine 200-Antwort oder ein fehlendes `Content-Range` ist
-  `youtube_rangestatus` bzw. `youtube_range`. `youtube_fallbackstatus` und `youtube_fallbackkopf` entfallen.
+  `youtube_range_status` bzw. `youtube_range`. `youtube_fallbackstatus` und `youtube_fallbackkopf` entfallen.
   Nie zwei offene Y3-Antworten zugleich. Keine Wiederaufnahme über Läufe (unverändert).
 - **Requests:** je Spur 1 + ⌈Größe / 10 MiB⌉ (plus Redirects) statt bisher 2 ohne starken `ETag`;
   Beispiel: die beobachtete Spur von 22 MB braucht 4. Das betrifft nur `*.googlevideo.com`, nicht die
@@ -533,17 +533,17 @@ einmal je Sync und mit frischem Download.
 | M1 | Sync startet nie `ffmpeg` (D58, D60) | `media/test_two_stage.py`: ViMP, direktes Video, YouTube, Klassifikationswechsel; `test_architecture.py` | 0 Fake-ffmpeg-Starts im Sync; kein Import von `medien.video`/`netz.unterprozess` in `media/sync.py`, `media/encoding.py`, `quellen/` |
 | M2 | `data/` erhält keine Rohfassung; alte Fassung bleibt | `test_two_stage.py` mit Beobachter-Thread über `data/` | kein Rohbyte-Hash und kein neues Video in `data/` vor der Übernahme; alte Datei bytegleich, mtime gleich, bis der Dienst ersetzt |
 | M3 | Auftrag erst nach vollständigen, geprüften Eingaben; Schema | `storage/test_state.py`, `test_two_stage.py` | Abbruch im Download → kein Auftrag; unbekannte Felder, falsche Typen, Query im `quellpfad`, Pfad außerhalb `data/` abgelehnt; Dienststand mit unbekanntem Feld ungültig; synthetische Secrets in URLs nie in `state/` |
-| M4 | Rohdatei-Invariante | `media/test_encoding.py` | Neuabruf bei offenem Auftrag: Abbruch → Auftrag und Rohdateien unverändert; gleicher Inhalt → Auftrags-ID, Rohdateien, `seit` gleich; anderer → ein Commit, neue ID, alte Rohdateien danach weg; Auftrag mit fehlender Eingabe → beim nächsten Verarbeiten Neuabruf und Umstellung; Schlüsselwahl: Auftrag auf K0 → Neuabruf in K1 und umgekehrt, `loesche_teil` nie auf einem referenzierten Schlüssel, zwei unreferenzierte Treffer → Fehler wie bisher; offener Auftrag mit passendem Cache → kein Abruf; Cache-Prüfung öffnet nie zum Schreiben (Spion auf `open`/`os.open`: kein Schreibmodus); Secret-Treffer bei dieser Prüfung → Datei bleibt bis zum Commit, Auftrag und `teile` in einem Commit entfernt, Rohdatei danach gelöscht, `secret_in_ausgabe`, Kursbereich unvollständig |
-| M5 | Ausstehend zählt nicht als Fehler | `test_two_stage.py`, `sources/panda/test_run_panda.py` | Kursbereich vollständig; `ausstehend` enthält Ziel und Kopien, `dateien` nicht; Log `kodierung_ausstehend` je Kurs; Exit 0 bei aktivem Dienst |
-| M6 | Kodierstand, Bereich, Exit-Code, Bericht | `test_run_panda.py`, `test_cli.py`, `output/test_pilot_report.py` | Standzeile mit Gesamtzahlen; verworfene Meldung im Fenster → `panda:kodierung` unvollständig mit Code und Zeile `auftrag_verworfen` mit Kurs/cmid, Exit 1; derselbe Lauf reiht neu ein; nächster Lauf ohne neue Meldung → Exit 0; Wiederholungsmeldung allein → Warnung, Exit 0; Gemeldet-Marke: Verwerfung zwischen Auswertung und Laufende → im nächsten PANDA-Lauf gemeldet (Exit 1), nicht verloren; PAUL- bzw. Uni-Web-Lauf dazwischen → Marke unverändert, Meldung kommt im nächsten PANDA-Lauf; Pilot von Kurs X dazwischen → meldet nur X, Meldung von Kurs Y kommt im nächsten Lauf mit Y; schon gemeldete Meldung → nicht erneut; Dauerstörung: 5000 Wiederholungen eines Auftrags plus eine ungemeldete Verwerfung → `wiederholungen` hat einen Eintrag (`anzahl` 5000), die Verwerfung bleibt und wird gemeldet; von der Marke abgedeckte Verwerfungen fallen beim nächsten Takt heraus; 1001 ungemeldete Verwerfungen → älteste fällt heraus, `dienst_fehler` geloggt; neue `epoche` → alle Meldungen des Kurses neu; `--dry-run` meldet, Marke bytegleich; offen + Herzschlag fehlt, ungültig oder älter 15 min → `kodierdienst_fehlt`/`_still`, Exit 1; keine offenen → vollständig ohne Dienst; Pilot zählt nur eigene Aufträge; Bericht mit `kodierung` und `ausstehende_dateien`, Bereichstyp `kodierung` gültig, fehlende oder doppelte Standzeile → `bericht_unvollstaendig` |
-| M7 | Ablagesperre | `storage/test_lock.py`, `test_cli.py`, `media/test_encoding_service.py` | zweiter Sync, auch `--dry-run`, wartet bis 10 min (Uhr gepatcht), dann Exit 4 `ablage_gesperrt` vor Log und Request (Δ0); Dienst schreibt `state.json` nie ohne Sperre (Spion); Sync wartet nur die Dauer einer Übernahme; Sync hält die Sperre 20 min (Uhr gepatcht), der Dienst wartet mit fertiger Ausgabe: Herzschlag laut gepatchter Uhr nie älter als ein Takt plus 5 s (65 s), Stand danach `dienst_aktiv` |
+| M4 | Rohdatei-Invariante | `media/test_encoding.py` | Neuabruf bei offenem Auftrag: Abbruch → Auftrag und Rohdateien unverändert; gleicher Inhalt → Auftrags-ID, Rohdateien, `seit` gleich; anderer → ein Commit, neue ID, alte Rohdateien danach weg; Auftrag mit fehlender Eingabe → beim nächsten Verarbeiten Neuabruf und Umstellung; Schlüsselwahl: Auftrag auf K0 → Neuabruf in K1 und umgekehrt, `loesche_teil` nie auf einem referenzierten Schlüssel, zwei unreferenzierte Treffer → Fehler wie bisher; offener Auftrag mit passendem Cache → kein Abruf; Cache-Prüfung öffnet nie zum Schreiben (Spion auf `open`/`os.open`: kein Schreibmodus); Secret-Treffer bei dieser Prüfung → Datei bleibt bis zum Commit, Auftrag und `teile` in einem Commit entfernt, Rohdatei danach gelöscht, `secret_in_output`, Kursbereich unvollständig |
+| M5 | Ausstehend zählt nicht als Fehler | `test_two_stage.py`, `sources/panda/test_run_panda.py` | Kursbereich vollständig; `ausstehend` enthält Ziel und Kopien, `dateien` nicht; Log `encoding_pending` je Kurs; Exit 0 bei aktivem Dienst |
+| M6 | Kodierstand, Bereich, Exit-Code, Bericht | `test_run_panda.py`, `test_cli.py`, `output/test_pilot_report.py` | Standzeile mit Gesamtzahlen; verworfene Meldung im Fenster → `panda:kodierung` unvollständig mit Code und Zeile `job_discarded` mit Kurs/cmid, Exit 1; derselbe Lauf reiht neu ein; nächster Lauf ohne neue Meldung → Exit 0; Wiederholungsmeldung allein → Warnung, Exit 0; Gemeldet-Marke: Verwerfung zwischen Auswertung und Laufende → im nächsten PANDA-Lauf gemeldet (Exit 1), nicht verloren; PAUL- bzw. Uni-Web-Lauf dazwischen → Marke unverändert, Meldung kommt im nächsten PANDA-Lauf; Pilot von Kurs X dazwischen → meldet nur X, Meldung von Kurs Y kommt im nächsten Lauf mit Y; schon gemeldete Meldung → nicht erneut; Dauerstörung: 5000 Wiederholungen eines Auftrags plus eine ungemeldete Verwerfung → `wiederholungen` hat einen Eintrag (`anzahl` 5000), die Verwerfung bleibt und wird gemeldet; von der Marke abgedeckte Verwerfungen fallen beim nächsten Takt heraus; 1001 ungemeldete Verwerfungen → älteste fällt heraus, `service_error` geloggt; neue `epoche` → alle Meldungen des Kurses neu; `--dry-run` meldet, Marke bytegleich; offen + Herzschlag fehlt, ungültig oder älter 15 min → `encoding_service_missing`/`_silent`, Exit 1; keine offenen → vollständig ohne Dienst; Pilot zählt nur eigene Aufträge; Bericht mit `encoding` und `pending_files`, Bereichstyp `encoding` gültig, fehlende oder doppelte Standzeile → `report_incomplete` |
+| M7 | Ablagesperre | `storage/test_lock.py`, `test_cli.py`, `media/test_encoding_service.py` | zweiter Sync, auch `--dry-run`, wartet bis 10 min (Uhr gepatcht), dann Exit 4 `storage_blocked` vor Log und Request (Δ0); Dienst schreibt `state.json` nie ohne Sperre (Spion); Sync wartet nur die Dauer einer Übernahme; Sync hält die Sperre 20 min (Uhr gepatcht), der Dienst wartet mit fertiger Ausgabe: Herzschlag laut gepatchter Uhr nie älter als ein Takt plus 5 s (65 s), Stand danach `service_active` |
 | M8 | Übernahme prüft und ist atomar | `test_encoding_service.py` | Auftrag entfernt/geändert, Rohdatei geändert/fehlend während der Kodierung → verworfen, Ziel unverändert; Kurs während der Kodierung umbenannt → neues Ziel; fremder Eintrag am Ziel → nichts geschrieben; Erfolg: Eintrag wie §5, Auftrag und `teile` weg, Rohdateien nach dem Commit weg; Fehler vor/nach Replace ohne fremden Verlust |
 | M9 | Kopien | `test_encoding_service.py`, `sources/panda/test_writing.py` | YouTube in zwei Kursen: eine Kodierung, zwei Dateien mit Einträgen; Bewegung des Kopienkurses vor der Übernahme → Kopie am neuen Ort; fehlgeschlagene Kopie → Hauptziel gilt, nächster Sync kopiert; neue Datei gleichen Namens im Ordner eines offenen Ziels erhält `~<8 Hex>` |
-| M10 | Streng seriell | `media/test_encoding_service_process.py` | zwei Dienstprozesse: höchstens ein Fake-ffmpeg zugleich, zweiter meldet `dienst_wartet`; Sperr-FDs nicht im Kind; nach SIGKILL des Dienstes ist die Ablagesperre frei |
-| M11 | Start, Takt, Herzschlag | `test_encoding_service.py` | ungültige `PANDA_VIDEO_MAX_MIB`, nicht schreibbares Verzeichnis oder unbekanntes Argument → Exit 4 vor dem Log: zehn Starts hintereinander legen keine Logdatei an; unerwartete Ausnahme in der Schleife → `dienst_fehler`, Prozess läuft weiter; leere Warteschlange: kein Logwachstum über N Takte; Herzschlag alle 60 s in jedem Zustand (Auswahl, Fake-Kodierung, Warten auf die Ablagesperre); hängende Hauptschleife (gepatcht blockiert) → `herzschlag` altert, Stand nach 15 min (Uhr gepatcht) `dienst_still`; Herzschlag-Thread und Hauptschleife schreiben gleichzeitig (Barriere) → Datei stets gültig, nur über `speichere()` geschrieben (Spion) |
+| M10 | Streng seriell | `media/test_encoding_service_process.py` | zwei Dienstprozesse: höchstens ein Fake-ffmpeg zugleich, zweiter meldet `service_waiting`; Sperr-FDs nicht im Kind; nach SIGKILL des Dienstes ist die Ablagesperre frei |
+| M11 | Start, Takt, Herzschlag | `test_encoding_service.py` | ungültige `PANDA_VIDEO_MAX_MIB`, nicht schreibbares Verzeichnis oder unbekanntes Argument → Exit 4 vor dem Log: zehn Starts hintereinander legen keine Logdatei an; unerwartete Ausnahme in der Schleife → `service_error`, Prozess läuft weiter; leere Warteschlange: kein Logwachstum über N Takte; Herzschlag alle 60 s in jedem Zustand (Auswahl, Fake-Kodierung, Warten auf die Ablagesperre); hängende Hauptschleife (gepatcht blockiert) → `herzschlag` altert, Stand nach 15 min (Uhr gepatcht) `service_silent`; Herzschlag-Thread und Hauptschleife schreiben gleichzeitig (Barriere) → Datei stets gültig, nur über `speichere()` geschrieben (Spion) |
 | M12 | SIGTERM | `test_encoding_service_process.py` | während ffmpeg und beim Warten auf die Sperre: Kind beendet, kein memfd, keine `.tmp-*`, Auftrag gleich, `abbruch` gesetzt, Exit 0, kein Versuch gezählt |
-| M13 | Fehlerklassen und Verwerfen (D63) | `test_encoding_service.py`, `media/test_two_stage.py` | Exit ≠ 0 ohne Signal bei unveränderten Eingaben, Timeout, `video_zu_gross`, MP4-Fehler, abgelehnter Aufruf → sofort verworfen: Meldung `verworfen` mit Kurs/cmid im Dienststand, Auftrag und `teile` in einem Commit weg, Rohdateien danach weg, alte Endfassung und ihr Eintrag bytegleich; nächster Sync lädt das Original neu (Body gezählt) und reiht ein, höchstens ein Versuch je Sync; fremdes Signal (Fake beendet sich per SIGKILL) bzw. offener `versuch` beim Start → sofort neuer Versuch ohne Abstand, beim 3. in Folge verworfen; ENOSPC bzw. `ziel_belegt` bei der Übernahme: höchstens 3 Übernahmeversuche mit derselben Ausgabe (ein ffmpeg-Start) im Abstand 1 und 2 min, danach memfd geschlossen und ein Fehlschlag; fehlende Rohdatei → Abstände wachsen bis 60 min (Uhr gepatcht), beim 3. Fehlschlag verworfen; Aufträge A und B: A scheitert, B wird dazwischen übernommen, A scheitert noch zweimal → A nach dem 3. verworfen, B unberührt; Erfolg oder neuer Quellinhalt setzt den Zähler zurück; SIGTERM zählt nicht; Meldung erst nach dem Commit: Auftrag zwischen Entscheidung und Commit geändert → keine Meldung; Absturz nach Schritt 1 bzw. 2 des Verwerfens (injiziert) → Auftrag weg ohne Meldung (kein Exit 1) bzw. freie Rohdatei; neu eingereihter Auftrag mit gleicher ID und gleichem Quellinhalt, aber neuem `seit` erbt keinen Zähler; Exit ≠ 0 bei geänderter Eingabe → `rohquelle_geaendert`; unlesbarer State → Dienstfehler ohne Zähler; `kodierdienst.json` schreibt nur `speichere()` (Spion) |
-| M14 | Dienstlog | `test_encoding_service.py`, `test_live_check.py` | Datei `kodierung-<UTC>.log`, nur Positivliste, keine `log_feld_unzulaessig`; neue Dienstlogdatei während des F-Laufs ändert dessen Bericht nicht |
+| M13 | Fehlerklassen und Verwerfen (D63) | `test_encoding_service.py`, `media/test_two_stage.py` | Exit ≠ 0 ohne Signal bei unveränderten Eingaben, Timeout, `video_too_large`, MP4-Fehler, abgelehnter Aufruf → sofort verworfen: Meldung `verworfen` mit Kurs/cmid im Dienststand, Auftrag und `teile` in einem Commit weg, Rohdateien danach weg, alte Endfassung und ihr Eintrag bytegleich; nächster Sync lädt das Original neu (Body gezählt) und reiht ein, höchstens ein Versuch je Sync; fremdes Signal (Fake beendet sich per SIGKILL) bzw. offener `versuch` beim Start → sofort neuer Versuch ohne Abstand, beim 3. in Folge verworfen; ENOSPC bzw. `destination_occupied` bei der Übernahme: höchstens 3 Übernahmeversuche mit derselben Ausgabe (ein ffmpeg-Start) im Abstand 1 und 2 min, danach memfd geschlossen und ein Fehlschlag; fehlende Rohdatei → Abstände wachsen bis 60 min (Uhr gepatcht), beim 3. Fehlschlag verworfen; Aufträge A und B: A scheitert, B wird dazwischen übernommen, A scheitert noch zweimal → A nach dem 3. verworfen, B unberührt; Erfolg oder neuer Quellinhalt setzt den Zähler zurück; SIGTERM zählt nicht; Meldung erst nach dem Commit: Auftrag zwischen Entscheidung und Commit geändert → keine Meldung; Absturz nach Schritt 1 bzw. 2 des Verwerfens (injiziert) → Auftrag weg ohne Meldung (kein Exit 1) bzw. freie Rohdatei; neu eingereihter Auftrag mit gleicher ID und gleichem Quellinhalt, aber neuem `seit` erbt keinen Zähler; Exit ≠ 0 bei geänderter Eingabe → `raw_source_changed`; unlesbarer State → Dienstfehler ohne Zähler; `kodierdienst.json` schreibt nur `speichere()` (Spion) |
+| M14 | Dienstlog | `test_encoding_service.py`, `test_live_check.py` | Datei `encoding-<UTC>.log`, nur Positivliste, keine `log_field_inadmissible`; neue Dienstlogdatei während des F-Laufs ändert dessen Bericht nicht |
 | M15 | Secrets und Netz des Dienstes | `media/test_channels_e.py`, `test_architecture.py` | Sync mit synthetischen Secrets in URLs, Headern und Fehlern, dann Dienst: kein Treffer (roh, URL, Base64, Hex, HTML, JSON) in `logs/`, `state/`, `data/`, Namen, stderr; Dienstmodule ohne direkte Netz-, yt-dlp- und Zugangsimporte; Dienst-`main` lädt keine Zugangsdatei |
 | M16 | Compose-Vertrag | `test_compose_contract.py` | `encode-videos`: Image wie Sync, `restart: unless-stopped`, `network_mode: none`, read-only, `cap_drop: ALL`, gleicher `user`, nur `PANDA_VIDEO_MAX_MIB`, Volumes genau data/logs/state, kein `secrets`/`configs`/`env_file`; `compose.bind.yaml`: Dienste `sync` und `encode-videos`, Dienst nur drei Binds |
 | M17 | `--dry-run` | `test_two_stage.py` | keine Rohdatei, kein Auftrag, `state/` bytegleich (Sperrdatei im Test vorab angelegt); geplante `download`/`kodiere`; Standzeile gelesen |
@@ -557,7 +557,7 @@ einmal je Sync und mit frischem Download.
 | M25 | Doku und Betrieb | Schritt 10, Abnahme | README/Vorlage nennen Pilotstart `up -d encode-videos`, danach `up -d`, Dienst, automatische Wiederholung nach D63, `Restarting`, Migration; `git diff --check` sauber |
 
 **Live** (Operator, eigener Liveauftrag): Voraussetzung L0 = nur `docker compose up -d encode-videos`, kein Gesamtstart vor erfolgreichem Pilot (§9). L1 = O20 mit einem verlinkten YouTube-Video: vollständig, kein
-`netz_body`-Fehler, keine Ablehnung, Y3-Zahl passt zu §10. L2 = O12 und Geräteabnahme nach AP-F §6, mit
+`net_body`-Fehler, keine Ablehnung, Y3-Zahl passt zu §10. L2 = O12 und Geräteabnahme nach AP-F §6, mit
 ffmpeg-Beleg aus dem Dienstlog. L3 = zweiter Pilotlauf nach leerer Warteschlange: keine neuen Aufträge,
 auch nicht für YouTube.
 
@@ -583,7 +583,7 @@ auch nicht für YouTube.
 | Risiko | Gegenmaßnahme |
 |---|---|
 | `state/` auf NFS/SMB oder getrennten Dateisystemen: Sperre unwirksam (V3) | Betriebsannahme in README; Bind-Override nutzt dieselben Hostpfade |
-| Eigene Override-Kopie ohne Dienst | Migrationshinweis; Herzschlag fehlt → `kodierdienst_fehlt`, Exit 1 |
+| Eigene Override-Kopie ohne Dienst | Migrationshinweis; Herzschlag fehlt → `encoding_service_missing`, Exit 1 |
 | CPU: `veryslow` auf allen Kernen bremst den gleichzeitigen Sync (Prüfer, Python) | hingenommen; Sync ist netzlastig; Priorität zu senken wäre eine spätere Entscheidung |
 | RAM: Ausgabe bleibt bis zur Übernahme im memfd (höchstens `PANDA_VIDEO_MAX_MIB`), auch während eines langen Syncs | Grenze wie bisher; nur ein memfd zugleich |
 | Platte: Rohdateien offener Aufträge plus Neuabruf; YouTube lädt jeden Lauf neu | Rohdateien nach Übernahme gelöscht; F10 später; Belegung im Pilot messen |
@@ -594,9 +594,9 @@ auch nicht für YouTube.
 | Verwaiste Aufträge (Link entfernt) werden noch kodiert und abgelegt | wie verwaiste Dateien bis G; G räumt mit auf |
 | Restrisiko Secret in Quellmetadaten (§8) | vom Nutzer akzeptiert (2026-11-03); Härtung abgelehnt |
 | Absturz- oder Timeoutschleife durch eine Eingabe | Unterbrechung nach 3 Fehlschlägen, Timeout sofort verworfen; danach höchstens ein Versuch je Sync (D63) |
-| Dauerhafter Kodierfehler kostet je Sync einen Download und eine Kodierung | vom Nutzer gewählt (D63); sichtbar als Exit 1 und `auftrag_verworfen` |
+| Dauerhafter Kodierfehler kostet je Sync einen Download und eine Kodierung | vom Nutzer gewählt (D63); sichtbar als Exit 1 und `job_discarded` |
 | Gesamtstart vor dem Pilot startet den Sync über alle Quellen | Pilot nur mit `up -d encode-videos` (§9, L0); Docker-Abnahme prüft es |
-| Dauerhafter Startfehler | `Restarting` mit Backoff bis 1 min, keine Logdatei je Versuch, Sync meldet `kodierdienst_fehlt`/`_still` |
+| Dauerhafter Startfehler | `Restarting` mit Backoff bis 1 min, keine Logdatei je Versuch, Sync meldet `encoding_service_missing`/`_silent` |
 
 ## 14. Definition of Done
 

@@ -4,7 +4,7 @@ import pytest
 import yaml
 from panda_sync.deadlines.rule_file import load, check, RulesInvalid
 
-FILE=Path(__file__).parents[2]/'config/fristen-regeln.yaml'
+FILE=Path(__file__).parents[2]/'config/deadline-rules.yaml'
 
 def test_maintained_file():
     r=load(FILE)

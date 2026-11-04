@@ -21,7 +21,7 @@ def test_json_round_trip_and_optional_fields():
                vorbehalt=frozenset({Caveat.ID_PROVISIONAL}), bezug='paul:pruefung:42',
                geltungsbereich='allgemein', url='https://example.org/')
     assert from_json(to_json([t])) == (t,)
-    assert 'ort' not in to_json([cal_event()])['termine'][0]
+    assert 'location' not in to_json([cal_event()])['termine'][0]
 
 
 @pytest.mark.parametrize('kwargs', [dict(id='paul:sitzung:1'), dict(herkunft=frozenset()),

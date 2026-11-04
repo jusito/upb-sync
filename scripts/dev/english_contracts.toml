@@ -322,9 +322,184 @@ directory_renamed = "directory_renamed"
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.
 [collisions]
-names = ["zeit", "quelle", "ort", "fehler", "anzahl", "kurs", "typ", "vollstaendig", "zurueckgestellt",
+names = ["zeit", "quelle", "ort", "fehler", "anzahl", "kurs", "kursliste", "typ", "vollstaendig", "zurueckgestellt",
          "verworfen", "offen", "kodierung", "regeln", "ankuendigungen", "bewertungen", "unbekannt", "datei",
          "benutzer", "passwort", "schreiben", "modus", "abgelehnt", "dienst"]
+
+# Old names that stay on purpose: file, name, exact number of findings, reason (plan §6.1).
+[[keep]]
+file = "src/panda_sync/output/pilot_report.py"
+name = "regeln"
+count = 1
+reason = "area name pattern, internal (plan §3.10, package 4)"
+
+[[keep]]
+file = "tests/deadlines/test_rule_file.py"
+name = "typ"
+count = 1
+reason = "rule file key (package 4)"
+
+[[keep]]
+file = "tests/helpers/encoding_service.py"
+name = "fehler"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/helpers/encoding_service.py"
+name = "verworfen"
+count = 2
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "anzahl"
+count = 15
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "fehler"
+count = 7
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "verworfen"
+count = 22
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_migration.py"
+name = "kodierung"
+count = 1
+reason = "state.json key (package 4)"
+
+[[keep]]
+file = "tests/media/test_migration.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/media/test_vimp_identity.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/media/test_vimp_source_content.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "kodierung"
+count = 2
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "kursliste"
+count = 2
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/sources/panda/test_fixtures_clean.py"
+name = "quelle"
+count = 1
+reason = "fixture manifest key (test data)"
+
+[[keep]]
+file = "tests/sources/panda/test_review_regressions.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/sources/panda/test_run_panda.py"
+name = "verworfen"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/sources/test_paul_source.py"
+name = "zeit"
+count = 1
+reason = "termine.json field (package 4)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "verworfen"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "kodierung"
+count = 1
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "kursliste"
+count = 1
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/test_storage_golden.py"
+name = "zeit"
+count = 1
+reason = "termine.json field (package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "ffmpeg_fehler"
+count = 1
+reason = "old code on purpose: EC11 (D78)"
+
+[[keep]]
+file = "tests/output/test_log.py"
+name = "fehler"
+count = 1
+reason = "old field on purpose: strict mode rejects it (EC7)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "zeit"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "lauf"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "stufe"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "schritt"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "lauf_start"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/sources/test_end_to_end_d.py"
+name = "uniweb_zeilen"
+count = 1
+reason = "old metric prefix on purpose: absence check (EC12)"
 
 # Text that stays even though it contains an old name.
 [protected_tokens]

@@ -93,6 +93,12 @@ name = "PANDA_QUELLE"
 count = 1
 reason = "transition lock, plan §4.2"
 
+[[keep]]
+file = "src/shop/start.py"
+name = "stufe"
+count = 1
+reason = "kept keyword"
+
 [protected_tokens]
 tokens = ["./.local/export/abgaben"]
 '''
@@ -109,7 +115,7 @@ FILES = {
             Log.only_stderr(None, strict=False).event(fehler="x")
             return x, "ffmpeg_fehler", "fehler", f"fehler={k}", "abgaben", "PANDA_QUELLE", "config/fristen-regeln.yaml"
         ''',
-    "src/shop/start.py": 'OLD = "PANDA_QUELLE"\n',
+    "src/shop/start.py": 'OLD = "PANDA_QUELLE"\n\n\ndef f(log):\n    log.event(stufe=1)\n',
     "src/shop/reader.py": 'def read(z):\n    return z["fehler"], z["zeit"]\n',
     "src/shop/net/client.py": '''\
         class Client:
@@ -125,6 +131,8 @@ FILES = {
         def test_x(z):
             assert "fehler" not in z and z["quelle"] and z.get("fehler")
             code = "from shop import a; a.log.event(stufe='warnung')"
+            z.update(schritt=1)
+            assert b"stufe=info" in z and b"ffmpeg_fehler" in z
         ''',
     "compose.yaml": textwrap.dedent('''\
         x-storage: &storage
@@ -140,6 +148,9 @@ FILES = {
               - uni_zugang
         volumes:
           abgaben:
+        configs:
+          rules:
+            file: ./config/fristen-regeln.yaml
         '''),
     "compose.bind.yaml": "- source: ./.local/export/abgaben\n  target: /srv/panda/abgaben\n",
     "docs/x.md": "Prosa: stufe fehler PANDA_QUELLE. Code: `stufe=warnung`, `./.local/export/abgaben`, `--kurs`.\n",
@@ -188,7 +199,7 @@ def test_python_rules(repo):
     assert 'Log.only_stderr(None, strict=False).event(error="x")' in a
     assert ('return x, "ffmpeg_error", "fehler", f"fehler={k}", "submissions", "PANDA_SOURCE", '
             '"config/deadline-rules.yaml"') in a
-    assert files["src/shop/start.py"] == 'OLD = "PANDA_QUELLE"\n'
+    assert files["src/shop/start.py"] == 'OLD = "PANDA_QUELLE"\n\n\ndef f(log):\n    log.event(stufe=1)\n'
     assert files["src/shop/reader.py"] == 'def read(z):\n    return z["fehler"], z["zeit"]\n'
     assert 'self._log_event(level="warning")' in files["src/shop/net/client.py"]
     assert 'self.event(step="course_skipped")' in files["src/shop/output/log.py"]
@@ -202,7 +213,8 @@ def test_text_rules_and_moved_path(repo):
     compose = files["compose.yaml"]
     assert 'PANDA_SOURCE: "${PANDA_SOURCE:-}"' in compose
     assert "    source: submissions\n    target: /srv/panda/submissions" in compose
-    assert "  - uni_credentials" in compose and compose.endswith("volumes:\n  submissions:\n")
+    assert "  - uni_credentials" in compose and "volumes:\n  submissions:\n" in compose
+    assert compose.endswith("    file: ./config/deadline-rules.yaml\n")
     assert files["compose.bind.yaml"] == "- source: ./.local/export/abgaben\n  target: /srv/panda/submissions\n"
     assert files["docs/x.md"] == (
         "Prosa: stufe fehler PANDA_SOURCE. Code: `level=warning`, `./.local/export/abgaben`, `--course`.\n")
@@ -226,6 +238,8 @@ def test_check_reports_old_names_and_presence_tests(repo, capsys):
                  "compact-field src/shop/a.py:8 fehler", "reader-literal src/shop/reader.py:2 fehler",
                  "test-presence tests/test_alt.py:2 fehler", "test-presence tests/test_alt.py:2 quelle",
                  "log-keyword tests/test_alt.py:3 stufe", "old-token compose.yaml:8 PANDA_QUELLE",
+                 "data-keyword tests/test_alt.py:4 schritt", "old-literal tests/test_alt.py:5 ffmpeg_fehler",
+                 "compact-field tests/test_alt.py:5 stufe",
                  "old-token docs/x.md:1 --kurs"):
         assert line in out
     assert "src/shop/start.py" not in out and "decisions.md" not in out
@@ -233,7 +247,8 @@ def test_check_reports_old_names_and_presence_tests(repo, capsys):
     capsys.readouterr()
     assert run(module, repo, "check-contracts") == 1
     out = capsys.readouterr().out.splitlines()
-    assert sorted(o.split()[0] for o in out) == ["compact-field", "reader-literal", "reader-literal",
+    assert sorted(o.split()[0] for o in out) == ["compact-field", "compact-field", "data-keyword", "old-literal",
+                                                 "reader-literal", "reader-literal",
                                                  "test-presence", "test-presence", "test-presence"]
 
 
@@ -274,3 +289,31 @@ def test_repository_table_names_every_code_and_field():
                                       ROOT / "scripts/dev/english_words.toml")
     assert module.validate_contracts(contracts) == []
     assert {r["file"] for r in contracts.embedded} >= {"tests/test_live_check.py", "tests/net/test_ytdlp.py"}
+
+
+def run_repo(module, root, command):
+    return module.main([command, "--root", str(root)])
+
+
+def test_repository_has_no_old_contract_names(capsys):
+    module = load()
+    assert run_repo(module, ROOT, "check-contracts") == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("injected, kind", [
+    ('def f(log):\n    log.event(fehler="x")\n', "log-keyword"),
+    ('STEP = "kurs_uebersprungen"\n', "old-literal"),
+])
+def test_check_finds_injected_old_names(tmp_path, capsys, injected, kind):
+    module = load()
+    for rel in ("scripts/dev", "src", "tests", "scripts/runtime", "docs", "config"):
+        source = ROOT / rel
+        if source.is_dir():
+            import shutil
+            shutil.copytree(source, tmp_path / rel, ignore=shutil.ignore_patterns("__pycache__"))
+    for rel in ("README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile"):
+        (tmp_path / rel).write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "src/panda_sync/injected.py").write_text(injected, encoding="utf-8")
+    assert module.main(["check-contracts", "--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert f"{kind} src/panda_sync/injected.py:" in out

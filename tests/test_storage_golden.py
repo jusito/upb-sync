@@ -23,7 +23,7 @@ from sources.test_end_to_end_d import cli_run
 
 SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-dbfee4f.json"
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
-SUBMISSION_ROOTS = ("abgaben", "submissions")
+SUBMISSION_ROOTS = ("submissions", "submissions")
 FIXED_EVENT_VALUES = ("zuordnung", "typ", "quelle", "herkunft")
 _VARIABLE_KEY = re.compile(r"[0-9a-f]{16,}|.*\.(teil|part)$")
 
@@ -68,7 +68,7 @@ def _layout(root):
 
 
 def _panda_root(net, root):
-    for name in ("data", "abgaben", "state"):
+    for name in ("data", "submissions", "state"):
         (root / name).mkdir(parents=True)
     credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
     for val in (credentials.user, credentials.user_password):

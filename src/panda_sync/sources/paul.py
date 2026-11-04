@@ -123,7 +123,7 @@ def prepare_paul(environment,unparsed,*,now):
             dateien[key]=replace(d,new=tuple(cal_events),coverage={Subsource.PAUL_EXAMS:WHOLE});new_exams[sem]=tuple(cal_events)
             full.add(Subsource.PAUL_EXAMS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_EXAMS
             abrufe['paul-pruefungen:'+sem]=(Subsource.PAUL_EXAMS,{'abgerufen':_iso(now)},(key,))
-            metrics['paul_pruefungen_'+sem.replace('-','_').lower()]=len(cal_events)
+            metrics['paul_exams_'+sem.replace('-','_').lower()]=len(cal_events)
         except PaulPageError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
     for month,payload in sorted(unparsed.months.items()):
@@ -144,7 +144,7 @@ def prepare_paul(environment,unparsed,*,now):
             full.add(Subsource.PAUL_ICS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_ICS
             i=month_intervals([month])[0]
             abrufe['paul-ics:%04d-%02d'%month]=(Subsource.PAUL_ICS,dict(abgerufen=_iso(now),von=_iso(i.from_),bis=_iso(i.until)),(key,))
-            metrics['paul_sitzungen_%04d_%02d'%month]=len(cal_events)
+            metrics['paul_sessions_%04d_%02d'%month]=len(cal_events)
         except PaulIcsError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
     lectures=state.abrufe.get('uni-web',{}).get('vorlesungszeiten',{})
@@ -166,12 +166,12 @@ class PaulSource:
 
     def sync(self,environment):
         if environment.context.aborted:
-            environment.log.event(stufe='fehler',quelle=self.name,fehler=ErrorCode.RUN_ABORTED,ort='panda_sync.sources.paul:sync')
-            return [Area('paul',AreaStatus.INCOMPLETE,ErrorCode.RUN_ABORTED)]
+            environment.log.event(level='error',source=self.name,error=ErrorCode.RUN_HALTED,location='panda_sync.sources.paul:sync')
+            return [Area('paul',AreaStatus.INCOMPLETE,ErrorCode.RUN_HALTED)]
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         try:unparsed=read_paul(environment,state,now=now)
         except PaulLoginError as exc:
-            environment.log.event(stufe='fehler',quelle='paul',fehler=exc.error,ort='panda_sync.sources.paul:sync')
+            environment.log.event(level='error',source='paul',error=exc.error,location='panda_sync.sources.paul:sync')
             return [Area('paul:login',AreaStatus.INCOMPLETE,exc.error)]
         plan=prepare_paul(environment,unparsed,now=now)
         areas=write_paul(environment,plan,state,complete=plan.complete)

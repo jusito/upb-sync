@@ -16,11 +16,11 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['cap_drop']==['ALL'] and sync['read_only'] is True
     assert sync['restart']=='no' and sync['entrypoint']==['panda-start']
     assert sync['pull_policy']==init['pull_policy']=='build'
-    assert 'env_file' not in sync and c['secrets']['uni_zugang']['file']=='./.env'
+    assert 'env_file' not in sync and c['secrets']['uni_credentials']['file']=='./.env'
     assert all(m['type']=='volume' for m in sync['volumes'])
-    assert {m['target'] for m in sync['volumes']}=={'/srv/panda/'+n for n in ('data','abgaben','logs','state')}
+    assert {m['target'] for m in sync['volumes']}=={'/srv/panda/'+n for n in ('data','submissions','logs','state')}
     assert not {'IMT_USER','IMT_PASS'} & sync['environment'].keys()
-    assert sync['configs'][0]['target']=='/srv/panda/config/fristen-regeln.yaml'
+    assert sync['configs'][0]['target']=='/srv/panda/config/deadline-rules.yaml'
 
 
 def test_bind_opt_in_touches_no_initializer_mounts():

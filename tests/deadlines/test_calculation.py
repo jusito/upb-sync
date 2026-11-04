@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 from panda_sync.deadlines.rule_file import load
 from panda_sync.deadlines.calculation import calculate, ReferenceMissing
-R=Path(__file__).parents[2]/'config/fristen-regeln.yaml'
+R=Path(__file__).parents[2]/'config/deadline-rules.yaml'
 
 def results(sem='WS2026-27',exams=()):
     finish=date(2027,3,31) if sem.startswith('WS') else date(int(sem[2:]),9,30)

@@ -95,9 +95,9 @@ def _ids(kurs, cmid):
 
 
 def _log_error(u, exc, step, kurs, cmid):
-    u.log.event(stufe="fehler", fehler=_error(exc),
-                   schritt=getattr(exc, "step", None) or step, ids=_ids(kurs, cmid),
-                   vergleich=exc.comparison if isinstance(exc, SecretInOutput) else None)
+    u.log.event(level="error", error=_error(exc),
+                   step=getattr(exc, "step", None) or step, ids=_ids(kurs, cmid),
+                   comparison=exc.comparison if isinstance(exc, SecretInOutput) else None)
 
 
 def _copy(run, u, quelle, destination):
@@ -132,8 +132,8 @@ def process(links, environment) -> MediaResult:
         if link in seen:
             continue
         seen.add(link)
-        step = "medien_vorbereitung"
-        u.log.event(schritt="medien_start", vergleich=link.kind.value, ids=_ids(link.kurs, link.cmid))
+        step = "media_preparation"
+        u.log.event(step="media_start", comparison=link.kind.value, ids=_ids(link.kurs, link.cmid))
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
@@ -155,7 +155,7 @@ def process(links, environment) -> MediaResult:
                             dateien.add(destination)
                         continue
                     info, spuren = extract(link, u, call)
-                    step = "medien_download"
+                    step = "media_download"
                     downloads, versions, unchanged = loader.load_youtube(spuren, link.kurs, destination, f"youtube/{vid}")
                 finally:
                     u.context.stop_ytdlp(call)
@@ -197,7 +197,7 @@ def process(links, environment) -> MediaResult:
 
                 destination = choose_destination(True) if link.kind == Kind.VIDEO else known or original
             u.storage._parts(destination, ("data",))
-            step = "medien_download"
+            step = "media_download"
             r = loader.load(
                 url, link.kurs, destination, quellpfad=quellpfad, resumption=link.kind != Kind.VIMP, destination_choose=choose_destination
             )
@@ -226,7 +226,7 @@ def process(links, environment) -> MediaResult:
                     encoding.enqueue(loader, [r], destination, kurs=link.kurs, cmid=link.cmid, duration=duration)
                     pending.add(destination)
             else:
-                step = "medien_bestaetigung"
+                step = "media_confirmation"
                 loader.confirm(r, destination)
                 dateien.add(destination)
         except _EXPECTED as exc:

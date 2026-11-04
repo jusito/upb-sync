@@ -18,13 +18,13 @@ Fachlogik und consumer-unabhängige Ablage bleiben erhalten; keine Livefreigabe.
 | `cli.py`, `tests/test_cli.py` | Auswahl, Vorprüfung, Prozesscodes 0/1/4; ohne Auswahl alle Quellen | known | behalten; kleiner Startadapter für nichtgeheime `.env`-Auswahl |
 | `secret/credentials.py`, `tests/secret/test_credentials.py` | Legacy-Datei `benutzer`/`passwort`, SecretRegister | known | eng erweitern: Operator-`.env` lesen, Legacy-Modus erhalten |
 | `scripts/live_check.py`, `output/pilot_report.py` | Docker-Kindprozess versus strenge fachliche Logauswertung | mixed | F-Einstieg ins Image verlagern; direkt eine CLI starten, Reporter wiederverwenden |
-| `config/fristen-regeln.yaml` | versionierte fachliche Eingabe für D | known | behalten, schmale readonly Compose-Config |
+| `config/deadline-rules.yaml` | versionierte fachliche Eingabe für D | known | behalten, schmale readonly Compose-Config |
 | vier Ausgabepfade, `tests/test_prepare_host_dirs.py` | persistenter Stand und nutzereigene Abgaben | known | Volumes initialisieren; Opt-in für alte Bind-Verzeichnisse, keine Migration |
 
 Geprüfte lokale Basis: Compose v5.6.1. `secrets.content` scheitert schon an der Schema-Prüfung.
 `secrets.environment` besteht Config-Prüfung, scheitert aber laut isolierter Root-Laufzeitprobe
 am readonly Service: „file is the sole supported option“. Daher keine dieser Varianten.
-Gewählt: `secrets.file: ./.env`, readonly nach `/run/secrets/uni_zugang`; keine Secretkopie.
+Gewählt: `secrets.file: ./.env`, readonly nach `/run/secrets/uni_credentials`; keine Secretkopie.
 [Secretquellen](https://docs.docker.com/reference/compose-file/secrets/) und
 [Servicevertrag](https://docs.docker.com/reference/compose-file/services/) sind Primärquellen.
 
@@ -33,7 +33,7 @@ Gewählt: `secrets.file: ./.env`, readonly nach `/run/secrets/uni_zugang`; keine
 1. `template.env` → `.env` im Editor kopieren; Werte eintragen; `docker compose up`.
    Nur Docker/Compose und Editor sind Hostvoraussetzung. Keine Pflicht für uv/Python/sh,
    Hostverzeichnisvorbereitung oder gesondertes Buildkommando. Fehlende `.env` ist Startfehler.
-2. Vorlage: `IMT_USER=""`, `IMT_PASS=""`, `PANDA_QUELLE=` (alle), `PANDA_KURS=` (keine Auswahl),
+2. Vorlage: `IMT_USER=""`, `IMT_PASS=""`, `PANDA_SOURCE=` (alle), `PANDA_COURSE=` (keine Auswahl),
    `PANDA_DRY_RUN=false`, `PANDA_VIDEO_MAX_MIB=2048`; optionale `SYNC_UID=1000`, `SYNC_GID=1000`.
    Standard bleibt schreibender Gesamtlauf; Kurswahl nur mit Quelle panda. `true`/`false` strikt.
    Speichergrenze positive Ganzzahl; UID/GID gültig und nicht root. Kein benötigtes `id`-Kommando.
@@ -43,15 +43,15 @@ Gewählt: `secrets.file: ./.env`, readonly nach `/run/secrets/uni_zugang`; keine
    scheitern geschlossen. Kommentare separat, keine alternative IMT-Zuweisungssyntax.
    Alle übrigen Konfigurationszeilen bleiben für den Zugangslader uninterpretiert.
 4. Compose gibt nur nichtgeheime Auswahlwerte einzeln im Environment weiter, nie `env_file`.
-   Fester nichtgeheimer `PANDA_ZUGANG_FORMAT=operator-env` wählt den neuen Lademodus;
-   ohne ihn bleibt das vorhandene Dateiformat mit `PANDA_ZUGANG_DATEI` unverändert.
+   Fester nichtgeheimer `PANDA_CREDENTIALS_FORMAT=operator-env` wählt den neuen Lademodus;
+   ohne ihn bleibt das vorhandene Dateiformat mit `PANDA_CREDENTIALS_FILE` unverändert.
    Beide Werte werden unverändert im bestehenden SecretRegister registriert; kein neuer Ausgabekanal.
 5. Runtime-Einstieg `panda-start` in `scripts/runtime/start_sync.py`: Speichergrenze immer
    vor Requests validieren, auch mit expliziten Argumenten und im F-Kindprozess (CO-P1).
    Ohne Argumente Auswahl aus nichtgeheimen Variablen übernehmen; explizite Argumente ersetzen
    diese Auswahl. Danach `panda-sync` per exec starten; ungültige Werte → 4, keine Rohwerte.
    Eigentliche CLI, Policy, Loginbegrenzung, Kalender-/Pilotregeln und Medienpfad bleiben.
-6. Vier benannte Volumes an `/srv/panda/{data,abgaben,logs,state}`. Ein netzloser root-Job
+6. Vier benannte Volumes an `/srv/panda/{data,submissions,logs,state}`. Ein netzloser root-Job
    `initialize-storage` ruft `scripts/runtime/initialize_storage.py --uid … --gid …` auf.
    Nur frische leere, root-eigene Volume-Wurzeln mit 0750/Runtime-UID/GID initialisieren;
    passende Bestände nur prüfen, abweichende belegte Bestände ablehnen. Kein rekursiver Chown.
@@ -72,9 +72,9 @@ Gewählt: `secrets.file: ./.env`, readonly nach `/run/secrets/uni_zugang`; keine
    Supervisor startet genau ein Kind über `panda-start` mit expliziten CLI-Argumenten statt Docker;
    dessen exec erhält die Ein-Kind-Grenze und die frühe RAM-Prüfung. Rohe Kind-Ausgabe verwerfen,
    Signal-/Fehlerstatus und frisches Log wie bisher prüfen; keine zweite Berichtslogik (CO-P1).
-   Start: `docker compose run --rm --entrypoint panda-live-check sync --quelle panda --kurs ID`.
+   Start: `docker compose run --rm --entrypoint panda-live-check sync --source panda --course ID`.
    Offlinebericht setzt ein vorhandenes Image voraus: zusätzlich `--no-deps --pull never`
-   und `--bericht logs/DATEI`; kein Build/Pull trotz normalem `pull_policy: build` (CO-P2).
+   und `--report logs/DATEI`; kein Build/Pull trotz normalem `pull_policy: build` (CO-P2).
    Nur Log lesen, kein Zugangslader, Transport oder Init. Hilfe ohne `.env`:
    `docker run --rm panda-sync:local --help`.
    Compose liest Operator-Eingaben vor dem Container: rohe Compose-Diagnose/Environment-Ausgabe

@@ -21,13 +21,13 @@ def arguments(argv, env):
             raise ValueError
     if argv:
         return list(argv)
-    quelle, kurs = env.get('PANDA_QUELLE', ''), env.get('PANDA_KURS', '')
+    quelle, kurs = env.get('PANDA_SOURCE', ''), env.get('PANDA_COURSE', '')
     dry = env.get('PANDA_DRY_RUN', 'false')
     if quelle not in ('', 'panda', 'paul', 'uni-web') or dry not in ('true', 'false'):
         raise ValueError
     if kurs and (quelle != 'panda' or re.fullmatch(r'[1-9][0-9]*', kurs) is None):
         raise ValueError
-    return (['--quelle', quelle] if quelle else []) + (['--kurs', kurs] if kurs else []) + (
+    return (['--source', quelle] if quelle else []) + (['--course', kurs] if kurs else []) + (
         ['--dry-run'] if dry == 'true' else [])
 
 
@@ -35,12 +35,12 @@ def main(argv=None):
     try:
         args = arguments(sys.argv[1:] if argv is None else argv, os.environ)
     except ValueError:
-        Log.only_stderr(SecretRegister(), strict=False).event(stufe='fehler', fehler=ErrorCode.INVALID_CALL)
+        Log.only_stderr(SecretRegister(), strict=False).event(level='error', error=ErrorCode.INVALID_CALL)
         return 4
     try:
         os.execvp('panda-sync', ['panda-sync', *args])
     except OSError:
-        Log.only_stderr(SecretRegister(), strict=False).event(stufe='fehler', fehler=ErrorCode.INTERNAL_ERROR)
+        Log.only_stderr(SecretRegister(), strict=False).event(level='error', error=ErrorCode.INTERNAL_ERROR)
         return 1
 
 

@@ -216,7 +216,7 @@ def test_after_encoding_error_next_sync_reloads_and_queues(net, environment, cli
     link = MediaLink(Kind.VIDEO, P7_URL, 1, dir)
     assert process([link], environment).complete
     fake_ffmpeg.configure(mode="exit")
-    assert encode_jobs(environment.storage).discarded == ["ffmpeg_fehler"]
+    assert encode_jobs(environment.storage).discarded == ["ffmpeg_error"]
     assert load(environment.storage).kodierung == {} and not list((environment.storage.root / "state/teile").iterdir())
     was_read.clear()
     r = process([link], new(environment))

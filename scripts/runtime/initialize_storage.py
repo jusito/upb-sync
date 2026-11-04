@@ -8,7 +8,7 @@ import stat
 import sys
 from pathlib import Path
 
-PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'abgaben', 'logs', 'state'))
+PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'submissions', 'logs', 'state'))
 
 
 class _Parser(argparse.ArgumentParser):

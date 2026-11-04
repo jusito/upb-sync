@@ -105,7 +105,7 @@ class Service:
     # Life cycle
 
     def start(self, *, heartbeat: bool = True) -> None:
-        self.log.event(schritt="dienst_start")
+        self.log.event(step="service_start")
         reported = []
 
         def wait():
@@ -113,7 +113,7 @@ class Service:
                 raise Ended
             if not reported:
                 reported.append(True)
-                self.log.event(schritt="dienst_wartet")
+                self.log.event(step="service_waiting")
 
         self._service_lock = lock.take(self.root, lock.SERVICE, wait_time=None, tick=LOCK_INTERVAL,
                                          on_wait=wait)
@@ -129,8 +129,8 @@ class Service:
             try:
                 self.state_now.save()
             except Exception as exc:
-                self.log.event(stufe="fehler", schritt="dienst_fehler", fehler=ErrorCode.INTERNAL_ERROR,
-                                  ort=location_of(exc))
+                self.log.event(level="error", step="service_error", error=ErrorCode.INTERNAL_ERROR,
+                                  location=location_of(exc))
 
     def terminate(self) -> None:
         if self._ended:
@@ -145,7 +145,7 @@ class Service:
         finally:
             if self._service_lock is not None:
                 self._service_lock.release()
-            self.log.event(schritt="dienst_ende")
+            self.log.event(step="service_end")
 
     def run(self) -> int:
         """After the start, the loop ends only on a signal; exceptions are service errors with spacing."""
@@ -159,8 +159,8 @@ class Service:
                     raise
                 except Exception as exc:
                     error += 1
-                    self.log.event(stufe="fehler", schritt="dienst_fehler", fehler=ErrorCode.INTERNAL_ERROR,
-                                      ort=location_of(exc))
+                    self.log.event(level="error", step="service_error", error=ErrorCode.INTERNAL_ERROR,
+                                      location=location_of(exc))
                     pause = spacing(error)
                 if pause:
                     self.wait(pause)
@@ -234,8 +234,8 @@ class Service:
             if k not in jobs:
                 del self._not_before[k]
         if displaced:
-            self.log.event(stufe="fehler", schritt="dienst_fehler", vergleich="meldungen_verdraengt",
-                              anzahl=displaced)
+            self.log.event(level="error", step="service_error", comparison="reports_displaced",
+                              count=displaced)
         if changed:
             self.state_now.save()
 
@@ -298,7 +298,7 @@ class Service:
     def _check_occupancy(self, s, rel: str, quellpfad: str, takeover: bool) -> None:
         present = next((e for e in s.dateien if e.lokaler_pfad == rel), None)
         if present is not None and present.quellpfad != quellpfad:
-            raise _Failure(ErrorCode.PATH_INVALID, "io", comparison="ziel_belegt", takeover=takeover)
+            raise _Failure(ErrorCode.PATH_INVALID, "io", comparison="destination_occupied", takeover=takeover)
 
     def _destination(self, job, s, *, takeover: bool) -> Path:
         """The main target is the current `teile[eingaben[0]].ziel`, which B carries along on folder moves."""
@@ -326,7 +326,7 @@ class Service:
             d["versuch"] = {"auftrag": k, "quellinhalt_sha256": job["quellinhalt_sha256"],
                             "beginn": timestamp(self.time_of_day()), "abbruch": None}
         self.state_now.save()
-        self.log.event(schritt="auftrag_start", ids=_ids(job))
+        self.log.event(step="job_start", ids=_ids(job))
         try:
             try:
                 with encode_stream(inputs[0], self.root, self.register, self.log,
@@ -377,7 +377,7 @@ class Service:
         a = current.kodierung.get(k)
         if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
                 or a["eingaben"] != job["eingaben"]):
-            self.log.event(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(job))
+            self.log.event(step="job_discarded", comparison="job_changed", ids=_ids(job))
             with self.state_now as d:
                 d["versuch"] = None
             self.state_now.save()
@@ -414,7 +414,7 @@ class Service:
                 # The main takeover counts; the next sync catches up on the copy via `_copy`.
                 del entries[previously:]
                 code = ErrorCode.STORAGE_WRITE_ERROR if isinstance(exc, OSError) else ErrorCode.PATH_INVALID
-                self.log.event(stufe="warnung", schritt="auftrag_uebernommen", fehler=code, ids=_ids(copy_item))
+                self.log.event(level="warning", step="job_taken_over", error=code, ids=_ids(copy_item))
         new = {e.lokaler_pfad for e in entries}
         current.dateien = [e for e in current.dateien if e.lokaler_pfad not in new] + entries
         del current.kodierung[k]
@@ -438,7 +438,7 @@ class Service:
             d["wiederholungen"].pop(k, None)
         self.state_now.save()
         self._not_before.pop(k, None)
-        self.log.event(schritt="auftrag_uebernommen", ids=_ids(job))
+        self.log.event(step="job_taken_over", ids=_ids(job))
 
     def _failure(self, k: str, job: dict, f: _Failure) -> None:
         """Counts consecutive failures of the same job with the same source content and `seit`."""
@@ -464,8 +464,8 @@ class Service:
         self.state_now.save()
         if f.kind == "io":
             self._not_before[k] = (job["seit"], now + timedelta(seconds=spacing(count)))
-        self.log.event(stufe="warnung", schritt="auftrag_wiederholung", fehler=f.error, vergleich=f.comparison,
-                          anzahl=count, ids=_ids(job))
+        self.log.event(level="warning", step="job_retry", error=f.error, comparison=f.comparison,
+                          count=count, ids=_ids(job))
 
     def _discard(self, k: str, job: dict, error: ErrorCode) -> None:
         """D63 under the storage lock: state commit, then report, then delete raw files (N-7)."""
@@ -478,7 +478,7 @@ class Service:
                     d["versuch"] = None
                     d["fehlschlaege"].pop(k, None)
                 self.state_now.save()
-                self.log.event(schritt="auftrag_verworfen", vergleich="auftrag_geaendert", ids=_ids(job))
+                self.log.event(step="job_discarded", comparison="job_changed", ids=_ids(job))
                 return
             del current.kodierung[k]
             for e in a["eingaben"]:
@@ -495,7 +495,7 @@ class Service:
             self.state_now.save()
             self._delete_raw_files(a)
         self._not_before.pop(k, None)
-        self.log.event(stufe="fehler", schritt="auftrag_verworfen", fehler=error, vergleich="neu_laden",
+        self.log.event(level="error", step="job_discarded", error=error, comparison="reload",
                           ids=_ids(job))
 
 
@@ -509,7 +509,7 @@ def _directories_ready(root: Path, message: Log) -> bool:
             error = ErrorCode.DIRECTORY_NOT_WRITABLE
         else:
             continue
-        message.event(stufe="fehler", schritt=f"pruefe_{name}", fehler=error)
+        message.event(level="error", step=f"check_{name}", error=error)
         ready = False
     return ready
 
@@ -522,7 +522,7 @@ def _state_ready(root: Path, message: Log) -> bool:
         if state_now.is_symlink() or (state_now.exists() and not state_now.is_file()):
             raise OSError
     except OSError:
-        message.event(stufe="fehler", schritt="pruefe_state", fehler=ErrorCode.PATH_INVALID)
+        message.event(level="error", step="check_state", error=ErrorCode.PATH_INVALID)
         return False
     return True
 
@@ -533,15 +533,15 @@ def main(argv: list[str] | None = None) -> int:
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
     if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("PANDA_VIDEO_MAX_MIB", "2048")) is None:
-        message.event(stufe="fehler", fehler=ErrorCode.INVALID_CALL)
+        message.event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
     root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
     if not _directories_ready(root, message) or not _state_ready(root, message):
         return EXIT_USAGE
     try:
-        log = Log.open_in(root / "logs", register, strict=False, prefix="kodierung-")
+        log = Log.open_in(root / "logs", register, strict=False, prefix="encoding-")
     except OSError:
-        message.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort="panda_sync.media.encoding_service:main")
+        message.event(level="error", error=ErrorCode.INTERNAL_ERROR, location="panda_sync.media.encoding_service:main")
         return EXIT_ERROR
     service = Service(root, log)
     old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
@@ -558,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             service.terminate()
     except BaseException as exception:
-        log.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
+        log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
         return EXIT_ERROR
     finally:
         untame_libraries()

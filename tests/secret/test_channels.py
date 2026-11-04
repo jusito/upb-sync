@@ -5,6 +5,7 @@ server. All secrets are synthetic and generated at runtime. A
 scan thread checks file names and contents already during the run.
 """
 
+from helpers.credentials_file import credentials_text
 import base64
 import html
 import json
@@ -96,11 +97,11 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     all = [user, user_password, cookie, logintoken, sesskey, paul_session, special]
 
     root = tmp_path / "panda"
-    for name in ("data", "abgaben", "logs", "state", "config"):
+    for name in ("data", "submissions", "logs", "state", "config"):
         (root / name).mkdir(parents=True)
-    credentials = tmp_path / "secret" / "uni_zugang"
+    credentials = tmp_path / "secret" / "uni_credentials"
     credentials.parent.mkdir()
-    credentials.write_text(f"benutzer={user}\npasswort={user_password}\n", encoding="utf-8")
+    credentials.write_text(credentials_text(user, user_password), encoding="utf-8")
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     (fake_bin / "ffmpeg").write_text(f"#!/bin/sh\necho {sesskey}\ncat '{credentials}'\ncat '{credentials}' >&2\nexit 0\n")
@@ -132,7 +133,7 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
             header={"Content-Disposition": f'attachment; filename="{paul_session}.ics"'})
 
     variants = set().union(*(_variants(g) for g in all))
-    env = {**os.environ, "PANDA_ROOT": str(root), "PANDA_ZUGANG_DATEI": str(credentials),
+    env = {**os.environ, "PANDA_ROOT": str(root), "PANDA_CREDENTIALS_FILE": str(credentials),
            "TESTSERVER_PORT": str(s.port), "PATH": f"{fake_bin}:{os.environ['PATH']}"}
     with Scanner(root, variants) as scanner:
         run = subprocess.run(
@@ -159,10 +160,10 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
 
     (log_file,) = (root / "logs").iterdir()
     lines = [json.loads(z) for z in log_file.read_text(encoding="utf-8").splitlines()]
-    error = [z.get("fehler") for z in lines]
-    assert error.count("secret_in_ausgabe") == 8, lines
-    assert "bibliothek_log" in error and "python_warnung" in error and "interner_fehler" in error
-    assert any(z.get("schritt") == "ffmpeg" and z.get("wert") == 0 for z in lines)
-    assert {z.get("regel") for z in lines} >= {"P1", "P2", "P3", "P4", "P7", "P11"}
+    error = [z.get("error") for z in lines]
+    assert error.count("secret_in_output") == 8, lines
+    assert "library_log" in error and "python_warning" in error and "internal_error" in error
+    assert any(z.get("step") == "ffmpeg" and z.get("value") == 0 for z in lines)
+    assert {z.get("rule") for z in lines} >= {"P1", "P2", "P3", "P4", "P7", "P11"}
     state = json.loads((root / "state" / "state.json").read_text(encoding="utf-8"))
     assert state["laeufe"][-1]["exit_code"] == 1

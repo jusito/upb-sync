@@ -90,10 +90,10 @@ def test_html_date_unknown_zone_label():
     r = build_activity_data(course_raw(line(),profile_timezone='Europa/London'))
     assert isinstance(r.cal_events[0].zeit,Unknown)
     assert not r.complete
-    assert 'zeitzone_unbekannt' in r.warnings
+    assert 'timezone_unknown' in r.warnings
     r = build_activity_data(course_raw(line(label='Unbekannt:')))
     assert not r.cal_events and not r.complete
-    assert 'termin_label_unbekannt' in r.warnings
+    assert 'event_label_unknown' in r.warnings
 
 
 def test_html_english_dst_and_types():
@@ -113,10 +113,10 @@ def test_html_assignment_page_event_inventory_and_override():
     assert len(r.cal_events) == 1
     assert r.cal_events[0].zeit.start.hour == 12
     assert r.cal_events[0].herkunft == {Subsource.PANDA_HTML,Subsource.PANDA_ASSIGNMENT_PAGE}
-    assert 'termin_zeit_abweichung' in r.warnings
+    assert 'event_time_deviation' in r.warnings
     m, = build_month(month(),NOW)
     twin = replace(m,id='panda:event:9000002')
     r = join([],[],html.cal_events,[m,twin])
     assert len(r.cal_events) == 1 and r.cal_events[0].id == m.id
-    assert 'termin_mehrdeutig' in r.warnings
+    assert 'event_ambiguous' in r.warnings
     assert r.cal_events[0].zeit == m.zeit

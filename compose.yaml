@@ -19,8 +19,8 @@ x-storage: &storage
     source: data
     target: /srv/panda/data
   - type: volume
-    source: abgaben
-    target: /srv/panda/abgaben
+    source: submissions
+    target: /srv/panda/submissions
   - type: volume
     source: logs
     target: /srv/panda/logs
@@ -47,21 +47,21 @@ services:
         condition: service_completed_successfully
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
     environment:
-      PANDA_QUELLE: "${PANDA_QUELLE:-}"
-      PANDA_KURS: "${PANDA_KURS:-}"
+      PANDA_SOURCE: "${PANDA_SOURCE:-}"
+      PANDA_COURSE: "${PANDA_COURSE:-}"
       PANDA_DRY_RUN: "${PANDA_DRY_RUN:-false}"
       PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
-      PANDA_ZUGANG_FORMAT: operator-env
+      PANDA_CREDENTIALS_FORMAT: operator-env
       SYNC_UID: "${SYNC_UID:-1000}"
       SYNC_GID: "${SYNC_GID:-1000}"
     tmpfs:
       - /tmp
     volumes: *storage
     configs:
-      - source: fristen_regeln
-        target: /srv/panda/config/fristen-regeln.yaml
+      - source: deadline_rules
+        target: /srv/panda/config/deadline-rules.yaml
     secrets:
-      - uni_zugang
+      - uni_credentials
 
   # Kodiert Aufträge des Syncs streng nacheinander; ohne Netz, Secrets und abgaben/ (D58–D60).
   encode-videos:
@@ -88,14 +88,14 @@ services:
 
 volumes:
   data:
-  abgaben:
+  submissions:
   logs:
   state:
 
 configs:
-  fristen_regeln:
-    file: ./config/fristen-regeln.yaml
+  deadline_rules:
+    file: ./config/deadline-rules.yaml
 
 secrets:
-  uni_zugang:
+  uni_credentials:
     file: ./.env

@@ -134,7 +134,7 @@ class ChannelAdapter:
         try:
             a.write_stream(kurs / "abbruch.bin", stream())
         except RuntimeError as exception:
-            log.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(exception))
+            log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
 
         assert incomplete == 8
         # Exception with secrets in the text, up to the CLI
@@ -155,4 +155,4 @@ def start() -> int:
     transport.Transport.__init__ = lambda self, base=None: original(self, RedirectingTransport(port))
     cli.SOURCES.clear()
     cli.SOURCES["panda"] = ChannelAdapter
-    return cli.main(["--quelle", "panda"])
+    return cli.main(["--source", "panda"])

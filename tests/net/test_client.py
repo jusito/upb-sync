@@ -39,9 +39,9 @@ def test_case_through_the_client(net, case):
         assert info.value.error == case.error
         assert net.state_now() == before, "Transportdelta muss 0 sein"
     (line,) = net.log_lines()
-    assert line.get("regel") == case.rule
+    assert line.get("rule") == case.rule
     if not case.allowed:
-        assert line["fehler"] == case.error
+        assert line["error"] == case.error
 
 
 def test_cookies_only_to_setting_host(net):
@@ -102,8 +102,8 @@ def test_timeout_is_net_error_without_url(net):
     assert "uni-paderborn" not in str(error) + repr(error) + repr(error.args)
     assert error.__cause__ is None and error.__context__ is None
     line = net.log_lines()[-1]
-    assert line["fehler"] == ErrorCode.NET_TIMEOUT
-    assert line["regel"] == "P2"
+    assert line["error"] == ErrorCode.NET_TIMEOUT
+    assert line["rule"] == "P2"
     # N-18, T-26: no second login, not even after a timeout
     before = net.state_now()
     with pytest.raises(PolicyRejected) as info:
@@ -135,11 +135,11 @@ def test_short_cookie_value_aborts_run_before_release(net, val):
     assert info.value.error == ErrorCode.SECRET_TOO_SHORT
     assert val not in str(info.value) + repr(info.value.args)
     assert net.context.aborted == ErrorCode.SECRET_TOO_SHORT
-    assert any(z.get("fehler") == ErrorCode.SECRET_TOO_SHORT for z in net.log_lines())
+    assert any(z.get("error") == ErrorCode.SECRET_TOO_SHORT for z in net.log_lines())
     before = net.state_now()
     with pytest.raises(PolicyRejected) as info:
         net.client.send("GET", f"{P}/my/courses.php")
-    assert info.value.error == ErrorCode.RUN_ABORTED
+    assert info.value.error == ErrorCode.RUN_HALTED
     assert net.state_now() == before
 
 

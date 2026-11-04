@@ -99,8 +99,8 @@ def test_follow_up_range_may_no_resource_or_version_mix(case, fraction):
     a.write(a.root/'data/video.mp4',b'alter bestand')
     with pytest.raises(MediaError) as info: load(l,a,payload)
     assert info.value.error.value == 'youtube_version'
-    assert info.value.step == {'terminal':'youtube_redirect_ressource','etag':'youtube_validator',
-        'range':'youtube_range','gesamt':'youtube_gesamtgroesse','encoding':'youtube_encoding'}[fraction]
+    assert info.value.step == {'terminal':'youtube_redirect_resource','etag':'youtube_validator',
+        'range':'youtube_range','gesamt':'youtube_total_size','encoding':'youtube_encoding'}[fraction]
     assert info.value.__context__ is None and info.value.__cause__ is None
     assert not list((a.root/'state').rglob('*.teil'))
     assert (a.root/'data/video.mp4').read_bytes() == b'alter bestand'
@@ -210,7 +210,7 @@ def test_body_size_after_redirect_stays_strict(case,monkeypatch,length):
                               stream=httpx.ByteStream(b'x'*length))
     monkeypatch.setattr(n.client._transport,'send',reply)
     with pytest.raises(MediaError) as info: load(l,a,b'x'*10)
-    assert info.value.step == ('youtube_body_zu_kurz' if length==9 else 'youtube_body_zu_lang')
+    assert info.value.step == ('youtube_body_too_short' if length==9 else 'youtube_body_too_long')
     assert nr==4 and not list((a.root/'state').rglob('*.teil'))
 
 
@@ -239,7 +239,7 @@ def test_raw_header_error_after_redirect_has_no_exception_chain(case,monkeypatch
                                           'Content-Length':'synthetic-private-header'},stream=httpx.ByteStream(b''))
     monkeypatch.setattr(n.client._transport,'send',reply)
     with pytest.raises(MediaError) as info: load(l,a,b'x'*10)
-    assert info.value.step=='youtube_erstkopf'
+    assert info.value.step=='youtube_first_head'
     assert info.value.__cause__ is None and info.value.__context__ is None
     assert 'synthetic-private' not in str(n.log_lines())+n.log._stderr.getvalue()+repr(info.value.args)
 
@@ -337,13 +337,13 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     net.server.routes[('GET','rr1---sn-test.googlevideo.com','/videoplayback')]=lambda req: Route(
         302,{'Location':'https://rr2---sn-test.googlevideo.com'+req.path+'&token='+private},b'')
     net.server.routes[('GET','rr2---sn-test.googlevideo.com','/videoplayback')]=original
-    for name in ('data','state','abgaben','config'): (tmp_path/name).mkdir(exist_ok=True)
+    for name in ('data','state','submissions','config'): (tmp_path/name).mkdir(exist_ok=True)
     def credentials(path,register,**kw):
         z=Credentials('synthetic-operator-name','synthetic-operator-password')
         register.remember(z.user); register.remember(z.user_password)
         return z
     monkeypatch.setenv('PANDA_ROOT',str(tmp_path))
-    monkeypatch.setenv('PANDA_LAUF_ID','fedcba9876543210')
+    monkeypatch.setenv('PANDA_RUN_ID','fedcba9876543210')
     monkeypatch.setattr(cli,'load_credentials',credentials)
     monkeypatch.setattr(cli,'Transport',lambda: Transport(net.redirected))
     monkeypatch.setitem(cli.SOURCES,'panda',lambda kurs:PandaSource(kurs=kurs,now=datetime(2026,10,28,10,tzinfo=UTC)))
@@ -353,13 +353,13 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     state_now=status.newer_service_state()  # running encoding service (plan Medien-zweistufig §7.3)
     state_now['herzschlag']=status.timestamp(datetime.now(UTC))
     status.save_service_state(Storage(tmp_path,SecretRegister(),net.log),state_now)
-    assert cli.main(['--quelle','panda','--kurs','980011']) == 0
+    assert cli.main(['--source','panda','--course','980011']) == 0
     (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
-              json.loads(p.read_text().splitlines()[0])['lauf']=='fedcba9876543210']
+              json.loads(p.read_text().splitlines()[0])['run']=='fedcba9876543210']
     report=evaluate(log,quelle='panda',kurs=980011)
-    assert report['vollstaendig'] and report['requests']['Y3']==8  # per track head and one piece, each via redirect
+    assert report['complete'] and report['requests']['Y3']==8  # per track head and one piece, each via redirect
     assert sum(report['requests'].values())==len(net.server.requests)
-    assert report['ffmpeg']['erfolgreich']==0  # encoding happens only in the encoding service (D58)
+    assert report['ffmpeg']['succeeded']==0  # encoding happens only in the encoding service (D58)
     assert len(status.load(Storage(tmp_path,SecretRegister(),net.log)).kodierung)==1
     assert private not in log.read_text()+capsys.readouterr().err
     assert all(private not in p.read_text() for p in (tmp_path/'state').rglob('*.json'))
@@ -367,7 +367,7 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     for fraction in ('fehlender_request','diagnose_als_request'):
         copy_item=json.loads(json.dumps(lines))
         if fraction=='fehlender_request':
-            copy_item.remove(next(z for z in copy_item if z.get('regel')=='Y3' and 'dauer_ms' in z))
-        else: next(z for z in copy_item if z.get('schritt')=='youtube_redirect')['methode']='GET'
+            copy_item.remove(next(z for z in copy_item if z.get('rule')=='Y3' and 'duration_ms' in z))
+        else: next(z for z in copy_item if z.get('step')=='youtube_redirect')['method']='GET'
         path=tmp_path/(fraction+'.log');path.write_text('\n'.join(json.dumps(z) for z in copy_item)+'\n')
-        assert not evaluate(path,quelle='panda',kurs=980011)['vollstaendig']
+        assert not evaluate(path,quelle='panda',kurs=980011)['complete']

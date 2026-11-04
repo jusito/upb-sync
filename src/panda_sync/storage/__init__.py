@@ -1,1 +1,1 @@
-"""Storage: paths, the only write path to data/, abgaben/ and state/."""
+"""Storage: paths, the only write path to data/, submissions/ and state/."""

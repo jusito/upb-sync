@@ -38,5 +38,5 @@ class EmptySource:
     needs_credentials = False
 
     def sync(self, environment: Environment) -> list[Area]:
-        environment.log.event(stufe="warnung", quelle=self.name, fehler=ErrorCode.NOT_IMPLEMENTED)
+        environment.log.event(level="warning", source=self.name, error=ErrorCode.NOT_IMPLEMENTED)
         return [Area(self.name, AreaStatus.INCOMPLETE, ErrorCode.NOT_IMPLEMENTED)]

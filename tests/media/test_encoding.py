@@ -188,7 +188,7 @@ def test_secret_on_cache_check_job_and_parts_in_a_commit_then_delete(net, enviro
     assert not r.complete and r.error == (ErrorCode.SECRET_IN_OUTPUT,) and not r.pending
     assert commits == [({}, set(), True)]
     assert load(environment.storage).kodierung == {} and part_files(environment) == []
-    assert any(z.get("fehler") == "secret_in_ausgabe" and z.get("schritt") == "secret_teil_resume"
+    assert any(z.get("error") == "secret_in_output" and z.get("step") == "secret_part_resume"
                for z in net.log_lines())
 
 

@@ -7,7 +7,7 @@ from panda_sync.output.errors import ErrorCode
 
 
 class Kind(StrEnum):
-    FILE = "datei"
+    FILE = "file"
     VIDEO = "video"
     VIMP = "vimp"
     YOUTUBE = "youtube"

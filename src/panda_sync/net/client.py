@@ -97,8 +97,8 @@ class PolicyClient:
 
     def _log_event(self, *, method: str, host: str | None, **fields) -> None:
         self._log.event(
-            quelle=self._source,
-            methode=method if method in _METHODS else None,
+            source=self._source,
+            method=method if method in _METHODS else None,
             host=host if host and rules.host_known(host) else None,
             **fields,
         )
@@ -115,8 +115,8 @@ class PolicyClient:
             host = destination.host
             if not rules.is_y_host(host):
                 if any(k.lower() == "cookie" for k in head):  # Only the client sets cookies (§1.8)
-                    self._log_event(method=method, host=host, stufe="warnung",
-                                        fehler=ErrorCode.HEADER_INADMISSIBLE)
+                    self._log_event(method=method, host=host, level="warning",
+                                        error=ErrorCode.HEADER_INADMISSIBLE)
                     raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
                 if self._cookies.get(host):
                     head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
@@ -126,7 +126,7 @@ class PolicyClient:
             request = httpx.Request(method, destination, data=form, json=json, content=content, headers=head,
                                     extensions={"timeout": _timeout(timeout)})
         except (httpx.InvalidURL, ValueError, TypeError):
-            self._log_event(method=method, host=host, stufe="warnung", fehler=ErrorCode.POLICY_URL)
+            self._log_event(method=method, host=host, level="warning", error=ErrorCode.POLICY_URL)
             raise PolicyRejected(ErrorCode.POLICY_URL, None) from None
 
         call = self._context.current_call
@@ -134,8 +134,8 @@ class PolicyClient:
         result = policy.check(request, self._context, kurs=kurs, provenance=provenance, input_url=url,
                                 _client=self._y3_client)
         if isinstance(result, policy.Rejected):
-            self._log_event(method=method, host=host, stufe="warnung", regel=result.rule,
-                                fehler=result.error)
+            self._log_event(method=method, host=host, level="warning", rule=result.rule,
+                                error=result.error)
             raise PolicyRejected(result.error, result.rule)
 
         rule = result.rule
@@ -154,24 +154,24 @@ class PolicyClient:
             klass = net_class(exc)
         duration_ms = int((time.monotonic() - begin) * 1000)
         if kind is not None:  # outside the except block: no __context__ with a URL
-            self._net_diagnosis("netz_kopf", klass, kurs)
-            self._log_event(method=method, host=host, stufe="fehler", regel=rule.id, dauer_ms=duration_ms,
-                                fehler=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
+            self._net_diagnosis("net_head", klass, kurs)
+            self._log_event(method=method, host=host, level="error", rule=rule.id, duration_ms=duration_ms,
+                                error=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
             raise NetError(kind)
 
         if not self._take_over_cookies(host, response):
             # A cookie value below 4 bytes cannot be recognized as a secret: do not release the reply, abort the run
             response.close()
             self._context.abort(ErrorCode.SECRET_TOO_SHORT)
-            self._log_event(method=method, host=host, stufe="fehler", regel=rule.id,
-                                status=response.status_code, dauer_ms=duration_ms, fehler=ErrorCode.SECRET_TOO_SHORT)
+            self._log_event(method=method, host=host, level="error", rule=rule.id,
+                                status=response.status_code, duration_ms=duration_ms, error=ErrorCode.SECRET_TOO_SHORT)
             raise ReplyWithheld(ErrorCode.SECRET_TOO_SHORT)
-        self._log_event(method=method, host=host, regel=rule.id, status=response.status_code,
-                            dauer_ms=duration_ms)
+        self._log_event(method=method, host=host, rule=rule.id, status=response.status_code,
+                            duration_ms=duration_ms)
         reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
                        chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
                        destination_read_only=rule.destination_read_only,
-                       diagnosis=lambda klass: self._net_diagnosis("netz_body", klass, kurs),
+                       diagnosis=lambda klass: self._net_diagnosis("net_body", klass, kurs),
                        _y3=rule.id == "Y3",
                        _on_close=self._close_y3_proof if rule.id == "Y3" else None)
         if (rule.id == "Y3" and call is not None and call == self._context.current_call
@@ -183,7 +183,7 @@ class PolicyClient:
 
     def _net_diagnosis(self, step, klass, kurs):
         # No request fields: the request was already logged exactly once.
-        self._log.event(quelle=self._source, schritt=step, vergleich=klass,
+        self._log.event(source=self._source, step=step, comparison=klass,
                            ids=[kurs] if type(kurs) is int and kurs >= 0 else [])
 
     def _take_over_cookies(self, host: str, response: httpx.Response) -> bool:
@@ -227,12 +227,12 @@ class PolicyClient:
         if kind not in ("refresh", "js"):
             raise ValueError("art muss refresh oder js sein")
         if from_._y3 or from_.rule == "Y3":
-            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_herkunft")
+            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
         return self._sequence(from_, urljoin(from_.url, url), kind, kurs)
 
     def _y3_diagnosis(self, step):
         call = self._context.current_call
-        self._log.event(quelle=self._source, schritt=step, ids=[call.kurs] if call else [])
+        self._log.event(source=self._source, step=step, ids=[call.kurs] if call else [])
 
     def _close_y3_proof(self, reply):
         self._context._y3_replies.pop(reply, None)
@@ -253,7 +253,7 @@ class PolicyClient:
                 or proof.call != self._context.current_call
                 or (kurs is not None and kurs != proof.call.kurs)
                 or proof.binding != _y3_binding(from_)):
-            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_herkunft")
+            return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
         _, url, _, _, _, previous_hop, status, location = proof.binding
         if status not in _REDIRECT_STATUS or not location:
             return self._y3_rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_location")
@@ -280,8 +280,8 @@ class PolicyClient:
         finally:
             self._context._y3_redirect = None
         if rejected:
-            self._y3_diagnosis("youtube_redirect_ziel")
-            return DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_ziel")
+            self._y3_diagnosis("youtube_redirect_destination")
+            return DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_destination")
         self._y3_diagnosis("youtube_redirect")
         return reply
 
@@ -290,10 +290,10 @@ class PolicyClient:
         if hop > MAX_HOPS:
             return self._rejected(ErrorCode.REDIRECT_LIMIT, from_.rule)
         if from_.chain in _FINAL_DESTINATIONS and self._is_final_destination(destination, *_FINAL_DESTINATIONS[from_.chain]):
-            self._log_event(method="GET", host=None, regel=from_.chain, schritt="kette_beendet")
+            self._log_event(method="GET", host=None, rule=from_.chain, step="chain_ended")
             return ChainEnded(from_.chain)
         if from_.destination_read_only:
-            self._log_event(method="GET", host=None, regel=from_.rule, schritt="ziel_nur_gelesen")
+            self._log_event(method="GET", host=None, rule=from_.rule, step="destination_read_only")
             return DestinationReadOnly(destination)
         try:
             return self.send("GET", destination, kurs=kurs,
@@ -310,7 +310,7 @@ class PolicyClient:
         return u.scheme == "https" and u.host == host and u.path == path and not u.query and u.port is None
 
     def _rejected(self, error: ErrorCode, rule: str | None) -> DestinationRejected:
-        self._log_event(method="GET", host=None, stufe="warnung", regel=rule, fehler=error)
+        self._log_event(method="GET", host=None, level="warning", rule=rule, error=error)
         return DestinationRejected(error)
 
     def close(self) -> None:

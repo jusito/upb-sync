@@ -1687,6 +1687,7 @@ zwoelf = "twelve"
 [english]
 # Word parts seen in the English code base (generated after apply, reviewed: no German left).
 words = [
+    "answer", "dbfee", "golden", "halted", "layout", "variable",
     "aac", "aart", "abbrev", "abbreviation", "abc", "abort", "aborted", "aborts", "abs", "absolute",
     "acceptance", "accepts", "access", "acquire", "act", "action", "active", "activities", "activity",
     "actual", "actually", "adapter", "adapterstate", "add", "addaudithook", "additional", "address",

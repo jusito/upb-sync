@@ -222,7 +222,7 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 | T-24b | Erhalt | vorhandene Exporte (Review, Bewertung, Feedback, Medien); Quelle zeigt sie nicht mehr bzw. Neubewertung; danach Kurslöschung | bleiben bzw. werden überschrieben; Statusaktualisierung entfernt keine erhaltenen Felder; mit dem Kurs gelöscht |
 | T-24c | D35 | P2-Antwort mit Seite zum Passwortwechsel bzw. mit Ablaufwarnung | Erkennung direkt in der P2-Antwort, kein Folgerequest, Exit 1, „Passwort abgelaufen“; bei der Warnung läuft der Lauf weiter |
 | T-25 | `lang` | Links mit `lang=en` auf Test-, Review- und Kursseiten | nie aufgerufen; Policy lehnt `lang` überall ab |
-| T-26 | Regeln aus Policy §3.5 (D44) | Kurs mit `workshop`; P2 mit Fehlschlag | nie P5 `workshop`, Sperre mit Fund-Nummer im Log; nach gescheitertem P2 kein zweiter, Exit 1, `login_fehlgeschlagen`; vorhandene Exporte bleiben |
+| T-26 | Regeln aus Policy §3.5 (D44) | Kurs mit `workshop`; P2 mit Fehlschlag | nie P5 `workshop`, Sperre mit Fund-Nummer im Log; nach gescheitertem P2 kein zweiter, Exit 1, `login_failed`; vorhandene Exporte bleiben |
 | T-27 | D46-Abgrenzung (S2) | Mock-Antworten, die je einen Merker setzen würden: Menü-Cache-Merker (N-58), Cache, eigener und Gruppen-Abgabedatensatz, leer (N-59, N-60, D47); dagegen `forum_displaymode`, `userview`, Workshop-Phasenwechsel (N-27); dazu D35 | erlaubte Merker führen zu keinem Abbruch und stehen im Log; die verbotenen Fälle werden durch Policy oder Vorab-Prüfung nie ausgelöst; D35 bricht nach P2 ab |
 
 ## 6. Risiken (ausgelagert aus der Spec)
@@ -238,9 +238,9 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 | Präferenz-Sperre greift beim Nutzer | Ankündigungen fehlen | Exit 1 mit Fehlercode; der Nutzer stellt die Forumsanzeige im Browser um |
 | Neuer technischer Merker eines PANDA-Updates | keine Rückfrage nötig (D46), aber unbemerkt | im Log und in `docs/nebenwirkungen.md` notieren; Handlungen und Wirkungen auf andere bleiben verboten |
 
-## 7. Regelmenge der Fristen-Seite (Stand 2026-10-27, Ausgangsstand für `config/fristen-regeln.yaml`)
+## 7. Regelmenge der Fristen-Seite (Stand 2026-10-27, Ausgangsstand für `config/deadline-rules.yaml`)
 
-Gepflegte Regeldatei und Berechnung: [AP D](AP-D.md), `config/fristen-regeln.yaml` und
+Gepflegte Regeldatei und Berechnung: [AP D](AP-D.md), `config/deadline-rules.yaml` und
 `panda_sync.deadlines`; Uhrzeiten ausschließlich mit einem Beleg je Semester/Phase.
 
 | Thema | Geltungsbereich | Inhalt laut Seite |

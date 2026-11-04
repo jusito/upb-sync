@@ -518,7 +518,7 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
 
         with monkeypatch.context() as m:
             m.setattr(encoding_service, "encode_stream", fails)
-            assert encode_jobs(a).discarded == ["ffmpeg_fehler"]
+            assert encode_jobs(a).discarded == ["ffmpeg_error"]
         assert target.read_bytes() == original and not load(a).dateien[0].kodiert
         assert not load(a).teile and not load(a).kodierung
         repeated = process([link], replace(env))

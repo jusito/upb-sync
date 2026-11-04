@@ -67,8 +67,8 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     assert {'data/download.pdf'} <= {str(p.relative_to(u.storage.root)) for p in quelle.confirmed_files[980011]}
     assert not any(a.path.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.path for a in net.server.requests)
     assert all(a['args']['classification']!='all' for a in ajax_calls(net.server) if 'classification' in a['args'])
-    assert not any(z.get('fehler') in ('rolle_fehlt','a1_fehlt','herkunft_fehlt') for z in net.log_lines())
-    assert any(z.get('schritt')=='kurs_uebersprungen' and z.get('fehler')=='rolle_lehrend' for z in net.log_lines())
+    assert not any(z.get('error') in ('role_missing','a1_missing','origin_missing') for z in net.log_lines())
+    assert any(z.get('step')=='course_skipped' and z.get('error')=='role_teaching' for z in net.log_lines())
 
 
 def test_simple_run_productive_ce_and_integrity(panda, net):
@@ -79,9 +79,9 @@ def test_simple_run_productive_ce_and_integrity(panda, net):
     kurse = list((u.storage.root/'data').rglob('kurs.json'))
     assert len(kurse)==2
     assert list((u.storage.root/'data').rglob('termine.json'))
-    request_logs = [z for z in net.log_lines() if z.get('methode') and z.get('status')]
-    assert all(z['regel'] in {f'P{i}' for i in range(1,14)} for z in request_logs)
-    assert not any(z.get('fehler') for z in request_logs)
+    request_logs = [z for z in net.log_lines() if z.get('method') and z.get('status')]
+    assert all(z['rule'] in {f'P{i}' for i in range(1,14)} for z in request_logs)
+    assert not any(z.get('error') for z in request_logs)
 
 
 def test_encoding_error_only_in_report_area(panda, net, monkeypatch):
@@ -141,7 +141,7 @@ def test_dry_run_no_write(panda, net, monkeypatch):
     assert exit_code(result)==0
     assert not list((u.storage.root/'data').iterdir())
     assert not list((u.storage.root/'state').iterdir())
-    assert not list((u.storage.root/'abgaben').iterdir())
+    assert not list((u.storage.root/'submissions').iterdir())
 
 
 def test_second_run_no_byte_and_no_mtime_changed(panda, net):
@@ -214,11 +214,11 @@ def test_ics_teacher_course_also_without_month_metadata_nowhere_export(panda, ne
     assert 'Lehrendenereignis' not in output
 
 
-@pytest.mark.parametrize("fraction", ["unbekannt", "unvollstaendig"])
+@pytest.mark.parametrize("fraction", ["unbekannt", "incomplete"])
 def test_pilot_without_complete_matching_census_no_course_requests(panda, net, fraction):
     u, r = panda
     s = PandaScenario(r, four=False)
-    if fraction == "unvollstaendig":
+    if fraction == "incomplete":
         original = r.functions['core_course_get_enrolled_courses_by_timeline_classification']
         r.functions['core_course_get_enrolled_courses_by_timeline_classification'] = lambda a: (
             {'courses': None} if a['classification'] == 'inprogress' else original(a))
@@ -233,7 +233,7 @@ def test_pilot_without_complete_matching_census_no_course_requests(panda, net, f
 
 def _inventory(root):
     return {p.relative_to(root): (p.read_bytes(), p.stat().st_mtime_ns)
-            for name in ('data', 'state', 'abgaben') for p in (root/name).rglob('*') if p.is_file()}
+            for name in ('data', 'state', 'submissions') for p in (root/name).rglob('*') if p.is_file()}
 
 
 def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(panda, net):
@@ -291,63 +291,63 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
                           header={'Location':'https://example.org/zulassiges-ziel'})
     (u.storage.root/'config').mkdir()
     monkeypatch.setenv('PANDA_ROOT', str(u.storage.root))
-    monkeypatch.setenv('PANDA_LAUF_ID', 'fedcba9876543210')
+    monkeypatch.setenv('PANDA_RUN_ID', 'fedcba9876543210')
     monkeypatch.setattr(cli, 'load_credentials', lambda path, register, **kw: u.credentials)
     monkeypatch.setattr(cli, 'Transport', lambda: Transport(net.redirected))
     monkeypatch.setitem(cli.SOURCES, 'panda', lambda kurs: PandaSource(kurs=kurs, now=NOW))
-    assert cli.main(['--quelle', 'panda', '--kurs', '980011']) == 0
+    assert cli.main(['--source', 'panda', '--course', '980011']) == 0
     logs = [p for p in (u.storage.root/'logs').iterdir()
-            if p.stat().st_size and json.loads(p.read_text().splitlines()[0])['lauf'] == 'fedcba9876543210']
+            if p.stat().st_size and json.loads(p.read_text().splitlines()[0])['run'] == 'fedcba9876543210']
     assert len(logs) == 1
     report = evaluate(logs[0], quelle='panda', kurs=980011, run='fedcba9876543210')
-    assert report['vollstaendig'] is True
+    assert report['complete'] is True
     assert report['requests']['P2'] == 1
-    assert report['abgelehnt'] == 0
-    assert report['wandzeit_ms'] >= 0
-    assert report['modus'] == 'schreibend'
+    assert report['rejected'] == 0
+    assert report['wall_time_ms'] >= 0
+    assert report['mode'] == 'writing'
     assert sum(report['requests'].values()) == len(net.server.requests)
     assert not list((u.storage.root/'data').rglob('*__980013'))
     lines = [json.loads(z) for z in logs[0].read_text().splitlines()]
-    diagnosis = {k:lines[0][k] for k in ('zeit','lauf','stufe','quelle')}
-    diagnosis.update(schritt='netz_body', vergleich='read_error', ids=[980011])
+    diagnosis = {k:lines[0][k] for k in ('time','run','level','source')}
+    diagnosis.update(step='net_body', comparison='read_error', ids=[980011])
     with_diagnosis = u.storage.root/'diagnose.log'
     with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*lines[:-1], diagnosis, lines[-1]])+'\n')
     extended = evaluate(with_diagnosis, quelle='panda', kurs=980011)
     assert extended == report
-    for extra in ({'methode':'GET'}, {'regel':'P7'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
+    for extra in ({'method':'GET'}, {'rule':'P7'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
         with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*lines[:-1], {**diagnosis, **extra}, lines[-1]])+'\n')
-        assert not evaluate(with_diagnosis, quelle='panda', kurs=980011)['vollstaendig']
-    for fraction in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt',
+        assert not evaluate(with_diagnosis, quelle='panda', kurs=980011)['complete']
+    for fraction in ('method','host','rule','source','status','duration_ms','requests','fremdregel','doppelt',
                   'abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         copy_item = json.loads(json.dumps(lines))
-        requests = [z for z in copy_item if 'methode' in z and 'dauer_ms' in z]
-        if fraction in ('methode','host','regel','quelle','status','dauer_ms'):
+        requests = [z for z in copy_item if 'method' in z and 'duration_ms' in z]
+        if fraction in ('method','host','rule','source','status','duration_ms'):
             for z in requests: del z[fraction]
-        elif fraction == 'requests': copy_item = [z for z in copy_item if 'methode' not in z]
-        elif fraction == 'fremdregel': requests[0]['regel'] = 'W1'
+        elif fraction == 'requests': copy_item = [z for z in copy_item if 'method' not in z]
+        elif fraction == 'fremdregel': requests[0]['rule'] = 'W1'
         elif fraction == 'doppelt': copy_item.insert(1,dict(requests[0]))
-        elif fraction == 'abschluss_fehlt': copy_item = [z for z in copy_item if z.get('schritt') != 'netz_abschluss']
+        elif fraction == 'abschluss_fehlt': copy_item = [z for z in copy_item if z.get('step') != 'net_completion']
         elif fraction == 'abschluss_doppelt':
-            copy_item.insert(-1,dict(next(z for z in copy_item if z.get('schritt') == 'netz_abschluss')))
+            copy_item.insert(-1,dict(next(z for z in copy_item if z.get('step') == 'net_completion')))
         elif fraction in ('abschluss_zaehler','abschluss_ablehnungen'):
-            next(z for z in copy_item if z.get('schritt') == 'netz_abschluss')['wert' if fraction == 'abschluss_zaehler' else 'anzahl'] += 1
+            next(z for z in copy_item if z.get('step') == 'net_completion')['value' if fraction == 'abschluss_zaehler' else 'count'] += 1
         path = u.storage.root/(fraction+'.log')
         path.write_text('\n'.join(json.dumps(z) for z in copy_item)+'\n')
-        assert evaluate(path,quelle='panda',kurs=980011)['vollstaendig'] is False, fraction
+        assert evaluate(path,quelle='panda',kurs=980011)['complete'] is False, fraction
     if url_redirect:
-        assert any(z.get('schritt') == 'ziel_nur_gelesen' for z in lines)
-        assert report['requests']['P5'] == sum(z.get('regel') == 'P5' and 'dauer_ms' in z for z in lines)
+        assert any(z.get('step') == 'destination_read_only' for z in lines)
+        assert report['requests']['P5'] == sum(z.get('rule') == 'P5' and 'duration_ms' in z for z in lines)
         # The same productive source path through the F orchestration: success stays 0.
         import importlib.util
         from pathlib import Path
         spec = importlib.util.spec_from_file_location('live_check_probe', Path(__file__).resolve().parents[3]/'scripts/runtime/live_check.py')
         runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
         def source_run(args, root, run):
-            monkeypatch.setenv('PANDA_LAUF_ID', run)
-            return cli.main(['--quelle','panda','--kurs','980011'])
+            monkeypatch.setenv('PANDA_RUN_ID', run)
+            return cli.main(['--source','panda','--course','980011'])
         monkeypatch.setattr(runner, '_source_run', source_run)
         monkeypatch.chdir(u.storage.root)
-        assert runner.main(['--quelle','panda','--kurs','980011']) == 0
+        assert runner.main(['--source','panda','--course','980011']) == 0
 
 
 
@@ -376,7 +376,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     assert any(t['id'] == 'panda:event:93008881' for t in cal_events)
     # A fresh full run is the independent inventory/source ID check.
     control = tmp_path/'kontrolle'
-    for name in ('data','state','abgaben'): (control/name).mkdir(parents=True)
+    for name in ('data','state','submissions'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
     assert exit_code(PandaSource(now=now).sync(fresh)) == 0
     control_events = json.loads((next((control/'data').rglob('*__980013'))/'termine.json').read_text())['termine']
@@ -419,7 +419,7 @@ def _service_state(u, *, heartbeat=0, epoch='e'*32, discarded=(), retries=None):
 
 
 def _lines(net, step):
-    return [z for z in net.log_lines() if z.get('schritt') == step]
+    return [z for z in net.log_lines() if z.get('step') == step]
 
 
 @pytest.fixture
@@ -434,13 +434,13 @@ def test_state_line_open_jobs_on_active_service_complete(ku, net):
     _service_state(ku, heartbeat=1)
     b = encoding.encoding_state(ku, {980011, 980013})
     assert b == Area('panda:kodierung', AreaStatus.COMPLETE)
-    (z,) = _lines(net, 'kodierung_stand')
-    assert (z['kennzahl'], z['wert'], z['anzahl'], z['vergleich']) == ('auftraege', 2, 0, 'dienst_aktiv')
-    assert z['quelle'] == 'panda'
+    (z,) = _lines(net, 'encoding_state')
+    assert (z['metric'], z['value'], z['count'], z['comparison']) == ('jobs', 2, 0, 'service_active')
+    assert z['source'] == 'panda'
 
 
-@pytest.mark.parametrize('heart,expected', [('fehlt', 'kodierdienst_fehlt'), ('ungueltig', 'kodierdienst_fehlt'),
-                                           (16, 'kodierdienst_still')])
+@pytest.mark.parametrize('heart,expected', [('fehlt', 'encoding_service_missing'), ('ungueltig', 'encoding_service_missing'),
+                                           (16, 'encoding_service_silent')])
 def test_open_without_active_service_exit_1(ku, net, heart, expected):
     _job_in_state(ku, 'a'*16, 980011)
     if heart == 'ungueltig':
@@ -450,7 +450,7 @@ def test_open_without_active_service_exit_1(ku, net, heart, expected):
     b = encoding.encoding_state(ku, {980011})
     assert b.status == AreaStatus.INCOMPLETE and b.error == ErrorCode(expected)
     assert exit_code([b]) == 1
-    assert _lines(net, 'kodierung_stand')[0]['vergleich'] == expected.replace('kodierdienst', 'dienst')
+    assert _lines(net, 'encoding_state')[0]['comparison'] == expected.replace('encoding_service', 'service')
 
 
 def test_heartbeat_older_15_min_silent_with_patched_clock(ku, monkeypatch):
@@ -467,50 +467,50 @@ def test_heartbeat_older_15_min_silent_with_patched_clock(ku, monkeypatch):
 
 def test_no_open_jobs_complete_without_service(ku, net):
     assert encoding.encoding_state(ku, {980011}) == Area('panda:kodierung', AreaStatus.COMPLETE)
-    assert _lines(net, 'kodierung_stand')[0]['vergleich'] == 'dienst_fehlt'
+    assert _lines(net, 'encoding_state')[0]['comparison'] == 'service_missing'
 
 
 def test_discarded_message_once_reported_marker_set(ku, net):
-    _service_state(ku, discarded=[(1, 980011, 5, 'ffmpeg_timeout'), (2, 980013, None, 'ffmpeg_fehler')],
-                 retries=[(3, 980011, 6, 'kodierung_absturz', 2)])
+    _service_state(ku, discarded=[(1, 980011, 5, 'ffmpeg_timeout'), (2, 980013, None, 'ffmpeg_error')],
+                 retries=[(3, 980011, 6, 'encoding_crash', 2)])
     b = encoding.encoding_state(ku, {980011, 980013})
     assert b.status == AreaStatus.INCOMPLETE and b.error == ErrorCode.FFMPEG_TIMEOUT
-    lines = _lines(net, 'kodierung_meldung')
-    assert [(z['stufe'], z['fehler'], z['ids'], z['vergleich']) for z in lines] == [
-        ('fehler', 'auftrag_verworfen', [980011, 5], 'ffmpeg_timeout'),
-        ('fehler', 'auftrag_verworfen', [980013], 'ffmpeg_fehler'),
-        ('warnung', 'auftrag_wiederholung', [980011, 6], 'kodierung_absturz')]
-    assert _lines(net, 'kodierung_stand')[0]['anzahl'] == 2
+    lines = _lines(net, 'encoding_report')
+    assert [(z['level'], z['error'], z['ids'], z['comparison']) for z in lines] == [
+        ('error', 'job_discarded', [980011, 5], 'ffmpeg_timeout'),
+        ('error', 'job_discarded', [980013], 'ffmpeg_error'),
+        ('warning', 'job_retry', [980011, 6], 'encoding_crash')]
+    assert _lines(net, 'encoding_state')[0]['count'] == 2
     assert load(ku.storage).kodiermeldungen == {'980011':{'epoche':'e'*32,'nr':3}, '980013':{'epoche':'e'*32,'nr':2}}
     # Next run without a new report: complete, exit 0.
     assert encoding.encoding_state(ku, {980011, 980013}) == Area('panda:kodierung', AreaStatus.COMPLETE)
-    assert len(_lines(net, 'kodierung_meldung')) == 3
+    assert len(_lines(net, 'encoding_report')) == 3
 
 
 def test_repetition_alone_is_warning_exit_0(ku, net):
-    _service_state(ku, retries=[(1, 980011, 6, 'ablage_schreibfehler', 1)])
+    _service_state(ku, retries=[(1, 980011, 6, 'storage_write_error', 1)])
     b = encoding.encoding_state(ku, {980011})
     assert b.status == AreaStatus.COMPLETE and exit_code([b]) == 0
-    assert _lines(net, 'kodierung_meldung')[0]['stufe'] == 'warnung'
+    assert _lines(net, 'encoding_report')[0]['level'] == 'warning'
 
 
 def test_discard_after_evaluation_comes_in_next_run(ku, net):
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
+    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error')])
     encoding.encoding_state(ku, {980011})
     # Between evaluation and end of run the service discards another job (higher nr).
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler'), (2, 980011, None, 'video_zu_gross')])
+    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error'), (2, 980011, None, 'video_too_large')])
     b = encoding.encoding_state(ku, {980011})
     assert b.error == ErrorCode.VIDEO_TOO_LARGE and exit_code([b]) == 1
-    assert [z['vergleich'] for z in _lines(net, 'kodierung_meldung')] == ['ffmpeg_fehler', 'video_zu_gross']
+    assert [z['comparison'] for z in _lines(net, 'encoding_report')] == ['ffmpeg_error', 'video_too_large']
 
 
 def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
     _job_in_state(ku, 'a'*16, 980013)  # foreign open job, service missing
-    _service_state(ku, heartbeat=None, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
+    _service_state(ku, heartbeat=None, discarded=[(1, 980013, None, 'ffmpeg_error')])
     (ku.storage.root/'state/kodierdienst.json').unlink()
     assert encoding.encoding_state(ku, {980011}, pilot=True) == Area('panda:kodierung', AreaStatus.COMPLETE)
-    assert _lines(net, 'kodierung_stand')[0]['wert'] == 0
-    _service_state(ku, heartbeat=0, discarded=[(1, 980013, None, 'ffmpeg_fehler')])
+    assert _lines(net, 'encoding_state')[0]['value'] == 0
+    _service_state(ku, heartbeat=0, discarded=[(1, 980013, None, 'ffmpeg_error')])
     assert encoding.encoding_state(ku, {980011}, pilot=True).status == AreaStatus.COMPLETE
     assert load(ku.storage).kodiermeldungen == {}
     # The next run with course 980013 reports the discard.
@@ -518,25 +518,25 @@ def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
     # A copy in the pilot course counts as an own job.
     _job_in_state(ku, 'c'*16, 980013, copies=[{'ziel':'data/k.mp4','kurs':980011,'cmid':None}])
     encoding.encoding_state(ku, {980011}, pilot=True)
-    assert _lines(net, 'kodierung_stand')[-1]['wert'] == 1
+    assert _lines(net, 'encoding_state')[-1]['value'] == 1
 
 
 def test_new_epoch_reports_all_reports_the_course_new(ku, net):
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
+    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error')])
     encoding.encoding_state(ku, {980011})
-    _service_state(ku, epoch='f'*32, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
+    _service_state(ku, epoch='f'*32, discarded=[(1, 980011, None, 'ffmpeg_error')])
     assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
     assert load(ku.storage).kodiermeldungen['980011'] == {'epoche':'f'*32, 'nr':1}
 
 
 def test_dry_run_reports_marker_byte_identical(ku, net):
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_fehler')])
+    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error')])
     status.save(ku.storage, load(ku.storage))
     before = (ku.storage.root/'state/state.json').read_bytes()
     ku.dry_run = ku.storage.dry_run = True
     assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
     assert (ku.storage.root/'state/state.json').read_bytes() == before
-    assert len(_lines(net, 'kodierung_stand')) == 1
+    assert len(_lines(net, 'encoding_state')) == 1
 
 
 def test_panda_run_with_open_job_without_service(panda, net):
@@ -548,6 +548,6 @@ def test_panda_run_with_open_job_without_service(panda, net):
     enc = next(b for b in result if b.name == 'panda:kodierung')
     assert enc.error == ErrorCode.ENCODING_SERVICE_MISSING and exit_code(result) == 1
     assert all(b.status == AreaStatus.COMPLETE for b in result if b.name != 'panda:kodierung')
-    assert len(_lines(net, 'kodierung_stand')) == 1
+    assert len(_lines(net, 'encoding_state')) == 1
     _service_state(u, heartbeat=0)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0

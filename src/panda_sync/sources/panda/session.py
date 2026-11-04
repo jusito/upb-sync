@@ -97,7 +97,7 @@ class Session:
         if user_password and ("has expired" in text or "ist abgelaufen" in text):
             self.abort(ErrorCode.PASSWORD_EXPIRED)
         if user_password and ("will expire in" in text or re.search(r"läuft in \d+ tagen ab", text)):
-            self.u.log.event(stufe="warnung", quelle="panda", fehler=ErrorCode.PASSWORD_EXPIRING)
+            self.u.log.event(level="warning", source="panda", error=ErrorCode.PASSWORD_EXPIRING)
             return
         self.abort(ErrorCode.LOGIN_FAILED)
 

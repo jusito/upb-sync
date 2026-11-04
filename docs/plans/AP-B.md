@@ -30,9 +30,9 @@ Code (D52). **Annahmen** (im Review bestätigen; B-1 und B-3 sind entschieden):
 - B-2 Exportiert werden nur Foren mit Body-Klasse `forumtype-news` (D15, belegt in `Announcements _ PANDA.html`).
   Ob ein Forum dazugehört, zeigt erst P6 Seite 0. Für alle anderen Foren gibt es nur `aktivitaet.json`.
 - B-3 Rolle (D54): Ist `lehrend` belegt (`user*`-Bereich, `zero-state`/`user-navigation`, Bearbeiten-Schalter,
-  `editmode`), wird der Kurs übersprungen und gemeldet (`schritt=kurs_uebersprungen`, `fehler=rolle_lehrend`,
+  `editmode`), wird der Kurs übersprungen und gemeldet (`step=course_skipped`, `error=role_teaching`,
   `ids=[k]`). Er liefert keinen Bereich, also gilt Exit 0. Nur `unklar` ergibt den Bereich `panda:kurs:<k>`
-  `unvollstaendig` mit `rolle_unklar` (Exit 1). Geschrieben wird in beiden Fällen nichts. Die Rolle steht in
+  `incomplete` mit `role_unclear` (Exit 1). Geschrieben wird in beiden Fällen nichts. Die Rolle steht in
   `state.kurse`, damit G §5.4 Zeile 1a anwendet und nie löscht.
 - B-4 A1 gilt nur, wenn **beides** zutrifft: `check_updates` liefert für die cmid keinen Bereich `grades` und
   keine Warnung, **und** die P13-Zeile zeigt keine Bewertung. Das ist die strengere Lesart von D39 und Policy §3.4.
@@ -74,16 +74,16 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
 ## 3. Ablauf je Lauf (Policy §1.12, §3.2, §3.4)
 
 1. **Login:** P1 liest `form#login`. Erlaubt sind nur die Felder `username`, `password`, `logintoken` und
-   `anchor`, sonst Abbruch `login_formular_unbekannt` (O10). Danach genau ein P2. Bei 303 folgt
+   `anchor`, sonst Abbruch `login_form_unknown` (O10). Danach genau ein P2. Bei 303 folgt
    `redirect` → P1 `testsession` → `KetteBeendet("P2")`. Ist die P2-Antwort 200, wird sie ohne Folgerequest
-   eingeordnet: Seite „Passwort abgelaufen“ → `kontext.abbrechen(passwort_abgelaufen)`; Ablaufwarnung →
-   Warnung `passwort_laeuft_ab`, der Lauf geht weiter; Loginformular mit Fehler oder unbekannte Seite →
-   `abbrechen(login_fehlgeschlagen)`. Die Seiten werden über Struktur und die Moodle-Strings `auth_passwordisexpired` bzw.
+   eingeordnet: Seite „Passwort abgelaufen“ → `kontext.abbrechen(password_expired)`; Ablaufwarnung →
+   Warnung `password_expiring`, der Lauf geht weiter; Loginformular mit Fehler oder unbekannte Seite →
+   `abbrechen(login_failed)`. Die Seiten werden über Struktur und die Moodle-Strings `auth_passwordisexpired` bzw.
    `auth_passwordwillexpire` (de/en) erkannt. P3 liefert `M.cfg.sesskey` und `usertimezone`. `logintoken` und
    `sesskey` kommen sofort ins `SecretRegister`.
 2. **Kursliste:** P11 Timeline `allincludinghidden` (D53, auch im Dashboard verborgene Kurse) und `inprogress` mit `limit=50`, `offset` aus `nextoffset`, bis eine Seite
    leer ist. Erreicht die Liste 20 Seiten, ohne dass eine leer war, oder schreitet `nextoffset` nicht über
-   `offset` hinaus, ist `panda:kursliste` ausdrücklich `kursliste_unvollstaendig`. G löscht dann nach §5.4 Zeile 1
+   `offset` hinaus, ist `panda:kursliste` ausdrücklich `course_list_incomplete`. G löscht dann nach §5.4 Zeile 1
    nichts. Gesendet werden nur die Policy-`args`, nicht die `customfield*`-Felder des Browsers.
 3. **Je Kurs, vor der Rolle:**
    - P11 `get_state`, dann `ordne_cm_zu(cmid, kurs, module)` für alle cms. IDs kommen als Strings und werden zu int.
@@ -96,13 +96,13 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
 4. **Nur bei „studierend“:**
    - P4: Zeigt die Seite `form.editmode-switch-form`, wird `setze_rolle(lehrend)` gesetzt und der Kurs wie in B-3
      übersprungen, ohne zu schreiben.
-   - Die cms der Kursseite müssen gleich den sichtbaren cms aus `get_state` sein, sonst `struktur_abweichung`.
+   - Die cms der Kursseite müssen gleich den sichtbaren cms aus `get_state` sein, sonst `structure_deviation`.
    - P5 je Typ nach §4 Schritt 7 und 8. Workshop und Quiz werden nie angefragt; die Sperre steht mit
-     `gesperrt_n27` bzw. `gesperrt_d42` im Log.
+     `blocked_n27` bzw. `blocked_d42` im Log.
    - Je Assignment mit A1 (B-4): `setze_a1` → P5 `assign`. Danach `ablage.abgabeordner` (D33).
 5. **Ankündigungen:** Vor dem ersten P6 des Laufs ein Batch `core_user_get_user_preferences` für beide Namen,
    dann `setze_praeferenzen`. Ist das nicht ok, gibt es kein P6, alle Ankündigungsbereiche sind unvollständig
-   (`forum_praeferenz`). Sonst P6 `p=0,1,…` bis kein Link auf die nächste Seite mehr da ist. Die Beiträge kommen
+   (`forum_preference`). Sonst P6 `p=0,1,…` bis kein Link auf die nächste Seite mehr da ist. Die Beiträge kommen
    über `mod_forum_get_discussion_posts` mit `kurs=k`, bis zu 50 Diskussionen je Batch.
 6. **Termine (für C):** `sitzung.kalender_ics()` (P8 → P9 → `redirect` P10) und ein P11-Batch
    `core_calendar_get_calendar_monthly_view` (`courseid=1`) für die Monate aus `termine.monate_zu_lesen(…)`.
@@ -128,7 +128,7 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
    fehlt die cmid ebenfalls (Bestand bleibt).
 7. **Abschluss:**
    - Schreiben nach §2 (B-5), `state.kurse` aktualisieren.
-   - Kennzahlen als Logereignis (`kennzahl`, `wert`, `ids=[k]`) für G.
+   - Kennzahlen als Logereignis (`metric`, `value`, `ids=[k]`) für G.
    - `panda_sync.media.sync.process(links, umgebung)` (E) je Kurs aufrufen, solange die Sitzung lebt (nur
      Downloads).
    - **Einmal nach dem letzten Kurs**, wenn alle Downloads fertig sind und keine PANDA-Requests mehr anstehen
@@ -141,7 +141,7 @@ Die Architekturtests aus A gelten unverändert: kein Netz außerhalb von `transp
    - Bereiche: `panda:kursliste`, `panda:kurs:<k>`, `panda:bewertungen:<k>`, `panda:ankuendigungen:<k>`, dazu die
      Bereiche von C.
    - Sitzungsverlust (303 auf `login/index.php`, `body#page-login-index`, AJAX `servicerequireslogin` oder
-     `invalidsesskey`) → `sitzung_verloren`, Abbruch. Kein zweites P2 (N-18).
+     `invalidsesskey`) → `session_lost`, Abbruch. Kein zweites P2 (N-18).
 
 ## 4. Schritte (Test zuerst; je Schritt ein Conventional Commit im Worktree)
 
@@ -152,13 +152,13 @@ Hook findet die Denylist auch im Worktree (`41ffa71`).
 |---|---|---|
 | 0 | Denylist füllen (§5.2), Kanarienprobe im Worktree. Vorgezogen am 2026-10-27 erledigt (13 Namen, 37 Zeilen); in B nur neu laufen lassen, falls neue Rohdaten dazukommen | Kanarienprobe aus §5.2 → Hook Exit 1, „denylisted name“; danach ist die Probedatei weder gestaged noch vorhanden |
 | 1 | Fixtures erzeugen (§5.1); `test_fixtures_clean.py`: Manifest vollständig, Größen, keine Secret-Muster des Hooks, kein `user/profile.php?id=`, kein `mailto:`, kein `[REDACTED]`, kein `<script>` außer dem reduzierten `M.cfg` | `uv run pytest tests/sources/panda/test_fixtures_clean.py -q` → grün; Namens- und ID-Scan aus §5.1 → keine Ausgabe; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
-| 2 | `panda_routes.py` (D51), B-Codes in `errors.py`, `pages.py` (Erkennung) | `uv run pytest tests/sources/panda/test_pages.py tests/helpers -q` → grün: Login-Seite statt Kursseite, fremde `course-<id>`, falscher `body#id` → `seite_unerkannt` |
+| 2 | `panda_routes.py` (D51), B-Codes in `errors.py`, `pages.py` (Erkennung) | `uv run pytest tests/sources/panda/test_pages.py tests/helpers -q` → grün: Login-Seite statt Kursseite, fremde `course-<id>`, falscher `body#id` → `page_unrecognized` |
 | 3 | `session.py`: Login, D35, N-18, O10, sesskey, `ajax()`, `kalender_ics()` | `uv run pytest tests/sources/panda/test_session.py -q` → grün; Fälle T-24c, T-26 (Login) und O10 aus §7; die Export-URL steht in keinem Rückgabewert |
 | 4a | Policy-Ergänzung D53, **vor** jedem Code, der sie nutzt: `docs/request-policy.md` §2.1 P11 erlaubt bei der Timeline zusätzlich `allincludinghidden` (lesend wie `all`; in `MOODLE_405_STABLE` prüfen, `COURSE_TIMELINE_ALLINCLUDINGHIDDEN` in `course/lib.php` [V]); Codex-Review über Paseo (Plan-Modus). Erst danach `net/rules.py` und ein Fall in `tests/helpers/policy_cases.py` | Review „freigabefähig“; `uv run pytest tests/net -q` → grün, Doku-Abgleich grün; `allincludinghidden` erlaubt, `hidden` weiter abgelehnt |
-| 4 | `course_list.py`, `semester.py` (nach 4a) | `uv run pytest tests/sources/panda/test_course_list.py tests/sources/panda/test_semester.py -q` → grün; Paging über 2 Seiten; Abbruch auf Seite 2, 20 volle Seiten ohne Ende und `nextoffset` = `offset` → jeweils `kursliste_unvollstaendig` |
+| 4 | `course_list.py`, `semester.py` (nach 4a) | `uv run pytest tests/sources/panda/test_course_list.py tests/sources/panda/test_semester.py -q` → grün; Paging über 2 Seiten; Abbruch auf Seite 2, 20 volle Seiten ohne Ende und `nextoffset` = `offset` → jeweils `course_list_incomplete` |
 | 5 | `role.py` (T-21, S7) | `uv run pytest tests/sources/panda/test_role.py -q` → grün; Requestfolge je Kurs: nur P11 und P13 vor `setze_rolle` |
 | 6 | `structure.py`, Kursseite, Pfade (T-06, T-14 Teil B) | `uv run pytest tests/sources/panda/test_structure.py -q` → grün; 16 Unterabschnitte an der Stelle ihrer cm, verborgener Abschnitt fehlt, Typ aus `module` trotz `modname` „Datei“ |
-| 7 | `activities.py` ohne assign: resource (303 und 200 mit Video), folder (Unterordner), page, url (303 und 200), label, vimp, YouTube in Texten; `MedienLink`s für E | `uv run pytest tests/sources/panda/test_activities.py -q` → grün; jeder Link hat eine Herkunft, mit der P7 bzw. V1 bzw. `starte_ytdlp` im Mock erlaubt ist; dieselbe URL ohne Übergabe → `herkunft_fehlt`, Δ0 |
+| 7 | `activities.py` ohne assign: resource (303 und 200 mit Video), folder (Unterordner), page, url (303 und 200), label, vimp, YouTube in Texten; `MedienLink`s für E | `uv run pytest tests/sources/panda/test_activities.py -q` → grün; jeder Link hat eine Herkunft, mit der P7 bzw. V1 bzw. `starte_ytdlp` im Mock erlaubt ist; dieselbe URL ohne Übergabe → `origin_missing`, Δ0 |
 | 8 | assign und `grades.py` (D39, D40, D43, D47; T-24, T-24b, O13) | `uv run pytest tests/sources/panda/test_assign.py tests/sources/panda/test_grades.py -q` → grün |
 | 9 | quiz und workshop gesperrt, `lang` (T-22, T-25, T-26 Workshop) | `uv run pytest tests/sources/panda/test_locks.py -q` → grün; der Server sieht nie `mod/quiz/`, `mod/workshop/`, `review.php`, `lang=` |
 | 10 | `announcements.py` (T-04, T-07 Forum, S2) | `uv run pytest tests/sources/panda/test_announcements.py -q` → grün |
@@ -258,7 +258,7 @@ Erwartet ist Exit 1.
 ## 6. Schnittstellen zu C, D und E (nichts doppelt bauen)
 
 B baut keine eigenen Übergabetypen und importiert den gemergten Code aus Welle 1 (D52):
-- `panda_sync.events.panda`: `AktivitaetsDatum(cmid, modul, seite, aktivitaet_name, label, wert)` mit
+- `panda_sync.events.panda`: `AktivitaetsDatum(cmid, modul, seite, aktivitaet_name, label, value)` mit
   `seite` ∈ `kurs`, `aufgabe`; `KursTermineRoh(kurs, vollstaendig, cmids, aufgabenseiten, profilzeitzone, daten,
   abgerufen)`,
   `PandaTermineRoh(ics, ics_abgerufen, monate, monate_abgerufen, kurse)`, `monate_zu_lesen`, `PandaZiele`,
@@ -286,43 +286,43 @@ geprüft.
 
 | Garantie / Regel | Testfall (B) | Erwartung |
 |---|---|---|
-| §1.12, S7, D38 (T-21) | vier Kurse aus Schritt 13; `check_updates` mit unterdrückten Bereichen und Gruppenfilter; P13 in vier Zweigen; Kursseite mit Bearbeiten-Schalter; `editmode=true` | nur der positiv nachgewiesene Kurs wird geschrieben; vor `setze_rolle` gehen je Kurs nur P11 (`get_state`, `check_updates`) und ein P13 raus. Belegt `lehrend` (auch Bearbeiten-Schalter, `editmode`): übersprungen, Log `kurs_uebersprungen`/`rolle_lehrend`, kein Bereich, Exit 0 (D54). `unklar`: Bereich unvollständig, Exit 1. Beide: nichts geschrieben, nichts gelöscht, Rolle in `state.kurse` |
+| §1.12, S7, D38 (T-21) | vier Kurse aus Schritt 13; `check_updates` mit unterdrückten Bereichen und Gruppenfilter; P13 in vier Zweigen; Kursseite mit Bearbeiten-Schalter; `editmode=true` | nur der positiv nachgewiesene Kurs wird geschrieben; vor `setze_rolle` gehen je Kurs nur P11 (`get_state`, `check_updates`) und ein P13 raus. Belegt `lehrend` (auch Bearbeiten-Schalter, `editmode`): übersprungen, Log `course_skipped`/`role_teaching`, kein Bereich, Exit 0 (D54). `unklar`: Bereich unvollständig, Exit 1. Beide: nichts geschrieben, nichts gelöscht, Rolle in `state.kurse` |
 | D53, §5.4 Zeile 6 | Kurs, der nur in `allincludinghidden` steht (im Dashboard verborgen) | in der Kursliste und synchronisiert; `classification=all` wird nie gesendet |
-| S2, Policy §3.2 (T-04) | Präferenzen (1, x), (0, 4), (0, 1) | P6 nur bei (0, 1); sonst `forum_praeferenz`, Exit 1; der Server sieht nie `mode`, `o`, `discuss.php` |
+| S2, Policy §3.2 (T-04) | Präferenzen (1, x), (0, 4), (0, 1) | P6 nur bei (0, 1); sonst `forum_preference`, Exit 1; der Server sieht nie `mode`, `o`, `discuss.php` |
 | E1 Ankündigungen (T-07) | News-Forum mit 2 Seiten, Nicht-News-Forum, 3 Diskussionen | beide Seiten gelesen, je Diskussion `<datum>__d<id>.md`; das Nicht-News-Forum hat nur `aktivitaet.json` |
 | S6, D42 (T-22) | Kurs mit bewertetem, geschlossenem Test | Server sieht nie `mod/quiz/view.php`, `review.php`; Test nur mit `aktivitaet.json` und Terminrohdaten; ein vorhandenes `review__a*.md` bleibt |
-| S6, D44/N-27 (T-26) | Kurs mit `workshop` | nie P5 `workshop`; Log `gesperrt_n27` mit cmid |
+| S6, D44/N-27 (T-26) | Kurs mit `workshop` | nie P5 `workshop`; Log `blocked_n27` mit cmid |
 | S6, D39/D43/D47 (T-24) | Einzel- und Gruppen-Assignment, `grades` leer bzw. gesetzt, P13-Zeile mit Bewertung bei leerem `grades` | `assign/view.php` nur bei A1 (B-4), auch bei Gruppe; sonst nur P13; nie `action=`, `comment_ajax.php`, `userview`, `assignfeedback_*` |
 | E6, D40 (T-24b) | vorhandene `bewertung.json`, `feedback.md`, `eigene_abgabe/`; Quelle zeigt sie nicht mehr bzw. bewertet neu | bleiben bzw. werden überschrieben; eine Statusänderung in `aktivitaet.json` entfernt keine Felder des Erhalts |
-| O13 | Assignment mit `.fileuploadsubmission`-Link bzw. unbekannter Struktur | `MedienLink(art=DATEI)` mit `ordner` = `…/eigene_abgabe/` (E behandelt ihn wie jede Datei); unbekannt → `abgabe_unbekannt`, Bestand bleibt |
+| O13 | Assignment mit `.fileuploadsubmission`-Link bzw. unbekannter Struktur | `MedienLink(art=DATEI)` mit `ordner` = `…/eigene_abgabe/` (E behandelt ihn wie jede Datei); unbekannt → `submission_unknown`, Bestand bleibt |
 | D33 (T-15 Teil B) | neues Assignment, zweiter Lauf | Abgabeordner genau einmal angelegt |
-| D35 (T-24c) | P2 mit „abgelaufen“, mit Warnung | abgelaufen: kein Folgerequest, Δ0 danach, Exit 1, `passwort_abgelaufen`; Warnung: Lauf geht weiter |
-| N-18 (T-26 Login) | P2 → Loginformular mit Fehler; P2-Timeout | kein zweites P2, `login_fehlgeschlagen`, Exit 1, vorhandene Exporte unverändert |
-| O10, Policy P2 | Formular mit `rememberusername` | kein P2, `login_formular_unbekannt` |
+| D35 (T-24c) | P2 mit „abgelaufen“, mit Warnung | abgelaufen: kein Folgerequest, Δ0 danach, Exit 1, `password_expired`; Warnung: Lauf geht weiter |
+| N-18 (T-26 Login) | P2 → Loginformular mit Fehler; P2-Timeout | kein zweites P2, `login_failed`, Exit 1, vorhandene Exporte unverändert |
+| O10, Policy P2 | Formular mit `rememberusername` | kein P2, `login_form_unknown` |
 | §1.11 (T-25) | Kurs- und Assignmentseiten mit `…&lang=en`-Links | Server sieht nie `lang` |
-| H1, S4 Teil B (T-18) | Timeout bei P5, Login-Seite statt Kursseite, falsche `course-<id>`, Kursliste bricht auf Seite 2 ab, Sitzung verloren | Bereich `unvollstaendig`, der Kurs bleibt Byte für Byte unverändert (B-5), keine Löschung |
+| H1, S4 Teil B (T-18) | Timeout bei P5, Login-Seite statt Kursseite, falsche `course-<id>`, Kursliste bricht auf Seite 2 ab, Sitzung verloren | Bereich `incomplete`, der Kurs bleibt Byte für Byte unverändert (B-5), keine Löschung |
 | E1 Struktur (T-06), Garantie 6 (T-14 Teil B) | 16 Unterabschnitte, verborgener Abschnitt, lokalisierter `modname`; zweiter Lauf mit umbenanntem Abschnitt und umsortierter Aktivität | Baum nach spec.md §4; verschoben über `platziere`, nicht neu angelegt; Labels nur in `anweisungen.md` |
 | E1 Seiten (T-07) | resource 303 und 200 (`<video><source>`, `a.mediafallbacklink`), folder mit Unterordner, page mit Bild, url 303 und 200, vimp, YouTube-Iframe im Label | erwartete `MedienLink`s je `art`; nie `download_folder.php`; url-Ziel nur gelesen (`ZielNurGelesen`) |
-| Übergabe E, Policy P7/V1/Y | jede übergebene URL gegen den produktiven Client | P7/V1 erlaubt bzw. `starte_ytdlp` ok; fremde URL ohne Übergabe → `herkunft_fehlt`, Δ0 |
+| Übergabe E, Policy P7/V1/Y | jede übergebene URL gegen den produktiven Client | P7/V1 erlaubt bzw. `starte_ytdlp` ok; fremde URL ohne Übergabe → `origin_missing`, Δ0 |
 | Übergabe E, Sitzung | Fake-`medien.sync` zeichnet Aufrufe auf; zwei Kurse; `kodiere_ausstehende` liefert für Kurs 2 `vollstaendig=False` | Reihenfolge: alle PANDA-Requests und `verarbeite` je Kurs, dann genau ein `kodiere_ausstehende`, danach kein Request mehr; nur `panda:kurs:2` unvollständig; bestätigte Dateien = Vereinigung beider `dateien` |
 | D49, AP-C C-8 | Lauf 1: Aufgabenseite mit Öffnet und Cut-off; Lauf 2: bewertet (keine Aufgabenseite); Lauf 3: Aufgabenseite gelesen, aber ohne Datum; Lauf 4: Aufgabenseite scheitert | 1: `daten` mit `seite=aufgabe`, cmid in `aufgabenseiten`; 2 und 4: cmid nicht in `aufgabenseiten`, keine Zeile `aufgabe` (C behält); 3: cmid in `aufgabenseiten` ohne Zeile (C darf löschen); `cmids` = alle cms der Kursseite |
 | Übergabe C, spec.md §3, Garantie 5 | Kalenderkette und Monats-Batch im Mock; Fake von C | ICS-Bytes und `monate` gefüllt; `schreibe_panda` immer mit `loeschen = ∅` (Freigabe erst durch G); kein Aufruf ohne vorheriges `bereite_panda_vor`; Export-URL und `authtoken` in keinem Rückgabewert, Log, State oder Ablage; P10 nur als Redirect von P9 |
 | S3, §7.1 (T-05 Teil B) | Laufzeit-Secrets in `M.cfg`, Loginformular, ViMP-Iframe; Kurstexte mit PANDA-Link mit `sesskey`, ViMP-Link mit `key`, PAUL-Link mit `ARGUMENTS` | kein Secret (alle Kodierungen) in `data/`, `logs/`, `state/`, stderr; Links kanonisch bzw. „[Link entfernt]“ |
 | §5.4 Zuordnung (T-19 Teil B) | Override, `.WS2627`, nur `startdate`, ohne Datum, `inprogress`-Langzeitkurs | `WS2026-27` bzw. Semester aus `semester_von` bzw. `unzugeordnet`; `inprogress` steht in `state.kurse` |
 | D46 (T-27 Teil B) | Mock-Antworten von P5 `assign`, die einen leeren Abgabedatensatz anlegen würden, und Menü-Cache-Merker | kein Abbruch; verbotene Fälle (`forum_displaymode`, `userview`, Workshop) werden nie ausgelöst |
-| Policy §1.10 | Ende-zu-Ende-Lauf | jede Logzeile eines Requests hat `regel` ∈ {P1–P6, P8–P11, P13}; kein abgelehnter Request im regulären Lauf |
+| Policy §1.10 | Ende-zu-Ende-Lauf | jede Logzeile eines Requests hat `rule` ∈ {P1–P6, P8–P11, P13}; kein abgelehnter Request im regulären Lauf |
 
 ## 8. Risiken
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Synthetische Fixtures (P13, `check_updates`, Forenbeiträge, Login, page, url) weichen von PANDA ab | Tag `[V]` in `herkunft.json`; unbekannte Struktur führt zu `unvollstaendig` (H1); Abgleich im Live-Lauf F |
+| Synthetische Fixtures (P13, `check_updates`, Forenbeiträge, Login, page, url) weichen von PANDA ab | Tag `[V]` in `herkunft.json`; unbekannte Struktur führt zu `incomplete` (H1); Abgleich im Live-Lauf F |
 | Echte Namen gelangen in Fixtures (Alt-Texte, Dateinamen, kodierte Formen, JSON, ICS) | §5.1 Schritt 3 und 6, Denylist mit Varianten, Hook; Namen nie in Berichten |
 | Policy-Ergänzung D53 nicht freigegeben, oder `allincludinghidden` fehlt in `MOODLE_405_STABLE` [V] | Schritt 4 wartet auf 4a; fehlt die Klassifikation, Meldung an den Orchestrator statt Rückfall auf `all` |
 | Das Loginformular hat ein zusätzliches Feld (`rememberusername`) | fail closed nach der Policy, Live-Check O10 in F |
-| Moodle-Version weicht ab (5.x statt 4.5): `get_state`-Felder, Template-Klassen | Felder nur aus den Belegen; fehlende Pflichtfelder → `struktur_abweichung` |
+| Moodle-Version weicht ab (5.x statt 4.5): `get_state`-Felder, Template-Klassen | Felder nur aus den Belegen; fehlende Pflichtfelder → `structure_deviation` |
 | A1 aus zwei Quellen widerspricht sich | strengere Lesart (B-4): keine Aufgabenseite |
-| Lange Läufe, Sitzungsablauf | `sitzung_verloren` → Abbruch ohne zweites P2; Kodierung erst nach dem letzten PANDA-Request (`kodiere_ausstehende`, §3 Schritt 7) |
+| Lange Läufe, Sitzungsablauf | `session_lost` → Abbruch ohne zweites P2; Kodierung erst nach dem letzten PANDA-Request (`kodiere_ausstehende`, §3 Schritt 7) |
 | Gemergte Signaturen von C oder E weichen von §6 ab; Konflikte mit D (`errors.py`, `pyproject.toml`) | Code von `main` gilt, Abweichung notieren; eigene Blöcke, eigene Routendatei (D51), Rebase (D52) |
 
 ## 9. Definition of Done
@@ -356,7 +356,7 @@ geprüft.
   abgestimmten exklusiven Schreibblöcken ergänzt. Die Originalzuordnung bleibt lokal.
 - `PandaQuelle` nimmt für G optional `kurs_optionen` (Kurs-ID → Optionen, hier nur `semester`)
   und die gemergten `Semestergrenze`-Werte an. `jetzt` erlaubt den reproduzierbaren Offline-Lauf.
-  `bestaetigte_dateien` enthält nach dem Lauf je Kurs die Vereinigung der bestätigten
+  `confirmed_files` enthält nach dem Lauf je Kurs die Vereinigung der bestätigten
   Pfade aus `verarbeite` und `kodiere_ausstehende` für G. Löschfreigaben bleiben leer.
   Die C-Zielpfade enthalten nur erfolgreich gelesene Studierendenkurse; die eindeutige
   Kurzname→Kurs-ID-Tabelle enthält dagegen alle gelesenen Kurse. So kann C auch ein nur

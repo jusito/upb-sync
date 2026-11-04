@@ -882,7 +882,7 @@ def rewrite_contracts_python(src, c, rel):
         for kw in call.keywords:
             if kw.arg is None:
                 continue
-            if kw.arg in fields and fields[kw.arg] != kw.arg:
+            if kw.arg in fields and fields[kw.arg] != kw.arg and kw.arg not in kept:
                 edits[src.node_start(kw)] = fields[kw.arg]
             if kw.arg not in VALUE_TABLES:
                 continue  # other fields: their values follow rule 1
@@ -916,8 +916,10 @@ def rewrite_contracts_python(src, c, rel):
     return text
 
 
-def _token_re(name):
-    return re.compile(r"(?<![\w./-])" + re.escape(name) + r"(?![\w-])")
+def _token_re(name, *, relative=False):
+    """Whole token; with `relative`, also right after `./` (relative path in compose)."""
+    before = r"(?:(?<=\./)|(?<![\w./-]))" if relative else r"(?<![\w./-])"
+    return re.compile(before + re.escape(name) + r"(?![\w-])")
 
 
 def rewrite_contracts_text(text, c, rel):
@@ -932,7 +934,7 @@ def rewrite_contracts_text(text, c, rel):
             if old.startswith(" "):
                 text = re.sub(r"(?m)^" + re.escape(old) + r"$", new, text)
             else:
-                text = _token_re(old).sub(new, text)
+                text = _token_re(old, relative=True).sub(new, text)
     if rel.endswith(".md"):
         words = {old: new for name in WORD_SECTIONS for old, new in c.sections[name].items()
                  if old != new and old not in c.collisions}
@@ -1025,7 +1027,20 @@ def contract_findings_python(src, c, rel):
         for kw in call.keywords:
             if kw.arg in fields:
                 found.append(("log-keyword", kw.arg, kw.lineno))
+    for node in ast.walk(src.tree):
+        if isinstance(node, ast.Call) and _callee(node) in ("dict", "update"):
+            found += [("data-keyword", kw.arg, kw.lineno) for kw in node.keywords
+                      if kw.arg in fields and kw.arg not in c.collisions]
     for tok in src.tokens:
+        if tok.type == tokenize.STRING and "b" in STRING.match(tok.string).group(1).lower():
+            try:
+                content = ast.literal_eval(tok.string).decode("utf-8", "replace")
+            except (ValueError, SyntaxError):
+                continue
+            if content in old_plain:
+                found.append(("old-literal", content, tok.start[0]))
+            found += [("compact-field", m.group(1), tok.start[0]) for m in compact.finditer(content)]
+            continue
         if tok.type == tokenize.FSTRING_MIDDLE:
             for m in compact.finditer(tok.string):
                 found.append(("compact-field", m.group(1), tok.start[0]))
@@ -1082,7 +1097,7 @@ def contract_findings_text(text, c, rel):
         for old, new in c.sections[name].items():
             if old == new or old in kept:
                 continue
-            pattern = re.compile(r"(?m)^" + re.escape(old) + r"$") if old.startswith(" ") else _token_re(old)
+            pattern = re.compile(r"(?m)^" + re.escape(old) + r"$") if old.startswith(" ") else _token_re(old, relative=True)
             found += [("old-token", old.strip(), text.count("\n", 0, m.start()) + 1) for m in pattern.finditer(text)]
     if rel.endswith(".md"):
         words = [old for name in WORD_SECTIONS for old, new in c.sections[name].items()

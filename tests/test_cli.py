@@ -1,5 +1,6 @@
 """CLI: help, call errors, empty adapters, missing secret, exceptions, abort, --dry-run."""
 
+from helpers.credentials_file import credentials_text
 import json
 import os
 import secrets
@@ -15,10 +16,10 @@ from panda_sync.run import Area, AreaStatus
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    for name in ("data", "abgaben", "logs", "state", "config"):
+    for name in ("data", "submissions", "logs", "state", "config"):
         (tmp_path / name).mkdir()
     monkeypatch.setenv("PANDA_ROOT", str(tmp_path))
-    monkeypatch.setenv("PANDA_ZUGANG_DATEI", "/dev/null")
+    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", "/dev/null")
     return tmp_path
 
 
@@ -37,7 +38,7 @@ def _cli(*arguments, env=None):
 def test_help_exit_0():
     result = _cli("--help")
     assert result.returncode == 0
-    assert "--quelle {panda,paul,uni-web}" in result.stdout
+    assert "--source {panda,paul,uni-web}" in result.stdout
     assert "--dry-run" in result.stdout
 
 
@@ -47,11 +48,11 @@ def test_unknown_option_exit_4_without_echo(root):
     assert result.returncode == 4
     assert result.stdout == ""
     assert secret not in result.stderr
-    assert "ungueltiger_aufruf" in result.stderr
+    assert "invalid_call" in result.stderr
 
 
 def test_unknown_source_exit_4(root):
-    assert cli.main(["--quelle", "moodle"]) == 4
+    assert cli.main(["--source", "moodle"]) == 4
 
 
 def test_not_implemented_adapter_exit_1(root, capsys, monkeypatch):
@@ -59,21 +60,21 @@ def test_not_implemented_adapter_exit_1(root, capsys, monkeypatch):
     class Placeholder(EmptySource):
         name="uni-web"
     monkeypatch.setitem(cli.SOURCES,"uni-web",Placeholder)
-    assert cli.main(["--quelle", "uni-web"]) == 1
+    assert cli.main(["--source", "uni-web"]) == 1
     lines = _log(root)
-    assert any(z.get("fehler") == ErrorCode.NOT_IMPLEMENTED for z in lines)
+    assert any(z.get("error") == ErrorCode.NOT_IMPLEMENTED for z in lines)
     assert capsys.readouterr().out == ""
     assert (root / "state" / "state.json").exists()
 
 
-@pytest.mark.parametrize("quelle", [[], ["--quelle", "panda"], ["--quelle", "paul"]])
+@pytest.mark.parametrize("quelle", [[], ["--source", "panda"], ["--source", "paul"]])
 def test_without_secret_exit_4_before_each_request(root, quelle, monkeypatch):
     def no_net(*a, **kw):
         raise AssertionError("Request trotz fehlendem Secret")
 
     monkeypatch.setattr("panda_sync.net.transport.Transport.send", no_net)
     assert cli.main(quelle) == 4
-    assert any(z.get("fehler") == ErrorCode.CREDENTIALS_MISSING for z in _log(root))
+    assert any(z.get("error") == ErrorCode.CREDENTIALS_MISSING for z in _log(root))
     assert not (root / "state" / "state.json").exists()
 
 
@@ -84,11 +85,11 @@ def test_with_secret_login_error_exit_1(root, monkeypatch, tmp_path_factory):
         raise NetError("timeout")
 
     monkeypatch.setattr("panda_sync.net.transport.Transport.send", timeout)
-    file = tmp_path_factory.mktemp("secret") / "uni_zugang"
-    file.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
-    monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(file))
-    assert cli.main(["--quelle", "panda"]) == 1
-    assert any(z.get("fehler") == ErrorCode.LOGIN_FAILED and z.get("quelle") == "panda" for z in _log(root))
+    file = tmp_path_factory.mktemp("secret") / "uni_credentials"
+    file.write_text(credentials_text("nutzer", secrets.token_hex(10)), encoding="utf-8")
+    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", str(file))
+    assert cli.main(["--source", "panda"]) == 1
+    assert any(z.get("error") == ErrorCode.LOGIN_FAILED and z.get("source") == "panda" for z in _log(root))
 
 
 class _Source:
@@ -113,10 +114,10 @@ def test_exception_exit_1_only_class_and_location(root, monkeypatch, capsys):
         raise ValueError(secret)
 
     _set_source(monkeypatch, raises)
-    assert cli.main(["--quelle", "uni-web"]) == 1
+    assert cli.main(["--source", "uni-web"]) == 1
     content = next((root / "logs").iterdir()).read_text(encoding="utf-8")
     assert secret not in content and secret not in capsys.readouterr().err
-    assert any(z.get("fehler") == ErrorCode.INTERNAL_ERROR and z["ort"].endswith(":raises") for z in _log(root))
+    assert any(z.get("error") == ErrorCode.INTERNAL_ERROR and z["location"].endswith(":raises") for z in _log(root))
 
 
 @pytest.mark.parametrize(
@@ -124,7 +125,7 @@ def test_exception_exit_1_only_class_and_location(root, monkeypatch, capsys):
 )
 def test_exit_from_areas(root, monkeypatch, status, expected):
     _set_source(monkeypatch, lambda u: [Area("uni-web", status)])
-    assert cli.main(["--quelle", "uni-web"]) == expected
+    assert cli.main(["--source", "uni-web"]) == expected
 
 
 @pytest.mark.parametrize("error", [ErrorCode.LOGIN_FAILED, ErrorCode.PASSWORD_EXPIRED])
@@ -134,8 +135,8 @@ def test_abort_exit_1_with_error_code(root, monkeypatch, error):
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, aborts)
-    assert cli.main(["--quelle", "uni-web"]) == 1
-    assert any(z.get("fehler") == error for z in _log(root))
+    assert cli.main(["--source", "uni-web"]) == 1
+    assert any(z.get("error") == error for z in _log(root))
 
 
 def test_dry_run_writes_nothing(root, monkeypatch):
@@ -145,38 +146,38 @@ def test_dry_run_writes_nothing(root, monkeypatch):
 
     _set_source(monkeypatch, writes)
     (root / "state" / ".sperre").write_bytes(b"")  # storage lock created beforehand (plan Medien-zweistufig M17)
-    assert cli.main(["--quelle", "uni-web", "--dry-run"]) == 0
+    assert cli.main(["--source", "uni-web", "--dry-run"]) == 0
     assert list((root / "data").iterdir()) == []
     assert [p.name for p in (root / "state").iterdir()] == [".sperre"]
     assert (root / "state" / ".sperre").read_bytes() == b""
 
 
-@pytest.mark.parametrize("name", ["data", "abgaben", "logs", "state", "config"])
+@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state", "config"])
 def test_missing_directory_is_preparation_error_4(root, capsys, name):
     (root / name).rmdir()
-    assert cli.main(["--quelle", "uni-web"]) == 4
+    assert cli.main(["--source", "uni-web"]) == 4
     error = capsys.readouterr().err
-    assert f"schritt=pruefe_{name}" in error and "fehler=verzeichnis_fehlt" in error
-    assert "interner_fehler" not in error
+    assert f"step=check_{name}" in error and "error=directory_missing" in error
+    assert "internal_error" not in error
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignoriert Dateirechte")
-@pytest.mark.parametrize("name", ["data", "abgaben", "logs", "state"])
+@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state"])
 def test_not_writable_directory_is_preparation_error_4(root, capsys, name):
     (root / name).chmod(0o555)
     try:
-        assert cli.main(["--quelle", "uni-web"]) == 4
+        assert cli.main(["--source", "uni-web"]) == 4
     finally:
         (root / name).chmod(0o755)
     error = capsys.readouterr().err
-    assert f"schritt=pruefe_{name}" in error and "fehler=verzeichnis_nicht_beschreibbar" in error
-    assert "interner_fehler" not in error
+    assert f"step=check_{name}" in error and "error=directory_not_writable" in error
+    assert "internal_error" not in error
 
 
 def test_config_must_only_be_readable(root):
     (root / "config").chmod(0o555)
     try:
-        assert cli.main(["--quelle", "uni-web"]) == 1  # source error, not a preparation error
+        assert cli.main(["--source", "uni-web"]) == 1  # source error, not a preparation error
     finally:
         (root / "config").chmod(0o755)
 
@@ -185,16 +186,16 @@ def test_config_must_only_be_readable(root):
 def test_not_readable_config_is_preparation_error_4(root, capsys):
     (root / "config").chmod(0o000)
     try:
-        assert cli.main(["--quelle", "uni-web"]) == 4
+        assert cli.main(["--source", "uni-web"]) == 4
     finally:
         (root / "config").chmod(0o755)
-    assert "schritt=pruefe_config fehler=verzeichnis_nicht_lesbar" in capsys.readouterr().err
+    assert "step=check_config error=directory_not_readable" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("arguments", [
-    ["--kurs", "980011"], ["--quelle", "paul", "--kurs", "980011"],
-    ["--quelle", "uni-web", "--kurs", "980011"],
-    *[["--quelle", "panda", "--kurs", val] for val in ("0", "-1", "1.5", "Titel", "", "+2", "１２")],
+    ["--course", "980011"], ["--source", "paul", "--course", "980011"],
+    ["--source", "uni-web", "--course", "980011"],
+    *[["--source", "panda", "--course", val] for val in ("0", "-1", "1.5", "Titel", "", "+2", "１２")],
 ])
 def test_course_invalid_before_secret_directories_and_net(monkeypatch, arguments):
     def forbidden(*a, **kw):
@@ -214,29 +215,29 @@ def test_course_is_passed_explicitly_to_panda(root, monkeypatch):
         def sync(self, u):
             return [Area("panda:kursliste", AreaStatus.COMPLETE)]
     monkeypatch.setitem(cli.SOURCES, "panda", Panda)
-    assert cli.main(["--quelle", "panda", "--kurs", "980011"]) == 0
+    assert cli.main(["--source", "panda", "--course", "980011"]) == 0
 
 
 @pytest.mark.parametrize('val', ['PrivaterSynthetischerWert', '', '0123456789abcdeF'])
 def test_unchecked_run_id_before_each_side_effect(monkeypatch, val):
-    monkeypatch.setenv('PANDA_LAUF_ID', val)
+    monkeypatch.setenv('PANDA_RUN_ID', val)
     def forbidden(*a, **kw): raise AssertionError('Keine Seiteneffekte')
     monkeypatch.setattr(cli, '_directories_ready', forbidden)
-    assert cli.main(['--quelle', 'uni-web']) == 4
+    assert cli.main(['--source', 'uni-web']) == 4
 
 
 def test_explicit_run_id_in_log(root, monkeypatch):
-    monkeypatch.setenv('PANDA_LAUF_ID', 'fedcba9876543210')
+    monkeypatch.setenv('PANDA_RUN_ID', 'fedcba9876543210')
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
-    assert cli.main(['--quelle', 'uni-web']) == 0
-    assert {z['lauf'] for z in _log(root)} == {'fedcba9876543210'}
+    assert cli.main(['--source', 'uni-web']) == 0
+    assert {z['run'] for z in _log(root)} == {'fedcba9876543210'}
 
 
 def test_operator_env_mode_loads_exact_values(root, monkeypatch, tmp_path):
     file=tmp_path/'operator.env'
     file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-$$-pass"\n')
-    monkeypatch.setenv('PANDA_ZUGANG_DATEI',str(file))
-    monkeypatch.setenv('PANDA_ZUGANG_FORMAT','operator-env')
+    monkeypatch.setenv('PANDA_CREDENTIALS_FILE',str(file))
+    monkeypatch.setenv('PANDA_CREDENTIALS_FORMAT','operator-env')
     class Source:
         name='panda'
         needs_credentials=True
@@ -245,16 +246,16 @@ def test_operator_env_mode_loads_exact_values(root, monkeypatch, tmp_path):
             assert u.credentials.user_password=='synthetic-$-pass'
             return [Area('panda',AreaStatus.COMPLETE)]
     monkeypatch.setitem(cli.SOURCES,'panda',Source)
-    assert cli.main(['--quelle','panda'])==0
+    assert cli.main(['--source','panda'])==0
 
 
 def test_operator_env_invalid_before_transport(root, monkeypatch, tmp_path):
     file=tmp_path/'operator.env';file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="${HOME}"\n')
-    monkeypatch.setenv('PANDA_ZUGANG_DATEI',str(file))
-    monkeypatch.setenv('PANDA_ZUGANG_FORMAT','operator-env')
+    monkeypatch.setenv('PANDA_CREDENTIALS_FILE',str(file))
+    monkeypatch.setenv('PANDA_CREDENTIALS_FORMAT','operator-env')
     def forbidden(*a,**kw):raise AssertionError('Request trotz ungültiger Operator-Eingabe')
     monkeypatch.setattr('panda_sync.net.transport.Transport.send',forbidden)
-    assert cli.main(['--quelle','panda'])==4
+    assert cli.main(['--source','panda'])==4
 
 
 # storage lock per run (plan Medien-zweistufig §5, M7)
@@ -285,12 +286,12 @@ def test_occupied_storage_lock_exit_4_after_ten_minutes_before_log_and_request(r
     holder = lock.take(root)
     before = _tree(root)
     try:
-        assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if dry else [])]) == 4
+        assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 4
     finally:
         holder.release()
     assert time_of_day["jetzt"] == 600 and time_of_day["schlaefe"] == 600
     assert _tree(root) == before  # Δ0: no log, no state
-    assert "fehler=ablage_gesperrt" in capsys.readouterr().err
+    assert "error=storage_blocked" in capsys.readouterr().err
 
 
 def test_sync_waits_only_the_duration_one_takeover(root, monkeypatch):
@@ -307,7 +308,7 @@ def test_sync_waits_only_the_duration_one_takeover(root, monkeypatch):
     monkeypatch.setattr(lock, "_clock", lambda: time_of_day["jetzt"])
     monkeypatch.setattr(lock, "_sleep", sleep)
     _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
-    assert cli.main(["--quelle", "uni-web"]) == 0
+    assert cli.main(["--source", "uni-web"]) == 0
     assert time_of_day["jetzt"] == 3
 
 
@@ -324,7 +325,7 @@ def test_run_holds_storage_lock_until_end(root, monkeypatch, dry):
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, check)
-    assert cli.main(["--quelle", "uni-web", *(["--dry-run"] if dry else [])]) == 0
+    assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 0
     assert held == [True]
     lock.take(root, wait_time=0).release()  # released after the run
 
@@ -346,9 +347,9 @@ def test_pending_files_per_course_logged(root, monkeypatch):
             return [Area("panda:kursliste", AreaStatus.COMPLETE)]
 
     monkeypatch.setitem(cli.SOURCES, "panda", Panda)
-    assert cli.main(["--quelle", "panda"]) == 0
-    (z,) = [z for z in _log(root) if z.get("kennzahl") == "kodierung_ausstehend"]
-    assert (z["ids"], z["wert"], z["quelle"]) == ([980011], 2, "panda")
+    assert cli.main(["--source", "panda"]) == 0
+    (z,) = [z for z in _log(root) if z.get("metric") == "encoding_pending"]
+    assert (z["ids"], z["value"], z["source"]) == ([980011], 2, "panda")
 
 
 @pytest.mark.parametrize("quelle", ["uni-web", "paul"])
@@ -365,7 +366,7 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     status.save(a, status.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}}))
     d = status.newer_service_state()
     d["epoche"] = "e" * 32
-    d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_fehler",
+    d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_error",
                        "zeit": "2026-11-03T09:00:00.000000Z"}]
     d["naechste_nr"] = 3
     status.save_service_state(a, d)
@@ -378,10 +379,10 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     # Productive source; the network fails, the run still ends regularly.
     monkeypatch.setattr("panda_sync.net.transport.Transport.send",
                         lambda *a, **kw: (_ for _ in ()).throw(NetError("timeout")))
-    credentials = tmp_path_factory.mktemp("secret") / "uni_zugang"
-    credentials.write_text(f"benutzer=nutzer\npasswort={secrets.token_hex(10)}\n", encoding="utf-8")
-    monkeypatch.setenv("PANDA_ZUGANG_DATEI", str(credentials))
-    assert cli.main(["--quelle", quelle]) == 1
+    credentials = tmp_path_factory.mktemp("secret") / "uni_credentials"
+    credentials.write_text(credentials_text("nutzer", secrets.token_hex(10)), encoding="utf-8")
+    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", str(credentials))
+    assert cli.main(["--source", quelle]) == 1
     assert marker() == before
-    assert any(z.get("schritt") == "lauf_ende" for z in _log(root))
-    assert not any(z.get("schritt") in ("kodierung_stand", "kodierung_meldung") for z in _log(root))
+    assert any(z.get("step") == "run_end" for z in _log(root))
+    assert not any(z.get("step") in ("encoding_state", "encoding_report") for z in _log(root))
