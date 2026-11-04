@@ -371,6 +371,7 @@ Entwurf 2026-11-04, vor dem Code-Review.
   - 8eea8ee: Merge von `main` 9750d5c (repo-layout-spec, nur Doku: D118–D134, spec §6.1, Pläne repo-layout*), ohne
     Konflikte.
   - 008a374: `test(architecture)`, der Architekturtest prüft jetzt wirklich `sources/`.
+  - Review-Runde 1: f585d01 (OD-R1), 125842f (OD-R2), 54673c5 (OD-R3).
 - **Suite:**
   - Baseline auf 6356c1c: `2126 passed in 156.09s`.
   - Nach jedem Schritt grün; nach Schritt 7 `2425 passed in 171.42s`.
@@ -409,14 +410,15 @@ Entwurf 2026-11-04, vor dem Code-Review.
   - **Zwischenfall:** Ein erster Stop-Versuch mit `PANDA_SOURCE=uni-web` brauchte keine Zugangsdaten. Der Sync
     versuchte deshalb W1 und W2 und lief durch. Wegen `network_mode: none` endeten beide mit `connect_error`;
     nichts verließ den Container. Der Lauf endete regulär mit Exit 1.
+  - Nach den Korrekturen aus Review-Runde 1: `2440 passed in 174.31s`.
 - **Abweichungen vom Plan:**
   1. `video_preset` und `video_threads` kamen schon in Schritt 1 in die Positivliste, weil der strenge
      Testlog im Dienst das verlangt. `file_class` kam in Schritt 3 dazu.
-  2. HTML aus Y3: `head()` meldet `html_type`. Der YouTube-Pfad bildet Kopffehler weiterhin auf
-     `youtube_version` ab (`step=youtube_first_head`). OD15 prüft deshalb `head()` direkt.
+  2. HTML aus Y3 meldete der YouTube-Pfad zunächst als `youtube_version`. Mit OD-R2 behoben; keine Abweichung mehr.
   3. Nach einem Abbruch oder ab dem Endabschnitt bleiben SIGTERM und SIGINT bis zum Prozessende ignoriert.
      `cli.main` stellt die alten Handler nur her, wenn beides nicht eintrat. Grund: Ein zweites Signal nach
-     schnellem Ausrollen beendete den Prozess sonst mit -2. `tests/conftest.py` stellt die Handler je Test her.
+     schnellem Ausrollen beendete den Prozess sonst mit -2. Seit OD-R3 gilt das auch im Zweig `internal_error`
+     und in der Schlussbereinigung von `_with_lock`. `tests/conftest.py` stellt die Handler je Test her.
   4. Testinfrastruktur:
      - `Route.pause_after` im Testserver;
      - `tests/helpers/signal_sync.py` startet die echte CLI als Unterprozess mit umgeleitetem Transport und
@@ -429,4 +431,17 @@ Entwurf 2026-11-04, vor dem Code-Review.
     Quelle. Behoben in 008a374; der Test ist danach grün.
   - Pytest-Artefakt, auch auf 6356c1c: Werden Testdateien aus `tests/media` gemischt mit `tests/*.py`
     übergeben, fehlen Fixtures („fixture 'clips' not found“). Die volle Suite ist nicht betroffen.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Runde 1 (`.local/agents/reviews/ops-diagnostics-r1.json`): freigabefähig, drei Befunde low, alle testfirst behoben.
+    - OD-R1: Der Lookbehind von `M.cfg =` hatte am Fensteranfang nach einer Chunkgrenze keinen Kontext.
+      `system.cfg = 1` mit `m` bei Offset 65408 + k·65536 wurde als `moodle_page` verworfen. Rot: 3 Tests (65408,
+      130944, Loader). Behoben in f585d01: ein Byte mehr Überlappung, Suche ab dem zweiten Byte jedes Folgefensters.
+    - OD-R2: HTML aus Y3 kam als `youtube_version`. Rot: 2 Tests (YouTube-Pfad, `_check_piece`). Behoben in
+      125842f: `html_type` geht als `download_reply` durch; die übrigen Kopffehler bleiben `youtube_version`.
+    - OD-R3 (a): Die Handler wurden vor dem `try` von `cli.main` gesetzt; ein Signal dort ergab einen
+      unbehandelten `RunAborted`. (b): Ein Signal im Zweig `internal_error` oder im `finally` von `_with_lock`
+      ergab 143 ohne `run_aborted`/`run_end` im Log. Rot: 3 Tests. Behoben in 54673c5: Installation im `try`;
+      beide Stellen ignorieren weitere Signale wie der Endabschnitt. Rest: ein Fenster von wenigen
+      Bytecodes zwischen Auslösen der Ausnahme und Eintritt in den Zweig; dort endet der Lauf mit 143 und der
+      stderr-Zeile.
+  - Runde 2: ausstehend.
