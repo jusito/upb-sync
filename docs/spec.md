@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, D142, D143 und D145 provisorisch, Intent-Nachtrag wartet auf den Nutzer · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -111,20 +111,37 @@ Exporte bleiben dann (D40).
   `assign` die Bereiche `userattempts`, `usergrades` oder `usersubmissions` erhält oder den
   Bearbeiten-Schalter sieht. Ohne positiven Nachweis ist die Rolle unklar. Lehrenden- und
   unklare Kurse werden übersprungen, im Log gemeldet und nie gelöscht.
-- **Tests (D37, D42):** Test- und Review-Seiten werden nicht abgerufen. Vorher müsste
-  feststehen, dass kein offener Versuch existiert, und das belegt keine lesende Quelle (O17).
-  Tests erscheinen mit Kursseitendaten und Terminen. Gibt es später einen belegten Nachweis,
-  wird je Versuch das Review vollständig exportiert (`review__a<attemptid>.md`, Notizen §1).
+- **Tests (Nachtrag 2026-11-04, Paket 5: D70, D140–D143; ersetzt D37 und D42 für Reviews):** Die Testseite
+  `mod/quiz/view.php` und jede Versuchsseite werden nie abgerufen. Das Review eines eigenen Versuchs lädt der Lauf
+  direkt mit `mod/quiz/review.php?attempt=<id>&cmid=<cmid>&showall=1` (P12), auch vor dem Schließtermin. Die
+  Versuchs-IDs liefert `core_course_check_updates` desselben Laufs im Bereich `attempts` des Tests, gebunden je
+  Test: Eine Warnung zu einem Test überspringt nur diesen (`info`); ein Test ohne Eintrag in der Antwort hat keine
+  Versuche (`info`); nur eine ungültige Antwort macht den Kurs unvollständig. Einen Versuchsstatus braucht der Lauf nicht. Ist der Versuch noch offen oder das Review nicht freigegeben, antwortet
+  PANDA mit einer Umleitung bzw. im Popup-Modus mit einer Schließseite. Der Umleitung folgt der Lauf nie: kein Review, kein Fehler, vorhandene Reviews bleiben (D40);
+  das Log nennt den Grund als Stufe `info` (`attempt_open`, `review_not_allowed`, `redirect`); eine Umleitung auf
+  die Login-Seite bleibt `session_lost`. Eine 200-Antwort
+  ohne erkennbares Review macht den Kurs unvollständig (`review_unknown`). Jeder Lauf lädt jedes Review neu,
+  weil PANDA nach Testende oft mehr zeigt (D142). Je Versuch entsteht `review-<k>.md` im Aktivitätsordner des
+  Tests (D143, §4): Zusammenfassung und je Frage Text, eigene Antwort, Punkte, Feedback und richtige Antwort,
+  soweit die Seite sie zeigt; Medien nur als Link nach §7.1. Links aus Reviews lösen keinen Download aus (keine
+  Herkunft für P7, ViMP oder YouTube). Belege: request-policy.md §2.1 P12, §3.1, §3.4 Q.
 - **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
   leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
-  und eigene Abgabe (`my-submission/`). Danach kommen Bewertung und Feedback-Text nur aus der
+  und eigene Abgabe (`my-submission/`). Die eigene Abgabe kommt nur aus den Plugin-Feldern der Abgabetabelle,
+  Dateien und Online-Text (`my-submission/online-text.md`) jeweils aus der Vollfassung, die schon auf derselben
+  Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
-  keine Feedback-Dateien, nichts in `submissions/`.
+  keine Feedback-Dateien. **Sicherung (Nachtrag 2026-11-04, D145; Vertragsänderung zu §4):** Jede bestätigte
+  Datei aus `my-submission/` kopiert der Lauf zusätzlich in den Abgabeordner unter `submissions/`, nur
+  hinzufügend (§4 Abgabeordner); so bleibt die eigene Abgabe auch nach der Kurslöschung (D13).
 - **Erhalt (D40):** Exportierte Reviews, Bewertungen, Feedback und eigene Abgaben bleiben
   bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
-  Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert.
+  Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert. Die Kopien unter `submissions/`
+  bleiben auch danach (D13, D145).
+- **Fehlercode (Nachtrag 2026-11-04, Paket 5):** Die Umsetzung trägt `review_unknown` in die Gruppe „PANDA“ des
+  Katalogs in §7.3 ein. Bis dahin steht er nur hier, weil der Katalog in §7.3 gleich dem Code sein muss (EC4).
 - **Nebenwirkungen (D44–D46, request-policy.md §3.5):** Workshops werden nicht abgerufen,
   weil der Abruf den Kurs für alle ändern kann; ihre Anleitung und Dateien fehlen.
 
@@ -143,9 +160,10 @@ data/<semester>/                            z. B. WS2026-27, SS2027
     announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
     NN <abschnitt>/[NN <unterabschnitt>/]
       NN <aktivität>/  [instructions.md]  <dateien>  [<aktivität>.mp4]
-        [review__a<attemptid>.md]  [feedback.md  my-submission/]
+        [review-<k>.md …]  [feedback.md  my-submission/[online-text.md]]
 data/unassigned/<kursname>/                 ohne sichere Semesterzuordnung (§5.4)
-submissions/<semester>/<kursname>/<aktivität>/   neue Abgabeordner; vorhandene behalten ihren Namen
+submissions/<semester>/<kursname>/<aktivität>/   neue Abgabeordner; vorhandene behalten ihren Namen;
+                                            darin Kopien der eigenen Abgabe, nur hinzugefügt (D145)
 logs/  state/                               state/state.json mit Manifest
 ```
 
@@ -173,6 +191,11 @@ logs/  state/                               state/state.json mit Manifest
   Semester wird er in `data/` verschoben, nicht neu geladen, und alle Pfade in `state/` werden nachgetragen.
   Videos werden über Ordner und Quellpfad gefunden und bei neuem Namen umbenannt; offene Kodieraufträge folgen.
   Unterabschnitte liegen im Elternabschnitt an der Stelle ihrer Aktivität. Ohne State gilt Garantie 6.
+  **Reviews (Nachtrag 2026-11-04, D143):** `manifest.reviews.<attemptid>` hält Kurs, cmid, die Nummer `k` und den
+  Pfad von `review-<k>.md`. `k` ist beim ersten Schreiben die Position der Versuchs-ID unter den Versuchs-IDs
+  des Tests (aufsteigend, ab 1, sonst die nächste freie Nummer) und ändert sich danach nicht. Die Datei liegt im
+  Aktivitätsordner und zieht mit ihm um; ein Eintrag verschwindet nur mit dem Kurs (D40). `review-<k>.md` ist im
+  Aktivitätsordner, `online-text.md` in `my-submission/` reserviert; der Name `review__a<attemptid>.md` entfällt.
 - **Lesbare Dateien** (D86): `data/` enthält keine Maschinendateien außer `events.json` und `timetable.json`.
   Eine Aktivität hat höchstens eine `instructions.md` (Titel, Art, Link „In PANDA öffnen“, Fristen aus
   `events.json`, Bewertung, Abgabestatus, Beschreibung ohne PANDA-Bedienelemente wie Abschlussbedingungen). Der
@@ -185,7 +208,18 @@ logs/  state/                               state/state.json mit Manifest
 - **Abgabeordner (D33, D87):** Für jedes Assignment legt der Lauf einen leeren Ordner
   `submissions/<semester>/<kursname>/<aktivität>/` an, wenn das Manifest noch keinen kennt; ein gleichnamiger
   vorhandener Ordner wird übernommen, wenn kein anderer Eintrag ihn hält, ein Kurs mit vorhandenem Kursordner erhält die neue Aktivität darin.
-  Nichts unter `submissions/` wird je umbenannt, verändert oder gelöscht, auch nicht mit dem Kurs (D13).
+  Nichts unter `submissions/` wird je umbenannt, überschrieben oder gelöscht, auch nicht mit dem Kurs (D13);
+  einzige Ausnahme sind eigene Reste `.tmp-copy-*` (D145, unten).
+  **Nachtrag 2026-11-04 (D145, Vertragsänderung; provisorisch):** Der Lauf legt dort Ordner und neue Dateien an,
+  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität kommt als Kopie in ihren Abgabeordner
+  (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256, geschieht nichts;
+  hat sie anderen Inhalt, nimmt die Kopie den ersten freien Namen `<stamm> (2)<endung>`, `(3)` …, sonst den
+  Namen selbst. Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
+  Namen und Pfadlänge nach D81 und D90. Ohne Eintrag `manifest.submissions.<cmid>` wird nichts kopiert. Löscht
+  der Nutzer eine Kopie, legt jeder spätere Lauf sie neu an, solange `my-submission/` sie noch hat; ändert er sie,
+  kommt die Kopie als `(2)` dazu. Einzige Löschung unter `submissions/`: eigene Reste `.tmp-copy-*` eines
+  abgebrochenen Kopierens, die der nächste Lauf entfernt; andere Namen fasst er nie an. Damit sind die
+  Abgabeordner aus D33 nicht mehr leer.
 - **Umstellung (D85):** Der erste schreibende Lauf der neuen Version stellt einen Bestand mit State-Version 1 vor
   jedem Request in einem Schritt um: Umbenennen und Verschieben in `data/` und `state/`, Umschreiben der Schlüssel,
   Aufbau des Manifests aus den alten Adapterdateien und Suffixen, auch für vorhandene Abgabeordner. Kein
@@ -861,7 +895,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links, auch nicht über den Kodierdienst (Log, `state/`, Ablage) |
 | S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
 | S5 | YouTube unter Policy | synthetischer Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie-, Fremdhost- und Manifest-Varianten abgelehnt; echter Verkehr nach O12 |
-| S6 | Tests und Assignments nur lesend | Testseiten nie (D42); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
+| S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
 | E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
@@ -869,6 +903,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
 | E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
+| E18 | Test-Reviews und eigene Abgaben (D140–D145) | je beendetem Versuch `review-<k>.md` mit Zusammenfassung und Fragen; Umleitung auf `attempt.php` oder `view.php` → kein Folge-Request, kein Fehler, vorhandenes Review bleibt; unbekannte Seite → `review_unknown`, Kurs unvollständig; Nummer `k` stabil über Läufe; eigene Abgabe nur aus den Plugin-Feldern, Aufgabenanhang nie in `my-submission/`; Online-Text vollständig auch über 140 Zeichen, mehr als 5 Dateien vollständig; Kopie in `submissions/` nur hinzufügend, nie überschrieben, auch nach Kurslöschung vorhanden ([Plan](plans/quiz-submissions.md) §8, QS1–QS14) |
 | E7 | Zweistufige Medien (D58–D60) | Sync startet kein `ffmpeg`; `data/` erhält keine Rohfassung, die alte Fassung bleibt bis zur Übernahme; Aufträge überdauern Läufe und Neustarts; Übernahme nur unter der Ablagesperre mit unverändertem Auftrag und Rohquell-SHA-256, sonst verworfen; höchstens ein `ffmpeg`; SIGTERM lässt den Auftrag offen; Kodierfehler sofort verworfen und vom nächsten Sync neu geladen, Unterbrechungen sofort und I/O-Fehler mit Abstand wiederholt, je nach drei Fehlschlägen verworfen (D63); alte Endfassung bleibt dabei; Pilot nur mit `up -d encode-videos`; Kodierstand im Log, Exit 1 nach verworfenem Auftrag oder bei fehlendem Dienst ([Plan](plans/Medien-zweistufig.md) §11, M1–M19) |
 | E8 | YouTube-Stückabruf (D61) | ohne starken `ETag` vollständige Spur aus Range-Stücken ≤ 10 MiB; abweichender Bereich, Gesamtgröße, Redirect-Ziel, `ETag`/`Last-Modified` oder Encoding verwirft die Spur ohne Mischung; nie zwei offene Y3-Antworten; Folgelauf mit gleichen Bytes kodiert nicht neu ([Plan](plans/Medien-zweistufig.md) §11, M20–M23) |
 | E9 | Kodier-Settings (D64) | `medium` bzw. `1` erscheinen im ffmpeg-Aufruf und im x264-Kennsatz der Ausgabe; ohne Werte ist der Aufruf unverändert; ungültige Werte → Exit 4 vor dem Log; Wechsel kodiert vorhandene Videos nicht neu; `service_start` nennt beide; nur `encode-videos` erhält sie ([Plan](plans/ops-diagnostics.md) §6, OD1–OD6) |
@@ -918,9 +953,9 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`panda-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
 | O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
-| O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden | Review bzw. Bewertungsübersicht mit Bild als Fixture |
-| O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | Recherche; Nutzerentscheidung über einen anderen Nachweis |
+| O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden; Reviews laden keine Medien, nur Links (D143) | Review bzw. Bewertungsübersicht mit Bild als Fixture |
+| O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | geklärt (Paket 5, D70, D141): nicht nötig; `review.php` leitet bei offenem Versuch nur um, und der Umleitung folgt der Lauf nie |
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
-| O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | gilt nur zusammen mit O17 | Live-Check |
+| O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | für Reviews ohne Bedeutung (D141); nur noch für Termine | Live-Check |
 | O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
 | O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
