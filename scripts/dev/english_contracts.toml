@@ -585,6 +585,18 @@ name = "--bericht"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
 
+[[keep]]
+file = "tests/storage/test_state.py"
+name = "kodierung"
+count = 1
+reason = "state.json key: absence check (review M1)"
+
+[[keep]]
+file = "tests/events/test_model.py"
+name = "ort"
+count = 1
+reason = "termine.json field: absence check (review M1)"
+
 # Text that stays even though it contains an old name.
 [protected_tokens]
 tokens = ["./.local/export/abgaben"]

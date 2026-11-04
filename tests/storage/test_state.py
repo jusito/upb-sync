@@ -187,7 +187,7 @@ def test_queue_roundtrip_and_empty_without_field(environment):
     assert state.load(storage) == s
     state.save(storage, state.State())
     unparsed = json.loads((root / "state/state.json").read_text())
-    assert "encoding" not in unparsed and "kodiermeldungen" not in unparsed
+    assert "kodierung" not in unparsed and "kodiermeldungen" not in unparsed
 
 
 @pytest.mark.parametrize("change", [
