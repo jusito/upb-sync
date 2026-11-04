@@ -5,14 +5,14 @@ import json
 import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import unquote_to_bytes, urljoin, urlsplit
 
 from panda_sync.storage.storage import Storage, PathInvalid, SecretInOutput
 from panda_sync.storage.state import FileEntry, State, load, save
 from panda_sync.output.errors import ErrorCode
 from panda_sync.net.context import normalize
 from panda_sync.net.response import Reply, NetError
-from panda_sync.net.rules import HOST_VIMP
+from panda_sync.net.rules import HOST_PANDA, HOST_VIMP
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 PIECE = 10 * 1024 * 1024  # YouTube range piece (plan Medien-zweistufig §10)
@@ -31,9 +31,12 @@ def _close(reply, *, report: bool = False) -> None:
 
 
 class MediaError(Exception):
-    def __init__(self, error: ErrorCode, *, step: str | None = None):
+    """`comparison` is a fixed cause class (plan ops-diagnostics §4.3), never a source value."""
+
+    def __init__(self, error: ErrorCode, *, step: str | None = None, comparison: str | None = None):
         self.error = error
         self.step = step
+        self.comparison = comparison
         super().__init__(error.value)
 
 
@@ -54,12 +57,27 @@ def strong(etag: str | None) -> bool:
     return isinstance(etag, str) and _ETAG.fullmatch(etag) is not None
 
 
+def _login_redirect(reply) -> bool:
+    """`Location` resolved against the request URL points to PANDA below `/login/`; only compared, never logged."""
+    try:
+        u = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        return u.hostname == HOST_PANDA and u.path.startswith("/login/")
+    except ValueError:
+        return False
+
+
 def head(reply):
     k = reply.head
-    if reply.status not in (200, 206) or k.get("content-encoding", "identity").lower() != "identity":
-        raise MediaError(ErrorCode.DOWNLOAD_REPLY)
+    if 300 <= reply.status < 400:  # never followed (P7)
+        if "location" in k and _login_redirect(reply):
+            raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="login_redirect")
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="redirect")
+    if reply.status not in (200, 206):
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="status")
+    if k.get("content-encoding", "identity").lower() != "identity":
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="encoding")
     if k.get("content-type", "").split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml"):
-        raise MediaError(ErrorCode.DOWNLOAD_REPLY)
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="html_type")
     area = None
     if reply.status == 206:
         m = _RANGE.fullmatch(k.get("content-range", ""))
@@ -294,7 +312,7 @@ class Loader:
                 "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
             ) as reply:
                 if is_vimp and reply.rule != "V3":
-                    raise MediaError(ErrorCode.DOWNLOAD_REPLY)
+                    raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="rule")
                 try:
                     version, area = head(reply) if reply.status != 416 else ({}, None)
                 except MediaError as exc:

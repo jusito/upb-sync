@@ -1,13 +1,15 @@
 """Load media and enqueue videos; encoding happens only in the encoding service (plan Medien-zweistufig §7)."""
 
+import errno
 from urllib.parse import urlsplit
 
 from panda_sync.storage.storage import SecretInOutput, PathInvalid
 from panda_sync.storage.state import load
-from panda_sync.output.errors import ErrorCode
+from panda_sync.output.errors import ErrorCode, location_of
 from panda_sync.media import encoding
 from panda_sync.media.job import Kind, MediaResult
 from panda_sync.media.download import Download, Loader, MediaError, read
+from panda_sync.media.file_class import classify
 from panda_sync.media.folders import raw_destination, reserve
 from panda_sync.media.vimp import prepare
 from panda_sync.media.youtube import extract
@@ -73,7 +75,20 @@ def _error(exc):
         return ErrorCode.PATH_INVALID
     if isinstance(exc, YtDlpRejected):
         return ErrorCode.YTDLP_CALL_MISSING
-    return ErrorCode.DOWNLOAD_REPLY
+    if isinstance(exc, OSError):
+        return ErrorCode.OS_ERROR
+    return ErrorCode.INTERNAL_ERROR
+
+
+# Plan ops-diagnostics §4.3 (D74): fixed errno classes in `comparison`.
+_ERRNO_CLASSES = ("ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS", "EIO", "ENOENT", "ENAMETOOLONG", "EMFILE")
+_ERRNO = {getattr(errno, name): name.lower() for name in _ERRNO_CLASSES if hasattr(errno, name)}
+
+
+def errno_class(exc: OSError) -> str:
+    if exc.errno is None:
+        return "none"
+    return _ERRNO.get(exc.errno, "other")
 
 
 _EXPECTED = (
@@ -94,10 +109,13 @@ def _ids(kurs, cmid):
     return [i for i in (kurs, cmid) if type(i) is int and i >= 0]
 
 
-def _log_error(u, exc, step, kurs, cmid):
-    u.log.event(level="error", error=_error(exc),
-                   step=getattr(exc, "step", None) or step, ids=_ids(kurs, cmid),
-                   comparison=exc.comparison if isinstance(exc, SecretInOutput) else None)
+def _log_error(u, exc, step, kurs, cmid, file_class):
+    error = _error(exc)
+    comparison = errno_class(exc) if error == ErrorCode.OS_ERROR else getattr(exc, "comparison", None)
+    u.log.event(level="error", error=error,
+                   step=getattr(exc, "step", None) or step, ids=_ids(kurs, cmid), comparison=comparison,
+                   location=location_of(exc) if error == ErrorCode.INTERNAL_ERROR else None,
+                   file_class=file_class)
 
 
 def _copy(run, u, quelle, destination):
@@ -133,11 +151,13 @@ def process(links, environment) -> MediaResult:
             continue
         seen.add(link)
         step = "media_preparation"
+        file_class = None  # known only with a target (plan ops-diagnostics §4.3)
         u.log.event(step="media_start", comparison=link.kind.value, ids=_ids(link.kurs, link.cmid))
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
                 destination = reserve(link.dir / f"youtube__{vid}.mp4", f"youtube/{vid}", run.occupied)
+                file_class = "video"
                 u.storage._parts(destination, ("data",))
                 # Local duplicates also need role and PANDA origin in the current course.
                 call = u.context.start_ytdlp(link.url, link.kurs)
@@ -181,6 +201,7 @@ def process(links, environment) -> MediaResult:
                 url, duration = prepare(link, u)
                 quellpfad = f"vimp/m{link.cmid}"
                 destination = reserve(link.dir / "video.mp4", quellpfad, run.occupied)
+                file_class = "video"
             else:
                 url = link.url
                 original = raw_destination(url, link.dir)
@@ -196,6 +217,7 @@ def process(links, environment) -> MediaResult:
                     return final_destination
 
                 destination = choose_destination(True) if link.kind == Kind.VIDEO else known or original
+                file_class = classify(quellpfad)
             u.storage._parts(destination, ("data",))
             step = "media_download"
             r = loader.load(
@@ -232,5 +254,5 @@ def process(links, environment) -> MediaResult:
         except _EXPECTED as exc:
             code = _error(exc)
             error.append(code)
-            _log_error(u, exc, step, link.kurs, link.cmid)
+            _log_error(u, exc, step, link.kurs, link.cmid, file_class)
     return MediaResult(not error, frozenset(dateien), tuple(error), frozenset(pending))

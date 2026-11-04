@@ -409,3 +409,76 @@ def test_secret_in_state_source_path_is_before_os_replace_rejected(net, loader):
     assert destination.read_bytes() == b"alt"
     assert state_path.read_bytes() == state_before
     assert not list(a.root.rglob(".tmp-*"))
+
+
+# Plan ops-diagnostics OD11 (D66, D74): `download_reply` always carries a fixed cause class.
+
+@pytest.mark.parametrize("status,header,klass", [
+    (303, {"Location": "/login/index.php"}, "login_redirect"),
+    (302, {"Location": "https://panda.uni-paderborn.de/login/index.php?testsession=1"}, "login_redirect"),
+    (307, {"Location": "../../../../../login/"}, "login_redirect"),
+    (301, {"Location": "/pluginfile.php/55/mod_resource/content/1/Blatt%201.pdf"}, "redirect"),
+    (302, {"Location": "https://evil.example/login/index.php"}, "redirect"),
+    (302, {"Location": "http://[broken/login/"}, "redirect"),
+    (308, {}, "redirect"),
+    (500, {}, "status"),
+    (404, {"Content-Type": "text/html"}, "status"),
+    (204, {}, "status"),
+    (200, {"Content-Encoding": "gzip"}, "encoding"),
+    (200, {"Content-Type": "text/html; charset=utf-8"}, "html_type"),
+    (200, {"Content-Type": "application/xhtml+xml"}, "html_type"),
+])
+def test_download_reply_carries_the_cause_class(net, loader, status, header, klass):
+    from panda_sync.output.errors import ErrorCode
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    route(net, status=status, header=header)
+    requests = len(net.server.requests)
+    with pytest.raises(MediaError) as info:
+        l.load(P7_URL, 1, destination)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, klass)
+    assert len(net.server.requests) == requests + 1  # never followed
+    assert destination.read_bytes() == b"alt"
+
+
+def test_vimp_reply_not_from_v3_is_rule(tmp_path, net):
+    """The only `rule` case: a ViMP media URL answered under another rule."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from panda_sync.output.errors import ErrorCode
+
+    class Client:
+        @contextmanager
+        def send(self, *a, **kw):
+            yield SimpleNamespace(rule="P7", status=200, head={}, close=lambda: None)
+
+    a = Storage(tmp_path, net.register, net.log)
+    url = "https://videos.uni-paderborn.de/getMedium/abc.mp4?format=mp4&token=t0k3n"
+    with pytest.raises(MediaError) as info:
+        Loader(Client(), a, State()).load(url, 1, a.root / "data/v/video.mp4", quellpfad="vimp/m106", resumption=False)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, "rule")
+
+
+def test_every_download_reply_site_sets_a_cause_class():
+    """OD11: an AST scan over the source; each `MediaError(ErrorCode.DOWNLOAD_REPLY, …)` names a fixed class."""
+    import ast
+    from pathlib import Path
+
+    classes = {"login_redirect", "redirect", "status", "encoding", "html_type", "moodle_page", "rule"}
+    src = Path(__file__).resolve().parents[2] / "src/panda_sync"
+    sites = []
+    for file in src.rglob("*.py"):
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Attribute) and node.attr == "DOWNLOAD_REPLY"
+                    and isinstance(node.value, ast.Name) and node.value.id == "ErrorCode"):
+                sites.append(file.name)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "MediaError" and node.args \
+                    and getattr(node.args[0], "attr", None) == "DOWNLOAD_REPLY":
+                (keyword,) = [k for k in node.keywords if k.arg == "comparison"]
+                assert isinstance(keyword.value, ast.Constant) and keyword.value.value in classes, file.name
+                sites.append("checked")
+    assert sites.count("checked") >= 6
+    assert sites.count("checked") == len(sites) - sites.count("checked")  # every use is a checked raise

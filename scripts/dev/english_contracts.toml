@@ -326,6 +326,8 @@ ffmpeg_timeout = "ffmpeg_timeout"
 # New in this package (plan §4.2).
 env_renamed = "env_renamed"
 directory_renamed = "directory_renamed"
+# Plan ops-diagnostics (Paket 3, D72, D74): new codes, no old name
+os_error = "os_error"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.

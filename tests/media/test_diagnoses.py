@@ -287,3 +287,60 @@ def test_legacy_secret_error_without_free_diagnosis_pass_on(net, tmp_path, monke
     assert line['step'] == 'secret_part_stream' and line['ids'] == [1, 106]
     assert 'comparison' not in line
     assert 'synthetic-private' not in _channels(net)
+
+
+# Plan ops-diagnostics OD11, OD13 (D66, D74): cause class and file class in the error line, no source values.
+
+def _state_text(tmp_path):
+    path = tmp_path / 'state/state.json'
+    return path.read_text() if path.exists() else ''
+
+
+@pytest.mark.parametrize('location,klass', [
+    ('/login/index.php?token=synthetic-location-query-secret', 'login_redirect'),
+    ('/synthetic-location-path-secret/x.pdf?token=synthetic-location-query-secret', 'redirect'),
+])
+def test_redirect_cause_without_location_or_status_in_the_error_line(net, tmp_path, location, klass):
+    from urllib.parse import urlsplit
+
+    u = urlsplit(P7_URL)
+    net.server.route('GET', u.hostname, u.path, status=303, header={'Location': location})
+    dir = tmp_path / 'data/kurs'
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, dir, 77)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    lines = net.log_lines()
+    (error,) = [z for z in lines if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class'], error['ids']) == (klass, 'pdf', [1, 77])
+    assert 'status' not in error and error['step'] == 'media_download'
+    (request,) = [z for z in lines if z.get('rule') == 'P7']
+    assert request['status'] == 303
+    for secret in ('synthetic-location-path-secret', 'synthetic-location-query-secret'):
+        assert secret not in _channels(net) and secret not in _state_text(tmp_path)
+    assert len([a for a in net.server.requests if a.path.startswith('/login')]) == 0
+
+
+@pytest.mark.parametrize('kind,klass', [(Kind.FILE, 'office'), (Kind.VIDEO, 'video')])
+def test_file_class_instead_of_a_secret_name(net, tmp_path, kind, klass):
+    from helpers.policy_cases import P
+    from urllib.parse import urlsplit
+    from panda_sync.net.context import Origin
+
+    name = 'synthetic-file-name-secret'
+    url = P + f'/pluginfile.php/55/mod_resource/content/0/{name}.' + ('docx' if kind == Kind.FILE else 'mp4')
+    net.context.remember_link(url, Origin('P5', 1))
+    u = urlsplit(url)
+    net.server.route('GET', u.hostname, u.path, status=500)
+    r = process([MediaLink(kind, url, 1, tmp_path / 'data/kurs', 78)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class']) == ('status', klass)
+    assert name not in _channels(net) and name not in _state_text(tmp_path)
+
+
+def test_error_before_a_known_target_has_no_file_class(net, tmp_path):
+    """ViMP structure errors happen before the target is known: no `file_class`."""
+    net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed', status=503)
+    link = MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / 'data/kurs/vimp', 106)
+    process([link], _environment(net, tmp_path))
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'vimp_structure']
+    assert 'file_class' not in error

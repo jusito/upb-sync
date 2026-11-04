@@ -111,6 +111,7 @@ class ErrorCode(StrEnum):
     # Subprocesses
     DOWNLOAD_INCOMPLETE = "download_incomplete"
     DOWNLOAD_REPLY = "download_reply"
+    OS_ERROR = "os_error"
     VIMP_STRUCTURE = "vimp_structure"
     YOUTUBE_EXTRACTION = "youtube_extraction"
     YOUTUBE_NO_FORMAT = "youtube_no_format"
