@@ -12,15 +12,18 @@ from panda_sync.secret.register import SecretRegister
 from panda_sync.net.rules import RULES
 
 _SEM = r"(?:WS([0-9]{4})-([0-9]{2})|SS([0-9]{4}))"
-# Names are classified only here, never passed through.
+# Names are classified only here, never passed through. Fixed pairs pattern -> type (plan
+# english-contracts §4.4): every literal has one target.
 _PATTERN = {
     'panda': (
         (r'panda', 'quelle'),
         (r'panda:kursliste', 'kursliste'),
         (r'panda:kursauswahl', 'kursauswahl'),
         (r'panda:kodierung', 'kodierung'),
-        *((r'panda:'+n+r':([1-9][0-9]*)', n.replace('-', '_'))
-          for n in ('kurs', 'bewertungen', 'ankuendigungen', 'termine-html')),
+        (r'panda:kurs:([1-9][0-9]*)', 'kurs'),
+        (r'panda:bewertungen:([1-9][0-9]*)', 'bewertungen'),
+        (r'panda:ankuendigungen:([1-9][0-9]*)', 'ankuendigungen'),
+        (r'panda:termine-html:([1-9][0-9]*)', 'termine_html'),
         (r'panda:termine-ics', 'termine_ics'),
         (r'panda:termine-monatsansicht', 'termine_monatsansicht'),
         (r'panda:termine-schreiben', 'termine_schreiben'),

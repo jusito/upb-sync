@@ -451,6 +451,12 @@ def _join_kept_events(plan, delete):
     return {s:replace(d,new=tuple(new.get(s,()))) for s,d in plan.dateien.items()},connected.warnings
 
 
+
+# Log metric per subsource (plan english-contracts §4.4): the Subsource value stays (state.json),
+# the metric name is fixed here.
+_METRICS = {Subsource.PANDA_ICS: 'termine_panda_ics', Subsource.PANDA_MONTH_VIEW: 'termine_panda_monatsansicht',
+            Subsource.PANDA_HTML: 'termine_panda_html', Subsource.PANDA_ASSIGNMENT_PAGE: 'termine_panda_aufgabenseite'}
+
 def write_panda(environment, plan, state, *, complete, delete=frozenset()):
     """First secure the replacement in all files, then clean up across files."""
     if not complete <= plan.complete or not delete <= complete:
@@ -505,5 +511,5 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
             if subsource in complete:
                 state.abrufe[key] = dict(fetch)
     for subsource,val in plan.metrics.items():
-        environment.log.event(stufe='info',quelle='panda',kennzahl='termine_'+subsource.replace('-','_'),wert=val)
+        environment.log.event(stufe='info',quelle='panda',kennzahl=_METRICS[subsource],wert=val)
     return areas
