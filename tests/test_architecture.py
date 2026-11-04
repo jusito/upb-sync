@@ -230,7 +230,9 @@ WITHOUT_ENCODING = ("panda_sync.media.video", "panda_sync.net.subprocesses")
 
 
 def test_sync_and_sources_without_encoding_and_subprocess():
-    dateien = [SRC / "media/sync.py", SRC / "media/encoding.py", *sorted((SRC / "quellen").rglob("*.py"))]
+    sources = sorted((SRC / "sources").rglob("*.py"))
+    assert len(sources) >= 10  # the scan must reach the real source modules, never an empty directory
+    dateien = [SRC / "media/sync.py", SRC / "media/encoding.py", *sources]
     for file in dateien:
         names = imports(file.read_text(encoding="utf-8"))
         assert not any(n == m or n.startswith(m + ".") for n in names for m in WITHOUT_ENCODING), file
