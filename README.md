@@ -194,13 +194,28 @@ bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unvers
 ### Exit-Codes
 
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
-zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte oder
-eine länger als 10 min belegte Ablagesperre (`storage_blocked`). Der Meldebereich
+zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
+eine länger als 10 min belegte Ablagesperre (`storage_blocked`) oder einen nicht vollzogenen
+Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten). Der Meldebereich
 `panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
 `docker compose run` gibt den Prozessstatus zurück. Der Compose-Client bei `up` hat eine
 eigene Exit-Semantik; der angezeigte Containerstatus zeigt den tatsächlichen Jobabschluss.
+
+### Umstieg auf englische Namen
+
+Env-Variablen, CLI-Optionen, Compose-Namen und Containerpfade, Log-Felder und -Werte, F-Bericht,
+Fehlercodes und Hilfetexte heißen englisch (D68, D75–D80); die gültigen Namen stehen in
+`template.env`, `compose.yaml`, `--help` und spec §7.3. Frühere Namen werden nicht gelesen. Für ein
+bestehendes Deployment gilt die Umstiegsliste in
+[Plan english-contracts §5](docs/plans/english-contracts.md#5-migration-für-den-operator): Lauf
+stoppen, `.env` und eigenes Override anpassen, bauen, nur `initialize-storage` starten, ein benanntes
+Abgabe-Volume mit Inhalt kopieren, erst dann `docker compose up -d`. Ein vergessener Schritt endet vor
+jedem Request mit Exit 4 (`env_renamed` bzw. `directory_renamed`, Plan §4.2). Alte Logs bleiben als
+Dateien liegen, der F-Bericht wertet sie nicht mehr aus. Ein Dienststand mit früheren Fehlercodes gilt
+als fehlend: Der Kodierdienst beginnt mit neuer Epoche, noch nicht gemeldete Verwerfungen erscheinen
+nicht mehr im Sync-Bericht, offene Aufträge bleiben und werden kodiert (D78).
 
 ## Entwicklung
 

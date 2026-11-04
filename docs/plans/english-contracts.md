@@ -404,6 +404,7 @@ Bedeutung. Regel 1 ersetzt sie nie; sie ändern sich nur an Log- und Berichtsste
 | `fehler` | `kodierdienst.json`-Schlüssel (`storage/state.py:277`); in `pilot_report.py` zwei Ziele (B8a) |
 | `anzahl` | `kodierdienst.json`-Schlüssel (`storage/state.py:273`) |
 | `kurs` | State, `termine.json`, Auftragsschlüssel, Bereichsname (`storage/state.py:34`, `sources/panda/__init__.py:109`) |
+| `kursliste` | Bereichsnamen-Teil in Tests (`tests/output/test_pilot_report.py`, `tests/test_live_check.py`); bei der Umsetzung gefunden |
 | `typ` | `termine.json`-Feld, Regeldatei (`events/model.py:178`, `deadlines/rule_file.py:85`) |
 | `vollstaendig` | Teil-Schlüssel in `state.json` (`storage/state.py:26`, `media/download.py:405`) |
 | `zurueckgestellt` | `State`-Feld (`storage/state.py:217`) |

@@ -1,4 +1,4 @@
-"""Credentials from the secret file `uni_zugang` (plan A-3).
+"""Credentials from the secret file `uni_credentials` (plan A-3).
 
 One IMT account for PANDA and PAUL. UTF-8, lines `benutzer=…` and
 `passwort=…`; empty lines and `#` comments are allowed. Both values go

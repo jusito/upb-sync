@@ -258,7 +258,7 @@ class Storage:
         else:
             os.unlink(path)
 
-    # abgaben/ (D13, D33)
+    # submissions/ (D13, D33)
 
     def submission_dir(self, semester: str, course_short: str, course_id: int, aktivitaet: str, cmid: int) -> Path:
         """Creates `submissions/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
