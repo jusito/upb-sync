@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -418,6 +418,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 
 ## 6. Betrieb
 
+<!-- rl8-old-names:begin -->
 - **Namen der Außenverträge (Nachtrag 2026-11-04, D68, D75–D80; Paket 2b):** Env-Variablen,
   CLI-Optionen, Compose-Namen und Containerpfade, Log-Felder und -Werte, F-Bericht, Fehlercodes und
   Hilfetexte heißen englisch; Zuordnung und Umstieg in [Plan english-contracts](plans/english-contracts.md)
@@ -437,6 +438,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   §4.2) und in `decisions.md`. Alte Logs bleiben unverändert und werden vom F-Bericht nicht ausgewertet;
   ein Dienststand mit alten Fehlercodes wird neu angelegt (D78). Der Umstieg des Operators (`.env`, eigenes
   Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; das README verweist darauf.
+<!-- rl8-old-names:end -->
 - Standardstart (D57, D59): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
   (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
@@ -638,6 +640,72 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Quellfehler-/Signalstatus bleibt erhalten, fehlender Beleg macht Quellerfolg zu Exit 1.
   Der Bericht darf an Agenten gehen und bleibt lokal unversioniert. UI-/Geräteabnahme und
   private Hash-/Reparaturproben werden weiterhin durch den Operator nach AP F geführt.
+
+### 6.1 Aufbau, Images und Name UPB Sync (Nachtrag 2026-11-04, D120–D134; Paket repo-layout)
+
+<!-- rl8-old-names:begin -->
+
+Gilt ab der Umsetzung des [Plans repo-layout](plans/repo-layout.md), direkt nach Paket 3 und vor Paket 4 und der
+Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
+
+- **Name (D124, D125, D128):** Das Projekt heißt UPB Sync; PANDA bleibt der Name des Quellsystems. Was das
+  Projekt meint, heißt `upb-sync`: Compose-Projekt (`name: upb-sync`, nicht mehr der Verzeichnisname), Volumes
+  `upb-sync_data`, `upb-sync_submissions`, `upb-sync_logs`, `upb-sync_state`, Befehle `upb-sync` (bisher
+  `panda-sync`), `upb-sync-start` (bisher `panda-start`), `upb-sync-live-check` (bisher `panda-live-check`),
+  Image-Nutzer `upb-sync` mit UID/GID 1000, Kompaktzeile `[upb-sync][INFO|WARN|ERROR]` (§7.3), Containerpfade
+  `/srv/upb-sync/{data,submissions,logs,state,config}` statt `/srv/panda/…` (D131). Dienstnamen
+  `initialize-storage`, `sync`, `encode-videos` und die Befehle `initialize-storage`, `encode-videos` bleiben.
+  Quellname `panda`, Hosts, Regel-IDs und Bereiche `panda:…` bleiben (System). Einordnung je Vorkommen:
+  Plan §9.1.
+- **Env-Variablen (D129, D133):** `SYNC_SOURCE` (bisher `PANDA_SOURCE`), `SYNC_DRY_RUN` (bisher `PANDA_DRY_RUN`),
+  `VIDEO_MAX_MIB` (bisher `PANDA_VIDEO_MAX_MIB`), `SYNC_ROOT`, `SYNC_RUN_ID`, `SYNC_CREDENTIALS_FILE`,
+  `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID). Werte, Standards und
+  Prüfungen bleiben. Alte Namen werden weder gelesen noch erkannt (D133): Ein verbliebener alter Name in der
+  `.env` ist wirkungslos, es gilt der Standard des neuen Namens. Die Erkennung der zwei alten Auswahlvariablen
+  aus D77 bleibt bis D88.
+- **Altes Mount-Ziel (D131):** Existiert `/srv/panda` im Container (nur durch ein Override mit altem Ziel),
+  enden `upb-sync` (auch über `upb-sync-start` und den Live-Check) und `encode-videos` nach dem Einlesen der
+  Argumente und vor Ablagesperre, Log und Requests mit Exit 4 und dem Fehlercode `old_mount_path` (erweitert
+  D48); `--help` bleibt verfügbar.
+- **Repository (D120, D126):** Im Root liegen nur die Einträge aus Plan §3 (ein Test prüft die Liste). Jeder
+  Dienst bzw. jedes Image hat einen Ordner unter `services/` mit `Dockerfile`, `Dockerfile.dockerignore`,
+  `compose.yaml` und einem uv-Member (`pyproject.toml`, `src/`, `tests/`). Gemeinsamer Code liegt im Member `packages/core/` (`upb-sync-core`, D122). Ein `uv.lock` im
+  virtuellen Workspace-Root. Entwicklung: `uv sync` und der Suite-Befehl bleiben gleich und laufen aus dem Root
+  über alle Members.
+- **Images (D121, D127, D132):** je Dienst ein Image: `upb-sync:local` (Sync, ohne `ffmpeg`),
+  `upb-sync-encode-videos:local` (Kodierdienst, einziges Image mit `ffmpeg`) und das Util-Image
+  `upb-sync-util:local` für netzlose One-shot-Hilfsjobs ohne eigene Abhängigkeiten (`initialize-storage`, mit
+  dem Kalender `validate-env`). Buildkontext ist der Repository-Root; je Dockerfile lässt eine eigene
+  `Dockerfile.dockerignore` nur Root-`pyproject.toml`, `uv.lock`, `packages/core/`, den eigenen Dienstordner und
+  für die Build-Kennung (§6, D65) `.git/HEAD`, `refs/`, `packed-refs` zu; `.env`-Dateien nie. Die
+  Root-`.dockerignore` schließt alles aus.
+- **Compose (D120, D127):** `docker compose` aus dem Root bedient alle Dienste wie bisher; die Root-`compose.yaml`
+  enthält nur `name: upb-sync` und `include:` der Dienstdateien. Jede Dienstdatei deklariert die Volumes,
+  Configs und Secrets, die sie nutzt, und setzt dieselben Sicherheitswerte wie bisher (`read_only`,
+  `network_mode`, `cap_drop`, `cap_add`, `security_opt`, `user`, `init`, `restart`, `tmpfs`). Betrieb nur aus
+  dem Root. Eine Dienstdatei allein dient Entwicklung und Ansicht: `docker compose --env-file .env -f
+  services/<dienst>/compose.yaml …`; ohne `--env-file` liest Compose die Root-`.env` nicht, und mit `-f` lädt es
+  das Root-`compose.override.yaml` nicht. Bei Bind-Mounts liefe ein so gestarteter Dienst gegen die leeren
+  benannten Volumes; das Override muss dann ausdrücklich mit `-f compose.override.yaml` dazu. Hostbestände: `docs/examples/compose.override.yaml` als `compose.override.yaml`
+  in den Root kopieren (ersetzt `compose.bind.yaml` und die `COMPOSE_FILE`-Zeile); `compose.override.yaml` ist
+  ignoriert. Die Regeldatei liegt unter `services/sync/config/deadline-rules.yaml`.
+- **Umstieg (D125):** Die neuen Volumes beginnen leer; die alten `panda_*` werden nie gelesen und nicht
+  migriert. Bei Bind-Mounts (Override) bleibt der Bestand in den Hostverzeichnissen. Bei benannten Volumes lädt
+  der nächste Sync alles neu, was die Quellen noch zeigen. Eigene Abgaben (D13, D39), nicht mehr angezeigte
+  Bewertungen und Reviews (D40) und die Kodierwarteschlange in den alten Volumes gehen mit dem Aufräumen
+  verloren; der Nutzer hat das Löschen ohne Prüfung und Kopie gewählt (D130, akzeptiertes Risiko, D13 und D40
+  gelten für diesen Löschschritt nicht). Reihenfolge (alten Stand mit `docker compose down` stoppen, `.env` nach
+  D129, Override-Ziele nach D131, `docker compose up -d`) und der Aufräumbefehl `docker volume rm panda_data
+  panda_logs panda_state panda_submissions`, den nur der Nutzer ausführt, stehen im Plan §10 und im README.
+- **Ersetzte Aussagen** (die Umsetzung passt sie an, Plan §11): §6 Kodierdienst „aus demselben Image“,
+  §6 Kalender „eigener Dienst `calendar-sync` aus demselben Image“ (wird eigenes Image, Plan §12.2) und
+  `validate-env` „aus demselben Image“ (wird das Util-Image); §6 `compose.bind.yaml` und `COMPOSE_FILE`-Opt-in;
+  `config/deadline-rules.yaml` aus dem Checkout (§1, §3.1, §6); `panda-sync`, `panda-start`,
+  `panda-live-check`, `panda-sync:local`, die Env-Namen nach D129/D133 und `/srv/panda` in §6, §7.3, §8 und
+  §9 (O12);
+  Präfix der Kompaktzeile und `old_mount_path` im Fehlerkatalog (Gruppe „Lauf und Aufruf“) in §7.3; Exit 4
+  um `old_mount_path` in §6.
+<!-- rl8-old-names:end -->
 
 ## 7. Secrets, Logs und Health
 
