@@ -342,8 +342,8 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
         z=Credentials('synthetic-operator-name','synthetic-operator-password')
         register.remember(z.user); register.remember(z.user_password)
         return z
-    monkeypatch.setenv('PANDA_ROOT',str(tmp_path))
-    monkeypatch.setenv('PANDA_RUN_ID','fedcba9876543210')
+    monkeypatch.setenv('SYNC_ROOT',str(tmp_path))
+    monkeypatch.setenv('SYNC_RUN_ID','fedcba9876543210')
     monkeypatch.setattr(cli,'load_credentials',credentials)
     monkeypatch.setattr(cli,'Transport',lambda: Transport(net.redirected))
     monkeypatch.setitem(cli.SOURCES,'panda',lambda kurs:PandaSource(kurs=kurs,now=datetime(2026,10,28,10,tzinfo=UTC)))

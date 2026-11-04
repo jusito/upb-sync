@@ -19,8 +19,8 @@ from upb_sync_core.run import Area, AreaStatus
 def root(tmp_path, monkeypatch):
     for name in ("data", "submissions", "logs", "state", "config"):
         (tmp_path / name).mkdir()
-    monkeypatch.setenv("PANDA_ROOT", str(tmp_path))
-    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", "/dev/null")
+    monkeypatch.setenv("SYNC_ROOT", str(tmp_path))
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", "/dev/null")
     return tmp_path
 
 
@@ -45,7 +45,7 @@ def test_help_exit_0():
 
 def test_unknown_option_exit_4_without_echo(root):
     secret = secrets.token_hex(8)
-    result = _cli(f"--passwort={secret}", env={"PANDA_ROOT": str(root)})
+    result = _cli(f"--passwort={secret}", env={"SYNC_ROOT": str(root)})
     assert result.returncode == 4
     assert result.stdout == ""
     assert secret not in result.stderr
@@ -88,7 +88,7 @@ def test_with_secret_login_error_exit_1(root, monkeypatch, tmp_path_factory):
     monkeypatch.setattr("upb_sync_core.net.transport.Transport.send", timeout)
     file = tmp_path_factory.mktemp("secret") / "uni_credentials"
     file.write_text(credentials_text("nutzer", secrets.token_hex(10)), encoding="utf-8")
-    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", str(file))
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(file))
     assert cli.main(["--source", "panda"]) == 1
     assert any(z.get("error") == ErrorCode.LOGIN_FAILED and z.get("source") == "panda" for z in _log(root))
 
@@ -221,14 +221,14 @@ def test_course_is_passed_explicitly_to_panda(root, monkeypatch):
 
 @pytest.mark.parametrize('val', ['PrivaterSynthetischerWert', '', '0123456789abcdeF'])
 def test_unchecked_run_id_before_each_side_effect(monkeypatch, val):
-    monkeypatch.setenv('PANDA_RUN_ID', val)
+    monkeypatch.setenv('SYNC_RUN_ID', val)
     def forbidden(*a, **kw): raise AssertionError('Keine Seiteneffekte')
     monkeypatch.setattr(cli, '_directories_ready', forbidden)
     assert cli.main(['--source', 'uni-web']) == 4
 
 
 def test_explicit_run_id_in_log(root, monkeypatch):
-    monkeypatch.setenv('PANDA_RUN_ID', 'fedcba9876543210')
+    monkeypatch.setenv('SYNC_RUN_ID', 'fedcba9876543210')
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
     assert cli.main(['--source', 'uni-web']) == 0
     assert {z['run'] for z in _log(root)} == {'fedcba9876543210'}
@@ -237,8 +237,8 @@ def test_explicit_run_id_in_log(root, monkeypatch):
 def test_operator_env_mode_loads_exact_values(root, monkeypatch, tmp_path):
     file=tmp_path/'operator.env'
     file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-$$-pass"\n')
-    monkeypatch.setenv('PANDA_CREDENTIALS_FILE',str(file))
-    monkeypatch.setenv('PANDA_CREDENTIALS_FORMAT','operator-env')
+    monkeypatch.setenv('SYNC_CREDENTIALS_FILE',str(file))
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT','operator-env')
     class Source:
         name='panda'
         needs_credentials=True
@@ -252,8 +252,8 @@ def test_operator_env_mode_loads_exact_values(root, monkeypatch, tmp_path):
 
 def test_operator_env_invalid_before_transport(root, monkeypatch, tmp_path):
     file=tmp_path/'operator.env';file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="${HOME}"\n')
-    monkeypatch.setenv('PANDA_CREDENTIALS_FILE',str(file))
-    monkeypatch.setenv('PANDA_CREDENTIALS_FORMAT','operator-env')
+    monkeypatch.setenv('SYNC_CREDENTIALS_FILE',str(file))
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT','operator-env')
     def forbidden(*a,**kw):raise AssertionError('Request trotz ungültiger Operator-Eingabe')
     monkeypatch.setattr('upb_sync_core.net.transport.Transport.send',forbidden)
     assert cli.main(['--source','panda'])==4
@@ -382,7 +382,7 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
                         lambda *a, **kw: (_ for _ in ()).throw(NetError("timeout")))
     credentials = tmp_path_factory.mktemp("secret") / "uni_credentials"
     credentials.write_text(credentials_text("nutzer", secrets.token_hex(10)), encoding="utf-8")
-    monkeypatch.setenv("PANDA_CREDENTIALS_FILE", str(credentials))
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(credentials))
     assert cli.main(["--source", quelle]) == 1
     assert marker() == before
     assert any(z.get("step") == "run_end" for z in _log(root))
@@ -415,7 +415,7 @@ def test_help_is_english_ec6():
     """Plan english-contracts EC6 (D80)."""
     result = _cli("--help")
     assert result.returncode == 0
-    assert "PANDA_RUN_ID" in result.stdout and "PANDA_CREDENTIALS_FILE" in result.stdout
+    assert "SYNC_RUN_ID" in result.stdout and "SYNC_CREDENTIALS_FILE" in result.stdout
     assert "--course COURSE" in result.stdout
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf"\b{w}\b", result.stdout)]
 
@@ -507,3 +507,38 @@ def test_signal_during_the_final_cleanup_keeps_the_exit_code(root, monkeypatch):
     monkeypatch.setattr(cli, "untame_libraries", cleanup)
     assert cli.main(["--source", "panda"]) == 4
     assert any(z.get("error") == "credentials_missing" for z in _log(root))
+
+
+def test_new_environment_names_for_root_run_id_and_credentials(root, monkeypatch, tmp_path):
+    """Plan repo-layout RL12 (D133): SYNC_ROOT, SYNC_RUN_ID, SYNC_CREDENTIALS_FILE and SYNC_CREDENTIALS_FORMAT."""
+    file = tmp_path / 'operator.env'
+    file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-pass"\n')
+    monkeypatch.setenv('SYNC_RUN_ID', 'fedcba9876543210')
+    monkeypatch.setenv('SYNC_CREDENTIALS_FILE', str(file))
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT', 'operator-env')
+
+    class Source:
+        name = 'panda'
+        needs_credentials = True
+
+        def sync(self, u):
+            assert u.credentials.user == 'synthetic-user'
+            return [Area('panda', AreaStatus.COMPLETE)]
+    monkeypatch.setitem(cli.SOURCES, 'panda', Source)
+    assert cli.main(['--source', 'panda']) == 0
+    assert {z['run'] for z in _log(root)} == {'fedcba9876543210'}
+
+
+def test_old_environment_names_change_nothing(tmp_path, monkeypatch):
+    """Plan repo-layout RL12 (D133): an old name is ignored; the default of the new name applies."""
+    elsewhere = tmp_path / 'elsewhere'
+    for name in ("data", "submissions", "logs", "state", "config"):
+        (tmp_path / name).mkdir()
+        (elsewhere / name).mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('SYNC_CREDENTIALS_FILE', '/dev/null')
+    monkeypatch.setenv('PANDA_ROOT', str(elsewhere))  # rl8: old-env-name
+    monkeypatch.setenv('PANDA_RUN_ID', 'not-checked-any-more')  # rl8: old-env-name
+    _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
+    assert cli.main(['--source', 'uni-web']) == 0
+    assert list((tmp_path / 'logs').iterdir()) and not list((elsewhere / 'logs').iterdir())

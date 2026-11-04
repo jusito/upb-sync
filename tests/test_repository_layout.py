@@ -29,13 +29,19 @@ def test_every_service_folder_has_image_ignore_file_and_compose_file():
 
 # Plan repo-layout §9, §13 (RL8): names with the project meaning are gone, apart from the exceptions of §13.1.
 
+OLD_ENV = ("PANDA_SOURCE", "PANDA_DRY_RUN", "PANDA_VIDEO_MAX_MIB", "PANDA_ROOT", "PANDA_RUN_ID", "PANDA_CREDENTIALS_FILE",
+           "PANDA_CREDENTIALS_FORMAT")
 OLD_NAMES = ("panda_sync", "panda-sync", "panda-start", "panda-live-check", "panda_data", "panda_logs", "panda_state",
-             "panda_submissions", "panda-ffmpeg")
+             "panda_submissions", "panda-ffmpeg", *OLD_ENV)
 EXEMPT = ("docs/decisions.md", "docs/plans/*.md", "tests/test_english_contracts.py", "tests/test_repository_layout.py",
           "scripts/dev/workspace_moves.toml", "tests/test_move_to_workspace.py")
 MARKED = ("docs/spec.md", "README.md")
 BEGIN, END = "<!-- rl8-old-names:begin -->", "<!-- rl8-old-names:end -->"
 TABLES = ("scripts/dev/english_contracts.toml", "scripts/dev/english_names.toml")
+# Line marker (§13.1 item 3): only in the RL12 tests, only on lines whose old names all come from D129/D133.
+OLD_ENV_MARKER = "rl8: old-env-name"
+OLD_ENV_FILES = ("test_start_sync.py", "test_cli.py", "test_live_check.py", "test_encoding_service.py",
+                 "test_compose_contract.py")
 
 
 def _strings(value):
@@ -79,6 +85,12 @@ def old_name_findings(root, files):
                     found.append(f"{rel}:{number}: marker")
                 inside = BEGIN in line
                 continue
+            if OLD_ENV_MARKER in line:
+                in_tests = rel.startswith("tests/") or "/tests/" in rel
+                if not (in_tests and rel.rsplit("/", 1)[-1] in OLD_ENV_FILES and _old(line)
+                        and set(_old(line)) <= set(OLD_ENV)):
+                    found.append(f"{rel}:{number}: {OLD_ENV_MARKER}")
+                continue
             if not inside and _old(line):
                 found.append(f"{rel}:{number}: {_old(line)}")
     return found
@@ -95,6 +107,8 @@ def test_old_name_and_misplaced_marker_are_reported(tmp_path):
         "docs/spec.md": f"{BEGIN}\npanda-start\n{END}\npanda_data\n",
         "README.md": f"## Bedienung\n{BEGIN}\n{END}\n## Umstieg auf UPB Sync\n{BEGIN}\npanda_logs\n{END}\n",
         "notes.md": f"{BEGIN}\n{END}\n",
+        "services/sync/tests/test_cli.py": "PANDA_ROOT = 1  # rl8: old-env-name\npanda_sync = 1  # rl8: old-env-name\n",
+        "services/sync/src/cli.py": "PANDA_ROOT = 1  # rl8: old-env-name\n",
         "scripts/dev/english_names.toml": '[scope]\npython = ["src/panda_sync"]\n[paths]\n"src/panda_sync/a" = "b"\n',
     }
     for rel, text in files.items():
@@ -102,4 +116,5 @@ def test_old_name_and_misplaced_marker_are_reported(tmp_path):
         (tmp_path / rel).write_text(text, encoding="utf-8")
     assert old_name_findings(tmp_path, sorted(files)) == [
         "README.md:2: marker", "README.md:3: marker", "docs/spec.md:4: ['panda_data']", "notes.md:1: marker",
-        "notes.md:2: marker", "scripts/dev/english_names.toml: ['panda_sync']", "src/a.py:1: ['panda_sync']"]
+        "notes.md:2: marker", "scripts/dev/english_names.toml: ['panda_sync']", "services/sync/src/cli.py:1: rl8: old-env-name",
+        "services/sync/tests/test_cli.py:2: rl8: old-env-name", "src/a.py:1: ['panda_sync']"]

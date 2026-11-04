@@ -40,9 +40,9 @@ SIGNALS = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 EPILOG = """\
 Environment:
-  PANDA_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
-  PANDA_RUN_ID            optional technical log ID (16 lowercase hex digits)
-  PANDA_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
+  SYNC_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
+  SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
+  SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
 
 Exit codes:
   0  all areas complete
@@ -121,7 +121,7 @@ def _main(argv: list[str] | None) -> int:
     register = SecretRegister()
     try:
         arguments = _parser().parse_args(argv)
-        run_id = os.environ.get("PANDA_RUN_ID")
+        run_id = os.environ.get("SYNC_RUN_ID")
         if run_id is not None and re.fullmatch(r"[0-9a-f]{16}", run_id) is None:
             raise _CallError
         if arguments.course is not None and arguments.source != "panda":
@@ -132,7 +132,7 @@ def _main(argv: list[str] | None) -> int:
     except SystemExit as finish:  # --help
         return finish.code if isinstance(finish.code, int) else EXIT_USAGE
 
-    root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+    root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
     if not _directories_ready(root, register):
         return EXIT_USAGE
     # Never two syncs at once; the encoding service takes the lock only for one commit (plan Medien-zweistufig §5).
@@ -218,8 +218,8 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     credentials = None
     if any(q.needs_credentials for q in sources):
         try:
-            credentials = load_credentials(os.environ.get("PANDA_CREDENTIALS_FILE", DEFAULT_PATH), register,
-                                 format=os.environ.get("PANDA_CREDENTIALS_FORMAT", "file"))
+            credentials = load_credentials(os.environ.get("SYNC_CREDENTIALS_FILE", DEFAULT_PATH), register,
+                                 format=os.environ.get("SYNC_CREDENTIALS_FORMAT", "file"))
         except CredentialsMissing:
             log.event(level="error", error=ErrorCode.CREDENTIALS_MISSING)
             return EXIT_USAGE

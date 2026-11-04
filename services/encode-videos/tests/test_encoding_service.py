@@ -392,7 +392,7 @@ def test_failed_copy_main_destination_applies(creation):
 def root_main(tmp_path, monkeypatch):
     for name in ("data", "logs", "state"):
         (tmp_path / name).mkdir()
-    monkeypatch.setenv("PANDA_ROOT", str(tmp_path))
+    monkeypatch.setenv("SYNC_ROOT", str(tmp_path))
     return tmp_path
 
 
@@ -410,9 +410,9 @@ def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case)
     elif case == "argument":
         argv = ["irgendwas"]
     elif case == "speicher_text":
-        monkeypatch.setenv("PANDA_VIDEO_MAX_MIB", "viel")
+        monkeypatch.setenv("VIDEO_MAX_MIB", "viel")
     elif case == "speicher_null":
-        monkeypatch.setenv("PANDA_VIDEO_MAX_MIB", "0")
+        monkeypatch.setenv("VIDEO_MAX_MIB", "0")
     elif case == "logs_fehlt":
         (root_main / "logs").rmdir()
     else:
@@ -1113,3 +1113,16 @@ def test_service_state_with_old_code_starts_new_epoch_ec11(creation):
     assert d.tick() == 0
     assert creation.state_now()["epoche"] != epoch
     assert creation.state().kodierung == {}
+
+
+def test_video_max_mib_under_its_new_name_old_name_changes_nothing(root_main, monkeypatch):
+    """Plan repo-layout RL12 (D129, D133): VIDEO_MAX_MIB is checked; VIDEO_MAX_MIB is ignored."""
+    monkeypatch.setenv("VIDEO_MAX_MIB", "viel")
+    assert encoding_service.main([]) == 4
+    monkeypatch.delenv("VIDEO_MAX_MIB")
+    monkeypatch.setenv("PANDA_VIDEO_MAX_MIB", "viel")  # rl8: old-env-name
+    stopped = []
+    monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
+    monkeypatch.setattr(encoding_service.Service, "run", lambda self: stopped.append(1) or 0)
+    monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
+    assert encoding_service.main([]) == 0 and stopped == [1]

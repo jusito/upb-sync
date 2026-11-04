@@ -538,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
-    if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("PANDA_VIDEO_MAX_MIB", "2048")) is None:
+    if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("VIDEO_MAX_MIB", "2048")) is None:
         message.event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
     try:
@@ -546,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     except InvalidSetting as invalid:  # names the setting, never the value (plan ops-diagnostics §4.1)
         message.event(level="error", error=ErrorCode.INVALID_CALL, comparison=invalid.name)
         return EXIT_USAGE
-    root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+    root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
     if not _directories_ready(root, message) or not _state_ready(root, message):
         return EXIT_USAGE
     try:

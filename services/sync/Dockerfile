@@ -55,7 +55,7 @@ COPY --chmod=755 services/sync/scripts/live_check.py /usr/local/bin/upb-sync-liv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PANDA_ROOT=/srv/panda
+    SYNC_ROOT=/srv/panda
 WORKDIR /srv/panda
 COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit
 USER upb-sync

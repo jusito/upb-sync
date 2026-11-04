@@ -56,7 +56,7 @@ COPY --from=builder /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PANDA_ROOT=/srv/panda
+    SYNC_ROOT=/srv/panda
 WORKDIR /srv/panda
 COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit
 USER upb-sync

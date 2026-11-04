@@ -21,7 +21,7 @@ def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=
     duration = duration if duration is not None else info.duration
     timeout = 600 + duration if duration is not None else 14400
     try:
-        max_bytes = int(os.environ.get("PANDA_VIDEO_MAX_MIB", "2048")) * 1024 * 1024
+        max_bytes = int(os.environ.get("VIDEO_MAX_MIB", "2048")) * 1024 * 1024
     except ValueError:
         raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE) from None
     roots = (Path(root) / "state", Path(root) / "data")

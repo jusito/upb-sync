@@ -42,7 +42,7 @@ if os.environ.get('FAKE_BELEG'):
     from upb_sync_core.output.pilot_report import log_areas
     from upb_sync_core.secret.register import SecretRegister
     from upb_sync_core.run import Area, AreaStatus
-    run = os.environ['PANDA_RUN_ID']
+    run = os.environ['SYNC_RUN_ID']
     if os.environ['FAKE_BELEG'] == 'fremd':
         run = '0123456789abcdef'
     log = Log.open_in(Path('logs'), SecretRegister(), strict=True, stderr=io.StringIO(), run=run)
@@ -196,7 +196,7 @@ def test_f_child_goes_through_ram_check_before_requests(facade):
     p.chmod(0o755)
     result = subprocess.run([os.sys.executable, str(facade/'scripts/runtime/live_check.py'),
         '--source','panda','--course','980011'], capture_output=True, text=True, timeout=10,
-        env={**os.environ, 'PATH':str(facade/'bin')+os.pathsep+os.environ['PATH'], 'PANDA_VIDEO_MAX_MIB':'invalid'})
+        env={**os.environ, 'PATH':str(facade/'bin')+os.pathsep+os.environ['PATH'], 'VIDEO_MAX_MIB':'invalid'})
     assert result.returncode == 4
     assert json.loads(result.stdout)['complete'] is False
     assert not (facade/'aufrufe.json').exists()
@@ -253,7 +253,7 @@ def test_help_and_old_options_ec6(capsys):
     assert live_check.main(['--help']) == 0
     out = capsys.readouterr().out
     assert '--report REPORT' in out and '--course COURSE' in out
-    assert 'Environment:' in out and 'PANDA_ROOT' in out and 'PANDA_RUN_ID' in out and 'Exit codes:' in out
+    assert 'Environment:' in out and 'SYNC_ROOT' in out and 'SYNC_RUN_ID' in out and 'Exit codes:' in out
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]
     for args in (['--quelle', 'paul'], ['--source', 'uni-web', '--bericht', 'x']):
         assert live_check.main(args) == 4

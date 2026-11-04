@@ -11,7 +11,7 @@ from upb_sync_core.secret.register import SecretRegister
 
 
 def arguments(argv, env):
-    store = env.get('PANDA_VIDEO_MAX_MIB', '2048')
+    store = env.get('VIDEO_MAX_MIB', '2048')
     if re.fullmatch(r'[1-9][0-9]*', store) is None:
         raise ValueError
     int(store)
@@ -21,8 +21,8 @@ def arguments(argv, env):
             raise ValueError
     if argv:
         return list(argv)
-    quelle, kurs = env.get('PANDA_SOURCE', ''), env.get('PANDA_COURSE', '')
-    dry = env.get('PANDA_DRY_RUN', 'false')
+    quelle, kurs = env.get('SYNC_SOURCE', ''), env.get('PANDA_COURSE', '')
+    dry = env.get('SYNC_DRY_RUN', 'false')
     if quelle not in ('', 'panda', 'paul', 'uni-web') or dry not in ('true', 'false'):
         raise ValueError
     if kurs and (quelle != 'panda' or re.fullmatch(r'[1-9][0-9]*', kurs) is None):

@@ -33,7 +33,7 @@ def cli_run(tmp_path,testserver,quelle,dry=False,credentials=None):
     for path,name in [('/zv/3-3/studienorganisation/termine/','termine.html'),('/studium/paul-info/fristen-und-termine','fristen.html')]:testserver.route('GET','www.uni-paderborn.de',path,body=(F/'uniweb'/name).read_bytes())
     credentials=credentials or (secrets.token_urlsafe(24),secrets.token_urlsafe(24))
     file=tmp_path/'uni_credentials';file.write_text(credentials_text(credentials[0], credentials[1]))
-    env={**os.environ,'PANDA_ROOT':str(root),'PANDA_CREDENTIALS_FILE':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(TESTS)}
+    env={**os.environ,'SYNC_ROOT':str(root),'SYNC_CREDENTIALS_FILE':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(TESTS)}
     args=['--source',quelle] if quelle else []
     if dry:args.append('--dry-run')
     r=subprocess.run([sys.executable,'-c',CODE,*args],capture_output=True,env=env,timeout=30)

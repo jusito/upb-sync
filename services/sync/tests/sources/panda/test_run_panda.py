@@ -298,8 +298,8 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
         net.server.route('GET', HOST, '/mod/url/view.php', status=303,
                           header={'Location':'https://example.org/zulassiges-ziel'})
     (u.storage.root/'config').mkdir()
-    monkeypatch.setenv('PANDA_ROOT', str(u.storage.root))
-    monkeypatch.setenv('PANDA_RUN_ID', 'fedcba9876543210')
+    monkeypatch.setenv('SYNC_ROOT', str(u.storage.root))
+    monkeypatch.setenv('SYNC_RUN_ID', 'fedcba9876543210')
     monkeypatch.setattr(cli, 'load_credentials', lambda path, register, **kw: u.credentials)
     monkeypatch.setattr(cli, 'Transport', lambda: Transport(net.redirected))
     monkeypatch.setitem(cli.SOURCES, 'panda', lambda kurs: PandaSource(kurs=kurs, now=NOW))
@@ -351,7 +351,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
         spec = importlib.util.spec_from_file_location('live_check_probe', SYNC_SCRIPTS/'live_check.py')
         runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
         def source_run(args, root, run):
-            monkeypatch.setenv('PANDA_RUN_ID', run)
+            monkeypatch.setenv('SYNC_RUN_ID', run)
             return cli.main(['--source','panda','--course','980011'])
         monkeypatch.setattr(runner, '_source_run', source_run)
         monkeypatch.chdir(u.storage.root)

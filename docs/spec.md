@@ -449,7 +449,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 - **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus demselben
   Image mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
-  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und
+  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und
   `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt in festem Takt ab, kodiert
   streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.sperre`; eine zweite
   Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
@@ -489,15 +489,15 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 - Jeder `upb-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
-- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_SOURCE` (leer = alle), `PANDA_COURSE`
-  (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
-  `PANDA_VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
+- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle), `PANDA_COURSE`
+  (leer = keine Auswahl), `SYNC_DRY_RUN` (`true`/`false`, Standard `false`),
+  `VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
-  Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `PANDA_VIDEO_MAX_MIB`). Eine Änderung wirkt mit
+  Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `VIDEO_MAX_MIB`). Eine Änderung wirkt mit
   dem nächsten `docker compose up -d`, das den Dienst neu erstellt.
   Ungültige Auswahl, Boolean-, Speicher- oder Identitätswerte werden im Compose-Startadapter
   vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
@@ -524,21 +524,21 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Anführungszeichen bleiben literal. Die Vorlage erklärt diese Grammatik. Kein `env_file`: Die `.env` geht nie als
     Ganzes in einen Container, außer der Nutzer gibt das ausdrücklich frei.
   - **Jeder Dienst nur seine Einträge** (D114), einzeln über `environment:`. Variablen mit heutigem Compose-Standard
-    behalten ihn (`${PANDA_DRY_RUN:-false}`, `${PANDA_VIDEO_MAX_MIB:-2048}`, `${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
+    behalten ihn (`${SYNC_DRY_RUN:-false}`, `${VIDEO_MAX_MIB:-2048}`, `${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
     mit Paket 3 `${VIDEO_PRESET:-veryslow}`, `${VIDEO_THREADS:-auto}`); alle übrigen stehen als `${VAR:-}`. Jeder
     Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS` und seine `PANDA_*`-Werte, der Kodierdienst
-    `PANDA_VIDEO_MAX_MIB` und `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
+    `VIDEO_MAX_MIB` und `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
     alle geprüften Werte, die Initialisierung nur `SYNC_UID`/`SYNC_GID` als Argumente. Keine Compose-Secrets mit
     `environment`-Quelle: Sie scheitern mit `read_only: true` (Probe des Root, D113). `read_only` bleibt.
   - **Sichtbarkeit:** Die Werte stehen im Environment des Containers, also in `docker inspect` und
     `/proc/<pid>/environ`. Das sieht nur, wer Docker-Zugriff hat und die `.env` ohnehin lesen kann (vom Nutzer
     akzeptiert, D114). Nicht in Argumenten, Buildkontext oder Image.
-  - **Lader:** Der Sync liest mit `PANDA_CREDENTIALS_FORMAT=env` (ersetzt `operator-env` ohne Übergang, D68)
+  - **Lader:** Der Sync liest mit `SYNC_CREDENTIALS_FORMAT=env` (ersetzt `operator-env` ohne Übergang, D68)
     `IMT_USER` und `IMT_PASS` aus seiner Umgebung, trägt beide ins Register ein und entfernt sie danach aus
     `os.environ`. Leere Werte und Steuerzeichen werden vor Requests abgewiesen (`credentials_missing`).
     Anführungszeichen und Escapes wertet der Lader nicht mehr aus, das tut Compose beim Lesen der `.env`.
     Unterprozesse erhalten nie die Umgebung des Laufs (`ffmpeg` nur `PATH`). Der direkte CLI-Weg mit
-    `PANDA_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
+    `SYNC_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
   - **Keine Werte in Ausgaben:** Die Anwendung loggt und schreibt keinen Wert aus der Umgebung, weder in Logs,
     `state/`, Ablage noch Konsolenausgabe; Logzeilen tragen nur feste Werte (z. B. `host=dav` im Kalenderdienst).
   - **Nachweis:** Dass Compose Werte mit Sonderzeichen (`$$`, `\"`, `\\`, `#`, `'`, Leerzeichen, Umlaut) über
@@ -549,7 +549,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     kann das erkennen; die Vorlage verlangt deshalb `$$` für jedes Dollarzeichen (Plan calendar-sync R3).
   - **Umstieg:** Die `.env` bleibt unverändert; nur `compose.yaml` ändert sich, wirksam mit dem nächsten
     `docker compose up -d`. Overrides, die nur Volumes setzen (wie `compose.bind.yaml`), sind nicht betroffen. Ein
-    eigenes Override, das `uni_credentials` oder `PANDA_CREDENTIALS_FORMAT` setzt, muss diese Einträge entfernen.
+    eigenes Override, das `uni_credentials` oder `SYNC_CREDENTIALS_FORMAT` setzt, muss diese Einträge entfernen.
   - Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte. Fehlt die `.env`,
     gelten alle Werte als leer, und `validate-env` stoppt das Projekt. Aufgelöste Compose-Ausgaben
     (`docker compose config`, `docker inspect`) und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
@@ -558,7 +558,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
-    werden `IMT_USER`, `IMT_PASS`, `PANDA_SOURCE`, `PANDA_COURSE`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`,
+    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`, `SYNC_DRY_RUN`, `VIDEO_MAX_MIB`,
     `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, die zwei alten Auswahlvariablen aus D77 (Namen im Plan english-contracts §3.1;
     solange D88 sie nicht zurückbaut), `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`. Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
@@ -632,7 +632,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   den Logzeitstempeln; Bodytransfer und RAM-Spitze bleiben ohne Messung `not_measured`.
   Bereichsabschlüsse nutzen die vorhandene typisierte Log-Positivliste; Namen werden vor
   dem Loggen klassifiziert. Der Einstieg korreliert ein neues Log mit der ausschließlich
-  für diesen Container erzeugten `PANDA_RUN_ID` (16 kleine Hexziffern, ungeprüft → Exit 4).
+  für diesen Container erzeugten `SYNC_RUN_ID` (16 kleine Hexziffern, ungeprüft → Exit 4).
   Pflichtfelder/Quellregelzugehörigkeit und ein fester Abschluss mit tatsächlichen
   Request-/Ablehnungszahlen sichern den Gegenabgleich. `chain_ended` und
   `destination_read_only` sind geprüfte Nicht-Requests. Fehlende/ungültige Belege bleiben

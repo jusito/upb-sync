@@ -57,7 +57,7 @@ def job(root, unparsed: bytes, destination: str, since=TIME) -> str:
 
 
 def start(root, fake, *arguments):
-    env = {**os.environ, "PANDA_ROOT": str(root), "PATH": f"{fake.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env = {**os.environ, "SYNC_ROOT": str(root), "PATH": f"{fake.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
     return subprocess.Popen([sys.executable, "-c", START, *arguments], env=env, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
 

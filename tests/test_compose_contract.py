@@ -110,7 +110,7 @@ def test_encoding_service_without_net_secrets_and_submissions():
     assert service['read_only'] is True and service['cap_drop']==['ALL'] and 'cap_add' not in service
     assert service['security_opt']==['no-new-privileges:true'] and service['init'] is True
     assert service['user']==sync['user']
-    assert service['environment']=={'PANDA_VIDEO_MAX_MIB':'${PANDA_VIDEO_MAX_MIB:-2048}',
+    assert service['environment']=={'VIDEO_MAX_MIB':'${VIDEO_MAX_MIB:-2048}',
                                     'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
                                     'VIDEO_THREADS':'${VIDEO_THREADS:-auto}'}
     assert not {'secrets','configs','env_file','ports'} & service.keys()
@@ -125,9 +125,9 @@ def test_contract_names_and_transition_lock_ec5():
     c=_project()
     sync=c['services']['sync']
     env=sync['environment']
-    assert env['PANDA_SOURCE']=='${PANDA_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
     assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
-    assert env['PANDA_CREDENTIALS_FORMAT']=='operator-env'
+    assert env['SYNC_CREDENTIALS_FORMAT']=='operator-env'
     assert sync['secrets']==['uni_credentials'] and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/panda/config/deadline-rules.yaml'}]
     assert set(c['volumes'])=={'data','submissions','logs','state'}
@@ -137,10 +137,29 @@ def test_contract_names_and_transition_lock_ec5():
 
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
-    """Plan ops-diagnostics OD6: the sync never gets VIDEO_*; the template names both with their default."""
+    """Plan ops-diagnostics OD6: the sync never gets the encoder settings; the template names both with their default.
+    VIDEO_MAX_MIB (renamed by D129) is no encoder setting: the sync checks it as before."""
     c=_project()
     for name,service in c['services'].items():
         if name!='encode-videos':
-            assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
+            assert not any(k.startswith('VIDEO_') and k!='VIDEO_MAX_MIB' for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
     assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
+
+
+OLD_ENV=('PANDA_SOURCE','PANDA_DRY_RUN','PANDA_VIDEO_MAX_MIB','PANDA_ROOT','PANDA_RUN_ID','PANDA_CREDENTIALS_FILE','PANDA_CREDENTIALS_FORMAT')  # rl8: old-env-name
+
+
+def test_new_environment_names_only_rl12():
+    """Plan repo-layout RL12 (D129, D133): Compose passes no old name on; the template names only the new ones."""
+    c=_project()
+    sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
+    assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and sync['SYNC_DRY_RUN']=='${SYNC_DRY_RUN:-false}'
+    assert sync['VIDEO_MAX_MIB']==service['VIDEO_MAX_MIB']=='${VIDEO_MAX_MIB:-2048}'
+    assert sync['SYNC_CREDENTIALS_FORMAT']=='operator-env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    for name,definition in c['services'].items():
+        assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
+    template=(ROOT/'template.env').read_text()
+    assert not any(n in template for n in OLD_ENV)
+    for line in ('SYNC_SOURCE=','SYNC_DRY_RUN=false','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
+        assert line in template.splitlines()

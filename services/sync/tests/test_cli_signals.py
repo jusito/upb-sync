@@ -40,7 +40,7 @@ def _route(testserver, *, slow):
 
 
 def _env(root, testserver, **extra):
-    return {**os.environ, "PANDA_ROOT": str(root), "SIGNAL_TEST_PATH": str(TESTS),
+    return {**os.environ, "SYNC_ROOT": str(root), "SIGNAL_TEST_PATH": str(TESTS),
             "SIGNAL_TEST_PORT": str(testserver.port), "PYTHONDONTWRITEBYTECODE": "1", **extra}
 
 

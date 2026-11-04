@@ -15,17 +15,17 @@ def load():
 
 def test_selection_and_dry_run_or_explicit_arguments():
     start=load()
-    env={'PANDA_SOURCE':'panda','PANDA_COURSE':'980011','PANDA_DRY_RUN':'true'}
+    env={'SYNC_SOURCE':'panda','PANDA_COURSE':'980011','SYNC_DRY_RUN':'true'}
     assert start.arguments([],env)==['--source','panda','--course','980011','--dry-run']
     assert start.arguments(['--source','uni-web'],env)==['--source','uni-web']
     assert start.arguments([],{})==[]
 
 
 @pytest.mark.parametrize('env', [
-    {'PANDA_SOURCE':'bad'}, {'PANDA_COURSE':'0'}, {'PANDA_COURSE':'980011'},
-    {'PANDA_SOURCE':'paul','PANDA_COURSE':'980011'}, {'PANDA_DRY_RUN':'yes'},
-    {'PANDA_VIDEO_MAX_MIB':'0'}, {'PANDA_VIDEO_MAX_MIB':'-1'},
-    {'PANDA_VIDEO_MAX_MIB':'nan'}, {'PANDA_VIDEO_MAX_MIB':'1.5'},
+    {'SYNC_SOURCE':'bad'}, {'PANDA_COURSE':'0'}, {'PANDA_COURSE':'980011'},
+    {'SYNC_SOURCE':'paul','PANDA_COURSE':'980011'}, {'SYNC_DRY_RUN':'yes'},
+    {'VIDEO_MAX_MIB':'0'}, {'VIDEO_MAX_MIB':'-1'},
+    {'VIDEO_MAX_MIB':'nan'}, {'VIDEO_MAX_MIB':'1.5'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
 ])
 def test_invalid_environment(env):
@@ -35,7 +35,7 @@ def test_invalid_environment(env):
 
 @pytest.mark.parametrize('args', [[], ['--source','panda','--course','980011']])
 def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
-    start=load(); monkeypatch.setenv('PANDA_VIDEO_MAX_MIB','synthetic-invalid-secret')
+    start=load(); monkeypatch.setenv('VIDEO_MAX_MIB','synthetic-invalid-secret')
     def forbidden(*a): raise AssertionError('CLI trotz falscher RAM-Grenze')
     monkeypatch.setattr(start.os,'execvp',forbidden)
     assert start.main(args)==4
@@ -64,6 +64,30 @@ def test_empty_old_variables_are_allowed_ec5(monkeypatch):
     start = load()
     monkeypatch.setenv('PANDA_QUELLE', '')
     monkeypatch.setenv('PANDA_KURS', '')
+    called = []
+    monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
+    start.main([])
+    assert called == [('upb-sync', ['upb-sync'])]
+
+
+def test_new_environment_names_select_with_the_same_defaults():
+    """Plan repo-layout RL12 (D129, D133)."""
+    start = load()
+    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'SYNC_DRY_RUN': 'true', 'VIDEO_MAX_MIB': '512'}
+    assert start.arguments([], env) == ['--source', 'panda', '--course', '980011', '--dry-run']
+    assert start.arguments([], {'SYNC_DRY_RUN': 'false'}) == []
+    for env in ({'SYNC_SOURCE': 'bad'}, {'SYNC_DRY_RUN': 'yes'}, {'VIDEO_MAX_MIB': '0'}):
+        with pytest.raises(ValueError):
+            start.arguments([], env)
+
+
+def test_old_environment_names_change_nothing(monkeypatch):
+    """Plan repo-layout RL12 (D133): neither read nor recognized; the default of the new name applies, no exit 4."""
+    start = load()
+    old = {'PANDA_SOURCE': 'bad', 'PANDA_DRY_RUN': 'true', 'PANDA_VIDEO_MAX_MIB': '0'}  # rl8: old-env-name
+    assert start.arguments([], old) == []
+    for name, val in old.items():
+        monkeypatch.setenv(name, val)
     called = []
     monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
     start.main([])

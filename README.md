@@ -9,7 +9,7 @@ Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 1. `template.env` im Editor als lokale `.env` kopieren.
 2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
    Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
-   `PANDA_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
+   `SYNC_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
 3. Zuerst nur den Kodierdienst starten, dann den Pilot über `upb-sync-live-check` laufen lassen
    (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
@@ -31,7 +31,7 @@ Quellen. Weitere Läufe: `docker compose run --rm sync` (liefert den Prozesscode
 Codeaktualisierung baut derselbe Befehl mit Cache neu. Der Sync endet nach seinem Lauf, der
 Kodierdienst läuft weiter; `docker compose up` im Vordergrund endet deshalb nicht mehr von
 selbst. Ein Zeitplandienst ist noch nicht umgesetzt.
-Auch `PANDA_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
+Auch `SYNC_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
 vollständige Kursinventur und den globalen Kalender; die Kurs-ID begrenzt Kursinhalte.
 
 Reale Zugangsdaten nur selbst im Editor pflegen. `.env` und Sicherungen sind ignoriert
@@ -58,13 +58,13 @@ Bind-Mount desselben Hosts, nicht NFS/SMB).
 
 `encode-videos` läuft aus demselben Image, nicht-root mit derselben UID/GID, mit
 schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
-ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
+ohne `.env`, Secret und Regeldatei; nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
 kommen einzeln ins Environment (siehe Videos).
 Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt jede Minute die Warteschlange
 ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
 wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
 respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
-ungültige `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
+ungültige `VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
 `docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
 `encoding_service_missing` bzw. `encoding_service_silent`. Status: `docker compose ps`,
 `docker compose logs encode-videos` und die Zeile `encoding_state` im Sync-Log.
@@ -81,7 +81,7 @@ Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
 Die gesamte `.env` wird nur als readonly Datei-Secret eingebunden; ausschließlich die
 nichtgeheimen Auswahlwerte gehen einzeln ins Container-Environment. Der Zugangslader
 interpretiert nur `IMT_USER` und `IMT_PASS`, führt keinen Shellcode aus und löst keine
-Variablen auf. Der direkte CLI-Weg mit `PANDA_CREDENTIALS_FILE` und den UTF-8-Zeilen
+Variablen auf. Der direkte CLI-Weg mit `SYNC_CREDENTIALS_FILE` und den UTF-8-Zeilen
 `user=…`/`password=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
 Rohe Compose-Diagnosen sowie `config --environment` sind keine sicheren Berichte;
 keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
@@ -188,7 +188,7 @@ docker compose run --rm --entrypoint upb-sync-live-check sync --source uni-web
 
 Der Image-Einstieg startet genau ein `upb-sync-start`-Kind, verwirft dessen rohe stdout/stderr
 und verwendet die vorhandene strenge Logauswertung. Kein Neustart oder zusätzlicher Login.
-Eine frische `PANDA_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
+Eine frische `SYNC_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
 ungültige oder unvollständige Logs bestätigen keinen Erfolg. Quellfehler-/Signalstatus bleibt;
 ein Quellerfolg ohne gültigen Beleg wird 1. Der Pilot schreibt den globalen Monatskalender-
 Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
@@ -266,7 +266,7 @@ Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 `encode-videos` kodiert höchstens ein Video zugleich, in einen Arbeitsspeicherbereich (memfd),
 prüft die Ausgabe als MP4 und übernimmt sie unter der Ablagesperre nur, wenn Auftrag und
 SHA-256 der Rohquelle noch gelten; sonst verwirft er die Ausgabe. Danach löscht er die
-Rohdateien. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
+Rohdateien. `VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
 Kodierdienst; dessen Container braucht diese RAM-Menge plus Reserve. Zusätzlich werden die
 Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der Platte benötigt.
 Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.

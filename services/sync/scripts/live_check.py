@@ -31,8 +31,8 @@ def _course(val):
 
 EPILOG = """\
 Environment:
-  PANDA_ROOT  root with logs/, which the source run writes (default: .)
-  The source run (upb-sync-start) gets a fresh PANDA_RUN_ID; the report evaluates only its log.
+  SYNC_ROOT  root with logs/, which the source run writes (default: .)
+  The source run (upb-sync-start) gets a fresh SYNC_RUN_ID; the report evaluates only its log.
 
 Exit codes:
   0      source run and report complete
@@ -78,7 +78,7 @@ def _source_run(arguments, root, run):
         if received:
             return 128+received[0]
         # External output is not an evidence channel: never capture or pass it on.
-        with subprocess.Popen(command, cwd=root, env={**os.environ, 'PANDA_RUN_ID': run},
+        with subprocess.Popen(command, cwd=root, env={**os.environ, 'SYNC_RUN_ID': run},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
             if received:
                 process.send_signal(received[0])
@@ -106,7 +106,7 @@ def main(argv=None):
             report = evaluate(a.report, quelle=a.source, kurs=a.course)
             code = 0 if report['complete'] else 1
         else:
-            root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
+            root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
             before = _logs(root)
             run = new_run_id()
             code = _source_run(a, root, run)

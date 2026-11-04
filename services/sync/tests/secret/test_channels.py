@@ -133,7 +133,7 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
             header={"Content-Disposition": f'attachment; filename="{paul_session}.ics"'})
 
     variants = set().union(*(_variants(g) for g in all))
-    env = {**os.environ, "PANDA_ROOT": str(root), "PANDA_CREDENTIALS_FILE": str(credentials),
+    env = {**os.environ, "SYNC_ROOT": str(root), "SYNC_CREDENTIALS_FILE": str(credentials),
            "TESTSERVER_PORT": str(s.port), "PATH": f"{fake_bin}:{os.environ['PATH']}"}
     with Scanner(root, variants) as scanner:
         run = subprocess.run(
