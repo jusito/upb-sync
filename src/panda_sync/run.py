@@ -2,7 +2,8 @@
 
 0 = all areas complete; 1 = error or an area incomplete;
 2 = complete, but deletions deferred per H2/H3;
-4 = invalid call, missing secret or directories not prepared (addition, plan A-2).
+4 = invalid call, missing secret or directories not prepared (addition, plan A-2);
+128 + signal number = run stopped by SIGINT (130) or SIGTERM (143) (D72).
 """
 
 from dataclasses import dataclass
@@ -14,6 +15,14 @@ EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_DEFERRED = 2
 EXIT_USAGE = 4
+
+
+class RunAborted(BaseException):
+    """SIGTERM or SIGINT in the sync (D72): unwinds through the existing cleanup paths, never caught as an error."""
+
+    def __init__(self, signum: int):
+        self.signum = signum
+        super().__init__(signum)
 
 
 class AreaStatus(StrEnum):
