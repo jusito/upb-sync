@@ -99,9 +99,13 @@ def _log_aborted(log: Log, aborted: RunAborted) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # As the very first step, before the directory check and the lock wait (plan ops-diagnostics §4.6).
-    old_handlers = {number: signal.signal(number, _abort) for number in SIGNALS}
+    old_handlers = {}
     try:
+        # As the very first step, before the directory check and the lock wait (plan ops-diagnostics §4.6);
+        # inside the try, so a signal right after the first install ends the same way.
+        for number in SIGNALS:
+            old_handlers[number] = signal.getsignal(number)
+            signal.signal(number, _abort)
         return _main(argv)
     except RunAborted as aborted:  # before the log is open: only the line on stderr
         _log_aborted(Log.only_stderr(SecretRegister(), strict=False), aborted)
@@ -168,9 +172,11 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
         log.event(step="run_end", metric="exit_code", value=128 + aborted.signum, count=len(areas))
         return 128 + aborted.signum
     except BaseException as exception:
+        _ignore_signals()  # the run is ending: the internal_error line stays complete
         log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
         return EXIT_ERROR
     finally:
+        _ignore_signals()  # final cleanup like the end section: a signal here keeps the computed code
         untame_libraries()
         sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
         log.close()

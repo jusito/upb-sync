@@ -1695,7 +1695,7 @@ words = [
     "across", "bounded", "moodle", "whitespace",
     "intentional", "skipped",
     "assert", "driver", "ending", "getsignal", "ign", "ignored", "marked", "paused", "regular", "signum", "slow", "stopped", "touch",
-    "passes",
+    "fired", "installing", "passes",
     "answer", "called", "levels", "span", "german", "every", "spans", "dbfee", "golden", "halted", "layout", "variable", "variables",
     "aac", "aart", "abbrev", "abbreviation", "abc", "abort", "aborted", "aborts", "abs", "absolute",
     "acceptance", "accepts", "access", "acquire", "act", "action", "active", "activities", "activity",

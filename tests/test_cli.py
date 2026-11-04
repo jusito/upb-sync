@@ -450,3 +450,60 @@ def test_run_start_without_image_commit_is_unknown_od9(root, monkeypatch, tmp_pa
     _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
     assert cli.main(["--source", "uni-web"]) == 0
     assert _log(root)[0]["commit"] == "unknown"
+
+
+# Code review round 1 (OD-R3): signals at the edges of main and _with_lock.
+
+def test_signal_right_after_installing_the_handler_ends_with_143(root, monkeypatch, capsys):
+    """OD-R3 (a): a signal before main's try may not escape as an uncaught RunAborted."""
+    import signal
+
+    real = signal.signal
+    fired = []
+
+    def install(number, handler):
+        old = real(number, handler)
+        if handler is cli._abort and not fired:
+            fired.append(number)
+            handler(signal.SIGTERM, None)  # the signal arrives directly after the first install
+        return old
+
+    monkeypatch.setattr(signal, "signal", install)
+    assert cli.main(["--source", "uni-web"]) == 143
+    assert capsys.readouterr().err.splitlines() == ["[panda-sync][WARN] error=run_aborted comparison=sigterm"]
+    assert list((root / "logs").iterdir()) == []
+
+
+def test_signal_while_logging_an_internal_error_is_ignored(root, monkeypatch):
+    """OD-R3 (b): the run is already ending; the internal_error line stays the last word, exit 1."""
+    import os
+    import signal
+
+    def broken():
+        raise ValueError("synthetic")
+
+    def location(exception):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return "panda_sync.cli:_run"
+
+    monkeypatch.setattr(cli, "Context", broken)
+    monkeypatch.setattr(cli, "location_of", location)
+    assert cli.main(["--source", "uni-web"]) == 1
+    lines = _log(root)
+    assert lines[-1]["error"] == "internal_error" and not any(z.get("error") == "run_aborted" for z in lines)
+
+
+def test_signal_during_the_final_cleanup_keeps_the_exit_code(root, monkeypatch):
+    """OD-R3 (b): a signal in the finally of _with_lock keeps the computed code (here 4, credentials missing)."""
+    import os
+    import signal
+
+    untame = cli.untame_libraries
+
+    def cleanup():
+        os.kill(os.getpid(), signal.SIGTERM)
+        untame()
+
+    monkeypatch.setattr(cli, "untame_libraries", cleanup)
+    assert cli.main(["--source", "panda"]) == 4
+    assert any(z.get("error") == "credentials_missing" for z in _log(root))
