@@ -5,6 +5,9 @@ Commands:
   apply    validate the tables, move files, rewrite Python sources and text references
   check    report German identifiers and paths without a table entry, and unclassified words
   propose  print draft table entries for unmapped names (review them before use)
+  apply-contracts  rename external contracts (env, CLI, compose, log, report, error codes) from
+           english_contracts.toml (plan docs/plans/english-contracts.md §6)
+  check-contracts  report old contract names left in code, tests and docs
 
 Tables: english_names.toml (what is renamed) and english_words.toml (word glossary
 for check and propose). apply never guesses: it only uses english_names.toml.
@@ -709,15 +712,431 @@ def propose(root, t):
     return 0
 
 
+# ----------------------------------------------------------------------------------------------
+# External contracts (plan docs/plans/english-contracts.md §6): env, CLI, compose, log, report,
+# error codes. Separate table english_contracts.toml; commands apply-contracts, check-contracts.
+
+LOG_FACTORIES = ("only_stderr", "open_in")
+VALUE_TABLES = {"stufe": "log_values.level", "schritt": "log_values.step", "kennzahl": "log_values.metric",
+                "vergleich": "log_values.comparison", "level": "log_values.level", "step": "log_values.step",
+                "metric": "log_values.metric", "comparison": "log_values.comparison"}
+REWRITE_SECTIONS = ("env", "cli", "compose", "paths", "log_values.level", "log_values.step", "log_values.metric",
+                    "log_values.comparison", "report_keys", "values", "error_codes")
+TOKEN_SECTIONS = ("env", "cli", "compose", "paths")
+WORD_SECTIONS = ("log_fields", "log_values.level", "log_values.step", "log_values.metric", "log_values.comparison",
+                 "report_keys", "values", "error_codes")
+CONVENTIONS = {"env": r"PANDA_[A-Z0-9_]+", "cli": r"--[a-z][a-z0-9-]*", "log_fields": r"[a-z][a-z0-9_]{0,39}",
+               "log_values.level": r"[a-z][a-z0-9_]{0,39}", "log_values.step": r"[a-z][a-z0-9_]{0,39}",
+               "log_values.metric": r"[a-z][a-z0-9_]{0,39}", "log_values.comparison": r"[a-z][a-z0-9_]{0,39}",
+               "error_codes": r"[a-z][a-z0-9_]{0,39}", "report_keys": r"[a-z][a-z0-9_]{0,39}"}
+MD_CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
+STEP_TARGETS = {"step", "comparison", "schritt", "vergleich"}
+
+
+@dataclass
+class Contracts:
+    python_dirs: list
+    text_globs: list
+    exclude: set
+    receivers: set
+    reader_files: set
+    value_calls: set
+    sections: dict
+    collisions: set
+    keep: list
+    protected: list
+    embedded: list
+    german: dict
+
+    def rule1(self):
+        """Whole-literal map (rule 1): every rewrite section except collision names."""
+        merged = {}
+        for name in REWRITE_SECTIONS:
+            for old, new in self.sections[name].items():
+                if old not in self.collisions and old != new:
+                    merged[old] = new
+        return merged
+
+    def all_old(self, *, collisions):
+        names = {}
+        for name in (*REWRITE_SECTIONS, "log_fields"):
+            for old, new in self.sections[name].items():
+                if old != new and (collisions or old not in self.collisions):
+                    names.setdefault(old, new)
+        return names
+
+    def kept(self, rel):
+        return {k["name"] for k in self.keep if k["file"] == rel}
+
+
+def load_contracts(path, names, words_file):
+    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    words = tomllib.loads(Path(words_file).read_text(encoding="utf-8"))
+    scope = data["scope"]
+
+    def section(name):
+        node = data
+        for part in name.split("."):
+            node = node.get(part, {})
+        return dict(node)
+    return Contracts(
+        python_dirs=scope["python"], text_globs=scope["text"], exclude=set(scope["exclude"]),
+        receivers=set(scope["log_receivers"]), reader_files=set(scope["log_reader_files"]),
+        value_calls=set(scope["log_value_calls"]),
+        sections={n: section(n) for n in (*REWRITE_SECTIONS, "log_fields")},
+        collisions=set(data.get("collisions", {}).get("names", [])), keep=list(data.get("keep", [])),
+        protected=list(data.get("protected_tokens", {}).get("tokens", [])),
+        embedded=[{"file": map_path(r["file"], names), "marker": r["marker"]} for r in names.embedded_code],
+        german=dict(words.get("german", {})),
+    )
+
+
+def validate_contracts(c):
+    errors = []
+    for name, table in c.sections.items():
+        pattern = CONVENTIONS.get(name)
+        seen = {}
+        for old, new in table.items():
+            if pattern and not re.fullmatch(pattern, new):
+                errors.append(f"convention: [{name}] {old} = {new}")
+            if old != new and new in table:
+                errors.append(f"chain: [{name}] {old} = {new}, but {new} is renamed too")
+            if new in seen and seen[new] != old and new != old and seen[new] != new:
+                errors.append(f"not unique: [{name}] {seen[new]} and {old} -> {new}")
+            seen.setdefault(new, old)
+    targets = {}
+    for name in (*REWRITE_SECTIONS, "log_fields"):
+        for old, new in c.sections[name].items():
+            if targets.setdefault(old, new) != new and old not in c.collisions:
+                errors.append(f"two targets without [collisions]: {old} -> {targets[old]}, {new}")
+    return errors
+
+
+def _docstring_starts(src):
+    starts = set()
+    for node in ast.walk(src.tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and _string_constants(first.value):
+                starts.add(src.node_start(first.value))
+    return starts
+
+
+def _value_strings(expr):
+    """String literals that are the value: the expression itself or the branches of a conditional."""
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return [expr]
+    if isinstance(expr, ast.IfExp):
+        return _value_strings(expr.body) + _value_strings(expr.orelse)
+    return []
+
+
+def _log_calls(tree, rel, c):
+    """Calls whose keywords are log fields (plan §6.1, review L3)."""
+    calls = []
+
+    def visit(node, classes):
+        for child in ast.iter_child_nodes(node):
+            visit(child, classes + [child.name] if isinstance(child, ast.ClassDef) else classes)
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            return
+        recv, attr = node.func.value, node.func.attr
+        if attr == "event":
+            if (isinstance(recv, ast.Name) and recv.id in c.receivers) \
+                    or (isinstance(recv, ast.Attribute) and recv.attr in c.receivers) \
+                    or (isinstance(recv, ast.Call) and isinstance(recv.func, ast.Attribute)
+                        and recv.func.attr in LOG_FACTORIES and getattr(recv.func.value, "id", None) == "Log") \
+                    or (isinstance(recv, ast.Name) and recv.id == "self" and "Log" in classes
+                        and rel.endswith("output/log.py")):
+                calls.append(node)
+        elif attr == "_log_event" and getattr(recv, "id", None) == "self" and rel.endswith("net/client.py"):
+            calls.append(node)
+    visit(tree, [])
+    return calls
+
+
+def _plain_body(tok):
+    """Literal content of a plain string token, or None (bytes, f-strings, escapes)."""
+    match = STRING.match(tok.string)
+    prefix, quote = match.group(1), match.group(2)
+    if "b" in prefix.lower():
+        return None
+    body = tok.string[len(prefix) + len(quote):-len(quote)]
+    try:
+        return body if ast.literal_eval(tok.string) == body else None
+    except (ValueError, SyntaxError):
+        return None
+
+
+def _requote(tok, new):
+    match = STRING.match(tok.string)
+    return match.group(1) + match.group(2) + new + match.group(2)
+
+
+def rewrite_contracts_python(src, c, rel):
+    rule1, fields = c.rule1(), c.sections["log_fields"]
+    kept = c.kept(rel)
+    docstrings = _docstring_starts(src)
+    edits, handled = {}, set()
+    for call in _log_calls(src.tree, rel, c):
+        for kw in call.keywords:
+            if kw.arg is None:
+                continue
+            if kw.arg in fields and fields[kw.arg] != kw.arg:
+                edits[src.node_start(kw)] = fields[kw.arg]
+            if kw.arg not in VALUE_TABLES:
+                continue  # other fields: their values follow rule 1
+            table = c.sections[VALUE_TABLES[kw.arg]]
+            for const in _value_strings(kw.value):
+                handled.add(src.node_start(const))
+                if const.value in table:
+                    edits[src.node_start(const)] = ("string", table[const.value])
+    embedded = [r["marker"] for r in c.embedded if r["file"] == rel]
+    out = []
+    for tok in src.tokens:
+        new = None
+        if tok.start in edits:
+            new = edits[tok.start]
+            new = _requote(tok, new[1]) if isinstance(new, tuple) else new
+        elif tok.type == tokenize.STRING and tok.start not in docstrings and tok.start not in handled:
+            body = _plain_body(tok)
+            if body is not None and body in rule1 and body not in kept:
+                new = _requote(tok, rule1[body])
+            elif body is not None and any(m in body for m in embedded):
+                try:
+                    inner = rewrite_contracts_python(Source(body, rel, tolerant=True), c, rel)
+                except (SyntaxError, tokenize.TokenError):
+                    inner = body
+                new = _requote(tok, inner) if inner != body else None
+        if new is not None and new != tok.string:
+            out.append((src.offset(*tok.start), src.offset(*tok.end), new))
+    text = src.text
+    for start, end, new in sorted(out, reverse=True):
+        text = text[:start] + new + text[end:]
+    return text
+
+
+def _token_re(name):
+    return re.compile(r"(?<![\w./-])" + re.escape(name) + r"(?![\w-])")
+
+
+def rewrite_contracts_text(text, c, rel):
+    masks = {f"\x00{i}\x00": token for i, token in enumerate(c.protected)}
+    for mask, token in masks.items():
+        text = text.replace(token, mask)
+    kept = c.kept(rel)
+    for name in TOKEN_SECTIONS:
+        for old, new in c.sections[name].items():
+            if old == new or old in kept:
+                continue
+            if old.startswith(" "):
+                text = re.sub(r"(?m)^" + re.escape(old) + r"$", new, text)
+            else:
+                text = _token_re(old).sub(new, text)
+    if rel.endswith(".md"):
+        words = {old: new for name in WORD_SECTIONS for old, new in c.sections[name].items()
+                 if old != new and old not in c.collisions}
+
+        def code(m):
+            span = m.group(0)
+            for old, new in words.items():
+                span = _token_re(old).sub(new, span)
+            return span
+        text = MD_CODE.sub(code, text)
+    for mask, token in masks.items():
+        text = text.replace(mask, token)
+    return text
+
+
+def _contract_files(root, c):
+    python = [rel for d in c.python_dirs for rel in (
+        p.relative_to(root).as_posix() for p in sorted((root / d).rglob("*.py")) if "__pycache__" not in p.parts)
+        if rel not in c.exclude]
+    text = [p.relative_to(root).as_posix() for g in c.text_globs for p in sorted(root.glob(g))]
+    return python, [rel for rel in text if rel not in c.exclude]
+
+
+def apply_contracts(root, c, names):
+    errors = validate_contracts(c)
+    if errors:
+        raise TableError("\n".join(errors))
+    python, text = _contract_files(root, c)
+    written = 0
+    for rel in python:
+        path = root / rel
+        old = path.read_text(encoding="utf-8")
+        new = rewrite_contracts_python(Source(old, rel), c, rel)
+        if new != old:
+            path.write_text(new, encoding="utf-8")
+            written += 1
+    for rel in text:
+        path = root / rel
+        old = path.read_text(encoding="utf-8")
+        new = rewrite_contracts_text(old, c, rel)
+        if new != old:
+            path.write_text(new, encoding="utf-8")
+            written += 1
+    moved = 0
+    for old, new in c.sections["paths"].items():
+        if (root / old).exists() and not (root / new).exists():
+            (root / old).rename(root / new)
+            moved += 1
+    print(f"apply-contracts: {written} files rewritten, {moved} paths moved", file=sys.stderr)
+
+
+def _log_places(src, c, rel):
+    """String constants at log places: log keyword values, step/comparison assignments,
+    arguments of log value calls, MediaError(step=...)."""
+    places = []
+    for call in _log_calls(src.tree, rel, c):
+        for kw in call.keywords:
+            places += _value_strings(kw.value)
+    for node in ast.walk(src.tree):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", getattr(t, "attr", None)) in STEP_TARGETS
+                                                for t in node.targets):
+            places += _value_strings(node.value)
+        elif isinstance(node, ast.Call):
+            callee = _callee(node)
+            if callee in c.value_calls:
+                for a in node.args:
+                    places += _value_strings(a)
+            if callee == "MediaError":
+                places += [v for kw in node.keywords if kw.arg in STEP_TARGETS for v in _value_strings(kw.value)]
+    return places
+
+
+def _german_value(value, c, known):
+    return value not in known and any(
+        c.german.get(w.lower()) or c.german.get(w.lower().translate(UMLAUTS)) for w in split_words(value))
+
+
+def contract_findings_python(src, c, rel):
+    found = []
+    old_all, old_plain = c.all_old(collisions=True), c.all_old(collisions=False)
+    fields = [o for o, n in c.sections["log_fields"].items() if o != n]
+    compact = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, fields)) + r")=")
+    partial = [o for n in ("env", "compose", "paths") for o, v in c.sections[n].items() if o != v and not o.startswith(" ")]
+    known = {k for t in c.sections.values() for pair in t.items() for k in pair}
+    docstrings = _docstring_starts(src)
+    reader = rel in c.reader_files
+    places = {src.node_start(n) for n in _log_places(src, c, rel)}
+    embedded = [r["marker"] for r in c.embedded if r["file"] == rel]
+    for call in _log_calls(src.tree, rel, c):
+        for kw in call.keywords:
+            if kw.arg in fields:
+                found.append(("log-keyword", kw.arg, kw.lineno))
+    for tok in src.tokens:
+        if tok.type == tokenize.FSTRING_MIDDLE:
+            for m in compact.finditer(tok.string):
+                found.append(("compact-field", m.group(1), tok.start[0]))
+            found += [("partial", o, tok.start[0]) for o in partial if o in tok.string]
+            continue
+        if tok.type != tokenize.STRING or tok.start in docstrings:
+            continue
+        body = _plain_body(tok)
+        if body is None:
+            continue
+        line = tok.start[0]
+        if body in old_plain:
+            found.append(("old-literal", body, line))
+        elif body in old_all and (reader or tok.start in places):
+            found.append(("reader-literal" if reader else "log-value", body, line))
+        elif tok.start in places and _german_value(body, c, known):
+            found.append(("german-value", body, line))
+        found += [("compact-field", m.group(1), line) for m in compact.finditer(body)]
+        found += [("partial", o, line) for o in partial if o in body and body != o]
+        if any(m in body for m in embedded) and "\\" not in body:
+            try:
+                inner = contract_findings_python(Source(body, rel, tolerant=True), c, rel)
+            except (SyntaxError, tokenize.TokenError):
+                inner = []
+            found += [(k, n, line) for k, n, _ in inner]
+    if rel.endswith("output/errors.py"):
+        for node in ast.walk(src.tree):
+            if isinstance(node, ast.ClassDef) and node.name == "ErrorCode":
+                for stmt in node.body:
+                    if isinstance(stmt, ast.Assign):
+                        for v in _value_strings(stmt.value):
+                            if _german_value(v.value, c, known):
+                                found.append(("german-value", v.value, v.lineno))
+    if rel.startswith("tests/"):
+        names = {o for n in ("log_fields", "report_keys") for o, v in c.sections[n].items() if o != v}
+        for node in ast.walk(src.tree):
+            consts = []
+            if isinstance(node, ast.Compare) and any(isinstance(o, (ast.In, ast.NotIn)) for o in node.ops):
+                consts = _string_constants(node.left)
+            elif isinstance(node, ast.Subscript):
+                consts = _string_constants(node.slice)
+            elif isinstance(node, ast.Call) and _callee(node) == "get" and node.args:
+                consts = _string_constants(node.args[0])
+            found += [("test-presence", k.value, k.lineno) for k in consts if k.value in names]
+    return found
+
+
+def contract_findings_text(text, c, rel):
+    for token in c.protected:
+        text = text.replace(token, "\x00")
+    found = []
+    kept = c.kept(rel)
+    for name in TOKEN_SECTIONS:
+        for old, new in c.sections[name].items():
+            if old == new or old in kept:
+                continue
+            pattern = re.compile(r"(?m)^" + re.escape(old) + r"$") if old.startswith(" ") else _token_re(old)
+            found += [("old-token", old.strip(), text.count("\n", 0, m.start()) + 1) for m in pattern.finditer(text)]
+    if rel.endswith(".md"):
+        words = [old for name in WORD_SECTIONS for old, new in c.sections[name].items()
+                 if old != new and old not in c.collisions]
+        for m in MD_CODE.finditer(text):
+            for old in words:
+                if _token_re(old).search(m.group(0)):
+                    found.append(("old-token", old, text.count("\n", 0, m.start()) + 1))
+    return found
+
+
+def check_contracts(root, c, names):
+    errors = validate_contracts(c)
+    if errors:
+        raise TableError("\n".join(errors))
+    python, text = _contract_files(root, c)
+    found = []
+    for rel in python:
+        src = Source((root / rel).read_text(encoding="utf-8"), rel)
+        found += [(rel, *f) for f in contract_findings_python(src, c, rel)]
+    for rel in text:
+        found += [(rel, *f) for f in contract_findings_text((root / rel).read_text(encoding="utf-8"), c, rel)]
+    counts = {}
+    for rel, kind, name, line in found:
+        counts[(rel, name)] = counts.get((rel, name), 0) + 1
+    report = []
+    for k in c.keep:
+        n = counts.get((k["file"], k["name"]), 0)
+        if n != k["count"]:
+            report.append(f"keep-count {k['file']} {k['name']}: expected {k['count']}, found {n}")
+    kept = {(k["file"], k["name"]) for k in c.keep}
+    report += [f"{kind} {rel}:{line} {name}" for rel, kind, name, line in found if (rel, name) not in kept]
+    for line in report:
+        print(line)
+    print(f"check-contracts: {len(report)} findings", file=sys.stderr)
+    return 1 if report else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("apply", "check", "propose"))
+    parser.add_argument("command", choices=("apply", "check", "propose", "apply-contracts", "check-contracts"))
     parser.add_argument("--root", type=Path, default=HERE.parents[1], help="repository root (default: this repo)")
     parser.add_argument("--names", type=Path, default=HERE / "english_names.toml")
     parser.add_argument("--words", type=Path, default=HERE / "english_words.toml")
+    parser.add_argument("--contracts", type=Path, default=HERE / "english_contracts.toml")
     args = parser.parse_args(argv)
     try:
         tables = load_tables(args.names, args.words)
+        if args.command in ("apply-contracts", "check-contracts"):
+            contracts = load_contracts(args.contracts, tables, args.words)
+            if args.command == "apply-contracts":
+                apply_contracts(args.root.resolve(), contracts, tables)
+                return 0
+            return check_contracts(args.root.resolve(), contracts, tables)
         if args.command == "apply":
             apply(args.root.resolve(), tables)
             return 0

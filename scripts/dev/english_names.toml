@@ -4,7 +4,7 @@
 [scope]
 python = ["src", "tests", "scripts"]
 text = ["README.md", "docs/*.md", "docs/plans/*.md", "pyproject.toml"]
-exclude = ["scripts/dev/rename_to_english.py", "tests/test_rename_to_english.py"]
+exclude = ["scripts/dev/rename_to_english.py", "tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
 module_roots = ["src", "tests", ""]  # "": repository root (`import tests.x`)
 first_party = ["panda_sync", "hilfen"]
 path_prefixes = ["", "src/", "src/panda_sync/", "tests/"]
