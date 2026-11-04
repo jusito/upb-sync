@@ -638,3 +638,27 @@ def test_complete_source_cache_with_a_marker_is_rejected(net, loader):
         l.load(url, 1, destination)
     assert info.value.comparison == "moodle_page" and _no_parts(a, l) and not destination.exists()
     assert r.part == part
+
+
+# Code review round 1 (OD-R1): the lookbehind of `M.cfg =` keeps its context across a chunk boundary.
+
+@pytest.mark.parametrize("offset", [65408, 65408 + 65536, 65536 - 1, 65536, 65408 - 1, 65408 + 1])
+def test_system_cfg_at_a_window_start_is_no_moodle_page(tmp_path, offset):
+    from panda_sync.media.download import moodle_page
+
+    path = tmp_path / "index.html"
+    path.write_bytes(b"<" * (offset - len(b"syste")) + b"system.cfg = 1;" + b">" * 70000)
+    assert path.read_bytes().index(b"m.cfg") == offset
+    assert moodle_page(path) is False
+    path.write_bytes(b"<" * offset + b"M.cfg = 1;" + b">" * 70000)
+    assert moodle_page(path) is True
+
+
+def test_system_cfg_at_offset_65408_is_kept_through_the_loader(net, loader):
+    l, a = loader
+    body = b"<" * (65408 - 5) + b"system.cfg = 1;" + b">" * 70000
+    url = html_route(net, "index.html", body)
+    destination = a.root / "data/ordner/index.html"
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == body

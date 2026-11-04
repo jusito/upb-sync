@@ -77,9 +77,10 @@ def moodle_page(path: Path) -> bool:
     rest = b""
     for chunk in read(path):
         window = rest + chunk.lower()
-        if _MOODLE_PAGE.search(window):
+        # From the second window on, its first byte is only lookbehind context for the `M.cfg` assignment.
+        if _MOODLE_PAGE.search(window, 1 if rest else 0):
             return True
-        rest = window[-_OVERLAP:]
+        rest = window[-(_OVERLAP + 1):]
     return False
 
 
