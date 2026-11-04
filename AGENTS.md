@@ -135,9 +135,14 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
   `.local/agents/har-redacted/` und `.local/agents/samples/` arbeiten.
 - Zugangsdaten und Tokens nie in Dateien im Repository, auch nicht unter
   `.local/agents/`. Enge Ausnahme (Nutzer 2026-10-28, D57): Der Operator darf
-  seine IMT-Zugangsdaten selbst in der ignorierten lokalen `.env` als
+  seine IMT- und DAV-Zugangsdaten (`DAV_PASSWORD`) selbst in der ignorierten lokalen `.env` als
   Startkonfiguration pflegen. Agenten lesen, erzeugen oder ändern darin keine
   echten Zugangsdaten. Die Datei und ihre Sicherungskopien werden weder
-  versioniert noch in den Buildkontext aufgenommen. Diese Eingabe erlaubt
+  versioniert noch in den Buildkontext aufgenommen. Weg nach D112 und D114, ab
+  Schritt 1 des Plans calendar-sync (bis dahin, und als Rückfall, falls dessen
+  Docker-Gate scheitert, der Mount der ganzen `.env` nach D57): Jeder Dienst
+  erhält nur seine Einträge einzeln als Umgebungsvariable über `environment:`;
+  kein Mount der ganzen `.env`, kein `env_file`. Die Anwendung loggt und
+  schreibt keine Werte aus der Umgebung. Diese Eingabe erlaubt
   keine Secret-Schreibzugriffe der Anwendung in Ablage, Logs oder `state/`.
 - Heruntergeladene Kursinhalte nicht versionieren.

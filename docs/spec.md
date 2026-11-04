@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -10,6 +10,9 @@ Ein Container (`sync`) läuft per Docker Compose auf einem eigenen Server. Er st
 zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den Stand in die Ablage.
 Daneben läuft dauerhaft der netzlose Kodierdienst (`encode-videos`, D58–D60): Er kodiert die vom Sync
 unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in die Ablage (§5.2, §6).
+Ebenso dauerhaft läuft der Kalenderdienst (`calendar-sync`, D96–D108, Nachtrag 2026-11-04). Er liest die
+Terminbestände der Ablage und gleicht einen Kalender auf dem DAV-Server des Nutzers damit ab (§5.5, §6). Er ist
+das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
@@ -17,6 +20,7 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
 | PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | sonntags |
 | Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | sonntags |
 | Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
+| Ziel: Kalender (CalDAV, Radicale des Nutzers) | alle Termine der Terminbestände, gelesen aus der maßgeblichen Kopie `state/events/<key>.json` von `events.json`/`timetable.json` (§4.1, §5.5) | nach jedem Sync, sonst stündlich |
 
 ## 2. Garantien
 
@@ -34,20 +38,28 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
    Boost-Union-Menü-Merker, D45); verboten bleibt, was einer Handlung des Nutzers entspricht
    oder andere Personen betrifft. Leere technische Datensätze ohne Inhalt, etwa ein leerer
    Abgabedatensatz einer Gruppe, gelten als technisch (D47). Solche Funde stehen nur im Log und in der Fundtabelle.
+   „Nur lesen“ gilt für alle Quellen. Das einzige System, auf das panda schreibt, ist der Kalender auf dem
+   DAV-Server des Nutzers, den der Kalenderdienst anlegt oder übernimmt und ganz abgleicht (D98, §5.5).
 2. **Eine Netzwerkgrenze.** Jeder Request, auch aus `yt-dlp`, wird vor dem Senden gegen
    [request-policy.md](request-policy.md) geprüft; Standard ist Ablehnen. Die Policy ist Teil
    des Sicherheitsvertrags, jede Änderung ist reviewpflichtig. `ffmpeg` hat kein Netzwerk;
-   ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht.
+   ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht. Sync und Kalenderdienst haben
+   disjunkte Regelsätze (request-policy.md §2.7, D108): Der Kalenderdienst sendet nur K1–K5 an den
+   konfigurierten DAV-Host, nie an PANDA, PAUL, ViMP, Uni-Web oder YouTube; der Sync sendet nie an den DAV-Host.
 3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, versionierten Dateien, Fehlermeldungen,
    Dateinamen oder Anwendungskonsolenausgabe, auch nicht kodiert (§7.1). Einzige lokale
-   Eingabeausnahme ist die vom Operator gepflegte ignorierte `.env` (§6, D57). Secrets sind: Passwörter, Cookies,
+   Eingabeausnahme ist die vom Operator gepflegte ignorierte `.env` (§6, D57; Weg in die Container ab D112/D114). Secrets sind: Passwörter, Cookies,
    `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
-   ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links.
+   ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links, `DAV_PASSWORD` und der daraus
+   gebildete Basic-Wert (D102; `DAV_SERVER` und `DAV_USER` sind keine Secrets). Ab D114 stehen IMT- und
+   DAV-Zugangsdaten als Umgebungsvariablen im jeweiligen Container und sind damit für Docker-Berechtigte über
+   `docker inspect` und `/proc/<pid>/environ` sichtbar; das hat der Nutzer akzeptiert. Die Anwendung loggt und
+   schreibt keine Werte aus der Umgebung.
 4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
    sind `submissions/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
    Bei Videos geschieht das zeitversetzt über den Kodierdienst (Vertragsänderung D58, §5.2).
 5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
-   vollständig gelesenen Bestand fehlt (§5.1).
+   vollständig gelesenen Bestand fehlt (§5.1). Das gilt auch für den Kalender (§5.5, D106).
 6. **Stabile Identität:** Ordner, Dateien und Termine werden über Quell-IDs erkannt, nie über
    Namen, Titel oder Zeitpunkte. Namen in der Ablage tragen keine IDs; die Zuordnung Quell-ID → Pfad
    steht im Manifest unter `state/` (§4, Nachtrag Paket 4). Nur ohne State (Erstlauf, verlorener State)
@@ -195,6 +207,8 @@ logs/  state/                               state/state.json mit Manifest
 `faculty-kw`, `teaching-units`), `location` (Raum laut Quelle, z. B. PAUL `LOCATION`), `course`,
 `paul_course_number`, `activity`, `related` und `url` (nur nach §7.1). Unbekannte Felder und andere Versionen
 werden abgelehnt. `events.json` ist die Schnittstelle für den Kalender; `events.md` ist nur eine Lesefassung.
+Der Kalenderdienst liest die bytegleiche, maßgebliche Kopie `state/events/<key>.json`, nicht die Datei in `data/`
+(§5.5, D101).
 Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 
 ### 4.2 Termin-Identität
@@ -359,6 +373,49 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 | 5 | in `unzugeordnet/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
 | 6 | sicher einem älteren Semester zugeordnet oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen |
 
+### 5.5 Kalender (Nachtrag 2026-11-04, D96–D108; Vertragsänderung zu Garantie 1 und 2)
+
+Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen nach Paket 4.
+
+- **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>panda/` auf dem DAV-Server aus
+  `DAV_SERVER`. Er enthält je Termin aller gültigen Bestände `course-<id>`, `general-<sem>` und `timetable-<sem>`
+  eine Ressource mit einem `VEVENT`. Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
+  Jede andere Ressource darin wird gelöscht, nur nach den Regeln unten. Andere Collections des Kontos bleiben
+  unberührt.
+- **Finden (D103):** `current-user-principal` auf `DAV_SERVER`, ersatzweise `/.well-known/caldav`, dann
+  `calendar-home-set` (RFC 6764, 5397, 4791). Fehlt der Kalender, legt MKCALENDAR ihn an; ist er ein Kalender, wird
+  er übernommen. Sonst endet die Runde mit Fehler, ohne Schreiben.
+- **Abbildung (D104):** Ressourcenname und UID aus `sha256` über Bestandsschlüssel und Termin-ID (stabil nach
+  Garantie 6). `time-point` mit `TZID=Europe/Berlin` und fester `VTIMEZONE`; eine mehrdeutige Ortszeit meint wie in
+  §4.3 das erste Auftreten (RFC 5545 §3.3.5). `date` ganztägig mit `DTEND` = `end` + 1 Tag. Text nur aus `title`,
+  `location`, `url` und Namen und Links aus dem Manifest, also aus Feldern, die der Sync unter dem Register und mit
+  der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen. Links nur kanonisch nach §7.1.
+- **Abgleich (D105):** Liste per PROPFIND `Depth: 1` mit `getetag`; Anlegen mit `If-None-Match: *`, Ändern und
+  Löschen nur mit `If-Match` des Listen-ETags; 412 führt zu einer neuen Runde. Gleicher Inhalt → kein Request.
+- **Vollständigkeit (D106):** Ein Termin verschwindet aus einem Bestand nur nach vollständigem Lesen seiner
+  Intervalle (§5.3). Der Dienst übernimmt diese Entscheidung und braucht keine eigene Bereichsmarke. Zusätzlich
+  gilt:
+  - Eigene Ressourcen erkennt er am Namen (`<32 hex>.ics`), auch ohne seinen Dienststand.
+  - Der Sync vermerkt in `runs` je Lauf den Umfang `scope` (D117): `full` ohne Quellen- und Kursauswahl, sonst `partial`;
+    ein Eintrag ohne `scope` gilt als `partial`.
+  - Ohne Lauf mit Exit 0 und `scope: full` in `runs` löscht er nichts (Erstlauf, verlorener State, nur Pilot- oder
+    Einzelquellenläufe). Ein Pilot gibt also auch im Kalender keine Löschung frei (§6).
+  - Ist `state.json` nicht verfügbar oder in Umstellung, gibt es keine Runde.
+  - Ist ein Bestand ungültig, löscht er nichts.
+  - Bricht der eigene Bestand um ≥ 50 % und ≥ 3 ein, fehlt ein Bestand oder ist er leer, oder ist die Soll-Menge
+    leer, wird die Löschung zurückgestellt (wie H2/H3). Ausgeführt wird sie erst, wenn danach ein Lauf mit Exit 0 und
+    `scope: full` in `runs` steht und die Bedingung weiter besteht.
+  - Scheitern > 10 % der Schreib-Requests einer Runde (mindestens 3), endet die Runde (wie H4).
+- **Stand:** Der Schnappschuss (`state.json` und `state/events/*.json`) wird nur unter der Ablagesperre gelesen. Die
+  Sperre wird vor jedem DAV-Request freigegeben; ein Sync wartet also nie auf den DAV-Server. Der Dienst schreibt
+  nur `state/calendar-sync.json` (Allowlist, eigene Sperre `state/.calendar-sync.lock`), nie `state.json`, `data/`
+  oder `submissions/`.
+- **Fehlercodes (D107):** Die Umsetzung trägt in §7.3 eine Gruppe „Kalender“ mit elf neuen Codes ein:
+  `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`,
+  `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`,
+  `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred`. Bis dahin stehen sie nur hier,
+  weil der Katalog in §7.3 gleich dem Code sein muss (EC4).
+
 ## 6. Betrieb
 
 - **Namen der Außenverträge (Nachtrag 2026-11-04, D68, D75–D80; Paket 2b):** Env-Variablen,
@@ -402,6 +459,28 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Fehlschlägen ebenso. Es gibt keine Sperre und keinen Entsperrbefehl. Ein dauerhaft scheiternder Start erscheint
   als `Restarting` (Neustart mit Backoff bis 1 min), ohne neue Logdatei je Versuch
   ([Plan](plans/Medien-zweistufig.md) §5–§6, §9).
+- **Kalenderdienst (Nachtrag 2026-11-04, D101–D108):**
+  - **Compose:** eigener Dienst `calendar-sync` aus demselben Image mit Einstieg `calendar-sync` und
+    `restart: unless-stopped`. Er läuft nicht-root mit der UID/GID des Syncs, schreibgeschützt und ohne
+    Capabilities, im Standardnetz; die Netzgrenze ist die Policy (§2 Garantie 2).
+  - **Einbindungen:** Er sieht nur `logs/` und `state/`, nie `data/` und `submissions/`. Ins Environment kommen
+    nur `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD` (Weg nach dem Bullet „Zugangsdaten als Umgebungsvariablen“
+    unten). Der Sync erhält kein `DAV_*`, der Dienst weder Regeldatei noch `IMT_*`.
+  - **Aus (D115):** Der Kalender ist aus, wenn keine der drei Variablen `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD` einen Wert hat (leer und fehlend gelten gleich, weil Compose `${VAR:-}` beides als leer übergibt). Ist mindestens eine gesetzt, müssen alle drei gesetzt und gültig sein (D115). Ist der Kalender aus, schreibt der Dienst eine Zeile `calendar_disabled`
+    auf stderr, öffnet kein Log, sendet nichts und wartet bis zum Signal (Exit 0). Er beendet sich nicht von selbst,
+    damit `restart: unless-stopped` ihn nicht in einer Schleife neu startet (Begründung: Plan §3b).
+  - **Startfehler:** Ungültige Werte (nicht `https`, IP-Adresse, Zugangsdaten, Query oder Fragment in der URL,
+    Uni-, ViMP- oder YouTube-Host, leerer oder ungültiger `DAV_USER`, fehlendes oder zu kurzes Passwort) stoppen
+    das Projekt schon in `validate-env` (unten). Der Dienst prüft sie beim Start erneut, dazu beschreibbare
+    Verzeichnisse und Argumente; jeder Fehler beendet ihn vor dem Log mit Exit 4 (`Restarting`).
+  - **TLS (D109):** nur `https` mit Prüfung gegen die CA des Images. Ob das Zertifikat öffentlich gültig ist, zeigt
+    sich erst beim Verbinden; ein ungültiges Zertifikat ist ein Netzfehler der Runde (`net_error`, Wiederholung mit
+    Abstand), kein Startfehler.
+  - **Takt:** Er prüft jede Minute den Stand und gleicht nach jeder Änderung ab, sonst stündlich.
+  - **Fehler:** Anmeldefehler pausieren ihn 60 min, Netz- und Serverfehler wiederholt er mit Abstand bis 60 min.
+  - **Ende:** SIGTERM beendet ihn nach dem laufenden Request mit Exit 0. Sonst endet er nicht.
+  - **Log:** eigene Datei `logs/calendar-<UTC>.log`.
+  - Details: [Plan calendar-sync](plans/calendar-sync.md) §3, §10, §12.
 - **Pilot vor Gesamtstart:** Für den Pilot nur `docker compose up -d encode-videos` starten; der
   Gesamtstart `docker compose up -d` startet auch den Sync im Umfang der `.env` und folgt erst nach
   erfolgreichem Pilot (§8 Live).
@@ -412,7 +491,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
   `PANDA_VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
-  (Standard `1000:1000`). Kurswahl erfordert `panda` und eine positive numerische ID.
+  (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
+  (alle leer = Kalender aus; der Kommentar nennt `panda-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `PANDA_VIDEO_MAX_MIB`). Eine Änderung wirkt mit
@@ -433,26 +513,69 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   keine Vollständigkeit aller Kurse und keine Löschfreigabe. Der globale Monatskalender-
   Abrufstand bleibt im ausgewählten Pilot unverändert, damit spätere Gesamtläufe fremde
   Kurstermine nachlesen.
-- Die lokale `.env` wird als Datei-Secret schreibgeschützt eingebunden. Der Zugangslader
-  liest nur die beiden IMT-Einträge als Daten, ohne Shellausführung oder Variablenauflösung.
-  Beide Werte stehen einzeilig in doppelten Anführungszeichen: `\\` bedeutet Backslash,
-  `\"` ein doppeltes Anführungszeichen und `$$` ein Dollarzeichen; `#` und einfache
-  Anführungszeichen bleiben literal. Andere Escapeformen, einzelne Dollarzeichen,
-  fehlende/doppelte IMT-Einträge, Zeilenumbrüche oder ungültige Werte werden vor Requests
-  abgewiesen. Die Vorlage erklärt diese begrenzte Grammatik. Zugangsdaten gelangen weder
-  in Container-Environment, Argumente, Buildkontext noch Image; die gesamte `.env` wird
-  niemals als `env_file` an den Container weitergegeben. Der bisherige direkte CLI-Weg
-  mit `PANDA_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
-  Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte.
-  Fehlende `.env` ist ein Compose-Startfehler. Aufgelöste Compose-Environment-Ausgaben
-  und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
+- **Zugangsdaten als Umgebungsvariablen (Nachtrag 2026-11-04, D112, D113, D114; ändert D57).** Gilt ab Schritt 1
+  des [Plans calendar-sync](plans/calendar-sync.md) (§3a). Bis dahin wird die ganze `.env` als Datei-Secret
+  `uni_credentials` eingebunden, und der Lader liest die zwei IMT-Zeilen in der unten genannten Grammatik (D57).
+  - **Eine `.env`:** Der Operator pflegt weiter nur die `.env`; ihr Inhalt und die Grammatik der Werte bleiben
+    gleich. `IMT_USER`, `IMT_PASS` und `DAV_PASSWORD` stehen einzeilig in doppelten Anführungszeichen: `\\`
+    bedeutet Backslash, `\"` ein doppeltes Anführungszeichen und `$$` ein Dollarzeichen; `#` und einfache
+    Anführungszeichen bleiben literal. Die Vorlage erklärt diese Grammatik. Kein `env_file`: Die `.env` geht nie als
+    Ganzes in einen Container, außer der Nutzer gibt das ausdrücklich frei.
+  - **Jeder Dienst nur seine Einträge** (D114), einzeln über `environment:`. Variablen mit heutigem Compose-Standard
+    behalten ihn (`${PANDA_DRY_RUN:-false}`, `${PANDA_VIDEO_MAX_MIB:-2048}`, `${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
+    mit Paket 3 `${VIDEO_PRESET:-veryslow}`, `${VIDEO_THREADS:-auto}`); alle übrigen stehen als `${VAR:-}`. Jeder
+    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS` und seine `PANDA_*`-Werte, der Kodierdienst
+    `PANDA_VIDEO_MAX_MIB` und `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
+    alle geprüften Werte, die Initialisierung nur `SYNC_UID`/`SYNC_GID` als Argumente. Keine Compose-Secrets mit
+    `environment`-Quelle: Sie scheitern mit `read_only: true` (Probe des Root, D113). `read_only` bleibt.
+  - **Sichtbarkeit:** Die Werte stehen im Environment des Containers, also in `docker inspect` und
+    `/proc/<pid>/environ`. Das sieht nur, wer Docker-Zugriff hat und die `.env` ohnehin lesen kann (vom Nutzer
+    akzeptiert, D114). Nicht in Argumenten, Buildkontext oder Image.
+  - **Lader:** Der Sync liest mit `PANDA_CREDENTIALS_FORMAT=env` (ersetzt `operator-env` ohne Übergang, D68)
+    `IMT_USER` und `IMT_PASS` aus seiner Umgebung, trägt beide ins Register ein und entfernt sie danach aus
+    `os.environ`. Leere Werte und Steuerzeichen werden vor Requests abgewiesen (`credentials_missing`).
+    Anführungszeichen und Escapes wertet der Lader nicht mehr aus, das tut Compose beim Lesen der `.env`.
+    Unterprozesse erhalten nie die Umgebung des Laufs (`ffmpeg` nur `PATH`). Der direkte CLI-Weg mit
+    `PANDA_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
+  - **Keine Werte in Ausgaben:** Die Anwendung loggt und schreibt keinen Wert aus der Umgebung, weder in Logs,
+    `state/`, Ablage noch Konsolenausgabe; Logzeilen tragen nur feste Werte (z. B. `host=dav` im Kalenderdienst).
+  - **Nachweis:** Dass Compose Werte mit Sonderzeichen (`$$`, `\"`, `\\`, `#`, `'`, Leerzeichen, Umlaut) über
+    `${IMT_PASS:-}` bzw. `${DAV_PASSWORD:-}` bytegenau so in die Umgebung bringt, wie der bisherige Lader sie liest, belegt die Docker-Abnahme von
+    Schritt 1 mit einem synthetischen Passwort. Scheitert der Nachweis, bleibt der Mount nach D57, und die Frage geht
+    an den Nutzer.
+  - **Einzelnes `$`:** Compose ersetzt ein einzelnes `$` in einem Wert still (Variable oder leer). Kein Prüfschritt
+    kann das erkennen; die Vorlage verlangt deshalb `$$` für jedes Dollarzeichen (Plan calendar-sync R3).
+  - **Umstieg:** Die `.env` bleibt unverändert; nur `compose.yaml` ändert sich, wirksam mit dem nächsten
+    `docker compose up -d`. Overrides, die nur Volumes setzen (wie `compose.bind.yaml`), sind nicht betroffen. Ein
+    eigenes Override, das `uni_credentials` oder `PANDA_CREDENTIALS_FORMAT` setzt, muss diese Einträge entfernen.
+  - Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte. Fehlt die `.env`,
+    gelten alle Werte als leer, und `validate-env` stoppt das Projekt. Aufgelöste Compose-Ausgaben
+    (`docker compose config`, `docker inspect`) und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
+- **Prüfung der `.env` vor jedem Start (Nachtrag 2026-11-04, D115, D116):** Der One-shot-Dienst `validate-env`
+  läuft aus demselben Image mit `network_mode: none`, `read_only`, ohne Volumes, Socket und Secrets. Er bekommt jede
+  geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
+  Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
+  - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
+    werden `IMT_USER`, `IMT_PASS`, `PANDA_SOURCE`, `PANDA_COURSE`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`,
+    `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, die zwei alten Auswahlvariablen aus D77 (Namen im Plan english-contracts §3.1;
+    solange D88 sie nicht zurückbaut), `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`. Für die drei DAV-Werte gilt: alle
+    leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
+    mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
+  - Alle Prüfungen laufen. Danach gibt der Dienst eine Zusammenfassung aus: je Fehler eine englische Zeile
+    `[validate-env] ERROR <VARIABLE>: <Regel>` auf stderr, nie mit dem Wert. Bei einem Fehler endet er mit Exit 4.
+  - `initialize-storage`, `sync`, `encode-videos` und `calendar-sync` hängen mit
+    `condition: service_completed_successfully` von ihm ab. Ein Fehler stoppt also das ganze Projekt vor dem
+    ersten Request, mit einer Meldung, die die Variable nennt.
+  - Die Dienste prüfen ihre Werte beim Start weiter selbst, mit denselben Prüffunktionen (zweite Linie, Exit 4).
+  - Details: [Plan calendar-sync](plans/calendar-sync.md) §3b.
 - `data/`, `submissions/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
   persistent und consumer-unabhängig, standardmäßig in vier benannten Volumes. Nur der
   netzlose Initialisierungsjob läuft als root und richtet frische Volume-Wurzeln mit Modus
   `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
   nicht-root mit schreibgeschütztem Root-Dateisystem und ohne Capabilities. Falsche Rechte
-  werden vor Requests gemeldet. Die UID/GID muss auch das nur gelesene Datei-Secret lesen
-  können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen.
+  werden vor Requests gemeldet. Bis zur Umsetzung von D114 muss die UID/GID auch das nur gelesene Datei-Secret
+  `.env` lesen können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen. Danach
+  liest kein Container mehr die `.env`.
   `config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
 - Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
   wählt der Operator vor dem ersten neuen Start `compose.bind.yaml` zusätzlich zur Basisdatei
@@ -495,8 +618,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   `--source uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
   Für `--report <logdatei>` ein vorhandenes Image voraussetzen und zusätzlich
   `--no-deps --pull never` verwenden: ausschließlich vorhandenes Volume-Log auswerten,
-  ohne Build, Pull, Initialisierung, Quelllauf oder Zugangsladung. Der `.env`-Mount
-  allein lädt keine Zugangsdaten. Hilfe im gebauten Image ist auch ohne `.env` und Mounts
+  ohne Build, Pull, Initialisierung, Quelllauf oder Zugangsladung. Die durchgereichten
+  Umgebungswerte allein laden keine Zugangsdaten. Hilfe im gebauten Image ist auch ohne `.env` und Mounts
   über `docker run --rm panda-sync:local --help` verfügbar. Host-uv/Python entfällt.
   Ein konkreter Liveauftrag und die Secretbereitstellung durch den Operator bleiben nötig.
 - Der Bericht enthält nur feste Quellen-/Bereichstypen, Zustände/Fehlercodes, numerische
@@ -521,14 +644,19 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 ### 7.1 Secret-Vertrag
 
 - Vom Lauf geladene Auth-Daten bleiben im Speicher; die lokale Operator-Eingabe nach §6
-  wird nur gelesen. Es gibt keinen Cookie-Jar auf der Platte,
+  (ab D114 die Umgebungsvariablen, die Compose aus der `.env` füllt) wird nur gelesen. Jeder Dienst sieht nur
+  seine eigenen Einträge, und kein Wert aus der Umgebung erscheint in Logs, `state/`, Ablage oder Konsolenausgabe. Es gibt keinen Cookie-Jar auf der Platte,
   keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
 - Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
   Positivliste (Notizen §4; Namen in §7.3). Für Fehler gibt es dort `location`, die Code-Stelle. Der Kodierdienst
   schreibt je Dienststart `logs/encoding-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
   `kodierung` und Dienststand `state/kodierdienst.json` haben eigene Allowlists ([Plan
-  Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4).
+  Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4). Der Kalenderdienst schreibt je Dienststart
+  `logs/calendar-<zeitstempel>.log` mit derselben Positivliste; sein Dienststand `state/calendar-sync.json` hat eine
+  eigene Allowlist ([Plan calendar-sync](plans/calendar-sync.md) §8, §11). Sein Register enthält `DAV_PASSWORD` und
+  den Basic-Wert; jeder Body vor einem PUT läuft zusätzlich durch dieses Register. Requestzeilen nennen Regel,
+  Methode, Host, Status und Dauer, nie Pfad, `href`, UID, Titel, ETag oder Header.
 - Nie darin: URLs mit Query, Header, Bodies, Antworttexte, rohe Fehlertexte von
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
@@ -610,7 +738,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `step` | Bezeichner `[a-z][a-z0-9_]{0,39}` |
 | `rule` | Regel-ID der Request-Policy |
 | `method` | HTTP-Methode |
-| `host` | bekannter Host der Policy |
+| `host` | bekannter Host der Policy; im Kalenderdienst der feste Wert `dav` (D107, D114) |
 | `ids` | höchstens 50 nichtnegative Ganzzahlen |
 | `status` | HTTP-Status 100–599 |
 | `duration_ms` | nichtnegative Ganzzahl |
@@ -677,6 +805,8 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `run_end`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
 | E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; nicht leere alte Auswahlvariablen → Exit 4 `env_renamed` ohne Wert; Abgabe-Wurzelordner unter altem Namen → Exit 4 `directory_renamed`, Δ0; alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
 | E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` und neuen Abgabeordnern plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar; Abgabeordner unverändert; `--dry-run` vor der Umstellung → Exit 4 ([Plan](plans/readability.md) §10, RD1–RD29) |
+| E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16) |
+| E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
 
 **Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -692,6 +822,11 @@ Integrität; PAUL und Uni-Web werden getrennt abgeglichen. Erst nach erfolgreich
 im Umfang des konkreten Liveauftrags folgt der größere Lauf über alle eingeschriebenen Kurse.
 Die vollständige Endabnahme bleibt erforderlich; ein Pilot ersetzt sie nicht. Der Bericht
 enthält kein Secret und beantwortet zusammen mit dem Operatorabgleich die Live-Checks aus §9.
+
+**Live Kalender** (Operator, Nachtrag 2026-11-04): `docker compose up -d calendar-sync` gegen den eigenen Radicale
+mit Dienstkonto. Prüfung im Client: Termine mit richtigen Zeiten und Kurskategorien; ein von Hand angelegter
+Termin ist nach der nächsten Vollrunde weg; ein zweiter Start ohne Änderung schreibt nichts; ein falsches Passwort
+ergibt `dav_auth_failed` und keinen zweiten Versuch innerhalb von 60 min (Plan calendar-sync §13 L1–L4, O21).
 
 ## 9. Offene Punkte
 
@@ -715,3 +850,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
 | O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | gilt nur zusammen mit O17 | Live-Check |
 | O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
+| O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
