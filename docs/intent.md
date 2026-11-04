@@ -56,6 +56,9 @@ einen eigenen CalDAV-Kalender des Dienstkontos gespiegelt, den panda vollständi
 - Schonender Abruf: wenige Requests; PANDA und PAUL laufen jeden Sonntag.
 - Jeder Lauf schreibt Logs in ein per Bind-Mount eingebundenes Verzeichnis
   `logs/`, damit Fehler direkt daraus untersucht werden können.
+- Nachtrag 2026-11-04 (Nutzer, D120–D125; vom Nutzer freigegeben 2026-11-04, „Approve“, D134): Das Projekt heißt UPB Sync, weil es
+  neben PANDA auch PAUL und die Uni-Webseite anbindet; PANDA bleibt der Name des Quellsystems. Jeder Dienst hat
+  einen eigenen Ordner mit eigenem Image, und `docker compose` funktioniert weiter aus dem Root.
 
 ## Geklärte Fragen
 
