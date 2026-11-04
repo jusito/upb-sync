@@ -177,8 +177,9 @@ def rewrite_dotted_text(text, t):
 
 
 def rewrite_path_text(text, t, *, prefixes=None):
-    """Complete a relative path with the first prefix that names a known path (test files: tests/
-    first); a prefix that only happens to contain a renamed directory is not enough."""
+    """A repository-rooted path follows the table. A relative path is completed with the first
+    prefix that names a known path (test files: tests/ first); a prefix that only happens to
+    contain a renamed directory is not enough."""
     core, slash = text.rstrip("/"), "/" if text.endswith("/") else ""
     order = list(prefixes if prefixes is not None else t.path_prefixes)
     if core.rsplit("/", 1)[-1].startswith(("test_", "conftest")):
@@ -186,7 +187,7 @@ def rewrite_path_text(text, t, *, prefixes=None):
     for prefix in order:
         full = prefix + core
         new = map_path(full, t)
-        if new != full and new.startswith(prefix) and _known_path(full, new, t):
+        if new != full and new.startswith(prefix) and (not prefix or _known_path(full, new, t)):
             return new[len(prefix):] + slash
     return text
 

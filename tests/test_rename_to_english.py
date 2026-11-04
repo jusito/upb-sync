@@ -143,7 +143,7 @@ FILES = {
         ''',
     "tests/conftest.py": "from lager.test_pfade import test_schreibe_datei\n",
     "docs/notes.md": "See `shop.lager.pfade`, src/shop/lager/pfade.py and lager/pfade.py; keep lager/ prose.\n",
-    "docs/tests.md": "Tests: lager/test_pfade.py, pfade.py and test_pfade.py::test_schreibe_datei.\n",
+    "docs/tests.md": "Tests: lager/test_pfade.py, pfade.py and test_pfade.py::test_schreibe_datei; planned: src/shop/lager/plan.py, lager/plan.py.\n",
     "pyproject.toml": '[project.scripts]\nshop-write = "shop.lager.pfade:schreibe"\n',
     "src/shop/kurs.py": "def x():\n    return 1\n",
     "src/shop/user.py": "from shop import kurs\n\n\ndef f(obj):\n    return kurs.x(), obj.kurs\n",
@@ -363,7 +363,7 @@ def test_pyproject_docs_paths_and_bare_file_names(repo):
     run(module, repo, "apply")
     files = snapshot(repo)
     assert (repo / "pyproject.toml").read_text() == '[project.scripts]\nshop-write = "shop.storage.paths:write"\n'
-    assert files["docs/tests.md"] == "Tests: storage/test_paths.py, paths.py and test_paths.py::test_write_file.\n"
+    assert files["docs/tests.md"] == "Tests: storage/test_paths.py, paths.py and test_paths.py::test_write_file; planned: src/shop/storage/plan.py, lager/plan.py.\n"
 
 
 def test_module_with_kept_leaf_is_bound_under_its_new_name(repo):
