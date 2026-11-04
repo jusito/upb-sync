@@ -159,7 +159,7 @@ def test_contract_names_ec7(tmp_path, register, stderr):
                "bytes", "error", "location", "metric", "value", "comparison", "count"}
     assert all(set(z) <= allowed for z in lines)
     assert [z["level"] for z in lines] == ["error", "warning", "info"]
-    assert stderr.getvalue().splitlines()[0] == "[panda-sync][ERROR] error=invalid_call"
+    assert stderr.getvalue().splitlines()[0] == "[upb-sync][ERROR] error=invalid_call"
     assert UNKNOWN == "unknown:unknown"
     with pytest.raises(LogFieldInadmissible) as info:
         Log.only_stderr(register, strict=True, stderr=io.StringIO()).event(unbekannt=1)

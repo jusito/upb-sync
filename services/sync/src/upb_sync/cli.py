@@ -1,4 +1,4 @@
-"""Entry point `panda-sync`: source selection, run, exit code, top-level error handling.
+"""Entry point `upb-sync`: source selection, run, exit code, top-level error handling.
 
 stdout stays empty except for `--help`. Errors go to the log only as code and
 `location`, never as text (spec.md §7.1). An invalid call and a missing secret end
@@ -71,7 +71,7 @@ def _course_id(val: str) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
-        prog="panda-sync",
+        prog="upb-sync",
         description="Mirrors PANDA, PAUL and Uni-Web one way into the local storage.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,

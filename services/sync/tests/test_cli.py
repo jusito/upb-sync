@@ -470,7 +470,7 @@ def test_signal_right_after_installing_the_handler_ends_with_143(root, monkeypat
 
     monkeypatch.setattr(signal, "signal", install)
     assert cli.main(["--source", "uni-web"]) == 143
-    assert capsys.readouterr().err.splitlines() == ["[panda-sync][WARN] error=run_aborted comparison=sigterm"]
+    assert capsys.readouterr().err.splitlines() == ["[upb-sync][WARN] error=run_aborted comparison=sigterm"]
     assert list((root / "logs").iterdir()) == []
 
 

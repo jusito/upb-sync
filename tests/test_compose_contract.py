@@ -79,7 +79,7 @@ def test_default_without_hostprep_with_restricted_init():
     assert init['cap_drop']==['ALL'] and init['cap_add']==['CHOWN']
     assert 'secrets' not in init
     assert sync['cap_drop']==['ALL'] and sync['read_only'] is True
-    assert sync['restart']=='no' and sync['entrypoint']==['panda-start']
+    assert sync['restart']=='no' and sync['entrypoint']==['upb-sync-start']
     assert sync['pull_policy']==init['pull_policy']=='build'
     assert 'env_file' not in sync and c['secrets']['uni_credentials']['file']=='../../.env'
     assert all(m['type']=='volume' for m in sync['volumes'])

@@ -486,7 +486,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 - **Pilot vor Gesamtstart:** Für den Pilot nur `docker compose up -d encode-videos` starten; der
   Gesamtstart `docker compose up -d` startet auch den Sync im Umfang der `.env` und folgt erst nach
   erfolgreichem Pilot (§8 Live).
-- Jeder `panda-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
+- Jeder `upb-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
 - Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_SOURCE` (leer = alle), `PANDA_COURSE`
@@ -494,7 +494,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   `PANDA_VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
-  (alle leer = Kalender aus; der Kommentar nennt `panda-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
+  (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `PANDA_VIDEO_MAX_MIB`). Eine Änderung wirkt mit
@@ -503,7 +503,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
   im F-Kindprozess vor Requests geprüft, unabhängig von der Übernahme der `.env`-Auswahl.
   `--dry-run` bleibt ein Netzlauf. Explizite CLI-Argumente ersetzen die Auswahl aus `.env`;
-  der direkte Aufruf bleibt `panda-sync [--source panda|paul|uni-web] [--course <courseid>] [--dry-run]`.
+  der direkte Aufruf bleibt `upb-sync [--source panda|paul|uni-web] [--course <courseid>] [--dry-run]`.
   `docker compose run --rm sync [Argumente]` nutzt denselben CLI-Pfad.
   Der gezielte PANDA-Pilot verwendet `--source panda --course <courseid>`: genau eine positive
   numerische ID, nur mit expliziter PANDA-Quelle. Erst nach vollständiger Kursinventur wird
@@ -613,16 +613,16 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   ungültiger Ref), steht dort `unknown`; der Build scheitert daran nie. Ungespeicherte Änderungen sind nicht
   erkennbar (akzeptiert). `run_start` und `service_start` loggen `version` und `commit`; der F-Bericht
   übernimmt beide aus `run_start`.
-- Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint panda-live-check sync
+- Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint upb-sync-live-check sync
   --source panda --course <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
-  `panda-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
+  `upb-sync-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
   Container. PAUL und Uni-Web laufen jeweils mit `--source paul` bzw.
   `--source uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
   Für `--report <logdatei>` ein vorhandenes Image voraussetzen und zusätzlich
   `--no-deps --pull never` verwenden: ausschließlich vorhandenes Volume-Log auswerten,
   ohne Build, Pull, Initialisierung, Quelllauf oder Zugangsladung. Die durchgereichten
   Umgebungswerte allein laden keine Zugangsdaten. Hilfe im gebauten Image ist auch ohne `.env` und Mounts
-  über `docker run --rm panda-sync:local --help` verfügbar. Host-uv/Python entfällt.
+  über `docker run --rm upb-sync:local --help` verfügbar. Host-uv/Python entfällt.
   Ein konkreter Liveauftrag und die Secretbereitstellung durch den Operator bleiben nötig.
 - Der Bericht enthält nur feste Quellen-/Bereichstypen, Zustände/Fehlercodes, numerische
   IDs und Zähler: Requests je Regel, alle Ablehnungen (auch ohne Regel), erfolgreiche
@@ -824,7 +824,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
-`[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
+`[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
 **Fehlerkatalog** (114 Codes):
 
@@ -843,7 +843,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
 
-**F-Bericht** (JSON auf stdout von `panda-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
+**F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
 Messung `not_measured`), `errors`, dazu je nach Log `mode` (`dry_run` \| `writing`), `exit_code`,
@@ -881,7 +881,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16) |
 | E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
 
-**Live** (Nutzer, `panda-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
+**Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
 jeder vorhandenen Quelle gegen die Oberfläche geprüft; fehlende Quellen bleiben offen.
 Diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und zurück und
@@ -915,7 +915,7 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O6 | Zugang zu `COURSEDETAILS` eigener LVs | gesperrt; nur Regeln | Live-Check bzw. neue geschwärzte Aufzeichnung |
 | O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `zuordnung: offen`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
 | O11 | Prüfungsabmeldung: Stichtag, Uhrzeit; Bedeutung von `00:01-23:59` | §3.1, §4.3 | Prüfungsordnung bzw. ZIM; Nutzer |
-| O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`panda-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
+| O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`upb-sync-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
 | O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
 | O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden | Review bzw. Bewertungsübersicht mit Bild als Fixture |

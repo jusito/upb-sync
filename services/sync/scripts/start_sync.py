@@ -53,7 +53,7 @@ def main(argv=None):
         Log.only_stderr(SecretRegister(), strict=False).event(level='error', error=ErrorCode.INVALID_CALL)
         return 4
     try:
-        os.execvp('panda-sync', ['panda-sync', *args])
+        os.execvp('upb-sync', ['upb-sync', *args])
     except OSError:
         Log.only_stderr(SecretRegister(), strict=False).event(level='error', error=ErrorCode.INTERNAL_ERROR)
         return 1

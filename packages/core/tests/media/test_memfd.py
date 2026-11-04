@@ -45,7 +45,7 @@ def test_memfd_boundaries_and_cleanup(tmp_path, monkeypatch, mode, expected):
         with pytest.raises(ProcessLookupError):
             os.kill(p.pid, 0)
     assert not any(
-        "memfd:panda-ffmpeg" in os.readlink(p)
+        "memfd:upb-sync-ffmpeg" in os.readlink(p)
         for p in __import__("pathlib").Path("/proc/self/fd").iterdir()
         if p.exists()
     )

@@ -43,22 +43,22 @@ RUN --mount=type=bind,source=.,target=/context \
     set -eux; \
     read_build_commit.py /context /build-info/commit;
 
-# Kodierdienst encode-videos (dauerhaft, ohne Netz) ohne Healthcheck; Nutzer panda (UID/GID 1000)
+# Kodierdienst encode-videos (dauerhaft, ohne Netz) ohne Healthcheck; Nutzer upb-sync (UID/GID 1000)
 FROM ${PYTHON_IMAGE} AS runtime
 ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
 RUN --mount=type=bind,source=services/encode-videos/scripts/install_ffmpeg.sh,target=/usr/local/bin/install_ffmpeg.sh \
     set -eux; \
     install_ffmpeg.sh "${FFMPEG_VERSION}";
 RUN set -eux; \
-    groupadd --gid 1000 panda; \
-    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
+    groupadd --gid 1000 upb-sync; \
+    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin upb-sync;
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PANDA_ROOT=/srv/panda
 WORKDIR /srv/panda
-COPY --from=build-info /build-info/commit /usr/local/share/panda-sync/build-commit
-USER panda
+COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit
+USER upb-sync
 ENTRYPOINT ["/opt/venv/bin/encode-videos"]
 CMD []

@@ -32,7 +32,7 @@ def _course(val):
 EPILOG = """\
 Environment:
   PANDA_ROOT  root with logs/, which the source run writes (default: .)
-  The source run (panda-start) gets a fresh PANDA_RUN_ID; the report evaluates only its log.
+  The source run (upb-sync-start) gets a fresh PANDA_RUN_ID; the report evaluates only its log.
 
 Exit codes:
   0      source run and report complete
@@ -43,7 +43,7 @@ Exit codes:
 
 
 def _parser():
-    parser = _Parser(prog='panda-live-check', allow_abbrev=False, epilog=EPILOG,
+    parser = _Parser(prog='upb-sync-live-check', allow_abbrev=False, epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description='Exactly one source run with a safe JSON report; live permission is needed separately.')
     parser.add_argument('--source', required=True, choices=('panda', 'paul', 'uni-web'))
@@ -62,7 +62,7 @@ def _logs(root):
 
 
 def _source_run(arguments, root, run):
-    command = ['panda-start', '--source', arguments.source]
+    command = ['upb-sync-start', '--source', arguments.source]
     if arguments.course is not None:
         command.extend(['--course', str(arguments.course)])
     if arguments.dry_run:

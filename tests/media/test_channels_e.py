@@ -96,11 +96,11 @@ def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr
 
 
 def test_ytdlp_warnings_and_exceptions_discard_urls(net, capsys):
-    from upb_sync_core.net.ytdlp import PandaYoutubeDL
+    from upb_sync_core.net.ytdlp import UpbSyncYoutubeDL
 
     secret = secrets.token_hex(16)
     net.register.remember(secret)
-    with PandaYoutubeDL(net.client, net.log) as y:
+    with UpbSyncYoutubeDL(net.client, net.log) as y:
         y.report_warning("https://rr1.googlevideo.com/videoplayback?token=" + secret)
         with pytest.raises(Exception):
             y.report_error("https://www.youtube.com/watch?v=" + secret, tb=False)

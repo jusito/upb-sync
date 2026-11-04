@@ -8,7 +8,7 @@ import re
 from importlib import metadata
 from pathlib import Path
 
-COMMIT_FILE = Path("/usr/local/share/panda-sync/build-commit")
+COMMIT_FILE = Path("/usr/local/share/upb-sync/build-commit")
 UNKNOWN = "unknown"
 VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+!-]{0,39}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")

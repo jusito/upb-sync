@@ -253,7 +253,7 @@ def test_write_abort_cleans_up_child_and_memfd(net, tmp_path, clips, monkeypatch
     for p in children:
         with pytest.raises(ProcessLookupError):
             os.kill(p.pid, 0)
-    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
 
 
 def test_aspect_ratio_also_on_not_square_pixels(net, tmp_path):
@@ -312,11 +312,11 @@ def test_encode_stream_delivers_checked_memfd_and_writes_nothing(net, tmp_path, 
         assert isinstance(stream, FfmpegStream)
         info = inspect(stream)
         assert info.video and info.aac and info.faststart
-        assert any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+        assert any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
         assert _tree(tmp_path / "state") == before and not (tmp_path / "data").exists()
         payload = b"".join(stream)
         assert b"".join(stream) == payload  # readable multiple times, e.g. for repeated takeover attempts
-    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
     assert b"crf=27.0" in payload and b"subme=10" in payload
 
 
@@ -352,4 +352,4 @@ def test_invalid_output_is_ffmpeg_error_without_write(net, tmp_path, fake_ffmpeg
             raise AssertionError("ungeprüfte Ausgabe freigegeben")
     assert error.value.error == ErrorCode.FFMPEG_ERROR
     assert _tree(tmp_path / "state") == before and not (tmp_path / "data").exists()
-    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())

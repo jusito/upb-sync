@@ -135,7 +135,7 @@ def test_signal_while_waiting_for_the_storage_lock(root, testserver, dry):
     finally:
         held.release()
     assert process.returncode == 143 and out == ""
-    assert err.splitlines() == ["[panda-sync][WARN] error=run_aborted comparison=sigterm"]
+    assert err.splitlines() == ["[upb-sync][WARN] error=run_aborted comparison=sigterm"]
     assert list((root / "logs").iterdir()) == [] and len(testserver.requests) == 0
 
 
@@ -155,9 +155,9 @@ def test_signal_in_the_end_section_keeps_the_regular_end(root, testserver):
 
 
 def _bin(tmp_path_factory):
-    """`panda-start` and `panda-sync` on PATH, as in the image; `panda-sync` is the test driver."""
+    """`upb-sync-start` and `upb-sync` on PATH, as in the image; `upb-sync` is the test driver."""
     directory = tmp_path_factory.mktemp("bin")
-    for name, script in (("panda-start", SYNC_SCRIPTS / "start_sync.py"), ("panda-sync", DRIVER)):
+    for name, script in (("upb-sync-start", SYNC_SCRIPTS / "start_sync.py"), ("upb-sync", DRIVER)):
         (directory / name).write_text(f"#!{sys.executable}\nimport runpy\nrunpy.run_path({str(script)!r}, "
                                       "run_name='__main__')\n")
         (directory / name).chmod(0o755)
@@ -166,7 +166,7 @@ def _bin(tmp_path_factory):
 
 def test_panda_start_ends_with_the_same_code(root, testserver, tmp_path_factory):
     _route(testserver, slow=True)
-    process = _start(["panda-start", "--source", "uni-web"], root, testserver, **_bin(tmp_path_factory))
+    process = _start(["upb-sync-start", "--source", "uni-web"], root, testserver, **_bin(tmp_path_factory))
     assert testserver.paused.wait(20)
     time.sleep(0.2)
     process.send_signal(signal.SIGTERM)

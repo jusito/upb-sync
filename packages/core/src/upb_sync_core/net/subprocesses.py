@@ -174,7 +174,7 @@ def ffmpeg_stream(
     _check(a, register, roots)
     if timeout <= 0 or max_bytes <= 0:
         raise SubprocessRejected
-    fd = os.memfd_create("panda-ffmpeg", os.MFD_CLOEXEC)
+    fd = os.memfd_create("upb-sync-ffmpeg", os.MFD_CLOEXEC)
     proc = None
     begin = time.monotonic()
     try:

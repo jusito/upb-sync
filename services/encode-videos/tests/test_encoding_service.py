@@ -444,7 +444,7 @@ def test_invalid_encoder_setting_exit_4_before_log_and_lock(root_main, monkeypat
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.splitlines() == [
-        f"[panda-sync][ERROR] error=invalid_call comparison={name.lower()}"] * 10
+        f"[upb-sync][ERROR] error=invalid_call comparison={name.lower()}"] * 10
 
 
 @pytest.mark.parametrize("environ", [{}, {"VIDEO_PRESET": "", "VIDEO_THREADS": ""},
@@ -811,7 +811,7 @@ def test_takeover_error_three_attempts_a_ffmpeg_then_a_failure(creation, monkeyp
     assert len(creation.fake.starts()) == 1 and creation.time_of_day.waited == [60, 120]
     state_now = creation.state_now()
     assert state_now["fehlschlaege"][k]["anzahl"] == 1 and state_now["wiederholungen"][k]["fehler"] == code
-    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
 
 
 def test_missing_raw_file_spacing_grows_third_discarded(creation):
@@ -906,7 +906,7 @@ def test_sigterm_during_ffmpeg_does_not_count(creation):
     state_now = creation.state_now()
     assert state_now["versuch"]["auftrag"] == k and state_now["versuch"]["abbruch"] is not None
     assert state_now["fehlschlaege"] == {} and k in creation.state().kodierung
-    assert not any("memfd:panda-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
     pid = creation.fake.starts()[0]["pid"]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)

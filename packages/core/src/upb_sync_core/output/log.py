@@ -171,7 +171,7 @@ class Log:
         severity = {"info": "INFO", "warning": "WARN", "error": "ERROR"}[line.get("level", "info")]
         teile = [f"{k}={json.dumps(line[k], ensure_ascii=False) if k == 'ids' else line[k]}"
                  for k in ORDER if k in line and k not in ("time", "run", "level")]
-        return f"[panda-sync][{severity}] " + " ".join(teile)
+        return f"[upb-sync][{severity}] " + " ".join(teile)
 
     def close(self) -> None:
         with self._lock:

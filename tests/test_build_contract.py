@@ -99,8 +99,8 @@ def test_runtime_copies_only_the_commit_file_from_build_info_last_before_user():
     for service in WITH_BUILD_INFO:
         runtime = _stages(_dockerfile(service))["runtime"]
         copies = [line for line in runtime if "build-info" in line]
-        assert copies == ["COPY --from=build-info /build-info/commit /usr/local/share/panda-sync/build-commit"]
-        assert runtime[runtime.index(copies[0]) + 1] == "USER panda"
+        assert copies == ["COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit"]
+        assert runtime[runtime.index(copies[0]) + 1] == "USER upb-sync"
         files = [line for line in runtime if line.split()[0] in ("COPY", "ADD")]
         assert files[-1] == copies[0]
 

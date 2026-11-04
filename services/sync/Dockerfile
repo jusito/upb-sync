@@ -43,21 +43,21 @@ RUN --mount=type=bind,source=.,target=/context \
     set -eux; \
     read_build_commit.py /context /build-info/commit;
 
-# Sync als One-shot-Job ohne Healthcheck und ohne ffmpeg; Nutzer panda (UID/GID 1000), Befehl upb-sync
+# Sync als One-shot-Job ohne Healthcheck und ohne ffmpeg; Nutzer upb-sync (UID/GID 1000), Befehl upb-sync
 FROM ${PYTHON_IMAGE} AS runtime
 RUN set -eux; \
     install -d -m 0755 /srv/panda/config; \
-    groupadd --gid 1000 panda; \
-    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
+    groupadd --gid 1000 upb-sync; \
+    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin upb-sync;
 COPY --from=builder /opt/venv /opt/venv
-COPY --chmod=755 services/sync/scripts/start_sync.py /usr/local/bin/panda-start
-COPY --chmod=755 services/sync/scripts/live_check.py /usr/local/bin/panda-live-check
+COPY --chmod=755 services/sync/scripts/start_sync.py /usr/local/bin/upb-sync-start
+COPY --chmod=755 services/sync/scripts/live_check.py /usr/local/bin/upb-sync-live-check
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PANDA_ROOT=/srv/panda
 WORKDIR /srv/panda
-COPY --from=build-info /build-info/commit /usr/local/share/panda-sync/build-commit
-USER panda
+COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit
+USER upb-sync
 ENTRYPOINT ["/opt/venv/bin/upb-sync"]
 CMD []

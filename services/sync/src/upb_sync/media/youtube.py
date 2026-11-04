@@ -4,12 +4,12 @@ from urllib.parse import urlsplit
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.media.download import MediaError
 from upb_sync_core.net.context import Origin
-from upb_sync_core.net.ytdlp import PandaYoutubeDL, YtdlpLock, YoutubeNoFormat
+from upb_sync_core.net.ytdlp import UpbSyncYoutubeDL, YtdlpLock, YoutubeNoFormat
 
 
 def extract(link, environment, call):
     try:
-        with PandaYoutubeDL(environment.client, environment.log) as y:
+        with UpbSyncYoutubeDL(environment.client, environment.log) as y:
             info = y.extract_info(call.start_url, download=False)
             had_y2 = y.had_y2
     except YoutubeNoFormat:

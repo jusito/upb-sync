@@ -20,7 +20,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    entrypoint: [panda-start]
+    entrypoint: [upb-sync-start]
     depends_on:
       initialize-storage:
         condition: service_completed_successfully
@@ -28,7 +28,7 @@ services:
     environment:
       PANDA_SOURCE: "${PANDA_SOURCE:-}"
       PANDA_COURSE: "${PANDA_COURSE:-}"
-      # nur erkennen, nie verwenden (D77): panda-start bricht mit env_renamed ab
+      # nur erkennen, nie verwenden (D77): upb-sync-start bricht mit env_renamed ab
       PANDA_QUELLE: "${PANDA_QUELLE:-}"
       PANDA_KURS: "${PANDA_KURS:-}"
       PANDA_DRY_RUN: "${PANDA_DRY_RUN:-false}"

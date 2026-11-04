@@ -34,7 +34,7 @@ class YtdlpLock(Exception):
 
 
 def _audit(event, arguments):
-    if event == "upb_sync_core.sperre_probe":
+    if event == "upb_sync_core.lock_probe":
         _PROBE.set(True)
     if not _ACTIVE.get():
         return
@@ -53,7 +53,7 @@ def _check_lock():
         _INSTALLED = True
     token = _PROBE.set(False)
     try:
-        sys.audit("upb_sync_core.sperre_probe")
+        sys.audit("upb_sync_core.lock_probe")
         if not _PROBE.get():
             raise YtdlpLock(ErrorCode.LOCK_MISSING)
     finally:
@@ -143,10 +143,10 @@ class PolicyRH(RequestHandler):
 
 
 # No free parameters: extraction only, never downloader/postprocessor/JS/plugins.
-class PandaYoutubeDL(YoutubeDL):
+class UpbSyncYoutubeDL(YoutubeDL):
     def __init__(self, client, log):
         self._policy_client = client
-        self._panda_logger = _Logger(log)
+        self._upb_sync_logger = _Logger(log)
         super().__init__(
             {
                 "js_runtimes": {},
@@ -167,7 +167,7 @@ class PandaYoutubeDL(YoutubeDL):
                 "format": "bv*[protocol=https][height<=720]+ba[protocol=https]/b[protocol=https][height<=720]/bv*[protocol=https][height<=1080]+ba[protocol=https]/b[protocol=https][height<=1080]",
                 "postprocessors": [],
                 "bidi_workaround": False,
-                "logger": self._panda_logger,
+                "logger": self._upb_sync_logger,
                 "quiet": True,
                 "noprogress": True,
                 "socket_timeout": 60,
@@ -176,11 +176,11 @@ class PandaYoutubeDL(YoutubeDL):
         tame_libraries(log)
 
     def build_request_director(self, handlers, preferences=None):
-        director = RequestDirector(logger=self._panda_logger)
+        director = RequestDirector(logger=self._upb_sync_logger)
         director.add_handler(
             PolicyRH(
                 self._policy_client,
-                logger=self._panda_logger,
+                logger=self._upb_sync_logger,
                 headers=self.params["http_headers"].copy(),
                 timeout=60,
                 proxies={},

@@ -55,7 +55,7 @@ def test_renamed_environment_stops_before_exec_ec5(monkeypatch, capsys, names, a
     monkeypatch.setattr(start.os, 'execvp', forbidden)
     assert start.main(args) == 4
     err = capsys.readouterr().err
-    assert err.splitlines() == [f'[panda-sync][ERROR] step=check_env error=env_renamed comparison={n.lower()}'
+    assert err.splitlines() == [f'[upb-sync][ERROR] step=check_env error=env_renamed comparison={n.lower()}'
                                 for n in names]
     assert 'synthetic-old-value' not in err
 
@@ -67,4 +67,4 @@ def test_empty_old_variables_are_allowed_ec5(monkeypatch):
     called = []
     monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
     start.main([])
-    assert called == [('panda-sync', ['panda-sync'])]
+    assert called == [('upb-sync', ['upb-sync'])]

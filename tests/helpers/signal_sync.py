@@ -1,4 +1,4 @@
-"""The real `panda-sync` CLI as a subprocess against the local test server (plan ops-diagnostics OD17).
+"""The real `upb-sync` CLI as a subprocess against the local test server (plan ops-diagnostics OD17).
 
 Run as a script with the project interpreter. Every source of the CLI is replaced by one source that loads
 the P7 test file through the productive client, redirected to 127.0.0.1:<SIGNAL_TEST_PORT>; any other

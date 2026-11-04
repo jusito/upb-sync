@@ -27,7 +27,7 @@ def facade(tmp_path):
     (tmp_path/'scripts/runtime').mkdir(parents=True)
     shutil.copy(SYNC_SCRIPTS/'live_check.py', tmp_path/'scripts/runtime/live_check.py')
     (tmp_path/'bin').mkdir()
-    docker = tmp_path/'bin/panda-start'
+    docker = tmp_path/'bin/upb-sync-start'
     docker.write_text("""#!/usr/bin/env python3
 import json, os, signal, sys
 from pathlib import Path
@@ -189,9 +189,9 @@ assert module_name['main'](['--source','panda','--course','980011','--report',sy
 
 
 def test_f_child_goes_through_ram_check_before_requests(facade):
-    shutil.copy(SYNC_SCRIPTS/'start_sync.py', facade/'bin/panda-start')
+    shutil.copy(SYNC_SCRIPTS/'start_sync.py', facade/'bin/upb-sync-start')
     # The image shebang is fixed on purpose; the host test starts it via the test interpreter.
-    p = facade/'bin/panda-start'
+    p = facade/'bin/upb-sync-start'
     p.write_text('#!'+os.sys.executable+'\n'+p.read_text().split('\n',1)[1])
     p.chmod(0o755)
     result = subprocess.run([os.sys.executable, str(facade/'scripts/runtime/live_check.py'),

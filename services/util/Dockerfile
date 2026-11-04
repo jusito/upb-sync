@@ -38,12 +38,12 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
 # Kleine One-shot-Jobs ohne Netz (D121, D127); je Dienst fester Befehl über `entrypoint:` in Compose, ohne Build-Kennung
 FROM ${PYTHON_IMAGE} AS runtime
 RUN set -eux; \
-    groupadd --gid 1000 panda; \
-    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin panda;
+    groupadd --gid 1000 upb-sync; \
+    useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin upb-sync;
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
-USER panda
+USER upb-sync
 ENTRYPOINT ["/opt/venv/bin/initialize-storage"]
 CMD []

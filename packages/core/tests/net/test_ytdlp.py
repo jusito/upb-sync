@@ -1,13 +1,13 @@
 import socket
 import subprocess
 import pytest
-from upb_sync_core.net.ytdlp import PandaYoutubeDL, active_lock, YtdlpLock
+from upb_sync_core.net.ytdlp import UpbSyncYoutubeDL, active_lock, YtdlpLock
 from helpers.policy_cases import YT_LINK
 from helpers.paths import ROOT
 
 
 def test_director_only_policy_and_fixed_parameter(net):
-    with PandaYoutubeDL(net.client, net.log) as y:
+    with UpbSyncYoutubeDL(net.client, net.log) as y:
         assert set(y._request_director.handlers) == {"Policy"}
         assert y.params["js_runtimes"] == {}
         assert not y.params["remote_components"]
@@ -37,7 +37,7 @@ def test_handler_uses_policy_and_ignores_cookiejar(net):
     from yt_dlp.networking import Request
 
     net.context.start_ytdlp(YT_LINK, 1)
-    with PandaYoutubeDL(net.client, net.log) as y:
+    with UpbSyncYoutubeDL(net.client, net.log) as y:
         with active_lock():
             with y.urlopen(Request(YT_LINK)) as r:
                 assert r.read() == b"ok"

@@ -1,4 +1,4 @@
-# panda-sync
+# UPB Sync
 
 Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lokale Ablage.
 
@@ -10,7 +10,7 @@ Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
    Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
    `PANDA_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
-3. Zuerst nur den Kodierdienst starten, dann den Pilot über `panda-live-check` laufen lassen
+3. Zuerst nur den Kodierdienst starten, dann den Pilot über `upb-sync-live-check` laufen lassen
    (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
 ```sh
@@ -173,7 +173,7 @@ Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
 Nach vorhandenem Image ohne Secret/Mounts Hilfe lesen:
 
 ```sh
-docker run --rm panda-sync:local --help
+docker run --rm upb-sync:local --help
 ```
 
 Explizite CLI-Argumente ersetzen die Quell-/Kurs-/Dry-run-Auswahl aus `.env`.
@@ -181,12 +181,12 @@ Die RAM-Grenze wird auch dann und im F-Kindprozess vor Requests geprüft.
 Nach konkretem Liveauftrag (Beispiel-ID durch die beauftragte Kurs-ID ersetzen):
 
 ```sh
-docker compose run --rm --entrypoint panda-live-check sync --source panda --course 12345
-docker compose run --rm --entrypoint panda-live-check sync --source paul
-docker compose run --rm --entrypoint panda-live-check sync --source uni-web
+docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 12345
+docker compose run --rm --entrypoint upb-sync-live-check sync --source paul
+docker compose run --rm --entrypoint upb-sync-live-check sync --source uni-web
 ```
 
-Der Image-Einstieg startet genau ein `panda-start`-Kind, verwirft dessen rohe stdout/stderr
+Der Image-Einstieg startet genau ein `upb-sync-start`-Kind, verwirft dessen rohe stdout/stderr
 und verwendet die vorhandene strenge Logauswertung. Kein Neustart oder zusätzlicher Login.
 Eine frische `PANDA_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
 ungültige oder unvollständige Logs bestätigen keinen Erfolg. Quellfehler-/Signalstatus bleibt;
@@ -196,7 +196,7 @@ Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
 Ein vorhandenes Volume-Log rein offline auswerten, mit vorhandenem Image und ohne Build/Pull:
 
 ```sh
-docker compose run --rm --no-deps --pull never --entrypoint panda-live-check sync --source panda --course 12345 --report logs/20261028T120000Z.log
+docker compose run --rm --no-deps --pull never --entrypoint upb-sync-live-check sync --source panda --course 12345 --report logs/20261028T120000Z.log
 ```
 
 Die Auswahl und der Logname sind Beispiele. Kein Init, Quelllauf, Transport oder Zugangslader;
@@ -219,7 +219,7 @@ Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unte
 heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) abgebrochen (128 +
 Signalnummer, D72). Er schreibt dann `run_aborted` und `run_end` ins Log, räumt Temp-Dateien auf, gibt
 die Ablagesperre frei, wird nicht als Lauf vermerkt und löscht nichts; ein zweites Signal während des
-Beendens bleibt wirkungslos. `panda-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
+Beendens bleibt wirkungslos. `upb-sync-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
 `panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.

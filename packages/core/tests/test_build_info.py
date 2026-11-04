@@ -10,7 +10,7 @@ SHA1 = "0123456789abcdef0123456789abcdef01234567"
 
 
 def test_fixed_commit_file_in_the_image():
-    assert str(build_info.COMMIT_FILE) == "/usr/local/share/panda-sync/build-commit"
+    assert str(build_info.COMMIT_FILE) == "/usr/local/share/upb-sync/build-commit"
 
 
 def test_version_from_the_package_metadata():

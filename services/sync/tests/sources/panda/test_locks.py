@@ -35,7 +35,7 @@ def test_quiz_workshop_only_metadata_and_no_lang_requests(panda, net, monkeypatc
     assert all(z['level']=='info' and z['source']=='panda' and 'error' not in z for z in skipped)
     assert not any(z.get('error','').startswith('blocked_') for z in net.log_lines())
     assert 'error=blocked_' not in net.log._stderr.getvalue()
-    assert '[panda-sync][INFO] source=panda step=activity_skipped ids=[9900003] comparison=blocked_d42' in \
+    assert '[upb-sync][INFO] source=panda step=activity_skipped ids=[9900003] comparison=blocked_d42' in \
         net.log._stderr.getvalue().splitlines()
     assert all('lang=' not in link.url for _,_,links in calls for link in links)
 
