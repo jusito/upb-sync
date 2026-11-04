@@ -8,11 +8,13 @@ with 4 (plan A-2), because argparse's own 2 would mean "deferred".
 import argparse
 import os
 import re
+import signal
 import sys
 import threading
 import warnings
 from pathlib import Path
 
+from panda_sync import build_info
 from panda_sync.storage import lock, state
 from panda_sync.storage.storage import Storage
 from panda_sync.output.errors import ErrorCode, location_of
@@ -21,7 +23,7 @@ from panda_sync.output.pilot_report import log_areas
 from panda_sync.secret.register import SecretRegister
 from panda_sync.secret.credentials import DEFAULT_PATH, CredentialsMissing
 from panda_sync.secret.credentials import load as load_credentials
-from panda_sync.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, exit_code
+from panda_sync.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, RunAborted, exit_code
 from panda_sync.net.client import PolicyClient
 from panda_sync.net.context import Context
 from panda_sync.net.transport import Transport
@@ -34,6 +36,7 @@ SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
 WRITABLE = ("data", "submissions", "logs", "state")
 READABLE = ("config",)
 OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
+SIGNALS = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 EPILOG = """\
 Environment:
@@ -47,6 +50,7 @@ Exit codes:
   2  complete, but deletions deferred
   4  invalid call, missing secret, directories not prepared, renamed variables or
      directory (env_renamed, directory_renamed), or storage lock busy for more than 10 min
+  130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
 
 
@@ -79,7 +83,41 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ignore_signals() -> None:
+    for number in SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+
+
+def _abort(number, frame) -> None:
+    """First SIGTERM or SIGINT: ignore every further one, then unwind the run (D72)."""
+    _ignore_signals()
+    raise RunAborted(number)
+
+
+def _log_aborted(log: Log, aborted: RunAborted) -> None:
+    log.event(level="warning", error=ErrorCode.RUN_ABORTED, comparison=SIGNALS[aborted.signum])
+
+
 def main(argv: list[str] | None = None) -> int:
+    old_handlers = {}
+    try:
+        # As the very first step, before the directory check and the lock wait (plan ops-diagnostics §4.6);
+        # inside the try, so a signal right after the first install ends the same way.
+        for number in SIGNALS:
+            old_handlers[number] = signal.getsignal(number)
+            signal.signal(number, _abort)
+        return _main(argv)
+    except RunAborted as aborted:  # before the log is open: only the line on stderr
+        _log_aborted(Log.only_stderr(SecretRegister(), strict=False), aborted)
+        return 128 + aborted.signum
+    finally:
+        # After an abort or the end section the signals stay ignored until the process ends (D72).
+        for number, handler in old_handlers.items():
+            if signal.getsignal(number) is _abort:
+                signal.signal(number, handler)
+
+
+def _main(argv: list[str] | None) -> int:
     register = SecretRegister()
     try:
         arguments = _parser().parse_args(argv)
@@ -124,14 +162,21 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
         return EXIT_ERROR
 
     old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    areas: list[Area] = []
     try:
         install_error_channels(log)
         tame_libraries(log)
-        return _run(arguments, root, register, log)
+        return _run(arguments, root, register, log, areas)
+    except RunAborted as aborted:  # no record, no deletion, no health evaluation (D72)
+        _log_aborted(log, aborted)
+        log.event(step="run_end", metric="exit_code", value=128 + aborted.signum, count=len(areas))
+        return 128 + aborted.signum
     except BaseException as exception:
+        _ignore_signals()  # the run is ending: the internal_error line stays complete
         log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
         return EXIT_ERROR
     finally:
+        _ignore_signals()  # final cleanup like the end section: a signal here keeps the computed code
         untame_libraries()
         sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
         log.close()
@@ -161,13 +206,14 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     return ready
 
 
-def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
+def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area]) -> int:
     if arguments.course is not None:
         sources = [SOURCES["panda"](kurs=arguments.course)]
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
-                 comparison="dry_run" if arguments.dry_run else "writing")
+                 comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
+                 commit=build_info.commit())
 
     credentials = None
     if any(q.needs_credentials for q in sources):
@@ -181,7 +227,6 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
     context = Context()
     storage = Storage(root, register, log, dry_run=arguments.dry_run)
     transport = Transport()
-    areas: list[Area] = []
     try:
         for quelle in sources:
             client = PolicyClient(context, log, register, transport, quelle=quelle.name)
@@ -204,6 +249,7 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log) -> int:
     if context.aborted is not None:  # D35, N-18: an abort always means exit 1
         log.event(level="error", error=context.aborted)
     code = exit_code(areas, error=context.aborted is not None)
+    _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
     if not arguments.dry_run:
         state.record_run(storage, exit_code=code)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))

@@ -11,7 +11,7 @@ from panda_sync.output.errors import ErrorCode
 
 @contextmanager
 def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=None, duration=None,
-                  progress=None):
+                  progress=None, preset="veryslow", threads="auto"):
     """Returns the MP4-checked output in the memfd; writes nothing. Inputs only below state/ or data/."""
     info = inspect(quelle)
     sound = inspect(audio_input) if audio_input is not None else info
@@ -32,6 +32,8 @@ def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=
         roots,
         audio=mode,
         audio_input=str(audio_input) if audio_input else None,
+        preset=preset,
+        threads=threads,
     )
     with ffmpeg_stream(
         a, log, register, roots, timeout=timeout, max_bytes=max_bytes, progress=progress

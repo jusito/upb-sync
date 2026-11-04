@@ -19,6 +19,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+from panda_sync.build_info import COMMIT, UNKNOWN, VERSION
 from panda_sync.output.errors import ErrorCode, location_of
 from panda_sync.secret.register import SecretRegister
 from panda_sync.net.rules import host_known
@@ -31,6 +32,9 @@ _METHODS = frozenset(("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS"
 _SEVERITIES = frozenset(("info", "warning", "error"))
 _SOURCES = frozenset(("panda", "paul", "uni-web"))
 _ERROR = frozenset(f.value for f in ErrorCode)
+# Plan ops-diagnostics §4.3 (D74): extension class of a file, never its name.
+FILE_CLASSES = frozenset(("pdf", "html", "text", "office", "image", "video", "audio", "archive", "code", "none",
+                          "other"))
 
 
 def _integer(w, minimum=0, maximum=None) -> bool:
@@ -58,6 +62,11 @@ CHECKER = {
     "value": _number,
     "comparison": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
     "count": _integer,
+    "version": lambda w: isinstance(w, str) and VERSION.fullmatch(w) is not None,
+    "commit": lambda w: isinstance(w, str) and (w == UNKNOWN or COMMIT.fullmatch(w) is not None),
+    "video_preset": lambda w: w in ("veryslow", "medium"),
+    "video_threads": lambda w: w in ("auto", "1"),
+    "file_class": lambda w: w in FILE_CLASSES,
 }
 ORDER = ("time", "run", *CHECKER)
 

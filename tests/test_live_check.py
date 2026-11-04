@@ -47,7 +47,8 @@ if os.environ.get('FAKE_BELEG'):
     if os.environ['FAKE_BELEG'] == 'fremd':
         run = '0123456789abcdef'
     log = Log.open_in(Path('logs'), SecretRegister(), strict=True, stderr=io.StringIO(), run=run)
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing')
+    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+              version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+n, AreaStatus.COMPLETE) for n in (
         'kursliste','kurs:980011','bewertungen:980011','ankuendigungen:980011',
         'termine-ics','termine-monatsansicht','termine-html:980011','kodierung')]

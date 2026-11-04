@@ -409,3 +409,256 @@ def test_secret_in_state_source_path_is_before_os_replace_rejected(net, loader):
     assert destination.read_bytes() == b"alt"
     assert state_path.read_bytes() == state_before
     assert not list(a.root.rglob(".tmp-*"))
+
+
+# Plan ops-diagnostics OD11 (D66, D74): `download_reply` always carries a fixed cause class.
+
+@pytest.mark.parametrize("status,header,klass", [
+    (303, {"Location": "/login/index.php"}, "login_redirect"),
+    (302, {"Location": "https://panda.uni-paderborn.de/login/index.php?testsession=1"}, "login_redirect"),
+    (307, {"Location": "../../../../../login/"}, "login_redirect"),
+    (301, {"Location": "/pluginfile.php/55/mod_resource/content/1/Blatt%201.pdf"}, "redirect"),
+    (302, {"Location": "https://evil.example/login/index.php"}, "redirect"),
+    (302, {"Location": "http://[broken/login/"}, "redirect"),
+    (308, {}, "redirect"),
+    (500, {}, "status"),
+    (404, {"Content-Type": "text/html"}, "status"),
+    (204, {}, "status"),
+    (200, {"Content-Encoding": "gzip"}, "encoding"),
+    (200, {"Content-Type": "text/html; charset=utf-8"}, "html_type"),
+    (200, {"Content-Type": "application/xhtml+xml"}, "html_type"),
+])
+def test_download_reply_carries_the_cause_class(net, loader, status, header, klass):
+    from panda_sync.output.errors import ErrorCode
+
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    a.write(destination, b"alt")
+    route(net, status=status, header=header)
+    requests = len(net.server.requests)
+    with pytest.raises(MediaError) as info:
+        l.load(P7_URL, 1, destination)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, klass)
+    assert len(net.server.requests) == requests + 1  # never followed
+    assert destination.read_bytes() == b"alt"
+
+
+def test_vimp_reply_not_from_v3_is_rule(tmp_path, net):
+    """The only `rule` case: a ViMP media URL answered under another rule."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from panda_sync.output.errors import ErrorCode
+
+    class Client:
+        @contextmanager
+        def send(self, *a, **kw):
+            yield SimpleNamespace(rule="P7", status=200, head={}, close=lambda: None)
+
+    a = Storage(tmp_path, net.register, net.log)
+    url = "https://videos.uni-paderborn.de/getMedium/abc.mp4?format=mp4&token=t0k3n"
+    with pytest.raises(MediaError) as info:
+        Loader(Client(), a, State()).load(url, 1, a.root / "data/v/video.mp4", quellpfad="vimp/m106", resumption=False)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, "rule")
+
+
+def test_every_download_reply_site_sets_a_cause_class():
+    """OD11: an AST scan over the source; each `MediaError(ErrorCode.DOWNLOAD_REPLY, …)` names a fixed class."""
+    import ast
+    from pathlib import Path
+
+    classes = {"login_redirect", "redirect", "status", "encoding", "html_type", "moodle_page", "rule"}
+    src = Path(__file__).resolve().parents[2] / "src/panda_sync"
+    sites = []
+    for file in src.rglob("*.py"):
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Attribute) and node.attr == "DOWNLOAD_REPLY"
+                    and isinstance(node.value, ast.Name) and node.value.id == "ErrorCode"):
+                sites.append(file.name)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "MediaError" and node.args \
+                    and getattr(node.args[0], "attr", None) == "DOWNLOAD_REPLY":
+                (keyword,) = [k for k in node.keywords if k.arg == "comparison"]
+                assert isinstance(keyword.value, ast.Constant) and keyword.value.value in classes, file.name
+                sites.append("checked")
+    assert sites.count("checked") >= 6
+    assert sites.count("checked") == len(sites) - sites.count("checked")  # every use is a checked raise
+
+
+# Plan ops-diagnostics OD14, OD15 (D67, D73): HTML from P7 only with an HTML extension, checked for Moodle pages.
+
+def html_route(net, name, body=b"<html><body>Tutorial</body></html>", *, status=200, content_type="text/html",
+               etag='"h1"', header=None):
+    from urllib.parse import urlsplit
+    from helpers.policy_cases import P
+
+    url = P + f"/pluginfile.php/9600005/mod_folder/content/0/{name}"
+    net.context.remember_link(url, Origin("P5", 1))
+    head = {"Content-Type": content_type, **({"ETag": etag} if etag else {}), **(header or {})}
+    net.server.route("GET", urlsplit(url).hostname, urlsplit(url).path, status=status, body=body, header=head)
+    return url
+
+
+def _no_parts(a, l):
+    return not list((a.root / "state").rglob("*.teil")) and l.state.teile == {}
+
+
+@pytest.mark.parametrize("name,content_type", [
+    ("index.html", "text/html; charset=utf-8"), ("seite.htm", "text/html"), ("seite.xhtml", "application/xhtml+xml"),
+    ("INDEX.HTM", "text/html"), ("index.html", "application/octet-stream"),
+])
+def test_html_from_p7_is_kept_byte_identical_and_not_fetched_again(net, loader, name, content_type):
+    l, a = loader
+    body = b"<html><head><script>var system = {}; system.cfg = 1; M.cfgx = 2;</script></head><p>Tutorial</p></html>"
+    url = html_route(net, name, body, content_type=content_type)
+    destination = a.root / "data/ordner" / name
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == body
+    assert [e.lokaler_pfad for e in l.state.dateien] == [f"data/ordner/{name}"]
+    again = l.load(url, 1, destination)
+    assert again.unchanged and _no_parts(a, l)
+
+
+MARKERS = [b"M.cfg = {wwwroot: 1}", b"M.cfg={}", b"m.CFG\t\n  = x", b'<input name="sesskey" value="x">',
+           b'<input name="logintoken">', b'<body id="page-login-index">', b'<div data-rel="fatalerror">']
+
+
+@pytest.mark.parametrize("marker", MARKERS)
+@pytest.mark.parametrize("name,content_type", [("index.html", "text/html"), ("INDEX.HTM", "text/html"),
+                                               ("seite.html", "application/octet-stream")])
+def test_moodle_page_is_rejected_old_file_stays(net, loader, marker, name, content_type):
+    from panda_sync.output.errors import ErrorCode
+
+    l, a = loader
+    destination = a.root / "data/ordner" / name
+    a.write(destination, b"alt")
+    url = html_route(net, name, b"<html>" + marker + b"</html>", content_type=content_type)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, "moodle_page")
+    assert destination.read_bytes() == b"alt" and _no_parts(a, l)
+
+
+@pytest.mark.parametrize("before,marker", [(65536 - 3, b"sesskey"), (65536 - 7, b"M.cfg" + b" " * 60 + b"="),
+                                           (65536 - 1, b'data-rel="fatalerror"')])
+def test_marker_across_a_chunk_boundary(net, loader, before, marker):
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"<" * before + marker + b">" * 100)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert info.value.comparison == "moodle_page" and _no_parts(a, l) and not destination.exists()
+
+
+def test_whitespace_before_the_assignment_is_bounded(net, loader):
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"M.cfg" + b" " * 65 + b"= 1")
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes().startswith(b"M.cfg")
+
+
+@pytest.mark.parametrize("name,content_type,klass", [
+    ("x.pdf", "text/html", "html_type"), ("index.html.pdf", "text/html", "html_type"),
+    ("index", "text/html", "html_type"), ("index.html", "text/html", "status"),
+])
+def test_html_only_with_html_extension_and_status_first(net, loader, name, content_type, klass):
+    l, a = loader
+    url = html_route(net, name, b'<div data-rel="fatalerror"></div>', content_type=content_type,
+                     status=404 if klass == "status" else 200)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, a.root / "data/ordner" / name)
+    assert info.value.comparison == klass and _no_parts(a, l)
+
+
+def test_login_redirect_for_an_html_file_is_not_followed(net, loader):
+    l, a = loader
+    url = html_route(net, "index.html", status=303, header={"Location": "/login/index.php"})
+    requests = len(net.server.requests)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, a.root / "data/ordner/index.html")
+    assert info.value.comparison == "login_redirect" and len(net.server.requests) == requests + 1
+
+
+def test_html_with_the_sesskey_of_the_run_is_secret_in_output(net, loader):
+    from panda_sync.storage.storage import SecretInOutput
+
+    l, a = loader
+    sesskey = "SyntheticSessKey42"
+    net.register.remember(sesskey)
+    url = html_route(net, "index.html", b"<p>" + sesskey.encode() + b"</p>")
+    with pytest.raises(SecretInOutput):
+        l.load(url, 1, a.root / "data/ordner/index.html")
+    assert not (a.root / "data/ordner/index.html").exists()
+
+
+def test_html_from_v3_is_html_type(tmp_path, net):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    class Client:
+        @contextmanager
+        def send(self, *a, **kw):
+            yield SimpleNamespace(rule="V3", status=200, head={"content-type": "text/html"}, close=lambda: None,
+                                  url=a[1])
+
+    a = Storage(tmp_path, net.register, net.log)
+    url = "https://videos.uni-paderborn.de/getMedium/abc.mp4?format=mp4&token=t0k3n"
+    with pytest.raises(MediaError) as info:
+        Loader(Client(), a, State()).load(url, 1, a.root / "data/v/video.mp4", quellpfad="vimp/m106", resumption=False)
+    assert info.value.comparison == "html_type"
+
+
+def test_html_from_y3_is_rejected():
+    """Y3 heads go through the same check without HTML (OD15)."""
+    from types import SimpleNamespace
+    from panda_sync.media.download import head
+
+    reply = SimpleNamespace(rule="Y3", status=206, url="https://rr1---sn-test.googlevideo.com/videoplayback",
+                            head={"content-type": "text/html", "content-range": "bytes 0-0/10"})
+    with pytest.raises(MediaError) as info:
+        head(reply)
+    assert info.value.comparison == "html_type"
+
+
+def test_complete_source_cache_with_a_marker_is_rejected(net, loader):
+    import hashlib
+
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"<p>harmlos</p>", content_type="application/octet-stream")
+    r = l.load(url, 1, destination)  # complete part, not confirmed: a source cache
+    (key,) = l.state.teile
+    part = a.root / "state/teile" / f"{key}.teil"
+    payload = b'<p data-rel="fatalerror">x</p>'
+    part.write_bytes(payload)
+    l.state.teile[key].update(sha256=hashlib.sha256(payload).hexdigest(), laenge=len(payload))
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert info.value.comparison == "moodle_page" and _no_parts(a, l) and not destination.exists()
+    assert r.part == part
+
+
+# Code review round 1 (OD-R1): the lookbehind of `M.cfg =` keeps its context across a chunk boundary.
+
+@pytest.mark.parametrize("offset", [65408, 65408 + 65536, 65536 - 1, 65536, 65408 - 1, 65408 + 1])
+def test_system_cfg_at_a_window_start_is_no_moodle_page(tmp_path, offset):
+    from panda_sync.media.download import moodle_page
+
+    path = tmp_path / "index.html"
+    path.write_bytes(b"<" * (offset - len(b"syste")) + b"system.cfg = 1;" + b">" * 70000)
+    assert path.read_bytes().index(b"m.cfg") == offset
+    assert moodle_page(path) is False
+    path.write_bytes(b"<" * offset + b"M.cfg = 1;" + b">" * 70000)
+    assert moodle_page(path) is True
+
+
+def test_system_cfg_at_offset_65408_is_kept_through_the_loader(net, loader):
+    l, a = loader
+    body = b"<" * (65408 - 5) + b"system.cfg = 1;" + b">" * 70000
+    url = html_route(net, "index.html", body)
+    destination = a.root / "data/ordner/index.html"
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == body

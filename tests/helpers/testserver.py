@@ -31,12 +31,15 @@ class Route:
     delay: float = 0.0
     abort_after: int | None = None
     chunked: bool = False
+    pause_after: int | None = None  # slow body: after so many bytes `paused` is set, the rest waits for `stop`
 
 
 class Testserver:
     def __init__(self) -> None:
         self.requests: list[Recording] = []
         self.routes: dict[tuple[str, str, str], Route] = {}
+        self.paused = threading.Event()
+        self._stopped = threading.Event()
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -75,6 +78,12 @@ class Testserver:
                         self.wfile.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
                     if route.abort_after is None:
                         self.wfile.write(b"0\r\n\r\n")
+                elif route.pause_after is not None:
+                    self.wfile.write(payload[:route.pause_after])
+                    self.wfile.flush()
+                    server.paused.set()
+                    server._stopped.wait(60)
+                    self.wfile.write(payload[route.pause_after:])
                 else:
                     self.wfile.write(payload)
 
@@ -98,6 +107,7 @@ class Testserver:
         self.routes[(method, host, path)] = Route(**kw)
 
     def stop(self) -> None:
+        self._stopped.set()
         self._httpd.shutdown()
         self._httpd.server_close()
 

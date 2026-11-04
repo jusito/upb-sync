@@ -167,3 +167,47 @@ def test_contract_names_ec7(tmp_path, register, stderr):
     service = Log.open_in(tmp_path / "s", register, strict=True, stderr=io.StringIO(), prefix="encoding-")
     service.close()
     assert next((tmp_path / "s").iterdir()).name.startswith("encoding-")
+
+
+# Plan ops-diagnostics OD10: new allowlist fields, all values from fixed lists or patterns.
+
+SHA1 = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize("fields", [
+    {"version": "0.1.0", "commit": SHA1}, {"version": "unknown", "commit": "unknown"},
+    {"version": "1.0+local!2-rc", "commit": "ab" * 32},
+    {"video_preset": "veryslow", "video_threads": "auto"}, {"video_preset": "medium", "video_threads": "1"},
+    *({"file_class": c} for c in ("pdf", "html", "text", "office", "image", "video", "audio", "archive", "code",
+                                  "none", "other")),
+])
+def test_new_fields_admitted(tmp_path, register, stderr, fields):
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="service_start", **fields)
+    log.close()
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert {k: line[k] for k in fields} == fields
+
+
+INVALID_NEW = [
+    {"commit": SHA1.upper()}, {"commit": SHA1[:39]}, {"commit": SHA1 + "a"}, {"commit": "refs/heads/main"},
+    {"commit": 1}, {"version": "0.1 beta"}, {"version": ""}, {"version": "v" * 41}, {"file_class": "exe"},
+    {"file_class": "PDF"}, {"video_preset": "slow"}, {"video_threads": 1}, {"video_threads": "2"},
+]
+
+
+@pytest.mark.parametrize("fields", INVALID_NEW)
+def test_new_fields_rejected_strict(tmp_path, register, stderr, fields):
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    with pytest.raises(LogFieldInadmissible):
+        log.event(step="service_start", **fields)
+
+
+@pytest.mark.parametrize("fields", INVALID_NEW)
+def test_new_fields_discarded_in_operation(tmp_path, register, stderr, fields):
+    log = Log.open_in(tmp_path, register, strict=False, stderr=stderr)
+    log.event(step="service_start", **fields)
+    log.close()
+    first, second = _lines(next(tmp_path.iterdir()))
+    assert not set(fields) & first.keys() and first["step"] == "service_start"
+    assert second["error"] == "log_field_inadmissible"

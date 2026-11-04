@@ -45,7 +45,9 @@ def test_encoding_service_without_net_secrets_and_submissions():
     assert service['read_only'] is True and service['cap_drop']==['ALL'] and 'cap_add' not in service
     assert service['security_opt']==['no-new-privileges:true'] and service['init'] is True
     assert service['user']==sync['user']
-    assert service['environment']=={'PANDA_VIDEO_MAX_MIB':'${PANDA_VIDEO_MAX_MIB:-2048}'}
+    assert service['environment']=={'PANDA_VIDEO_MAX_MIB':'${PANDA_VIDEO_MAX_MIB:-2048}',
+                                    'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
+                                    'VIDEO_THREADS':'${VIDEO_THREADS:-auto}'}
     assert not {'secrets','configs','env_file','ports'} & service.keys()
     assert service['depends_on']=={'initialize-storage':{'condition':'service_completed_successfully'}}
     assert all(m['type']=='volume' for m in service['volumes'])
@@ -67,3 +69,13 @@ def test_contract_names_and_transition_lock_ec5():
     bind=yaml.safe_load((ROOT/'compose.bind.yaml').read_text())
     sources={m['target']:m['source'] for m in bind['services']['sync']['volumes']}
     assert sources['/srv/panda/submissions']=='./.local/export/abgaben'
+
+
+def test_encoder_settings_only_for_the_encoding_service_od6():
+    """Plan ops-diagnostics OD6: the sync never gets VIDEO_*; the template names both with their default."""
+    c=yaml.safe_load((ROOT/'compose.yaml').read_text())
+    for name,service in c['services'].items():
+        if name!='encode-videos':
+            assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
+    lines=(ROOT/'template.env').read_text().splitlines()
+    assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines

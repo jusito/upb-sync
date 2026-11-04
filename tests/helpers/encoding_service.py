@@ -16,12 +16,13 @@ class Result:
     discarded: list[str]  # Error codes of newly discarded jobs
 
 
-def encode_jobs(storage) -> Result:
+def encode_jobs(storage, settings=None) -> Result:
     root = storage.root
     before = load(storage)
     previously = len((load_service_state(storage) or {}).get("verworfen", []))
     log = Log.only_stderr(SecretRegister(), strict=True, stderr=io.StringIO())
-    service = Service(root, log, wait=lambda seconds: None)
+    options = {} if settings is None else {"settings": settings}
+    service = Service(root, log, wait=lambda seconds: None, **options)
     service.start(heartbeat=False)
     try:
         while service.tick() == 0:

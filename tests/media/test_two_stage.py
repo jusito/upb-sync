@@ -132,6 +132,30 @@ def test_data_gets_no_raw_version_old_stays_until_takeover(net, environment, cli
     assert e.etag == '"v2"' and e.kodiert and destination.stat().st_mtime_ns != old[1]
 
 
+def test_changed_encoder_settings_reencode_nothing(net, environment, clips, fake_ffmpeg, monkeypatch):
+    """OD4 (D64): byte-identical ViMP, YouTube and direct sources after a settings change → 0 jobs."""
+    from panda_sync.media.encoder_settings import EncoderSettings
+
+    dir = environment.storage.root / "data/kurs"
+    route(net, P7_URL, clips["aac"].read_bytes())
+    vimp_page(net, clips["aac"].read_bytes())
+    youtube_replay(net, clips)
+    links = [MediaLink(Kind.VIDEO, P7_URL, 1, dir), MediaLink(Kind.VIMP, V1_URL, 1, dir / "vimp", 106),
+             MediaLink(Kind.YOUTUBE, YT_LINK, 1, dir)]
+    assert process(links, environment).complete
+    assert len(encode_jobs(environment.storage).dateien) == 3
+    before = {p: p.read_bytes() for p in dir.rglob("*") if p.is_file()}
+    monkeypatch.setenv("VIDEO_PRESET", "medium")
+    monkeypatch.setenv("VIDEO_THREADS", "1")
+    vimp_page(net, clips["aac"].read_bytes())  # new synthetic token, the same content
+    r = process(links, new(environment))
+    assert r.complete and r.pending == frozenset() and len(r.dateien) == 3
+    assert load(environment.storage).kodierung == {}
+    assert encode_jobs(environment.storage, EncoderSettings("medium", "1")).dateien == set()
+    assert {p: p.read_bytes() for p in dir.rglob("*") if p.is_file()} == before
+    assert len(fake_ffmpeg.starts()) == 3
+
+
 def test_abort_in_download_no_job(net, environment, clips):
     """M3: a job only after complete, checked inputs."""
     route(net, P7_URL, clips["aac"].read_bytes(), abort_after=1000)

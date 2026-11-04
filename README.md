@@ -58,12 +58,13 @@ Bind-Mount desselben Hosts, nicht NFS/SMB).
 
 `encode-videos` läuft aus demselben Image, nicht-root mit derselben UID/GID, mit
 schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
-ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB` kommt einzeln ins Environment.
+ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
+kommen einzeln ins Environment (siehe Videos).
 Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt jede Minute die Warteschlange
 ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
 wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
 respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
-ungültige `PANDA_VIDEO_MAX_MIB`) wird mit Backoff bis 1 min neu versucht und erscheint in
+ungültige `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
 `docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
 `encoding_service_missing` bzw. `encoding_service_silent`. Status: `docker compose ps`,
 `docker compose logs encode-videos` und die Zeile `encoding_state` im Sync-Log.
@@ -96,6 +97,12 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
 
+Die erste Zeile jedes Logs nennt die Build-Kennung: `run_start` des Syncs (auch `--dry-run`) und
+`service_start` des Kodierdienstes tragen `version` (Paketversion) und `commit` (Commit des Images,
+beim Build aus `.git/HEAD`, `refs/` und `packed-refs` gelesen, ohne git). Ein Build aus einem
+Git-Worktree oder ohne lesbare Git-Daten zeigt `commit=unknown`; ungespeicherte Änderungen sind nicht
+erkennbar (D65). Der F-Bericht übernimmt beide Werte. Für den Betrieb aus dem Hauptcheckout bauen.
+
 Fehlerdiagnosen erscheinen im JSONL-Log und kompakt auf stderr. `media_start`
 nennt die feste Medienart in `comparison`; `ids` enthält die Kurs-ID und, wenn
 vorhanden, die cmid. Dieselben IDs tragen die Zeilen des Kodierdienstes (`job_start`,
@@ -126,6 +133,18 @@ etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
 zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
 Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
+Ein abgelehnter Download (`download_reply`) nennt in `comparison` immer die Ursache: `status`,
+`redirect`, `login_redirect` (Umleitung auf `/login/`), `encoding`, `html_type`, `moodle_page` oder
+`rule`; den HTTP-Status trägt die Requestzeile, `Location` wird nie geloggt. HTML-Dateien aus PANDA
+(Endung `.html`, `.htm`, `.xhtml`, etwa `index.html` in einem Ordner) werden übernommen, wenn sie direkt
+und ohne Umleitung kommen und keine Merkmale einer Moodle-Login- oder Fehlerseite enthalten (sonst
+`moodle_page`, D67, D73). Ein Dateisystemfehler
+heißt `os_error` mit einer errno-Klasse (`enospc`, `edquot`, `eacces`, `eperm`, `erofs`, `eio`,
+`enoent`, `enametoolong`, `emfile`, sonst `other`, ohne errno `none`). Fehlerzeilen mit bekanntem
+Ziel tragen `file_class`, die Klasse der Dateiendung (`pdf`, `html`, `office`, `video` …), nie den
+Namen. Gewollte Überspringungen sind keine Fehler: Tests und Workshops loggen `activity_skipped`,
+Kurse mit Lehrendenrolle `course_skipped`, jeweils Stufe `info` mit dem Grund in `comparison`
+(`blocked_d42`, `blocked_n27`, `role_teaching`) und ohne `error`.
 Bei `youtube_version` unterscheidet `step` Kopf- und Stückstatus
 (`youtube_first_status`, `youtube_next_status`), Kopffehler (`youtube_first_head`, `youtube_range_head`),
 Encoding, Rangestatus/-grenzen, Gesamtgröße, Validator, Redirect-Ziel, Teilzustand und zu
@@ -196,7 +215,11 @@ bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unvers
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
 zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
 eine länger als 10 min belegte Ablagesperre (`storage_blocked`) oder einen nicht vollzogenen
-Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten). Der Meldebereich
+Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten). `130` bzw. `143`
+heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) abgebrochen (128 +
+Signalnummer, D72). Er schreibt dann `run_aborted` und `run_end` ins Log, räumt Temp-Dateien auf, gibt
+die Ablagesperre frei, wird nicht als Lauf vermerkt und löscht nichts; ein zweites Signal während des
+Beendens bleibt wirkungslos. `panda-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
 `panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
@@ -234,7 +257,7 @@ jede Teildatei und speichert dann einen dauerhaften Kodierauftrag; er startet ni
 `data/` sieht nur kodierte Fassungen. Eine vorhandene alte Fassung bleibt, bis der Kodierdienst
 die neue übernimmt; bis dahin gilt das Ziel als ausstehend, nicht als Fehler.
 Videos werden als normales MP4 mit `faststart` gespeichert: H.264, CRF 27,
-Preset `veryslow`, maximal 1280×720 ohne Hochskalieren und mit erhaltenem Seitenverhältnis.
+Preset nach `VIDEO_PRESET`, maximal 1280×720 ohne Hochskalieren und mit erhaltenem Seitenverhältnis.
 Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
 sonst werden sie in AAC mit 128 kbit/s umgewandelt.
 YouTube verwendet ausschließlich die gepinnte yt-dlp-Version ohne JS-Runtime,
@@ -247,6 +270,14 @@ Rohdateien. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und 
 Kodierdienst; dessen Container braucht diese RAM-Menge plus Reserve. Zusätzlich werden die
 Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der Platte benötigt.
 Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
+
+Zwei Werte in der `.env` steuern die Kodierung, nur im Kodierdienst (D64): `VIDEO_PRESET`
+(`veryslow`, Standard, kleinste Dateien, oder `medium`, deutlich schneller) und `VIDEO_THREADS`
+(`auto`, Standard, alle Kerne, oder `1`, mehrfach langsamer, schont den Server). Andere Werte, auch
+andere Schreibweisen, beenden den Dienst vor dem Log mit Exit 4 (`Restarting`). Eine Änderung wirkt
+nach `docker compose up -d` für offene und neue Aufträge; vorhandene Videos werden nicht neu kodiert.
+`service_start` nennt beide Werte. Mit `VIDEO_THREADS=1` und `veryslow` kann ein schwacher Server die
+Frist (600 s plus Videodauer) überschreiten; erscheint `ffmpeg_timeout` im Dienstlog, `medium` wählen.
 
 Fehler heilen automatisch (D63): Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout,
 `video_too_large`, ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
