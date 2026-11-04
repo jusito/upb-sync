@@ -7,7 +7,7 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02
 # Nur das uv-Binär; es gelangt nie ins Runtime-Image
 FROM ${UV_IMAGE} AS uv
 
-# Abhängigkeiten aus dem Lockfile; eigene Schicht, ändert sich nur mit uv.lock
+# Abhängigkeiten des Kodierdienstes aus dem Lockfile; eigene Schicht, ändert sich nur mit uv.lock
 FROM ${PYTHON_IMAGE} AS dependencies
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never \
@@ -36,7 +36,8 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv sync --frozen --no-dev --no-editable --package upb-sync-encode-videos;
 
-# Build-Kennung (D65): Commit aus .git/HEAD, refs/ und packed-refs ohne git; nur die Ergebnisdatei gelangt ins Image
+# Build-Kennung des Kodierdienstes (D65): Commit aus .git/HEAD, refs/ und packed-refs ohne git; nur die
+# Ergebnisdatei gelangt ins Image
 FROM ${PYTHON_IMAGE} AS build-info
 RUN --mount=type=bind,source=.,target=/context \
     --mount=type=bind,source=scripts/build/read_build_commit.py,target=/usr/local/bin/read_build_commit.py \
