@@ -368,11 +368,14 @@ Entwurf 2026-11-04, vor dem Code-Review.
     commit), 4a0e9ce (media: Ursachenklassen, `os_error`, `file_class`), 523b2d2 (media: HTML aus P7),
     c6c92e0 (log: Überspringen ohne `error`), 7589ad5 (cli: Abbruch per Signal), b7b3773 (docs: README).
   - ffd310a: Merge von `main` 0343f95, ohne Konflikte.
+  - 8eea8ee: Merge von `main` 9750d5c (repo-layout-spec, nur Doku: D118–D134, spec §6.1, Pläne repo-layout*), ohne
+    Konflikte.
   - 008a374: `test(architecture)`, der Architekturtest prüft jetzt wirklich `sources/`.
 - **Suite:**
   - Baseline auf 6356c1c: `2126 passed in 156.09s`.
   - Nach jedem Schritt grün; nach Schritt 7 `2425 passed in 171.42s`.
-  - Nach dem Merge von `main`: `2425 passed in 172.63s`.
+  - Nach dem Merge von `main` 0343f95: `2425 passed in 172.63s`; nach dem Merge von `main` 9750d5c:
+    `2425 passed in 174.81s`.
   - `rename_to_english.py check` und `check-contracts`: je 0 Befunde. `git diff --check` sauber.
 - **Docker-Abnahme:** Wegwerfklon in `/tmp`, Compose-Projekt `pkg3-accept`, eigenes Image-Tag, Volumes des
   Projekts, kein Bind-Mount. Die Ressourcen sind danach entfernt.
