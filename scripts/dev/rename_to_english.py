@@ -537,7 +537,7 @@ def collisions(src, t, rel):
         names = table.get_identifiers()
         if old in names:
             sym = table.lookup(old)
-            if (table.get_type() == "function" and sym.is_local()) or (sym.is_assigned() and not sym.is_imported()):
+            if not sym.is_imported() and (sym.is_assigned() or sym.is_parameter()):
                 return True
         if new in names and (table.lookup(new).is_assigned() or table.lookup(new).is_imported()
                              or table.lookup(new).is_parameter()):
