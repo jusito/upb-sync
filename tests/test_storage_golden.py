@@ -23,7 +23,7 @@ from sources.test_end_to_end_d import cli_run
 
 SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-dbfee4f.json"
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
-SUBMISSION_ROOTS = ("submissions", "submissions")
+SUBMISSION_ROOTS = ("submissions",)
 FIXED_EVENT_VALUES = ("zuordnung", "typ", "quelle", "herkunft")
 _VARIABLE_KEY = re.compile(r"[0-9a-f]{16,}|.*\.(teil|part)$")
 

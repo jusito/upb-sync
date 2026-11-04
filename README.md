@@ -80,7 +80,7 @@ Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
 Die gesamte `.env` wird nur als readonly Datei-Secret eingebunden; ausschließlich die
 nichtgeheimen Auswahlwerte gehen einzeln ins Container-Environment. Der Zugangslader
 interpretiert nur `IMT_USER` und `IMT_PASS`, führt keinen Shellcode aus und löst keine
-Variablen auf. Der direkte CLI-Weg mit `PANDA_CREDENTIALS_FILE` und den alten UTF-8-Zeilen
+Variablen auf. Der direkte CLI-Weg mit `PANDA_CREDENTIALS_FILE` und den UTF-8-Zeilen
 `user=…`/`password=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
 Rohe Compose-Diagnosen sowie `config --environment` sind keine sicheren Berichte;
 keine aufgelösten Konfigurations- oder Umgebungswerte teilen.

@@ -3,7 +3,7 @@
 Checked before the first byte: every path component (also temp names),
 text and JSON content, for streams every piece with overlap. A match
 in the SecretRegister aborts, deletes the temp file, writes nothing to the
-target and reports `fehler=secret_in_ausgabe`.
+target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   find folders by their ID suffix and move them, delete.

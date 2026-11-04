@@ -1,7 +1,7 @@
 """Credentials from the secret file `uni_credentials` (plan A-3).
 
-One IMT account for PANDA and PAUL. UTF-8, lines `benutzer=…` and
-`passwort=…`; empty lines and `#` comments are allowed. Both values go
+One IMT account for PANDA and PAUL. UTF-8, lines `user=…` and
+`password=…`; empty lines and `#` comments are allowed. Both values go
 into the SecretRegister immediately. `repr` and `str` show no values.
 """
 
