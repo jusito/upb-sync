@@ -8,6 +8,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 from upb_sync_core.output.errors import ErrorCode
 
@@ -15,6 +16,15 @@ EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_DEFERRED = 2
 EXIT_USAGE = 4
+
+# Container path before UPB Sync (D131). The images never create it; it only exists through an override with an old
+# mount target, which would mount next to the new volumes. Tests point the constant into tmp_path.
+OLD_MOUNT_PATH = Path("/srv/panda")  # rl8: old-mount-path
+
+
+def old_mount_present() -> bool:
+    """Checked by `upb-sync` and `encode-videos` after reading the arguments, before lock, log and requests."""
+    return OLD_MOUNT_PATH.exists()
 
 
 class RunAborted(BaseException):

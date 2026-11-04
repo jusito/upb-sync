@@ -56,5 +56,5 @@ def test_help_is_english_ec6(capsys):
         load().main(['--help'])
     assert info.value.code == 0
     out = capsys.readouterr().out
-    assert 'Environment:' in out and 'Exit codes:' in out and '/srv/panda' in out
+    assert 'Environment:' in out and 'Exit codes:' in out and '/srv/upb-sync' in out
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]

@@ -542,3 +542,35 @@ def test_old_environment_names_change_nothing(tmp_path, monkeypatch):
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
     assert cli.main(['--source', 'uni-web']) == 0
     assert list((tmp_path / 'logs').iterdir()) and not list((elsewhere / 'logs').iterdir())
+
+
+@pytest.fixture
+def old_mount(tmp_path, monkeypatch):
+    """Plan repo-layout §9.3 (RL13): the checked path points into tmp_path; a test creates it or not."""
+    from upb_sync_core import run
+
+    path = tmp_path / "old-mount"
+    monkeypatch.setattr(run, "OLD_MOUNT_PATH", path)
+    return path
+
+
+def test_old_mount_path_stops_before_lock_log_and_requests(root, monkeypatch, capsys, old_mount):
+    old_mount.mkdir()
+    def forbidden(*a, **kw): raise AssertionError('no lock, log or request with an old mount path')
+    monkeypatch.setattr(cli, '_directories_ready', forbidden)
+    monkeypatch.setattr(cli.lock, 'take', forbidden)
+    monkeypatch.setattr('upb_sync_core.net.transport.Transport.send', forbidden)
+    assert cli.main(['--source', 'uni-web']) == 4
+    err = capsys.readouterr().err
+    assert err.splitlines() == ['[upb-sync][ERROR] error=old_mount_path'] and str(old_mount) not in err
+    assert not list((root / 'logs').iterdir())
+
+
+def test_help_stays_available_with_old_mount_path(old_mount):
+    old_mount.mkdir()
+    assert cli.main(['--help']) == 0
+
+
+def test_without_old_mount_path_the_run_starts(root, monkeypatch, old_mount):
+    _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
+    assert cli.main(['--source', 'uni-web']) == 0

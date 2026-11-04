@@ -18,7 +18,7 @@ import warnings
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from upb_sync_core import build_info
+from upb_sync_core import build_info, run
 from upb_sync_core.storage import lock
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import Storage, PathInvalid
@@ -540,6 +540,9 @@ def main(argv: list[str] | None = None) -> int:
     message = Log.only_stderr(register, strict=False)
     if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("VIDEO_MAX_MIB", "2048")) is None:
         message.event(level="error", error=ErrorCode.INVALID_CALL)
+        return EXIT_USAGE
+    if run.old_mount_present():  # old override mount target (D131): stop before lock and log
+        message.event(level="error", error=ErrorCode.OLD_MOUNT_PATH)
         return EXIT_USAGE
     try:
         settings = read_encoder_settings(os.environ)

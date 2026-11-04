@@ -51,3 +51,9 @@ def test_report_keys_match_evaluate(tmp_path):
     values = {"upb-sync-live-check", "not_measured", "dry_run", "writing", '{"complete": false, "errors": [...]}'}
     optional = {"error"}  # areas[].error only for incomplete areas
     assert spans - values == _keys(report) | optional
+
+
+def test_old_mount_path_in_the_catalog_group_run_and_call_rl13():
+    """Plan repo-layout §9.3 (RL13): the new code sits in the group „Lauf und Aufruf“."""
+    (row,) = [line for line in SPEC.splitlines() if line.startswith("| Lauf und Aufruf |")]
+    assert "`old_mount_path`" in row

@@ -88,11 +88,11 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
-| `/srv/panda/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
-| `/srv/panda/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `submissions` |
-| `/srv/panda/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
-| `/srv/panda/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `state` |
-| `/srv/panda/config/deadline-rules.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
+| `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
+| `/srv/upb-sync/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `submissions` |
+| `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `state` |
+| `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.

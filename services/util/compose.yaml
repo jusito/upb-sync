@@ -26,16 +26,16 @@ services:
     volumes:
       - type: volume
         source: data
-        target: /srv/panda/data
+        target: /srv/upb-sync/data
       - type: volume
         source: submissions
-        target: /srv/panda/submissions
+        target: /srv/upb-sync/submissions
       - type: volume
         source: logs
-        target: /srv/panda/logs
+        target: /srv/upb-sync/logs
       - type: volume
         source: state
-        target: /srv/panda/state
+        target: /srv/upb-sync/state
 
 volumes:
   data:

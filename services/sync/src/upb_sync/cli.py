@@ -23,6 +23,7 @@ from upb_sync_core.output.pilot_report import log_areas
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.secret.credentials import DEFAULT_PATH, CredentialsMissing
 from upb_sync_core.secret.credentials import load as load_credentials
+from upb_sync_core import run
 from upb_sync_core.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, RunAborted, exit_code
 from upb_sync_core.net.client import PolicyClient
 from upb_sync_core.net.context import Context
@@ -131,6 +132,9 @@ def _main(argv: list[str] | None) -> int:
         return EXIT_USAGE
     except SystemExit as finish:  # --help
         return finish.code if isinstance(finish.code, int) else EXIT_USAGE
+    if run.old_mount_present():  # old override mount target (D131): stop before lock, log and requests
+        Log.only_stderr(register, strict=False).event(level="error", error=ErrorCode.OLD_MOUNT_PATH)
+        return EXIT_USAGE
 
     root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
     if not _directories_ready(root, register):

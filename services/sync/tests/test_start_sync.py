@@ -92,3 +92,26 @@ def test_old_environment_names_change_nothing(monkeypatch):
     monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
     start.main([])
     assert called == [('upb-sync', ['upb-sync'])]
+
+
+@pytest.mark.parametrize('args, code', [(['--source', 'panda', '--course', '1'], 4), (['--help'], 0)])
+def test_old_mount_path_through_the_start_adapter(tmp_path, args, code):
+    """Plan repo-layout §9.3 (RL13): upb-sync-start execs the CLI, which stops with old_mount_path; --help stays."""
+    import os
+    import subprocess
+    import sys
+
+    old = tmp_path / 'old-mount'
+    old.mkdir()
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    driver = bin_dir / 'upb-sync'
+    driver.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\nimport upb_sync_core.run as run\n"
+                      f"run.OLD_MOUNT_PATH = Path({str(old)!r})\nfrom upb_sync.cli import main\nsys.exit(main())\n")
+    driver.chmod(0o755)
+    env = {**os.environ, 'PATH': f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+           'SYNC_ROOT': str(tmp_path)}
+    result = subprocess.run([sys.executable, str(SYNC_SCRIPTS / 'start_sync.py'), *args], env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == code
+    assert ('error=old_mount_path' in result.stderr) == (code == 4) and str(old) not in result.stderr

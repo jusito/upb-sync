@@ -83,9 +83,9 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['pull_policy']==init['pull_policy']=='build'
     assert 'env_file' not in sync and c['secrets']['uni_credentials']['file']=='../../.env'
     assert all(m['type']=='volume' for m in sync['volumes'])
-    assert {m['target'] for m in sync['volumes']}=={'/srv/panda/'+n for n in ('data','submissions','logs','state')}
+    assert {m['target'] for m in sync['volumes']}=={'/srv/upb-sync/'+n for n in ('data','submissions','logs','state')}
     assert not {'IMT_USER','IMT_PASS'} & sync['environment'].keys()
-    assert sync['configs'][0]['target']=='/srv/panda/config/deadline-rules.yaml'
+    assert sync['configs'][0]['target']=='/srv/upb-sync/config/deadline-rules.yaml'
 
 
 def test_bind_opt_in_touches_no_initializer_mounts():
@@ -95,7 +95,7 @@ def test_bind_opt_in_touches_no_initializer_mounts():
         for mount in service['volumes']:
             assert mount['type']=='bind' and mount['bind']['create_host_path'] is False
     service=c['services']['encode-videos']
-    assert [m['target'] for m in service['volumes']]==['/srv/panda/'+n for n in ('data','logs','state')]
+    assert [m['target'] for m in service['volumes']]==['/srv/upb-sync/'+n for n in ('data','logs','state')]
     sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
     assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # the same host paths (V3)
 
@@ -117,7 +117,7 @@ def test_encoding_service_without_net_secrets_and_submissions():
     assert service['depends_on']=={'initialize-storage':{'condition':'service_completed_successfully'}}
     assert all(m['type']=='volume' for m in service['volumes'])
     assert [(m['source'],m['target']) for m in service['volumes']]==[
-        (n,'/srv/panda/'+n) for n in ('data','logs','state')]
+        (n,'/srv/upb-sync/'+n) for n in ('data','logs','state')]
 
 
 def test_contract_names_and_transition_lock_ec5():
@@ -129,11 +129,11 @@ def test_contract_names_and_transition_lock_ec5():
     assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
     assert env['SYNC_CREDENTIALS_FORMAT']=='operator-env'
     assert sync['secrets']==['uni_credentials'] and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
-    assert sync['configs']==[{'source':'deadline_rules','target':'/srv/panda/config/deadline-rules.yaml'}]
+    assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
     assert set(c['volumes'])=={'data','submissions','logs','state'}
     bind=_load(OVERRIDE)
     sources={m['target']:m['source'] for m in bind['services']['sync']['volumes']}
-    assert sources['/srv/panda/submissions']=='./.local/export/abgaben'
+    assert sources['/srv/upb-sync/submissions']=='./.local/export/abgaben'
 
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
@@ -163,3 +163,13 @@ def test_new_environment_names_only_rl12():
     assert not any(n in template for n in OLD_ENV)
     for line in ('SYNC_SOURCE=','SYNC_DRY_RUN=false','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
         assert line in template.splitlines()
+
+
+def test_container_paths_only_below_srv_upb_sync_rl13():
+    """Plan repo-layout §9.3 (D131): Compose files and the override template use /srv/upb-sync/… only."""
+    for rel in ('compose.yaml',*SERVICE_FILES.values(),OVERRIDE):
+        text=(ROOT/rel).read_text()
+        assert '/srv/panda' not in text, rel  # rl8: old-mount-path
+    for service,definition in [*_project()['services'].items(),*_load(OVERRIDE)['services'].items()]:
+        targets=[m['target'] for m in definition.get('volumes',[])]+[c['target'] for c in definition.get('configs',[])]
+        assert targets and all(t.startswith('/srv/upb-sync/') for t in targets), service

@@ -1126,3 +1126,21 @@ def test_video_max_mib_under_its_new_name_old_name_changes_nothing(root_main, mo
     monkeypatch.setattr(encoding_service.Service, "run", lambda self: stopped.append(1) or 0)
     monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
     assert encoding_service.main([]) == 0 and stopped == [1]
+
+
+def test_old_mount_path_stops_before_the_log(root_main, monkeypatch, capsys, tmp_path):
+    """Plan repo-layout §9.3 (RL13): exit 4 old_mount_path before lock and log; a missing path starts normally."""
+    from upb_sync_core import run
+
+    old = tmp_path / "old-mount"
+    monkeypatch.setattr(run, "OLD_MOUNT_PATH", old)
+    old.mkdir()
+    assert encoding_service.main([]) == 4
+    err = capsys.readouterr().err
+    assert "error=old_mount_path" in err and str(old) not in err
+    assert not list((root_main / "logs").iterdir()) and not (root_main / "state/.kodierdienst.sperre").exists()
+    old.rmdir()
+    monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
+    monkeypatch.setattr(encoding_service.Service, "run", lambda self: 0)
+    monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
+    assert encoding_service.main([]) == 0

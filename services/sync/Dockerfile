@@ -46,7 +46,7 @@ RUN --mount=type=bind,source=.,target=/context \
 # Sync als One-shot-Job ohne Healthcheck und ohne ffmpeg; Nutzer upb-sync (UID/GID 1000), Befehl upb-sync
 FROM ${PYTHON_IMAGE} AS runtime
 RUN set -eux; \
-    install -d -m 0755 /srv/panda/config; \
+    install -d -m 0755 /srv/upb-sync/config; \
     groupadd --gid 1000 upb-sync; \
     useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin upb-sync;
 COPY --from=builder /opt/venv /opt/venv
@@ -55,8 +55,8 @@ COPY --chmod=755 services/sync/scripts/live_check.py /usr/local/bin/upb-sync-liv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    SYNC_ROOT=/srv/panda
-WORKDIR /srv/panda
+    SYNC_ROOT=/srv/upb-sync
+WORKDIR /srv/upb-sync
 COPY --from=build-info /build-info/commit /usr/local/share/upb-sync/build-commit
 USER upb-sync
 ENTRYPOINT ["/opt/venv/bin/upb-sync"]

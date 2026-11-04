@@ -134,6 +134,8 @@ class ErrorCode(StrEnum):
     ENCODING_SERVICE_SILENT = "encoding_service_silent"
     ENV_RENAMED = "env_renamed"
     DIRECTORY_RENAMED = "directory_renamed"
+    # Plan repo-layout §9.3 (D131)
+    OLD_MOUNT_PATH = "old_mount_path"
 
 
 UNKNOWN = "unknown:unknown"
