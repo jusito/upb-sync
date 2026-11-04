@@ -431,9 +431,9 @@ def prepare_panda(environment, unparsed, destinations, *, now):
             areas.append(Area(f'panda:termine-bestand:{entry_key}',AreaStatus.INCOMPLETE,
                                     ErrorCode.EVENTS_INVENTORY_INVALID))
     for error in sorted(warnings):
-        environment.log.event(stufe='fehler' if error in (ErrorCode.ICS_INVALID,ErrorCode.MONTH_VIEW_UNKNOWN,
-            ErrorCode.TIMEZONE_UNKNOWN) else 'warnung',quelle='panda',fehler=error,
-            ort='panda_sync.events.panda:prepare_panda')
+        environment.log.event(level='error' if error in (ErrorCode.ICS_INVALID,ErrorCode.MONTH_VIEW_UNKNOWN,
+            ErrorCode.TIMEZONE_UNKNOWN) else 'warning',source='panda',error=error,
+            location='panda_sync.events.panda:prepare_panda')
     return PandaPlan(plan_files,frozenset(full),tuple(areas),abrufe,metrics)
 
 
@@ -451,14 +451,20 @@ def _join_kept_events(plan, delete):
     return {s:replace(d,new=tuple(new.get(s,()))) for s,d in plan.dateien.items()},connected.warnings
 
 
+
+# Log metric per subsource (plan english-contracts §4.4): the Subsource value stays (state.json),
+# the metric name is fixed here.
+_METRICS = {Subsource.PANDA_ICS: 'events_panda_ics', Subsource.PANDA_MONTH_VIEW: 'events_panda_month_view',
+            Subsource.PANDA_HTML: 'events_panda_html', Subsource.PANDA_ASSIGNMENT_PAGE: 'events_panda_assignment_page'}
+
 def write_panda(environment, plan, state, *, complete, delete=frozenset()):
     """First secure the replacement in all files, then clean up across files."""
     if not complete <= plan.complete or not delete <= complete:
         raise ValueError('Lösch- oder Vollständigkeitsfreigabe')
     dateien,warnings = _join_kept_events(plan,delete)
     for error in warnings:
-        environment.log.event(stufe='warnung',quelle='panda',fehler=error,
-                             ort='panda_sync.events.panda:write_panda')
+        environment.log.event(level='warning',source='panda',error=error,
+                             location='panda_sync.events.panda:write_panda')
     areas = []
     for area in plan.areas:
         quelle = { 'panda:termine-ics':Subsource.PANDA_ICS,
@@ -497,13 +503,13 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
                 r = merge(phase_one[entry_key],[],{},superseded)
                 write(environment.storage,environment.register,entry_key,d.path,r.cal_events)
     except (OSError,SecretInOutput):
-        environment.log.event(stufe='fehler',quelle='panda',fehler=ErrorCode.INTERNAL_ERROR,
-                             ort='panda_sync.events.panda:write_panda')
+        environment.log.event(level='error',source='panda',error=ErrorCode.INTERNAL_ERROR,
+                             location='panda_sync.events.panda:write_panda')
         return [*areas,Area('panda:termine-schreiben',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
     if not environment.storage.dry_run:
         for key,(subsource,fetch) in plan.abrufe.items():
             if subsource in complete:
                 state.abrufe[key] = dict(fetch)
     for subsource,val in plan.metrics.items():
-        environment.log.event(stufe='info',quelle='panda',kennzahl='termine_'+subsource.replace('-','_'),wert=val)
+        environment.log.event(level='info',source='panda',metric=_METRICS[subsource],value=val)
     return areas

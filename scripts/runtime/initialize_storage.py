@@ -8,7 +8,16 @@ import stat
 import sys
 from pathlib import Path
 
-PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'abgaben', 'logs', 'state'))
+DESCRIPTION = 'Initialize fresh, empty data volumes for the non-root runtime.'
+EPILOG = '''\
+Environment:
+  none; the volume roots data, submissions, logs and state below /srv/panda are fixed.
+
+Exit codes:
+  0  every root is prepared or already belongs to the runtime with mode 0750
+  4  invalid call, a root is not a mount point, not empty, or has a foreign owner or mode
+'''
+PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'submissions', 'logs', 'state'))
 
 
 class _Parser(argparse.ArgumentParser):
@@ -37,7 +46,7 @@ def initialize(path, uid, gid):
 
 
 def main(argv=None):
-    parser = _Parser(description='Frische Daten-Volumes für die nicht-root Runtime initialisieren.')
+    parser = _Parser(description=DESCRIPTION, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--uid', type=_id, required=True)
     parser.add_argument('--gid', type=_id, required=True)
     try:
@@ -48,7 +57,7 @@ def main(argv=None):
             initialize(path, a.uid, a.gid)
         return 0
     except (OSError, ValueError):
-        print('{"stufe":"fehler","fehler":"verzeichnis_nicht_beschreibbar","schritt":"initialisiere_speicher"}', file=sys.stderr)
+        print('{"level":"error","error":"directory_not_writable","step":"initialize_storage"}', file=sys.stderr)
         return 4
 
 

@@ -109,7 +109,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
         second = start(root, fake_ffmpeg)
         try:
             wait_until(lambda: load(_Storage(root).storage).kodierung == {})
-            wait_until(lambda: any('"dienst_wartet"' in p.read_text() for p in (root / "logs").iterdir()))
+            wait_until(lambda: any('"service_waiting"' in p.read_text() for p in (root / "logs").iterdir()))
             assert finish(first) == 0
             time.sleep(0.5)  # the second one takes over the service lock and finds nothing left
         finally:
@@ -122,8 +122,8 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
     assert all(not any(".sperre" in fd for fd in s["fds"]) for s in starts)
     assert sorted(p.name for p in (root / "data/kurs").iterdir()) == ["v0.mp4", "v1.mp4", "v2.mp4"]
     logs = sorted((root / "logs").iterdir())
-    assert len(logs) == 2 and all(p.name.startswith("kodierung-") for p in logs)
-    waits = sorted(sum(json.loads(z).get("schritt") == "dienst_wartet" for z in p.read_text().splitlines())
+    assert len(logs) == 2 and all(p.name.startswith("encoding-") for p in logs)
+    waits = sorted(sum(json.loads(z).get("step") == "service_waiting" for z in p.read_text().splitlines())
                     for p in logs)
     assert waits == [0, 1]  # only the second service waits, and reports it once
 

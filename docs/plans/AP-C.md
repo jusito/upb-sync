@@ -97,9 +97,9 @@ tests/fixtures/termine/           §2.5
   `aus_ortszeit(naiv, rohtext)`: doppelte Ortszeit → früherer Offset, `mehrdeutig=True`; nicht
   existente → `Unbekannt(rohtext)`; Erkennung über `fold=0/1` und Rundreise über UTC.
   `ganztags(start, ende_inkl)`, `unbekannt(rohtext)`. Uhrzeiten werden nie ergänzt.
-- **ids.py:** `panda_event(eventid)`, `panda_cm(cmid, typ)`, `paul_sitzung(uid)`,
+- **ids.py:** `panda_event(eventid)`, `panda_cm(cmid, typ)`, `paul_session(uid)`,
   `paul_pruefung(pruefungs_id)`, `paul_pruefung_vorlaeufig(lv_nummer, bezeichnung)` (D setzt
-  `id-vorlaeufig`), `uni_web(semester, zeile)`, `regel(semester, regel_id, pruefung=None)`;
+  `id-vorlaeufig`), `uni_web(semester, zeile)`, `rule(semester, regel_id, pruefung=None)`;
   `pruefe(id, quelle)`. `pruefung` ist der Rest einer PAUL-Prüfungs-ID nach `paul:pruefung:`, also
   auch die vorläufige Form `<LV-Nummer>:<Bezeichnung>`. Jeder Freitextteil (UID, Bezeichnung) ist
   ohne `:` und Steuerzeichen, sonst Fehler.
@@ -119,11 +119,11 @@ tests/fixtures/termine/           §2.5
   `abgeloest` nur für freigegebene Teilquellen (C-10). Doppelte IDs in `neu` → `ValueError`. Fremde Quellen
   bleiben so unberührt: Ein PANDA-Lauf löscht in `allgemein/` nie PAUL- oder Regeltermine. Für D gilt
   dasselbe: Ein PAUL-Monat ist ein `Intervall` von `paul-ics` und ersetzt den Monat als Ganzes (O4).
-- **store.py** (C-9): `lese(ablage, schluessel, pfad) → Bestand(zustand, termine)` mit `zustand`
+- **store.py** (C-9): `lese(ablage, schluessel, pfad) → Bestand(status, termine)` mit `status`
   `fehlt | gueltig | gesperrt`. Quelle ist die State-Kopie; fehlt sie, gilt die Datei in `data/`
   (Übergang nach State-Verlust), fehlen beide → `fehlt`, leer. Ist die maßgebliche Datei kein gültiges
   JSON oder ist **ein** Datensatz ungültig → `gesperrt`: Diese Datei wird in diesem Lauf weder in
-  `state/` noch in `data/` geschrieben, Fehler `termine_bestand_ungueltig` mit `ort`, ihr Bereich ist
+  `state/` noch in `data/` geschrieben, Fehler `events_inventory_invalid` mit `ort`, ihr Bereich ist
   unvollständig (Exit 1). Eine ungültige oder geänderte Datei in `data/` neben gültiger State-Kopie ist
   kein Fehler; sie wird überschrieben. `schreibe(ablage, register, schluessel, pfad, termine)`: `url`
   über `links.kanonisch`, `titel`, `ort`, `rohtext`, `geltungsbereich` über `links.ersetze_links`,
@@ -142,7 +142,7 @@ class AktivitaetsDatum:      # eine Zeile `[data-region="activity-dates"] > div`
     cmid: int; modul: str    # technischer Typ aus get_state `module`, nicht `modname`
     seite: Seite             # `kurs` (Kursseite) oder `aufgabe` (mod/assign/view.php, D49)
     aktivitaet_name: str     # Anzeigename der Aktivität (nur für `titel`)
-    label: str; wert: str    # Text aus `strong` (mit Doppelpunkt) und Resttext, Leerraum normalisiert
+    label: str; value: str    # Text aus `strong` (mit Doppelpunkt) und Resttext, Leerraum normalisiert
 @dataclass(frozen=True)
 class KursTermineRoh:
     kurs: int; vollstaendig: bool   # Kursseite als Typ erkannt, alle Aktivitäten gelesen (B)
@@ -179,7 +179,7 @@ B ruft vorher `monate_zu_lesen(letzter_abruf, semesterbeginn, jetzt)` für den B
 - **ICS:** UTF-8 (BOM erlaubt), `VCALENDAR` mit `VEVENT`s. `UID` `^\d{1,18}@panda\.uni-paderborn\.de$`
   → `panda:event:<n>`. `DTSTART`/`DTEND` in UTC (`…Z`) → `aus_utc`; `DTEND = DTSTART` → kein `ende`;
   `VALUE=DATE` → `Datum` (`DTEND` exklusiv → inklusiv). Andere Formen, doppelte UID, falsche Struktur,
-  ungültiges UTF-8 → `ics_ungueltig`, Bereich `panda-ics` unvollständig (H1). `titel` = `SUMMARY`.
+  ungültiges UTF-8 → `ics_invalid`, Bereich `panda-ics` unvollständig (H1). `titel` = `SUMMARY`.
   Ein leeres `VCALENDAR` ist ein legitimer Nullbestand.
 - **Monatsansicht:** Events aus `weeks[].days[].events[]`, nach `id` entdoppelt. Pflicht `id`,
   `name`, `timestart`, `timeduration`, `eventtype`, `course.id` bzw. kein Kurs. `typ` aus
@@ -196,22 +196,22 @@ B ruft vorher `monate_zu_lesen(letzter_abruf, semesterbeginn, jetzt)` für den B
   `oeffnet`; `Fällig:` → `abgabe`; `Schließt:`/`Geschlossen:` → `schliesst`; `Letzte Abgabemöglichkeit:`
   → `cutoff` [V]; Workshop `Abgaben öffnen:`/`Abgaben schließen:`/`Beurteilungen öffnen:`/
   `Beurteilungen schließen:`; Grouptool `Anmeldebeginn:`/`Anmeldeende:` → `oeffnet`/`schliesst`;
-  Zoom `Startet:` → `start`; englische Varianten [V]. `wert` im Format `Montag, 19. Oktober 2026, 11:00`
+  Zoom `Startet:` → `start`; englische Varianten [V]. `value` im Format `Montag, 19. Oktober 2026, 11:00`
   (bzw. englisch [V]) → `aus_ortszeit`; ohne Uhrzeit → `Datum`; unlesbar → `Unbekannt` plus Warnung
-  `datum_unlesbar`. Profilzeitzone nicht `Europa/Berlin`/`Europe/Berlin` → `Unbekannt`, Fehler
-  `zeitzone_unbekannt`, Bereich unvollständig. Unbekanntes Label → nicht geschrieben,
-  `termin_label_unbekannt`, Bereich `panda-html` des Kurses unvollständig (nichts löschen).
+  `date_unreadable`. Profilzeitzone nicht `Europa/Berlin`/`Europe/Berlin` → `Unbekannt`, Fehler
+  `timezone_unknown`, Bereich unvollständig. Unbekanntes Label → nicht geschrieben,
+  `event_label_unknown`, Bereich `panda-html` des Kurses unvollständig (nichts löschen).
 - **HTML ↔ Event:** Ein Datum mit gleicher `cmid` und gleichem `typ` geht im Event auf, auch in
   einem behaltenen Event des Bestands (außerhalb des Fensters). Bei abweichender Zeit gilt das Event,
-  Warnung `termin_zeit_abweichung`. Mehrere passende Events (Overrides, O19): das mit gleicher Zeit,
-  sonst die kleinste Event-ID, Warnung `termin_mehrdeutig`. Ohne Event: `panda:cm:<cmid>:<typ>`,
+  Warnung `event_time_deviation`. Mehrere passende Events (Overrides, O19): das mit gleicher Zeit,
+  sonst die kleinste Event-ID, Warnung `event_ambiguous`. Ohne Event: `panda:cm:<cmid>:<typ>`,
   `zuordnung: sicher`, `kurs` gesetzt. Hat derselbe Termin später ein Event, geht der `panda:cm`-Eintrag
   darin auf (spec.md §4.2): Ein geliefertes Event mit gleicher `aktivitaet` und gleichem `typ` löst
   jeden `panda:cm:<cmid>:<typ>` des Bestands ab (`abgeloest`), unabhängig von dessen `herkunft`, also
   auch einen behaltenen Aufgabenseiten-Termin eines inzwischen bewerteten Assignments.
 - **Aufgabenseite (C-8):** gleiche Label- und Typtabelle. Gleiche (`cmid`, `typ`) wie auf der
   Kursseite → ein Termin, `herkunft` beide; bei abweichender Zeit gilt die Aufgabenseite, Warnung
-  `termin_zeit_abweichung` (ein Event geht beiden vor). Cut-off und Öffnet kommen meist nur von hier.
+  `event_time_deviation` (ein Event geht beiden vor). Cut-off und Öffnet kommen meist nur von hier.
 - **Je Datei** (Kursordner aus `ziele.kurse`, sonst `allgemein/` nach `semester_von`): `lese` →
   `fuehre_zusammen` mit `abdeckung = {panda-ics: ics_fenster, panda-monatsansicht: monatsintervalle,
   panda-html: GANZ, panda-aufgabenseite: Aktivitaeten(aufgabenseiten ∪ (Bestands-cmids − cmids))}`
@@ -233,13 +233,13 @@ B ruft vorher `monate_zu_lesen(letzter_abruf, semesterbeginn, jetzt)` für den B
   `{"abgerufen", "von", "bis"}` (ISO 8601 UTC, `Z`), `panda-html:<kurs>` → `{"abgerufen"}`. Der Aufrufer speichert.
 - **Bereiche und Log** (Schema `<quelle>:<bereich>` wie in B und D): `panda:termine-ics`,
   `panda:termine-monatsansicht`, `panda:termine-html:<kurs>`; Kennzahlen je Teilquelle
-  (`kennzahl=termine_panda_ics`, `wert`) für G. Log nur mit Feldern der Positivliste (IDs als `ids`).
+  (`metric=events_panda_ics`, `value`) für G. Log nur mit Feldern der Positivliste (IDs als `ids`).
 
 ### 2.4 Fehlercodes (Ergänzung `output/errors.py`)
 
-`ics_ungueltig`, `monatsansicht_unbekannt`, `zeitzone_unbekannt`, `datum_unlesbar`,
-`termin_label_unbekannt`, `termin_zeit_abweichung`, `termin_mehrdeutig`, `termine_bestand_ungueltig`
-(Stufe `fehler`, sperrt die Datei). `ics_ungueltig` nutzt D mit (AP-D §2.4); C legt es an, weil C in Welle 1 zuerst merged. Eigener
+`ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`,
+`event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid`
+(Stufe `error`, sperrt die Datei). `ics_invalid` nutzt D mit (AP-D §2.4); C legt es an, weil C in Welle 1 zuerst merged. Eigener
 Block in `errors.py`, damit der parallele Branch von E (D52) konfliktarm rebased.
 
 ### 2.5 Fixtures `tests/fixtures/termine/` (D29: anonymisiert, verkleinert)
@@ -268,7 +268,7 @@ Prüfung in Schritt 1.
 | 5 | `coverage.py`, `semester.py` | `uv run pytest tests/events/test_coverage.py tests/events/test_semester.py -q` → grün: T-10-Monatslisten (Lauf 1.11. → ab Nov.; Ausfall 21 d; Erstlauf ab Semesterbeginn), Rand nach C-3, `Datum` am Intervallrand nicht gedeckt; Herbstumstellung: Oktober 2026 = `[2026-09-30T22:00Z, 2026-10-31T23:00Z)`, `Datum` 25.10.2026 deckt 25 h, beide 02:30-Instanzen liegen im Oktober |
 | 6 | `merge.py` | `uv run pytest tests/events/test_merge.py -q` → grün: Löschen nur bei voller Abdeckung aller `herkunft`-Teilquellen; außerhalb behalten; Teilquelle fehlt in `abdeckung` → behalten; fremde Quelle unberührt; `abgeloest` entfernt auch Ungedecktes; doppelte ID → `ValueError` |
 | 7 | `panda.py`: ICS, Monatsansicht, Join, Kurs- und Aufgabenseite, Typtabelle, Zuordnung, Zielwahl | `uv run pytest tests/events/test_panda.py -q` → grün (Fälle aus §4: T-09, E3, C-4, C-5, C-8) |
-| 8 | `store.py` und Fehlercodes | `uv run pytest tests/events/test_store.py tests/output -q` → grün; Titel mit PANDA-Link samt `sesskey` → kanonisch; synthetisches Secret im Titel → nichts geschrieben, `secret_in_ausgabe`; gemischter Bestand mit einem ungültigen Datensatz → `gesperrt`, State-Kopie und `data/`-Datei byte-gleich |
+| 8 | `store.py` und Fehlercodes | `uv run pytest tests/events/test_store.py tests/output -q` → grün; Titel mit PANDA-Link samt `sesskey` → kanonisch; synthetisches Secret im Titel → nichts geschrieben, `secret_in_output`; gemischter Bestand mit einem ungültigen Datensatz → `gesperrt`, State-Kopie und `data/`-Datei byte-gleich |
 | 9 | `bereite_panda_vor` und `schreibe_panda` Ende-zu-Ende mit `tmp_path`-Ablage | `uv run pytest tests/events/test_end_to_end.py -q` → grün: Kursdateien und `allgemein/` wie erwartet; `bereite_panda_vor` schreibt nichts; zweiter Lauf mit gleichen Rohdaten ändert nur `abgerufen`; `--dry-run` schreibt nichts; Erstlauf, H2/H3 (`loeschen = ∅`) und spätes H4 (`vollstaendig = ∅`) entfernen keinen Bestandstermin; State-Abrufe nur für `vollstaendig`; gegenseitiger Zielwechsel mit Schreibfehler verliert keinen Termin |
 | 10 | Gesamtlauf, Architektur | `uv run pytest -q` → grün, ohne Netz; `tests/test_architecture.py` grün (`termine/` ohne Netz, Schreiben nur über `ablage`) |
 | 11 | Zeitzonendaten im Image | `docker compose build`, dann `docker compose run --rm --entrypoint /opt/venv/bin/python sync -c "import zoneinfo; print(zoneinfo.ZoneInfo('Europe/Berlin'))"` → `Europe/Berlin` |
@@ -282,7 +282,7 @@ Prüfung in Schritt 1.
 | Garantie 5/6, gegenseitiger Wechsel | Event 1 wechselt A → B, Event 2 B → A; erzwungener Schreibfehler zwischen den Dateien in Phase 1 und in Phase 2 | in jeder State-Kopie zusammen jedes Event mindestens einmal; nächster Lauf ohne Fehler: jedes genau einmal, in seiner neuen Datei |
 | §4.2 ICS ↔ Monatsansicht | Fixture-Paar | ein Termin, `herkunft` beide; `typ`/`aktivitaet` nie aus `SUMMARY` |
 | §4.2 ohne Metadaten (T-09) | Event nur im ICS | `typ: sonstiges`, `zuordnung: offen`; Kurs über `CATEGORIES`, sonst `allgemein/` |
-| §4.2 HTML im Event | gleiche cmid/Typ, gleiche bzw. abweichende Zeit; Override-Zwilling | ein Termin; Zeit des Events und `termin_zeit_abweichung`; `termin_mehrdeutig` |
+| §4.2 HTML im Event | gleiche cmid/Typ, gleiche bzw. abweichende Zeit; Override-Zwilling | ein Termin; Zeit des Events und `event_time_deviation`; `event_ambiguous` |
 | T-09 Fenster | ICS mit Events in 1 und 300 Tagen, Monatsansichten | beide angereichert, `zuordnung: sicher` |
 | E3, T-10 angebrochener Monat | Lauf 1.11.; Event am 2.11. erst danach angelegt; Lauf 8.11.; Ausfall 21 d; Erstlauf | November erneut in `monate_zu_lesen`, Termin erfasst; nichts außerhalb gelesener Intervalle gelöscht |
 | §5.3 Erhalt außerhalb des Fensters | Bestand −30 d und +400 d, nicht geliefert | behalten mit alter `abgerufen`; HTML-Datum geht weiter im behaltenen Event auf |
@@ -290,18 +290,18 @@ Prüfung in Schritt 1.
 | §5.1, H1 | ICS = Login-HTML, falsche UID, doppelte UID; Monats-JSON ohne `weeks` | Bereich unvollständig, Bestand unverändert, kein State-Eintrag |
 | §7.2 Nullbestand | leeres `VCALENDAR` | Bereich vollständig, Kennzahl 0 (H3 bewertet G) |
 | §4.3 UTC, Sommerzeit (T-11, PANDA-Teil) | `sommerzeit.ics`; Ortszeit 25.10. 02:30 und 28.03. 02:30 | Offsets je Zeitpunkt; `mehrdeutig: true`; `unbekannt` mit `rohtext` |
-| §4.3 Profilzeitzone ≠ Berlin | `profilzeitzone="Europa/London"` | `unbekannt`, `zeitzone_unbekannt`, Bereich unvollständig |
+| §4.3 Profilzeitzone ≠ Berlin | `profilzeitzone="Europa/London"` | `unbekannt`, `timezone_unknown`, Bereich unvollständig |
 | §4.3 ganztags, Uhrzeit nie ergänzt | `ganztags.ics`; HTML-Wert ohne Uhrzeit | `datum`, `ende` inklusive; keine Uhrzeit erfunden |
 | §4.1 Schema | Kombinationen aus Pflicht- und Optionalfeldern; unbekanntes Feld | Rundreise gleich; `von_json` lehnt ab |
 | §3.2, C-5 Rolle | Event eines nicht synchronisierten Kurses | in keiner Datei; dessen `termine.json` unverändert |
 | D49, C-8 Aufgabenseite | Cut-off nur von der Aufgabenseite; nächster Lauf ohne Aufgabenseite (bewertet); dann cmid fehlt auf der vollständigen Kursseite | erst geschrieben, dann behalten, dann gelöscht; gleiches Fälligkeitsdatum von beiden Seiten → ein Termin |
 | §4.2 Ablösung, C-8 | behaltener `panda:cm:<cmid>:abgabe` nur von der Aufgabenseite; danach bewertetes Assignment, Kalender liefert Event mit gleicher cmid und `abgabe` | genau ein Termin (`panda:event:<n>`) |
 | §5.1, C-10 Freigabe | Erstlauf; H2/H3 (`loeschen = ∅`); H4 nach dem Vorbereiten (`vollstaendig = ∅`) | kein Bestandstermin entfernt; ohne `vollstaendig` kein State-Abruf |
-| C-9 ungültiger Bestand | `allgemein-<sem>` mit PANDA-, PAUL- und Regelterminen, ein Datensatz ungültig; kein JSON | `termine_bestand_ungueltig`, Bereich unvollständig; State-Kopie und `data/`-Datei unverändert, PAUL- und Regeltermine erhalten |
+| C-9 ungültiger Bestand | `allgemein-<sem>` mit PANDA-, PAUL- und Regelterminen, ein Datensatz ungültig; kein JSON | `events_inventory_invalid`, Bereich unvollständig; State-Kopie und `data/`-Datei unverändert, PAUL- und Regeltermine erhalten |
 | Garantie 3, §7.1 | Titel mit `sesskey`-Link, ViMP-Link, synthetischem Secret | kanonisch bzw. „[Link entfernt]“; Secret → nichts geschrieben |
 | Garantie 4, §5.2 | in `data/`: geänderter Titel eines gelieferten und eines nur behaltenen Termins (außerhalb des Fensters), gelöschte Datei, Datei ohne gültiges JSON | der nächste Lauf stellt jede aus der State-Kopie wieder her, ohne Fehler |
 | §5.1 `--dry-run` | Ende-zu-Ende mit `dry_run=True` | keine Datei, `ablage.geplant` enthält jede `termine.json` |
-| Schnittstelle D, D49 | PAUL- und Regeltermin über `ids` (auch `regel(…, pruefung="<LV>:<Bezeichnung>")`), `zeit`, `speicher`; `Typ.VORLESUNGSFREI`; `Semestergrenze`-Rundreise; `name("WS", 2026)` | gültig, Rundreise gleich, `WS2026-27`; ein PANDA-Lauf lässt sie in `allgemein/` stehen |
+| Schnittstelle D, D49 | PAUL- und Regeltermin über `ids` (auch `rule(…, pruefung="<LV>:<Bezeichnung>")`), `zeit`, `speicher`; `Typ.VORLESUNGSFREI`; `Semestergrenze`-Rundreise; `name("WS", 2026)` | gültig, Rundreise gleich, `WS2026-27`; ein PANDA-Lauf lässt sie in `allgemein/` stehen |
 
 ## 5. Risiken
 
@@ -340,9 +340,9 @@ Prüfung in Schritt 1.
 - Der gemeinsame ICS-Leser heißt `ics.lese(bytes)`. Er liefert eine
   `Komponente` mit `name`, `eigenschaften`, `komponenten`; `eins(name,
   pflicht=False)` liest eine optionale Eigenschaft und lehnt Duplikate ab.
-  Eine Eigenschaft hat `wert` (unverändert), `text` (TEXT-Escapes aufgelöst)
+  Eine Eigenschaft hat `value` (unverändert), `text` (TEXT-Escapes aufgelöst)
   und `parameter`. D prüft `VTIMEZONE` und deutet `CampusNetZeit` selbst.
-- `PandaPlan` enthält `dateien`, `vollstaendig`, `bereiche`, `abrufe` und
+- `PandaPlan` enthält `dateien`, `vollstaendig`, `areas`, `abrufe` und
   `kennzahlen`. B übergibt bis AP G `vollstaendig=plan.vollstaendig` und
   keine Löschfreigabe. Abrufe verändern nur das übergebene State-Objekt;
   der Aufrufer speichert es. Im Dry-run bleibt auch dieses Objekt unverändert.

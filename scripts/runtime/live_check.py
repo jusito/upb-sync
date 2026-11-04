@@ -29,13 +29,27 @@ def _course(val):
     return int(val)
 
 
+EPILOG = """\
+Environment:
+  PANDA_ROOT  root with logs/, which the source run writes (default: .)
+  The source run (panda-start) gets a fresh PANDA_RUN_ID; the report evaluates only its log.
+
+Exit codes:
+  0      source run and report complete
+  1      error, or the report is incomplete
+  4      invalid call, or the source run could not start
+  other  exit code of the source run; 128 + signal number after SIGINT or SIGTERM
+"""
+
+
 def _parser():
-    parser = _Parser(prog='panda-live-check', allow_abbrev=False,
-        description='Genau ein Quelllauf mit sicherem JSON-Bericht; Liveberechtigung separat erforderlich.')
-    parser.add_argument('--quelle', required=True, choices=('panda', 'paul', 'uni-web'))
-    parser.add_argument('--kurs', type=_course, help='positive Kurs-ID; für PANDA erforderlich, sonst unzulässig')
-    parser.add_argument('--dry-run', action='store_true', help='lesender Netzlauf ohne Bestandsänderung')
-    parser.add_argument('--bericht', type=Path, help='nur dieses vorhandene JSONL-Log auswerten, kein Netz/Secret')
+    parser = _Parser(prog='panda-live-check', allow_abbrev=False, epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description='Exactly one source run with a safe JSON report; live permission is needed separately.')
+    parser.add_argument('--source', required=True, choices=('panda', 'paul', 'uni-web'))
+    parser.add_argument('--course', type=_course, help='positive course ID; required for PANDA, not allowed otherwise')
+    parser.add_argument('--dry-run', action='store_true', help='reading network run without changing the inventory')
+    parser.add_argument('--report', type=Path, help='evaluate this existing JSONL log only, no network or secret')
     return parser
 
 
@@ -48,9 +62,9 @@ def _logs(root):
 
 
 def _source_run(arguments, root, run):
-    command = ['panda-start', '--quelle', arguments.quelle]
-    if arguments.kurs is not None:
-        command.extend(['--kurs', str(arguments.kurs)])
+    command = ['panda-start', '--source', arguments.source]
+    if arguments.course is not None:
+        command.extend(['--course', str(arguments.course)])
     if arguments.dry_run:
         command.append('--dry-run')
     # Handlers are installed before the start: even a signal during Popen stays with our own child.
@@ -64,7 +78,7 @@ def _source_run(arguments, root, run):
         if received:
             return 128+received[0]
         # External output is not an evidence channel: never capture or pass it on.
-        with subprocess.Popen(command, cwd=root, env={**os.environ, 'PANDA_LAUF_ID': run},
+        with subprocess.Popen(command, cwd=root, env={**os.environ, 'PANDA_RUN_ID': run},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
             if received:
                 process.send_signal(received[0])
@@ -80,17 +94,17 @@ def _source_run(arguments, root, run):
 def main(argv=None):
     try:
         a = _parser().parse_args(argv)
-        if (a.quelle == 'panda') != (a.kurs is not None) or (a.bericht is not None and a.dry_run):
+        if (a.source == 'panda') != (a.course is not None) or (a.report is not None and a.dry_run):
             raise _CallError
     except (_CallError, ValueError):
-        print(json.dumps({'vollstaendig': False, 'fehler': [ErrorCode.INVALID_CALL.value]}))
+        print(json.dumps({'complete': False, 'errors': [ErrorCode.INVALID_CALL.value]}))
         return 4
     except SystemExit as finish:
         return finish.code
     try:
-        if a.bericht is not None:
-            report = evaluate(a.bericht, quelle=a.quelle, kurs=a.kurs)
-            code = 0 if report['vollstaendig'] else 1
+        if a.report is not None:
+            report = evaluate(a.report, quelle=a.source, kurs=a.course)
+            code = 0 if report['complete'] else 1
         else:
             root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
             before = _logs(root)
@@ -101,17 +115,17 @@ def main(argv=None):
             except OSError:
                 # Missing evidence must not replace an error/signal status already received.
                 new = set()
-            report = evaluate(next(iter(new)) if len(new)==1 else None, quelle=a.quelle, kurs=a.kurs, run=run)
+            report = evaluate(next(iter(new)) if len(new)==1 else None, quelle=a.source, kurs=a.course, run=run)
             if report.get('exit_code') != code:
-                report['vollstaendig'] = False
-                report['fehler'] = sorted(set(report['fehler']) | {ErrorCode.REPORT_INCOMPLETE.value})
+                report['complete'] = False
+                report['errors'] = sorted(set(report['errors']) | {ErrorCode.REPORT_INCOMPLETE.value})
             # The error/signal status of the source run is kept. Missing evidence cannot confirm success.
-            if code == 0 and not report['vollstaendig']:
+            if code == 0 and not report['complete']:
                 code = 1
         print(json.dumps(report, ensure_ascii=True, allow_nan=False))
         return code
     except Exception:
-        print(json.dumps({'vollstaendig': False, 'fehler': [ErrorCode.INTERNAL_ERROR.value]}))
+        print(json.dumps({'complete': False, 'errors': [ErrorCode.INTERNAL_ERROR.value]}))
         return 1
 
 

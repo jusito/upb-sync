@@ -69,7 +69,7 @@ _JSON_SIMPLE = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f", 
 _HTML_OPEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
 _JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
 MAX_PENDING = 64 * 1024  # longer incomplete encoding at the chunk end: fail closed
-STREAM_REASONS = frozenset(("variantenfund", "offene_kodierung_grenze", "variantenfund_und_kodierung_grenze"))
+STREAM_REASONS = frozenset(("variant_finding", "open_encoding_boundary", "variant_finding_and_encoding_boundary"))
 
 
 def _json_decoded(payload: bytes) -> bytes:
@@ -153,7 +153,7 @@ class StreamChecker:
 
     def _comparison(self) -> str | None:
         if len(self._reasons) == 2:
-            return "variantenfund_und_kodierung_grenze"
+            return "variant_finding_and_encoding_boundary"
         return next(iter(self._reasons), None)
 
     def _view(self, i: int, payload: bytes, end: bool) -> bool:
@@ -161,14 +161,14 @@ class StreamChecker:
         payload = self._open[i] + payload
         count = 0 if end else withhold(payload)
         if count > MAX_PENDING:
-            self._reasons.add("offene_kodierung_grenze")
+            self._reasons.add("open_encoding_boundary")
             return True
         done, self._open[i] = (payload[: len(payload) - count], payload[len(payload) - count:]) if count else (payload, b"")
         haystack = self._rest[i] + decode(done)
         self._rest[i] = haystack[-self._overlap:] if self._overlap else b""
         match = any(v in haystack for v in self._register._variants)
         if match:
-            self._reasons.add("variantenfund")
+            self._reasons.add("variant_finding")
         return match
 
     def check(self, chunk: bytes) -> bool:

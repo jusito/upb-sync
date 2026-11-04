@@ -89,7 +89,7 @@ def _rule_semester(boundaries,today):
 
 def _rule_events(u,dateien,boundaries,lectures,now,new_exams):
     areas=[];warnings=[];coverage=set()
-    try:file=load(u.storage.root/'config/fristen-regeln.yaml')
+    try:file=load(u.storage.root/'config/deadline-rules.yaml')
     except FileNotFoundError:
         return {},(),(Area('regeln',AreaStatus.INCOMPLETE,ErrorCode.RULES_MISSING),),(ErrorCode.RULES_MISSING,),None
     except (OSError,RulesInvalid):
@@ -143,7 +143,7 @@ def prepare_uni_web(environment,unparsed,*,now):
             dateien[key]=replace(d,new=(*d.new,t),coverage={Subsource.UNI_WEB:WHOLE})
         full.add(Subsource.UNI_WEB);areas.append(Area('uni-web:tabelle',AreaStatus.COMPLETE));bq['uni-web:tabelle']=Subsource.UNI_WEB
         abrufe['uni-web']=(Subsource.UNI_WEB,dict(abgerufen=_iso(now),semestergrenzen=[g.to_json() for g in boundaries],vorlesungszeiten=lectures),tuple(dateien))
-        metrics['uniweb_zeilen']=len(lines)
+        metrics['uniweb_rows']=len(lines)
     except UniWebError as exc:
         warnings.append(exc.error);areas.append(Area('uni-web:tabelle',AreaStatus.INCOMPLETE,exc.error))
     covered,rb,rw,file=_plan_rules(environment,dateien,boundaries,lectures,now,{})
@@ -172,19 +172,19 @@ def _plan(name,dateien,full,areas,abrufe,metrics,warnings,bq):
 def _write(environment,plan,state,*,complete,delete):
     if not complete<=plan.complete or not delete<=complete:raise ValueError('Lösch-/Vollständigkeitsfreigabe')
     areas=[replace(b,status=AreaStatus.INCOMPLETE) if b.status==AreaStatus.COMPLETE and plan.area_sources.get(b.name) not in complete and b.name in plan.area_sources else b for b in plan.areas]
-    for error in plan.warnings:environment.log.event(stufe='warnung',quelle=plan.name,fehler=error,ort='panda_sync.sources.uni_web:_write')
+    for error in plan.warnings:environment.log.event(level='warning',source=plan.name,error=error,location='panda_sync.sources.uni_web:_write')
     try:
         for key,d in plan.dateien.items():
             if d.inventory.status=='gesperrt':continue
             together=merge(d.inventory.cal_events,d.new,{h:a for h,a in d.coverage.items() if h in delete})
             write(environment.storage,environment.register,key,d.path,together.cal_events)
     except (OSError,SecretInOutput):
-        environment.log.event(stufe='fehler',quelle=plan.name,fehler=ErrorCode.INTERNAL_ERROR,ort='panda_sync.sources.uni_web:_write')
+        environment.log.event(level='error',source=plan.name,error=ErrorCode.INTERNAL_ERROR,location='panda_sync.sources.uni_web:_write')
         return [*areas,Area(plan.name+':schreiben',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
     if not environment.storage.dry_run:
         for key,(subsource,payload,dateien) in plan.abrufe.items():
             if subsource in complete and all(plan.dateien[k].inventory.status!='gesperrt' for k in dateien):state.abrufe[key]=dict(payload)
-    for key,val in plan.metrics.items():environment.log.event(stufe='info',quelle=plan.name,kennzahl=key,wert=val)
+    for key,val in plan.metrics.items():environment.log.event(level='info',source=plan.name,metric=key,value=val)
     return areas
 
 
@@ -198,8 +198,8 @@ class UniWebSource:
 
     def sync(self,environment):
         if environment.context.aborted:
-            environment.log.event(stufe='fehler',quelle=self.name,fehler=ErrorCode.RUN_ABORTED,ort='panda_sync.sources.uni_web:sync')
-            return [Area(self.name,AreaStatus.INCOMPLETE,ErrorCode.RUN_ABORTED)]
+            environment.log.event(level='error',source=self.name,error=ErrorCode.RUN_HALTED,location='panda_sync.sources.uni_web:sync')
+            return [Area(self.name,AreaStatus.INCOMPLETE,ErrorCode.RUN_HALTED)]
         payload=[]
         for url in (W1,W2):
             try:

@@ -1,0 +1,604 @@
+# External contracts German -> English (plan docs/plans/english-contracts.md §3, §6).
+# Read by `rename_to_english.py apply-contracts` and `check-contracts`; old = "new".
+
+[scope]
+python = ["src", "tests", "scripts/runtime"]
+text = ["README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile", "docs/*.md",
+        "docs/plans/*.md"]
+exclude = ["tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
+# Documents that map old names to new ones on purpose (history, migration tables): apply-contracts and
+# check-contracts leave them alone. A new plan with such a table is added here (plan english-contracts §6.5).
+migration_docs = ["docs/decisions.md", "docs/plans/english-contracts.md", "docs/plans/readability.md"]
+# Attribute calls `<receiver>.event(...)` whose receiver ends in one of these names are log calls,
+# as are `Log.only_stderr(...).event(...)`, `Log.open_in(...).event(...)`, `self.event(...)` inside
+# class Log of src/panda_sync/output/log.py and `self._log_event(...)` in src/panda_sync/net/client.py.
+log_receivers = ["log", "_log", "message", "service", "_ACTIVE"]
+log_reader_files = ["src/panda_sync/output/log.py", "src/panda_sync/output/pilot_report.py",
+                    "scripts/runtime/live_check.py", "tests/output/test_log.py",
+                    "tests/output/test_pilot_report.py", "tests/test_live_check.py"]
+# Functions whose string arguments are log values (check-contracts c).
+log_value_calls = ["_secret_found", "_net_diagnosis", "_y3_diagnosis", "_y3_rejected"]
+
+[env]
+PANDA_QUELLE = "PANDA_SOURCE"
+PANDA_KURS = "PANDA_COURSE"
+PANDA_LAUF_ID = "PANDA_RUN_ID"
+PANDA_ZUGANG_DATEI = "PANDA_CREDENTIALS_FILE"
+PANDA_ZUGANG_FORMAT = "PANDA_CREDENTIALS_FORMAT"
+
+[cli]
+"--quelle" = "--source"
+"--kurs" = "--course"
+"--bericht" = "--report"
+
+# Full tokens only; keys starting with spaces are whole lines of compose.yaml.
+[compose]
+"/srv/panda/abgaben" = "/srv/panda/submissions"
+"    source: abgaben" = "    source: submissions"
+"  abgaben:" = "  submissions:"
+uni_zugang = "uni_credentials"
+"/run/secrets/uni_zugang" = "/run/secrets/uni_credentials"
+fristen_regeln = "deadline_rules"
+"/srv/panda/config/fristen-regeln.yaml" = "/srv/panda/config/deadline-rules.yaml"
+
+# Moved with `git mv`; the same line rewrites Python literals and text tokens.
+[paths]
+"config/fristen-regeln.yaml" = "config/deadline-rules.yaml"
+
+[log_fields]
+zeit = "time"
+lauf = "run"
+stufe = "level"
+quelle = "source"
+schritt = "step"
+regel = "rule"
+methode = "method"
+dauer_ms = "duration_ms"
+fehler = "error"
+ort = "location"
+kennzahl = "metric"
+wert = "value"
+vergleich = "comparison"
+anzahl = "count"
+host = "host"
+ids = "ids"
+status = "status"
+bytes = "bytes"
+
+[log_values.level]
+warnung = "warning"
+fehler = "error"
+
+[log_values.step]
+lauf_start = "run_start"
+lauf_ende = "run_end"
+bereich_ende = "area_end"
+netz_abschluss = "net_completion"
+kette_beendet = "chain_ended"
+ziel_nur_gelesen = "destination_read_only"
+netz_kopf = "net_head"
+netz_body = "net_body"
+pruefe_data = "check_data"
+pruefe_abgaben = "check_submissions"
+pruefe_logs = "check_logs"
+pruefe_state = "check_state"
+pruefe_config = "check_config"
+kurs_uebersprungen = "course_skipped"
+initialisiere_speicher = "initialize_storage"
+medien_start = "media_start"
+medien_vorbereitung = "media_preparation"
+medien_download = "media_download"
+medien_bestaetigung = "media_confirmation"
+integritaet_abweichung = "integrity_deviation"
+integritaet_wiederhergestellt = "integrity_restored"
+kodierung_stand = "encoding_state"
+kodierung_meldung = "encoding_report"
+dienst_start = "service_start"
+dienst_ende = "service_end"
+dienst_fehler = "service_error"
+dienst_wartet = "service_waiting"
+auftrag_start = "job_start"
+auftrag_uebernommen = "job_taken_over"
+auftrag_verworfen = "job_discarded"
+auftrag_wiederholung = "job_retry"
+vimp_playercomm_abruf = "vimp_playercomm_fetch"
+vimp_registrierung = "vimp_registration"
+vimp_quellenwahl = "vimp_source_choice"
+vimp_medienpfad = "vimp_media_path"
+vimp_dauer = "vimp_duration"
+vimp_reg_medienkey = "vimp_reg_media_key"
+youtube_erststatus = "youtube_first_status"
+youtube_folgestatus = "youtube_next_status"
+youtube_erstkopf = "youtube_first_head"
+youtube_rangekopf = "youtube_range_head"
+youtube_rangestatus = "youtube_range_status"
+youtube_gesamtgroesse = "youtube_total_size"
+youtube_teilzustand = "youtube_part_state"
+youtube_body_zu_kurz = "youtube_body_too_short"
+youtube_body_zu_lang = "youtube_body_too_long"
+youtube_redirect_ressource = "youtube_redirect_resource"
+youtube_redirect_ziel = "youtube_redirect_destination"
+youtube_redirect_herkunft = "youtube_redirect_origin"
+secret_pfad = "secret_path"
+secret_struktur = "secret_structure"
+secret_strom = "secret_stream"
+secret_strom_abschluss = "secret_stream_completion"
+secret_teil_resume = "secret_part_resume"
+secret_teil_strom = "secret_part_stream"
+secret_teil_abschluss = "secret_part_completion"
+secret_dateieintrag = "secret_file_entry"
+
+[log_values.metric]
+aktivitaeten = "activities"
+bestaetigte_dateien = "confirmed_files"
+kodierung_ausstehend = "encoding_pending"
+auftraege = "jobs"
+termine_panda_ics = "events_panda_ics"
+termine_panda_monatsansicht = "events_panda_month_view"
+termine_panda_html = "events_panda_html"
+termine_panda_aufgabenseite = "events_panda_assignment_page"
+uniweb_zeilen = "uniweb_rows"
+quelle = "source"
+kursliste = "course_list"
+kursauswahl = "course_selection"
+kodierung = "encoding"
+kurs = "course"
+bewertungen = "grades"
+ankuendigungen = "announcements"
+termine_html = "events_html"
+termine_ics = "events_ics"
+termine_monatsansicht = "events_month_view"
+termine_schreiben = "events_write"
+termine_bestand = "events_inventory"
+termine_bestand_allgemein = "events_inventory_general"
+schreiben = "write"
+regeln = "rules"
+pruefungen = "exams"
+sitzungen = "sessions"
+tabelle = "table"
+fristen = "deadlines"
+
+[log_values.comparison]
+schreibend = "writing"
+vollstaendig = "complete"
+unvollstaendig = "incomplete"
+zurueckgestellt = "deferred"
+datei = "file"
+dienst_aktiv = "service_active"
+dienst_still = "service_silent"
+dienst_fehlt = "service_missing"
+auftrag_geaendert = "job_changed"
+meldungen_verdraengt = "reports_displaced"
+neu_laden = "reload"
+ziel_belegt = "destination_occupied"
+variantenfund = "variant_finding"
+offene_kodierung_grenze = "open_encoding_boundary"
+variantenfund_und_kodierung_grenze = "variant_finding_and_encoding_boundary"
+
+# F report (panda-live-check stdout).
+[report_keys]
+quelle = "source"
+vollstaendig = "complete"
+bereiche = "areas"
+typ = "type"
+zustand = "status"
+abgelehnt = "rejected"
+erfolgreich = "succeeded"
+dauer_ms = "duration_ms"
+bestaetigte_dateien = "confirmed_files"
+ausstehende_dateien = "pending_files"
+anzahl = "count"
+ressourcen = "resources"
+bodytransfer = "body_transfer"
+ram_spitze = "ram_peak"
+nicht_gemessen = "not_measured"
+modus = "mode"
+schreibend = "writing"
+wandzeit_ms = "wall_time_ms"
+lauf = "run"
+kodierung = "encoding"
+offen = "open"
+verworfen = "discarded"
+dienst = "service"
+
+[values]
+abgaben = "submissions"
+"unbekannt:unbekannt" = "unknown:unknown"
+
+[error_codes]
+zugang_fehlt = "credentials_missing"
+ungueltiger_aufruf = "invalid_call"
+nicht_umgesetzt = "not_implemented"
+interner_fehler = "internal_error"
+verzeichnis_fehlt = "directory_missing"
+verzeichnis_nicht_beschreibbar = "directory_not_writable"
+verzeichnis_nicht_lesbar = "directory_not_readable"
+lauf_abgebrochen = "run_halted"
+login_fehlgeschlagen = "login_failed"
+passwort_abgelaufen = "password_expired"
+forum_praeferenz = "forum_preference"
+secret_gefiltert = "secret_filtered"
+secret_in_ausgabe = "secret_in_output"
+secret_zu_kurz = "secret_too_short"
+log_feld_unzulaessig = "log_field_inadmissible"
+bibliothek_log = "library_log"
+python_warnung = "python_warning"
+policy_methode = "policy_method"
+policy_pfad = "policy_path"
+policy_keine_regel = "policy_no_rule"
+policy_verboten = "policy_forbidden"
+parameter_unbekannt = "parameter_unknown"
+parameter_doppelt = "parameter_duplicate"
+parameter_fehlt = "parameter_missing"
+parameter_wert = "parameter_value"
+parameter_konflikt = "parameter_conflict"
+sesskey_unzulaessig = "sesskey_inadmissible"
+lang_unzulaessig = "lang_inadmissible"
+body_ungueltig = "body_invalid"
+batch_ungueltig = "batch_invalid"
+header_unzulaessig = "header_inadmissible"
+nur_als_redirect = "only_as_redirect"
+rolle_fehlt = "role_missing"
+kurs_zuordnung = "course_attribution"
+a1_fehlt = "a1_missing"
+herkunft_fehlt = "origin_missing"
+paul_sitzung = "paul_session"
+ytdlp_aufruf_fehlt = "ytdlp_call_missing"
+gesperrt_d42 = "blocked_d42"
+gesperrt_n27 = "blocked_n27"
+gesperrt_o6 = "blocked_o6"
+redirect_ziel_abgelehnt = "redirect_destination_rejected"
+netz_timeout = "net_timeout"
+netz_fehler = "net_error"
+antwort_zu_gross = "response_too_large"
+abgaben_geschuetzt = "submissions_protected"
+pfad_ungueltig = "path_invalid"
+ics_ungueltig = "ics_invalid"
+monatsansicht_unbekannt = "month_view_unknown"
+zeitzone_unbekannt = "timezone_unknown"
+datum_unlesbar = "date_unreadable"
+termin_label_unbekannt = "event_label_unknown"
+termin_zeit_abweichung = "event_time_deviation"
+termin_mehrdeutig = "event_ambiguous"
+termine_bestand_ungueltig = "events_inventory_invalid"
+paul_login_formular = "paul_login_form"
+paul_login_kette = "paul_login_chain"
+paul_seite_unbekannt = "paul_page_unknown"
+paul_monat_fehlt = "paul_month_missing"
+paul_datum_unbekannt = "paul_date_unknown"
+paul_pruefungen_unbekannt = "paul_exams_unknown"
+paul_pruefung_id_kollision = "paul_exam_id_collision"
+ics_zeitzone = "ics_timezone"
+uniweb_tabelle_unbekannt = "uniweb_table_unknown"
+fristen_seite_unbekannt = "deadlines_page_unknown"
+regeln_pruefen = "rules_check"
+regeln_ungueltig = "rules_invalid"
+regeln_fehlen = "rules_missing"
+regel_bezug_fehlt = "rule_reference_missing"
+semestergrenzen_ersatz = "semester_boundaries_fallback"
+login_formular_unbekannt = "login_form_unknown"
+passwort_laeuft_ab = "password_expiring"
+sitzung_verloren = "session_lost"
+seite_unerkannt = "page_unrecognized"
+bericht_unvollstaendig = "report_incomplete"
+kurs_unbekannt = "course_unknown"
+kursliste_unvollstaendig = "course_list_incomplete"
+struktur_abweichung = "structure_deviation"
+rolle_lehrend = "role_teaching"
+rolle_unklar = "role_unclear"
+bewertung_unbekannt = "grade_unknown"
+abgabe_unbekannt = "submission_unknown"
+ankuendigungen_unbekannt = "announcements_unknown"
+download_unvollstaendig = "download_incomplete"
+download_antwort = "download_reply"
+vimp_struktur = "vimp_structure"
+youtube_extraktion = "youtube_extraction"
+youtube_kein_format = "youtube_no_format"
+sperre_fehlt = "lock_missing"
+unterprozess_gesperrt = "subprocess_blocked"
+ffmpeg_fehler = "ffmpeg_error"
+video_zu_gross = "video_too_large"
+unterprozess_abgelehnt = "subprocess_rejected"
+ablage_gesperrt = "storage_blocked"
+ablage_schreibfehler = "storage_write_error"
+rohquelle_geaendert = "raw_source_changed"
+kodierung_absturz = "encoding_crash"
+auftrag_verworfen = "job_discarded"
+auftrag_wiederholung = "job_retry"
+kodierdienst_fehlt = "encoding_service_missing"
+kodierdienst_still = "encoding_service_silent"
+# Already English, listed so that the table names every code.
+policy_url = "policy_url"
+policy_schema = "policy_schema"
+policy_port = "policy_port"
+policy_host = "policy_host"
+login_limit = "login_limit"
+redirect_limit = "redirect_limit"
+paul_version = "paul_version"
+youtube_version = "youtube_version"
+ffmpeg_timeout = "ffmpeg_timeout"
+# New in this package (plan §4.2).
+env_renamed = "env_renamed"
+directory_renamed = "directory_renamed"
+
+# Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
+# never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.
+[collisions]
+names = ["zeit", "quelle", "ort", "fehler", "anzahl", "kurs", "kursliste", "typ", "vollstaendig", "zurueckgestellt",
+         "verworfen", "offen", "kodierung", "regeln", "ankuendigungen", "bewertungen", "unbekannt", "datei",
+         "benutzer", "passwort", "schreiben", "modus", "abgelehnt", "dienst"]
+
+# Old names that stay on purpose: file, name, exact number of findings, reason (plan §6.1).
+[[keep]]
+file = "src/panda_sync/output/pilot_report.py"
+name = "regeln"
+count = 1
+reason = "area name pattern, internal (plan §3.10, package 4)"
+
+[[keep]]
+file = "tests/deadlines/test_rule_file.py"
+name = "typ"
+count = 1
+reason = "rule file key (package 4)"
+
+[[keep]]
+file = "tests/helpers/encoding_service.py"
+name = "fehler"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/helpers/encoding_service.py"
+name = "verworfen"
+count = 2
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "anzahl"
+count = 15
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "fehler"
+count = 7
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "verworfen"
+count = 22
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/media/test_migration.py"
+name = "kodierung"
+count = 1
+reason = "state.json key (package 4)"
+
+[[keep]]
+file = "tests/media/test_migration.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/media/test_vimp_identity.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/media/test_vimp_source_content.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "kodierung"
+count = 2
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "kursliste"
+count = 2
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/sources/panda/test_fixtures_clean.py"
+name = "quelle"
+count = 1
+reason = "fixture manifest key (test data)"
+
+[[keep]]
+file = "tests/sources/panda/test_review_regressions.py"
+name = "vollstaendig"
+count = 1
+reason = "state.json part key (package 4)"
+
+[[keep]]
+file = "tests/sources/panda/test_run_panda.py"
+name = "verworfen"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/sources/test_paul_source.py"
+name = "zeit"
+count = 1
+reason = "termine.json field (package 4)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "verworfen"
+count = 1
+reason = "kodierdienst.json key (state, package 4)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "kodierung"
+count = 1
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "kursliste"
+count = 1
+reason = "internal area name piece (package 4)"
+
+[[keep]]
+file = "tests/test_storage_golden.py"
+name = "zeit"
+count = 1
+reason = "termine.json field (package 4)"
+
+[[keep]]
+file = "tests/media/test_encoding_service.py"
+name = "ffmpeg_fehler"
+count = 1
+reason = "old code on purpose: EC11 (D78)"
+
+[[keep]]
+file = "tests/output/test_log.py"
+name = "fehler"
+count = 1
+reason = "old field on purpose: strict mode rejects it (EC7)"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "zeit"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "lauf"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "stufe"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "schritt"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/output/test_pilot_report.py"
+name = "lauf_start"
+count = 1
+reason = "old log on purpose: EC8"
+
+[[keep]]
+file = "tests/sources/test_end_to_end_d.py"
+name = "uniweb_zeilen"
+count = 1
+reason = "old metric prefix on purpose: absence check (EC12)"
+
+[[keep]]
+file = "src/panda_sync/cli.py"
+name = "abgaben"
+count = 1
+reason = "transition lock: old root directory (plan §4.2, D77)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "abgaben"
+count = 1
+reason = "transition lock test (EC9)"
+
+[[keep]]
+file = "tests/test_compose_contract.py"
+name = "PANDA_QUELLE"
+count = 2
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_compose_contract.py"
+name = "PANDA_KURS"
+count = 2
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_start_sync.py"
+name = "PANDA_QUELLE"
+count = 3
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "tests/test_start_sync.py"
+name = "PANDA_KURS"
+count = 3
+reason = "transition lock test (EC5)"
+
+[[keep]]
+file = "scripts/runtime/start_sync.py"
+name = "PANDA_QUELLE"
+count = 1
+reason = "transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "scripts/runtime/start_sync.py"
+name = "PANDA_KURS"
+count = 1
+reason = "transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "compose.yaml"
+name = "PANDA_QUELLE"
+count = 2
+reason = "passed through only for the transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "compose.yaml"
+name = "PANDA_KURS"
+count = 2
+reason = "passed through only for the transition lock (plan §4.2, D77)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "--quelle"
+count = 1
+reason = "old option on purpose: invalid call (EC6)"
+
+[[keep]]
+file = "tests/test_cli.py"
+name = "--kurs"
+count = 2
+reason = "old option on purpose: invalid call (EC6)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "--quelle"
+count = 1
+reason = "old option on purpose: invalid call (EC6)"
+
+[[keep]]
+file = "tests/test_live_check.py"
+name = "--bericht"
+count = 1
+reason = "old option on purpose: invalid call (EC6)"
+
+[[keep]]
+file = "tests/storage/test_state.py"
+name = "kodierung"
+count = 1
+reason = "state.json key: absence check (review M1)"
+
+[[keep]]
+file = "tests/events/test_model.py"
+name = "ort"
+count = 1
+reason = "termine.json field: absence check (review M1)"
+
+# Text that stays even though it contains an old name.
+[protected_tokens]
+tokens = ["./.local/export/abgaben"]

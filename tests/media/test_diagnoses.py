@@ -31,9 +31,9 @@ def _without_chain(exc):
 
 @pytest.mark.parametrize(('change', 'step'), [
     ('sources', 'vimp_sources'), ('json', 'vimp_sources'),
-    ('registrierung', 'vimp_reg_query'), ('auswahl', 'vimp_quellenwahl'),
-    ('pfad', 'vimp_medienpfad'), ('playercomm', 'vimp_playercomm'),
-    ('dauer', 'vimp_dauer'), ('embed_status', 'vimp_embed_status'),
+    ('registrierung', 'vimp_reg_query'), ('auswahl', 'vimp_source_choice'),
+    ('pfad', 'vimp_media_path'), ('playercomm', 'vimp_playercomm'),
+    ('dauer', 'vimp_duration'), ('embed_status', 'vimp_embed_status'),
     ('playercomm_status', 'vimp_playercomm_status'),
 ])
 def test_vimp_structure_error_show_the_step(net, tmp_path, change, step):
@@ -69,15 +69,15 @@ def test_vimp_structure_error_show_the_step(net, tmp_path, change, step):
     r = process([link], _environment(net, tmp_path))
     assert r.error == (ErrorCode.VIMP_STRUCTURE,)
     z = net.log_lines()[-1]
-    assert z['schritt'] == step and z['ids'] == [1, 106]
+    assert z['step'] == step and z['ids'] == [1, 106]
     assert secret not in _channels(net) and token not in _channels(net)
 
 
 @pytest.mark.parametrize(('kind', 'step'), [
-    ('pfad', 'secret_pfad'), ('json', 'secret_json'),
-    ('strom', 'secret_strom'), ('abschluss', 'secret_strom_abschluss'),
-    ('teil', 'secret_teil_strom'), ('teilabschluss', 'secret_teil_abschluss'),
-    ('resume', 'secret_teil_resume'),
+    ('pfad', 'secret_path'), ('json', 'secret_json'),
+    ('strom', 'secret_stream'), ('abschluss', 'secret_stream_completion'),
+    ('teil', 'secret_part_stream'), ('teilabschluss', 'secret_part_completion'),
+    ('resume', 'secret_part_resume'),
 ])
 def test_secret_protection_shows_location_without_secret(net, tmp_path, kind, step):
     secret = 'synthetic-write-secret'
@@ -99,10 +99,10 @@ def test_secret_protection_shows_location_without_secret(net, tmp_path, kind, st
         else:
             a.write_stream(destination, [encoded if kind == 'abschluss' else secret.encode()])
     assert info.value.step == step
-    assert net.log_lines()[-1]['schritt'] == step
-    comparison = 'variantenfund' if kind in ('strom', 'abschluss', 'teil', 'teilabschluss', 'resume') else None
+    assert net.log_lines()[-1]['step'] == step
+    comparison = 'variant_finding' if kind in ('strom', 'abschluss', 'teil', 'teilabschluss', 'resume') else None
     assert info.value.comparison == comparison
-    assert net.log_lines()[-1].get('vergleich') == comparison
+    assert net.log_lines()[-1].get('comparison') == comparison
     assert secret not in _channels(net)
     assert not destination.exists() and not list(tmp_path.rglob('.tmp-*'))
 
@@ -140,12 +140,12 @@ def test_net_phase_class_and_request_counter(net, tmp_path, monkeypatch, phase, 
             reply.content(1000)
     _without_chain(info.value)
     assert info.value.kind == ('timeout' if issubclass(typ, httpx.TimeoutException) else 'netz')
-    diagnosis = [z for z in net.log_lines() if z.get('schritt') == f'netz_{phase}']
-    assert len(diagnosis) == 1 and diagnosis[0]['vergleich'] == klass
+    diagnosis = [z for z in net.log_lines() if z.get('step') == {'kopf': 'net_head', 'body': 'net_body'}[phase]]
+    assert len(diagnosis) == 1 and diagnosis[0]['comparison'] == klass
     assert diagnosis[0]['ids'] == [1]
     net.log.net_completion('panda')  # A client without a source counts in the None bucket.
-    assert sum('methode' in z for z in net.log_lines()) == 1
-    assert net.log._net[(None, 'gesendet')] == 1
+    assert sum('method' in z for z in net.log_lines()) == 1
+    assert net.log._net[(None, 'sent')] == 1
     assert secret not in _channels(net)
     assert secret not in repr(info.value.args)
 
@@ -163,7 +163,7 @@ def test_secret_in_file_entry_prevents_replace(net, tmp_path):
     loader = Loader(net.client, u.storage, State())
     with pytest.raises(SecretInOutput) as info:
         u.storage.write_stream(destination, [b'neu'], before_replace=lambda temp: loader.check_entry(r, destination, temp))
-    assert info.value.step == 'secret_dateieintrag'
+    assert info.value.step == 'secret_file_entry'
     assert destination.read_bytes() == b'alt'
     assert not list(tmp_path.rglob('.tmp-*'))
     assert secret not in _channels(net)
@@ -180,7 +180,7 @@ def test_media_secret_error_stays_with_cmid_correlated(net, tmp_path):
     u = _environment(net, tmp_path)
     r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], u)
     assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
-    assert net.log_lines()[-1]['schritt'] == 'secret_teil_strom'
+    assert net.log_lines()[-1]['step'] == 'secret_part_stream'
     assert net.log_lines()[-1]['ids'] == [1, 106]
     assert secret not in _channels(net)
     assert not list((tmp_path/'state').rglob('*.teil'))
@@ -211,10 +211,10 @@ def test_media_boundaries_correlate_download_and_late_encoding(net, tmp_path, mo
         service.tick()
     finally:
         service.terminate()
-    assert any(z.get('schritt') == 'medien_start' and z['ids'] == [1, 106] for z in net.log_lines())
-    (start,) = [z for z in net.log_lines() if z.get('schritt') == 'auftrag_start']
-    (discarded,) = [z for z in net.log_lines() if z.get('schritt') == 'auftrag_verworfen']
-    assert start['ids'] == discarded['ids'] == [1, 106] and discarded['fehler'] == 'ffmpeg_fehler'
+    assert any(z.get('step') == 'media_start' and z['ids'] == [1, 106] for z in net.log_lines())
+    (start,) = [z for z in net.log_lines() if z.get('step') == 'job_start']
+    (discarded,) = [z for z in net.log_lines() if z.get('step') == 'job_discarded']
+    assert start['ids'] == discarded['ids'] == [1, 106] and discarded['error'] == 'ffmpeg_error'
 
 
 def test_youtube_version_diagnosis_preserved_until_log(net, tmp_path, clips):
@@ -234,15 +234,15 @@ def test_youtube_version_diagnosis_preserved_until_log(net, tmp_path, clips):
     r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path/'data/kurs', 106)], u)
     assert r.error == (ErrorCode.YOUTUBE_VERSION,)
     z = net.log_lines()[-1]
-    assert z['schritt'] == 'youtube_erstkopf' and z['ids'] == [1, 106]
+    assert z['step'] == 'youtube_first_head' and z['ids'] == [1, 106]
     assert 'synthetic-private' not in _channels(net)
     assert not list((tmp_path/'state').rglob('*.teil'))
 
 
 @pytest.mark.parametrize(('kind', 'comparison'), [
-    ('muster', 'variantenfund'),
-    ('grenze', 'offene_kodierung_grenze'),
-    ('beide', 'variantenfund_und_kodierung_grenze'),
+    ('muster', 'variant_finding'),
+    ('grenze', 'open_encoding_boundary'),
+    ('beide', 'variant_finding_and_encoding_boundary'),
 ])
 def test_secret_reasons_reach_jsonl_and_stderr_with_cmid(net, tmp_path, kind, comparison):
     from helpers.media_routes import range_route
@@ -259,15 +259,15 @@ def test_secret_reasons_reach_jsonl_and_stderr_with_cmid(net, tmp_path, kind, co
     r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], u)
     assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
     lines = net.log_lines()
-    diagnosis = [z for z in lines if z.get('schritt') == 'secret_teil_strom']
+    diagnosis = [z for z in lines if z.get('step') == 'secret_part_stream']
     assert len(diagnosis) == 2  # Storage and the subsequent correlated media message.
-    assert all(z['vergleich'] == comparison and z['fehler'] == 'secret_in_ausgabe' for z in diagnosis)
+    assert all(z['comparison'] == comparison and z['error'] == 'secret_in_output' for z in diagnosis)
     assert diagnosis[-1]['ids'] == [1, 106]
     stderr = net.log._stderr.getvalue()
-    correlated = [z for z in stderr.splitlines() if 'schritt=secret_teil_strom' in z and 'ids=[1, 106]' in z]
-    assert len(correlated) == 1 and f'vergleich={comparison}' in correlated[0]
+    correlated = [z for z in stderr.splitlines() if 'step=secret_part_stream' in z and 'ids=[1, 106]' in z]
+    assert len(correlated) == 1 and f'comparison={comparison}' in correlated[0]
     assert secret.decode() not in _channels(net)
-    assert len([z for z in lines if 'methode' in z]) == sum(net.log._net.values())
+    assert len([z for z in lines if 'method' in z]) == sum(net.log._net.values())
     assert not list((tmp_path/'state').rglob('*.teil'))
 
 
@@ -277,13 +277,13 @@ def test_legacy_secret_error_without_free_diagnosis_pass_on(net, tmp_path, monke
 
     def error(*args, **kwargs):
         if comparison is None:
-            raise SecretInOutput('secret_teil_strom')
-        raise SecretInOutput('secret_teil_strom', comparison=comparison)
+            raise SecretInOutput('secret_part_stream')
+        raise SecretInOutput('secret_part_stream', comparison=comparison)
 
     monkeypatch.setattr(Loader, 'load', error)
     r = process([MediaLink(Kind.FILE, P7_URL, 1, tmp_path/'data/kurs', 106)], _environment(net, tmp_path))
     assert r.error == (ErrorCode.SECRET_IN_OUTPUT,)
     line = net.log_lines()[-1]
-    assert line['schritt'] == 'secret_teil_strom' and line['ids'] == [1, 106]
-    assert 'vergleich' not in line
+    assert line['step'] == 'secret_part_stream' and line['ids'] == [1, 106]
+    assert 'comparison' not in line
     assert 'synthetic-private' not in _channels(net)

@@ -40,12 +40,12 @@ def test_pages_and_media_origin(panda, net, module_name, html, kinds):
     before = net.state_now()
     with pytest.raises(PolicyRejected) as e:
         u.client.send('GET', PANDA+'/pluginfile.php/960001/mod_resource/content/0/fremd.pdf', kurs=980011)
-    assert e.value.error.value == 'herkunft_fehlt'
+    assert e.value.error.value == 'origin_missing'
     assert net.state_now() == before
     if module_name=='vimp':
         with pytest.raises(PolicyRejected) as e:
             u.client.send('GET','https://videos.uni-paderborn.de/media/embed?key=fremde_herkunft',kurs=980011)
-        assert e.value.error.value=='herkunft_fehlt'
+        assert e.value.error.value=='origin_missing'
         assert net.state_now()==before
 
 

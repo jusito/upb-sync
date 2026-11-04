@@ -88,8 +88,8 @@ def test_public_playercomm_words_poison_filter_not(net, tmp_path):
 
 
 @pytest.mark.parametrize(('url', 'step'), [
-    (f'{V}/getMedium/abc.mp4?format=mp4&token={TOKEN}', 'vimp_reg_medienkey'),
-    (f'{V}/getMedium/.mp4?format=mp4&token={TOKEN}', 'vimp_reg_medienkey'),
+    (f'{V}/getMedium/abc.mp4?format=mp4&token={TOKEN}', 'vimp_reg_media_key'),
+    (f'{V}/getMedium/.mp4?format=mp4&token={TOKEN}', 'vimp_reg_media_key'),
     (f'{V}/getMedium/{KEY}.mp4?format=mp4&token=abc', 'vimp_reg_token'),
     (f'{V}/getMedium/{KEY}.mp4?format=mp4&token=', 'vimp_reg_token'),
     (f'{V}/getMedium/{KEY}.mp4?format=mp4&extra=abc', 'vimp_reg_query'),

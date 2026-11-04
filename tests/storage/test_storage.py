@@ -21,7 +21,7 @@ def register():
 
 @pytest.fixture
 def root(tmp_path):
-    for name in ("data", "abgaben", "state", "logs"):
+    for name in ("data", "submissions", "state", "logs"):
         (tmp_path / name).mkdir()
     return tmp_path
 
@@ -177,13 +177,13 @@ def test_find_and_place_rename_reorder_move(storage, root):
 
 def test_place_not_outside_data(storage, root):
     with pytest.raises(SubmissionsProtected):
-        storage.place(root / "abgaben" / "x__m1", "__m1")
+        storage.place(root / "submissions" / "x__m1", "__m1")
     with pytest.raises(PathInvalid):
         storage.place(root / "state" / "x__m1", "__m1")
 
 
 def test_submission_dir_and_protection(storage, root):
-    submissions = root / "abgaben"
+    submissions = root / "submissions"
     dir = storage.submission_dir("WS2026-27", "Analysis", 7, "Blatt 1", 42)
     assert dir == submissions / "WS2026-27" / "Analysis__7" / "Blatt 1__m42"
     assert dir.is_dir()
@@ -219,7 +219,7 @@ def test_dry_run_writes_nothing(root, register, log):
     storage.delete(root / "data" / "alt")
     assert [o for o, _ in storage.planned] == ["schreibe", "schreibe", "platziere", "abgabeordner", "loesche"]
     assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
-    assert list((root / "abgaben").iterdir()) == []
+    assert list((root / "submissions").iterdir()) == []
 
 
 def test_write_json_checks_values_before_the_serialization(storage, root, register):
@@ -278,9 +278,9 @@ def test_stream_with_full_percent_encoded_secret_over_chunk_boundary(storage, ro
 
 @pytest.mark.parametrize("mode", ["strom", "teil", "resume"])
 @pytest.mark.parametrize(("kind", "comparison"), [
-    ("muster", "variantenfund"),
-    ("grenze", "offene_kodierung_grenze"),
-    ("beide", "variantenfund_und_kodierung_grenze"),
+    ("muster", "variant_finding"),
+    ("grenze", "open_encoding_boundary"),
+    ("beide", "variant_finding_and_encoding_boundary"),
 ])
 def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, register, log, mode, kind, comparison):
     # Hex characters allow the simultaneous match only after the first resume chunk.
@@ -302,10 +302,10 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
             storage.write_part(destination, [] if mode == "resume" else [payload], append=mode == "resume")
     assert info.value.comparison == comparison
     assert info.value.args == ()
-    assert info.value.step == {"strom": "secret_strom", "teil": "secret_teil_strom", "resume": "secret_teil_resume"}[mode]
+    assert info.value.step == {"strom": "secret_stream", "teil": "secret_part_stream", "resume": "secret_part_resume"}[mode]
     line = json.loads(next((root / "logs").iterdir()).read_text().splitlines()[-1])
-    assert line["vergleich"] == comparison
-    assert line["fehler"] == "secret_in_ausgabe"
+    assert line["comparison"] == comparison
+    assert line["error"] == "secret_in_output"
     channels = json.dumps(line) + log._stderr.getvalue()
     assert secret.decode() not in channels and "privater-dateiname" not in channels
     assert _no_temp(root)
@@ -339,8 +339,8 @@ def test_legacy_stream_exception_without_diagnosis_stays_safe(storage, root, reg
     assert info.value.comparison is None
     assert info.value.args == ()
     line = json.loads(next((root / "logs").iterdir()).read_text().splitlines()[-1])
-    assert "vergleich" not in line
-    assert "vergleich=" not in log._stderr.getvalue()
+    assert "comparison" not in line
+    assert "comparison=" not in log._stderr.getvalue()
     assert _no_temp(root)
     if part:
         assert not destination.exists()

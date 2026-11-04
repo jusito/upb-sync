@@ -288,7 +288,7 @@ class Loader:
         old = self.entry(destination)
         intact = self.intact(destination, old)
         if old and not intact:
-            self.storage._log.event(schritt="integritaet_abweichung")
+            self.storage._log.event(step="integrity_deviation")
         for attempt in range(2):
             with self.client.send(
                 "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
@@ -521,7 +521,7 @@ class Loader:
             quellinhalt_sha256=source_hash,
         )
         if self.storage._register.contains_structure(asdict(e)):
-            self.storage._secret_found("secret_dateieintrag")
+            self.storage._secret_found("secret_file_entry")
         if r.vimp and kodiert:
             r._encoding_proof = e
 
@@ -542,7 +542,7 @@ class Loader:
             )
         self._save(file=e)
         if r.integrity_defective:
-            self.storage._log.event(schritt="integritaet_wiederhergestellt")
+            self.storage._log.event(step="integrity_restored")
 
     def remove(self, r: Download):
         if r.part is not None:
@@ -563,7 +563,7 @@ class Loader:
                     old.close()
                 if a is None:
                     raise MediaError(ErrorCode.YOUTUBE_VERSION,
-                                       step=result.step or "youtube_redirect_ziel")
+                                       step=result.step or "youtube_redirect_destination")
             return a
         except BaseException:
             if a is not None:
@@ -574,8 +574,8 @@ class Loader:
         """206, exact `Content-Range` with `gesamt`, identity and the same validators as the head (§10)."""
         first = bezug is None
         if a.status != 206:
-            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_rangestatus" if a.status == 200
-                               else "youtube_erststatus" if first else "youtube_folgestatus")
+            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range_status" if a.status == 200
+                               else "youtube_first_status" if first else "youtube_next_status")
         if a.head.get("content-encoding", "identity").lower() != "identity":
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_encoding")
         if not a.head.get("content-range"):
@@ -583,9 +583,9 @@ class Loader:
         try:
             v, area = head(a)
         except MediaError:
-            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_erstkopf" if first else "youtube_rangekopf") from None
+            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_first_head" if first else "youtube_range_head") from None
         if area[2] != total:
-            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_gesamtgroesse")
+            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_total_size")
         if area[:2] != (start, finish):
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range")
         if not first and (v["etag"], v["last_modified"]) != (bezug["etag"], bezug["last_modified"]):
@@ -598,10 +598,10 @@ class Loader:
         for chunk in a.stream():
             count += len(chunk)
             if count > expected:
-                raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_zu_lang")
+                raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_too_long")
             yield chunk
         if count != expected:
-            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_zu_kurz")
+            raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_too_short")
 
     def _pieces(self, url: str, kurs: int, v: dict, terminal: str):
         """Range pieces of at most 10 MiB, strictly one after another; never two open Y3 replies."""
@@ -611,8 +611,8 @@ class Loader:
             a = self._youtube_reply(url, kurs, range=(start, finish))
             try:
                 if normalize(a._request_uri) != terminal:
-                    self.storage._log.event(schritt="youtube_redirect_ressource", ids=[kurs])
-                    raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_redirect_ressource")
+                    self.storage._log.event(step="youtube_redirect_resource", ids=[kurs])
+                    raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_redirect_resource")
                 self._check_piece(a, start, finish, v["groesse"], v)
                 yield from self._exact_body(a, finish - start + 1)
             except BaseException:
@@ -628,7 +628,7 @@ class Loader:
         with the `filesize` as total size, identity and the same validator headers bind the pieces to one version (D61).
         """
         versions, destinations = [], []
-        step = "youtube_erstkopf"
+        step = "youtube_first_head"
         try:
             for track in spuren:
                 groesse = track.get("filesize")
@@ -684,7 +684,7 @@ class Loader:
                 return [], versions, False
             downloads = []
             for nr, (track, v, terminal) in enumerate(zip(spuren, versions, destinations)):
-                step = "youtube_teilzustand"
+                step = "youtube_part_state"
                 track_destination = destination.with_name(destination.name + f".spur{nr}")
                 key = self._part_key(destination, v["quellidentitaet"], self.entry_key(track_destination),
                                     second=self.entry_key(track_destination, second=True))

@@ -7,13 +7,12 @@ Betrieb und Diagnose → Lesbarkeit → Test-Reviews · Grundlage: [spec.md](../
 und das Englisch-Refactoring (Paket 2) voraus.
 
 **Bezeichner:** Bestehende Namen stehen hier so, wie sie auf `main` 6dd4db3 bzw. im Plan Medien-zweistufig
-heißen (`lauf_start`, `download_antwort`, `medien/`, `kopf()` …). Bei der Umsetzung gelten deren englische
+heißen (`run_start`, `download_reply`, `medien/`, `kopf()` …). Bei der Umsetzung gelten deren englische
 Namen aus der Codemod-Tabelle von Paket 2. Alle neuen Namen in diesem Plan sind schon englisch (D68).
 
-**Nachtrag 2026-11-04 (Paket 2b):** Paket 3 wird nach Paket 2b umgesetzt. Dann gelten auch für
-Log-Felder, Log-Werte, Fehlercodes, Env-Variablen und Containerpfade in diesem Plan die englischen Namen
-aus [english-contracts](english-contracts.md) §3; der Umsetzungscommit von 2b schreibt die Namen in diesem
-Plan mechanisch um. Der bisherige Code für gesperrte Requests nach einem Loginfehler heißt `run_halted` (D79);
+**Nachtrag 2026-11-04 (Paket 2b):** Paket 3 wird nach Paket 2b umgesetzt; Log-Felder, Log-Werte,
+Fehlercodes, Env-Variablen und Containerpfade in diesem Plan heißen nach
+[english-contracts](english-contracts.md) §3. Der bisherige Code für gesperrte Requests nach einem Loginfehler heißt `run_halted` (D79);
 `run_aborted` (§4.6) kommt als eigener neuer Code dazu. Neue Felder und Codes trägt Paket 3 in spec §7.3
 ein, sonst scheitert der Katalogtest (EC4); alte Namen im Code meldet `check-contracts` (EC3).
 
@@ -34,34 +33,34 @@ ungespeicherter Änderungen im Build (D65: akzeptiert).
 
 **Beobachtung** (Code auf 6dd4db3 und Worktree `feat/medien-zweistufig` b030578, Doku; 2026-11-03):
 
-- B1 `kopf()` (`media/download.py` Z. 44–49) wirft `download_antwort` gleich für Status ≠ 200/206,
+- B1 `kopf()` (`media/download.py` Z. 44–49) wirft `download_reply` gleich für Status ≠ 200/206,
   `Content-Encoding` ≠ identity und jeden HTML-Content-Type. `lade()` wirft denselben Code, wenn eine
   ViMP-Antwort nicht aus V3 kommt (Z. 233). Die Logzeile trägt keine Ursache.
-- B2 `_fehler()` (`media/sync.py` Z. 77–92) bildet alles ohne eigenes Attribut auf `download_antwort` ab.
+- B2 `_fehler()` (`media/sync.py` Z. 77–92) bildet alles ohne eigenes Attribut auf `download_reply` ab.
   Von den Typen in `_ERWARTET` betrifft das nur `OSError`.
-- B3 `lade()` folgt keiner Umleitung; eine 3xx-Antwort aus P7 endet in `kopf()` als `download_antwort`.
-  Nutzerlauf 20261103T172920Z: `download_antwort` für cmid 3536172 2 ms nach P7 206; laut Nutzer fehlt
+- B3 `lade()` folgt keiner Umleitung; eine 3xx-Antwort aus P7 endet in `kopf()` als `download_reply`.
+  Nutzerlauf 20261103T172920Z: `download_reply` für cmid 3536172 2 ms nach P7 206; laut Nutzer fehlt
   `index.html` aus „Tutorial 02 Materials“ (`.local/agents/bugs.md`).
 - B4 Moodle 4.5 (MOODLE_405_STABLE c0690bbc765, abgerufen 2026-11-03):
   `lib/filelib.php` `send_file_not_found()` sendet 404 vor der Fehlerseite;
   `lib/classes/output/core_renderer.php` `fatal_error()` sendet 404, mit `Range` 403 oder 407, und rendert
   `data-rel="fatalerror"` (<https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/lib/classes/output/core_renderer.php>,
   <https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/lib/filelib.php>).
-- B5 Quiz und Workshop loggen `stufe=info` mit `fehler=gesperrt_d42` bzw. `gesperrt_n27`
-  (`sources/panda/activities.py` Z. 74–75), Lehrendenkurse `kurs_uebersprungen` mit `fehler=rolle_lehrend`
-  (`sources/panda/__init__.py` Z. 145, 154). Die Kompaktzeile auf stderr zeigt dann `fehler=…`; der
-  F-Bericht sammelt jeden `fehler`-Wert in seine Fehlerliste (`output/pilot_report.py` Z. 150).
-- B6 `cli.py` hat keinen Signal-Handler. SIGINT wird `KeyboardInterrupt` → `interner_fehler`, Exit 1, ohne
-  `lauf_ende`. SIGTERM beendet den Prozess sofort (Compose `init: true`, `panda-start` ersetzt sich per
+- B5 Quiz und Workshop loggen `level=info` mit `error=blocked_d42` bzw. `blocked_n27`
+  (`sources/panda/activities.py` Z. 74–75), Lehrendenkurse `course_skipped` mit `error=role_teaching`
+  (`sources/panda/__init__.py` Z. 145, 154). Die Kompaktzeile auf stderr zeigt dann `error=…`; der
+  F-Bericht sammelt jeden `error`-Wert in seine Fehlerliste (`output/pilot_report.py` Z. 150).
+- B6 `cli.py` hat keinen Signal-Handler. SIGINT wird `KeyboardInterrupt` → `internal_error`, Exit 1, ohne
+  `run_end`. SIGTERM beendet den Prozess sofort (Compose `init: true`, `panda-start` ersetzt sich per
   `exec`); `ablage.schreibe_strom` räumt Temp-Dateien nur bei einer Ausnahme auf (`storage.py` Z. 142).
   Der Sync hat keine eigenen Threads. `panda-live-check` gibt bei Signalen schon 128 + Nummer zurück
   (`scripts/runtime/live_check.py`), die Docker-Abnahme von Compose-only belegt 143/130.
-- B7 `pilotbericht.auswerten` akzeptiert in `lauf_ende` nur 0, 1, 2, 4.
+- B7 `pilotbericht.auswerten` akzeptiert in `run_end` nur 0, 1, 2, 4.
 - B8 Der Kodiernachweis ist `DateiEintrag.kodiert` (bool) plus `quellinhalt_sha256`; Kodierparameter
   stehen nicht im State (`storage/state.py`). Der Skip nach Medien-zweistufig §7.1 und §4.2 vergleicht nur
   Quellinhalt und Intaktheit.
 - B9 Kodierdienst (b030578): `main()` prüft Argumente und `PANDA_VIDEO_MAX_MIB` vor dem Log und endet
-  sonst mit 4; `dienst_start` hat keine Felder. `ffmpeg` bekommt `-preset veryslow` fest
+  sonst mit 4; `service_start` hat keine Felder. `ffmpeg` bekommt `-preset veryslow` fest
   (`net/subprocesses.py` `befehl`).
 - B10 x264 schreibt seine Optionen als Kennsatz in die Ausgabe. Probe mit lokalem ffmpeg 5.1.9
   (Image: 7.1.5): `veryslow`/auto → `ref=16 me=umh subme=10`; `medium` mit `-threads 1` vor `-i`,
@@ -82,7 +81,7 @@ ungespeicherter Änderungen im Build (D65: akzeptiert).
 
 ```
 src/panda_sync/media/encoder_settings.py  neu: VIDEO_PRESET/VIDEO_THREADS lesen und prüfen
-src/panda_sync/media/encoding_service.py      Settings vor dem Log prüfen; dienst_start mit Feldern; an kodiere_strom
+src/panda_sync/media/encoding_service.py      Settings vor dem Log prüfen; service_start mit Feldern; an kodiere_strom
 src/panda_sync/media/video.py             kodiere_strom(…, preset, threads)
 src/panda_sync/net/subprocesses.py        FfmpegAufruf.preset/.threads, _pruefe, befehl
 src/panda_sync/build_info.py               neu: version(), commit()
@@ -91,11 +90,11 @@ Dockerfile, .dockerignore                  Stage build-info; nur HEAD, refs/, pa
 src/panda_sync/output/log.py              Positivliste: version, commit, video_preset, video_threads, file_class
 src/panda_sync/output/errors.py           os_error, run_aborted
 src/panda_sync/media/download.py          kopf(): Ursachen, HTML nur für P7; Moodle-Merkmale prüfen
-src/panda_sync/media/sync.py              _fehler: os_error; vergleich und file_class in Fehlerzeilen
+src/panda_sync/media/sync.py              _fehler: os_error; comparison und file_class in Fehlerzeilen
 src/panda_sync/media/file_class.py        neu: Endung → Klasse
 src/panda_sync/sources/panda/activities.py, sources/panda/__init__.py   Überspringen ohne fehler
 src/panda_sync/run.py, cli.py             RunAborted, Handler, run_aborted, Exit 128 + n
-src/panda_sync/output/pilot_report.py     lauf_ende 130/143; version/commit in den Bericht
+src/panda_sync/output/pilot_report.py     run_end 130/143; version/commit in den Bericht
 compose.yaml, template.env, README.md      VIDEO_* nur für encode-videos; Betrieb
 ```
 
@@ -111,15 +110,15 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
   exakt und klein geschrieben. Fehlt der Wert oder ist er leer → Standard (`veryslow`, `auto`); Compose
   setzt mit `${VIDEO_PRESET:-veryslow}` denselben Standard. Sonst `InvalidSetting(name)`.
 - `encode-videos` prüft das zusammen mit den Argumenten und `PANDA_VIDEO_MAX_MIB` vor dem Log.
-  Ungültig → eine Zeile auf stderr `fehler=ungueltiger_aufruf`, `vergleich=video_preset` bzw.
+  Ungültig → eine Zeile auf stderr `error=invalid_call`, `comparison=video_preset` bzw.
   `video_threads`, nie der Wert; Exit 4; kein Log, keine Sperre (Medien-zweistufig §6.1, `Restarting`).
 - Der Dienst gibt die Werte an `kodiere_strom` → `aufruf(…, preset=, threads=)`. `FfmpegAufruf` erhält
   `preset` (Standard `veryslow`) und `threads` (Standard `auto`); `_pruefe` lehnt andere Werte ab
-  (`unterprozess_abgelehnt`), die Unterprozessgrenze bleibt eine feste Liste.
+  (`subprocess_rejected`), die Unterprozessgrenze bleibt eine feste Liste.
 - `befehl`: `-preset <preset>`. Bei `threads=1` zusätzlich `-filter_threads 1` vorn, `-threads 1` vor jedem
   `-i` (Dekoder) und `-threads 1` nach `-c:v libx264` (Encoder). Bei `auto` keine Threadoption: Mit beiden
   Standards ist die Argumentliste identisch zu heute.
-- `dienst_start` trägt `video_preset`, `video_threads`, `version`, `commit`.
+- `service_start` trägt `video_preset`, `video_threads`, `version`, `commit`.
 - Kein State-Feld, keine Änderung am Kodiernachweis oder am Quellinhalt-Skip (B8): Ein Wechsel kodiert
   nichts neu. Offene Aufträge und ein durch den Neustart abgebrochener Versuch (SIGTERM, Auftrag bleibt
   offen) laufen mit dem neuen Wert.
@@ -156,13 +155,13 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
 - `build_info.version()`: `importlib.metadata.version("panda-sync")`, sonst `unknown`; Wert muss
   `[0-9A-Za-z][0-9A-Za-z.+!-]{0,39}` erfüllen, sonst `unknown`. `build_info.commit()`: liest die feste
   Datei, prüft wie oben, sonst `unknown` (lokaler Lauf ohne Image: `unknown`).
-- `lauf_start` (Sync, auch `--dry-run`) und `dienst_start` tragen `version` und `commit`. Der F-Bericht
-  übernimmt beide als Felder `version` und `commit`; fehlen sie in `lauf_start`, ist der Bericht
-  `bericht_unvollstaendig`.
+- `run_start` (Sync, auch `--dry-run`) und `service_start` tragen `version` und `commit`. Der F-Bericht
+  übernimmt beide als Felder `version` und `commit`; fehlen sie in `run_start`, ist der Bericht
+  `report_incomplete`.
 
 ### 4.3 Diagnose (D66, D74)
 
-- **Ursachenklassen:** `MedienFehler` bekommt `vergleich`. `download_antwort` gibt es nur noch mit einer
+- **Ursachenklassen:** `MedienFehler` bekommt `comparison`. `download_reply` gibt es nur noch mit einer
   dieser Klassen:
 
   | Klasse | Fall |
@@ -175,13 +174,13 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
   | `moodle_page` | Merkmal einer Moodle-Seite in einer HTML-Datei (§4.4) |
   | `rule` | ViMP-Antwort nicht aus V3 |
 
-  `_protokolliere_fehler` übernimmt `vergleich` von jedem Fehlerobjekt, das eines trägt. Status und
+  `_protokolliere_fehler` übernimmt `comparison` von jedem Fehlerobjekt, das eines trägt. Status und
   `Location` erscheinen nicht in der Fehlerzeile: Den Status hat die Requestzeile desselben Requests;
   `Location` wird nur verglichen, nie geloggt.
-- **`os_error`:** `_fehler()` bildet `OSError` auf den neuen Code `os_error` ab, `vergleich` = errno-Klasse:
+- **`os_error`:** `_fehler()` bildet `OSError` auf den neuen Code `os_error` ab, `comparison` = errno-Klasse:
   `enospc`, `edquot`, `eacces`, `eperm`, `erofs`, `eio`, `enoent`, `enametoolong`, `emfile`, sonst
   `other`, ohne errno `none`. Alle übrigen Typen aus `_ERWARTET` sind schon explizit abgebildet; der Fallback
-  wird `interner_fehler` mit `ort`, nie mehr `download_antwort`. Wirkung unverändert: Bereich
+  wird `internal_error` mit `location`, nie mehr `download_reply`. Wirkung unverändert: Bereich
   unvollständig, alte Datei bleibt.
 - **`file_class`:** neues Logfeld in jeder Fehlerzeile von `medien.verarbeite`, wenn ein Ziel bekannt ist.
   Klasse aus der Endung des letzten Segments des Quellpfads (klein geschrieben); ViMP und YouTube: `video`.
@@ -201,7 +200,7 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
   | `other` | alles andere |
 
 - **Positivliste** (`output/log.py`): `version` und `commit` wie §4.2; `video_preset` ∈ {`veryslow`,
-  `medium`}; `video_threads` ∈ {`auto`, `1`}; `file_class` aus der Tabelle. Die `vergleich`-Werte erfüllen das
+  `medium`}; `video_threads` ∈ {`auto`, `1`}; `file_class` aus der Tabelle. Die `comparison`-Werte erfüllen das
   bestehende Bezeichnermuster. Der F-Bericht akzeptiert die neuen Felder in Nicht-Request-Zeilen.
 
 ### 4.4 HTML aus `pluginfile.php` (D67, D73)
@@ -217,21 +216,21 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
   als Teilstring (so bleibt etwa `system.cfg` erlaubt), dazu die Teilstrings `sesskey`, `logintoken`,
   `page-login-index` und `data-rel="fatalerror"`. Die Überlappung zwischen Chunks deckt die längste
   mögliche Fundstelle ab (Muster mit Leerraum: Leerraum vor `=` auf 64 Zeichen begrenzt). Ebenso beim Wiederverwenden eines vollständigen Quellcaches. Treffer → Teil
-  löschen, `teile`-Eintrag entfernen und speichern, `download_antwort` mit `moodle_page`.
+  löschen, `teile`-Eintrag entfernen und speichern, `download_reply` mit `moodle_page`.
 - Eine unveränderte, intakte Zieldatei (Validatoren gleich, ohne Body) wird nicht erneut geprüft.
 - Heruntergeladene HTML-Dateien werden nicht umgeschrieben (spec §7.2 Nachtrag). Request-Policy und
   Secretprüfung bleiben unverändert: Ein Secret des Laufs, etwa der eigene `sesskey`, löst wie bei jeder
-  Datei schon beim Schreiben der Teildatei `secret_in_ausgabe` aus.
+  Datei schon beim Schreiben der Teildatei `secret_in_output` aus.
 - `--dry-run`: kein Body, keine Inhaltsprüfung, geplant `download` wie bisher.
 
 ### 4.5 Absichtliche Überspringungen
 
-- Quiz (D42) und Workshop (D44): `schritt=activity_skipped`, `stufe=info`, `quelle=panda`, `ids=[cmid]`,
-  `vergleich=gesperrt_d42` bzw. `gesperrt_n27`, kein `fehler`.
-- Kurs mit belegter Lehrendenrolle (D54): `schritt=kurs_uebersprungen`, `stufe=info`,
-  `vergleich=rolle_lehrend`, kein `fehler`. Unklare Rolle bleibt Warnung mit `fehler=rolle_unklar` und
+- Quiz (D42) und Workshop (D44): `step=activity_skipped`, `level=info`, `source=panda`, `ids=[cmid]`,
+  `comparison=blocked_d42` bzw. `blocked_n27`, kein `error`.
+- Kurs mit belegter Lehrendenrolle (D54): `step=course_skipped`, `level=info`,
+  `comparison=role_teaching`, kein `error`. Unklare Rolle bleibt Warnung mit `error=role_unclear` und
   Exit 1.
-- Policy-Ablehnungen mit `gesperrt_*` bleiben Ablehnungen (Warnung mit `fehler`); sie treten nur auf, wenn
+- Policy-Ablehnungen mit `blocked_*` bleiben Ablehnungen (Warnung mit `error`); sie treten nur auf, wenn
   Code eine gesperrte Seite anfragt.
 
 ### 4.6 Abbruch per Signal im Sync (D72)
@@ -242,25 +241,25 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
 - Das Ausrollen nutzt die vorhandenen Aufräumpfade: Temp-Dateien weg (`schreibe_strom`), Teildateien nach
   den bisherigen Regeln, Transport geschlossen, Ablagesperre frei. Der Sync hat keine eigenen Threads (B6).
 - `cli` fängt `RunAborted` vor dem allgemeinen `BaseException`-Zweig ab. Mit offenem Log: `run_aborted`
-  (`stufe=warnung`, `fehler=run_aborted`, `vergleich=sigterm|sigint`), dann `lauf_ende` mit
-  `kennzahl=exit_code`, `wert` = 128 + Signal, `anzahl` = Bereiche bis dahin. Ohne Log (vor dem Öffnen):
+  (`level=warning`, `error=run_aborted`, `comparison=sigterm|sigint`), dann `run_end` mit
+  `metric=exit_code`, `value` = 128 + Signal, `count` = Bereiche bis dahin. Ohne Log (vor dem Öffnen):
   nur die erste Zeile auf stderr. Exit 143 bzw. 130.
 - Nach einem Abbruch: kein `state.vermerke_lauf`, keine Löschung, keine Health-Auswertung. Das hält das
   Ende kurz und lässt Health keinen halben Lauf als Vergleich nutzen.
-- Endabschnitt: Unmittelbar vor `state.vermerke_lauf` (bzw. vor dem regulären `lauf_ende`, wenn kein
+- Endabschnitt: Unmittelbar vor `state.vermerke_lauf` (bzw. vor dem regulären `run_end`, wenn kein
   Vermerk folgt, etwa bei `--dry-run`) setzt `cli` beide Signale auf `SIG_IGN`. Ein Signal danach wirkt
-  nicht mehr: Vermerk und reguläres `lauf_ende` werden vollständig geschrieben, der berechnete Code
-  gilt. So entsteht nie ein Vermerk ohne `lauf_ende` oder ein zweites `lauf_ende`.
+  nicht mehr: Vermerk und reguläres `run_end` werden vollständig geschrieben, der berechnete Code
+  gilt. So entsteht nie ein Vermerk ohne `run_end` oder ein zweites `run_end`.
 - `panda-start` ersetzt sich per `exec` und ändert nichts. `panda-live-check` gibt weiter 128 + n zurück;
-  der F-Bericht akzeptiert `lauf_ende` mit 130 oder 143, ist dann `vollstaendig: false` und führt
-  `run_aborted` in `fehler`.
+  der F-Bericht akzeptiert `run_end` mit 130 oder 143, ist dann `vollstaendig: false` und führt
+  `run_aborted` in `error`.
 
 ## 5. fail-closed-Fälle
 
 | Fall | Ergebnis |
 |---|---|
 | `VIDEO_PRESET` = `slow`, `Medium`, `veryslow ` (Leerzeichen); `VIDEO_THREADS` = `0`, `2`, `AUTO` | Exit 4 vor Log und Sperre, Wert nie ausgegeben |
-| `FfmpegAufruf` mit anderem Preset oder anderer Threadzahl | `unterprozess_abgelehnt`, kein Prozess |
+| `FfmpegAufruf` mit anderem Preset oder anderer Threadzahl | `subprocess_rejected`, kein Prozess |
 | `.git` fehlt oder ist eine Datei; `HEAD` leer, kaputt, mit `..`, auf fehlenden Ref; Ref-Wert kein Hex | `commit=unknown`, Exit 0, Build läuft weiter |
 | Commit-Leser falsch aufgerufen oder Ziel nicht schreibbar | Exit 4, Build bricht ab |
 | Build-Commit-Datei im Image fehlt oder ist ungültig; Paketversion fehlt | `unknown` im Log |
@@ -268,11 +267,11 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
 | 404/403/407 mit Fehlerseite | `status`; alte Datei bleibt |
 | HTML aus V3 oder Y3; HTML aus P7 mit Endung ≠ `.html`/`.htm`/`.xhtml` (z. B. `x.pdf`) | `html_type`, nichts sichtbar |
 | HTML-Endung (beliebige Schreibweise) mit Moodle-Merkmal, auch geteilt über eine Chunkgrenze oder als `application/octet-stream` | `moodle_page`, Teil gelöscht, nichts sichtbar |
-| HTML mit dem `sesskey` des Laufs | `secret_in_ausgabe` wie bisher |
+| HTML mit dem `sesskey` des Laufs | `secret_in_output` wie bisher |
 | `OSError` ohne bekannte errno-Klasse bzw. ohne errno | `os_error` mit `other` bzw. `none` |
 | Secret im Dateinamen eines fehlerhaften Downloads | nur `file_class`, kein Name |
-| zweites Signal während des Beendens | ignoriert, genau ein `lauf_ende` |
-| Signal im Endabschnitt (nach `SIG_IGN` vor dem Vermerk) | ignoriert; regulärer Code, Vermerk und genau ein `lauf_ende`, kein `run_aborted` |
+| zweites Signal während des Beendens | ignoriert, genau ein `run_end` |
+| Signal im Endabschnitt (nach `SIG_IGN` vor dem Vermerk) | ignoriert; regulärer Code, Vermerk und genau ein `run_end`, kein `run_aborted` |
 | Signal beim Warten auf die Ablagesperre | stderr-Zeile, Exit 128 + n, keine Logdatei |
 
 ## 6. Pflichten → Tests (Test zuerst)
@@ -286,25 +285,25 @@ Nur der Kodierdienst importiert `encoder_settings`; der Sync liest keine `VIDEO_
 | OD2 | ffmpeg-Aufruf | `net/test_subprocesses.py` | Standards → Argumentliste gleich der Liste von heute (fest im Test); `medium` → `-preset medium`; `1` → `-filter_threads 1`, `-threads 1` vor jedem `-i`, `-threads 1` nach dem Encoder; anderer Wert → abgelehnt, kein Prozess |
 | OD3 | Wirkung in der Ausgabe | `media/test_video.py` (echtes ffmpeg, kurzer Clip) | `medium`/`1` → Kennsatz enthält `subme=7`, `me=hex`, `threads=1`, `lookahead_threads=1`; Standard → bisherige E5-Prüfungen (`subme=10`, `me=umh`, `ref=16`) grün |
 | OD4 | kein Neukodieren | `media/test_encoding_service.py`, `media/test_two_stage.py` | Eintrag `kodiert` mit Quellinhalt, Dienst mit `medium` → kein Auftrag, Ziel bytegleich; Sync mit bytegleicher ViMP-, YouTube- und Direktquelle → 0 Aufträge; offener Auftrag wird mit dem aktuellen Wert kodiert (Spion auf `befehl`) |
-| OD5 | `dienst_start` | `media/test_encoding_service.py` | Zeile mit `video_preset`, `video_threads`, `version`, `commit`; keine `log_feld_unzulaessig` |
+| OD5 | `service_start` | `media/test_encoding_service.py` | Zeile mit `video_preset`, `video_threads`, `version`, `commit`; keine `log_field_inadmissible` |
 | OD6 | Compose und Vorlage | `test_compose_contract.py` | `encode-videos` hat genau `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET`, `VIDEO_THREADS` mit Standards; `sync` hat kein `VIDEO_*`; `template.env` nennt beide mit Standard; Architekturtest: nur der Dienst importiert `encoder_settings` |
 | OD7 | Commit-Leser | `test_read_build_commit.py` (neu, mit `tmp_path`) | losgelöst 40 und 64 Hex; loser Ref; nur `packed-refs` (mit Kommentar- und `^`-Zeilen); loser Ref vor `packed-refs`; `.git` als Datei; `.git` fehlt; `HEAD` leer, kaputt, `ref: refs/../x`, Symlink-Ref, fehlender Ref, Ref-Wert großgeschrieben oder 41 Hex → `unknown`, Exit 0, leeres stdout/stderr; Ausgabe nie ein Ref-Name; kein, ein oder drei Argumente, `<kontext>` kein Verzeichnis, Ziel in nicht schreibbarem Verzeichnis → Exit 4, stderr ohne Pfad; Elternverzeichnis von `<ausgabe>` fehlt → wird angelegt, Exit 0; Aufruf über den nackten Namen (ausführbares Bit im Index, Shebang) |
 | OD8 | Image-Vertrag | `test_build_contract.py` (neu, liest Dockerfile und `.dockerignore`) | `.dockerignore` lässt aus `.git` genau `HEAD`, `refs/`, `packed-refs` zu und schließt `.env*` weiter aus; Stage `build-info` mit Bind-Mount; Runtime kopiert aus ihr nur `/build-info/commit`; kein `COPY .git` |
-| OD9 | `build_info` und `lauf_start` | `test_build_info.py`, `test_cli.py`, `output/test_pilot_report.py` | Datei mit gültigem Commit → Wert; fehlend, ungültig, mit Zeilenrest → `unknown`; `lauf_start` mit `version` und `commit`, auch bei `--dry-run`; F-Bericht übernimmt beide; `lauf_start` ohne sie → `bericht_unvollstaendig` |
-| OD10 | Positivliste | `output/test_log.py` | neue Felder positiv; `commit` großgeschrieben, 39/41 Hex, Ref-Name, `version` mit Leerzeichen, unbekannte `file_class`, `video_preset=slow` → im strengen Modus abgelehnt, sonst `log_feld_unzulaessig` |
-| OD11 | Ursachenklassen | `media/test_download.py`, `media/test_diagnoses.py` | je Klasse aus §4.3 ein Fall → genau diese Klasse in `vergleich`; synthetisches Secret in `Location`-Query und Pfad → nirgends in Log, stderr, State; Fehlerzeile ohne `status`, Requestzeile mit `status`; jede Stelle, die `download_antwort` wirft, setzt eine Klasse (Test über alle Fälle) |
-| OD12 | `os_error` | `media/test_sync.py` | injiziertes `OSError` beim Schreiben und beim Lesen mit ENOSPC, EACCES, EIO, unbekannter errno, ohne errno → `os_error` mit `enospc`, `eacces`, `eio`, `other`, `none`; Bereich unvollständig, alte Datei bytegleich; kein `download_antwort` |
+| OD9 | `build_info` und `run_start` | `test_build_info.py`, `test_cli.py`, `output/test_pilot_report.py` | Datei mit gültigem Commit → Wert; fehlend, ungültig, mit Zeilenrest → `unknown`; `run_start` mit `version` und `commit`, auch bei `--dry-run`; F-Bericht übernimmt beide; `run_start` ohne sie → `report_incomplete` |
+| OD10 | Positivliste | `output/test_log.py` | neue Felder positiv; `commit` großgeschrieben, 39/41 Hex, Ref-Name, `version` mit Leerzeichen, unbekannte `file_class`, `video_preset=slow` → im strengen Modus abgelehnt, sonst `log_field_inadmissible` |
+| OD11 | Ursachenklassen | `media/test_download.py`, `media/test_diagnoses.py` | je Klasse aus §4.3 ein Fall → genau diese Klasse in `comparison`; synthetisches Secret in `Location`-Query und Pfad → nirgends in Log, stderr, State; Fehlerzeile ohne `status`, Requestzeile mit `status`; jede Stelle, die `download_reply` wirft, setzt eine Klasse (Test über alle Fälle) |
+| OD12 | `os_error` | `media/test_sync.py` | injiziertes `OSError` beim Schreiben und beim Lesen mit ENOSPC, EACCES, EIO, unbekannter errno, ohne errno → `os_error` mit `enospc`, `eacces`, `eio`, `other`, `none`; Bereich unvollständig, alte Datei bytegleich; kein `download_reply` |
 | OD13 | `file_class` | `media/test_file_class.py`, `media/test_diagnoses.py` | Tabelle §4.3 vollständig; großgeschriebene Endung; Name mit synthetischem Secret und Fehler → nur `file_class`, Secret nirgends |
 | OD14 | HTML aus P7 erlaubt | `media/test_download.py`, `sources/panda/test_run_panda.py` (Ordner-Fixture mit `index.html`) | `text/html` 200 → Datei bytegleich in `data/`, State-Eintrag, Kursbereich vollständig, Exit 0; zweiter Lauf mit gleichem `ETag` → kein Body; `.htm` und `.xhtml` ebenso |
-| OD15 | HTML fail-closed | `media/test_download.py`, `media/test_diagnoses.py` | 303 auf `/login/index.php` → `login_redirect`, Δ0 (kein Folgerequest); 404 mit Fehlerseite → `status`; je Merkmal aus §4.4 → `moodle_page`, kein Teil, keine Datei, alte Datei bytegleich, Bereich unvollständig; Merkmal über eine Chunkgrenze; `.html` als `application/octet-stream` mit Merkmal → `moodle_page`; `x.pdf` als `text/html` → `html_type` (H1-Vorstufe aus AP-E bleibt grün); `INDEX.HTM` als `text/html` ohne Merkmal → übernommen, mit Merkmal → `moodle_page`; Datei mit `system.cfg = 1` und `M.cfgx` → übernommen, mit `M.cfg = {` und `M.cfg={` → `moodle_page`; HTML aus V3 und Y3 → `html_type`; HTML mit dem `sesskey` des Laufs → `secret_in_ausgabe`; vollständiger Quellcache mit Merkmal → `moodle_page` |
-| OD16 | Überspringen ohne Fehler | `sources/panda/test_activities.py`, `sources/panda/test_run_panda.py`, `output/test_pilot_report.py` | Quiz und Workshop → `activity_skipped`, `info`, `vergleich` wie §4.5, kein `fehler`; Lehrendenkurs → `kurs_uebersprungen` ohne `fehler`, Exit 0; unklare Rolle unverändert Exit 1; Kompaktzeile ohne `fehler=`; F-Bericht ohne `gesperrt_d42` in `fehler` |
-| OD17 | Abbruch per Signal | `test_cli_signals.py` (neu, Unterprozess) | SIGTERM während eines langsamen P7-Bodys → Exit 143, Log endet mit `run_aborted` (`sigterm`) und genau einem `lauf_ende` mit 143; SIGINT → 130; keine `.tmp-*` unter `data/` und `state/`, Ziel unverändert, `state.json` gültig und `laeufe` unverändert; direkt danach startet ein zweiter Sync ohne Warten; zweites Signal 50 ms nach dem ersten → weiter genau ein `lauf_ende`; Signal beim Warten auf eine gehaltene Ablagesperre → 143 ohne Logdatei; `--dry-run` ebenso; Signal im Endabschnitt (Spion hält vor `vermerke_lauf` an, Signal gesendet, dann weiter) → regulärer Code, Vermerk geschrieben, genau ein `lauf_ende`, kein `run_aborted`; über `panda-start` gleicher Code; `panda-live-check` → 143, Bericht `vollstaendig: false` mit `run_aborted` |
+| OD15 | HTML fail-closed | `media/test_download.py`, `media/test_diagnoses.py` | 303 auf `/login/index.php` → `login_redirect`, Δ0 (kein Folgerequest); 404 mit Fehlerseite → `status`; je Merkmal aus §4.4 → `moodle_page`, kein Teil, keine Datei, alte Datei bytegleich, Bereich unvollständig; Merkmal über eine Chunkgrenze; `.html` als `application/octet-stream` mit Merkmal → `moodle_page`; `x.pdf` als `text/html` → `html_type` (H1-Vorstufe aus AP-E bleibt grün); `INDEX.HTM` als `text/html` ohne Merkmal → übernommen, mit Merkmal → `moodle_page`; Datei mit `system.cfg = 1` und `M.cfgx` → übernommen, mit `M.cfg = {` und `M.cfg={` → `moodle_page`; HTML aus V3 und Y3 → `html_type`; HTML mit dem `sesskey` des Laufs → `secret_in_output`; vollständiger Quellcache mit Merkmal → `moodle_page` |
+| OD16 | Überspringen ohne Fehler | `sources/panda/test_activities.py`, `sources/panda/test_run_panda.py`, `output/test_pilot_report.py` | Quiz und Workshop → `activity_skipped`, `info`, `comparison` wie §4.5, kein `error`; Lehrendenkurs → `course_skipped` ohne `error`, Exit 0; unklare Rolle unverändert Exit 1; Kompaktzeile ohne `error=`; F-Bericht ohne `blocked_d42` in `error` |
+| OD17 | Abbruch per Signal | `test_cli_signals.py` (neu, Unterprozess) | SIGTERM während eines langsamen P7-Bodys → Exit 143, Log endet mit `run_aborted` (`sigterm`) und genau einem `run_end` mit 143; SIGINT → 130; keine `.tmp-*` unter `data/` und `state/`, Ziel unverändert, `state.json` gültig und `laeufe` unverändert; direkt danach startet ein zweiter Sync ohne Warten; zweites Signal 50 ms nach dem ersten → weiter genau ein `run_end`; Signal beim Warten auf eine gehaltene Ablagesperre → 143 ohne Logdatei; `--dry-run` ebenso; Signal im Endabschnitt (Spion hält vor `vermerke_lauf` an, Signal gesendet, dann weiter) → regulärer Code, Vermerk geschrieben, genau ein `run_end`, kein `run_aborted`; über `panda-start` gleicher Code; `panda-live-check` → 143, Bericht `vollstaendig: false` mit `run_aborted` |
 | OD18 | Doku | Schritt 8 | README und `template.env` nennen `VIDEO_PRESET`/`VIDEO_THREADS` mit Wirkung und Standard, Build-Kennung im Log, Exit 130/143; `git diff --check` sauber |
 
-**Docker-Abnahme** (Root, ohne Uni- und YouTube-Verkehr): Build im Hauptcheckout → `commit` in `dienst_start`
+**Docker-Abnahme** (Root, ohne Uni- und YouTube-Verkehr): Build im Hauptcheckout → `commit` in `service_start`
 gleich `git rev-parse HEAD`; Build aus einem Worktree → `unknown`, Build erfolgreich; im Runtime-Image kein
 `.git`, nur `/usr/local/share/panda-sync/build-commit`. `VIDEO_PRESET=medium` in einer synthetischen
-`.env`, `docker compose up -d encode-videos` → `dienst_start` mit `medium`; `VIDEO_PRESET=slow` →
+`.env`, `docker compose up -d encode-videos` → `service_start` mit `medium`; `VIDEO_PRESET=slow` →
 `Restarting`, keine neue Logdatei. `docker compose config --quiet` → 0; `sync` ohne `VIDEO_*` im
 aufgelösten Environment (nur per Assertion geprüft, nicht ausgegeben).
 
@@ -336,7 +335,7 @@ Basis: `main` nach Medien-zweistufig und Paket 2; Worktree und Branch `feat/ops-
 | Builds aus Worktrees zeigen `commit=unknown` | akzeptiert (D65); Betrieb baut aus dem Hauptcheckout |
 | `.git/refs/` und `packed-refs` im Buildkontext | nur in der Stage `build-info`, nie im Image; enthalten keine Secrets |
 | Signal während eines blockierenden Lesens | Python wiederholt unterbrochene Systemaufrufe erst nach dem Handler (PEP 475), die Ausnahme greift; OD17 prüft das |
-| SIGKILL nach `stop_grace_period` | kein `lauf_ende`; Kernel gibt die Sperre frei; wie heute |
+| SIGKILL nach `stop_grace_period` | kein `run_end`; Kernel gibt die Sperre frei; wie heute |
 | Kodierdienst ändert sein Signalverhalten nicht | bewusst außerhalb (Medien-zweistufig §6.2) |
 
 ## 9. Ersetzte Aussagen

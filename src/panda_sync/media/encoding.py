@@ -184,11 +184,11 @@ def encoding_state(u, kurse, *, pilot: bool = False) -> Area:
     s = status.load(u.storage)
     state_now = status.load_service_state(u.storage)
     if state_now is None:
-        service = "dienst_fehlt"
+        service = "service_missing"
     elif state_now["herzschlag"] is not None and _now() - status.from_timestamp(state_now["herzschlag"]) <= SILENT:
-        service = "dienst_aktiv"
+        service = "service_active"
     else:
-        service = "dienst_still"
+        service = "service_silent"
     open = [a for a in s.kodierung.values()
              if not pilot or a["kurs"] in kurse or any(k["kurs"] in kurse for k in a["kopien"])]
     reports = [] if state_now is None else sorted(
@@ -201,12 +201,12 @@ def encoding_state(u, kurse, *, pilot: bool = False) -> Area:
 
     new = [(kind, m) for kind, m in reports if unreported(m)]
     discarded = [m for kind, m in new if kind == "verworfen"]
-    u.log.event(quelle="panda", schritt="kodierung_stand", kennzahl="auftraege", wert=len(open),
-                   anzahl=len(discarded), vergleich=service)
+    u.log.event(source="panda", step="encoding_state", metric="jobs", value=len(open),
+                   count=len(discarded), comparison=service)
     for kind, m in new:
-        u.log.event(stufe="fehler" if kind == "verworfen" else "warnung", quelle="panda",
-                       schritt="kodierung_meldung", ids=_ids(m), vergleich=m["fehler"],
-                       fehler=ErrorCode.JOB_DISCARDED if kind == "verworfen" else ErrorCode.JOB_RETRY)
+        u.log.event(level="error" if kind == "verworfen" else "warning", source="panda",
+                       step="encoding_report", ids=_ids(m), comparison=m["fehler"],
+                       error=ErrorCode.JOB_DISCARDED if kind == "verworfen" else ErrorCode.JOB_RETRY)
     if not u.dry_run and state_now is not None:
         markers = {}
         for _, m in reports:
@@ -218,7 +218,7 @@ def encoding_state(u, kurse, *, pilot: bool = False) -> Area:
             status.save(u.storage, s)
     if discarded:
         return Area(AREA, AreaStatus.INCOMPLETE, ErrorCode(discarded[0]["fehler"]))
-    if open and service != "dienst_aktiv":
-        error = ErrorCode.ENCODING_SERVICE_MISSING if service == "dienst_fehlt" else ErrorCode.ENCODING_SERVICE_SILENT
+    if open and service != "service_active":
+        error = ErrorCode.ENCODING_SERVICE_MISSING if service == "service_missing" else ErrorCode.ENCODING_SERVICE_SILENT
         return Area(AREA, AreaStatus.INCOMPLETE, error)
     return Area(AREA, AreaStatus.COMPLETE)

@@ -2,9 +2,9 @@
 
 First line of defense: every field is typed and checked, there is no free text.
 Second line: the SecretRegister checks every finished line; a match replaces
-the line with `fehler=secret_gefiltert`.
+the line with `error=secret_filtered`.
 
-Target: `logs/<UTC timestamp>.log` (encoding service: `logs/kodierung-<UTC timestamp>.log`), compact also
+Target: `logs/<UTC timestamp>.log` (encoding service: `logs/encoding-<UTC timestamp>.log`), compact also
 on stderr. stdout stays empty.
 """
 
@@ -28,7 +28,7 @@ _RULE = re.compile(r"[PVACWY][0-9]{1,2}")
 _LOCATION = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,99}:[A-Za-z_<>][A-Za-z0-9_<>]{0,99}")
 _RUN = re.compile(r"[0-9a-f]{16}")
 _METHODS = frozenset(("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS", "CONNECT", "TRACE"))
-_SEVERITIES = frozenset(("info", "warnung", "fehler"))
+_SEVERITIES = frozenset(("info", "warning", "error"))
 _SOURCES = frozenset(("panda", "paul", "uni-web"))
 _ERROR = frozenset(f.value for f in ErrorCode)
 
@@ -42,24 +42,24 @@ def _number(w) -> bool:
 
 
 CHECKER = {
-    "stufe": lambda w: w in _SEVERITIES,
-    "quelle": lambda w: w in _SOURCES,
-    "schritt": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
-    "regel": lambda w: isinstance(w, str) and _RULE.fullmatch(w) is not None,
-    "methode": lambda w: w in _METHODS,
+    "level": lambda w: w in _SEVERITIES,
+    "source": lambda w: w in _SOURCES,
+    "step": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
+    "rule": lambda w: isinstance(w, str) and _RULE.fullmatch(w) is not None,
+    "method": lambda w: w in _METHODS,
     "host": lambda w: isinstance(w, str) and host_known(w),
     "ids": lambda w: isinstance(w, list) and len(w) <= 50 and all(_integer(i) for i in w),
     "status": lambda w: _integer(w, 100, 599),
-    "dauer_ms": _integer,
+    "duration_ms": _integer,
     "bytes": _integer,
-    "fehler": lambda w: isinstance(w, str) and w in _ERROR,
-    "ort": lambda w: isinstance(w, str) and _LOCATION.fullmatch(w) is not None,
-    "kennzahl": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
-    "wert": _number,
-    "vergleich": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
-    "anzahl": _integer,
+    "error": lambda w: isinstance(w, str) and w in _ERROR,
+    "location": lambda w: isinstance(w, str) and _LOCATION.fullmatch(w) is not None,
+    "metric": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
+    "value": _number,
+    "comparison": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
+    "count": _integer,
 }
-ORDER = ("zeit", "lauf", *CHECKER)
+ORDER = ("time", "run", *CHECKER)
 
 
 class LogFieldInadmissible(Exception):
@@ -115,7 +115,7 @@ class Log:
             checker = CHECKER.get(name)
             if checker is None or not checker(val):
                 if self._strict:
-                    raise LogFieldInadmissible(name if name in CHECKER else "unbekannt")
+                    raise LogFieldInadmissible(name if name in CHECKER else "unknown")
                 discarded = True
                 continue
             valid[name] = val
@@ -124,30 +124,30 @@ class Log:
     def event(self, **fields) -> None:
         valid, discarded = self._check(fields)
         # Only actual request/rejection events, no read redirect targets.
-        if 'methode' in valid:
-            kind = 'gesendet' if 'dauer_ms' in valid else 'abgelehnt' if 'fehler' in valid else None
+        if 'method' in valid:
+            kind = 'sent' if 'duration_ms' in valid else 'rejected' if 'error' in valid else None
             if kind is not None:
                 with self._lock:
-                    self._net[(valid.get('quelle'), kind)] += 1
+                    self._net[(valid.get('source'), kind)] += 1
         self._write(valid)
         if discarded:
-            self._write({"stufe": "warnung", "fehler": ErrorCode.LOG_FIELD_INADMISSIBLE.value})
+            self._write({"level": "warning", "error": ErrorCode.LOG_FIELD_INADMISSIBLE.value})
 
     def net_completion(self, quelle: str) -> None:
         """Fixed counter-evidence for the emitted request lines, before the CLI run completion."""
         with self._lock:
-            sent = self._net[(quelle, 'gesendet')]
-            rejected = self._net[(quelle, 'abgelehnt')]
-        self.event(schritt='netz_abschluss', quelle=quelle, kennzahl='requests',
-                      wert=sent, anzahl=rejected)
+            sent = self._net[(quelle, 'sent')]
+            rejected = self._net[(quelle, 'rejected')]
+        self.event(step='net_completion', source=quelle, metric='requests',
+                      value=sent, count=rejected)
 
     def _write(self, fields: dict) -> None:
-        head = {"zeit": _now().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "lauf": self.run}
-        line = {**head, "stufe": "info", **fields}
+        head = {"time": _now().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "run": self.run}
+        line = {**head, "level": "info", **fields}
         text = json.dumps({k: line[k] for k in ORDER if k in line}, ensure_ascii=False)
         compact = self._compact(line)
         if self._register.contains_structure(line) or self._register.contains(text) or self._register.contains(compact):
-            line = {**head, "stufe": "fehler", "fehler": ErrorCode.SECRET_FILTERED.value}
+            line = {**head, "level": "error", "error": ErrorCode.SECRET_FILTERED.value}
             text = json.dumps(line, ensure_ascii=False)
             compact = self._compact(line)
         with self._lock:
@@ -159,9 +159,9 @@ class Log:
 
     @staticmethod
     def _compact(line: dict) -> str:
-        severity = {"info": "INFO", "warnung": "WARN", "fehler": "ERROR"}[line.get("stufe", "info")]
+        severity = {"info": "INFO", "warning": "WARN", "error": "ERROR"}[line.get("level", "info")]
         teile = [f"{k}={json.dumps(line[k], ensure_ascii=False) if k == 'ids' else line[k]}"
-                 for k in ORDER if k in line and k not in ("zeit", "lauf", "stufe")]
+                 for k in ORDER if k in line and k not in ("time", "run", "level")]
         return f"[panda-sync][{severity}] " + " ".join(teile)
 
     def close(self) -> None:
@@ -175,7 +175,7 @@ class Log:
 
 _ROOT_HANDLER: logging.Handler | None = None
 _ACTIVE: Log | None = None
-_SEVERITY_FROM_LEVEL = ((logging.ERROR, "fehler"), (logging.WARNING, "warnung"), (0, "info"))
+_SEVERITY_FROM_LEVEL = ((logging.ERROR, "error"), (logging.WARNING, "warning"), (0, "info"))
 
 
 def _location_from_logger_name(name: str) -> str:
@@ -193,7 +193,7 @@ class _DiscardingHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         severity = next(s for level, s in _SEVERITY_FROM_LEVEL if record.levelno >= level)
         try:
-            self._log.event(stufe=severity, fehler=ErrorCode.LIBRARY_LOG, ort=_location_from_logger_name(record.name))
+            self._log.event(level=severity, error=ErrorCode.LIBRARY_LOG, location=_location_from_logger_name(record.name))
         except Exception:
             pass
 
@@ -230,19 +230,19 @@ def untame_libraries() -> None:
 
 def _excepthook(typ, val, tb) -> None:
     if _ACTIVE is not None and val is not None:
-        _ACTIVE.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(val))
+        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(val))
 
 
 def _thread_excepthook(args) -> None:
     if _ACTIVE is not None and args.exc_value is not None:
-        _ACTIVE.event(stufe="fehler", fehler=ErrorCode.INTERNAL_ERROR, ort=location_of(args.exc_value))
+        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(args.exc_value))
 
 
 def _show_warning(message, category, filename, lineno, file=None, line=None) -> None:
     if _ACTIVE is not None:
         name = re.sub(r"[^A-Za-z0-9_]", "_", getattr(category, "__name__", "Warning"))
-        module_name = re.sub(r"[^A-Za-z0-9_.]", "_", getattr(category, "__module__", "unbekannt"))
-        _ACTIVE.event(stufe="warnung", fehler=ErrorCode.PYTHON_WARNING, ort=f"{module_name}:{name}")
+        module_name = re.sub(r"[^A-Za-z0-9_.]", "_", getattr(category, "__module__", "unknown"))
+        _ACTIVE.event(level="warning", error=ErrorCode.PYTHON_WARNING, location=f"{module_name}:{name}")
 
 
 def install_error_channels(log: Log) -> None:

@@ -1,4 +1,5 @@
 """Productive CLI in a subprocess, exclusively via loopback transport."""
+from helpers.credentials_file import credentials_text
 import json,os,secrets,subprocess,sys
 from pathlib import Path
 import pytest
@@ -27,13 +28,13 @@ sys.exit(main())
 
 def cli_run(tmp_path,testserver,quelle,dry=False,credentials=None):
     root=tmp_path/'ablage'
-    for n in ('data','state','config','abgaben','logs'):(root/n).mkdir(parents=True,exist_ok=True)
-    (root/'config/fristen-regeln.yaml').write_bytes((Path(__file__).parents[2]/'config/fristen-regeln.yaml').read_bytes())
+    for n in ('data','state','config','submissions','logs'):(root/n).mkdir(parents=True,exist_ok=True)
+    (root/'config/deadline-rules.yaml').write_bytes((Path(__file__).parents[2]/'config/deadline-rules.yaml').read_bytes())
     for path,name in [('/zv/3-3/studienorganisation/termine/','termine.html'),('/studium/paul-info/fristen-und-termine','fristen.html')]:testserver.route('GET','www.uni-paderborn.de',path,body=(F/'uniweb'/name).read_bytes())
     credentials=credentials or (secrets.token_urlsafe(24),secrets.token_urlsafe(24))
-    file=tmp_path/'uni_zugang';file.write_text('benutzer='+credentials[0]+'\npasswort='+credentials[1]+'\n')
-    env={**os.environ,'PANDA_ROOT':str(root),'PANDA_ZUGANG_DATEI':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(Path(__file__).parents[1])}
-    args=['--quelle',quelle] if quelle else []
+    file=tmp_path/'uni_credentials';file.write_text(credentials_text(credentials[0], credentials[1]))
+    env={**os.environ,'PANDA_ROOT':str(root),'PANDA_CREDENTIALS_FILE':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(Path(__file__).parents[1])}
+    args=['--source',quelle] if quelle else []
     if dry:args.append('--dry-run')
     r=subprocess.run([sys.executable,'-c',CODE,*args],capture_output=True,env=env,timeout=30)
     return r,root,credentials
@@ -60,9 +61,9 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,quelle,d
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
     logs=[json.loads(z) for p in (root/'logs').iterdir() for z in p.read_text().splitlines()]
-    request_rules=[z['regel'] for z in logs if 'status' in z]
+    request_rules=[z['rule'] for z in logs if 'status' in z]
     assert request_rules==(['W1','W2'] if quelle=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6)
-    assert not any(z.get('fehler') in ('policy_verboten','policy_keine_regel','interner_fehler') for z in logs)
+    assert not any(z.get('error') in ('policy_forbidden','policy_no_rule','internal_error') for z in logs)
 
 
 def test_login_abort_prevents_subsequent_w1(tmp_path,testserver,paul_mock):
@@ -71,9 +72,9 @@ def test_login_abort_prevents_subsequent_w1(tmp_path,testserver,paul_mock):
     from unittest.mock import patch
     paul_mock.a3_status=200
     with patch(__name__+'.CODE',code):r,root,_=cli_run(tmp_path,testserver,None)
-    assert r.returncode==1 and b'login_fehlgeschlagen' in r.stderr
+    assert r.returncode==1 and b'login_failed' in r.stderr
     assert not any(a.host=='www.uni-paderborn.de' for a in testserver.requests)
-    assert b'lauf_abgebrochen' in r.stderr and b'quelle=uni-web' in r.stderr
+    assert b'run_halted' in r.stderr and b'source=uni-web' in r.stderr
 
 
 
@@ -84,32 +85,45 @@ def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver
     assert r.returncode == 0
     (log,) = (root/'logs').iterdir()
     report = evaluate(log,quelle=quelle)
-    assert report['vollstaendig'] is True
+    assert report['complete'] is True
     assert sum(report['requests'].values()) == len(testserver.requests)
     original = [json.loads(z) for z in log.read_text().splitlines()]
-    diagnosis = {k:original[0][k] for k in ('zeit','lauf','stufe','quelle')}
-    diagnosis.update(schritt='netz_kopf', vergleich='connect_error', ids=[])
+    diagnosis = {k:original[0][k] for k in ('time','run','level','source')}
+    diagnosis.update(step='net_head', comparison='connect_error', ids=[])
     with_diagnosis = tmp_path/'diagnose.log'
     with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], diagnosis, original[-1]])+'\n')
     assert evaluate(with_diagnosis, quelle=quelle) == report
-    for extra in ({'methode':'GET'}, {'regel':'W1'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
+    for extra in ({'method':'GET'}, {'rule':'W1'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
         with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], {**diagnosis, **extra}, original[-1]])+'\n')
-        assert not evaluate(with_diagnosis, quelle=quelle)['vollstaendig']
-    for fraction in ('methode','host','regel','quelle','status','dauer_ms','requests','fremdregel','doppelt','abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
+        assert not evaluate(with_diagnosis, quelle=quelle)['complete']
+    for fraction in ('method','host','rule','source','status','duration_ms','requests','fremdregel','doppelt','abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         lines = json.loads(json.dumps(original))
-        requests = [z for z in lines if 'dauer_ms' in z and 'methode' in z]
-        if fraction in ('methode','host','regel','quelle','status','dauer_ms'):
+        requests = [z for z in lines if 'duration_ms' in z and 'method' in z]
+        if fraction in ('method','host','rule','source','status','duration_ms'):
             for z in requests: del z[fraction]
-        elif fraction == 'requests': lines = [z for z in lines if 'methode' not in z]
-        elif fraction == 'fremdregel': requests[0]['regel'] = 'A3' if quelle == 'uni-web' else 'W1'
+        elif fraction == 'requests': lines = [z for z in lines if 'method' not in z]
+        elif fraction == 'fremdregel': requests[0]['rule'] = 'A3' if quelle == 'uni-web' else 'W1'
         elif fraction == 'doppelt': lines.insert(1,dict(requests[0]))
-        elif fraction == 'abschluss_fehlt': lines = [z for z in lines if z.get('schritt') != 'netz_abschluss']
+        elif fraction == 'abschluss_fehlt': lines = [z for z in lines if z.get('step') != 'net_completion']
         elif fraction == 'abschluss_doppelt':
-            completion = next((z for z in lines if z.get('schritt') == 'netz_abschluss'), None)
+            completion = next((z for z in lines if z.get('step') == 'net_completion'), None)
             if completion: lines.insert(-1,dict(completion))
         elif fraction in ('abschluss_zaehler','abschluss_ablehnungen'):
             for z in lines:
-                if z.get('schritt') == 'netz_abschluss': z['wert' if fraction == 'abschluss_zaehler' else 'anzahl'] += 1
+                if z.get('step') == 'net_completion': z['value' if fraction == 'abschluss_zaehler' else 'count'] += 1
         copy_item = tmp_path/(fraction+'.log')
         copy_item.write_text('\n'.join(json.dumps(z) for z in lines)+'\n')
-        assert evaluate(copy_item,quelle=quelle)['vollstaendig'] is False, fraction
+        assert evaluate(copy_item,quelle=quelle)['complete'] is False, fraction
+
+
+@pytest.mark.parametrize('quelle,prefixes', [('paul', ('paul_exams_', 'paul_sessions_')), ('uni-web', ('uniweb_rows',))])
+def test_metric_names_ec12(tmp_path, testserver, paul_mock, quelle, prefixes):
+    """Plan english-contracts EC12: metric names from §3.6; Subsource values stay (state, package 4)."""
+    from panda_sync.events.model import Subsource
+    r, root, _ = cli_run(tmp_path, testserver, quelle)
+    assert r.returncode == 0
+    metrics = {z['metric'] for p in (root/'logs').iterdir() for z in map(json.loads, p.read_text().splitlines())
+               if 'metric' in z}
+    assert all(any(m.startswith(p) for m in metrics) for p in prefixes)
+    assert not any(m.startswith(('paul_pruefungen', 'paul_sitzungen', 'uniweb_zeilen')) for m in metrics)
+    assert (Subsource.PANDA_MONTH_VIEW, Subsource.PAUL_EXAMS) == ('panda-monatsansicht', 'paul-pruefungen')

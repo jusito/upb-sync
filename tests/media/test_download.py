@@ -386,7 +386,7 @@ def test_timeout_and_too_short_range_preserve_old_file(net, loader, monkeypatch)
     route(net, status=206, header={"ETag": '"v1"', "Content-Range": "bytes 0-99/200"}, body=b"a" * 100)
     with pytest.raises(MediaError) as e:
         l.load(P7_URL, 1, destination)
-    assert e.value.error.value == "download_unvollstaendig" and destination.read_bytes() == b"alt"
+    assert e.value.error.value == "download_incomplete" and destination.read_bytes() == b"alt"
 
 
 def test_secret_in_state_source_path_is_before_os_replace_rejected(net, loader):

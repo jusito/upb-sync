@@ -33,7 +33,7 @@ def test_write_stable_ids_labels_and_idempotence(panda):
     assert 'Labeltext' in (p.topics[970001]/'anweisungen.md').read_text()
     assert not list(p.kurs.rglob('*__m9900002'))
     first = {f:f.stat().st_mtime_ns for f in (u.storage.root/'data').rglob('*') if f.is_file()}
-    submission = next((u.storage.root/'abgaben').rglob('*__m9900001'))
+    submission = next((u.storage.root/'submissions').rglob('*__m9900001'))
     zeit = submission.stat().st_mtime_ns
     write_course(u,kurs,'WS2026-27',s,p,soup,pages,{},(),state)
     assert first == {f:f.stat().st_mtime_ns for f in first}
@@ -54,7 +54,7 @@ def test_write_stable_ids_labels_and_idempotence(panda):
     assert p2.activities[9900001].name.startswith('02_')
     assert state.dateien[0].lokaler_pfad==str((p2.activities[9900001]/'geladen.pdf').relative_to(u.storage.root))
     assert state.teile['probe']['ziel']==state.dateien[0].lokaler_pfad
-    assert next((u.storage.root/'abgaben').rglob('*__m9900001')) == submission
+    assert next((u.storage.root/'submissions').rglob('*__m9900001')) == submission
 
 
 def test_dry_run_writes_nothing(panda):
@@ -65,7 +65,7 @@ def test_dry_run_writes_nothing(panda):
     p = paths_for(u.storage,k,'WS2026-27',s)
     write_course(u,k,'WS2026-27',s,p,BeautifulSoup('', 'html.parser'),{}, {},(),State())
     assert not list((u.storage.root/'data').iterdir())
-    assert not list((u.storage.root/'abgaben').iterdir())
+    assert not list((u.storage.root/'submissions').iterdir())
     assert u.storage.planned
 
 

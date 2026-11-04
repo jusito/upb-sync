@@ -71,14 +71,14 @@ class PandaSource:
         except _EXPECTED as exc:
             code = _error(exc)
             u.context.abort(code)
-            u.log.event(stufe='fehler', quelle='panda', fehler=code)
+            u.log.event(level='error', source='panda', error=code)
             return [_area('panda:kursliste', code)]
         state = status.load(u.storage)
         try:
             course_list = read_courses(s)
         except _EXPECTED as exc:
             code = _error(exc)
-            u.log.event(stufe='fehler', quelle='panda', fehler=code)
+            u.log.event(level='error', source='panda', error=code)
             return [_area('panda:kursliste', code)]
         areas = [_area('panda:kursliste', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
         destinations = {}
@@ -105,7 +105,7 @@ class PandaSource:
                 code = _error(exc)
                 if kurs.id in self._unparsed:
                     self._unparsed[kurs.id] = replace(self._unparsed[kurs.id], complete=False)
-                u.log.event(stufe='fehler', quelle='panda', fehler=code, ids=[kurs.id])
+                u.log.event(level='error', source='panda', error=code, ids=[kurs.id])
                 areas.extend(_area(f'panda:{part}:{kurs.id}', code) for part in ('kurs', 'bewertungen', 'ankuendigungen'))
             if not u.dry_run:
                 # E persists its own file state; do not overwrite its changes.
@@ -139,8 +139,8 @@ class PandaSource:
         entry['rolle'] = role.role.value
         if role.role != Role.STUDENT:
             code = ErrorCode.ROLE_TEACHING if role.role == Role.TEACHING else ErrorCode.ROLE_UNCLEAR
-            u.log.event(stufe='info' if role.role == Role.TEACHING else 'warnung', quelle='panda',
-                          schritt='kurs_uebersprungen', fehler=code, ids=[kurs.id])
+            u.log.event(level='info' if role.role == Role.TEACHING else 'warning', source='panda',
+                          step='course_skipped', error=code, ids=[kurs.id])
             return None, [] if role.role == Role.TEACHING else [_area(f'panda:kurs:{kurs.id}', code)]
         self._unparsed[kurs.id] = CourseEventsRaw(kurs.id, False, frozenset(), frozenset(), s.profile_timezone, (), now)
         page = s.page(f'/course/view.php?id={kurs.id}', 'kurs', kurs=kurs.id)
@@ -148,7 +148,7 @@ class PandaSource:
             u.context.set_role(kurs.id, Role.TEACHING)
             entry['rolle'] = Role.TEACHING.value
             self._unparsed.pop(kurs.id)
-            u.log.event(stufe='info', quelle='panda', schritt='kurs_uebersprungen', fehler=ErrorCode.ROLE_TEACHING, ids=[kurs.id])
+            u.log.event(level='info', source='panda', step='course_skipped', error=ErrorCode.ROLE_TEACHING, ids=[kurs.id])
             return None, []
         check_course_page(structure, page)
         payload = tuple(d for a in structure.activities for d in date_lines(
@@ -180,7 +180,7 @@ class PandaSource:
         result = media.process(links, u)
         self.confirmed_files[kurs.id] = set(result.dateien)
         self.pending_files[kurs.id] = set(result.pending)
-        u.log.event(stufe='info', quelle='panda', kennzahl='aktivitaeten', wert=len(structure.activities), ids=[kurs.id])
+        u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[kurs.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
         return destinations.kurs, [_area(f'panda:kurs:{kurs.id}', code), _area(f'panda:bewertungen:{kurs.id}'),
                             _area(f'panda:ankuendigungen:{kurs.id}')]
@@ -192,7 +192,7 @@ class PandaSource:
         try:
             ics = s.calendar_ics()
         except _EXPECTED as exc:
-            s.u.log.event(stufe='fehler', quelle='panda', fehler=_error(exc))
+            s.u.log.event(level='error', source='panda', error=_error(exc))
         if s.u.context.aborted is not None:
             return ics, months
         try:
@@ -208,5 +208,5 @@ class PandaSource:
                 for year,month in numbers])
             months = dict(zip(numbers, payload))
         except (*_EXPECTED, ValueError, TypeError):
-            s.u.log.event(stufe='fehler', quelle='panda', fehler=ErrorCode.MONTH_VIEW_UNKNOWN)
+            s.u.log.event(level='error', source='panda', error=ErrorCode.MONTH_VIEW_UNKNOWN)
         return ics, months

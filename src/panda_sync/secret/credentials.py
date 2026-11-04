@@ -1,7 +1,7 @@
-"""Credentials from the secret file `uni_zugang` (plan A-3).
+"""Credentials from the secret file `uni_credentials` (plan A-3).
 
-One IMT account for PANDA and PAUL. UTF-8, lines `benutzer=…` and
-`passwort=…`; empty lines and `#` comments are allowed. Both values go
+One IMT account for PANDA and PAUL. UTF-8, lines `user=…` and
+`password=…`; empty lines and `#` comments are allowed. Both values go
 into the SecretRegister immediately. `repr` and `str` show no values.
 """
 
@@ -11,8 +11,8 @@ import re
 
 from panda_sync.secret.register import SecretRegister, SecretTooShort
 
-DEFAULT_PATH = "/run/secrets/uni_zugang"
-_KEY = ("benutzer", "passwort")
+DEFAULT_PATH = "/run/secrets/uni_credentials"
+_KEY = ("user", "password")
 
 
 class CredentialsMissing(Exception):
@@ -30,10 +30,10 @@ class Credentials:
     __str__ = __repr__
 
 
-def load(path: str | Path, register: SecretRegister, *, format: str = "datei") -> Credentials:
+def load(path: str | Path, register: SecretRegister, *, format: str = "file") -> Credentials:
     if format == "operator-env":
         return load_operator_env(path, register)
-    if format != "datei":
+    if format != "file":
         raise CredentialsMissing
     try:
         with open(path, "rb") as file:
@@ -64,7 +64,7 @@ def _register(values, register):
             register.remember(val)
     except SecretTooShort:
         raise CredentialsMissing from None
-    return Credentials(user=values["benutzer"], user_password=values["passwort"])
+    return Credentials(user=values["user"], user_password=values["password"])
 
 
 
@@ -104,4 +104,4 @@ def load_operator_env(path: str | Path, register: SecretRegister) -> Credentials
         values[name] = ''.join(output)
     if set(values) != {'IMT_USER', 'IMT_PASS'}:
         raise CredentialsMissing
-    return _register({'benutzer': values['IMT_USER'], 'passwort': values['IMT_PASS']}, register)
+    return _register({'user': values['IMT_USER'], 'password': values['IMT_PASS']}, register)

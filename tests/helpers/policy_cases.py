@@ -238,7 +238,7 @@ def _p11_cases():
     cases.append(no("P11 Kalender Kurs lehrend", "P11", F.ROLE_MISSING, "POST", url, json=body))
     url, body = batch(GET_STATE)
     cases.append(no("P11 lang im Body", "P11", F.LANG_INADMISSIBLE, "POST", url, json=[{"index": 0, "methodname": GET_STATE[0], "args": {"courseid": 1, "lang": "en"}}]))
-    cases.append(no("P11 Abbruch", "P11", F.RUN_ABORTED, "POST", url, json=body, preparation=aborted(F.LOGIN_FAILED)))
+    cases.append(no("P11 Abbruch", "P11", F.RUN_HALTED, "POST", url, json=body, preparation=aborted(F.LOGIN_FAILED)))
     return cases
 
 
@@ -351,8 +351,8 @@ CASES: list[Case] = [
     no("P2 zweiter Login im Lauf", "P2", F.LOGIN_LIMIT, "POST", f"{P}/login/index.php", form=_p2_form(), preparation=recorded("P2")),
     ok("P3 Kursliste", "P3", "GET", f"{P}/my/courses.php"),
     no("P3 Zusatzparameter", "P3", F.PARAMETER_UNKNOWN, "GET", f"{P}/my/courses.php?x=1"),
-    no("P3 nach Loginfehlschlag", "P3", F.RUN_ABORTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.LOGIN_FAILED)),
-    no("P3 nach Passwortablauf", "P3", F.RUN_ABORTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.PASSWORD_EXPIRED)),
+    no("P3 nach Loginfehlschlag", "P3", F.RUN_HALTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.LOGIN_FAILED)),
+    no("P3 nach Passwortablauf", "P3", F.RUN_HALTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.PASSWORD_EXPIRED)),
     ok("P4 Kursseite", "P4", "GET", f"{P}/course/view.php?id=1", kurs=1),
     no("P4 Kurs lehrend", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=2", kurs=2),
     no("P4 Kurs unklar", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=3", kurs=3),
@@ -363,7 +363,7 @@ CASES: list[Case] = [
     no("P8 Zusatzparameter", "P8", F.PARAMETER_UNKNOWN, "GET", f"{P}/calendar/export.php?x=1"),
     ok("W1 Termine", "W1", "GET", f"{W}/zv/3-3/studienorganisation/termine/"),
     no("W1 Zusatzparameter", "W1", F.PARAMETER_UNKNOWN, "GET", f"{W}/zv/3-3/studienorganisation/termine/?x=1"),
-    no("W1 nach Loginfehlschlag", "W1", F.RUN_ABORTED, "GET", f"{W}/zv/3-3/studienorganisation/termine/", preparation=aborted(F.LOGIN_FAILED)),
+    no("W1 nach Loginfehlschlag", "W1", F.RUN_HALTED, "GET", f"{W}/zv/3-3/studienorganisation/termine/", preparation=aborted(F.LOGIN_FAILED)),
     ok("W2 Fristen", "W2", "GET", f"{W}/studium/paul-info/fristen-und-termine"),
     no("W2 falscher Pfad", None, F.POLICY_NO_RULE, "GET", f"{W}/studium/paul-info/fristen-und-termine/x"),
     no("W2 POST", "W2", F.POLICY_METHOD, "POST", f"{W}/studium/paul-info/fristen-und-termine"),
@@ -479,7 +479,7 @@ CASES: list[Case] = [
     no("V1 ohne Herkunft", "V1", F.ORIGIN_MISSING, "GET", f"{V}/media/embed?key={secrets.token_hex(16)}", kurs=1),
     no("V2 ohne Herkunft", "V2", F.ORIGIN_MISSING, "GET", f"{V}/media/playercomm?action=mediaview&context=embeded&id=1&token=t", kurs=1),
     no("V3 ohne Herkunft", "V3", F.ORIGIN_MISSING, "GET", f"{V}/getMedium/abc.mp4?format&token=t", kurs=1),
-    no("V1 nach Loginfehlschlag", "V1", F.RUN_ABORTED, "GET", V1_URL, kurs=1, preparation=aborted(F.LOGIN_FAILED)),
+    no("V1 nach Loginfehlschlag", "V1", F.RUN_HALTED, "GET", V1_URL, kurs=1, preparation=aborted(F.LOGIN_FAILED)),
     # A1–A4, C1
     ok("A1 feste Parameter", "A1", "GET", A1_URL),
     no("A1 fremde client_id", "A1", F.PARAMETER_VALUE, "GET", A1_URL.replace("ClassicWeb", "Fremd")),

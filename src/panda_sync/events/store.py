@@ -35,8 +35,8 @@ def read(storage, entry_key, path):
             cal_events = from_json(json.load(file))
         return Inventory('gueltig',cal_events)
     except (ValueError,TypeError,OSError,UnicodeError):
-        storage._log.event(stufe='fehler',fehler=ErrorCode.EVENTS_INVENTORY_INVALID,
-                            ort='panda_sync.events.store:read')
+        storage._log.event(level='error',error=ErrorCode.EVENTS_INVENTORY_INVALID,
+                            location='panda_sync.events.store:read')
         return Inventory('gesperrt')
 
 

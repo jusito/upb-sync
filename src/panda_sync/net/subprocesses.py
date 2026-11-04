@@ -196,7 +196,7 @@ def ffmpeg_stream(
             # interruption (case 2, D63), not an encoding error of the input.
             raise FfmpegError(ErrorCode.FFMPEG_ERROR, signal=code < 0 or code == 255)
         log.event(
-            schritt="ffmpeg", kennzahl="exit_code", wert=code, dauer_ms=int((time.monotonic() - begin) * 1000)
+            step="ffmpeg", metric="exit_code", value=code, duration_ms=int((time.monotonic() - begin) * 1000)
         )
         yield FfmpegStream(fd)
     finally:

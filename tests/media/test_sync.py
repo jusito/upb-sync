@@ -49,8 +49,8 @@ def test_youtube_complete_replay(net, environment, clips):
     assert net.context.current_call is None
     e = encode_jobs(environment.storage)
     assert e.discarded == [] and len(e.dateien) == 1
-    assert all(z.get("regel") in ("Y1", "Y2", "Y3", None) for z in net.log_lines())
-    assert not any(z.get("methode") and z.get("fehler") for z in net.log_lines())
+    assert all(z.get("rule") in ("Y1", "Y2", "Y3", None) for z in net.log_lines())
+    assert not any(z.get("method") and z.get("error") for z in net.log_lines())
     assert all("Cookie" not in a.header for a in net.server.requests)
 
 
@@ -116,7 +116,7 @@ def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeyp
     assert process([link], environment).complete
     with monkeypatch.context() as m:
         m.setattr(encoding_service, "encode_stream", error)
-        assert encode_jobs(environment.storage).discarded == ["ffmpeg_fehler"]
+        assert encode_jobs(environment.storage).discarded == ["ffmpeg_error"]
     assert list((environment.storage.root / "state/teile").glob("*.teil")) == []
     new = replace(environment)
     was_read = []
@@ -226,7 +226,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         [MediaLink(Kind.VIDEO, url, 1, environment.storage.root / "data/kurs") for url in urls], environment
     ).complete
     e = encode_jobs(environment.storage)
-    assert e.discarded == ["video_zu_gross"] and len(e.dateien) == 1
+    assert e.discarded == ["video_too_large"] and len(e.dateien) == 1
     assert nr == 2
 
 
@@ -322,7 +322,7 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
     assert len(list((environment.storage.root / "state/teile").glob("*.teil"))) == 2
     with monkeypatch.context() as m:
         m.setattr(encoding_service, "encode_stream", error)
-        assert encode_jobs(environment.storage).discarded == ["ffmpeg_fehler"]
+        assert encode_jobs(environment.storage).discarded == ["ffmpeg_error"]
     assert list((environment.storage.root / "state/teile").glob("*.teil")) == []
     stream = Reply.stream
     media_bytes = []

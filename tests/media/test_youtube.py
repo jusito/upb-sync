@@ -50,7 +50,7 @@ def test_replay_variants_stay_incomplete_without_side_paths(net, tmp_path, clips
     r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
     assert not r.complete
     if variant in ("manifest", "live"):
-        assert r.error[0].value == "youtube_kein_format"
+        assert r.error[0].value == "youtube_no_format"
     assert not r.dateien and not r.pending and load(u.storage).kodierung == {}
     assert not (tmp_path / "data").exists()
     assert net.context.current_call is None
@@ -102,7 +102,7 @@ def test_format_choice_destination720_fallback1080(net, tmp_path, clips, heights
 
             with pytest.raises(MediaError) as e:
                 extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
-            assert e.value.error.value == "youtube_kein_format"
+            assert e.value.error.value == "youtube_no_format"
         else:
             _, spuren = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
             assert next(s["height"] for s in spuren if s.get("vcodec") != "none") == expected
@@ -123,7 +123,7 @@ def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
     media = [a for a in net.server.requests if a.host.endswith("googlevideo.com")]
     assert [a.header["Range"].startswith("bytes=0-") for a in media] == [True] * 4
     assert sum(a.header["Range"] == "bytes=0-0" for a in media) == 2  # per track 1 + ⌈size / 10 MiB⌉
-    sent = [z for z in net.log_lines() if z.get("host", "").endswith("googlevideo.com") and "dauer_ms" in z]
-    assert len(sent) == 4 and {z["regel"] for z in sent} == {"Y3"}
-    assert not any(z.get("methode") and z.get("fehler") for z in net.log_lines())
+    sent = [z for z in net.log_lines() if z.get("host", "").endswith("googlevideo.com") and "duration_ms" in z]
+    assert len(sent) == 4 and {z["rule"] for z in sent} == {"Y3"}
+    assert not any(z.get("method") and z.get("error") for z in net.log_lines())
     assert net.context.current_call is None

@@ -355,7 +355,7 @@ def test_zero_inventory_metric_and_month_structure(tmp_path):
     p,b,_ = run(env,unparsed(),targets)
     assert exit_code(b) == 0
     assert p.metrics[Subsource.PANDA_ICS] == 0
-    assert 'termine_panda_ics' in stderr.getvalue()
+    assert 'events_panda_ics' in stderr.getvalue()
     old = cal_event(herkunft=frozenset({Subsource.PANDA_MONTH_VIEW}))
     write(env.storage,env.register,'kurs-980001',targets.kurse[980001]/'termine.json',[old])
     raw = replace(unparsed(),months={(2026,10):{}})

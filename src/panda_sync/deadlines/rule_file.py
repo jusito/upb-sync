@@ -116,7 +116,7 @@ def check(unparsed):
         for k in graph:search(k)
         return RuleFile(date_value,tuple(unparsed['regeln']))
     except (ValueError,KeyError,TypeError,AttributeError,OverflowError,RecursionError):
-        raise RulesInvalid('regeln_ungueltig') from None
+        raise RulesInvalid('rules_invalid') from None
 
 
 def load(path):
@@ -124,4 +124,4 @@ def load(path):
         with open(path,encoding='utf-8') as f:unparsed=yaml.load(f,Loader=_Loader)
         return check(unparsed)
     except (yaml.YAMLError,UnicodeError,ValueError,TypeError):
-        raise RulesInvalid('regeln_ungueltig') from None
+        raise RulesInvalid('rules_invalid') from None

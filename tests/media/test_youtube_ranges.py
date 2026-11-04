@@ -82,8 +82,8 @@ def test_follow_up_piece_must_version_and_exact_area_bind(case, mode):
         l.load_youtube([track(payload)], 1, a.root / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.error.value == "youtube_version"
     assert e.value.step == {
-        "etag": "youtube_validator", "start": "youtube_range", "gesamt": "youtube_gesamtgroesse",
-        "200": "youtube_rangestatus", "encoding": "youtube_encoding",
+        "etag": "youtube_validator", "start": "youtube_range", "gesamt": "youtube_total_size",
+        "200": "youtube_range_status", "encoding": "youtube_encoding",
     }[mode]
     assert e.value.__cause__ is None and e.value.__context__ is None
     assert not list((a.root / "state/teile").glob("*.teil"))
@@ -162,9 +162,9 @@ def test_server_caps_replies_over_10_mib_anyway_complete(case):
 
 
 @pytest.mark.parametrize("fraction,step", [
-    ("gesamt", "youtube_gesamtgroesse"), ("bereich", "youtube_range"), ("etag", "youtube_validator"),
-    ("last_modified", "youtube_validator"), ("encoding", "youtube_encoding"), ("200", "youtube_rangestatus"),
-    ("416", "youtube_folgestatus"), ("ohne_content_range", "youtube_range"),
+    ("gesamt", "youtube_total_size"), ("bereich", "youtube_range"), ("etag", "youtube_validator"),
+    ("last_modified", "youtube_validator"), ("encoding", "youtube_encoding"), ("200", "youtube_range_status"),
+    ("416", "youtube_next_status"), ("ohne_content_range", "youtube_range"),
 ])
 def test_deviating_piece_discards_track_without_mix(case, fraction, step):
     l, a, n = case
@@ -222,7 +222,7 @@ def test_head_without_range_is_no_fallback(case, fraction):
     set(n, route)
     with pytest.raises(MediaError) as e:
         l.load_youtube([track(payload)], 1, a.root / "data/x.mp4", "youtube/" + VIDEO_A)
-    assert e.value.step == {"200": "youtube_rangestatus", "ohne_content_range": "youtube_range"}[fraction]
+    assert e.value.step == {"200": "youtube_range_status", "ohne_content_range": "youtube_range"}[fraction]
     assert len(n.server.requests) == 1 and not list((a.root / "state").rglob("*.teil"))
 
 
@@ -275,14 +275,14 @@ def test_first_track_must_match_filesize(case, mode):
     with pytest.raises(MediaError) as e:
         l.load_youtube([track(payload)], 1, a.root / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.error.value == "youtube_version"
-    assert e.value.step == "youtube_gesamtgroesse"
+    assert e.value.step == "youtube_total_size"
     assert not (a.root / "data/x.mp4").exists()
 
 
 @pytest.mark.parametrize(('mode', 'step'), [
-    ('status', 'youtube_erststatus'), ('encoding', 'youtube_encoding'),
-    ('range_status', 'youtube_rangestatus'), ('range', 'youtube_range'),
-    ('range_kopf', 'youtube_erstkopf'), ('folge_status', 'youtube_folgestatus'),
+    ('status', 'youtube_first_status'), ('encoding', 'youtube_encoding'),
+    ('range_status', 'youtube_range_status'), ('range', 'youtube_range'),
+    ('range_kopf', 'youtube_first_head'), ('folge_status', 'youtube_next_status'),
 ])
 def test_version_diagnosis_shows_first_check_limit(case, mode, step):
     l, a, n = case
@@ -314,7 +314,7 @@ def test_version_diagnosis_shows_first_check_limit(case, mode, step):
     assert len(n.server.requests) == (2 if mode == 'folge_status' else 1)
 
 
-@pytest.mark.parametrize(('length', 'step'), [(9, 'youtube_body_zu_kurz'), (11, 'youtube_body_zu_lang')])
+@pytest.mark.parametrize(('length', 'step'), [(9, 'youtube_body_too_short'), (11, 'youtube_body_too_long')])
 def test_version_diagnosis_distinguishes_transferred_byte_count(case, monkeypatch, length, step):
     import httpx
 

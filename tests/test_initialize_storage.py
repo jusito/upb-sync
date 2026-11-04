@@ -36,3 +36,26 @@ def test_foreign_occupied_inventory_reject(tmp_path):
 def test_owning_but_wrong_mode_reject(tmp_path):
     p=tmp_path/'data';p.mkdir(mode=0o777)
     with pytest.raises(ValueError):load().initialize(p,os.getuid(),os.getgid())
+
+
+def test_only_new_submissions_root_ec9():
+    module = load()
+    assert [p.name for p in module.PATHS] == ['data', 'submissions', 'logs', 'state']
+
+
+def test_error_line_uses_english_names(capsys):
+    assert load().main(['--uid', '1000', '--gid', '1000']) == 4
+    assert capsys.readouterr().err.strip() == \
+        '{"level":"error","error":"directory_not_writable","step":"initialize_storage"}'
+
+
+def test_help_is_english_ec6(capsys):
+    """Plan english-contracts EC6, §4.3: description, environment and exit codes in English."""
+    from test_cli import GERMAN_HELP_WORDS
+    import re
+    with pytest.raises(SystemExit) as info:
+        load().main(['--help'])
+    assert info.value.code == 0
+    out = capsys.readouterr().out
+    assert 'Environment:' in out and 'Exit codes:' in out and '/srv/panda' in out
+    assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]

@@ -75,7 +75,7 @@ def test_chain_of_six_hops(net):
     assert result == DestinationRejected(ErrorCode.REDIRECT_LIMIT)
     assert net.state_now() == before
     assert len(net.server.requests) == 6
-    assert net.log_lines()[-1]["fehler"] == ErrorCode.REDIRECT_LIMIT
+    assert net.log_lines()[-1]["error"] == ErrorCode.REDIRECT_LIMIT
 
 
 def test_p2_chain_ends_before_my(net):
@@ -89,7 +89,7 @@ def test_p2_chain_ends_before_my(net):
             finish = net.client.redirect(test)
     assert finish == ChainEnded("P2")
     assert net.state_now() == before
-    assert all("fehler" not in z for z in net.log_lines())
+    assert all("error" not in z for z in net.log_lines())
 
 
 def test_p5_url_destination_only_read(net):
@@ -99,7 +99,7 @@ def test_p5_url_destination_only_read(net):
         result = net.client.redirect(reply, kurs=1)
     assert result == DestinationReadOnly("https://example.org/x")
     assert net.state_now() == before
-    assert all("fehler" not in z for z in net.log_lines())
+    assert all("error" not in z for z in net.log_lines())
 
 
 def test_paul_refresh_and_js(net):

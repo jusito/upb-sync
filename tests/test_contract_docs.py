@@ -1,0 +1,53 @@
+"""EC4: spec §7.3 names the same allowlist, levels, error codes and report keys as the code."""
+
+import re
+from pathlib import Path
+
+from output.test_pilot_report import full_evidence
+from panda_sync.output.errors import ErrorCode
+from panda_sync.output.log import _SEVERITIES, CHECKER
+from panda_sync.output.pilot_report import evaluate
+
+SPEC = (Path(__file__).resolve().parents[1] / "docs/spec.md").read_text(encoding="utf-8")
+SECTION = SPEC.split("### 7.3 ", 1)[1].split("\n## ", 1)[0]
+SPAN = re.compile(r"`([^`]+)`")
+
+
+def _block(start, end):
+    return SECTION.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_allowlist_matches_the_checker():
+    rows = [line for line in _block("**Positivliste**", "**Stufen:**").splitlines() if line.startswith("| `")]
+    assert [SPAN.search(row).group(1) for row in rows] == ["time", "run", *CHECKER]
+
+
+def test_levels_match():
+    line = _block("**Stufen:**", "\n")
+    assert set(SPAN.findall(line)) == set(_SEVERITIES)
+
+
+def test_error_catalog_matches_every_code_once():
+    block = _block("**Fehlerkatalog**", "**F-Bericht**")
+    codes = [c for line in block.splitlines() if line.startswith("| ") and "`" in line
+             for c in SPAN.findall(line.split("|")[2])]
+    assert len(codes) == len(set(codes))
+    assert set(codes) == {c.value for c in ErrorCode}
+    assert f"({len(codes)} Codes)" in block
+
+
+def _keys(node):
+    if isinstance(node, dict):  # `requests` maps rule IDs to counts: data, not keys
+        return set(node) | {k for name, v in node.items() if name != "requests" for k in _keys(v)}
+    if isinstance(node, list):
+        return {k for v in node for k in _keys(v)}
+    return set()
+
+
+def test_report_keys_match_evaluate(tmp_path):
+    report = evaluate(full_evidence(tmp_path), quelle="panda", kurs=980011)
+    assert report["complete"] is True
+    spans = set(SPAN.findall(_block("**F-Bericht**", "\n\n")))
+    values = {"panda-live-check", "not_measured", "dry_run", "writing", '{"complete": false, "errors": [...]}'}
+    optional = {"error"}  # areas[].error only for incomplete areas
+    assert spans - values == _keys(report) | optional

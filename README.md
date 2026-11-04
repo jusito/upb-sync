@@ -9,7 +9,7 @@ Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 1. `template.env` im Editor als lokale `.env` kopieren.
 2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
    Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
-   `PANDA_QUELLE=panda` und die positive numerische `PANDA_KURS` aus dem Kurslink eintragen.
+   `PANDA_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
 3. Zuerst nur den Kodierdienst starten, dann den Pilot über `panda-live-check` laufen lassen
    (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
@@ -52,21 +52,21 @@ folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nic
 `sync` bleibt nicht-root, mit schreibgeschütztem Root-Dateisystem, ohne Capabilities und
 mit `restart: no`. Jeder Sync, auch `--dry-run` und der F-Kindlauf, hält die Ablagesperre
 `state/.sperre` vom Start bis zum Ende; ein zweiter Sync wartet höchstens 10 min und endet dann
-vor Log und Request mit Prozesscode 4 (`ablage_gesperrt`). Die Sperre wirkt nur, wenn `state/`
+vor Log und Request mit Prozesscode 4 (`storage_blocked`). Die Sperre wirkt nur, wenn `state/`
 für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt (benanntes Volume oder
 Bind-Mount desselben Hosts, nicht NFS/SMB).
 
 `encode-videos` läuft aus demselben Image, nicht-root mit derselben UID/GID, mit
 schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
 ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB` kommt einzeln ins Environment.
-Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt jede Minute die Warteschlange
+Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt jede Minute die Warteschlange
 ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
 wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
 respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
 ungültige `PANDA_VIDEO_MAX_MIB`) wird mit Backoff bis 1 min neu versucht und erscheint in
 `docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
-`kodierdienst_fehlt` bzw. `kodierdienst_still`. Status: `docker compose ps`,
-`docker compose logs encode-videos` und die Zeile `kodierung_stand` im Sync-Log.
+`encoding_service_missing` bzw. `encoding_service_silent`. Status: `docker compose ps`,
+`docker compose logs encode-videos` und die Zeile `encoding_state` im Sync-Log.
 `docker compose down` stoppt den Dienst; offene Aufträge bleiben in `state/` und werden nach
 dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` läuft als root: Er setzt
 Modus und Eigentümer der vier frischen leeren Volume-Wurzeln, niemals rekursiv.
@@ -80,32 +80,32 @@ Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
 Die gesamte `.env` wird nur als readonly Datei-Secret eingebunden; ausschließlich die
 nichtgeheimen Auswahlwerte gehen einzeln ins Container-Environment. Der Zugangslader
 interpretiert nur `IMT_USER` und `IMT_PASS`, führt keinen Shellcode aus und löst keine
-Variablen auf. Der direkte CLI-Weg mit `PANDA_ZUGANG_DATEI` und den alten UTF-8-Zeilen
-`benutzer=…`/`passwort=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
+Variablen auf. Der direkte CLI-Weg mit `PANDA_CREDENTIALS_FILE` und den UTF-8-Zeilen
+`user=…`/`password=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
 Rohe Compose-Diagnosen sowie `config --environment` sind keine sicheren Berichte;
 keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
 | `/srv/panda/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
-| `/srv/panda/abgaben/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `abgaben` |
-| `/srv/panda/logs/` | ein JSONL-Log je Lauf, `kodierung-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
+| `/srv/panda/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `submissions` |
+| `/srv/panda/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
 | `/srv/panda/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `state` |
-| `/srv/panda/config/fristen-regeln.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
+| `/srv/panda/config/deadline-rules.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
 
-Fehlerdiagnosen erscheinen im JSONL-Log und kompakt auf stderr. `medien_start`
-nennt die feste Medienart in `vergleich`; `ids` enthält die Kurs-ID und, wenn
-vorhanden, die cmid. Dieselben IDs tragen die Zeilen des Kodierdienstes (`auftrag_start`,
-`ffmpeg`, `auftrag_uebernommen`, `auftrag_verworfen`, `auftrag_wiederholung`) in dessen Log. ViMP meldet `vimp_embed` und `vimp_playercomm_abruf` vor den Abrufen;
-Strukturfehler unterscheiden über `schritt` fehlende cmid, Embedstatus, Sources-JSON,
+Fehlerdiagnosen erscheinen im JSONL-Log und kompakt auf stderr. `media_start`
+nennt die feste Medienart in `comparison`; `ids` enthält die Kurs-ID und, wenn
+vorhanden, die cmid. Dieselben IDs tragen die Zeilen des Kodierdienstes (`job_start`,
+`ffmpeg`, `job_taken_over`, `job_discarded`, `job_retry`) in dessen Log. ViMP meldet `vimp_embed` und `vimp_playercomm_fetch` vor den Abrufen;
+Strukturfehler unterscheiden über `step` fehlende cmid, Embedstatus, Sources-JSON,
 Secretregistrierung, Quellenwahl, Medienpfad, Playercomm-Link, Dauer und Playercommstatus
-(`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registrierung`,
-`vimp_quellenwahl`, `vimp_medienpfad`, `vimp_playercomm`, `vimp_dauer`,
+(`vimp_cmid`, `vimp_embed_status`, `vimp_sources`, `vimp_registration`,
+`vimp_source_choice`, `vimp_media_path`, `vimp_playercomm`, `vimp_duration`,
 `vimp_playercomm_status`). Die Auswahl und die Grenze 720p ohne Upscale bleiben erhalten.
-Registrierungsabbrüche unterscheiden `vimp_reg_medienkey`, `vimp_reg_token` und
+Registrierungsabbrüche unterscheiden `vimp_reg_media_key`, `vimp_reg_token` und
 `vimp_reg_query`. Nur am HTTPS-ViMP-Host (auch `:443`, ohne Userinfo) und passenden
 Endpunkt werden öffentliche Metadaten ausgenommen: das aus `sources[].src` gelesene
 `format` bei `/getMedium/<key>.mp4` unabhängig von Wert und Länge; die Quell-URL
@@ -114,37 +114,37 @@ bleibt unverändert. Bei `playercomm` bleiben die Ausnahmen `action=mediaview`,
 Andere nichtleere Querywerte bleiben konservativ geschützt; vorhandene leere oder
 zu kurze Keys/Tokens brechen ab. Bereits registrierte Secrets werden nie entfernt.
 Die bestehende Request-Policy entscheidet weiterhin, welche Parameter erforderlich sind.
-Der Schreibschutz unterscheidet `secret_pfad`, `secret_json`, `secret_struktur`,
-`secret_strom`, `secret_strom_abschluss`, `secret_teil_resume`, `secret_teil_strom`,
-`secret_teil_abschluss` und `secret_dateieintrag` (Metadaten vor dem Ersetzen).
-Bei Stromprüfungen unterscheidet `vergleich` einen `variantenfund` vom konservativen
-Abbruch über der Grenze (`offene_kodierung_grenze`); `variantenfund_und_kodierung_grenze` meldet beides.
+Der Schreibschutz unterscheidet `secret_path`, `secret_json`, `secret_structure`,
+`secret_stream`, `secret_stream_completion`, `secret_part_resume`, `secret_part_stream`,
+`secret_part_completion` und `secret_file_entry` (Metadaten vor dem Ersetzen).
+Bei Stromprüfungen unterscheidet `comparison` einen `variant_finding` vom konservativen
+Abbruch über der Grenze (`open_encoding_boundary`); `variant_finding_and_encoding_boundary` meldet beides.
 Die Kennungen enthalten keine Secretwerte oder Registrierungsherkunft. Grenzen und
 Schreibschutz bleiben unverändert; ohne Grundkennung bleibt die Ursache unbekannt.
-`netz_kopf` beziehungsweise `netz_body` nennen in `vergleich` eine feste HTTPX-Kategorie,
+`net_head` beziehungsweise `net_body` nennen in `comparison` eine feste HTTPX-Kategorie,
 etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
 zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
 Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
-Bei `youtube_version` unterscheidet `schritt` Kopf- und Stückstatus
-(`youtube_erststatus`, `youtube_folgestatus`), Kopffehler (`youtube_erstkopf`, `youtube_rangekopf`),
+Bei `youtube_version` unterscheidet `step` Kopf- und Stückstatus
+(`youtube_first_status`, `youtube_next_status`), Kopffehler (`youtube_first_head`, `youtube_range_head`),
 Encoding, Rangestatus/-grenzen, Gesamtgröße, Validator, Redirect-Ziel, Teilzustand und zu
-kurzen/langen Body (`youtube_encoding`, `youtube_rangestatus`, `youtube_range`,
-`youtube_gesamtgroesse`, `youtube_validator`, `youtube_redirect_ressource`, `youtube_teilzustand`,
-`youtube_body_zu_kurz`, `youtube_body_zu_lang`). Es gibt keine Einzelantwort ohne `Range` mehr:
+kurzen/langen Body (`youtube_encoding`, `youtube_range_status`, `youtube_range`,
+`youtube_total_size`, `youtube_validator`, `youtube_redirect_resource`, `youtube_part_state`,
+`youtube_body_too_short`, `youtube_body_too_long`). Es gibt keine Einzelantwort ohne `Range` mehr:
 Eine 200-Antwort oder ein fehlendes `Content-Range` verwirft die Spur.
 
 ### Vorhandene Hostbestände weiterverwenden
 
 Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile
 in `.env` aktivieren und die bisherige UID/GID übernehmen. Das Override bindet nur die vier
-zuvor aus den Volumes exportierten Verzeichnisse `.local/export/{data,abgaben,logs,state}/`
+zuvor aus den Volumes exportierten Verzeichnisse `.local/export/{data,submissions,logs,state}/`
 in den Sync ein und `data/`, `logs/` und `state/` derselben Hostpfade in `encode-videos`.
 
 **Migration:** Wer `compose.bind.yaml` über `COMPOSE_FILE` nutzt, braucht nichts weiter. Wer eine
 eigene Kopie nutzt (etwa als `compose.override.yaml`), ergänzt vor dem ersten `up -d` den Block
 `encode-videos` mit denselben drei Bind-Mounts. Fehlt er, arbeitet der Dienst auf den benannten
-Volumes, und der Sync meldet `kodierdienst_fehlt` (Exit 1).
+Volumes, und der Sync meldet `encoding_service_missing` (Exit 1).
 Fehlende Verzeichnisse werden abgewiesen. Der root-Job sieht diese Bind-Mounts nicht.
 Es gibt keine automatische Übernahme, Löschung oder Rechteänderung des Altbestands.
 Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
@@ -162,14 +162,14 @@ Die RAM-Grenze wird auch dann und im F-Kindprozess vor Requests geprüft.
 Nach konkretem Liveauftrag (Beispiel-ID durch die beauftragte Kurs-ID ersetzen):
 
 ```sh
-docker compose run --rm --entrypoint panda-live-check sync --quelle panda --kurs 12345
-docker compose run --rm --entrypoint panda-live-check sync --quelle paul
-docker compose run --rm --entrypoint panda-live-check sync --quelle uni-web
+docker compose run --rm --entrypoint panda-live-check sync --source panda --course 12345
+docker compose run --rm --entrypoint panda-live-check sync --source paul
+docker compose run --rm --entrypoint panda-live-check sync --source uni-web
 ```
 
 Der Image-Einstieg startet genau ein `panda-start`-Kind, verwirft dessen rohe stdout/stderr
 und verwendet die vorhandene strenge Logauswertung. Kein Neustart oder zusätzlicher Login.
-Eine frische `PANDA_LAUF_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
+Eine frische `PANDA_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
 ungültige oder unvollständige Logs bestätigen keinen Erfolg. Quellfehler-/Signalstatus bleibt;
 ein Quellerfolg ohne gültigen Beleg wird 1. Der Pilot schreibt den globalen Monatskalender-
 Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
@@ -177,15 +177,15 @@ Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
 Ein vorhandenes Volume-Log rein offline auswerten, mit vorhandenem Image und ohne Build/Pull:
 
 ```sh
-docker compose run --rm --no-deps --pull never --entrypoint panda-live-check sync --quelle panda --kurs 12345 --bericht logs/20261028T120000Z.log
+docker compose run --rm --no-deps --pull never --entrypoint panda-live-check sync --source panda --course 12345 --report logs/20261028T120000Z.log
 ```
 
 Die Auswahl und der Logname sind Beispiele. Kein Init, Quelllauf, Transport oder Zugangslader;
 der readonly `.env`-Mount allein lädt keine Zugangsdaten. Der Bericht enthält nur feste
 Kennungen, Fehlercodes und Zahlen, keine Namen, Pfade, URLs, Titel oder Rohzeilen.
 Pflichtfelder, Quellregelzugehörigkeit und Requestabschlüsse werden gegengeprüft.
-Bodytransfer und RAM-Spitzen bleiben `nicht_gemessen`. Der Bericht nennt außerdem
-`ausstehende_dateien` und den Kodierstand `kodierung` (`offen`, `verworfen`, `dienst`); sein
+Bodytransfer und RAM-Spitzen bleiben `not_measured`. Der Bericht nennt außerdem
+`pending_files` und den Kodierstand `encoding` (`open`, `discarded`, `service`); sein
 `ffmpeg`-Zähler bleibt 0, weil nur der Kodierdienst kodiert (Belege in dessen Log). Für den
 Pilot muss `encode-videos` laufen; Geräteprüfung und zweiter Pilotlauf folgen, wenn keine
 Aufträge des Kurses mehr offen sind. UI-/Geräte- und private Hashprüfungen
@@ -194,13 +194,28 @@ bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unvers
 ### Exit-Codes
 
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
-zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte oder
-eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`). Der Meldebereich
+zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
+eine länger als 10 min belegte Ablagesperre (`storage_blocked`) oder einen nicht vollzogenen
+Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten). Der Meldebereich
 `panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
 `docker compose run` gibt den Prozessstatus zurück. Der Compose-Client bei `up` hat eine
 eigene Exit-Semantik; der angezeigte Containerstatus zeigt den tatsächlichen Jobabschluss.
+
+### Umstieg auf englische Namen
+
+Env-Variablen, CLI-Optionen, Compose-Namen und Containerpfade, Log-Felder und -Werte, F-Bericht,
+Fehlercodes und Hilfetexte heißen englisch (D68, D75–D80); die gültigen Namen stehen in
+`template.env`, `compose.yaml`, `--help` und spec §7.3. Frühere Namen werden nicht gelesen. Für ein
+bestehendes Deployment gilt die Umstiegsliste in
+[Plan english-contracts §5](docs/plans/english-contracts.md#5-migration-für-den-operator): Lauf
+stoppen, `.env` und eigenes Override anpassen, bauen, nur `initialize-storage` starten, ein benanntes
+Abgabe-Volume mit Inhalt kopieren, erst dann `docker compose up -d`. Ein vergessener Schritt endet vor
+jedem Request mit Exit 4 (`env_renamed` bzw. `directory_renamed`, Plan §4.2). Alte Logs bleiben als
+Dateien liegen, der F-Bericht wertet sie nicht mehr aus. Ein Dienststand mit früheren Fehlercodes gilt
+als fehlend: Der Kodierdienst beginnt mit neuer Epoche, noch nicht gemeldete Verwerfungen erscheinen
+nicht mehr im Sync-Bericht, offene Aufträge bleiben und werden kodiert (D78).
 
 ## Entwicklung
 
@@ -234,13 +249,13 @@ Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der P
 Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
 
 Fehler heilen automatisch (D63): Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout,
-`video_zu_gross`, ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
+`video_too_large`, ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
 Rohdateien; die alte Fassung bleibt, und der nächste Sync lädt das Original neu und reiht es
 wieder ein, höchstens ein Versuch je Sync. Unterbrechungen (fremdes Signal, Absturz, Neustart)
 versucht er sofort erneut, I/O- und Übernahmefehler mit Abstand bis 60 min; nach drei
 Fehlschlägen in Folge wird ebenso verworfen. Ein Stop (`SIGTERM`) beendet `ffmpeg`, der Auftrag
 bleibt offen und zählt nicht. Verworfene Aufträge erscheinen einmal im nächsten PANDA-Lauf mit
-dem Kurs als `auftrag_verworfen` (Exit 1); einen Entsperrbefehl gibt es nicht.
+dem Kurs als `job_discarded` (Exit 1); einen Entsperrbefehl gibt es nicht.
 
 YouTube-Spuren kommen nach einem Kopf-Request `bytes=0-0` in Range-Stücken zu höchstens 10 MiB,
 streng nacheinander, je Spur 1 + ⌈Größe / 10 MiB⌉ Requests. Ohne starken `ETag` binden die
@@ -266,20 +281,20 @@ starten. Kein automatischer Downgrade.
 
 ## PAUL, Uni-Web und Fristen
 
-`--quelle paul` liest die Prüfungsliste für das aktuelle und angebotene spätere Semester
+`--source paul` liest die Prüfungsliste für das aktuelle und angebotene spätere Semester
 und exportiert den Stundenplan vom aktuellen Monat bis Semesterende. PAUL-Termine sind
 verbindlich. Prüfungen tragen bis zur belegten stabilen Prüfungs-ID den Vorbehalt
 `id-vorlaeufig`; Kurszuordnung erfolgt ausschließlich über eine eindeutige LV-Nummer im
 `shortname` einer `kurs.json`. Stundenplansitzungen enthalten den Ort aus dem ICS. Nicht unterstützte zusätzliche
-Zeitzonenübergänge werden als `ics_zeitzone` abgewiesen; der betroffene Monatsbestand bleibt.
+Zeitzonenübergänge werden als `ics_timezone` abgewiesen; der betroffene Monatsbestand bleibt.
 Ungültige Quell-IDs machen nur die betroffene Prüfungsliste beziehungsweise den Monat
 unvollständig; gültige andere Semester und Monate werden weiter verarbeitet.
 
-`--quelle uni-web` liest Semester-/Vorlesungszeiten und prüft die zwei Fristenpanels auf
+`--source uni-web` liest Semester-/Vorlesungszeiten und prüft die zwei Fristenpanels auf
 Textänderungen. Beide Adapter berechnen die gepflegten Regeln vollständig neu, einschließlich
 T−2 aus vorhandenen beziehungsweise frisch gelesenen Prüfungen. Regeltermine sind
 `verbindlich: false`. Die Startdatei liegt unter
-[config/fristen-regeln.yaml](config/fristen-regeln.yaml) und muss im laufenden `config/`
+[config/deadline-rules.yaml](config/deadline-rules.yaml) und muss im laufenden `config/`
 vorhanden sein. Fehlende oder ungültige Regeln machen den Bereich unvollständig; der
 vorhandene Regelbestand bleibt erhalten.
 
@@ -289,13 +304,13 @@ optional `ende`, `uhrzeiten` und `vorbehalt`. Datumsformen:
 
 - `tag_monat: {WS: "15.08.", SS: "15.02."}`, optional `werktag: naechster`
   (Montag bis Freitag ohne NRW-Feiertage).
-- `bezug: semester.beginn|semester.ende|vorlesungszeit.beginn|<regel>.beginn|<regel>.ende`,
+- `bezug: semester.beginn|semester.ende|vorlesungszeit.beginn|<rule>.beginn|<rule>.ende`,
   optional `tage`; ein Regelbezug kann `@folgesemester` tragen.
 - `datum: {WS2026-27: "2026-08-17"}` für ausdrücklich gepflegte Semesterwerte.
 - `nter_wochentag: {monat: 1, wochentag: 2, n: 2}`; Wochentage zählen ab Montag = 0.
   `n: -1` bedeutet letzter Wochentag im Monat. Die KW-Sommerfrist ist der letzte Mittwoch
   im Juni, beispielsweise 2028 der 28.06.; sie ist weiterhin unverbindlich.
-- `wochentag_folgewoche: {bezug: <regel>.beginn, wochentag: 4}`.
+- `wochentag_folgewoche: {bezug: <rule>.beginn, wochentag: 4}`.
 - Eine Datumsform kann unter `WS` und `SS` getrennt angegeben werden, wie beim KW-Fristende.
 - `bezug: pruefungstermin`, `tage: -2` erzeugt je Prüfung mit bekanntem Datum eine
   Abmeldefrist mit `vorbehalt: stichtag-unklar`. Für unbekannte Prüfungsdaten entfällt sie.
@@ -306,7 +321,7 @@ Prüfungsphasen für SS 2027 keine ergänzte Uhrzeit. Doppelte IDs, unbekannte S
 zyklische Bezüge werden abgewiesen. Fehlt ein Pflichtbezug, bleibt das gesamte Semester
 im Regelbereich unverändert.
 
-`regeln_pruefen` warnt nach einer beobachteten Textänderung weiter, bis `geprueft` mindestens
+`rules_check` warnt nach einer beobachteten Textänderung weiter, bis `geprueft` mindestens
 den Änderungstag erreicht. Beim ersten Hash gilt der Abrufstag als erstmalige Beobachtung.
 Das Datum erst nach tatsächlicher Prüfung fortschreiben. W1-Grenzen liegen in
 `state.json` unter `abrufe.uni-web.semestergrenzen`, Vorlesungsdaten unter `vorlesungszeiten`;

@@ -29,7 +29,7 @@ def test_quiz_workshop_only_metadata_and_no_lang_requests(panda, net, monkeypatc
     forbidden=('/mod/quiz/','/mod/workshop/','/comment/')
     assert not any(a.path.startswith(forbidden) or any(x in a.path for x in ('lang=','action=','userview','assignfeedback_')) for a in net.server.requests)
     assert any(p.name=='bewertung.json' for p in (u.storage.root/'data').rglob('*__m9900003/*'))
-    assert {z['fehler'] for z in net.log_lines() if z.get('fehler','').startswith('gesperrt_')}=={'gesperrt_d42','gesperrt_n27'}
+    assert {z['error'] for z in net.log_lines() if z.get('error','').startswith('blocked_')}=={'blocked_d42','blocked_n27'}
     assert all('lang=' not in link.url for _,_,links in calls for link in links)
 
 
@@ -50,6 +50,6 @@ def test_course_list_abort_no_silent_completeness(panda, net, monkeypatch):
     r.functions['core_course_get_enrolled_courses_by_timeline_classification']=lambda a: original(a) if not a['offset'] else {'error':True,'exception':{'errorcode':'unbekannt'}}
     fake_media(monkeypatch,net)
     result=PandaSource(now=NOW).sync(u)
-    assert next(b for b in result if b.name=='panda:kursliste').error.value=='kursliste_unvollstaendig'
+    assert next(b for b in result if b.name=='panda:kursliste').error.value=='course_list_incomplete'
     assert exit_code(result)==1
     assert len(list((u.storage.root/'data').rglob('kurs.json')))==2

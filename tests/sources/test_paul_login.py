@@ -25,7 +25,7 @@ def test_login_exact_chain_and_secrets(d_environment,paul_mock,testserver):
         assert d_environment.register.contains(val)
     assert d_environment.context.aborted is None
 
-@pytest.mark.parametrize('variant,code,abort,a3',[('login_extra','paul_login_formular',False,0),('c1_without_refresh','paul_login_kette',False,1),('session_wrong','paul_login_kette',False,1),('a3_status','login_fehlgeschlagen',True,1),('a1_status','paul_login_kette',False,0)])
+@pytest.mark.parametrize('variant,code,abort,a3',[('login_extra','paul_login_form',False,0),('c1_without_refresh','paul_login_chain',False,1),('session_wrong','paul_login_chain',False,1),('a3_status','login_failed',True,1),('a1_status','paul_login_chain',False,0)])
 def test_login_counter_checks(d_environment,paul_mock,variant,code,abort,a3):
     setattr(paul_mock,variant,200 if variant=='a3_status' else 500 if variant=='a1_status' else True)
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
@@ -57,7 +57,7 @@ def test_net_error_outside_a3_no_run_abort(d_environment,paul_mock,destination):
         return original(method,url,**kw)
     d_environment.client.send=send
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
-    assert e.value.error.value=='paul_login_kette' and d_environment.context.aborted is None
+    assert e.value.error.value=='paul_login_chain' and d_environment.context.aborted is None
 
 
 
@@ -70,5 +70,5 @@ def test_foreign_a4_destination_after_a3_abort_before_the_get(d_environment,paul
     for key in list(testserver.routes):
         if key[1].endswith('paul-dsf.uni-paderborn.de'):testserver.routes[key]=route
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
-    assert e.value.error.value=='login_fehlgeschlagen'
+    assert e.value.error.value=='login_failed'
     assert d_environment.context.count_sent('A3')==1 and d_environment.context.count_sent('A4')==0

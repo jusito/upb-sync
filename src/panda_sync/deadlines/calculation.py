@@ -35,7 +35,7 @@ def calculate(file, semester, *, references, exams=()):
         if ref.endswith('@folgesemester'):
             ref=ref.removesuffix('@folgesemester');sequence=True
         if ref in ('semester.beginn','semester.ende','vorlesungszeit.beginn'):
-            if sequence or ref not in references:raise ReferenceMissing('regel_bezug_fehlt')
+            if sequence or ref not in references:raise ReferenceMissing('rule_reference_missing')
             return references[ref]
         id,field=ref.split('.')
         key=(id,field,sequence)
@@ -49,11 +49,11 @@ def calculate(file, semester, *, references, exams=()):
         elif 'datum' in a:
             # Concrete semester values have no implicit fallback.
             key=f'WS{j}-{(j+1)%100:02d}' if aart=='WS' else f'SS{j}'
-            if key not in a['datum']:raise ReferenceMissing('regel_bezug_fehlt')
+            if key not in a['datum']:raise ReferenceMissing('rule_reference_missing')
             v=a['datum'][key];d=v if type(v) is date else date.fromisoformat(v)
         elif 'bezug' in a:
             d=exam if a['bezug']=='pruefungstermin' else point(a['bezug'],sequence)
-            if d is None:raise ReferenceMissing('regel_bezug_fehlt')
+            if d is None:raise ReferenceMissing('rule_reference_missing')
             d+=timedelta(days=a.get('tage',0))
         elif 'nter_wochentag' in a:
             n=a['nter_wochentag'];first=date(calendar_year(n['monat'],sequence),n['monat'],1)
@@ -72,7 +72,7 @@ def calculate(file, semester, *, references, exams=()):
         for exam,date_value in (exams if dynamic else ((None,None),)):
             begin=expression(r['beginn'],exam=date_value) if dynamic else point(r['id']+'.beginn')
             finish=expression(r['ende'],exam=date_value) if 'ende' in r else begin
-            if finish<begin:raise ReferenceMissing('regel_bezug_fehlt')
+            if finish<begin:raise ReferenceMissing('rule_reference_missing')
             u=r.get('uhrzeiten',{});u=u.get(semester,u.get(kind))
             results.append(RuleResult(r['id'],r['titel'],r['typ'],r['geltungsbereich'],begin,finish,
                 time.fromisoformat(u['beginn']) if u else None,time.fromisoformat(u['ende']) if u else None,

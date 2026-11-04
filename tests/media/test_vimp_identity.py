@@ -243,7 +243,7 @@ def test_legacy_source_cache_saves_body_without_encoding_proof_and_is_migrated(v
     assert quelle(f, loader(f), url).part.read_bytes() == f.body and f.was_read == 0
 
 
-@pytest.mark.parametrize('case', ['uri','hash','laenge','version','unvollstaendig'])
+@pytest.mark.parametrize('case', ['uri','hash','laenge','version','incomplete'])
 def test_legacy_cache_requires_uri_length_hash_and_version(vimp, case):
     f = vimp
     r, state = legacy_cache(f)
@@ -252,7 +252,7 @@ def test_legacy_cache_requires_uri_length_hash_and_version(vimp, case):
     if case == 'hash': r.part.write_bytes(b'x'*len(f.body))
     if case == 'laenge': state.teile[r.entry_key]['laenge'] -= 1
     if case == 'version': state.teile[r.entry_key]['version']['last_modified'] = 'invalid old version'
-    if case == 'unvollstaendig': state.teile[r.entry_key]['vollstaendig'] = False
+    if case == 'incomplete': state.teile[r.entry_key]['vollstaendig'] = False
     save(f.a, state)
     route(f, url)
     result = quelle(f, loader(f), url)

@@ -32,15 +32,15 @@ def _lines(path):
 
 def test_writes_json_lines_with_time_and_run(tmp_path, register, stderr):
     log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
-    log.event(regel="P4", methode="GET", host="panda.uni-paderborn.de", ids=[7], status=200)
+    log.event(rule="P4", method="GET", host="panda.uni-paderborn.de", ids=[7], status=200)
     log.close()
     (file,) = tmp_path.iterdir()
     assert file.name.endswith(".log")
     (line,) = _lines(file)
-    assert line["regel"] == "P4"
+    assert line["rule"] == "P4"
     assert line["ids"] == [7]
-    assert line["lauf"] == log.run
-    assert line["zeit"].endswith("Z")
+    assert line["run"] == log.run
+    assert line["time"].endswith("Z")
     assert "P4" in stderr.getvalue()
 
 
@@ -52,12 +52,12 @@ def test_unknown_field_in_test_is_error(tmp_path, register, stderr):
 
 def test_unknown_field_in_operation_discarded(tmp_path, register, stderr):
     log = Log.open_in(tmp_path, register, strict=False, stderr=stderr)
-    log.event(regel="P3", nachricht="freier Text")
+    log.event(rule="P3", nachricht="freier Text")
     log.close()
     lines = _lines(next(tmp_path.iterdir()))
     assert all("nachricht" not in z for z in lines)
-    assert any(z.get("fehler") == ErrorCode.LOG_FIELD_INADMISSIBLE for z in lines)
-    assert any(z.get("regel") == "P3" for z in lines)
+    assert any(z.get("error") == ErrorCode.LOG_FIELD_INADMISSIBLE for z in lines)
+    assert any(z.get("rule") == "P3" for z in lines)
 
 
 @pytest.mark.parametrize(
@@ -65,13 +65,13 @@ def test_unknown_field_in_operation_discarded(tmp_path, register, stderr):
     [
         {"ids": ["7"]},
         {"ids": [True]},
-        {"fehler": "irgendwas_freies"},
-        {"ort": "freier text"},
+        {"error": "irgendwas_freies"},
+        {"location": "freier text"},
         {"host": "evil.example.org"},
-        {"regel": "X9"},
+        {"rule": "X9"},
         {"status": "200"},
-        {"stufe": "laut"},
-        {"zeit": "2026-01-01T00:00:00Z"},
+        {"level": "laut"},
+        {"time": "2026-01-01T00:00:00Z"},
     ],
 )
 def test_invalid_values(tmp_path, register, stderr, fields):
@@ -81,15 +81,15 @@ def test_invalid_values(tmp_path, register, stderr, fields):
 
 
 def test_secret_in_line_is_filtered(tmp_path, register, stderr):
-    secret = "schritt" + secrets.token_hex(6)
+    secret = "step" + secrets.token_hex(6)
     register.remember(secret)
     log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
-    log.event(schritt=secret)
+    log.event(step=secret)
     log.close()
     content = next(tmp_path.iterdir()).read_text(encoding="utf-8")
     assert secret not in content
     assert secret not in stderr.getvalue()
-    assert json.loads(content)["fehler"] == ErrorCode.SECRET_FILTERED
+    assert json.loads(content)["error"] == ErrorCode.SECRET_FILTERED
 
 
 def test_library_logging_is_tamed(tmp_path, register, stderr):
@@ -111,8 +111,8 @@ def test_library_logging_is_tamed(tmp_path, register, stderr):
     content = next(tmp_path.iterdir()).read_text(encoding="utf-8")
     assert secret not in content
     lines = _lines(next(tmp_path.iterdir()))
-    assert {z["ort"] for z in lines} == {"httpx:log", "httpcore.connection:log"}
-    assert all(z["fehler"] == ErrorCode.LIBRARY_LOG for z in lines)
+    assert {z["location"] for z in lines} == {"httpx:log", "httpcore.connection:log"}
+    assert all(z["error"] == ErrorCode.LIBRARY_LOG for z in lines)
 
 
 def test_error_channels_log_only_class_and_location(tmp_path, register, stderr):
@@ -136,7 +136,34 @@ def test_error_channels_log_only_class_and_location(tmp_path, register, stderr):
     content = next(tmp_path.iterdir()).read_text(encoding="utf-8")
     assert secret not in content
     lines = _lines(next(tmp_path.iterdir()))
-    assert lines[0]["fehler"] == ErrorCode.INTERNAL_ERROR
-    assert lines[0]["ort"].endswith(":test_error_channels_log_only_class_and_location")
-    assert lines[1]["fehler"] == ErrorCode.PYTHON_WARNING
-    assert lines[1]["ort"] == "builtins:UserWarning"
+    assert lines[0]["error"] == ErrorCode.INTERNAL_ERROR
+    assert lines[0]["location"].endswith(":test_error_channels_log_only_class_and_location")
+    assert lines[1]["error"] == ErrorCode.PYTHON_WARNING
+    assert lines[1]["location"] == "builtins:UserWarning"
+
+
+def test_contract_names_ec7(tmp_path, register, stderr):
+    """Plan english-contracts EC7: field names, levels, compact line, strict mode, fallbacks."""
+    from panda_sync.output.errors import UNKNOWN
+
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(level="error", error=ErrorCode.INVALID_CALL)
+    log.event(level="warning", step="check_env", comparison="panda_source")
+    log.event(step="net_completion", source="panda", metric="requests", value=1, count=0, rule="P1",
+              method="GET", duration_ms=3, location="m:f")
+    with pytest.raises(LogFieldInadmissible):
+        log.event(fehler="invalid_call")
+    log.close()
+    lines = _lines(next(tmp_path.iterdir()))
+    allowed = {"time", "run", "level", "source", "step", "rule", "method", "host", "ids", "status", "duration_ms",
+               "bytes", "error", "location", "metric", "value", "comparison", "count"}
+    assert all(set(z) <= allowed for z in lines)
+    assert [z["level"] for z in lines] == ["error", "warning", "info"]
+    assert stderr.getvalue().splitlines()[0] == "[panda-sync][ERROR] error=invalid_call"
+    assert UNKNOWN == "unknown:unknown"
+    with pytest.raises(LogFieldInadmissible) as info:
+        Log.only_stderr(register, strict=True, stderr=io.StringIO()).event(unbekannt=1)
+    assert info.value.args == ("unknown",)
+    service = Log.open_in(tmp_path / "s", register, strict=True, stderr=io.StringIO(), prefix="encoding-")
+    service.close()
+    assert next((tmp_path / "s").iterdir()).name.startswith("encoding-")

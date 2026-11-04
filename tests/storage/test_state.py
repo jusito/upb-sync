@@ -14,7 +14,7 @@ from panda_sync.secret.register import SecretRegister
 
 @pytest.fixture
 def environment(tmp_path):
-    for name in ("data", "abgaben", "state", "logs"):
+    for name in ("data", "submissions", "state", "logs"):
         (tmp_path / name).mkdir()
     register = SecretRegister()
     log = Log.open_in(tmp_path / "logs", register, strict=True, stderr=io.StringIO())
@@ -313,9 +313,9 @@ def service_state(**change):
         "herzschlag": TIME,
         "versuch": {"auftrag": "a" * 16, "quellinhalt_sha256": "1" * 64, "beginn": TIME, "abbruch": None},
         "fehlschlaege": {"a" * 16: {"quellinhalt_sha256": "1" * 64, "seit": TIME, "anzahl": 1}},
-        "verworfen": [{"nr": 1, "auftrag": "b" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_fehler",
+        "verworfen": [{"nr": 1, "auftrag": "b" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_error",
                        "zeit": TIME}],
-        "wiederholungen": {"a" * 16: {"nr": 2, "kurs": 980011, "cmid": 106, "fehler": "kodierung_absturz",
+        "wiederholungen": {"a" * 16: {"nr": 2, "kurs": 980011, "cmid": 106, "fehler": "encoding_crash",
                                       "anzahl": 1, "zuletzt": TIME}},
     }
     d.update(change)
@@ -344,7 +344,7 @@ def test_service_state_roundtrip_and_missing(environment):
     {"versuch": {"auftrag": "a" * 16}},
     {"fehlschlaege": {"a" * 16: {"quellinhalt_sha256": "1" * 64, "seit": TIME, "anzahl": 0}}},
     {"verworfen": [{"nr": 1, "auftrag": "b" * 16, "kurs": 1, "cmid": None, "fehler": "freitext", "zeit": TIME}]},
-    {"verworfen": [{"nr": 1, "auftrag": "b" * 16, "kurs": 1, "cmid": None, "fehler": "ffmpeg_fehler",
+    {"verworfen": [{"nr": 1, "auftrag": "b" * 16, "kurs": 1, "cmid": None, "fehler": "ffmpeg_error",
                     "zeit": TIME, "text": "x"}]},
     {"wiederholungen": {"zz": {}}},
 ])
@@ -358,3 +358,16 @@ def test_service_state_unknown_field_invalid(environment, change):
     assert state.load_service_state(storage) is None
     (root / "state/kodierdienst.json").write_text("{kaputt")
     assert state.load_service_state(storage) is None
+
+
+def test_state_of_dbfee4f_stays_byte_identical_ec13(environment):
+    """Plan english-contracts EC13 (D76): state.json keys do not change with the contract names."""
+    root, _, storage = environment
+    s = state.State(kodierung={"a" * 16: job()}, kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 4}})
+    state.save(storage, s)
+    path = root / "state/state.json"
+    before = path.read_bytes()
+    assert set(json.loads(before)) == {"version", "dateien", "teile", "kurse", "abrufe", "health",
+                                       "zurueckgestellt", "laeufe", "kodierung", "kodiermeldungen"}
+    state.save(storage, state.load(storage))
+    assert path.read_bytes() == before

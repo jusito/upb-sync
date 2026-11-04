@@ -1,14 +1,14 @@
-"""The only write path for data/, abgaben/ and state/ (plan §2.3, §2.4).
+"""The only write path for data/, submissions/ and state/ (plan §2.3, §2.4).
 
 Checked before the first byte: every path component (also temp names),
 text and JSON content, for streams every piece with overlap. A match
 in the SecretRegister aborts, deletes the temp file, writes nothing to the
-target and reports `fehler=secret_in_ausgabe`.
+target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   find folders by their ID suffix and move them, delete.
 - `state/`: write atomically only.
-- `abgaben/`: only `submission_dir` creates empty folders; everything else raises
+- `submissions/`: only `submission_dir` creates empty folders; everything else raises
   `SubmissionsProtected` (D13, D33).
 - Symlinks in roots and paths are rejected. `--dry-run` collects the
   planned operations instead of executing them.
@@ -26,11 +26,11 @@ from panda_sync.output.errors import ErrorCode
 from panda_sync.output.log import Log
 from panda_sync.secret.register import STREAM_REASONS, SecretInStream, SecretRegister
 
-DATA, SUBMISSIONS, STATE = "data", "abgaben", "state"
+DATA, SUBMISSIONS, STATE = "data", "submissions", "state"
 
 
 class SubmissionsProtected(Exception):
-    """Writing, deleting or renaming below abgaben/."""
+    """Writing, deleting or renaming below submissions/."""
 
 
 class PathInvalid(Exception):
@@ -40,7 +40,7 @@ class PathInvalid(Exception):
 class SecretInOutput(Exception):
     """A secret would end up in the path or in the content. Carries no text."""
 
-    def __init__(self, step: str = "secret_struktur", *, comparison: str | None = None):
+    def __init__(self, step: str = "secret_structure", *, comparison: str | None = None):
         self.step = step
         self.comparison = comparison if comparison in STREAM_REASONS else None
         super().__init__()
@@ -81,12 +81,12 @@ class Storage:
 
     def _check_names(self, *names: str) -> None:
         if any(self._register.contains(n) for n in names):
-            self._secret_found("secret_pfad")
+            self._secret_found("secret_path")
 
-    def _secret_found(self, step="secret_struktur", *, comparison=None):
+    def _secret_found(self, step="secret_structure", *, comparison=None):
         error = SecretInOutput(step, comparison=comparison)
-        self._log.event(stufe="fehler", fehler=ErrorCode.SECRET_IN_OUTPUT, schritt=step,
-                           ort="panda_sync.storage.storage:write", vergleich=error.comparison)
+        self._log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step=step,
+                           location="panda_sync.storage.storage:write", comparison=error.comparison)
         raise error
 
     def _create_dir(self, dir: Path) -> None:
@@ -126,13 +126,13 @@ class Storage:
                     try:
                         free = checker.release(chunk)  # only checked bytes; open encodings stay withheld
                     except SecretInStream as exc:
-                        self._secret_found("secret_strom", comparison=exc.comparison)
+                        self._secret_found("secret_stream", comparison=exc.comparison)
                     file.write(free)
                     file.flush()  # the temp file contains exactly the released bytes
                 try:
                     free = checker.finalize()
                 except SecretInStream as exc:
-                    self._secret_found("secret_strom_abschluss", comparison=exc.comparison)
+                    self._secret_found("secret_stream_completion", comparison=exc.comparison)
                 file.write(free)
                 file.flush()
                 os.fsync(file.fileno())
@@ -160,21 +160,21 @@ class Storage:
         self._create_dir(path.parent)
         checker = self._register.stream_checker()
         pending = 0
-        step = "secret_teil_resume"
+        step = "secret_part_resume"
         try:
             if append and path.exists():
                 with open(path, "rb") as quelle:
                     while chunk := quelle.read(65536):
                         pending += len(chunk) - len(checker.release(chunk))
             with open(path, "ab" if append else "wb") as file:
-                step = "secret_teil_strom"
+                step = "secret_part_stream"
                 for chunk in chunks:
                     free = checker.release(chunk)
                     skip = min(pending, len(free))
                     pending -= skip
                     file.write(free[skip:])
                     file.flush()
-                step = "secret_teil_abschluss"
+                step = "secret_part_completion"
                 free = checker.finalize()
                 file.write(free[pending:])
                 file.flush()
@@ -201,7 +201,7 @@ class Storage:
                     checker.release(chunk)
             checker.finalize()
         except SecretInStream as exc:
-            self._secret_found("secret_teil_resume", comparison=exc.comparison)
+            self._secret_found("secret_part_resume", comparison=exc.comparison)
 
     def delete_part(self, path: Path) -> None:
         teile = self._parts(path, (STATE,))
@@ -258,10 +258,10 @@ class Storage:
         else:
             os.unlink(path)
 
-    # abgaben/ (D13, D33)
+    # submissions/ (D13, D33)
 
     def submission_dir(self, semester: str, course_short: str, course_id: int, aktivitaet: str, cmid: int) -> Path:
-        """Creates `abgaben/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
+        """Creates `submissions/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
         submissions = self.root / SUBMISSIONS
         if submissions.is_symlink() or not submissions.is_dir():
             raise PathInvalid

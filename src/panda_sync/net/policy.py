@@ -173,7 +173,7 @@ def check(
     candidate = candidates[0].id if candidates else None
     try:
         if context.aborted is not None:
-            raise _Storage(ErrorCode.RUN_ABORTED)
+            raise _Storage(ErrorCode.RUN_HALTED)
         _check_url(url, input_url)
         _check_path(path)
         if not candidates:

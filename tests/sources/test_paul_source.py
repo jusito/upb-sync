@@ -98,7 +98,7 @@ def test_request_months_semester_and_no_action_links(d_environment,paul_mock,tes
     from urllib.parse import parse_qs,urlsplit
     prgs=[parse_qs(urlsplit(a.path).query).get('PRGNAME',[''])[0] for a in testserver.requests]
     assert not set(prgs)&{'REGEXAM','EXAMUNREG','EXAMDETAILS','COURSEDETAILS','LOGOUT','MONTH','SCHEDULER','ACTION'}
-    assert all('policy_verboten' not in p.read_text() for p in (u.storage.root/'logs').iterdir())
+    assert all('policy_forbidden' not in p.read_text() for p in (u.storage.root/'logs').iterdir())
 
 
 @pytest.mark.parametrize('release',[False,True])
@@ -146,8 +146,8 @@ def test_partial_months_login_error_and_legitimate_zero_inventories(d_environmen
     defective=b'<html>Login</html>' if broken=='loginseite' else text.replace('CampusNetZeit','FremdeZone').encode('utf-16-le')
     p,b,s=run(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):defective,(2026,12):empty}))
     assert exit_code(b)==1 and len(sessions(u))==12
-    assert next(x for x in b if x.name=='paul:sitzungen:2026-12').status=='vollstaendig'
-    assert next(x for x in b if x.name=='paul:sitzungen:2026-11').status=='unvollstaendig'
+    assert next(x for x in b if x.name=='paul:sitzungen:2026-12').status=='complete'
+    assert next(x for x in b if x.name=='paul:sitzungen:2026-11').status=='incomplete'
     assert 'paul-ics:2026-12' in s.abrufe and 'paul-ics:2026-11' not in s.abrufe
 
 @pytest.mark.parametrize('start,end,month,kind,ambiguous',[('20261025T023000','20261025T033000',(2026,10),'zeitpunkt',True),('20270328T023000','20270328T033000',(2027,3),'unbekannt',False)])
@@ -172,7 +172,7 @@ def test_c7_origin_only_in_same_run(d_environment,paul_mock,testserver,tmp_path)
     other=PolicyClient(Context(),u.log,u.register,Transport(RedirectingTransport(testserver.port)))
     try:
         with pytest.raises(PolicyRejected) as e:other.send('GET',paul_mock.filetransfer)
-        assert e.value.error.value=='herkunft_fehlt' and len(testserver.requests)==state_now
+        assert e.value.error.value=='origin_missing' and len(testserver.requests)==state_now
     finally:other.close()
 
 
@@ -181,7 +181,7 @@ def test_error_of_one_month_does_not_prevent_other_months(d_environment,paul_moc
     u=d_environment;prepare(u);soup=BeautifulSoup(paul_mock.fixture('export.html'),'html.parser')
     soup.select_one('option[value="Y2026M11"]').decompose();paul_mock.form=str(soup)
     rawdata=read_paul(u,State(),now=NOW)
-    assert rawdata.months[(2026,11)] is None and rawdata.error['paul:sitzungen:2026-11']=='paul_monat_fehlt'
+    assert rawdata.months[(2026,11)] is None and rawdata.error['paul:sitzungen:2026-11']=='paul_month_missing'
     assert sum(x is not None for x in rawdata.months.values())==5
     assert exit_code(run(u,rawdata)[1])==1 and len(sessions(u))==12
 
@@ -200,7 +200,7 @@ def test_state_boundaries_and_earlier_chosen_semester(d_environment,paul_mock,te
     prgs=[parse_qs(urlsplit(a.path).query).get('PRGNAME') for a in testserver.requests]
     assert prgs.count(['EXAMREGISTRATION'])==3
     p=prepare_paul(u,r,now=NOW)
-    assert 'semestergrenzen_ersatz' not in p.warnings
+    assert 'semester_boundaries_fallback' not in p.warnings
 
 
 def test_month_boundary_after_berlin_local_date(d_environment,paul_mock):
@@ -227,7 +227,7 @@ def test_c7_without_c5_delta_null_and_forbidden_links_never_remembered(d_environ
     from bs4 import BeautifulSoup
     u=d_environment;prepare(u)
     with pytest.raises(PolicyRejected) as e:u.client.send('GET',paul_mock.filetransfer)
-    assert e.value.error.value=='herkunft_fehlt' and len(testserver.requests)==0
+    assert e.value.error.value=='origin_missing' and len(testserver.requests)==0
     read_paul(u,State(),now=NOW)
     for a in BeautifulSoup(paul_mock.fixture('pruefungen.html'),'html.parser').select('a[href]'):
         assert not u.context.origins(urljoin('https://paul.uni-paderborn.de/scripts/mgrqispi.dll',a['href']))
@@ -250,8 +250,8 @@ def test_additional_timezone_transition_blocks_only_affected_month(d_environment
     p=prepare_paul(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):broken}),now=NOW+timedelta(days=7))
     b=write_paul(u,p,state,complete=p.complete,delete=p.complete);s=state
     areas={x.name:x for x in b}
-    assert exit_code(b)==1 and areas['paul:sitzungen:2026-11'].error=='ics_zeitzone'
-    assert areas['paul:sitzungen:2026-10'].status=='vollstaendig'
+    assert exit_code(b)==1 and areas['paul:sitzungen:2026-11'].error=='ics_timezone'
+    assert areas['paul:sitzungen:2026-10'].status=='complete'
     assert old_nov in sessions(u) and len(sessions(u))==13
     assert not covers(p.dateien['stundenplan-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
     assert s.abrufe['paul-ics:2026-11']==old_fetch
@@ -284,23 +284,23 @@ def test_invalid_source_id_protects_only_affected_area(d_environment,quelle):
     b=write_paul(u,p,state,complete=p.complete,delete=p.complete);s=state
     areas={x.name:x for x in b}
     assert exit_code(b)==1
-    assert areas['paul:sitzungen:2026-10'].status=='vollstaendig'
-    assert areas['paul:pruefungen:SS2027'].status=='vollstaendig'
+    assert areas['paul:sitzungen:2026-10'].status=='complete'
+    assert areas['paul:pruefungen:SS2027'].status=='complete'
     assert s.abrufe['paul-ics:2026-10']['abgerufen']=='2026-11-04T10:00:00Z'
     assert s.abrufe['paul-pruefungen:SS2027']['abgerufen']=='2026-11-04T10:00:00Z'
     assert len([t for t in sessions(u) if t.zeit.start.month==10])==11
     assert len([t for t in cal_events(u,'SS2027') if t.typ=='pruefung'])==8
     if quelle=='pruefung':
-        assert areas['paul:pruefungen:WS2026-27'].error=='paul_pruefungen_unbekannt'
+        assert areas['paul:pruefungen:WS2026-27'].error=='paul_exams_unknown'
         assert s.abrufe['paul-pruefungen:WS2026-27']==old_fetches['paul-pruefungen:WS2026-27']
         assert Subsource.PAUL_EXAMS not in p.dateien['allgemein-WS2026-27'].coverage
         assert [t for t in cal_events(u) if t.typ=='pruefung']==[t for t in old if t.typ=='pruefung']
         assert {t.id for t in cal_events(u) if 'pruefung-abmeldung' in t.id}=={t.id for t in old if 'pruefung-abmeldung' in t.id}
-        assert areas['paul:sitzungen:2026-11'].status=='vollstaendig' and old_nov not in sessions(u)
+        assert areas['paul:sitzungen:2026-11'].status=='complete' and old_nov not in sessions(u)
     else:
-        assert areas['paul:sitzungen:2026-11'].error=='ics_ungueltig'
+        assert areas['paul:sitzungen:2026-11'].error=='ics_invalid'
         assert s.abrufe['paul-ics:2026-11']==old_fetches['paul-ics:2026-11'] and old_nov in sessions(u)
         assert not covers(p.dateien['stundenplan-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
-        assert areas['paul:pruefungen:WS2026-27'].status=='vollstaendig'
+        assert areas['paul:pruefungen:WS2026-27'].status=='complete'
         assert 'paul-pruefungen:WS2026-27' in s.abrufe
         assert len([t for t in cal_events(u) if t.typ=='pruefung'])==7

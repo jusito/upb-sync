@@ -57,7 +57,7 @@ from panda_sync.net.ytdlp import active_lock,YtdlpLock
 try:
     with active_lock():raise AssertionError("Extraktion gestartet")
 except YtdlpLock as e:
-    assert e.error.value=="sperre_fehlt"
+    assert e.error.value=="lock_missing"
 """
     p = subprocess.run([sys.executable, "-c", code], capture_output=True)
     assert p.returncode == 0, p.stderr

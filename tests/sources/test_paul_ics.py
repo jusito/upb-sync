@@ -15,7 +15,7 @@ def test_folding_escapes_empty_calendar():
     assert e[0].titel=='Ein, gefalteter Titel\nText'
     assert read((text[:text.index('BEGIN:VEVENT')]+'END:VCALENDAR\r\n').encode('utf-16-le'))==()
 
-@pytest.mark.parametrize('a,b,code',[('CampusNetZeit','Fremd','ics_zeitzone'),('TZOFFSETTO:+0100','TZOFFSETTO:+0200','ics_zeitzone'),('BYMONTH=10','BYMONTH=9','ics_zeitzone'),('TZID=CampusNetZeit','TZID=Europe/Berlin','ics_ungueltig'),('END:VCALENDAR','','ics_ungueltig'),('DTSTART;TZID=CampusNetZeit:','DTSTART:','ics_ungueltig')])
+@pytest.mark.parametrize('a,b,code',[('CampusNetZeit','Fremd','ics_timezone'),('TZOFFSETTO:+0100','TZOFFSETTO:+0200','ics_timezone'),('BYMONTH=10','BYMONTH=9','ics_timezone'),('TZID=CampusNetZeit','TZID=Europe/Berlin','ics_invalid'),('END:VCALENDAR','','ics_invalid'),('DTSTART;TZID=CampusNetZeit:','DTSTART:','ics_invalid')])
 def test_structural_counter_checks(a,b,code):
     text=F.read_bytes().decode('utf-16-le').replace(a,b)
     with pytest.raises(PaulIcsError) as e:read(text.encode('utf-16-le'))
@@ -32,5 +32,5 @@ def test_not_supported_transition_properties_rejected(property,phase):
     text=F.read_bytes().decode('utf-16-le')
     with pytest.raises(PaulIcsError) as exc:
         read(text.replace('END:'+phase,property+'\r\nEND:'+phase).encode('utf-16-le'))
-    assert exc.value.error.value=='ics_zeitzone'
+    assert exc.value.error.value=='ics_timezone'
     assert len(read(F.read_bytes()))==12

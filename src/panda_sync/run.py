@@ -17,9 +17,9 @@ EXIT_USAGE = 4
 
 
 class AreaStatus(StrEnum):
-    COMPLETE = "vollstaendig"
-    INCOMPLETE = "unvollstaendig"
-    DEFERRED = "zurueckgestellt"
+    COMPLETE = "complete"
+    INCOMPLETE = "incomplete"
+    DEFERRED = "deferred"
 
 
 @dataclass(frozen=True)

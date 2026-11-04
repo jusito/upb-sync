@@ -16,7 +16,7 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
 | PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | sonntags |
 | PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | sonntags |
 | Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | sonntags |
-| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `config/fristen-regeln.yaml` (D21) | je Semester von Hand prüfen |
+| Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
 
 ## 2. Garantien
 
@@ -44,7 +44,7 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
    `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
    ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links.
 4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
-   sind `abgaben/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
+   sind `submissions/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
    Bei Videos geschieht das zeitversetzt über den Kodierdienst (Vertragsänderung D58, §5.2).
 5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
    vollständig gelesenen Bestand fehlt (§5.1).
@@ -109,7 +109,7 @@ Exporte bleiben dann (D40).
   und eigene Abgabe (`my-submission/`). Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
-  keine Feedback-Dateien, nichts in `abgaben/`.
+  keine Feedback-Dateien, nichts in `submissions/`.
 - **Erhalt (D40):** Exportierte Reviews, Bewertungen, Feedback und eigene Abgaben bleiben
   bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
   Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert.
@@ -347,7 +347,7 @@ Kurznamen (beobachtet `.WS2627`; Form für das SS offen, O7) → `startdate` in 
 Semester. Ohne Treffer kommt der Kurs nach `unzugeordnet/`. Die Zuordnung wird jeden Lauf neu
 bestimmt; ändert sie sich, wird der Ordner verschoben.
 
-**Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; `abgaben/` ist nie betroffen.
+**Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; `submissions/` ist nie betroffen.
 
 | # | Bedingung | Ergebnis |
 |---|---|---|
@@ -363,9 +363,8 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 - **Namen der Außenverträge (Nachtrag 2026-11-04, D68, D75–D80; Paket 2b):** Env-Variablen,
   CLI-Optionen, Compose-Namen und Containerpfade, Log-Felder und -Werte, F-Bericht, Fehlercodes und
-  Hilfetexte heißen englisch. Bis zur Umsetzung von Paket 2b stehen in §6–§8 die bisherigen Namen; die
-  Umsetzung ersetzt sie mechanisch nach der Zuordnung in [Plan english-contracts](plans/english-contracts.md)
-  §3, im selben Commit wie den Code. Neue Namen dieses Nachtrags: `PANDA_SOURCE`, `PANDA_COURSE`,
+  Hilfetexte heißen englisch; Zuordnung und Umstieg in [Plan english-contracts](plans/english-contracts.md)
+  §3 und §5. Namen: `PANDA_SOURCE`, `PANDA_COURSE`,
   `PANDA_RUN_ID`, `PANDA_CREDENTIALS_FILE`, `PANDA_CREDENTIALS_FORMAT` (`file` \| `operator-env`);
   `--source`, `--course`, `--report`; Volume `submissions` unter `/srv/panda/submissions` (Wurzelordner
   `submissions/`), Secret `uni_credentials`, Config `deadline_rules` aus `config/deadline-rules.yaml`,
@@ -392,10 +391,10 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Image mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
   ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und
-  `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `abgaben/`. Er fragt in festem Takt ab, kodiert
+  `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt in festem Takt ab, kodiert
   streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.sperre`; eine zweite
   Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
-  nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_zu_gross`, MP4-Prüfung,
+  nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_too_large`, MP4-Prüfung,
   abgelehnter Aufruf), verwirft der Dienst Auftrag und Rohdateien, die alte Endfassung bleibt, und der
   nächste Sync lädt das Original neu und reiht wieder ein (höchstens ein Versuch je Sync). Unterbrechungen
   (fremdes Signal/OOM, Absturz, Stromausfall, Neustart) versucht er sofort erneut, nach drei Fehlschlägen
@@ -409,7 +408,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 - Jeder `panda-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
-- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_QUELLE` (leer = alle), `PANDA_KURS`
+- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `PANDA_SOURCE` (leer = alle), `PANDA_COURSE`
   (leer = keine Auswahl), `PANDA_DRY_RUN` (`true`/`false`, Standard `false`),
   `PANDA_VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
@@ -422,9 +421,9 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
   im F-Kindprozess vor Requests geprüft, unabhängig von der Übernahme der `.env`-Auswahl.
   `--dry-run` bleibt ein Netzlauf. Explizite CLI-Argumente ersetzen die Auswahl aus `.env`;
-  der direkte Aufruf bleibt `panda-sync [--quelle panda|paul|uni-web] [--kurs <courseid>] [--dry-run]`.
+  der direkte Aufruf bleibt `panda-sync [--source panda|paul|uni-web] [--course <courseid>] [--dry-run]`.
   `docker compose run --rm sync [Argumente]` nutzt denselben CLI-Pfad.
-  Der gezielte PANDA-Pilot verwendet `--quelle panda --kurs <courseid>`: genau eine positive
+  Der gezielte PANDA-Pilot verwendet `--source panda --course <courseid>`: genau eine positive
   numerische ID, nur mit expliziter PANDA-Quelle. Erst nach vollständiger Kursinventur wird
   ausgewählt, vor Rollen-, Inhalts- und Medienabrufen. Unbekannte ID oder unvollständige
   Inventur → Exit 1 ohne Kursabruf; ungültiger Aufruf → Exit 4 vor Requests.
@@ -443,43 +442,43 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   abgewiesen. Die Vorlage erklärt diese begrenzte Grammatik. Zugangsdaten gelangen weder
   in Container-Environment, Argumente, Buildkontext noch Image; die gesamte `.env` wird
   niemals als `env_file` an den Container weitergegeben. Der bisherige direkte CLI-Weg
-  mit `PANDA_ZUGANG_DATEI` und `benutzer=…`/`passwort=…` bleibt unterstützt.
+  mit `PANDA_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
   Der Operator schützt seine `.env` und deren Sicherungen; Agenten prüfen keine echten Werte.
   Fehlende `.env` ist ein Compose-Startfehler. Aufgelöste Compose-Environment-Ausgaben
   und rohe Compose-Diagnosen sind keine freigegebenen Berichte.
-- `data/`, `abgaben/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
+- `data/`, `submissions/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
   persistent und consumer-unabhängig, standardmäßig in vier benannten Volumes. Nur der
   netzlose Initialisierungsjob läuft als root und richtet frische Volume-Wurzeln mit Modus
   `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
   nicht-root mit schreibgeschütztem Root-Dateisystem und ohne Capabilities. Falsche Rechte
   werden vor Requests gemeldet. Die UID/GID muss auch das nur gelesene Datei-Secret lesen
   können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen.
-  `config/fristen-regeln.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
+  `config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
 - Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
   wählt der Operator vor dem ersten neuen Start `compose.bind.yaml` zusätzlich zur Basisdatei
   über `COMPOSE_FILE=compose.yaml:compose.bind.yaml` in `.env`. Das Override bindet die vier
   vorhandenen Verzeichnisse mit `create_host_path: false` in den Sync und `data/`, `logs/` und
   `state/` in den Kodierdienst ein; der root-Job sieht sie nicht. Wer eine eigene Kopie des Overrides
-  nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `kodierdienst_fehlt`.
+  nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `encoding_service_missing`.
   Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
   Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
-  ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`ablage_gesperrt`;
-  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), ab Paket 2b auch umbenannte Env-Variablen
+  ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`storage_blocked`;
+  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), außerdem umbenannte Env-Variablen
   (`env_renamed`) und ein Abgabe-Wurzelordner unter altem Namen (`directory_renamed`, D77).
   `130` bzw. `143` = Lauf durch SIGINT bzw. SIGTERM abgebrochen (128 + Signalnummer, D72): Der Sync
-  beendet sich geordnet, schreibt `run_aborted` und `lauf_ende` ins Log, vermerkt den Lauf nicht in
+  beendet sich geordnet, schreibt `run_aborted` und `run_end` ins Log, vermerkt den Lauf nicht in
   `state/` und löscht nichts. Kommt das Signal vor dem Öffnen des Logs (Verzeichnisprüfung, Warten auf die
   Ablagesperre), steht die Zeile nur auf stderr. Weitere Signale während des Beendens werden ignoriert,
-  ebenso ein Signal nach Beginn des regulären Laufabschlusses (Vermerk und `lauf_ende`).
+  ebenso ein Signal nach Beginn des regulären Laufabschlusses (Vermerk und `run_end`).
   Dies sind Prozesscodes; der Compose-Client bei `up` hat eine eigene Exit-Semantik.
   Der Bereich `panda:kodierung` ist unvollständig (Exit 1), wenn ein noch nicht gemeldeter verworfener
   Auftrag eines Kurses dieses Laufs vorliegt (D63, mit Kurs/cmid im Bericht; Gemeldet-Marke je Kurs in
   `state.json`, die nur PANDA-Läufe für ihre ausgewerteten Kurse setzen), oder bei offenem
-  Auftrag ohne aktiven Kodierdienst (`kodierdienst_fehlt`, `kodierdienst_still`). Derselbe Lauf hat das
+  Auftrag ohne aktiven Kodierdienst (`encoding_service_missing`, `encoding_service_silent`). Derselbe Lauf hat das
   Original schon neu eingereiht; gelingt die Kodierung, endet der nächste Lauf wieder mit 0. Offene
   Aufträge bei aktivem Dienst und Wiederholungsmeldungen ändern den Exit-Code nicht.
 - **Build-Kennung (Nachtrag 2026-11-03, D65):** Das Image trägt die Paketversion und den Commit des
@@ -487,14 +486,14 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   Build-Stage liest daraus ohne git-Binary den Commit und gibt nur ihn an das Runtime-Image weiter, nie
   Ref-Namen oder `.git`-Dateien. Ist er nicht ermittelbar (Worktree mit `.git` als Datei, fehlender oder
   ungültiger Ref), steht dort `unknown`; der Build scheitert daran nie. Ungespeicherte Änderungen sind nicht
-  erkennbar (akzeptiert). `lauf_start` und `dienst_start` loggen `version` und `commit`; der F-Bericht
-  übernimmt beide aus `lauf_start`.
+  erkennbar (akzeptiert). `run_start` und `service_start` loggen `version` und `commit`; der F-Bericht
+  übernimmt beide aus `run_start`.
 - Der F-Einstieg läuft im Image: `docker compose run --rm --entrypoint panda-live-check sync
-  --quelle panda --kurs <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
+  --source panda --course <courseid>`. Er startet genau einen Quelllauf als Kindprozess über
   `panda-start` mit expliziten CLI-Argumenten und dessen früher RAM-Prüfung, ohne Docker im
-  Container. PAUL und Uni-Web laufen jeweils mit `--quelle paul` bzw.
-  `--quelle uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
-  Für `--bericht <logdatei>` ein vorhandenes Image voraussetzen und zusätzlich
+  Container. PAUL und Uni-Web laufen jeweils mit `--source paul` bzw.
+  `--source uni-web`, ohne Kursargument. Kein automatischer Neustart oder weiterer Login.
+  Für `--report <logdatei>` ein vorhandenes Image voraussetzen und zusätzlich
   `--no-deps --pull never` verwenden: ausschließlich vorhandenes Volume-Log auswerten,
   ohne Build, Pull, Initialisierung, Quelllauf oder Zugangsladung. Der `.env`-Mount
   allein lädt keine Zugangsdaten. Hilfe im gebauten Image ist auch ohne `.env` und Mounts
@@ -505,13 +504,13 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   ffmpeg-Aufrufe/-Dauern und tatsächlich bestätigte Mediendateien. Seit D58 nennt er zusätzlich
   ausstehende Videos je Kurs und den Kodierstand (offen, verworfen, Dienst); sein ffmpeg-Zähler bleibt
   dann 0, weil `ffmpeg` nur im Kodierdienst läuft (Belege im Dienstlog, §7.1). Wandzeit stammt aus
-  den Logzeitstempeln; Bodytransfer und RAM-Spitze bleiben ohne Messung `nicht_gemessen`.
+  den Logzeitstempeln; Bodytransfer und RAM-Spitze bleiben ohne Messung `not_measured`.
   Bereichsabschlüsse nutzen die vorhandene typisierte Log-Positivliste; Namen werden vor
   dem Loggen klassifiziert. Der Einstieg korreliert ein neues Log mit der ausschließlich
-  für diesen Container erzeugten `PANDA_LAUF_ID` (16 kleine Hexziffern, ungeprüft → Exit 4).
+  für diesen Container erzeugten `PANDA_RUN_ID` (16 kleine Hexziffern, ungeprüft → Exit 4).
   Pflichtfelder/Quellregelzugehörigkeit und ein fester Abschluss mit tatsächlichen
-  Request-/Ablehnungszahlen sichern den Gegenabgleich. `kette_beendet` und
-  `ziel_nur_gelesen` sind geprüfte Nicht-Requests. Fehlende/ungültige Belege bleiben
+  Request-/Ablehnungszahlen sichern den Gegenabgleich. `chain_ended` und
+  `destination_read_only` sind geprüfte Nicht-Requests. Fehlende/ungültige Belege bleiben
   unvollständig; rohe externe Ausgabe wird verworfen.
   Quellfehler-/Signalstatus bleibt erhalten, fehlender Beleg macht Quellerfolg zu Exit 1.
   Der Bericht darf an Agenten gehen und bleibt lokal unversioniert. UI-/Geräteabnahme und
@@ -526,22 +525,22 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
   keinen HTTP-Cache und keine Secrets in Argumenten von Unterprozessen.
 - Logs (je Lauf `logs/<zeitstempel>.log`, JSON Lines, jeder gesendete und abgelehnte
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
-  Positivliste (Notizen §4; Namen ab Paket 2b in §7.3). Für Fehler gibt es dort `ort`, die Code-Stelle. Der Kodierdienst
-  schreibt je Dienststart `logs/kodierung-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
+  Positivliste (Notizen §4; Namen in §7.3). Für Fehler gibt es dort `location`, die Code-Stelle. Der Kodierdienst
+  schreibt je Dienststart `logs/encoding-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
   `kodierung` und Dienststand `state/kodierdienst.json` haben eigene Allowlists ([Plan
   Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4).
 - Nie darin: URLs mit Query, Header, Bodies, Antworttexte, rohe Fehlertexte von
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
   Wertemengen: `version`, `commit` (40 oder 64 kleine Hex oder `unknown`), `video_preset`, `video_threads`
-  und `file_class`. `download_antwort` trägt in `vergleich` immer eine Ursachenklasse (`status`,
+  und `file_class`. `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
   `redirect`, `login_redirect`, `encoding`, `html_type`, `moodle_page`, `rule`); den HTTP-Status trägt
   die Requestzeile desselben Requests, `Location` wird nie geloggt. Ein `OSError` ergibt `os_error` mit
-  errno-Klasse in `vergleich`, nie mehr den Fallback `download_antwort`. Jede Fehlerzeile eines Medienlinks
+  errno-Klasse in `comparison`, nie mehr den Fallback `download_reply`. Jede Fehlerzeile eines Medienlinks
   mit bekanntem Ziel trägt `file_class`, eine Klasse der Dateiendung, nie den Namen. Absichtliche
   Überspringungen (Tests nach D42, Workshops nach D44, Kurse mit belegter Lehrendenrolle nach D54) stehen als
-  Stufe `info` ohne `fehler`, der Grund steht in `vergleich`. Ein Abbruch per Signal schreibt `run_aborted`
-  (Stufe `warnung`, `fehler=run_aborted`, `vergleich=sigterm|sigint`) und `lauf_ende` mit 143 bzw. 130.
+  Stufe `info` ohne `error`, der Grund steht in `comparison`. Ein Abbruch per Signal schreibt `run_aborted`
+  (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Jeder ausgegebene Link** (JSON und Markdown): Links auf `*.uni-paderborn.de` und `*.upb.de`
   werden nur kanonisch neu gebildet, nämlich PANDA `course/view.php?id=<n>`,
@@ -587,7 +586,7 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
   identity, Dateiendung `.html`, `.htm` oder `.xhtml` (Schreibweise egal), und die vollständig geladene
   Datei enthält kein Merkmal einer Moodle-Seite (Liste im Plan §4.4). Die Inhaltsprüfung gilt für jede P7-Datei mit dieser
   Endung, auch ohne HTML-Content-Type. Sonst: Datei nicht sichtbar, alte Datei und State-Eintrag
-  unverändert, Kursbereich unvollständig (H1), `download_antwort` mit `html_type` bzw. `moodle_page`.
+  unverändert, Kursbereich unvollständig (H1), `download_reply` mit `html_type` bzw. `moodle_page`.
   HTML aus V3, Y3 oder nach einer Umleitung bleibt immer abgelehnt. Request-Policy (P7 unverändert, keine
   Umleitung gefolgt) und Secretprüfung (jedes Byte durch den Prüfer des Laufregisters) bleiben gleich;
   heruntergeladene HTML-Dateien werden wie PDFs nicht umgeschrieben (die Linkregel aus §7.1 gilt für
@@ -596,7 +595,7 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
 
 ### 7.3 Namensverträge (Nachtrag 2026-11-04, D68, D75–D79; Paket 2b)
 
-Gilt ab der Umsetzung von Paket 2b. Ein Test vergleicht die erste Spalte der Positivliste, die Stufen,
+Ein Test vergleicht die erste Spalte der Positivliste, die Stufen,
 die Codes des Fehlerkatalogs und die Schlüssel des F-Berichts mit dem Code ([Plan
 english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Felder und Codes hier.
 
@@ -624,7 +623,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `count` | nichtnegative Ganzzahl |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
-`[panda-sync][INFO|WARN|ERROR] feld=wert …` ohne `time`, `run` und `level`.
+`[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
 **Fehlerkatalog** (112 Codes):
 
@@ -671,11 +670,11 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 | E7 | Zweistufige Medien (D58–D60) | Sync startet kein `ffmpeg`; `data/` erhält keine Rohfassung, die alte Fassung bleibt bis zur Übernahme; Aufträge überdauern Läufe und Neustarts; Übernahme nur unter der Ablagesperre mit unverändertem Auftrag und Rohquell-SHA-256, sonst verworfen; höchstens ein `ffmpeg`; SIGTERM lässt den Auftrag offen; Kodierfehler sofort verworfen und vom nächsten Sync neu geladen, Unterbrechungen sofort und I/O-Fehler mit Abstand wiederholt, je nach drei Fehlschlägen verworfen (D63); alte Endfassung bleibt dabei; Pilot nur mit `up -d encode-videos`; Kodierstand im Log, Exit 1 nach verworfenem Auftrag oder bei fehlendem Dienst ([Plan](plans/Medien-zweistufig.md) §11, M1–M19) |
 | E8 | YouTube-Stückabruf (D61) | ohne starken `ETag` vollständige Spur aus Range-Stücken ≤ 10 MiB; abweichender Bereich, Gesamtgröße, Redirect-Ziel, `ETag`/`Last-Modified` oder Encoding verwirft die Spur ohne Mischung; nie zwei offene Y3-Antworten; Folgelauf mit gleichen Bytes kodiert nicht neu ([Plan](plans/Medien-zweistufig.md) §11, M20–M23) |
-| E9 | Kodier-Settings (D64) | `medium` bzw. `1` erscheinen im ffmpeg-Aufruf und im x264-Kennsatz der Ausgabe; ohne Werte ist der Aufruf unverändert; ungültige Werte → Exit 4 vor dem Log; Wechsel kodiert vorhandene Videos nicht neu; `dienst_start` nennt beide; nur `encode-videos` erhält sie ([Plan](plans/ops-diagnostics.md) §6, OD1–OD6) |
-| E10 | Build-Kennung (D65) | Commit aus losem Ref, `packed-refs` und losgelöstem `HEAD` gelesen; Worktree, fehlender oder ungültiger Ref → `unknown`, Build läuft; Runtime-Image ohne `.git`; `lauf_start` und `dienst_start` mit `version` und `commit` (OD5, OD7–OD10) |
-| E11 | Diagnose im Log (D66, D74) | jede `download_antwort`-Zeile mit Ursachenklasse; `OSError` → `os_error` mit errno-Klasse; `file_class` statt Name, auch bei Secret im Namen; Tests, Workshops und Lehrendenkurse ohne `fehler` (OD11–OD13, OD16) |
+| E9 | Kodier-Settings (D64) | `medium` bzw. `1` erscheinen im ffmpeg-Aufruf und im x264-Kennsatz der Ausgabe; ohne Werte ist der Aufruf unverändert; ungültige Werte → Exit 4 vor dem Log; Wechsel kodiert vorhandene Videos nicht neu; `service_start` nennt beide; nur `encode-videos` erhält sie ([Plan](plans/ops-diagnostics.md) §6, OD1–OD6) |
+| E10 | Build-Kennung (D65) | Commit aus losem Ref, `packed-refs` und losgelöstem `HEAD` gelesen; Worktree, fehlender oder ungültiger Ref → `unknown`, Build läuft; Runtime-Image ohne `.git`; `run_start` und `service_start` mit `version` und `commit` (OD5, OD7–OD10) |
+| E11 | Diagnose im Log (D66, D74) | jede `download_reply`-Zeile mit Ursachenklasse; `OSError` → `os_error` mit errno-Klasse; `file_class` statt Name, auch bei Secret im Namen; Tests, Workshops und Lehrendenkurse ohne `error` (OD11–OD13, OD16) |
 | E12 | HTML aus P7 (D67, D73) | `index.html` aus einem Ordner bytegleich übernommen; Login-Umleitung, Fehlerstatus, Moodle-Merkmale, falsche Endung, HTML aus V3/Y3 → abgelehnt, alte Datei bleibt, Bereich unvollständig (OD14, OD15) |
-| E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `lauf_ende`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
+| E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `run_end`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
 | E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; nicht leere alte Auswahlvariablen → Exit 4 `env_renamed` ohne Wert; Abgabe-Wurzelordner unter altem Namen → Exit 4 `directory_renamed`, Δ0; alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
 | E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` und neuen Abgabeordnern plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar; Abgabeordner unverändert; `--dry-run` vor der Umstellung → Exit 4 ([Plan](plans/readability.md) §10, RD1–RD29) |
 
@@ -685,7 +684,7 @@ jeder vorhandenen Quelle gegen die Oberfläche geprüft; fehlende Quellen bleibe
 Diese Videos spielen auf den eigenen Geräten mit Daueranzeige, Springen vor und zurück und
 synchronem Ton. Voraussetzung ist ein laufender Kodierdienst, gestartet nur mit
 `docker compose up -d encode-videos`, nie mit dem Gesamtstart. Seit D58 lädt der Pilot Videos nur und reiht sie ein; der laufende Kodierdienst
-kodiert sie danach (Beleg: `ffmpeg` und `auftrag_uebernommen` im Dienstlog). Geräteprüfung und
+kodiert sie danach (Beleg: `ffmpeg` und `job_taken_over` im Dienstlog). Geräteprüfung und
 zweiter Pilotlauf folgen erst, wenn keine Aufträge des Kurses mehr offen sind; der zweite Lauf erzeugt
 keinen neuen Auftrag, auch für YouTube nicht. O20 wird im selben Pilot geprüft.
 Ein bewusst gestarteter zweiter Pilotlauf prüft unveränderte Inhalte und
@@ -715,4 +714,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | Recherche; Nutzerentscheidung über einen anderen Nachweis |
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
 | O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | gilt nur zusammen mit O17 | Live-Check |
-| O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `netz_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
+| O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |

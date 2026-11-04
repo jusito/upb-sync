@@ -15,7 +15,7 @@ def _register(url, register):
     u = urlsplit(url)
     vimp = u.scheme == "https" and u.netloc.lower() in (HOST_VIMP, HOST_VIMP + ":443")
     medium = re.fullmatch(r"/getMedium/[^/]+\.mp4", u.path) is not None
-    step = "vimp_reg_medienkey"
+    step = "vimp_reg_media_key"
     defective = False
     try:
         if u.path.startswith("/getMedium/"):
@@ -47,7 +47,7 @@ def _register(url, register):
 def prepare(link, environment):
     if link.cmid is None:
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_cmid")
-    environment.log.event(schritt="vimp_embed", ids=[link.kurs, link.cmid])
+    environment.log.event(step="vimp_embed", ids=[link.kurs, link.cmid])
     with environment.client.send("GET", link.url, kurs=link.kurs) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_embed_status")
@@ -59,7 +59,7 @@ def prepare(link, environment):
         if not match:
             raise ValueError
         sources, _ = json.JSONDecoder().raw_decode(text[match.start(1) :])
-        step = "vimp_registrierung"
+        step = "vimp_registration"
         # Register all source keys/tokens before anything derived from them could be persisted.
         for source in sources:
             source["src"] = urljoin(link.url, html.unescape(source["src"]))
@@ -74,7 +74,7 @@ def prepare(link, environment):
             m = re.fullmatch(r"([0-9]+)p?", label)
             return int(m[1]) if m else None
 
-        step = "vimp_quellenwahl"
+        step = "vimp_source_choice"
         smaller = [s for s in sources if height(s) is not None and height(s) <= 720]
         fallback = [s for s in sources if height(s) is not None and height(s) <= 1080]
         if smaller:
@@ -85,7 +85,7 @@ def prepare(link, environment):
             # An unknown default label stays admissible as before; ffmpeg enforces the target limit.
             source = next(s for s in sources if s.get("selected") is True)
         v3 = source["src"]
-        step = "vimp_medienpfad"
+        step = "vimp_media_path"
         if not re.fullmatch(r"/getMedium/[^/]+\.mp4", urlsplit(v3).path):
             raise ValueError
         step = "vimp_playercomm"
@@ -94,7 +94,7 @@ def prepare(link, environment):
             raise ValueError
         v2 = urljoin(link.url, html.unescape(m[2].replace("\\/", "/")))
         _register(v2, environment.register)
-        step = "vimp_dauer"
+        step = "vimp_duration"
         m = re.search(r'videoDuration["\']?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)', text)
         if not m:
             raise ValueError
@@ -105,7 +105,7 @@ def prepare(link, environment):
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step=step)
     environment.context.remember_link(v2, Origin("V1", link.kurs))
     environment.context.remember_link(v3, Origin("V1", link.kurs))
-    environment.log.event(schritt="vimp_playercomm_abruf", ids=[link.kurs, link.cmid])
+    environment.log.event(step="vimp_playercomm_fetch", ids=[link.kurs, link.cmid])
     with environment.client.send("GET", v2, kurs=link.kurs) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_playercomm_status")

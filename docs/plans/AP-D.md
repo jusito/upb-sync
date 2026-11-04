@@ -8,9 +8,9 @@ Baut auf dem Gerüst aus [AP-A.md](AP-A.md) auf (Code unter `src/panda_sync/`).
 
 ## 1. Ziel und Abgrenzung
 
-**Ziel:** `--quelle paul` und `--quelle uni-web` liefern offline gegen Fixtures und den lokalen
+**Ziel:** `--source paul` und `--source uni-web` liefern offline gegen Fixtures und den lokalen
 Mock die Termine nach spec.md §4: PAUL-Prüfungen, PAUL-Sitzungen (`stundenplan.json` mit `ort`),
-Semester- und Vorlesungszeiten, berechnete Fristen aus `config/fristen-regeln.yaml`.
+Semester- und Vorlesungszeiten, berechnete Fristen aus `config/deadline-rules.yaml`.
 
 **In D:** PAUL-Login A1–A4, C1, C2 (höchstens ein A3 je Lauf); C3 `EXAMREGISTRATION` für das
 aktuelle und jedes angebotene spätere Semester; Stundenplan C4 → C5 → C7 je Monat vom
@@ -31,7 +31,7 @@ Regel, Löschentscheidung, Zeitplan sonntags (G); Live-Login (F); `config/kurse.
   `verbindlich: false`, PAUL-Termine `true`. Der `bezug`-Abgleich kommt mit O6.
 - D-4 Kein Wochentags-Gate im Code: „sonntags“ (D22) ist der Zeitplan aus G; Handläufe gehen immer.
 - D-5 Login (A-4, N-18): Antwortet A3 nicht mit 302 auf das gebundene A4-Ziel, gilt der Login als
-  gescheitert → `kontext.abbrechen(login_fehlgeschlagen)`, Exit 1, kein zweiter Versuch. Fehler
+  gescheitert → `kontext.abbrechen(login_failed)`, Exit 1, kein zweiter Versuch. Fehler
   vor A3 oder nach A4 machen nur die PAUL-Bereiche unvollständig.
 - D-6 Semestergrenzen für PAUL kommen aus `state.abrufe["uni-web"]` (letzter erfolgreicher
   W1-Lauf, als C-`Semestergrenze`), sonst Ersatz aus C `semester_von` (D49; WS = Okt–März, SS =
@@ -53,7 +53,7 @@ Regel, Löschentscheidung, Zeitplan sonntags (G); Live-Login (F); `config/kurse.
 ## 2. Dateien und Schnittstellen
 
 ```
-config/fristen-regeln.yaml          Regelmenge Stand 2026-10-27 (Notizen §7), geprueft-Datum
+config/deadline-rules.yaml          Regelmenge Stand 2026-10-27 (Notizen §7), geprueft-Datum
 src/panda_sync/
   sources/paul_login.py             OIDC-Kette, Formularprüfung, Sitzungsnummer → Kontext + Register
   sources/paul_pages.py            Seitentyp und Version, EXAMREGISTRATION, Exportformular, Exportlink
@@ -79,7 +79,7 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
 
 - **Login:** A1 (feste URL aus `rules.py`) → `redirect` → A2 → Formular lesen: Felder genau
   `ReturnUrl`, `CancelUrl`, `Username`, `Password`, `RememberLogin`, `button`,
-  `__RequestVerificationToken`, sonst `paul_login_formular` vor A3 → A3 (`RememberLogin=false`)
+  `__RequestVerificationToken`, sonst `paul_login_form` vor A3 → A3 (`RememberLogin=false`)
   → 302 → A4 → 302 → C1 → `refresh` über `client.ziel(art="refresh")` → C2 `STARTPAGE_DISPATCH`
   → `window.location.href` über `ziel(art="js")` → C2 `MLSSTART`. Die Sitzungsnummer kommt aus
   `ARGUMENTS=-N(\d{15})` im `refresh`-Ziel; `#sessionId` muss gleich sein. Beim Empfang ins
@@ -89,33 +89,33 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
   `-N<Semester-ID>`. `tbsubhead level02` = LV-Nummer und Titel, `level03` = Art, `tbdata` =
   Bezeichnung (`td[2]`, Leerraum normalisiert) und Datum (`td[3]`). Nur Text, keine Links.
   Vollständig ist eine Liste nur mit ≥ 1 erkannter `tbdata`-Zeile. Null Zeilen oder eine
-  unbekannte Zeilenstruktur trotz bekanntem Template → `paul_pruefungen_unbekannt`, Bereich
+  unbekannte Zeilenstruktur trotz bekanntem Template → `paul_exams_unknown`, Bereich
   unvollständig, Bestand bleibt. Ein Leerzustand gilt erst, wenn sein Hinweistext belegt und im
   Parser als Konstante mit Beleg eingetragen ist (O-D3).
 - **Datum (`td[3]`):** `Di, 9. Feb. 2027 00:01-23:59` → Zeitpunkt 00:01–23:59 wie angegeben
   (O11); ohne Uhrzeit → `datum`; `k.Terminbuchung` oder unbekanntes Monatskürzel → `unbekannt`
-  mit `rohtext`, Warnung `paul_datum_unbekannt`. `rohtext` wird immer gesetzt.
+  mit `rohtext`, Warnung `paul_date_unknown`. `rohtext` wird immer gesetzt.
 - **Stundenplan:** C4 einmal → Formular prüfen (`month`-Optionen `Y<jjjj>M<mm>`) → je Zielmonat
-  C5 → `a.img_arrowRight[href*="filetransfer.exe"]` → `merke_link(Herkunft(regel="C5"))`, Link
+  C5 → `a.img_arrowRight[href*="filetransfer.exe"]` → `merke_link(Herkunft(rule="C5"))`, Link
   ins Register → C7 (`inhalt(max_bytes=2 MiB)`, `text/calendar`). `Content-Disposition` wird
-  nie gelesen. Zielmonat nicht angeboten → Monat unvollständig (`paul_monat_fehlt`).
+  nie gelesen. Zielmonat nicht angeboten → Monat unvollständig (`paul_month_missing`).
 - **ICS:** UTF-16LE ohne BOM (BOM toleriert) dekodieren, dann C `events/ics.py`. Gültig nur
   mit `BEGIN/END:VCALENDAR` und `VTIMEZONE` `CampusNetZeit` genau nach Europe/Berlin (STANDARD
-  `-1SU` Okt. 03:00 +0200→+0100, DAYLIGHT `-1SU` März 02:00 +0100→+0200), sonst `ics_zeitzone`
-  bzw. `ics_ungueltig` (H1). `DTSTART`/`DTEND` nur mit `TZID=CampusNetZeit`, andere Formen
-  → `ics_ungueltig`. Kalender ohne VEVENT = legitimer Nullbestand.
+  `-1SU` Okt. 03:00 +0200→+0100, DAYLIGHT `-1SU` März 02:00 +0100→+0200), sonst `ics_timezone`
+  bzw. `ics_invalid` (H1). `DTSTART`/`DTEND` nur mit `TZID=CampusNetZeit`, andere Formen
+  → `ics_invalid`. Kalender ohne VEVENT = legitimer Nullbestand.
 - **Seitentyp (H1):** Jede PAUL-Seite muss ihren Template-Kommentar tragen (`filename:
   exam_registration.htm`, `scheduler_export.htm`, `download_printed_files.htm`), sonst
-  `paul_seite_unbekannt`. `version:` ≠ `14.10.008` → Warnung `paul_version`, kein Abbruch.
+  `paul_page_unknown`. `version:` ≠ `14.10.008` → Warnung `paul_version`, kein Abbruch.
 - **W1:** `table.contenttable`, Kopfzeile mit `strong` (`Wintersemester 2026/27`, `Vorschau
   Sommersemester 2027`), Zeilen `Label | dd.mm.yyyy – dd.mm.yyyy` (`–` oder `-`). Ohne Tabelle,
-  ohne Semesterzeile oder mit unlesbarem Datum → `uniweb_tabelle_unbekannt` (H1). Unbekanntes
+  ohne Semesterzeile oder mit unlesbarem Datum → `uniweb_table_unknown` (H1). Unbekanntes
   Label → `typ: sonstiges`, Warnung. Grenzen der Semester → `state.abrufe["uni-web"]`.
 - **W2:** Panels über den Text von `button.accordion-button` finden („An- und Abmeldephasen für
   Module und Lehrveranstaltungen“, „… für Prüfungen“), Text normalisieren, SHA-256.
   `state.abrufe["uni-web-fristen"] = {sha256, geaendert}`; `geaendert` = erster Lauf mit neuem
-  Hash. Warnung `regeln_pruefen`, solange `geaendert` > `geprueft` der Regeldatei. Button fehlt
-  → Bereich `uni-web:fristen` unvollständig.
+  Hash. Warnung `rules_check`, solange `geaendert` > `geprueft` der Regeldatei. Button fehlt
+  → Bereich `uni-web:deadlines` unvollständig.
 - **Zwei Phasen je Adapter (wie C §2.2, C-10):** `bereite_paul_vor(umgebung, roh, *, jetzt) →
   PaulPlan` bzw. `bereite_uni_web_vor(…) → UniWebPlan` lesen alle Bestände über C `speicher.lese`
   und bilden Termine, Abdeckung, Bereiche, Kennzahlen und State-Abrufe je Datei; sie schreiben
@@ -124,7 +124,7 @@ bilden auf C ab. Semesternamen und -grenzen, ICS-Grundleser und IDs kommen aus C
   State-Abrufe nur für `vollstaendig`, gesperrte Dateien bleiben unberührt. Bis G übergibt
   `synchronisiere` `vollstaendig = plan.vollstaendig`, `loeschen = ∅`: Gelieferte Termine werden
   ergänzt und aktualisiert, nichts wird entfernt. Kennzahlen (`paul_sitzungen_<jjjj>_<mm>`,
-  `paul_pruefungen_<sem>`, `uniweb_zeilen`) gehen als `kennzahl`/`wert` ins Log; H1–H4 und
+  `paul_pruefungen_<sem>`, `uniweb_rows`) gehen als `metric`/`value` ins Log; H1–H4 und
   Erstlauf prüft G zwischen beiden Schritten.
 
 ### 2.2 Schnittstelle zu C (schmal; nach [AP-C.md](AP-C.md) §2.1, Entwurf vom selben Tag)
@@ -135,12 +135,12 @@ D nutzt aus `panda_sync.events` nur dies, und nur in `paul.py`, `uni_web.py`, `p
 |---|---|---|
 | `modell` | `Termin`, `Zeitpunkt`, `Datum`, `Unbekannt`, `Quelle`, `Teilquelle`, `Typ`, `Zuordnung`, `Vorbehalt` | Termine bauen; Invarianten (`verbindlich=False` genau bei `regeln`) prüft C |
 | `zeit` | `aus_ortszeit(naiv, rohtext)`, `ganztags(start, ende_inkl)`, `unbekannt(rohtext)` | CampusNetZeit, PAUL-Datum, Regeln; Zeitumstellung nach §4.3 |
-| `ids` | `paul_sitzung`, `paul_pruefung_vorlaeufig`, `uni_web`, `regel(semester, regel_id, pruefung="<LV>:<Bezeichnung>")` | IDs nach §4.2 (Freitext ohne `:`) |
+| `ids` | `paul_session`, `paul_pruefung_vorlaeufig`, `uni_web`, `rule(semester, regel_id, pruefung="<LV>:<Bezeichnung>")` | IDs nach §4.2 (Freitext ohne `:`) |
 | `ics` | Entfalten, Escapes, Komponenten, `IcsUngueltig` | Grundlage von `paul_ics.py` |
 | `semester` | `Semestergrenze`, `semester_von`, Namen `WS2026-27`/`SS2027` | Zuordnung, Ersatzgrenzen |
 | `abdeckung` | `Intervall`, `GANZ`, `monatsintervalle(monate)` | was ein Lauf vollständig gelesen hat |
 | `zusammenfuehrung` | `fuehre_zusammen(bestand, neu, abdeckung, abgeloest=∅)` | nur Gedecktes und Freigegebenes ersetzen; D übergibt `abgeloest = ∅` (erst die Umschlüsselung nach O5 braucht es) |
-| `speicher` (C-9) | `lese(ablage, schluessel, pfad) → Bestand(zustand, termine)`, `schreibe(ablage, register, schluessel, pfad, termine)` | maßgeblich ist `state/termine/<schlüssel>.json`, `data/` wird daraus neu geschrieben; `gesperrt` → Datei unberührt, Bereich unvollständig |
+| `speicher` (C-9) | `lese(ablage, schluessel, pfad) → Bestand(status, termine)`, `schreibe(ablage, register, schluessel, pfad, termine)` | maßgeblich ist `state/termine/<schlüssel>.json`, `data/` wird daraus neu geschrieben; `gesperrt` → Datei unberührt, Bereich unvollständig |
 
 Schlüssel und Dateien: `allgemein-<sem>` → `data/<sem>/allgemein/termine.json` (PAUL-Prüfungen,
 Uni-Web, Regeln; gemeinsam mit C's PANDA-Terminen ohne Kurs), `stundenplan-<sem>` →
@@ -181,12 +181,12 @@ regeln:
     vorbehalt: stichtag-unklar
 ```
 
-Bezüge: `semester.beginn|ende`, `vorlesungszeit.beginn`, `<regel>.beginn|ende` (auch
+Bezüge: `semester.beginn|ende`, `vorlesungszeit.beginn`, `<rule>.beginn|ende` (auch
 `@folgesemester`), `pruefungstermin`; dazu `nter_wochentag` (`n: -1` = letzter) und
 `wochentag_folgewoche` (D-7). Die KW-Sommerfrist endet am letzten Mittwoch im Juni.
-Unbekannte Schlüssel, doppelte IDs, Zyklen → `regeln_ungueltig`, Bereich `regeln`
+Unbekannte Schlüssel, doppelte IDs, Zyklen → `rules_invalid`, Bereich `regeln`
 unvollständig. Fehlt einer Regel ein Pflichtbezug (z. B. `vorlesungszeit.beginn` ohne Uni-Web),
-wird das Semester nicht teilweise geschrieben: Warnung `regel_bezug_fehlt`, Bereich
+wird das Semester nicht teilweise geschrieben: Warnung `rule_reference_missing`, Bereich
 `regeln:<sem>` unvollständig, `regeln` fehlt für diese Datei in der Abdeckung, der Bestand
 bleibt ganz. Kein Pflichtbezug ist das Prüfungsdatum: ohne Datum gibt es keine T−2-Frist (§3.1).
 
@@ -211,10 +211,10 @@ ohne Navigation, Kontaktboxen und E-Mail-Adressen. Varianten werden von Hand abg
 
 ### 2.4 Neue Fehlercodes
 
-`paul_login_formular`, `paul_login_kette`, `paul_seite_unbekannt`, `paul_version`,
-`paul_monat_fehlt`, `paul_datum_unbekannt`, `paul_pruefungen_unbekannt`, `paul_pruefung_id_kollision`, `ics_ungueltig`,
-`ics_zeitzone`, `uniweb_tabelle_unbekannt`, `fristen_seite_unbekannt`, `regeln_pruefen`,
-`regeln_ungueltig`, `regeln_fehlen`, `regel_bezug_fehlt`, `semestergrenzen_ersatz`.
+`paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`,
+`paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_invalid`,
+`ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`,
+`rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback`.
 
 ## 3. Schritte (Test zuerst; je Schritt ein Conventional Commit im Worktree)
 
@@ -225,53 +225,53 @@ Vorher (D52): C und E sind auf `main` gemergt; Branch auf aktuellem `main`; `git
 |---|---|---|
 | 1 | Fixtures erzeugen (§2.3); `test_fixtures_anonymous.py`: jede Ziffernfolge ≥ 12 ist `0{14}1` oder `999\d{12}`; kein `filetransfer.exe?` außer `{{FILETRANSFER}}`; keine `mailto:`; keine `-N` mit 15 Ziffern außer der anonymen; Template-Kommentare vorhanden; das A2-Fixture trägt die Markierung „rekonstruiert“ | `uv run pytest tests/test_fixtures_anonymous.py -q` → grün; `grep -rniFf .local/agents/commit-denylist.txt tests/fixtures/` → leer; `git add tests/fixtures && .githooks/pre-commit` → Exit 0 |
 | 2 | `deadlines/holidays.py`: Feiertage 2024, 2026, 2027 als Liste; `naechster_werktag` für Sa, So, Ostermontag | `uv run pytest tests/deadlines/test_holidays.py -q` → grün; 2026-08-15 → 2026-08-17, 2024-04-01 → 2024-04-02 |
-| 3 | `deadlines/rule_file.py` und `config/fristen-regeln.yaml`; `uv add pyyaml==<aktuell, Wheel cp314>` | `uv run pytest tests/deadlines/test_rule_file.py -q` → grün: echte Datei lädt, jeder `uhrzeiten`-Eintrag hat `beleg`; unbekannter Schlüssel, nur eine Uhrzeit, fehlender Beleg, doppelte ID, Zyklus → `regeln_ungueltig` |
+| 3 | `deadlines/rule_file.py` und `config/deadline-rules.yaml`; `uv add pyyaml==<aktuell, Wheel cp314>` | `uv run pytest tests/deadlines/test_rule_file.py -q` → grün: echte Datei lädt, jeder `uhrzeiten`-Eintrag hat `beleg`; unbekannter Schlüssel, nur eine Uhrzeit, fehlender Beleg, doppelte ID, Zyklus → `rules_invalid` |
 | 4 | `deadlines/calculation.py` (T-13) | `uv run pytest tests/deadlines/test_calculation.py -q` → grün mit den Werten aus §4 „Regeln“ |
 | 5 | `uni_web_pages.py` mit `beautifulsoup4` (`uv add`, falls B noch fehlt); Namen aus `Wintersemester 2026/27`, `Vorschau Sommersemester 2027`, `WS 2026/27` über C `semester` | `uv run pytest tests/sources/test_uni_web_pages.py -q` → WS 2026/27 und SS 2027 mit je 3 bzw. 2 Zeilen; `–` und `-`; kaputtes Datum, fehlende Tabelle → Fehler; W2-Hash ändert sich nur mit Panel 4/5 |
 | 6 | `sources/paul_ics.py` auf C `events/ics.py` | `uv run pytest tests/sources/test_paul_ics.py -q` → 12 Sitzungen mit `LOCATION`; gefaltete Zeile, Escapes, BOM; leerer Kalender = 0; fremde `VTIMEZONE`, `TZID` ≠ CampusNetZeit, fehlendes `END:VCALENDAR` → Fehler |
-| 7 | `sources/paul_pages.py` (`beautifulsoup4`, Namen über C `semester`) | `uv run pytest tests/sources/test_paul_pages.py -q` → 8 Prüfungen unter 6 LVs, 4 mit `k.Terminbuchung`; Semesteroptionen mit `selected`; Exportformular, Exportlink; in keinem Ergebnis ein `REGEXAM`-, `EXAMUNREG`- oder `EXAMDETAILS`-Link; doppelte Bezeichnung je LV → `paul_pruefung_id_kollision`; Tabelle ohne `tbdata` und bekanntes Template mit fremder Zeilenstruktur → `paul_pruefungen_unbekannt` |
+| 7 | `sources/paul_pages.py` (`beautifulsoup4`, Namen über C `semester`) | `uv run pytest tests/sources/test_paul_pages.py -q` → 8 Prüfungen unter 6 LVs, 4 mit `k.Terminbuchung`; Semesteroptionen mit `selected`; Exportformular, Exportlink; in keinem Ergebnis ein `REGEXAM`-, `EXAMUNREG`- oder `EXAMDETAILS`-Link; doppelte Bezeichnung je LV → `paul_exam_id_collision`; Tabelle ohne `tbdata` und bekanntes Template mit fremder Zeilenstruktur → `paul_exams_unknown` |
 | 8 | `sources/paul_login.py` und `tests/helpers/paul_mock.py` (D51). Dispatch über den Erweiterungspunkt in `testserver.py`: `route_funktion(fn)`, `fn(Aufzeichnung) → Route | None`, vor den festen Routen gefragt. Wie AP-E §2 („Route als Funktion der Anfrage“); E merged nach D52 zuerst und baut ihn, D nutzt ihn und ergänzt höchstens, was fehlt. Unterklasse allein reicht nicht, weil `_bearbeite` die Routen im inneren Handler sucht | `uv run pytest tests/sources/test_paul_login.py -q` → Requestfolge genau A1, A2, A3, A4, C1, C2, C2; Fälle aus §4 „Login“ |
 | 9 | `paul.py`, `uni_web.py`: `bereite_*_vor`/`schreibe_*`, Abbildung auf C, Teilquellen, Bereiche, T−2, LV-Zuordnung, State | `uv run pytest tests/sources/test_paul_source.py tests/sources/test_uni_web_source.py -q` → grün; `bereite_*_vor` schreibt nichts (Verzeichnis-Hash gleich); State-Kopie und `data/` byte-gleich |
-| 10 | Ende-zu-Ende über die CLI im Unterprozess gegen den Mock, mit Secret-Scan (Hilfen aus AP A Schritt 9) | `uv run pytest tests/sources/test_end_to_end_d.py -q` → `--quelle uni-web` Exit 0; `--quelle paul` Exit 0; Fälle aus §4 „S3“ und „Bereiche“ |
+| 10 | Ende-zu-Ende über die CLI im Unterprozess gegen den Mock, mit Secret-Scan (Hilfen aus AP A Schritt 9) | `uv run pytest tests/sources/test_end_to_end_d.py -q` → `--source uni-web` Exit 0; `--source paul` Exit 0; Fälle aus §4 „S3“ und „Bereiche“ |
 | 11 | Gesamtsuite, Architektur, Doku | `uv run pytest -q` → grün ohne Netz; `tests/test_architecture.py` unverändert grün; README-Abschnitt Regeldatei; Notizen §1 PAUL/Uni-Web und §7 auf diesen Plan verwiesen |
 
 ## 4. Abbildung Spec und Policy → Tests
 
 Δ0 wie in AP A: Testserver und Transportzähler unverändert. „Nie gesendet“ heißt hier stärker:
-Der Adapter versucht es nicht (keine Logzeile mit `policy_verboten`).
+Der Adapter versucht es nicht (keine Logzeile mit `policy_forbidden`).
 
 | Garantie / Regel | Testfall (D) | Erwartung |
 |---|---|---|
 | S1, Policy §2.3–§2.5 | ganzer PAUL- und Uni-Web-Lauf gegen den Mock | jede Aufzeichnung trägt eine Regel aus A1–A4, C1–C5, C7, W1, W2; Reihenfolge wie §2.1 |
 | §2.4 Verbote, N-51 | Fixtures enthalten Links auf `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS`, `COURSEDETAILS`, `LOGOUT`, `MONTH`, `SCHEDULER`, `ACTION` | kein Request dorthin, keine Ablehnung im Log, kein gemerkter Link |
 | C6, O6 | Lauf mit Prüfungsliste | kein `COURSEDETAILS`; LV-Fristen nur aus Regeln |
-| C7 Herkunft | C7 mit Link aus einem anderen Lauf bzw. ohne C5 | `herkunft_fehlt`, Δ0 |
-| N-18, D-5 (T-26) | A3 → 200 mit Formular; A3-Timeout; danach W1 | ein A3, kein zweiter; `login_fehlgeschlagen`, Exit 1; W1 `lauf_abgebrochen` |
-| Login-Kette | A2 mit Zusatzfeld; A1 Netzfehler; C1 ohne `refresh`; `#sessionId` ≠ `refresh` | kein A3, `paul_login_formular`; PAUL unvollständig ohne Abbruch; `paul_login_kette` |
+| C7 Herkunft | C7 mit Link aus einem anderen Lauf bzw. ohne C5 | `origin_missing`, Δ0 |
+| N-18, D-5 (T-26) | A3 → 200 mit Formular; A3-Timeout; danach W1 | ein A3, kein zweiter; `login_failed`, Exit 1; W1 `run_halted` |
+| Login-Kette | A2 mit Zusatzfeld; A1 Netzfehler; C1 ohne `refresh`; `#sessionId` ≠ `refresh` | kein A3, `paul_login_form`; PAUL unvollständig ohne Abbruch; `paul_login_chain` |
 | §3 frischer Login | A3-Body | `RememberLogin=false` genau einmal; kein Cookie in `state/`, `logs/`, `data/` |
 | S3, spec.md §2.3, §7.1 (T-05) | Sitzungsnummer, `cnsc`, Token, `code`, `session_state`, Exportlink, `Content-Disposition` mit Sitzungsnummer, synthetisch | kein Treffer (roh, URL, Base64, Hex, HTML) in Logs, State, Ablage, Dateinamen, stdout/stderr; Termine ohne `url` |
 | §4.2 IDs (T-12) | Prüfungs- und ICS-Fixture | `paul:sitzung:<UID>`; `paul:pruefung:<LV>:<Bezeichnung>` + `id-vorlaeufig`; `uni-web:WS2026-27:vorlesungszeit`; `regeln:WS2026-27:pruefung-abmeldung:<prüfungs-id>` |
 | §4.2 Zuordnung, O7 | `kurs.json` mit eindeutigem, doppeltem und fehlendem LV-Treffer; gleicher Titel | `kurs` + `sicher` nur beim eindeutigen; sonst `offen`; nie über Titel |
-| §4.3 (T-11) | ICS mit 25.10.2026 02:30 und 28.03.2027 02:30; `00:01-23:59`; `k.Terminbuchung`; fremde Zeitzone | `mehrdeutig: true` bzw. `unbekannt` (über C); Zeitpunkt wie angegeben; `unbekannt` + `rohtext`; `ics_zeitzone`, Monat unvollständig |
+| §4.3 (T-11) | ICS mit 25.10.2026 02:30 und 28.03.2027 02:30; `00:01-23:59`; `k.Terminbuchung`; fremde Zeitzone | `mehrdeutig: true` bzw. `unbekannt` (über C); Zeitpunkt wie angegeben; `unbekannt` + `rohtext`; `ics_timezone`, Monat unvollständig |
 | E4 Stundenplan | ICS Oktober 2026 | `stundenplan.json` mit 12 Sitzungen, `ort` = `LOCATION`, `typ: veranstaltung`, `zuordnung: offen` |
-| §5.3 Monate | Lauf am 2026-10-27, Grenzen aus State bzw. ohne State; `loeschen = {paul-ics}` | C5 für `Y2026M10` … `Y2027M03`; ohne State Warnung `semestergrenzen_ersatz`, gleiche Monate; September-Bestand bleibt (nicht gedeckt) |
+| §5.3 Monate | Lauf am 2026-10-27, Grenzen aus State bzw. ohne State; `loeschen = {paul-ics}` | C5 für `Y2026M10` … `Y2027M03`; ohne State Warnung `semester_boundaries_fallback`, gleiche Monate; September-Bestand bleibt (nicht gedeckt) |
 | §5.3 Prüfungen | Optionen SS 2027 (später), WS 2026/27 (gewählt), SS 2026 (früher) | C3 ohne und mit `-N<SS-2027-ID>`; kein C3 für SS 2026; SS-2026-Bestand bleibt |
 | §5.1 Bereiche (H1) | ein Monat liefert Login-Seite, einer leeres ICS; Prüfungsseite ohne Template-Kommentar | nur dieser Monat unvollständig, Exit 1, andere Monate geschrieben; leerer Monat vollständig mit 0; Prüfungsbestand unverändert |
-| §5.1, §7.2 Nullbestand, O-D3 | Bestand mit 3 Prüfungen; dann Liste mit 0 Zeilen; dann bekanntes Template mit unbekannter Zeilenstruktur; jeweils mit `loeschen` = alle | beide Male `paul_pruefungen_unbekannt`, Exit 1, alle 3 Prüfungen und ihre T−2-Fristen bleiben |
+| §5.1, §7.2 Nullbestand, O-D3 | Bestand mit 3 Prüfungen; dann Liste mit 0 Zeilen; dann bekanntes Template mit unbekannter Zeilenstruktur; jeweils mit `loeschen` = alle | beide Male `paul_exams_unknown`, Exit 1, alle 3 Prüfungen und ihre T−2-Fristen bleiben |
 | §3.1 Regeln (T-13) | Regeldatei, W1-Fixture, Prüfung am 09.02.2027 | WS 26/27: LV-Phase 1 2026-08-17T08:00+02:00–2026-09-15T23:59+02:00 (Samstag verschoben); Phase 2 2026-10-01T08:00+02:00–2026-10-31T23:59+01:00; LV-Abmeldung `datum` 2026-12-31, KW 2027-03-31; Prüfungsanmeldung 2026-10-22T00:01+02:00–2026-11-26T23:59+01:00, KW bis 2027-01-13T23:59+01:00; Phase 2 2027-03-01T00:01+01:00–2027-03-12T23:59+01:00; Abmeldung `datum` 2027-02-07, `stichtag-unklar` |
 | §3.1 Feiertag, Folgesemester | SS 2024 synthetisch; SS 2027 | LV-Phase 2 SS 2024 ab 2024-04-02T08:00+02:00 (Ostermontag); SS-2027-Phase 2 `datum` 2027-08-30 (15.08.2027 Sonntag → 16.08. + 14 Tage) bis 2027-09-10 |
 | N8, Uhrzeit mit Beleg | SS 2027 mit der Start-Regeldatei | LV-Phase 1 2027-02-15T08:00+01:00–2027-03-15T23:59+01:00 (Beleg SS); Prüfungsanmeldung `datum` 2027-04-22–2027-05-27, KW `datum` bis 2027-06-30 (kein Beleg für SS 2027) |
 | §3.1 KW-Sommerfrist | SS 2026, 2027, 2028, 2029 | letzter Mittwoch im Juni: 24., 30., 28., 27.; stets unverbindlich, ohne ergänzte Uhrzeit |
-| H1 Zeitzonenübergänge | CampusNetZeit mit zusätzlichem STANDARD-/DAYLIGHT-RDATE, EXDATE oder EXRULE | `ics_zeitzone`, nur dieser Monat unvollständig; Bestand bleibt, gültige Monate laufen weiter |
-| H1 Quell-IDs | U+200B in Prüfungsbezeichnung bzw. ICS-UID; andere Liste/anderer Monat gültig | enger Bereichsfehler `paul_pruefungen_unbekannt` bzw. `ics_ungueltig`; keine Abruf-/Löschfreigabe für den betroffenen Bereich, alte Daten und T−2 bleiben |
+| H1 Zeitzonenübergänge | CampusNetZeit mit zusätzlichem STANDARD-/DAYLIGHT-RDATE, EXDATE oder EXRULE | `ics_timezone`, nur dieser Monat unvollständig; Bestand bleibt, gültige Monate laufen weiter |
+| H1 Quell-IDs | U+200B in Prüfungsbezeichnung bzw. ICS-UID; andere Liste/anderer Monat gültig | enger Bereichsfehler `paul_exams_unknown` bzw. `ics_invalid`; keine Abruf-/Löschfreigabe für den betroffenen Bereich, alte Daten und T−2 bleiben |
 | N8, §3.1 | Regeln ohne Uhrzeit; Prüfung mit `k.Terminbuchung` | `datum` ohne Uhrzeit; keine T−2-Frist |
-| Garantie 5, fehlender Bezug | Bestand mit `regeln:<sem>:…`-Terminen; dann Regel mit `vorlesungszeit.beginn`, Lauf ohne Uni-Web-Grenzen, `loeschen` = alle | `regel_bezug_fehlt`, `regeln:<sem>` unvollständig, Exit 1; alle Regeltermine des Semesters bleiben unverändert |
+| Garantie 5, fehlender Bezug | Bestand mit `regeln:<sem>:…`-Terminen; dann Regel mit `vorlesungszeit.beginn`, Lauf ohne Uni-Web-Grenzen, `loeschen` = alle | `rule_reference_missing`, `regeln:<sem>` unvollständig, Exit 1; alle Regeltermine des Semesters bleiben unverändert |
 | §3.1 Semester | W1 mit Vorschau SS 2027 bzw. ohne | Regeln für WS 26/27 und SS 2027 bzw. nur WS 26/27 |
 | D-6a, Garantie 5 | PAUL-Lauf, danach Uni-Web-Lauf, beide mit `loeschen` = alle; dann entfällt eine Prüfung | T−2-Frist bleibt nach dem Uni-Web-Lauf; nach dem nächsten PAUL-Lauf ist sie weg, die Semesterregeln bleiben |
 | C-10 Freigabe | Monat mit 12 Sitzungen im Bestand, neuer Export mit 10; einmal `loeschen = ∅` (wie bis G), einmal `{paul-ics}`; dasselbe für Prüfungen und Regeln | ohne Freigabe 12 bleiben (10 aktualisiert), mit Freigabe genau 10; Erstlauf entfernt nichts |
-| C-9 Bestand | `stundenplan-<sem>` in `state/termine/` gültig, `data/…/stundenplan.json` lokal geändert bzw. gelöscht; State-Kopie mit ungültigem Datensatz | `data/` aus der State-Kopie neu geschrieben (Garantie 4); ungültig → `termine_bestand_ungueltig`, beide Dateien unverändert, Bereich unvollständig |
+| C-9 Bestand | `stundenplan-<sem>` in `state/termine/` gültig, `data/…/stundenplan.json` lokal geändert bzw. gelöscht; State-Kopie mit ungültigem Datensatz | `data/` aus der State-Kopie neu geschrieben (Garantie 4); ungültig → `events_inventory_invalid`, beide Dateien unverändert, Bereich unvollständig |
 | D21, D-3 | alle Regeltermine; alle PAUL-Termine | `verbindlich: false`, `quelle: regeln`, `geltungsbereich` gesetzt; PAUL `true` |
-| §3 Uni-Web, W2 | Panel 5 geändert, `geprueft` älter; Panel 1 geändert; Button fehlt | Warnung `regeln_pruefen` in jedem Lauf bis `geprueft` neuer ist; keine Warnung; `uni-web:fristen` unvollständig |
+| §3 Uni-Web, W2 | Panel 5 geändert, `geprueft` älter; Panel 1 geändert; Button fehlt | Warnung `rules_check` in jedem Lauf bis `geprueft` neuer ist; keine Warnung; `uni-web:deadlines` unvollständig |
 | §6 `--dry-run` | ganzer Lauf | `data/` und `state/` unverändert, geplante Operationen geloggt |
 | D22, D-4 | Lauf an einem Mittwoch | läuft wie sonntags |
 
@@ -310,8 +310,8 @@ Der Adapter versucht es nicht (keine Logzeile mit `policy_verboten`).
 - Im Ende-zu-Ende-Test ist die Requestliste genau die erwartete; kein Request auf einen
   verbotenen `PRGNAME`; höchstens ein A3.
 - Fixtures bestehen `test_fixtures_anonymous.py`, Denylist-Grep und Pre-Commit-Hook ohne `--no-verify`.
-- `config/fristen-regeln.yaml` ergibt für WS 26/27 die Beispieldaten (Notizen §7).
-- Commits nach Conventional Commits (`feat(paul):`, `feat(uni-web):`, `feat(fristen):`, `test:`,
+- `config/deadline-rules.yaml` ergibt für WS 26/27 die Beispieldaten (Notizen §7).
+- Commits nach Conventional Commits (`feat(paul):`, `feat(uni-web):`, `feat(deadlines):`, `test:`,
   `docs:`) mit Attributionszeile; `.local/agents/plan.md` aktualisiert; Notizen §1 PAUL/Uni-Web
   und §7 auf diesen Plan verwiesen.
 
@@ -324,7 +324,7 @@ Die Umsetzung nutzt C und den aus E vorhandenen Erweiterungspunkt: Routenwerte k
 Bis AP G übergeben die produktiven Adapter keine Löschfreigaben. Die freigegebene Übergabe
 liefert einen staged Snapshot; Commit und Merge erfolgen ausschließlich beim Hauptagenten.
 
-Fixture-Provenienz: `pruefungen.html` aus dem redigierten Prüfungs-HAR, Eintrag 3;
+Fixture-Provenienz: `exams.html` aus dem redigierten Prüfungs-HAR, Eintrag 3;
 C4-/C5-Teile und `oktober.ics` aus `paul_cal_export.har`, Einträge 58/67/83. C4 bewahrt das
 relative Formularziel und die `week`-Auswahlstruktur. Namen, LV-/Semesterwerte, Räume und
 UIDs sind synthetisch ersetzt. C1/Dispatch sind synthetisch minimierte Weiterleitungsfixtures nach dem
@@ -379,7 +379,7 @@ unveränderte Unverbindlichkeit.
 
 D-R2: CampusNetZeit akzeptiert ausschließlich die unterstützten RRULE-Übergänge und
 beschreibende Metadaten. Zusätzliche `RDATE`-/`EXDATE`-/`EXRULE`-Definitionen und unbekannte
-Observanz-Eigenschaften werden als `ics_zeitzone` abgewiesen.
+Observanz-Eigenschaften werden als `ics_timezone` abgewiesen.
 `test_nicht_unterstuetzte_uebergangseigenschaften_abgewiesen` prüft STANDARD und DAYLIGHT
 gegen das unveränderte beobachtete Kalenderfixture;
 `test_zusaetzlicher_zeitzonenuebergang_blockiert_nur_betroffenen_monat` prüft Bestandserhalt,
