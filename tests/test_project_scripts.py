@@ -1,4 +1,4 @@
-"""Every console script in pyproject.toml points to an importable callable."""
+"""Every workspace member has a pyproject.toml; every console script points to an importable callable."""
 
 import importlib
 import tomllib
@@ -6,8 +6,43 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
+from helpers.paths import ROOT
+
+
+def member_directories(root: Path) -> list[Path]:
+    return sorted(p for base in ("packages", "services") for p in (root / base).iterdir() if p.is_dir())
+
+
+def members_without_pyproject(root: Path) -> list[str]:
+    return [p.relative_to(root).as_posix() for p in member_directories(root) if not (p / "pyproject.toml").is_file()]
+
+
+SCRIPTS = {name: target
+           for member in member_directories(ROOT) if (member / "pyproject.toml").is_file()
+           for name, target in tomllib.loads((member / "pyproject.toml").read_text(encoding="utf-8"))
+           ["project"].get("scripts", {}).items()}
+
+
+def test_root_is_a_virtual_workspace_over_packages_and_services():
+    root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "project" not in root
+    assert root["tool"]["uv"]["workspace"]["members"] == ["packages/*", "services/*"]
+
+
+def test_every_member_directory_has_a_pyproject():
+    assert len(member_directories(ROOT)) == 4
+    assert members_without_pyproject(ROOT) == []
+
+
+def test_member_directory_without_pyproject_is_reported(tmp_path):
+    for rel in ("packages/core/pyproject.toml", "services/sync/pyproject.toml", "services/new/Dockerfile"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("", encoding="utf-8")
+    assert members_without_pyproject(tmp_path) == ["services/new"]
+
+
+def test_console_scripts_of_the_workspace():
+    assert set(SCRIPTS) == {"upb-sync", "encode-videos", "initialize-storage"}
 
 
 @pytest.mark.parametrize("name", sorted(SCRIPTS))

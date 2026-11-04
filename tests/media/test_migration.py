@@ -12,13 +12,13 @@ from urllib.parse import urlsplit
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import range_route
 from helpers.policy_cases import V, V1_URL
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import load
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.media.download import Loader
-from panda_sync.net.response import Reply
-from panda_sync.net.context import Origin
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import load
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_core.media.download import Loader
+from upb_sync_core.net.response import Reply
+from upb_sync_core.net.context import Origin
+from upb_sync.sources.base import Environment
 
 
 def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips, monkeypatch):

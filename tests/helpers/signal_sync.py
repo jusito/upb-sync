@@ -17,11 +17,11 @@ sys.path.insert(0, os.environ["SIGNAL_TEST_PATH"])  # tests/, for the helpers
 
 from helpers.policy_cases import P7_URL, base  # noqa: E402
 from helpers.testserver import RedirectingTransport  # noqa: E402
-from panda_sync import cli  # noqa: E402
-from panda_sync.media import Kind, MediaLink, process  # noqa: E402
-from panda_sync.net.transport import Transport  # noqa: E402
-from panda_sync.run import Area, AreaStatus  # noqa: E402
-from panda_sync.storage import lock, state  # noqa: E402
+from upb_sync import cli  # noqa: E402
+from upb_sync.media import Kind, MediaLink, process  # noqa: E402
+from upb_sync_core.net.transport import Transport  # noqa: E402
+from upb_sync_core.run import Area, AreaStatus  # noqa: E402
+from upb_sync_core.storage import lock, state  # noqa: E402
 
 ROOT = Path(os.environ["PANDA_ROOT"])
 _connect = socket.socket.connect

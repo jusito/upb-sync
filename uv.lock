@@ -2,6 +2,17 @@ version = 1
 revision = 5
 requires-python = "==3.14.*"
 
+[manifest]
+members = [
+    "upb-sync",
+    "upb-sync-core",
+    "upb-sync-encode-videos",
+    "upb-sync-util",
+]
+
+[manifest.dependency-groups]
+dev = [{ name = "pytest", specifier = "==9.1.1" }]
+
 [[package]]
 name = "anyio"
 version = "4.15.1"
@@ -111,33 +122,6 @@ wheels = [
 ]
 
 [[package]]
-name = "panda-sync"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "beautifulsoup4" },
-    { name = "httpx" },
-    { name = "pyyaml" },
-    { name = "yt-dlp" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "beautifulsoup4", specifier = "==4.15.0" },
-    { name = "httpx", specifier = "==0.28.1" },
-    { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "yt-dlp", specifier = "==2026.10.26" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = "==9.1.1" }]
-
-[[package]]
 name = "pluggy"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -214,6 +198,54 @@ sdist = { url = "https://files.pythonhosted.org/packages/f6/cc/6253133b5bb138fc3
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8", size = 45571, upload-time = "2026-07-02T08:40:04.659Z" },
 ]
+
+[[package]]
+name = "upb-sync"
+version = "0.1.0"
+source = { editable = "services/sync" }
+dependencies = [
+    { name = "pyyaml" },
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pyyaml", specifier = "==6.0.3" },
+    { name = "upb-sync-core", editable = "packages/core" },
+]
+
+[[package]]
+name = "upb-sync-core"
+version = "0.1.0"
+source = { editable = "packages/core" }
+dependencies = [
+    { name = "beautifulsoup4" },
+    { name = "httpx" },
+    { name = "yt-dlp" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "beautifulsoup4", specifier = "==4.15.0" },
+    { name = "httpx", specifier = "==0.28.1" },
+    { name = "yt-dlp", specifier = "==2026.10.26" },
+]
+
+[[package]]
+name = "upb-sync-encode-videos"
+version = "0.1.0"
+source = { editable = "services/encode-videos" }
+dependencies = [
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
+
+[[package]]
+name = "upb-sync-util"
+version = "0.1.0"
+source = { editable = "services/util" }
 
 [[package]]
 name = "yt-dlp"

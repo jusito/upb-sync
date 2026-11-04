@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote
 
-from panda_sync.output.errors import ErrorCode as F
-from panda_sync.net.context import Origin, Context, Role, Provenance
+from upb_sync_core.output.errors import ErrorCode as F
+from upb_sync_core.net.context import Origin, Context, Role, Provenance
 
 P = "https://panda.uni-paderborn.de"
 V = "https://videos.uni-paderborn.de"

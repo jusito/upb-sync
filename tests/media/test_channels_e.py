@@ -6,10 +6,10 @@ import secrets
 from pathlib import Path
 from urllib.parse import quote
 import pytest
-from tests.secret.test_channels import Scanner, _variants, _hit
-from panda_sync.storage.storage import Storage, SecretInOutput
-from panda_sync.storage.state import State
-from panda_sync.media.download import Loader
+from secret.test_channels import Scanner, _variants, _hit
+from upb_sync_core.storage.storage import Storage, SecretInOutput
+from upb_sync_core.storage.state import State
+from upb_sync_core.media.download import Loader
 from helpers.media_routes import range_route
 from helpers.policy_cases import P7_URL
 from urllib.parse import urlsplit
@@ -45,12 +45,12 @@ def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr
     """M15 (plan Medien-zweistufig §8): synthetic secrets in URLs, headers and errors of the sync."""
     import io
     from helpers.policy_cases import P, V, V1_URL
-    from panda_sync.output.log import Log
-    from panda_sync.secret.register import SecretRegister
-    from panda_sync.media import Kind, MediaLink, process
-    from panda_sync.media.encoding_service import Service
-    from panda_sync.net.context import Origin
-    from panda_sync.sources.base import Environment
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync.media import Kind, MediaLink, process
+    from upb_sync_encode_videos.encoding_service import Service
+    from upb_sync_core.net.context import Origin
+    from upb_sync.sources.base import Environment
 
     key, token, head, error = ("Synthetic" + secrets.token_hex(8) for _ in range(4))
     for s in (key, token, head, error):
@@ -96,7 +96,7 @@ def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr
 
 
 def test_ytdlp_warnings_and_exceptions_discard_urls(net, capsys):
-    from panda_sync.net.ytdlp import PandaYoutubeDL
+    from upb_sync_core.net.ytdlp import PandaYoutubeDL
 
     secret = secrets.token_hex(16)
     net.register.remember(secret)

@@ -4,9 +4,9 @@ import re
 from pathlib import Path
 
 from output.test_pilot_report import full_evidence
-from panda_sync.output.errors import ErrorCode
-from panda_sync.output.log import _SEVERITIES, CHECKER
-from panda_sync.output.pilot_report import evaluate
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.log import _SEVERITIES, CHECKER
+from upb_sync_core.output.pilot_report import evaluate
 
 SPEC = (Path(__file__).resolve().parents[1] / "docs/spec.md").read_text(encoding="utf-8")
 SECTION = SPEC.split("### 7.3 ", 1)[1].split("\n## ", 1)[0]

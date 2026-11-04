@@ -1,0 +1,42 @@
+"""Protocol `Source` and the environment every adapter receives (plan §2.2)."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.log import Log
+from upb_sync_core.secret.register import SecretRegister
+from upb_sync_core.secret.credentials import Credentials
+from upb_sync_core.run import Area, AreaStatus
+from upb_sync_core.net.client import PolicyClient
+from upb_sync_core.net.context import Context
+
+
+@dataclass
+class Environment:
+    client: PolicyClient
+    context: Context
+    storage: Storage
+    log: Log
+    register: SecretRegister  # Adapters register sesskey, tokens and the PAUL session on receipt
+    dry_run: bool
+    credentials: Credentials | None = None
+
+
+class Source(Protocol):
+    name: str
+    needs_credentials: bool
+
+    def sync(self, environment: Environment) -> list[Area]: ...
+
+
+class EmptySource:
+    """Adapter without implementation: reports its area as incomplete (plan A-5)."""
+
+    name = ""
+    needs_credentials = False
+
+    def sync(self, environment: Environment) -> list[Area]:
+        environment.log.event(level="warning", source=self.name, error=ErrorCode.NOT_IMPLEMENTED)
+        return [Area(self.name, AreaStatus.INCOMPLETE, ErrorCode.NOT_IMPLEMENTED)]

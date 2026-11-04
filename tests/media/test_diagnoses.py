@@ -6,14 +6,14 @@ import httpx
 import pytest
 
 from helpers.policy_cases import P7_URL, V1_URL, V
-from panda_sync.storage.storage import Storage, SecretInOutput
-from panda_sync.output.errors import ErrorCode
-from panda_sync.secret.register import MAX_PENDING
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.media.download import MediaError
-from panda_sync.media.vimp import prepare
-from panda_sync.net.response import NetError
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage, SecretInOutput
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.secret.register import MAX_PENDING
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_core.media.download import MediaError
+from upb_sync.media.vimp import prepare
+from upb_sync_core.net.response import NetError
+from upb_sync.sources.base import Environment
 
 
 def _environment(net, tmp_path):
@@ -151,8 +151,8 @@ def test_net_phase_class_and_request_counter(net, tmp_path, monkeypatch, phase, 
 
 
 def test_secret_in_file_entry_prevents_replace(net, tmp_path):
-    from panda_sync.storage.state import State
-    from panda_sync.media.download import Download, Loader
+    from upb_sync_core.storage.state import State
+    from upb_sync_core.media.download import Download, Loader
 
     u = _environment(net, tmp_path)
     destination = tmp_path / 'data/safe.txt'
@@ -190,8 +190,8 @@ def test_media_boundaries_correlate_download_and_late_encoding(net, tmp_path, mo
     from contextlib import contextmanager
     from helpers.media_routes import range_route
     from urllib.parse import urlsplit
-    from panda_sync.media import encoding_service
-    from panda_sync.net.subprocesses import FfmpegError
+    from upb_sync_encode_videos import encoding_service
+    from upb_sync_core.net.subprocesses import FfmpegError
 
     url = urlsplit(P7_URL)
     net.server.routes[('GET', url.hostname, url.path)] = range_route(b'video')
@@ -273,7 +273,7 @@ def test_secret_reasons_reach_jsonl_and_stderr_with_cmid(net, tmp_path, kind, co
 
 @pytest.mark.parametrize('comparison', [None, 'synthetic-private-diagnostic-text'])
 def test_legacy_secret_error_without_free_diagnosis_pass_on(net, tmp_path, monkeypatch, comparison):
-    from panda_sync.media.download import Loader
+    from upb_sync_core.media.download import Loader
 
     def error(*args, **kwargs):
         if comparison is None:
@@ -323,7 +323,7 @@ def test_redirect_cause_without_location_or_status_in_the_error_line(net, tmp_pa
 def test_file_class_instead_of_a_secret_name(net, tmp_path, kind, klass):
     from helpers.policy_cases import P
     from urllib.parse import urlsplit
-    from panda_sync.net.context import Origin
+    from upb_sync_core.net.context import Origin
 
     name = 'synthetic-file-name-secret'
     url = P + f'/pluginfile.php/55/mod_resource/content/0/{name}.' + ('docx' if kind == Kind.FILE else 'mp4')
@@ -350,8 +350,8 @@ def test_moodle_page_in_a_folder_is_an_incomplete_area_without_a_file(net, tmp_p
     """OD15: `moodle_page` with `file_class=html`, no part and no file; the old file stays."""
     from helpers.policy_cases import P
     from urllib.parse import urlsplit
-    from panda_sync.net.context import Origin
-    from panda_sync.storage.state import load
+    from upb_sync_core.net.context import Origin
+    from upb_sync_core.storage.state import load
 
     url = P + '/pluginfile.php/9600005/mod_folder/content/0/index.html'
     net.context.remember_link(url, Origin('P5', 1))
@@ -410,8 +410,8 @@ def test_other_y3_head_errors_stay_youtube_version(net, tmp_path, clips):
 ])
 def test_y3_piece_check_passes_only_html_type_through(net, tmp_path, head, error, step, comparison):
     from types import SimpleNamespace
-    from panda_sync.media.download import Loader
-    from panda_sync.storage.state import State
+    from upb_sync_core.media.download import Loader
+    from upb_sync_core.storage.state import State
 
     loader = Loader(net.client, Storage(tmp_path, net.register, net.log), State())
     with pytest.raises(MediaError) as info:

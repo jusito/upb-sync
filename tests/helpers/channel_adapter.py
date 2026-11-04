@@ -34,14 +34,14 @@ class ChannelAdapter:
     needs_credentials = True
 
     def sync(self, u):
-        from panda_sync.storage import state
-        from panda_sync.storage.storage import SecretInOutput
-        from panda_sync.output.errors import ErrorCode, location_of
-        from panda_sync.output.links import replace_links
-        from panda_sync.run import Area, AreaStatus
-        from panda_sync.net.client import ChainEnded
-        from panda_sync.net.context import Origin, Role
-        from panda_sync.net.subprocesses import call, execute
+        from upb_sync_core.storage import state
+        from upb_sync_core.storage.storage import SecretInOutput
+        from upb_sync_core.output.errors import ErrorCode, location_of
+        from upb_sync_core.output.links import replace_links
+        from upb_sync_core.run import Area, AreaStatus
+        from upb_sync_core.net.client import ChainEnded
+        from upb_sync_core.net.context import Origin, Role
+        from upb_sync_core.net.subprocesses import call, execute
 
         c, k, a, log, reg = u.client, u.context, u.storage, u.log, u.register
 
@@ -147,8 +147,8 @@ def start() -> int:
     for name in ("httpx", "httpcore", ""):
         logging.getLogger(name).addHandler(logging.StreamHandler(sys.stderr))
     from helpers.testserver import RedirectingTransport
-    from panda_sync import cli
-    from panda_sync.net import transport
+    from upb_sync import cli
+    from upb_sync_core.net import transport
 
     port = int(os.environ["TESTSERVER_PORT"])
     original = transport.Transport.__init__

@@ -11,15 +11,15 @@ import pytest
 
 from helpers.media_routes import range_route
 from helpers.policy_cases import V, V1_URL
-from panda_sync.storage.storage import Storage, SecretInOutput
-from panda_sync.storage.state import load, save
-from panda_sync.media import Kind, MediaLink, process
+from upb_sync_core.storage.storage import Storage, SecretInOutput
+from upb_sync_core.storage.state import load, save
+from upb_sync.media import Kind, MediaLink, process
 from helpers.encoding_service import encode_jobs
-from panda_sync.media.download import Loader, MediaError, _source_identity, sha256
-from panda_sync.net.response import Reply
-from panda_sync.net.client import PolicyRejected
-from panda_sync.net.context import Origin, Role
-from panda_sync.sources.base import Environment
+from upb_sync_core.media.download import Loader, MediaError, _source_identity, sha256
+from upb_sync_core.net.response import Reply
+from upb_sync_core.net.client import PolicyRejected
+from upb_sync_core.net.context import Origin, Role
+from upb_sync.sources.base import Environment
 
 
 @pytest.fixture

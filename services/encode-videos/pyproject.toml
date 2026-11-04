@@ -1,0 +1,18 @@
+[project]
+name = "upb-sync-encode-videos"
+version = "0.1.0"
+description = "UPB Sync encoding service: encodes queued videos one after another without network"
+requires-python = "==3.14.*"
+dependencies = [
+    "upb-sync-core",
+]
+
+[project.scripts]
+encode-videos = "upb_sync_encode_videos.encoding_service:main"
+
+[tool.uv.sources]
+upb-sync-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"
