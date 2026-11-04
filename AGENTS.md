@@ -36,13 +36,36 @@ sobald Codex verfügbar ist, reviewt wieder Codex (D71, D62). Commits nach
 Conventional Commits.
 
 Rollen: Der Hauptagent orchestriert (Intent, Aufträge, Prüfung, Merge) und
-implementiert nicht. Spec-Überarbeitungen, Pläne und Code entstehen in
+implementiert nicht (Details: Arbeitsweise des Hauptagenten).
+Spec-Überarbeitungen, Pläne und Code entstehen in
 Subagenten; Codex reviewt (vorübergehend Claude-Ersatz nach D71).
 
 Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
 `.githooks/pre-commit` blockiert Secrets und Namen aus
 `.local/agents/commit-denylist.txt`. Einmalig je Klon:
 `git config core.hooksPath .githooks`.
+
+## Arbeitsweise des Hauptagenten
+
+- **Orchestrieren, nicht ausführen.** Der Hauptagent verteilt Aufträge, entscheidet,
+  prüft stichprobenartig und führt Review-Gate, Commit und Merge aus. Implementierung,
+  Spec-Entwürfe, Integrationsmerges samt Konfliktlösung, Testsuiten und Docker-Abnahmen
+  übernehmen Subagenten. Steht in einem Plan „durch den Root“, führt ein Subagent aus
+  und der Hauptagent nimmt ab. Subagenten lösen Konflikte auf Integrations- bzw.
+  Feature-Branches; den Merge nach `main` macht der Hauptagent nach dem Review-Gate.
+  Seine eigenen Turns bleiben kurz, damit der Nutzer jederzeit weiterreden kann.
+- **Übergaben:** Jeder substanzielle Auftrag beginnt mit einem Handoff-Check
+  (Skill `subagent-handoff`). Ergebnisse werden abgenommen, nicht geglaubt
+  (Skill `verify-subagent-result`). Reviewer bekommen Artefakt, Ziel,
+  Nutzerentscheidungen und Prüfausgaben, nicht die Begründungen oder das gewünschte
+  Urteil des Autors.
+- **Parallelität:** Reine Doku-Pakete dürfen parallel laufen. Code-Pakete, die dieselben
+  Module ändern, laufen nacheinander.
+- **Mit dem Nutzer sprechen:** nur bei abgeschlossenen großen Paketen, bei nötigen
+  Entscheidungen oder auf Nachfrage; keine Zwischenstände. Verstöße gegen „Daten und
+  Sicherheit“ meldet er sofort.
+- **Fragen:** kurz und strukturiert, Kontext in wenigen Punkten, Optionen mit Empfehlung.
+  Antworten mit Zitat und Datum in `docs/decisions.md` festhalten.
 
 ## Arbeitsstand in `.local/agents/` — grundsätzlich
 
