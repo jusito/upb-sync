@@ -61,6 +61,28 @@ Harte Grenzen: `.claude/hooks/block_raw_har.py` blockiert rohe HAR-Dateien;
   Urteil des Autors.
 - **Parallelität:** Reine Doku-Pakete dürfen parallel laufen. Code-Pakete, die dieselben
   Module ändern, laufen nacheinander.
+- **Pakete nachvollziehbar halten:** Ziel: Jede Änderung ist je Paket nachvollziehbar und
+  als Benchmark für andere Agenten oder Skills wiederholbar. `main` ändert sich nur durch
+  einen Merge des Hauptagenten nach bestandenem Review-Gate.
+  - **Slug:** Jedes Paket hat einen Slug, gleich für Branch `<art>/<slug>`, Worktree
+    `.local/agents/worktrees/<slug>`, Tags und Plandatei `docs/plans/<slug>.md`. Spec-
+    und Umsetzungsphase sind zwei Pakete: `<slug>-spec` und `<slug>`; der Abschluss der
+    Spec-Phase steht in `docs/plans/<slug>-spec.md`, der Abschluss der Umsetzung am Ende
+    von `docs/plans/<slug>.md`. Auch kleine Pakete erhalten eine kurze Plandatei mit
+    Auftrag und Abschluss.
+  - **Abschluss im Plan:** steht vor der letzten Gate-Runde auf dem Branch: Auftrag
+    (Nutzerzitate, Abnahmekriterien bzw. Plan-Commit, ab dem umgesetzt wurde),
+    Basis-Commit, Review-Runden mit Befunden je Runde, Abnahme (Suite, Docker),
+    Nutzerentscheidungen. Letzte Gate-Runde und Merge-Commit hält die Annotation von
+    `pkg/<slug>/done` fest.
+  - **Vor dem Merge:** `git merge-base --is-ancestor main <branch>` muss gelten, sonst
+    integriert ein Subagent zuerst `main` in den Branch und es folgt eine neue Gate-Runde.
+    Der Baum der Branch-Spitze muss dem zuletzt geprüften Indexbaum entsprechen. Erst dann
+    `git merge --no-ff`; dessen Baum ist damit identisch mit dem geprüften.
+  - **Merge-Nachricht:** Conventional Commits, z. B. `feat(<slug>)!: …` oder
+    `docs(<slug>): …`, mit Trailer `Package: <slug>`.
+  - **Tags:** `pkg/<slug>/start` auf dem Basis-Commit, `pkg/<slug>/done` annotiert auf dem
+    Merge. Danach werden Worktree und Branch entfernt.
 - **Mit dem Nutzer sprechen:** nur bei abgeschlossenen großen Paketen, bei nötigen
   Entscheidungen oder auf Nachfrage; keine Zwischenstände. Verstöße gegen „Daten und
   Sicherheit“ meldet er sofort.
