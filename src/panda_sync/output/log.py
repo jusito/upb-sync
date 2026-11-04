@@ -58,6 +58,8 @@ CHECKER = {
     "value": _number,
     "comparison": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
     "count": _integer,
+    "video_preset": lambda w: w in ("veryslow", "medium"),
+    "video_threads": lambda w: w in ("auto", "1"),
 }
 ORDER = ("time", "run", *CHECKER)
 

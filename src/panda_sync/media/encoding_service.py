@@ -27,6 +27,8 @@ from panda_sync.output.log import Log, untame_libraries, install_error_channels,
 from panda_sync.secret.register import SecretRegister
 from panda_sync.media.download import read, sha256
 from panda_sync.media.encoding import source_content
+from panda_sync.media.encoder_settings import EncoderSettings, InvalidSetting
+from panda_sync.media.encoder_settings import read as read_encoder_settings
 from panda_sync.media.video import encode_stream
 from panda_sync.net.subprocesses import FfmpegError, SubprocessRejected
 
@@ -87,9 +89,10 @@ class Snapshot:
 
 
 class Service:
-    def __init__(self, root: Path, log: Log, *, time_of_day=None, wait=None):
+    def __init__(self, root: Path, log: Log, *, time_of_day=None, wait=None, settings: EncoderSettings | None = None):
         self.root = Path(root).absolute()
         self.log = log
+        self.settings = settings or EncoderSettings()
         self.register = SecretRegister()  # empty: the service knows no run secret (§8)
         self.storage = Storage(self.root, self.register, log)
         self.time_of_day = time_of_day or (lambda: datetime.now(UTC))
@@ -105,7 +108,8 @@ class Service:
     # Life cycle
 
     def start(self, *, heartbeat: bool = True) -> None:
-        self.log.event(step="service_start")
+        self.log.event(step="service_start", video_preset=self.settings.preset,
+                       video_threads=self.settings.threads)
         reported = []
 
         def wait():
@@ -332,7 +336,8 @@ class Service:
                 with encode_stream(inputs[0], self.root, self.register, self.log,
                                    audio_input=inputs[1] if len(inputs) == 2 else None,
                                    audio=job["audio"], duration=job["dauer"],
-                                   progress=self.progress) as stream:
+                                   progress=self.progress, preset=self.settings.preset,
+                                   threads=self.settings.threads) as stream:
                     taken_over = self._take_over(k, job, stream)
                 if taken_over:
                     self._success(k, job)
@@ -535,6 +540,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("PANDA_VIDEO_MAX_MIB", "2048")) is None:
         message.event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
+    try:
+        settings = read_encoder_settings(os.environ)
+    except InvalidSetting as invalid:  # names the setting, never the value (plan ops-diagnostics §4.1)
+        message.event(level="error", error=ErrorCode.INVALID_CALL, comparison=invalid.name)
+        return EXIT_USAGE
     root = Path(os.environ.get("PANDA_ROOT", ".")).absolute()
     if not _directories_ready(root, message) or not _state_ready(root, message):
         return EXIT_USAGE
@@ -543,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         message.event(level="error", error=ErrorCode.INTERNAL_ERROR, location="panda_sync.media.encoding_service:main")
         return EXIT_ERROR
-    service = Service(root, log)
+    service = Service(root, log, settings=settings)
     old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
     old_signals = {s: signal.signal(s, lambda number, frame: service.stop.set())
                     for s in (signal.SIGTERM, signal.SIGINT)}

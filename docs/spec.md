@@ -621,6 +621,8 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `value` | Zahl |
 | `comparison` | Bezeichner |
 | `count` | nichtnegative Ganzzahl |
+| `video_preset` | `veryslow`, `medium` (Kodierdienst, D64) |
+| `video_threads` | `auto`, `1` (Kodierdienst, D64) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.

@@ -429,6 +429,79 @@ def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case)
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize("name,value", [
+    ("VIDEO_PRESET", "slow"), ("VIDEO_PRESET", "Medium"), ("VIDEO_PRESET", "veryslow "),
+    ("VIDEO_THREADS", "0"), ("VIDEO_THREADS", "2"), ("VIDEO_THREADS", "AUTO"),
+])
+def test_invalid_encoder_setting_exit_4_before_log_and_lock(root_main, monkeypatch, capsys, name, value):
+    """OD1: ten starts, no log file, no service lock; stderr names the setting, never the value."""
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(encoding_service.Service, "start", lambda *a, **kw: pytest.fail("Dienst gestartet"))
+    for _ in range(10):
+        assert encoding_service.main([]) == 4
+    assert list((root_main / "logs").iterdir()) == []
+    assert not (root_main / "state/.kodierdienst.sperre").exists()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.splitlines() == [
+        f"[panda-sync][ERROR] error=invalid_call comparison={name.lower()}"] * 10
+
+
+@pytest.mark.parametrize("environ", [{}, {"VIDEO_PRESET": "", "VIDEO_THREADS": ""},
+                                     {"VIDEO_PRESET": "medium", "VIDEO_THREADS": "1"}])
+def test_main_logs_the_encoder_settings_at_service_start(root_main, monkeypatch, environ):
+    """OD1, OD5: missing and empty give the defaults; valid values reach `service_start`."""
+    for name in ("VIDEO_PRESET", "VIDEO_THREADS"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(encoding_service.Service, "tick", lambda self: os.kill(os.getpid(), 15) or 0.01)
+    assert encoding_service.main([]) == 0
+    (log,) = (root_main / "logs").iterdir()
+    lines = [json.loads(z) for z in log.read_text().splitlines()]
+    expected = ("medium", "1") if environ.get("VIDEO_PRESET") else ("veryslow", "auto")
+    assert (lines[0]["step"], lines[0]["video_preset"], lines[0]["video_threads"]) == ("service_start", *expected)
+    assert not any(z.get("error") == "log_field_inadmissible" for z in lines)
+
+
+def test_open_job_is_encoded_with_the_current_settings(creation):
+    """OD1, OD4: an open job runs with the value of the running service; the service logs it at start."""
+    from panda_sync.media.encoder_settings import EncoderSettings
+
+    creation.job()
+    d = encoding_service.Service(creation.root, creation.log, time_of_day=creation.time_of_day,
+                                 wait=creation.time_of_day.wait, settings=EncoderSettings("medium", "1"))
+    creation._services.append(d)
+    d.start(heartbeat=False)
+    assert d.tick() == 0
+    (start,) = creation.fake.starts()
+    args = start["args"]
+    assert args[args.index("-preset") + 1] == "medium" and args.count("-threads") == 2
+    assert "-filter_threads" in args
+    (z,) = creation.steps("service_start")
+    assert (z["video_preset"], z["video_threads"]) == ("medium", "1")
+    assert creation.state().kodierung == {}
+
+
+def test_changed_settings_encode_nothing_again(creation):
+    """OD4: an encoded entry stays as it is; the service with `medium` finds no job."""
+    from panda_sync.media.encoder_settings import EncoderSettings
+
+    creation.job()
+    first = creation.service()
+    first.tick()
+    first.terminate()  # releases the service lock for the restarted service
+    destination = creation.root / DESTINATION
+    before = destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().dateien
+    d = encoding_service.Service(creation.root, creation.log, time_of_day=creation.time_of_day,
+                                 wait=creation.time_of_day.wait, settings=EncoderSettings("medium", "auto"))
+    creation._services.append(d)
+    d.start(heartbeat=False)
+    assert d.tick() == encoding_service.TICK
+    assert (destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().dateien) == before
+    assert len(creation.fake.starts()) == 1
+
+
 def test_main_loads_no_credentials_file_and_ends_on_signal(root_main, monkeypatch):
     import panda_sync.secret.credentials as credentials
 

@@ -64,6 +64,9 @@ host = "host"
 ids = "ids"
 status = "status"
 bytes = "bytes"
+# Plan ops-diagnostics (Paket 3): new English fields, no old name
+video_preset = "video_preset"
+video_threads = "video_threads"
 
 [log_values.level]
 warnung = "warning"
