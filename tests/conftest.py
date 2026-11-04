@@ -45,6 +45,17 @@ def no_operator_exports(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def signal_handlers():
+    """`cli.main` leaves SIGTERM/SIGINT ignored after a run (D72); in-process tests get them back."""
+    import signal
+
+    before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    yield
+    for number, handler in before.items():
+        signal.signal(number, handler)
+
+
+@pytest.fixture(autouse=True)
 def net_block(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _blocked_connect_ex)

@@ -16,6 +16,8 @@ from panda_sync.secret.register import SecretRegister
 
 FFMPEG = "ffmpeg"
 AUDIO = {"copy": ("copy",), "aac": ("aac", "-b:a", "128k")}
+PRESETS = ("veryslow", "medium")  # D64: VIDEO_PRESET
+THREADS = ("auto", "1")  # D64: VIDEO_THREADS
 _PROTOCOL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 MAX_PATH_BYTES = 4096
 # User, 2026-10-27: 720p as the target limit, no upscaling; even encoder dimensions.
@@ -44,6 +46,8 @@ class FfmpegCall:
     input: str
     audio: str = "copy"
     audio_input: str | None = None
+    preset: str = "veryslow"
+    threads: str = "auto"
 
 
 def _local_under_root(path, roots: tuple[Path, ...]) -> bool:
@@ -60,7 +64,9 @@ def _local_under_root(path, roots: tuple[Path, ...]) -> bool:
 
 
 def _check(a: FfmpegCall, register: SecretRegister, roots: tuple[Path, ...]) -> None:
-    if type(a) is not FfmpegCall or a.audio not in AUDIO or not roots:
+    if (type(a) is not FfmpegCall or a.audio not in AUDIO or not roots
+            or not isinstance(a.preset, str) or a.preset not in PRESETS
+            or not isinstance(a.threads, str) or a.threads not in THREADS):
         raise SubprocessRejected
     inputs = [a.input] + ([a.audio_input] if a.audio_input is not None else [])
     if any(not _local_under_root(p, roots) or register.contains(p) for p in inputs):
@@ -70,19 +76,23 @@ def _check(a: FfmpegCall, register: SecretRegister, roots: tuple[Path, ...]) -> 
 
 
 def command(a: FfmpegCall, fd: int) -> list[str]:
+    # One thread (D64): filter graph, every decoder and the encoder; `auto` keeps the list of before.
+    one = ["-threads", "1"] if a.threads == "1" else []
     arguments = [
         FFMPEG,
         "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
+        *(["-filter_threads", "1"] if one else []),
+        *one,
         "-protocol_whitelist",
         "file",
         "-i",
         a.input,
     ]
     if a.audio_input is not None:
-        arguments += ["-protocol_whitelist", "file", "-i", a.audio_input]
+        arguments += [*one, "-protocol_whitelist", "file", "-i", a.audio_input]
     return arguments + [
         "-map",
         "0:v:0",
@@ -92,10 +102,11 @@ def command(a: FfmpegCall, fd: int) -> list[str]:
         SCALING,
         "-c:v",
         "libx264",
+        *one,
         "-crf",
         "27",
         "-preset",
-        "veryslow",
+        a.preset,
         "-c:a",
         *AUDIO[a.audio],
         "-movflags",
@@ -115,10 +126,12 @@ def call(
     *,
     audio: str = "copy",
     audio_input: str | None = None,
+    preset: str = "veryslow",
+    threads: str = "auto",
 ) -> FfmpegCall:
     if program != FFMPEG:
         raise SubprocessRejected
-    a = FfmpegCall(input, audio, audio_input)
+    a = FfmpegCall(input, audio, audio_input, preset, threads)
     _check(a, register, roots)
     return a
 

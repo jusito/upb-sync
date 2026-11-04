@@ -817,15 +817,20 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `value` | Zahl |
 | `comparison` | Bezeichner |
 | `count` | nichtnegative Ganzzahl |
+| `version` | Paketversion `[0-9A-Za-z][0-9A-Za-z.+!-]{0,39}` oder `unknown` (D65) |
+| `commit` | 40 oder 64 kleine Hexziffern oder `unknown` (D65) |
+| `video_preset` | `veryslow`, `medium` (Kodierdienst, D64) |
+| `video_threads` | `auto`, `1` (Kodierdienst, D64) |
+| `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[panda-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (112 Codes):
+**Fehlerkatalog** (114 Codes):
 
 | Gruppe | Codes |
 |---|---|
-| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `login_failed`, `password_expired`, `forum_preference`, `env_renamed`, `directory_renamed` |
+| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `run_aborted`, `login_failed`, `password_expired`, `forum_preference`, `env_renamed`, `directory_renamed` |
 | Log und Secrets | `secret_filtered`, `secret_in_output`, `secret_too_short`, `log_field_inadmissible`, `library_log`, `python_warning` |
 | Policy, allgemeine Regeln | `policy_url`, `policy_schema`, `policy_port`, `policy_host`, `policy_method`, `policy_path`, `policy_no_rule`, `policy_forbidden`, `parameter_unknown`, `parameter_duplicate`, `parameter_missing`, `parameter_value`, `parameter_conflict`, `sesskey_inadmissible`, `lang_inadmissible`, `body_invalid`, `batch_invalid`, `header_inadmissible` |
 | Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |
@@ -835,14 +840,14 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
 | PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
 | PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown` |
-| Medien und Unterprozesse | `download_incomplete`, `download_reply`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
+| Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
 
 **F-Bericht** (JSON auf stdout von `panda-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
 Messung `not_measured`), `errors`, dazu je nach Log `mode` (`dry_run` \| `writing`), `exit_code`,
-`wall_time_ms`, `run` und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
+`wall_time_ms`, `run`, `version` und `commit` (aus der Startzeile des Laufs, D65) und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
 `{"complete": false, "errors": [...]}`.
 
 ## 8. Abnahme

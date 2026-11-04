@@ -31,6 +31,13 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv sync --frozen --no-dev --no-editable;
 
+# Build-Kennung (D65): Commit aus .git/HEAD, refs/ und packed-refs ohne git; nur die Ergebnisdatei gelangt ins Image
+FROM ${PYTHON_IMAGE} AS build-info
+RUN --mount=type=bind,source=.,target=/context \
+    --mount=type=bind,source=scripts/build/read_build_commit.py,target=/usr/local/bin/read_build_commit.py \
+    set -eux; \
+    read_build_commit.py /context /build-info/commit;
+
 # Sync (One-shot-Job) und Kodierdienst encode-videos ohne Healthcheck; Nutzer panda (UID/GID 1000), Befehl panda-sync
 FROM ${PYTHON_IMAGE} AS runtime
 ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
@@ -50,6 +57,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PANDA_ROOT=/srv/panda
 WORKDIR /srv/panda
+COPY --from=build-info /build-info/commit /usr/local/share/panda-sync/build-commit
 USER panda
 ENTRYPOINT ["/opt/venv/bin/panda-sync"]
 CMD []

@@ -78,6 +78,8 @@ services:
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
     environment:
       PANDA_VIDEO_MAX_MIB: "${PANDA_VIDEO_MAX_MIB:-2048}"
+      VIDEO_PRESET: "${VIDEO_PRESET:-veryslow}"
+      VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
     volumes:
       - type: volume
         source: data

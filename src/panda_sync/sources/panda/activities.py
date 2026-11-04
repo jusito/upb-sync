@@ -71,8 +71,9 @@ def read_activity(session, aktivitaet, kurs, dir):
     u = session.u
     cmid, typ = aktivitaet.id, aktivitaet.module
     if typ in ('quiz', 'workshop'):
-        u.log.event(level='info', source='panda', ids=[cmid],
-                      error=ErrorCode.BLOCKED_D42 if typ == 'quiz' else ErrorCode.BLOCKED_N27)
+        # Intentional skip (D42, D44): info with the reason in `comparison`, no error code (plan ops-diagnostics §4.5).
+        u.log.event(level='info', source='panda', step='activity_skipped', ids=[cmid],
+                      comparison=ErrorCode.BLOCKED_D42.value if typ == 'quiz' else ErrorCode.BLOCKED_N27.value)
         return ActivityPage(None)
     if typ not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)

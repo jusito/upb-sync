@@ -68,7 +68,12 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     assert not any(a.path.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.path for a in net.server.requests)
     assert all(a['args']['classification']!='all' for a in ajax_calls(net.server) if 'classification' in a['args'])
     assert not any(z.get('error') in ('role_missing','a1_missing','origin_missing') for z in net.log_lines())
-    assert any(z.get('step')=='course_skipped' and z.get('error')=='role_teaching' for z in net.log_lines())
+    # Plan ops-diagnostics OD16: the teaching course is an info skip without error; unclear stays a warning.
+    skipped = {z['ids'][0]: z for z in net.log_lines() if z.get('step')=='course_skipped'}
+    assert skipped[980012]['level']=='info' and skipped[980012]['comparison']=='role_teaching'
+    assert 'error' not in skipped[980012]
+    assert (skipped[980090]['level'], skipped[980090]['error']) == ('warning', 'role_unclear')
+    assert 'error=role_teaching' not in net.log._stderr.getvalue()
 
 
 def test_simple_run_productive_ce_and_integrity(panda, net):
@@ -130,6 +135,8 @@ def test_edit_switch_after_role_skips(panda, net, monkeypatch):
     assert not any(b.name=='panda:kurs:980011' for b in result)
     assert load(u.storage).kurse['980011']['rolle']=='lehrend'
     assert not list((u.storage.root/'data').rglob('*__980011'))
+    (z,) = [z for z in net.log_lines() if z.get('step')=='course_skipped']
+    assert (z['level'], z['comparison'], z['ids']) == ('info', 'role_teaching', [980011]) and 'error' not in z
 
 
 def test_dry_run_no_write(panda, net, monkeypatch):
@@ -551,3 +558,40 @@ def test_panda_run_with_open_job_without_service(panda, net):
     assert len(_lines(net, 'encoding_state')) == 1
     _service_state(u, heartbeat=0)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+
+
+def test_folder_index_html_is_kept_od14(panda, net):
+    """Plan ops-diagnostics OD14 (D67): `index.html` from a Moodle folder lands byte-identical in data/."""
+    from helpers.panda_routes import PANDA, page
+    from helpers.testserver import Route
+
+    u,r = panda
+    scenario = PandaScenario(r,four=False)
+    state = scenario.statuses[980011]
+    state['section'][0]['cmlist'].append('9900077')
+    state['cm'].append({'id':'9900077','name':'Tutorial 02 Materials','module':'folder',
+                        'sectionid':state['section'][0]['id'],'uservisible':True})
+    tree = (f'<div class="foldertree"><a href="{PANDA}/pluginfile.php/9600005/mod_folder/content/0/index.html'
+            '?forcedownload=1">index.html</a></div>')
+    r.server.routes[('GET',HOST,'/mod/folder/view.php')] = lambda request: r.html(page('folder',980011,9900077,tree))
+    body = b'<!DOCTYPE html><html><head><title>Tutorial 02</title></head><body><p>Hallo</p></body></html>'
+    r.server.routes[('GET',HOST,'/pluginfile.php/9600005/mod_folder/content/0/index.html')] = lambda request: Route(
+        200, {'Content-Type':'text/html; charset=utf-8','ETag':'"t2"'}, body)
+    result = PandaSource(now=NOW).sync(u)
+    assert next(b for b in result if b.name=='panda:kurs:980011').status == AreaStatus.COMPLETE
+    assert exit_code(result) == 0
+    (file,) = (u.storage.root/'data').rglob('index.html')
+    assert file.read_bytes() == body
+    assert any(e.lokaler_pfad == str(file.relative_to(u.storage.root)) for e in load(u.storage).dateien)
+    assert not [z for z in net.log_lines() if z["level"] != "info"]
+
+
+def test_only_teaching_course_skipped_is_exit_0_od16(panda, net, monkeypatch):
+    """Plan ops-diagnostics OD16 (D54): a course with the teaching role alone gives exit 0."""
+    u,r = panda
+    scenario = PandaScenario(r)
+    scenario.kurse.pop(980090)
+    fake_media(monkeypatch,net)
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0
+    assert not [z for z in net.log_lines() if z.get('error')]

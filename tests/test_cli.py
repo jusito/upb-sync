@@ -425,3 +425,85 @@ def test_old_options_are_invalid_calls_ec6(root, capsys, args):
     assert cli.main(args) == 4
     assert "error=invalid_call" in capsys.readouterr().err
     assert not list((root / "logs").iterdir())
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_run_start_names_version_and_commit_od9(root, monkeypatch, tmp_path_factory, dry):
+    """Plan ops-diagnostics OD9 (D65): version and commit of the image at the start, also with --dry-run."""
+    from panda_sync import build_info
+
+    commit_file = tmp_path_factory.mktemp("image") / "build-commit"
+    commit_file.write_text("0123456789abcdef0123456789abcdef01234567\n")
+    monkeypatch.setattr(build_info, "COMMIT_FILE", commit_file)
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 0
+    start = _log(root)[0]
+    assert start["step"] == "run_start"
+    assert (start["version"], start["commit"]) == (build_info.version(), "0123456789abcdef0123456789abcdef01234567")
+    assert build_info.version() != "unknown"
+
+
+def test_run_start_without_image_commit_is_unknown_od9(root, monkeypatch, tmp_path):
+    from panda_sync import build_info
+
+    monkeypatch.setattr(build_info, "COMMIT_FILE", tmp_path / "missing")
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert _log(root)[0]["commit"] == "unknown"
+
+
+# Code review round 1 (OD-R3): signals at the edges of main and _with_lock.
+
+def test_signal_right_after_installing_the_handler_ends_with_143(root, monkeypatch, capsys):
+    """OD-R3 (a): a signal before main's try may not escape as an uncaught RunAborted."""
+    import signal
+
+    real = signal.signal
+    fired = []
+
+    def install(number, handler):
+        old = real(number, handler)
+        if handler is cli._abort and not fired:
+            fired.append(number)
+            handler(signal.SIGTERM, None)  # the signal arrives directly after the first install
+        return old
+
+    monkeypatch.setattr(signal, "signal", install)
+    assert cli.main(["--source", "uni-web"]) == 143
+    assert capsys.readouterr().err.splitlines() == ["[panda-sync][WARN] error=run_aborted comparison=sigterm"]
+    assert list((root / "logs").iterdir()) == []
+
+
+def test_signal_while_logging_an_internal_error_is_ignored(root, monkeypatch):
+    """OD-R3 (b): the run is already ending; the internal_error line stays the last word, exit 1."""
+    import os
+    import signal
+
+    def broken():
+        raise ValueError("synthetic")
+
+    def location(exception):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return "panda_sync.cli:_run"
+
+    monkeypatch.setattr(cli, "Context", broken)
+    monkeypatch.setattr(cli, "location_of", location)
+    assert cli.main(["--source", "uni-web"]) == 1
+    lines = _log(root)
+    assert lines[-1]["error"] == "internal_error" and not any(z.get("error") == "run_aborted" for z in lines)
+
+
+def test_signal_during_the_final_cleanup_keeps_the_exit_code(root, monkeypatch):
+    """OD-R3 (b): a signal in the finally of _with_lock keeps the computed code (here 4, credentials missing)."""
+    import os
+    import signal
+
+    untame = cli.untame_libraries
+
+    def cleanup():
+        os.kill(os.getpid(), signal.SIGTERM)
+        untame()
+
+    monkeypatch.setattr(cli, "untame_libraries", cleanup)
+    assert cli.main(["--source", "panda"]) == 4
+    assert any(z.get("error") == "credentials_missing" for z in _log(root))

@@ -287,3 +287,133 @@ def test_legacy_secret_error_without_free_diagnosis_pass_on(net, tmp_path, monke
     assert line['step'] == 'secret_part_stream' and line['ids'] == [1, 106]
     assert 'comparison' not in line
     assert 'synthetic-private' not in _channels(net)
+
+
+# Plan ops-diagnostics OD11, OD13 (D66, D74): cause class and file class in the error line, no source values.
+
+def _state_text(tmp_path):
+    path = tmp_path / 'state/state.json'
+    return path.read_text() if path.exists() else ''
+
+
+@pytest.mark.parametrize('location,klass', [
+    ('/login/index.php?token=synthetic-location-query-secret', 'login_redirect'),
+    ('/synthetic-location-path-secret/x.pdf?token=synthetic-location-query-secret', 'redirect'),
+])
+def test_redirect_cause_without_location_or_status_in_the_error_line(net, tmp_path, location, klass):
+    from urllib.parse import urlsplit
+
+    u = urlsplit(P7_URL)
+    net.server.route('GET', u.hostname, u.path, status=303, header={'Location': location})
+    dir = tmp_path / 'data/kurs'
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, dir, 77)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    lines = net.log_lines()
+    (error,) = [z for z in lines if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class'], error['ids']) == (klass, 'pdf', [1, 77])
+    assert 'status' not in error and error['step'] == 'media_download'
+    (request,) = [z for z in lines if z.get('rule') == 'P7']
+    assert request['status'] == 303
+    for secret in ('synthetic-location-path-secret', 'synthetic-location-query-secret'):
+        assert secret not in _channels(net) and secret not in _state_text(tmp_path)
+    assert len([a for a in net.server.requests if a.path.startswith('/login')]) == 0
+
+
+@pytest.mark.parametrize('kind,klass', [(Kind.FILE, 'office'), (Kind.VIDEO, 'video')])
+def test_file_class_instead_of_a_secret_name(net, tmp_path, kind, klass):
+    from helpers.policy_cases import P
+    from urllib.parse import urlsplit
+    from panda_sync.net.context import Origin
+
+    name = 'synthetic-file-name-secret'
+    url = P + f'/pluginfile.php/55/mod_resource/content/0/{name}.' + ('docx' if kind == Kind.FILE else 'mp4')
+    net.context.remember_link(url, Origin('P5', 1))
+    u = urlsplit(url)
+    net.server.route('GET', u.hostname, u.path, status=500)
+    r = process([MediaLink(kind, url, 1, tmp_path / 'data/kurs', 78)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class']) == ('status', klass)
+    assert name not in _channels(net) and name not in _state_text(tmp_path)
+
+
+def test_error_before_a_known_target_has_no_file_class(net, tmp_path):
+    """ViMP structure errors happen before the target is known: no `file_class`."""
+    net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed', status=503)
+    link = MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / 'data/kurs/vimp', 106)
+    process([link], _environment(net, tmp_path))
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'vimp_structure']
+    assert 'file_class' not in error
+
+
+def test_moodle_page_in_a_folder_is_an_incomplete_area_without_a_file(net, tmp_path):
+    """OD15: `moodle_page` with `file_class=html`, no part and no file; the old file stays."""
+    from helpers.policy_cases import P
+    from urllib.parse import urlsplit
+    from panda_sync.net.context import Origin
+    from panda_sync.storage.state import load
+
+    url = P + '/pluginfile.php/9600005/mod_folder/content/0/index.html'
+    net.context.remember_link(url, Origin('P5', 1))
+    net.server.route('GET', 'panda.uni-paderborn.de', urlsplit(url).path,
+                     body=b'<html><body id="page-login-index"></body></html>', header={'Content-Type': 'text/html'})
+    u = _environment(net, tmp_path)
+    dir = tmp_path / 'data/kurs/ordner'
+    u.storage.write(dir / 'index.html', b'alt')
+    r = process([MediaLink(Kind.FILE, url, 1, dir, 3536172)], u)
+    assert not r.complete and r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class'], error['ids']) == ('moodle_page', 'html', [1, 3536172])
+    assert (dir / 'index.html').read_bytes() == b'alt'
+    assert not list((tmp_path / 'state').rglob('*.teil')) and load(u.storage).teile == {}
+
+
+def test_html_from_y3_is_html_type_on_the_youtube_path(net, tmp_path, clips):
+    """Code review round 1 (OD-R2): plan §5 and OD15, HTML from Y3 is `download_reply` with `html_type`."""
+    from helpers.media_routes import range_route, youtube_replay
+    from helpers.policy_cases import YT_LINK
+
+    youtube_replay(net, clips)
+
+    def media(req):
+        return range_route(clips['video'].read_bytes(), **{'Content-Type': 'text/html'})(req)
+
+    net.server.routes[('GET', 'rr1---sn-test.googlevideo.com', '/videoplayback')] = media
+    r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / 'data/kurs', 81)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    (error,) = [z for z in net.log_lines() if z.get('level') == 'error']
+    assert (error['error'], error['comparison'], error['file_class']) == ('download_reply', 'html_type', 'video')
+    assert not list((tmp_path / 'state').rglob('*.teil')) and not (tmp_path / 'data/kurs').exists()
+
+
+def test_other_y3_head_errors_stay_youtube_version(net, tmp_path, clips):
+    from helpers.media_routes import range_route, youtube_replay
+    from helpers.policy_cases import YT_LINK
+
+    youtube_replay(net, clips)
+
+    def media(req):
+        return range_route(clips['video'].read_bytes(), **{'Content-Encoding': 'gzip'})(req)
+
+    net.server.routes[('GET', 'rr1---sn-test.googlevideo.com', '/videoplayback')] = media
+    r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / 'data/kurs', 81)], _environment(net, tmp_path))
+    assert r.error == (ErrorCode.YOUTUBE_VERSION,)
+    (error,) = [z for z in net.log_lines() if z.get('level') == 'error']
+    assert error['step'] == 'youtube_encoding' and 'comparison' not in error
+
+
+@pytest.mark.parametrize('head,error,step,comparison', [
+    ({'content-range': 'bytes 0-0/10', 'content-type': 'text/html'}, ErrorCode.DOWNLOAD_REPLY, None, 'html_type'),
+    ({'content-range': 'bytes x', 'content-type': 'video/mp4'}, ErrorCode.YOUTUBE_VERSION, 'youtube_first_head', None),
+    ({'content-range': 'bytes 0-0/10', 'content-type': 'video/mp4', 'content-length': '5'}, ErrorCode.YOUTUBE_VERSION,
+     'youtube_first_head', None),
+])
+def test_y3_piece_check_passes_only_html_type_through(net, tmp_path, head, error, step, comparison):
+    from types import SimpleNamespace
+    from panda_sync.media.download import Loader
+    from panda_sync.storage.state import State
+
+    loader = Loader(net.client, Storage(tmp_path, net.register, net.log), State())
+    with pytest.raises(MediaError) as info:
+        loader._check_piece(SimpleNamespace(status=206, head=head), 0, 0, 10)
+    assert (info.value.error, info.value.step, info.value.comparison) == (error, step, comparison)

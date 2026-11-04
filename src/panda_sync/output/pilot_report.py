@@ -162,6 +162,9 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                         if z.get('comparison') not in ('dry_run', 'writing'):
                             raise ValueError
                         report['mode'] = z['comparison']
+                        for key in ('version', 'commit'):  # plan ops-diagnostics §4.2 (D65)
+                            if key in z:
+                                report[key] = z[key]
                         start = z
                     elif start is None:
                         raise ValueError
@@ -210,7 +213,7 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                             raise ValueError
                         states.append({'open': z['value'], 'discarded': z['count'], 'service': z['comparison']})
                     if z.get('step') == 'run_end':
-                        if z.get('metric') != 'exit_code' or type(z.get('value')) is not int or z['value'] not in (0,1,2,4):
+                        if z.get('metric') != 'exit_code' or type(z.get('value')) is not int or z['value'] not in (0,1,2,4,130,143):
                             raise ValueError
                         finish = z
                 except (ValueError, TypeError, KeyError, OverflowError):
@@ -238,6 +241,8 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
         if len(states) != 1 or len(report['pending_files']) != 1:
             error.add(ErrorCode.REPORT_INCOMPLETE.value)
     elif states or report['pending_files']:
+        error.add(ErrorCode.REPORT_INCOMPLETE.value)
+    if start is not None and not {'version', 'commit'} <= start.keys():
         error.add(ErrorCode.REPORT_INCOMPLETE.value)
     if not valid or start is None or finish is None or finish.get('count') != len(report['areas']) or not expected <= types or (quelle == 'panda' and len(report['confirmed_files']) != 1):
         error.add(ErrorCode.REPORT_INCOMPLETE.value)

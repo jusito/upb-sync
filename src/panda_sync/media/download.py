@@ -5,18 +5,24 @@ import json
 import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import unquote_to_bytes, urljoin, urlsplit
 
 from panda_sync.storage.storage import Storage, PathInvalid, SecretInOutput
+from panda_sync.media.file_class import extension
 from panda_sync.storage.state import FileEntry, State, load, save
 from panda_sync.output.errors import ErrorCode
 from panda_sync.net.context import normalize
 from panda_sync.net.response import Reply, NetError
-from panda_sync.net.rules import HOST_VIMP
+from panda_sync.net.rules import HOST_PANDA, HOST_VIMP
 
 _RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 PIECE = 10 * 1024 * 1024  # YouTube range piece (plan Medien-zweistufig §10)
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
+HTML_EXTENSIONS = ("html", "htm", "xhtml")
+# Features of a Moodle page in an HTML file (plan ops-diagnostics §4.4, D73); ASCII, without case. `M.cfg =` only
+# as an assignment, at most 64 whitespace characters before `=`.
+_MOODLE_PAGE = re.compile(rb'(?<![a-z0-9_$.])m\.cfg\s{0,64}=|sesskey|logintoken|page-login-index|data-rel="fatalerror"')
+_OVERLAP = 128  # longer than the longest possible finding plus the lookbehind character
 
 
 def _close(reply, *, report: bool = False) -> None:
@@ -31,9 +37,12 @@ def _close(reply, *, report: bool = False) -> None:
 
 
 class MediaError(Exception):
-    def __init__(self, error: ErrorCode, *, step: str | None = None):
+    """`comparison` is a fixed cause class (plan ops-diagnostics §4.3), never a source value."""
+
+    def __init__(self, error: ErrorCode, *, step: str | None = None, comparison: str | None = None):
         self.error = error
         self.step = step
+        self.comparison = comparison
         super().__init__(error.value)
 
 
@@ -54,12 +63,40 @@ def strong(etag: str | None) -> bool:
     return isinstance(etag, str) and _ETAG.fullmatch(etag) is not None
 
 
-def head(reply):
+def _login_redirect(reply) -> bool:
+    """`Location` resolved against the request URL points to PANDA below `/login/`; only compared, never logged."""
+    try:
+        u = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        return u.hostname == HOST_PANDA and u.path.startswith("/login/")
+    except ValueError:
+        return False
+
+
+def moodle_page(path: Path) -> bool:
+    """Whole file in chunks with an overlap, so a feature across a chunk boundary is found as well."""
+    rest = b""
+    for chunk in read(path):
+        window = rest + chunk.lower()
+        # From the second window on, its first byte is only lookbehind context for the `M.cfg` assignment.
+        if _MOODLE_PAGE.search(window, 1 if rest else 0):
+            return True
+        rest = window[-(_OVERLAP + 1):]
+    return False
+
+
+def head(reply, *, allow_html: bool = False):
     k = reply.head
-    if reply.status not in (200, 206) or k.get("content-encoding", "identity").lower() != "identity":
-        raise MediaError(ErrorCode.DOWNLOAD_REPLY)
-    if k.get("content-type", "").split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml"):
-        raise MediaError(ErrorCode.DOWNLOAD_REPLY)
+    if 300 <= reply.status < 400:  # never followed (P7)
+        if "location" in k and _login_redirect(reply):
+            raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="login_redirect")
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="redirect")
+    if reply.status not in (200, 206):
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="status")
+    if k.get("content-encoding", "identity").lower() != "identity":
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="encoding")
+    if (k.get("content-type", "").split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml")
+            and not allow_html):
+        raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="html_type")
     area = None
     if reply.status == 206:
         m = _RANGE.fullmatch(k.get("content-range", ""))
@@ -215,6 +252,14 @@ class Loader:
             self.storage.delete_part(part)
             raise
 
+    def _reject_moodle_page(self, part: Path, key: str) -> None:
+        """Before `confirm` makes it visible: a hit deletes the part and its state entry (D73)."""
+        if moodle_page(part):
+            self.storage.delete_part(part)
+            self.state.teile.pop(key, None)
+            self._save(part_key=key)
+            raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="moodle_page")
+
     def entry(self, destination: Path):
         rel = str(destination.relative_to(self.storage.root))
         return next((e for e in self.state.dateien if e.lokaler_pfad == rel), None)
@@ -289,14 +334,17 @@ class Loader:
         intact = self.intact(destination, old)
         if old and not intact:
             self.storage._log.event(step="integrity_deviation")
+        html_source = extension(quellpfad or urlsplit(url).path) in HTML_EXTENSIONS
         for attempt in range(2):
             with self.client.send(
                 "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
             ) as reply:
                 if is_vimp and reply.rule != "V3":
-                    raise MediaError(ErrorCode.DOWNLOAD_REPLY)
+                    raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="rule")
+                # HTML only directly from P7 for an HTML file, always checked for Moodle pages (§4.4, D73).
+                html_p7 = html_source and reply.rule == "P7"
                 try:
-                    version, area = head(reply) if reply.status != 416 else ({}, None)
+                    version, area = head(reply, allow_html=html_p7) if reply.status != 416 else ({}, None)
                 except MediaError as exc:
                     if start and attempt == 0 and exc.error == ErrorCode.DOWNLOAD_INCOMPLETE:
                         start = 0
@@ -384,6 +432,8 @@ class Loader:
                     and sha256(part) == before.get("sha256")
                 ):
                     self._check_cache(part)
+                    if html_p7:
+                        self._reject_moodle_page(part, key)
                     if legacy is not None and before.get("quellidentitaet") == legacy:
                         self.state.teile[key] = {**before, "quellidentitaet": identity}
                         self._save(part_key=key)
@@ -421,6 +471,8 @@ class Loader:
                         self.state.teile.pop(key, None)
                     self._save(part_key=key)
                     raise
+                if html_p7:
+                    self._reject_moodle_page(part, key)
                 self._save(part_key=key)
                 self._check_vimp_inventory(r, old)
                 return r
@@ -582,7 +634,9 @@ class Loader:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range")
         try:
             v, area = head(a)
-        except MediaError:
+        except MediaError as exc:
+            if exc.comparison == "html_type":  # HTML from Y3 is html_type like from V3 (plan ops-diagnostics §5)
+                raise
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_first_head" if first else "youtube_range_head") from None
         if area[2] != total:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_total_size")
@@ -734,7 +788,7 @@ class Loader:
                 self._save(part_key=key)
             return downloads, versions, False
         except MediaError as exc:
-            if exc.error == ErrorCode.YOUTUBE_NO_FORMAT:
+            if exc.error == ErrorCode.YOUTUBE_NO_FORMAT or exc.comparison == "html_type":
                 raise
             step = exc.step or step
         raise MediaError(ErrorCode.YOUTUBE_VERSION, step=step)

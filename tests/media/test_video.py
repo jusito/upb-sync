@@ -28,6 +28,19 @@ def test_video_real_encoding(net, tmp_path, clips, audio):
         assert feature in data
 
 
+def test_medium_and_one_thread_show_in_the_x264_header(net, tmp_path, clips):
+    """OD3: the x264 options header of the output carries the chosen preset and thread count."""
+    a = Storage(tmp_path, net.register, net.log)
+    destination = tmp_path / "data/aus.mp4"
+    quelle = tmp_path / "state/teile/ein.teil"
+    a.write(quelle, clips["aac"].read_bytes())
+    encode_video(quelle, destination, a, net.register, net.log, preset="medium", threads="1")
+    data = destination.read_bytes()
+    for feature in (b"crf=27.0", b"subme=7", b"me=hex", b" threads=1 ", b"lookahead_threads=1"):
+        assert feature in data
+    assert b"me=umh" not in data and b"subme=10" not in data
+
+
 @pytest.mark.parametrize(
     "width,height,expected",
     [(1920, 1080, (1280, 720)), (320, 200, (320, 200)), (800, 1200, (480, 720)), (1600, 600, (1280, 480))],

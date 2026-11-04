@@ -339,3 +339,56 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
     # per track a one-byte head round plus the complete track in pieces (plan Medien-zweistufig §10)
     assert sum(media_bytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
     assert len(encode_jobs(new.storage).dateien) == 1
+
+
+# Plan ops-diagnostics OD12 (D66, D74): an OSError is `os_error` with an errno class, never `download_reply`.
+
+@pytest.mark.parametrize("where", ["write", "read"])
+@pytest.mark.parametrize("number,klass", [("ENOSPC", "enospc"), ("EACCES", "eacces"), ("EIO", "eio"),
+                                          ("EXDEV", "other"), (None, "none")])
+def test_os_error_with_errno_class_old_file_stays(net, environment, monkeypatch, where, number, klass):
+    import errno
+    from panda_sync.media import download
+    from panda_sync.output.errors import ErrorCode
+
+    u = urlsplit(P7_URL)
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"neu", etag='"v2"')
+    dir = environment.storage.root / "data/kurs"
+    environment.storage.write(dir / "Blatt 1.pdf", b"alt")
+    exc = OSError(getattr(errno, number), "synthetic-os-error-text") if number else OSError()
+
+    def fails(*a, **kw):
+        raise exc
+
+    if where == "write":
+        monkeypatch.setattr(Storage, "write_part", fails)
+    else:
+        monkeypatch.setattr(download, "read", fails)
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, dir, 79)], environment)
+    assert not r.complete and r.error == (ErrorCode.OS_ERROR,)
+    assert (dir / "Blatt 1.pdf").read_bytes() == b"alt"
+    lines = net.log_lines()
+    (z,) = [z for z in lines if z.get("level") == "error"]
+    assert (z["error"], z["comparison"], z["file_class"], z["ids"]) == ("os_error", klass, "pdf", [1, 79])
+    assert not any(y.get("error") == "download_reply" for y in lines)
+    assert "synthetic-os-error-text" not in net.log._stderr.getvalue()
+
+
+@pytest.mark.parametrize("number,klass", [
+    ("ENOSPC", "enospc"), ("EDQUOT", "edquot"), ("EACCES", "eacces"), ("EPERM", "eperm"), ("EROFS", "erofs"),
+    ("EIO", "eio"), ("ENOENT", "enoent"), ("ENAMETOOLONG", "enametoolong"), ("EMFILE", "emfile"),
+    ("EBUSY", "other"),
+])
+def test_errno_classes(number, klass):
+    import errno
+    from panda_sync.media.sync import errno_class
+
+    assert errno_class(OSError(getattr(errno, number), "x")) == klass
+    assert errno_class(FileNotFoundError()) == "none"
+
+
+def test_unmapped_exception_is_internal_error_never_download_reply():
+    from panda_sync.media import sync
+    from panda_sync.output.errors import ErrorCode
+
+    assert sync._error(RuntimeError("synthetic")) == ErrorCode.INTERNAL_ERROR

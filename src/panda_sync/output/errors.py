@@ -17,6 +17,7 @@ class ErrorCode(StrEnum):
     DIRECTORY_NOT_WRITABLE = "directory_not_writable"
     DIRECTORY_NOT_READABLE = "directory_not_readable"
     RUN_HALTED = "run_halted"
+    RUN_ABORTED = "run_aborted"
     LOGIN_FAILED = "login_failed"
     PASSWORD_EXPIRED = "password_expired"
     FORUM_PREFERENCE = "forum_preference"
@@ -111,6 +112,7 @@ class ErrorCode(StrEnum):
     # Subprocesses
     DOWNLOAD_INCOMPLETE = "download_incomplete"
     DOWNLOAD_REPLY = "download_reply"
+    OS_ERROR = "os_error"
     VIMP_STRUCTURE = "vimp_structure"
     YOUTUBE_EXTRACTION = "youtube_extraction"
     YOUTUBE_NO_FORMAT = "youtube_no_format"

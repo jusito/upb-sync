@@ -137,18 +137,22 @@ class PandaSource:
         structure = structure_of(raw, kurs.id)
         role = check_role(s, structure)
         entry['rolle'] = role.role.value
+        if role.role == Role.TEACHING:  # intentional skip (D54): no error code (plan ops-diagnostics §4.5)
+            u.log.event(level='info', source='panda', step='course_skipped',
+                          comparison=ErrorCode.ROLE_TEACHING.value, ids=[kurs.id])
+            return None, []
         if role.role != Role.STUDENT:
-            code = ErrorCode.ROLE_TEACHING if role.role == Role.TEACHING else ErrorCode.ROLE_UNCLEAR
-            u.log.event(level='info' if role.role == Role.TEACHING else 'warning', source='panda',
-                          step='course_skipped', error=code, ids=[kurs.id])
-            return None, [] if role.role == Role.TEACHING else [_area(f'panda:kurs:{kurs.id}', code)]
+            u.log.event(level='warning', source='panda', step='course_skipped', error=ErrorCode.ROLE_UNCLEAR,
+                          ids=[kurs.id])
+            return None, [_area(f'panda:kurs:{kurs.id}', ErrorCode.ROLE_UNCLEAR)]
         self._unparsed[kurs.id] = CourseEventsRaw(kurs.id, False, frozenset(), frozenset(), s.profile_timezone, (), now)
         page = s.page(f'/course/view.php?id={kurs.id}', 'kurs', kurs=kurs.id)
         if page.select_one('form.editmode-switch-form'):
             u.context.set_role(kurs.id, Role.TEACHING)
             entry['rolle'] = Role.TEACHING.value
             self._unparsed.pop(kurs.id)
-            u.log.event(level='info', source='panda', step='course_skipped', error=ErrorCode.ROLE_TEACHING, ids=[kurs.id])
+            u.log.event(level='info', source='panda', step='course_skipped', comparison=ErrorCode.ROLE_TEACHING.value,
+                          ids=[kurs.id])
             return None, []
         check_course_page(structure, page)
         payload = tuple(d for a in structure.activities for d in date_lines(
