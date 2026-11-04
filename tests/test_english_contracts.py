@@ -37,7 +37,8 @@ CONTRACTS = '''
 [scope]
 python = ["src", "tests"]
 text = ["compose.yaml", "compose.bind.yaml", "docs/*.md"]
-exclude = ["docs/decisions.md"]
+exclude = []
+migration_docs = ["docs/decisions.md"]
 log_receivers = ["log", "_log"]
 log_reader_files = ["src/shop/reader.py"]
 log_value_calls = ["_secret_found"]
@@ -318,3 +319,24 @@ def test_check_finds_injected_old_names(tmp_path, capsys, injected, kind):
     assert module.main(["check-contracts", "--root", str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert f"{kind} src/panda_sync/injected.py:" in out
+
+
+def test_migration_docs_keep_old_names(repo, capsys):
+    """Plans with old -> new tables are listed in [scope].migration_docs: neither rewritten nor reported."""
+    module = load()
+    (repo / "docs/plan-x.md").write_text("| `PANDA_QUELLE` | `PANDA_SOURCE` |\n", encoding="utf-8")
+    path = repo / "contracts.toml"
+    path.write_text(path.read_text().replace('migration_docs = ["docs/decisions.md"]',
+                                             'migration_docs = ["docs/decisions.md", "docs/plan-x.md"]'))
+    run(module, repo, "apply-contracts")
+    assert (repo / "docs/plan-x.md").read_text() == "| `PANDA_QUELLE` | `PANDA_SOURCE` |\n"
+    capsys.readouterr()
+    run(module, repo, "check-contracts")
+    assert "plan-x.md" not in capsys.readouterr().out
+
+
+def test_repository_migration_docs_exist():
+    table = tomllib.loads((ROOT / "scripts/dev/english_contracts.toml").read_text(encoding="utf-8"))
+    docs = table["scope"]["migration_docs"]
+    assert {"docs/decisions.md", "docs/plans/english-contracts.md", "docs/plans/readability.md"} <= set(docs)
+    assert all((ROOT / d).is_file() for d in docs)

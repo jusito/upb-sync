@@ -5,8 +5,10 @@
 python = ["src", "tests", "scripts/runtime"]
 text = ["README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile", "docs/*.md",
         "docs/plans/*.md"]
-exclude = ["docs/decisions.md", "docs/plans/english-contracts.md", "tests/test_rename_to_english.py",
-           "tests/test_english_contracts.py"]
+exclude = ["tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
+# Documents that map old names to new ones on purpose (history, migration tables): apply-contracts and
+# check-contracts leave them alone. A new plan with such a table is added here (plan english-contracts §6.5).
+migration_docs = ["docs/decisions.md", "docs/plans/english-contracts.md", "docs/plans/readability.md"]
 # Attribute calls `<receiver>.event(...)` whose receiver ends in one of these names are log calls,
 # as are `Log.only_stderr(...).event(...)`, `Log.open_in(...).event(...)`, `self.event(...)` inside
 # class Log of src/panda_sync/output/log.py and `self._log_event(...)` in src/panda_sync/net/client.py.

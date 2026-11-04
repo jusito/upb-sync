@@ -780,7 +780,8 @@ def load_contracts(path, names, words_file):
             node = node.get(part, {})
         return dict(node)
     return Contracts(
-        python_dirs=scope["python"], text_globs=scope["text"], exclude=set(scope["exclude"]),
+        python_dirs=scope["python"], text_globs=scope["text"],
+        exclude=set(scope["exclude"]) | set(scope.get("migration_docs", [])),
         receivers=set(scope["log_receivers"]), reader_files=set(scope["log_reader_files"]),
         value_calls=set(scope["log_value_calls"]),
         sections={n: section(n) for n in (*REWRITE_SECTIONS, "log_fields")},
