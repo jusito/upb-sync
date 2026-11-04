@@ -34,6 +34,11 @@ Plan §8 und §11.
 ## Abschluss
 
 - **Basis-Commit:** 9750d5c (`main` nach dem Merge von repo-layout-spec), Tag `pkg/quiz-submissions-spec/start`.
+- **Integration von `main`:** Nach dem Gate (Baum 679cfdb, Commit 8e678e3) hat `main` Paket 3 aufgenommen (5f7baa7).
+  Merge `main` → Branch ohne Konflikt (c6bd308), D-Nummern eindeutig. Anpassungen danach: Zeilenangabe
+  `activities.py` Z. 110–113 → Z. 111–114 (D144, Plan B6), Codebasis im Plan 5f7baa7, `comparison`-Werte ohne
+  feste Liste (Bezeichnermuster nach ops-diagnostics §4.3), der Eintrag `activity_skipped`/`blocked_d42` für P5
+  `quiz` bleibt (Plan §6, QS13).
 - **Belege (Drafter, 2026-11-04):** Moodle `MOODLE_405_STABLE` c0690bbc765 (Plan quiz-submissions §2 B1–B7),
   Samples `rwce-exercise01/` (Review) und `html/…Sheet 1…` (Aufgabe) ausgewertet; `rwce-exercise04/` (offener
   Versuch, `attempt.php`) und `rwce-bewertung/` (Paket 4) nur über die vorhandene Analyse; nur geschwärzte Kopien.

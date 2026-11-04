@@ -36,7 +36,7 @@ PANDA; ein laufender Versuch wird nie geöffnet (D70).
 ## 2. Annahmen
 
 **Beobachtung** (Moodle-Code `MOODLE_405_STABLE` c0690bbc765, gelesen 2026-11-04 mit `git show`; Samples unter
-`.local/agents/samples/`, nur geschwärzte Kopien; Code auf `main` 9750d5c):
+`.local/agents/samples/`, nur geschwärzte Kopien; Code auf `main` 5f7baa7, nach Paket 3):
 
 - B1 `mod/quiz/review.php`: Parameter `attempt`, `page`, `showall`, `cmid` (Z. 37–40). Bei eigenem, nicht beendetem
   Versuch `redirect($attemptobj->attempt_url())` (Z. 73–75), ohne `handle_if_time_expired()`; ist das Review nicht
@@ -63,7 +63,7 @@ PANDA; ein laufender Versuch wird nie geöffnet (D70).
 - B6 Sample „Sheet 1“ (`samples/html/…Sheet 1…html`, unbewertet, ohne Abgabe): Der einzige
   `.fileuploadsubmission` ist der Aufgabenanhang in `#intro.activity-description`; der Kommentarkasten heißt
   `summary_assignsubmission_comments_<sid>`. Der Code nimmt das erste `.fileuploadsubmission` des Hauptbereichs als
-  eigene Abgabe (`sources/panda/activities.py` Z. 110–113 auf 9750d5c); die Fixture `assign.html` hat dieselbe
+  eigene Abgabe (`sources/panda/activities.py` Z. 111–114 auf 5f7baa7); die Fixture `assign.html` hat dieselbe
   Struktur.
 - B7 Ist P12 nicht mehr gesperrt, stünde es in `ALLOWED_REPLY_RULES` (`net/rules.py` Z. 447) und wäre damit Herkunft
   für P7; `start_ytdlp` akzeptiert jede Herkunft aus P1–P13 (`net/context.py` Z. 74, 206). Beides schließt §3 per
@@ -212,8 +212,12 @@ Kein State-Eintrag je Kopie: Ob kopiert ist, entscheidet der Inhalt der Platte (
 ## 6. Log und Fehlercodes
 
 - Neuer Code `review_unknown` (Gruppe „PANDA“); spec §7.3 bekommt ihn in Schritt 7, Zahl im Titel +1 (EC4).
-- Neue `comparison`-Werte (feste Liste aus Paket 3, Plan ops-diagnostics §4): `attempt_open`,
-  `review_not_allowed`, `redirect`, `attempts_skipped`, `attempts_none`, `attempts_unknown`.
+- Neue `comparison`-Werte nach dem Muster von Paket 3 (Plan ops-diagnostics §4.3, §4.5: absichtliche
+  Überspringungen als `info` ohne `error`, Grund in `comparison`; Werte erfüllen das Bezeichnermuster, eine feste
+  Werteliste gibt es nicht): `attempt_open`, `review_not_allowed`, `redirect`, `attempts_skipped`, `attempts_none`,
+  `attempts_unknown`.
+- Der Eintrag für P5 `quiz` aus Paket 3 bleibt (`step=activity_skipped`, `comparison=blocked_d42`, ops-diagnostics
+  §4.5): Die Testseite wird weiter nie abgerufen; Reviews loggen getrennt unter `step=quiz_review`.
 - `step`-Werte `quiz_review`, `submission_copy`; `metric=reviews_written`, `metric=submission_copies` je Kurs.
 
 ## 7. Fixtures
@@ -242,7 +246,7 @@ Kein State-Eintrag je Kopie: Ob kopiert ist, entscheidet der Inhalt der Platte (
 | QS10 | eigene Abgabe | `sources/panda/test_assign.py` | Sample-Struktur „Sheet 1“: Aufgabenanhang nie unter `my-submission/` (Regression B6); `assign_submitted.html`: 6 Dateien, `online-text.md` vollständig > 140 Zeichen, Bild nach `my-submission/`, kein Kommentar; Online-Text nur mit externen Links → `online-text.md` mit den Links, kein `submission_unknown`; Datei-Feld mit einem Link, der kein erlaubter `pluginfile`-Link ist → `submission_unknown`; ohne Abgabe kein `my-submission/` |
 | QS11 | Sicherung | `storage/test_storage.py`, `sources/panda/test_writing.py` | Kopie angelegt; gleicher SHA → keine Operation; Nutzerdatei gleichen Namens mit anderem Inhalt bleibt bytegleich, Kopie als `(2)`; `RENAME_NOREPLACE`-Konflikt → nächster Name; ohne Manifest-Eintrag keine Kopie; Kurslöschung → Kopien bleiben; jede andere Operation in `submissions/` → `submissions_protected`; Abbruch nach `.tmp-copy-*` → nächster Lauf räumt nur diese auf |
 | QS12 | Namen und Pfade | `storage/test_paths.py`, `test_storage_golden.py` | `review-<n>.md` und `online-text.md` reserviert; Pfadgrenzen D90; Snapshot mit Review und Abgabe |
-| QS13 | Verträge | `tests/test_contract_docs.py`, `output/test_log.py` | `review_unknown` im Katalog von spec §7.3; neue `comparison`-Werte in der festen Liste; `check-contracts` 0 |
+| QS13 | Verträge | `tests/test_contract_docs.py`, `output/test_log.py` | `review_unknown` im Katalog von spec §7.3; neue `comparison`-Werte erfüllen das Bezeichnermuster der Positivliste; `check-contracts` 0 |
 | QS14 | Secrets | `sources/panda/test_reviews.py`, `secret`-Tests | synthetisches Secret in Review-Seite (Formularfeld, Link-Query, Text) erscheint in keiner Ausgabe (Ablage, Log, `state/`), auch nicht kodiert |
 
 ## 9. Schritte (Test zuerst; je Schritt ein Conventional Commit)
