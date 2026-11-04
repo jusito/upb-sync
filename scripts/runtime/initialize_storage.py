@@ -8,6 +8,7 @@ import stat
 import sys
 from pathlib import Path
 
+DESCRIPTION = 'Initialize fresh, empty data volumes for the non-root runtime.'
 PATHS = tuple(Path('/srv/panda')/name for name in ('data', 'submissions', 'logs', 'state'))
 
 
@@ -37,7 +38,7 @@ def initialize(path, uid, gid):
 
 
 def main(argv=None):
-    parser = _Parser(description='Frische Daten-Volumes für die nicht-root Runtime initialisieren.')
+    parser = _Parser(description=DESCRIPTION)
     parser.add_argument('--uid', type=_id, required=True)
     parser.add_argument('--gid', type=_id, required=True)
     try:

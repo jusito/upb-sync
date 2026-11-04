@@ -245,3 +245,15 @@ def test_new_service_log_file_changes_the_f_report_not(facade):
 def test_short_answer_for_invalid_call_ec8(capsys):
     assert live_check.main(['--source', 'panda']) == 4
     assert json.loads(capsys.readouterr().out) == {'complete': False, 'errors': ['invalid_call']}
+
+
+def test_help_and_old_options_ec6(capsys):
+    from test_cli import GERMAN_HELP_WORDS
+    import re
+    assert live_check.main(['--help']) == 0
+    out = capsys.readouterr().out
+    assert '--report REPORT' in out and '--course COURSE' in out
+    assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]
+    for args in (['--quelle', 'paul'], ['--source', 'uni-web', '--bericht', 'x']):
+        assert live_check.main(args) == 4
+        assert json.loads(capsys.readouterr().out) == {'complete': False, 'errors': ['invalid_call']}

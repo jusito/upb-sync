@@ -1,6 +1,7 @@
 """CLI: help, call errors, empty adapters, missing secret, exceptions, abort, --dry-run."""
 
 from helpers.credentials_file import credentials_text
+import re
 import json
 import os
 import secrets
@@ -405,3 +406,22 @@ def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
 
 
 OLD_SUBMISSIONS = "abgaben"
+
+
+GERMAN_HELP_WORDS = ("Quelle", "Kurs", "Umgebung", "Fehler", "vollständig", "Verzeichnis", "nur", "oder")
+
+
+def test_help_is_english_ec6():
+    """Plan english-contracts EC6 (D80)."""
+    result = _cli("--help")
+    assert result.returncode == 0
+    assert "PANDA_RUN_ID" in result.stdout and "PANDA_CREDENTIALS_FILE" in result.stdout
+    assert "--course COURSE" in result.stdout
+    assert not [w for w in GERMAN_HELP_WORDS if re.search(rf"\b{w}\b", result.stdout)]
+
+
+@pytest.mark.parametrize("args", [["--quelle", "paul"], ["--kurs", "1"], ["--source", "panda", "--kurs", "1"]])
+def test_old_options_are_invalid_calls_ec6(root, capsys, args):
+    assert cli.main(args) == 4
+    assert "error=invalid_call" in capsys.readouterr().err
+    assert not list((root / "logs").iterdir())

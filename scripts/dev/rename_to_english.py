@@ -1049,8 +1049,11 @@ def contract_findings_python(src, c, rel):
             continue
         if tok.type != tokenize.STRING or tok.start in docstrings:
             continue
-        body = _plain_body(tok)
-        if body is None:
+        try:
+            body = ast.literal_eval(tok.string)  # the value, also for literals with escapes
+        except (ValueError, SyntaxError):
+            continue
+        if not isinstance(body, str):
             continue
         line = tok.start[0]
         if body in old_plain:

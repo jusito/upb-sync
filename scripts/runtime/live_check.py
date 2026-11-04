@@ -31,11 +31,11 @@ def _course(val):
 
 def _parser():
     parser = _Parser(prog='panda-live-check', allow_abbrev=False,
-        description='Genau ein Quelllauf mit sicherem JSON-Bericht; Liveberechtigung separat erforderlich.')
+        description='Exactly one source run with a safe JSON report; live permission is needed separately.')
     parser.add_argument('--source', required=True, choices=('panda', 'paul', 'uni-web'))
-    parser.add_argument('--course', type=_course, help='positive Kurs-ID; für PANDA erforderlich, sonst unzulässig')
-    parser.add_argument('--dry-run', action='store_true', help='lesender Netzlauf ohne Bestandsänderung')
-    parser.add_argument('--report', type=Path, help='nur dieses vorhandene JSONL-Log auswerten, kein Netz/Secret')
+    parser.add_argument('--course', type=_course, help='positive course ID; required for PANDA, not allowed otherwise')
+    parser.add_argument('--dry-run', action='store_true', help='reading network run without changing the inventory')
+    parser.add_argument('--report', type=Path, help='evaluate this existing JSONL log only, no network or secret')
     return parser
 
 

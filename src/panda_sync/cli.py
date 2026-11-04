@@ -1,7 +1,7 @@
 """Entry point `panda-sync`: source selection, run, exit code, top-level error handling.
 
 stdout stays empty except for `--help`. Errors go to the log only as code and
-`ort`, never as text (spec.md §7.1). An invalid call and a missing secret end
+`location`, never as text (spec.md §7.1). An invalid call and a missing secret end
 with 4 (plan A-2), because argparse's own 2 would mean "deferred".
 """
 
@@ -36,17 +36,17 @@ READABLE = ("config",)
 OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
 
 EPILOG = """\
-Umgebung:
-  PANDA_ROOT          Wurzel mit data/, abgaben/, logs/, state/, config/ (Standard: .)
-  PANDA_LAUF_ID       optionale technische Log-ID (16 kleine Hexziffern)
-  PANDA_ZUGANG_DATEI  Secret-Datei mit benutzer=… und passwort=… (Standard: /run/secrets/uni_zugang)
+Environment:
+  PANDA_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
+  PANDA_RUN_ID            optional technical log ID (16 lowercase hex digits)
+  PANDA_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
 
-Exit-Codes:
-  0  alle Bereiche vollständig
-  1  Fehler oder ein Bereich unvollständig
-  2  vollständig, aber Löschungen zurückgestellt
-  4  ungültiger Aufruf, fehlendes Secret, Verzeichnisse nicht vorbereitet
-     oder Ablagesperre länger als 10 min belegt
+Exit codes:
+  0  all areas complete
+  1  error, or an area incomplete
+  2  complete, but deletions deferred
+  4  invalid call, missing secret, directories not prepared, renamed variables or
+     directory (env_renamed, directory_renamed), or storage lock busy for more than 10 min
 """
 
 
@@ -68,14 +68,14 @@ def _course_id(val: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="panda-sync",
-        description="Spiegelt PANDA, PAUL und Uni-Web einseitig in die lokale Ablage.",
+        description="Mirrors PANDA, PAUL and Uni-Web one way into the local storage.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
-    parser.add_argument("--source", choices=list(SOURCES), help="nur diese Quelle (Standard: alle)")
-    parser.add_argument("--course", type=_course_id, help="positive Kurs-ID, nur mit --quelle panda")
-    parser.add_argument("--dry-run", action="store_true", help="geplante Änderungen nur loggen, nichts schreiben")
+    parser.add_argument("--source", choices=list(SOURCES), help="this source only (default: all)")
+    parser.add_argument("--course", type=_course_id, help="positive course ID, with --source panda only")
+    parser.add_argument("--dry-run", action="store_true", help="log planned changes, write nothing")
     return parser
 
 

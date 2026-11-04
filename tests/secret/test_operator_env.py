@@ -17,7 +17,7 @@ def quoted(value):
 ])
 def test_operator_values_exact_and_registered(tmp_path, value):
     p = tmp_path/'operator.env'
-    p.write_text('IMT_USER="synthetic-user"\nIMT_PASS='+quoted(value)+'\nPANDA_QUELLE=paul\n# Kommentar\nUNBEKANNT=$(niemals-ausfuehren)\n')
+    p.write_text('IMT_USER="synthetic-user"\nIMT_PASS='+quoted(value)+'\nPANDA_SOURCE=paul\n# Kommentar\nUNBEKANNT=$(niemals-ausfuehren)\n')
     register = SecretRegister()
     z = load_operator_env(p, register)
     assert z.user == 'synthetic-user' and z.user_password == value

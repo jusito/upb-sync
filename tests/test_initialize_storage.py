@@ -47,3 +47,14 @@ def test_error_line_uses_english_names(capsys):
     assert load().main(['--uid', '1000', '--gid', '1000']) == 4
     assert capsys.readouterr().err.strip() == \
         '{"level":"error","error":"directory_not_writable","step":"initialize_storage"}'
+
+
+def test_help_is_english_ec6(capsys):
+    from test_cli import GERMAN_HELP_WORDS
+    import re
+    module = load()
+    with pytest.raises(SystemExit) as info:
+        module._Parser(description=module.DESCRIPTION).parse_args(['--help'])
+    assert info.value.code == 0
+    out = capsys.readouterr().out
+    assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]
