@@ -482,3 +482,159 @@ def test_every_download_reply_site_sets_a_cause_class():
                 sites.append("checked")
     assert sites.count("checked") >= 6
     assert sites.count("checked") == len(sites) - sites.count("checked")  # every use is a checked raise
+
+
+# Plan ops-diagnostics OD14, OD15 (D67, D73): HTML from P7 only with an HTML extension, checked for Moodle pages.
+
+def html_route(net, name, body=b"<html><body>Tutorial</body></html>", *, status=200, content_type="text/html",
+               etag='"h1"', header=None):
+    from urllib.parse import urlsplit
+    from helpers.policy_cases import P
+
+    url = P + f"/pluginfile.php/9600005/mod_folder/content/0/{name}"
+    net.context.remember_link(url, Origin("P5", 1))
+    head = {"Content-Type": content_type, **({"ETag": etag} if etag else {}), **(header or {})}
+    net.server.route("GET", urlsplit(url).hostname, urlsplit(url).path, status=status, body=body, header=head)
+    return url
+
+
+def _no_parts(a, l):
+    return not list((a.root / "state").rglob("*.teil")) and l.state.teile == {}
+
+
+@pytest.mark.parametrize("name,content_type", [
+    ("index.html", "text/html; charset=utf-8"), ("seite.htm", "text/html"), ("seite.xhtml", "application/xhtml+xml"),
+    ("INDEX.HTM", "text/html"), ("index.html", "application/octet-stream"),
+])
+def test_html_from_p7_is_kept_byte_identical_and_not_fetched_again(net, loader, name, content_type):
+    l, a = loader
+    body = b"<html><head><script>var system = {}; system.cfg = 1; M.cfgx = 2;</script></head><p>Tutorial</p></html>"
+    url = html_route(net, name, body, content_type=content_type)
+    destination = a.root / "data/ordner" / name
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == body
+    assert [e.lokaler_pfad for e in l.state.dateien] == [f"data/ordner/{name}"]
+    again = l.load(url, 1, destination)
+    assert again.unchanged and _no_parts(a, l)
+
+
+MARKERS = [b"M.cfg = {wwwroot: 1}", b"M.cfg={}", b"m.CFG\t\n  = x", b'<input name="sesskey" value="x">',
+           b'<input name="logintoken">', b'<body id="page-login-index">', b'<div data-rel="fatalerror">']
+
+
+@pytest.mark.parametrize("marker", MARKERS)
+@pytest.mark.parametrize("name,content_type", [("index.html", "text/html"), ("INDEX.HTM", "text/html"),
+                                               ("seite.html", "application/octet-stream")])
+def test_moodle_page_is_rejected_old_file_stays(net, loader, marker, name, content_type):
+    from panda_sync.output.errors import ErrorCode
+
+    l, a = loader
+    destination = a.root / "data/ordner" / name
+    a.write(destination, b"alt")
+    url = html_route(net, name, b"<html>" + marker + b"</html>", content_type=content_type)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert (info.value.error, info.value.comparison) == (ErrorCode.DOWNLOAD_REPLY, "moodle_page")
+    assert destination.read_bytes() == b"alt" and _no_parts(a, l)
+
+
+@pytest.mark.parametrize("before,marker", [(65536 - 3, b"sesskey"), (65536 - 7, b"M.cfg" + b" " * 60 + b"="),
+                                           (65536 - 1, b'data-rel="fatalerror"')])
+def test_marker_across_a_chunk_boundary(net, loader, before, marker):
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"<" * before + marker + b">" * 100)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert info.value.comparison == "moodle_page" and _no_parts(a, l) and not destination.exists()
+
+
+def test_whitespace_before_the_assignment_is_bounded(net, loader):
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"M.cfg" + b" " * 65 + b"= 1")
+    r = l.load(url, 1, destination)
+    l.confirm(r, destination)
+    assert destination.read_bytes().startswith(b"M.cfg")
+
+
+@pytest.mark.parametrize("name,content_type,klass", [
+    ("x.pdf", "text/html", "html_type"), ("index.html.pdf", "text/html", "html_type"),
+    ("index", "text/html", "html_type"), ("index.html", "text/html", "status"),
+])
+def test_html_only_with_html_extension_and_status_first(net, loader, name, content_type, klass):
+    l, a = loader
+    url = html_route(net, name, b'<div data-rel="fatalerror"></div>', content_type=content_type,
+                     status=404 if klass == "status" else 200)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, a.root / "data/ordner" / name)
+    assert info.value.comparison == klass and _no_parts(a, l)
+
+
+def test_login_redirect_for_an_html_file_is_not_followed(net, loader):
+    l, a = loader
+    url = html_route(net, "index.html", status=303, header={"Location": "/login/index.php"})
+    requests = len(net.server.requests)
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, a.root / "data/ordner/index.html")
+    assert info.value.comparison == "login_redirect" and len(net.server.requests) == requests + 1
+
+
+def test_html_with_the_sesskey_of_the_run_is_secret_in_output(net, loader):
+    from panda_sync.storage.storage import SecretInOutput
+
+    l, a = loader
+    sesskey = "SyntheticSessKey42"
+    net.register.remember(sesskey)
+    url = html_route(net, "index.html", b"<p>" + sesskey.encode() + b"</p>")
+    with pytest.raises(SecretInOutput):
+        l.load(url, 1, a.root / "data/ordner/index.html")
+    assert not (a.root / "data/ordner/index.html").exists()
+
+
+def test_html_from_v3_is_html_type(tmp_path, net):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    class Client:
+        @contextmanager
+        def send(self, *a, **kw):
+            yield SimpleNamespace(rule="V3", status=200, head={"content-type": "text/html"}, close=lambda: None,
+                                  url=a[1])
+
+    a = Storage(tmp_path, net.register, net.log)
+    url = "https://videos.uni-paderborn.de/getMedium/abc.mp4?format=mp4&token=t0k3n"
+    with pytest.raises(MediaError) as info:
+        Loader(Client(), a, State()).load(url, 1, a.root / "data/v/video.mp4", quellpfad="vimp/m106", resumption=False)
+    assert info.value.comparison == "html_type"
+
+
+def test_html_from_y3_is_rejected():
+    """Y3 heads go through the same check without HTML; the YouTube path reports it as `youtube_version`."""
+    from types import SimpleNamespace
+    from panda_sync.media.download import head
+
+    reply = SimpleNamespace(rule="Y3", status=206, url="https://rr1---sn-test.googlevideo.com/videoplayback",
+                            head={"content-type": "text/html", "content-range": "bytes 0-0/10"})
+    with pytest.raises(MediaError) as info:
+        head(reply)
+    assert info.value.comparison == "html_type"
+
+
+def test_complete_source_cache_with_a_marker_is_rejected(net, loader):
+    import hashlib
+
+    l, a = loader
+    destination = a.root / "data/ordner/index.html"
+    url = html_route(net, "index.html", b"<p>harmlos</p>", content_type="application/octet-stream")
+    r = l.load(url, 1, destination)  # complete part, not confirmed: a source cache
+    (key,) = l.state.teile
+    part = a.root / "state/teile" / f"{key}.teil"
+    payload = b'<p data-rel="fatalerror">x</p>'
+    part.write_bytes(payload)
+    l.state.teile[key].update(sha256=hashlib.sha256(payload).hexdigest(), laenge=len(payload))
+    with pytest.raises(MediaError) as info:
+        l.load(url, 1, destination)
+    assert info.value.comparison == "moodle_page" and _no_parts(a, l) and not destination.exists()
+    assert r.part == part

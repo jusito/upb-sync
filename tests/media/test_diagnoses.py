@@ -344,3 +344,25 @@ def test_error_before_a_known_target_has_no_file_class(net, tmp_path):
     process([link], _environment(net, tmp_path))
     (error,) = [z for z in net.log_lines() if z.get('error') == 'vimp_structure']
     assert 'file_class' not in error
+
+
+def test_moodle_page_in_a_folder_is_an_incomplete_area_without_a_file(net, tmp_path):
+    """OD15: `moodle_page` with `file_class=html`, no part and no file; the old file stays."""
+    from helpers.policy_cases import P
+    from urllib.parse import urlsplit
+    from panda_sync.net.context import Origin
+    from panda_sync.storage.state import load
+
+    url = P + '/pluginfile.php/9600005/mod_folder/content/0/index.html'
+    net.context.remember_link(url, Origin('P5', 1))
+    net.server.route('GET', 'panda.uni-paderborn.de', urlsplit(url).path,
+                     body=b'<html><body id="page-login-index"></body></html>', header={'Content-Type': 'text/html'})
+    u = _environment(net, tmp_path)
+    dir = tmp_path / 'data/kurs/ordner'
+    u.storage.write(dir / 'index.html', b'alt')
+    r = process([MediaLink(Kind.FILE, url, 1, dir, 3536172)], u)
+    assert not r.complete and r.error == (ErrorCode.DOWNLOAD_REPLY,)
+    (error,) = [z for z in net.log_lines() if z.get('error') == 'download_reply']
+    assert (error['comparison'], error['file_class'], error['ids']) == ('moodle_page', 'html', [1, 3536172])
+    assert (dir / 'index.html').read_bytes() == b'alt'
+    assert not list((tmp_path / 'state').rglob('*.teil')) and load(u.storage).teile == {}

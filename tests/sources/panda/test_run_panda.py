@@ -551,3 +551,29 @@ def test_panda_run_with_open_job_without_service(panda, net):
     assert len(_lines(net, 'encoding_state')) == 1
     _service_state(u, heartbeat=0)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+
+
+def test_folder_index_html_is_kept_od14(panda, net):
+    """Plan ops-diagnostics OD14 (D67): `index.html` from a Moodle folder lands byte-identical in data/."""
+    from helpers.panda_routes import PANDA, page
+    from helpers.testserver import Route
+
+    u,r = panda
+    scenario = PandaScenario(r,four=False)
+    state = scenario.statuses[980011]
+    state['section'][0]['cmlist'].append('9900077')
+    state['cm'].append({'id':'9900077','name':'Tutorial 02 Materials','module':'folder',
+                        'sectionid':state['section'][0]['id'],'uservisible':True})
+    tree = (f'<div class="foldertree"><a href="{PANDA}/pluginfile.php/9600005/mod_folder/content/0/index.html'
+            '?forcedownload=1">index.html</a></div>')
+    r.server.routes[('GET',HOST,'/mod/folder/view.php')] = lambda request: r.html(page('folder',980011,9900077,tree))
+    body = b'<!DOCTYPE html><html><head><title>Tutorial 02</title></head><body><p>Hallo</p></body></html>'
+    r.server.routes[('GET',HOST,'/pluginfile.php/9600005/mod_folder/content/0/index.html')] = lambda request: Route(
+        200, {'Content-Type':'text/html; charset=utf-8','ETag':'"t2"'}, body)
+    result = PandaSource(now=NOW).sync(u)
+    assert next(b for b in result if b.name=='panda:kurs:980011').status == AreaStatus.COMPLETE
+    assert exit_code(result) == 0
+    (file,) = (u.storage.root/'data').rglob('index.html')
+    assert file.read_bytes() == body
+    assert any(e.lokaler_pfad == str(file.relative_to(u.storage.root)) for e in load(u.storage).dateien)
+    assert not [z for z in net.log_lines() if z["level"] != "info"]
