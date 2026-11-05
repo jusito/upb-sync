@@ -84,6 +84,8 @@ Punkte 1 und 3 dieselben Dateien berühren.
 | `3d70741` | `refactor(events)`: `cal_event` → `event` (Punkt 2) |
 | `d4f8b47` | `feat(events)`: `general/events.md` (Punkt 1, D91) |
 | `cb2f02e` | `feat(media)!`: YouTube ohne Medienabruf bei gleichem `itag`/`clen`/`lmt` (Punkt 3, D152) |
+| `0711117` | `docs(follow-ups)`: Abschluss |
+| `0f5000d` | `fix(media)`: Review Runde 1, F1–F4 |
 
 ### Abnahme (beobachtet)
 
@@ -93,8 +95,9 @@ Punkte 1 und 3 dieselben Dateien berühren.
 | Punkt 2 | Refactoring ohne neue Tests | `git grep cal_event` nur noch in diesem Plan | 3236 passed |
 | Punkt 1 | `test_views.py`, `test_store.py`, `test_uni_web_source.py`: 3 failed, 41 passed (`general_events_md` fehlt; `general/events.md` fehlt) | 44 passed; Golden `storage-readability.json` mit `GOLDEN_WRITE=1` neu: nur drei Zeilen `general/events.md` dazu | 3241 passed |
 | Punkt 3 | `test_youtube_ranges.py`, `test_state.py`, `test_youtube.py`: 4 failed, 184 passed (`KeyError: 'content_key'`, `track schema`, Y3-Requests im Folgelauf) | 188 passed | 3252 passed |
+| Runde 1 | F3: `test_skip_logs_one_info_line_with_ids_only` 1 failed (keine Logzeile); F2: Gegenprobe mit entfernter Spurzahl-, Intakt- und Einmal-Prüfung 4 failed | `test_youtube_ranges.py` 50 passed | siehe Endstand |
 
-Endstand (Baum vor diesem Abschluss-Commit plus Abschluss): Suite 3252 passed. Prüfungen auf der Spitze: `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde,
+Endstand nach Runde 1 (Baum von `0f5000d` plus diesem Abschluss): Suite 3257 passed (vor Runde 1: 3252). Prüfungen auf der Spitze: `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde,
 `uv lock --offline --check` ohne Änderung. Docker: nicht nötig (keine Änderung an Images, Compose oder
 Diensten außerhalb der Python-Pakete), nicht gelaufen.
 
@@ -124,4 +127,14 @@ Diensten außerhalb der Python-Pakete), nicht gelaufen.
 
 ### Review-Runden
 
-ausstehend.
+- **Runde 1** (Code-Review über den Root, 2026-11-05): „freigabefähig“, vier Befunde low, alle in `0f5000d`
+  eingearbeitet:
+  - F1: D152 vom Nutzer bestätigt (2026-11-05) → D152 „entschieden“ mit Zitat; README, spec §5.2 und dieser
+    Plan ohne „provisorisch“.
+  - F2: Tests für Spurzahl 2→1 und 1→2, doppelten Marker und fehlende Zieldatei
+    (`test_no_skip_on_track_count_repeated_marker_or_missing_target`).
+  - F3: ein Überspringen loggt einmal `step=youtube_unchanged`, Stufe `info`, nur `ids` (Kurs-ID). Der Name
+    passt zum Logvertrag (`step` = Bezeichner `[a-z][a-z0-9_]{0,39}`, spec §7); Test
+    `test_skip_logs_one_info_line_with_ids_only`. README und spec nennen den Schritt.
+  - F4: Rückweg-Hinweis zu `content_key` im README und oben unter „Abweichungen und Ausformungen“.
+- Weitere Runden: ausstehend.
