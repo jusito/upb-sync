@@ -28,14 +28,17 @@ WRITE_METHODS = {"write_text", "write_bytes", "mkdir", "unlink", "rename", "touc
 WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedirs", "rmdir", "removedirs",
               "symlink", "link", "chmod", "chown", "truncate", "open", "mkfifo", "mknod"}
 
-ALLOWED_NET = {"net/transport.py"}
-ALLOWED_PROCESS = {"net/subprocesses.py"}
-ALLOWED_PRINT = {"cli.py", "initialize_storage.py"}
+# Allowances name the member package (code review RL-R4): the same file name in another member gets none.
+ALLOWED_NET = {"upb_sync_core/net/transport.py"}
+ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py"}
+ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py"}
+YTDLP = "upb_sync_core/net/ytdlp.py"
 
 
-def _write_allowed(rel: str) -> bool:
+def _write_allowed(where: str) -> bool:
     # initialize_storage.py (util image) creates the storage roots as a one-shot root job before every service
-    return rel.startswith("storage/") or rel in ("output/log.py", "initialize_storage.py")
+    return where.startswith("upb_sync_core/storage/") or where in ("upb_sync_core/output/log.py",
+                                                                   "upb_sync_util/initialize_storage.py")
 
 
 def _package_of(rel: str) -> Path:
@@ -74,6 +77,7 @@ def violations(root: Path) -> list[str]:
     findings = []
     for file in sorted(root.rglob("*.py")):
         rel = file.relative_to(root).as_posix()
+        where = f"{root.name}/{rel}"
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=rel)
         aliases = _aliases(tree)
 
@@ -88,7 +92,7 @@ def violations(root: Path) -> list[str]:
                         kind = "net"
                     if alias.name.split(".")[0] in PROCESS_MODULE:
                         kind = "prozess"
-                    if alias.name in ("shutil", "tempfile") and not _write_allowed(rel):
+                    if alias.name in ("shutil", "tempfile") and not _write_allowed(where):
                         kind = "schreiben"
             elif isinstance(node, ast.ImportFrom):
                 module_name = node.module or ""
@@ -98,12 +102,12 @@ def violations(root: Path) -> list[str]:
                     kind = "net"
                 if module_name.split(".")[0] in PROCESS_MODULE or (module_name == "os" and names & PROCESS_OS):
                     kind = "prozess"
-                if module_name == "sys" and "addaudithook" in names and rel != "net/ytdlp.py":
+                if module_name == "sys" and "addaudithook" in names and where != YTDLP:
                     kind = "audit"
-                if module_name == "os" and "memfd_create" in names and rel != "net/subprocesses.py":
+                if module_name == "os" and "memfd_create" in names and where != "upb_sync_core/net/subprocesses.py":
                     kind = "memfd"
                 if (module_name in ("shutil", "tempfile") or (module_name == "os" and names & WRITE_OS)) \
-                        and not _write_allowed(rel):
+                        and not _write_allowed(where):
                     kind = "schreiben"
             elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                 m = resolved(node.value)
@@ -111,35 +115,35 @@ def violations(root: Path) -> list[str]:
                     kind = "net"
                 if m == "os" and (node.attr in PROCESS_OS or node.attr.startswith(("exec", "spawn"))):
                     kind = "prozess"
-                if m == "os" and node.attr in WRITE_OS and not _write_allowed(rel):
+                if m == "os" and node.attr in WRITE_OS and not _write_allowed(where):
                     kind = "schreiben"
                 if m == "importlib" and node.attr == "import_module":
                     kind = "dynamisch"
-                if m == "builtins" and node.attr == "print" and rel not in ALLOWED_PRINT:
+                if m == "builtins" and node.attr == "print" and where not in ALLOWED_PRINT:
                     kind = "print"
             elif isinstance(node, ast.Call):
                 f = node.func
-                if isinstance(f, ast.Name) and f.id == "print" and rel not in ALLOWED_PRINT:
+                if isinstance(f, ast.Name) and f.id == "print" and where not in ALLOWED_PRINT:
                     kind = "print"
                 if isinstance(f, ast.Name) and f.id == "__import__":
                     kind = "dynamisch"
-                if isinstance(f, ast.Name) and f.id == "open" and _write_mode(node, 1) and not _write_allowed(rel):
+                if isinstance(f, ast.Name) and f.id == "open" and _write_mode(node, 1) and not _write_allowed(where):
                     kind = "schreiben"
-                if isinstance(f, ast.Attribute) and not _write_allowed(rel):
+                if isinstance(f, ast.Attribute) and not _write_allowed(where):
                     if f.attr in WRITE_METHODS or (f.attr == "open" and _write_mode(node, 0)):
                         kind = "schreiben"
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 module = ([a.name for a in node.names] if isinstance(node, ast.Import)
                           else [node.module or ""])
-                if any(m.split(".")[0] == "yt_dlp" for m in module) and rel != "net/ytdlp.py":
+                if any(m.split(".")[0] == "yt_dlp" for m in module) and where != YTDLP:
                     kind = "ytdlp"
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                 m = resolved(node.value)
-                if m == "sys" and node.attr == "addaudithook" and rel != "net/ytdlp.py":
+                if m == "sys" and node.attr == "addaudithook" and where != YTDLP:
                     kind = "audit"
-                if m == "os" and node.attr == "memfd_create" and rel != "net/subprocesses.py":
+                if m == "os" and node.attr == "memfd_create" and where != "upb_sync_core/net/subprocesses.py":
                     kind = "memfd"
-            if kind == "net" and rel in ALLOWED_NET or kind == "prozess" and rel in ALLOWED_PROCESS:
+            if kind == "net" and where in ALLOWED_NET or kind == "prozess" and where in ALLOWED_PROCESS:
                 continue
             if kind:
                 findings.append(f"{rel}:{node.lineno}: {kind}")
@@ -301,3 +305,21 @@ def test_inserted_import_across_members_is_reported(tmp_path, file, insertion, t
     destination = tmp_path / _package_of(file).name / file
     destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
     assert f"{_package_of(file).name}/{file}: {target}" in boundary_violations(copies)
+
+
+@pytest.mark.parametrize("file, insertion, kind", [
+    ("cli.py", "print('x')", "print"),
+    ("initialize_storage.py", "print('x')", "print"),
+    ("initialize_storage.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("storage/x.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("output/log.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("net/transport.py", "import socket", "net"),
+    ("net/subprocesses.py", "import subprocess", "prozess"),
+    ("net/ytdlp.py", "import yt_dlp", "ytdlp"),
+])
+def test_allowances_hold_only_in_their_member(tmp_path, file, insertion, kind):
+    """Code review RL-R4: an allowed file name in another member package gets no allowance."""
+    destination = tmp_path / "upb_sync_other" / file
+    destination.parent.mkdir(parents=True)
+    destination.write_text(insertion + "\n", encoding="utf-8")
+    assert violations(tmp_path / "upb_sync_other") == [f"{file}:1: {kind}"]
