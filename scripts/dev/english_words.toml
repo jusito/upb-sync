@@ -1922,5 +1922,6 @@ words = [
     "them",
     "records", "scopes", "stub",
     "agent", "authorization", "caldav", "cert", "certificates", "counting", "discovery", "listed", "make", "mkcalendar", "multistatus", "none", "question", "rejects", "respond", "sends", "ssl", "verifies", "verify", "well", "would",
-    "basic", "becomes", "displayname", "dtstamp", "equals", "escaping", "hint", "kib", "octets", "precondition", "prodid", "registers", "splitting", "sunday", "transparent", "tzid", "vevent", "vtimezone"
+    "basic", "becomes", "displayname", "dtstamp", "equals", "escaping", "hint", "kib", "octets", "precondition", "prodid", "registers", "splitting", "sunday", "transparent", "tzid", "vevent", "vtimezone",
+    "adopt", "collection", "creates", "defers", "desired", "disappears", "dropped", "even", "everything", "handled", "least", "otherwise", "permanent", "puts", "randint", "reconcile", "resources", "rewritten", "seed", "situations", "sixty", "want"
 ]
