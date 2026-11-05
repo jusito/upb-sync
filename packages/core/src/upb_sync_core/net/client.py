@@ -321,3 +321,117 @@ class PolicyClient:
         if n is not None and n.client is self._y3_client:
             self._context._y3_redirect = None
         self._transport.close()
+
+
+# request-policy.md §2.7 (D108): the calendar client. Its own class with its own rule set; it shares the
+# transport and the reply reader with the PolicyClient, never a rule.
+
+DAV_HOST = "dav"  # the log names the DAV host only by this fixed value, never by DAV_SERVER (D114)
+DAV_USER_AGENT = "upb-sync-calendar-sync"
+DAV_MAX_MULTISTATUS = 8 * 1024 * 1024
+DAV_MAX_OTHER = 64 * 1024
+
+
+@dataclass(frozen=True)
+class DavReply:
+    status: int
+    headers: httpx.Headers
+    body: bytes
+    path: str  # after same-origin K1 redirects
+
+
+class DavClient:
+    def __init__(self, rules_: rules.DavRules, log: Log, transport: Transport, authorization: str,
+                 *, timeout=None) -> None:
+        self._rules = rules_
+        self._log = log
+        self._transport = transport
+        self._authorization = authorization
+        self._timeout = _timeout(timeout)
+
+    @property
+    def origin(self) -> str:
+        r = self._rules
+        return f"https://{r.host}" + ("" if r.port == 443 else f":{r.port}")
+
+    def send(self, method: str, path: str, *, depth: str | None = None, body: bytes = b"",
+             headers: dict | None = None) -> DavReply:
+        hop = 0
+        while True:
+            reply, rule = self._send_once(method, path, depth, body, headers or {})
+            location = reply.headers.get("location")
+            if reply.status not in _REDIRECT_STATUS:
+                return reply
+            if rule != "K1" or not location:  # K2–K5 never follow (request-policy §1.6, §2.7)
+                self._log_dav(method, level="warning", rule=rule, error=ErrorCode.REDIRECT_DESTINATION_REJECTED)
+                raise PolicyRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, rule)
+            hop += 1
+            if hop > MAX_HOPS:
+                self._log_dav(method, level="warning", rule=rule, error=ErrorCode.REDIRECT_LIMIT)
+                raise PolicyRejected(ErrorCode.REDIRECT_LIMIT, rule)
+            try:
+                target = httpx.URL(urljoin(self.origin + path, location))
+            except (httpx.InvalidURL, ValueError):
+                target = None
+            if (target is None or target.scheme != "https" or target.host != self._rules.host
+                    or (target.port or 443) != self._rules.port or target.query or target.userinfo):
+                self._log_dav(method, level="warning", rule=rule, error=ErrorCode.REDIRECT_DESTINATION_REJECTED)
+                raise PolicyRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, rule)
+            path = target.raw_path.decode("ascii")
+            self._rules.learn_k1(path)  # same method, body and Depth (RFC 6764)
+
+    def _send_once(self, method, path, depth, body, extra) -> tuple[DavReply, str]:
+        head = {"Authorization": self._authorization, "Accept-Encoding": "identity", "User-Agent": DAV_USER_AGENT}
+        if depth is not None:
+            head["Depth"] = depth
+        head.update(extra)
+        try:
+            request = httpx.Request(method, self.origin + path, content=body, headers=head,
+                                    extensions={"timeout": dict(self._timeout)})
+        except (httpx.InvalidURL, ValueError, TypeError):
+            self._log_dav(method, level="warning", error=ErrorCode.POLICY_URL)
+            raise PolicyRejected(ErrorCode.POLICY_URL, None) from None
+        if request.url.raw_path != path.encode("ascii", "replace") or request.url.fragment:
+            # the URL parser changed the path (`..`, `.`, IDN, spaces): reject when in doubt (policy §1.3)
+            self._log_dav(method, level="warning", error=ErrorCode.POLICY_URL)
+            raise PolicyRejected(ErrorCode.POLICY_URL, None)
+        result = policy.check_dav(request, self._rules)
+        if isinstance(result, policy.Rejected):
+            self._log_dav(method, level="warning", rule=result.rule, error=result.error)
+            raise PolicyRejected(result.error, result.rule)
+        rule = result.rule.id
+        begin = time.monotonic()
+        kind = None
+        try:
+            response = self._transport.send(result.request)
+        except httpx.TimeoutException:
+            kind = "timeout"
+        except httpx.TransportError:
+            kind = "net"
+        if kind is not None:  # outside the except block: no __context__ with a URL
+            self._log_dav(method, level="error", rule=rule, duration_ms=int((time.monotonic() - begin) * 1000),
+                          error=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
+            raise NetError(kind)
+        reply = Reply(response, method=method, url=self.origin + path, rule=rule, chain=rule, provenance=None)
+        limit = DAV_MAX_MULTISTATUS if response.status_code == 207 else DAV_MAX_OTHER
+        try:
+            content = reply.content(limit)
+        except ResponseTooLarge:
+            self._log_dav(method, level="error", rule=rule, status=response.status_code,
+                          duration_ms=int((time.monotonic() - begin) * 1000), error=ErrorCode.RESPONSE_TOO_LARGE)
+            raise
+        except NetError as error:
+            self._log_dav(method, level="error", rule=rule, status=response.status_code,
+                          error=ErrorCode.NET_TIMEOUT if error.kind == "timeout" else ErrorCode.NET_ERROR)
+            raise
+        finally:
+            reply.close()
+        self._log_dav(method, rule=rule, status=response.status_code,
+                      duration_ms=int((time.monotonic() - begin) * 1000), bytes=len(content))
+        return DavReply(response.status_code, reply.head, content, path), rule  # Reply.head drops Set-Cookie
+
+    def _log_dav(self, method, **fields) -> None:
+        self._log.event(method=method if method in rules.DAV_METHODS.values() else None, host=DAV_HOST, **fields)
+
+    def close(self) -> None:
+        self._transport.close()

@@ -1920,5 +1920,6 @@ words = [
     "recovery",
     "asked", "dav", "disabled", "dispatches", "dns", "expressions", "good", "imt", "ipaddress", "isascii", "partly", "refused", "they",
     "them",
-    "records", "scopes", "stub"
+    "records", "scopes", "stub",
+    "agent", "authorization", "caldav", "cert", "certificates", "counting", "discovery", "listed", "make", "mkcalendar", "multistatus", "none", "question", "rejects", "respond", "sends", "ssl", "verifies", "verify", "well", "would"
 ]

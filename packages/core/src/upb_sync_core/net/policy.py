@@ -473,3 +473,119 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
                     no(ErrorCode.PAUL_SESSION)
         case _:
             raise TypeError("unbekannte Bedingung")
+
+
+# request-policy.md §2.7: K1–K5 for the calendar service only (D108). The sync never calls this function and
+# `check` above never allows a DAV host; this function allows nothing but the origin of DAV_SERVER.
+
+@dataclass(frozen=True)
+class DavRule:
+    id: str
+
+
+def check_dav(request: httpx.Request, rules: R.DavRules) -> Allowed | Rejected:
+    try:
+        request.content
+    except httpx.RequestNotRead:
+        return Rejected(None, ErrorCode.BODY_INVALID)
+    try:
+        rule = _dav_rule(request, rules)
+    except _Storage as rejected:
+        return Rejected(getattr(rejected, "rule", None), rejected.error)
+    return Allowed(DavRule(rule), CheckedRequest(_SEAL, request, rule))
+
+
+def _dav_rejected(error: ErrorCode, rule: str | None = None) -> _Storage:
+    rejected = _Storage(error)
+    rejected.rule = rule
+    return rejected
+
+
+def _dav_rule(request: httpx.Request, rules: R.DavRules) -> str:
+    url = request.url
+    if url.scheme != "https":
+        raise _dav_rejected(ErrorCode.POLICY_SCHEMA)
+    if url.userinfo:
+        raise _dav_rejected(ErrorCode.POLICY_URL)
+    if url.host != rules.host:
+        raise _dav_rejected(ErrorCode.POLICY_HOST)
+    if (url.port or 443) != rules.port:
+        raise _dav_rejected(ErrorCode.POLICY_PORT)
+    path_raw, question, query = url.raw_path.partition(b"?")
+    if question or query:
+        raise _dav_rejected(ErrorCode.PARAMETER_UNKNOWN)
+    try:
+        path = path_raw.decode("ascii")
+    except UnicodeDecodeError:
+        raise _dav_rejected(ErrorCode.POLICY_PATH) from None
+    # Percent encoding only as the server delivered it in a K1 or K3 response (request-policy §2.7)
+    if "%" in path and path not in rules.k1_paths and path not in rules.listing:
+        raise _dav_rejected(ErrorCode.POLICY_PATH)
+    _check_path(path)
+    method = request.method
+    names = [k.lower() for k in request.headers.keys()]
+    depth = request.headers.get_list("depth")
+    if method == "PROPFIND":
+        rule = "K3" if depth == ["1"] else "K1"
+    else:
+        rule = next((r for r, m in R.DAV_METHODS.items() if m == method), None)
+    if rule is None:
+        raise _dav_rejected(ErrorCode.POLICY_METHOD)
+    if any("cookie" in n for n in names) or set(names) - R.DAV_HEADERS or len(names) != len(set(names)):
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    if request.headers.get_list("host") != [url.netloc.decode("ascii")]:
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    if [a.split(" ", 1)[0] for a in request.headers.get_list("authorization")] not in ([], ["Basic"]):
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    if request.headers.get_list("accept-encoding") not in ([], ["identity"]):
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    if depth != ({"K1": ["0"], "K3": ["1"]}.get(rule, [])):
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    if_match, if_none = request.headers.get_list("if-match"), request.headers.get_list("if-none-match")
+    body = request.content
+    calendar = rules.calendar
+    if rule == "K1":
+        if path not in rules.k1_paths:
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if body != R.K1_BODY:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+    elif rule == "K2":
+        if calendar is None or path != calendar or not rules.mkcalendar_allowed:
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if body != rules.k2_body:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+    elif rule == "K3":
+        if calendar is None or path != calendar:
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if body != R.K3_BODY:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+    elif rule == "K4":
+        if calendar is None or not path.startswith(calendar) or not R.DAV_ITEM.fullmatch(path[len(calendar):]):
+            raise _dav_rejected(ErrorCode.POLICY_PATH, rule)
+        listed = rules.listing.get(path)
+        if listed is not None and listed[1]:
+            raise _dav_rejected(ErrorCode.POLICY_PATH, rule)
+        conditions = (if_match, if_none)
+        if conditions == ([], ["*"]):
+            if listed is not None:
+                raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+        elif not (if_none == [] and len(if_match) == 1 and listed is not None and listed[0] is not None
+                  and if_match[0] == listed[0]):
+            raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+        if request.headers.get_list("content-type") != ["text/calendar; charset=utf-8"]:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+        if (len(body) > R.DAV_MAX_PUT or not body.startswith(b"BEGIN:VCALENDAR\r\n")
+                or not body.endswith(b"END:VCALENDAR\r\n") or b"\r\nMETHOD:" in body):
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+    else:  # K5
+        listed = rules.listing.get(path)
+        if calendar is None or path == calendar or listed is None or listed[1] or listed[0] is None \
+                or not path.startswith(calendar) or "/" in path[len(calendar):].rstrip("/"):
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if if_none or if_match != [listed[0]]:
+            raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+        if body:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+    if rule in ("K1", "K2", "K3") and (if_match or if_none):
+        raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+    return rule
