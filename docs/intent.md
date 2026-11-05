@@ -4,7 +4,8 @@ Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27; Nachtrag 
 (D58–D60): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde);
 Nachtrag Preset (D64) vom Nutzer freigegeben 2026-11-03.
 Nachtrag Kalender 2026-11-04 vom Nutzer freigegeben 2026-11-04 („Freigeben“, D111).
-Nachtrag Test-Reviews und eigene Abgaben 2026-11-04 (D140): Freigabe durch den Nutzer ausstehend.
+Nachtrag Test-Reviews und eigene Abgaben 2026-11-04 (D140): vom Nutzer freigegeben 2026-11-05 („Approve (Recommended)“, D153).
+Nachtrag eigene Abgaben 2026-11-05 (D154): vom Nutzer freigegeben 2026-11-05 („Approve“, D154).
 
 ## Problem
 
@@ -30,7 +31,7 @@ Termine und Anweisungen. Die Anbindung der Werkzeuge folgt danach.
 Nachtrag 2026-11-04 (Nutzer, freigegeben 2026-11-04, D111; Grundlage D96–D100): Termine werden zusätzlich in
 einen eigenen CalDAV-Kalender des Dienstkontos gespiegelt, den panda vollständig verwaltet.
 
-Nachtrag 2026-11-04 (Nutzer 2026-11-03, D140; Freigabe durch den Nutzer ausstehend): Je Kurs kommen auch die
+Nachtrag 2026-11-04 (Nutzer 2026-11-03, D140; vom Nutzer freigegeben 2026-11-05, D153): Je Kurs kommen auch die
 eigene Abgabe zu jeder Aufgabe und das Review jedes beendeten eigenen Testversuchs lesbar in die Ablage. Abgerufen
 wird nur, was beim Ansehen nichts verändert; einen laufenden Testversuch öffnet der Dienst nie.
 
@@ -51,8 +52,10 @@ wird nur, was beim Ansehen nichts verändert; einen laufenden Testversuch öffne
 - Der Mobile-Webservice von PANDA ist abgeschaltet; Zugang über die normale
   Web-Session.
 - Die Quellen sind Einwegquelle: Änderungen dort überschreiben lokal.
-  Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum. Eigene
-  Abgaben werden nie gelöscht.
+  Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum. Nachtrag 2026-11-05 (Nutzer, D154; vom Nutzer
+  freigegeben 2026-11-05 („Approve“, D154); ersetzt
+  „Eigene Abgaben werden nie gelöscht.“): Eigene Abgaben werden gespiegelt wie andere Dateien und wie sie
+  gelöscht; das Projekt spiegelt, es sichert nicht.
 - Videos als H.264 mit CRF 27 und Preset `veryslow`. Nachtrag 2026-11-03 (Nutzer, D58–D60): in zwei
   Stufen. Der Sync lädt Videos nur unverändert und bleibt schnell; ein eigener, dauerhaft laufender
   Dienst kodiert sie danach, eines nach dem anderen. In der Ablage erscheint nur die kodierte Fassung.
