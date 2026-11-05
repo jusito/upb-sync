@@ -51,7 +51,7 @@ folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nic
 
 `sync` bleibt nicht-root, mit schreibgeschütztem Root-Dateisystem, ohne Capabilities und
 mit `restart: no`. Jeder Sync, auch `--dry-run` und der F-Kindlauf, hält die Ablagesperre
-`state/.sperre` vom Start bis zum Ende; ein zweiter Sync wartet höchstens 10 min und endet dann
+`state/.storage.lock` vom Start bis zum Ende; ein zweiter Sync wartet höchstens 10 min und endet dann
 vor Log und Request mit Prozesscode 4 (`storage_blocked`). Die Sperre wirkt nur, wenn `state/`
 für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt (benanntes Volume oder
 Bind-Mount desselben Hosts, nicht NFS/SMB).
@@ -91,9 +91,9 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
-| `/srv/upb-sync/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
+| `/srv/upb-sync/submissions/` | Assignmentordner `<semester>/<kursname>/<aktivität>/`; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
-| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Manifest in `state.json`, Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
@@ -223,7 +223,7 @@ heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) 
 Signalnummer, D72). Er schreibt dann `run_aborted` und `run_end` ins Log, räumt Temp-Dateien auf, gibt
 die Ablagesperre frei, wird nicht als Lauf vermerkt und löscht nichts; ein zweites Signal während des
 Beendens bleibt wirkungslos. `upb-sync-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
-`panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
+`panda:encoding` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
 `docker compose run` gibt den Prozessstatus zurück. Der Compose-Client bei `up` hat eine
@@ -345,7 +345,7 @@ Members (Netzsperre, Bereinigung der Operator-Variablen).
 
 ## Videos
 
-Zweistufig (D58–D63): Der Sync lädt Videos nur unverändert nach `state/teile/`, prüft sie wie
+Zweistufig (D58–D63): Der Sync lädt Videos nur unverändert nach `state/parts/`, prüft sie wie
 jede Teildatei und speichert dann einen dauerhaften Kodierauftrag; er startet nie `ffmpeg`.
 `data/` sieht nur kodierte Fassungen. Eine vorhandene alte Fassung bleibt, bis der Kodierdienst
 die neue übernimmt; bis dahin gilt das Ziel als ausstehend, nicht als Fehler.
@@ -386,7 +386,7 @@ streng nacheinander, je Spur 1 + ⌈Größe / 10 MiB⌉ Requests. Ohne starken `
 signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche mit der Gesamtgröße der
 Extraktion, identity und gleiche Validator-Header die Stücke an eine Version (Annahme, O20).
 Weil die signierte URI je Lauf wechselt, lädt jeder Lauf YouTube-Videos neu; bei gleichen Bytes
-(`quellinhalt_sha256` über alle Spuren) entfällt die Kodierung.
+(`source_content_sha256` über alle Spuren) entfällt die Kodierung.
 
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
@@ -395,21 +395,59 @@ Für bestätigte ViMP- und YouTube-Encodes wird außerdem der Originalquellhash 
 gleichen Quellbytes entfällt nach einem notwendigen vollständigen Neuabruf die Kodierung, der
 Download bleibt.
 
-**Migration und Rückweg:** Ein eigener Migrationsschritt entfällt. Vollständige Quellcaches aus
-früher gescheiterten Kodierungen übernimmt der erste neue Lauf ohne erneuten Medienbody und
-reiht sie ein; rohe Altvideos in `data/` bleiben, bis der Dienst sie ersetzt. Ältere Versionen
-lehnen `kodierung`, `kodiermeldungen` und `quellinhalt_sha256` an YouTube-Einträgen ab und
-scheitern damit geschlossen. Rückweg: Dienst stoppen, Aufträge abarbeiten lassen oder
-kontrolliert entfernen, diese Felder entfernen (der Nachweis geht verloren), alte Version
-starten. Kein automatischer Downgrade.
+**Migration und Rückweg:** Vollständige Quellcaches aus früher gescheiterten Kodierungen übernimmt
+der erste Lauf ohne erneuten Medienbody und reiht sie ein; rohe Altvideos in `data/` bleiben, bis der
+Dienst sie ersetzt. Die Umstellung eines Bestands auf das lesbare Layout beschreibt der Abschnitt
+„Lesbare Ablage“. Kein automatischer Downgrade.
+
+## Lesbare Ablage
+
+Ein Mensch liest `data/` per Syncthing auf Windows, Android, Linux und Mac (D69). Namen tragen keine
+Quell-IDs; die Zuordnung Quell-ID → Pfad steht im Manifest in `state/state.json` (spec §4):
+
+```
+data/<semester>/general/events.json  timetable.json
+data/<semester>/<kursname>/instructions.md  events.json  events.md  grades.md
+data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
+data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/
+    instructions.md  feedback.md  my-submission/  <dateien>  <aktivität>.mp4
+data/unassigned/<kursname>/
+submissions/<semester>/<kursname>/<aktivität>/
+```
+
+Jedes Segment ist auf allen vier Plattformen gültig. Pfade sind relativ zu `data/` höchstens 200
+(Dateien) bzw. 160 (Ordner) UTF-16-Einheiten lang, ein Ordnersegment höchstens 64; längere Namen kürzt der
+Lauf auf Anfang + `~` + 8 Hex. Damit bleiben unter Windows **58 Zeichen für den Pfad des geteilten
+Syncthing-Ordners auf dem Gerät** (z. B. `C:\Users\<name>\Syncthing\upb-sync`, 37 Zeichen). Wer statt
+`data/` die ganze Wurzel teilt, rechnet `data/` zu diesem Präfix. Den Ordner auf dem Server in Syncthing
+als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf einem Gerät nicht in die Ablage
+zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
+wieder, große Dateien werden in der Regel nicht erneut übertragen.
+
+**Umstellung eines vorhandenen Bestands (D85):** Der erste schreibende `upb-sync`-Lauf stellt einen
+Bestand mit `state.json` Version 1 (Layout mit ID-Suffixen) vor jeder Anmeldung und jedem Request in einem
+Schritt um: nur Umbenennen, kein Neudownload, offene Kodieraufträge bleiben. Vorher sichern:
+
+1. Kodierdienst stoppen und `state/` (nach Wunsch auch `data/`) sichern; die Sicherung ist der einzige
+   Rückweg, es gibt keinen automatischen Downgrade.
+2. `docker compose run --rm sync --dry-run` plant nur, loggt `metric=migration_operations` mit der Zahl der
+   Operationen und endet mit Exit 4 `migration_pending`; nichts wird geändert.
+3. `docker compose up -d`: Der Sync stellt um und läuft danach normal weiter. Der Kodierdienst wartet bis
+   dahin mit `step=migration_pending` und stellt seinen Dienststand selbst um (`service_state_migrated`).
+
+Die Umstellung ist nach jedem Abbruch fortsetzbar (Journal `state/migration.json`). Passt etwas nicht zum
+Plan (z. B. ein fremder Eintrag am Ziel), endet jeder Lauf vor jeder Änderung bzw. an derselben Operation
+mit Exit 4 `migration_failed` und `count=<Operation>`; das Journal bleibt. Dann den gemeldeten Eintrag
+klären (fremde Datei verschieben) und erneut starten, oder die Sicherung zurückspielen. Abgabeordner unter
+`submissions/` werden nur gelesen und behalten ihre Namen.
 
 ## PAUL, Uni-Web und Fristen
 
 `--source paul` liest die Prüfungsliste für das aktuelle und angebotene spätere Semester
 und exportiert den Stundenplan vom aktuellen Monat bis Semesterende. PAUL-Termine sind
 verbindlich. Prüfungen tragen bis zur belegten stabilen Prüfungs-ID den Vorbehalt
-`id-vorlaeufig`; Kurszuordnung erfolgt ausschließlich über eine eindeutige LV-Nummer im
-`shortname` einer `kurs.json`. Stundenplansitzungen enthalten den Ort aus dem ICS. Nicht unterstützte zusätzliche
+`id-provisional`; Kurszuordnung erfolgt ausschließlich über eine eindeutige LV-Nummer im
+`shortname` eines Kurses im Manifest (`state/state.json`, gleiches Semester). Stundenplansitzungen enthalten den Ort aus dem ICS. Nicht unterstützte zusätzliche
 Zeitzonenübergänge werden als `ics_timezone` abgewiesen; der betroffene Monatsbestand bleibt.
 Ungültige Quell-IDs machen nur die betroffene Prüfungsliste beziehungsweise den Monat
 unvollständig; gültige andere Semester und Monate werden weiter verarbeitet.
@@ -417,29 +455,30 @@ unvollständig; gültige andere Semester und Monate werden weiter verarbeitet.
 `--source uni-web` liest Semester-/Vorlesungszeiten und prüft die zwei Fristenpanels auf
 Textänderungen. Beide Adapter berechnen die gepflegten Regeln vollständig neu, einschließlich
 T−2 aus vorhandenen beziehungsweise frisch gelesenen Prüfungen. Regeltermine sind
-`verbindlich: false`. Die Startdatei liegt unter
+`binding: false`. Die Startdatei liegt unter
 [services/sync/config/deadline-rules.yaml](services/sync/config/deadline-rules.yaml) und muss im laufenden `config/`
 vorhanden sein. Fehlende oder ungültige Regeln machen den Bereich unvollständig; der
 vorhandene Regelbestand bleibt erhalten.
 
-Die Regeldatei hat `version`, `geprueft` (Datum des tatsächlichen fachlichen Abgleichs) und
-`regeln`. Jede Regel enthält `id`, `thema`, `geltungsbereich`, `typ`, `titel` und `beginn`,
-optional `ende`, `uhrzeiten` und `vorbehalt`. Datumsformen:
+Die Regeldatei hat `version` (2), `checked` (Datum des tatsächlichen fachlichen Abgleichs) und
+`rules`. Jede Regel enthält `id`, `topic`, `scope`, `type`, `title` und `begin`,
+optional `end`, `times`, `caveat` und `note`. Datumsformen:
 
-- `tag_monat: {WS: "15.08.", SS: "15.02."}`, optional `werktag: naechster`
+- `day_month: {WS: "15.08.", SS: "15.02."}`, optional `workday: next`
   (Montag bis Freitag ohne NRW-Feiertage).
-- `bezug: semester.beginn|semester.ende|vorlesungszeit.beginn|<rule>.beginn|<rule>.ende`,
-  optional `tage`; ein Regelbezug kann `@folgesemester` tragen.
-- `datum: {WS2026-27: "2026-08-17"}` für ausdrücklich gepflegte Semesterwerte.
-- `nter_wochentag: {monat: 1, wochentag: 2, n: 2}`; Wochentage zählen ab Montag = 0.
+- `reference: semester.begin|semester.end|lecture-period.begin|<rule>.begin|<rule>.end`,
+  optional `days`; ein Regelbezug kann `@next-semester` tragen.
+- `date: {WS2026-27: "2026-08-17"}` für ausdrücklich gepflegte Semesterwerte.
+- `nth_weekday: {month: 1, weekday: 2, n: 2}`; Wochentage zählen ab Montag = 0.
   `n: -1` bedeutet letzter Wochentag im Monat. Die KW-Sommerfrist ist der letzte Mittwoch
   im Juni, beispielsweise 2028 der 28.06.; sie ist weiterhin unverbindlich.
-- `wochentag_folgewoche: {bezug: <rule>.beginn, wochentag: 4}`.
+- `weekday_next_week: {reference: <rule>.begin, weekday: 4}`.
 - Eine Datumsform kann unter `WS` und `SS` getrennt angegeben werden, wie beim KW-Fristende.
-- `bezug: pruefungstermin`, `tage: -2` erzeugt je Prüfung mit bekanntem Datum eine
-  Abmeldefrist mit `vorbehalt: stichtag-unklar`. Für unbekannte Prüfungsdaten entfällt sie.
+- `reference: exam-date`, `days: -2` erzeugt je Prüfung mit bekanntem Datum eine
+  Abmeldefrist mit `caveat: cutoff-date-unclear`. Für unbekannte Prüfungsdaten entfällt sie.
+  Eine Regeldatei der Version 1 ergibt `rules_invalid`.
 
-Ein `uhrzeiten`-Eintrag muss `beginn`, `ende` und `beleg` enthalten; konkretes Semester gewinnt
+Ein `times`-Eintrag muss `begin`, `end` und `evidence` enthalten; konkretes Semester gewinnt
 vor `WS`/`SS`. Ohne passenden Beleg entsteht ein Datum ohne Uhrzeit. Insbesondere enthalten
 Prüfungsphasen für SS 2027 keine ergänzte Uhrzeit. Doppelte IDs, unbekannte Schlüssel und
 zyklische Bezüge werden abgewiesen. Fehlt ein Pflichtbezug, bleibt das gesamte Semester
@@ -448,10 +487,10 @@ im Regelbereich unverändert.
 `rules_check` warnt nach einer beobachteten Textänderung weiter, bis `geprueft` mindestens
 den Änderungstag erreicht. Beim ersten Hash gilt der Abrufstag als erstmalige Beobachtung.
 Das Datum erst nach tatsächlicher Prüfung fortschreiben. W1-Grenzen liegen in
-`state.json` unter `abrufe.uni-web.semestergrenzen`, Vorlesungsdaten unter `vorlesungszeiten`;
+`state.json` unter `fetches.uni-web.semester_boundaries`, Vorlesungsdaten unter `lecture_periods`;
 fehlen Grenzen, nutzt PAUL den gemeinsamen Oktober-/April-Ersatz und warnt. Abdeckung und
 Abrufzeiten stehen für PAUL getrennt je Semesterliste und Monat. Die maßgeblichen
-Terminbestände unter `state/termine/` stellen geänderte oder gelöschte Nutzdateien wieder her;
+Terminbestände unter `state/events/` stellen geänderte oder gelöschte Nutzdateien wieder her;
 ungültige Bestandsdateien werden gesperrt.
 
 Unbelegte leere PAUL-Prüfungslisten bleiben unvollständig. A2 ist als rekonstruiertes Fixture
