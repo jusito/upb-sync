@@ -429,8 +429,10 @@ Dieser Abschluss steht im nächsten Commit auf dem Branch.
 - **§4.1, ungültige P11-Antwort:** Der Kurs wird ohne Reviews trotzdem geschrieben und ist unvollständig
   (`review_unknown`). Er wird nicht wie bei einer unbekannten Seite ganz übersprungen; das ist die einfachste
   Variante ohne Verlust der übrigen Inhalte.
-- **§4.1, unbekannte Review-Seite:** Wie jede unbekannte Aktivitätsseite bricht sie den Kurs vor dem Schreiben ab
-  (Exit 1); vorhandene Reviews bleiben.
+- **§4.1, unbekannte Review-Seite:** Seit Review-Runde 1 (F3) überspringt sie nur die Reviews ihres Tests
+  (`error=review_unknown`, `ids=[cmid, attempt]`). Der Kurs wird trotzdem geschrieben und endet unvollständig
+  (Exit 1), wie bei einer ungültigen P11-Antwort; vorhandene Reviews des Tests bleiben. Vorher brach die Seite wie
+  jede unbekannte Aktivitätsseite den ganzen Kurs vor dem Schreiben ab.
 - **Logwerte:**
   - `attempts_none` meldet auch einen Test, der in `instances` steht, aber keinen Bereich `attempts` hat (`info`).
   - `metric=reviews_written` zählt die in diesem Lauf gelesenen Reviews, nicht die geänderten Dateien.
@@ -438,6 +440,9 @@ Dieser Abschluss steht im nächsten Commit auf dem Branch.
   - Die Werte der Zusammenfassung laufen einzeilig durch `markdown()`, Fettdruck bleibt.
   - „Antwort“, „Feedback“ und „Richtige Antwort“ stehen als Absatz unter einer fetten Zeile. Das Beispiel im Plan
     zeigt Feedback und richtige Antwort auf derselben Zeile wie die Beschriftung.
+  - Mehrere Antwortzeilen sind Listenpunkte (`- ☑ …`), ein Codeblock steht für sich (Review-Runde 1, F7).
+  - Der manuelle Kommentar der Lehrenden (`div.comment`) steht als Block „Kommentar“, ohne Moodles eigenes Präfix
+    „Kommentar:“ und ohne den Kommentarlink für Lehrende (Review-Runde 1, F1).
   - Informationstexte (`description`) haben keine Antwort.
   - Formularfelder eingebetteter Videoplayer (`video-js`, `vjs-*`, `mediaplugin*`) gelten nicht als Antwort.
     Gefunden mit dem geschwärzten Sample, das nur lokal gelesen und nicht versioniert wurde.
@@ -457,4 +462,27 @@ Dieser Abschluss steht im nächsten Commit auf dem Branch.
 
 ### Review-Runden
 
-Ausstehend (unabhängiges Codereview nach D71 durch den Root).
+**Runde 1** (Codereview auf `429223a`, Befunde in `.local/agents/reviews/quiz-submissions-r1.json`): Urteil
+„freigabefähig“, 4 × medium, 4 × low. Alle acht Befunde sind auf dem Branch behoben, jeweils test zuerst:
+
+| Befund | Inhalt | Behebung | Rot → Grün (beobachtet) |
+|---|---|---|---|
+| F1 (medium) | manueller Kommentar `div.comment` nicht gelesen | `0f08777`: Block „Kommentar“ je Frage, Fixture `quiz_review.html` mit Kommentar und Kommentarlink | `test_reviews.py` 2 failed, 20 passed → 22 passed |
+| F2 (medium) | `copy_submissions` wählte Quellen nur nach dem Ordner | `4678e6a`: nur Einträge aus `assignsubmission_file`/`assignsubmission_onlinetext` plus `online-text.md`. Ein Lauf, der die Aufgabenseite vollständig liest, entfernt eine Datei aus keinem Abgabe-Plugin aus `my-submission/` in `data/` und aus `state/` (Garantien 4 und 5); kodierte oder von Teilen bzw. Aufträgen genannte Dateien bleiben; Log `step=my_submission_cleanup` | `test_submission_copies.py` 3 failed, 12 passed → 15 passed; Lauftest mit einem alten, falsch zugeordneten Anhang grün, rot bei abgeschaltetem `read` |
+| F3 (medium) | ein `review_unknown` brach den ganzen Kurs ab | `d5ac50d`: nur der Test wird übersprungen, Kurs geschrieben und unvollständig, Log `ids=[cmid, attempt]` | neuer Lauftest 1 failed → `test_run_panda` und `test_reviews` 71 passed |
+| F4 (medium, Prozess) | D145/D150 provisorisch, aber nicht umkehrbar | `a56632c`: Hinweis bei L2 (erste Kopien, nicht umkehrbar, erst nach Bestätigung; gilt für jeden PANDA-Lauf mit abgegebener Aufgabe), bei L1 der Logeintrag `attempt_reviewed` je Versuch und Lauf (D142) | Doku |
+| F5 (low) | README Z. 53: Review-Seiten gesperrt | `a56632c`: P12 und die weiter gesperrten Seiten genannt | Doku |
+| F6 (low) | D150 fehlte in spec §4 und README | `a56632c`: Regel in spec §4 (Abgabeordner) und im README-Text zu D145 | Doku |
+| F7 (low) | Antwortoptionen nur mit einfachem Zeilenumbruch | `0f08777`: Listenpunkte, Codeblock eigenständig, eine Zeile bleibt schlicht | neuer Test rot → grün (siehe F1) |
+| F8 (low) | fremde Instanz ohne Versuchsdaten galt als gültig | `76f63b7`: jede Instanz-ID muss angefragt sein, sonst `attempts_unknown` | `test_role.py` 1 failed, 20 passed → 21 passed |
+
+Nach Runde 1, beobachtet auf `a56632c`:
+- volle Suite: 3233 passed in 239 s;
+- `rename_to_english.py check` 0 findings, `check-contracts` 0 findings;
+- `uv lock --offline --check` Exit 0, `git diff --check` sauber.
+
+Die Docker-Abnahme lief auf `cab2b83` und wurde nicht
+wiederholt; die Änderungen der Runde betreffen nur Python-Code und Doku, nicht Dockerfile, Compose oder
+Abhängigkeiten.
+
+Weitere Runden: ausstehend.
