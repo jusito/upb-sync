@@ -118,5 +118,5 @@ def test_structure_before_serialization(special):
     r.remember("382915640017263")
     assert r.contains_structure({"a": [1, {"b": special}]})
     assert r.contains_structure({special: 1})
-    assert r.contains_structure({"sitzung": 382915640017263})
+    assert r.contains_structure({"session": 382915640017263})
     assert not r.contains_structure({"a": [1, 2, "frei"], "b": None, "c": True})

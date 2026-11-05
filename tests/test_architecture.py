@@ -252,8 +252,8 @@ WITHOUT_ENCODING = ("upb_sync_encode_videos.video", "upb_sync_core.net.subproces
 def test_sync_and_sources_without_encoding_and_subprocess():
     sources = sorted((SYNC / "sources").rglob("*.py"))
     assert len(sources) >= 10  # the scan must reach the real source modules, never an empty directory
-    dateien = [SYNC / "media/sync.py", CORE / "media/encoding.py", *sources]
-    for file in dateien:
+    files = [SYNC / "media/sync.py", CORE / "media/encoding.py", *sources]
+    for file in files:
         names = imports(file.read_text(encoding="utf-8"))
         assert not any(n == m or n.startswith(m + ".") for n in names for m in WITHOUT_ENCODING), file
 

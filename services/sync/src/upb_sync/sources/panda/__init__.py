@@ -16,17 +16,19 @@ from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import paths_for, write_course
+from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
 from upb_sync.sources.panda.pages import PandaError, date_lines
-from upb_sync.sources.panda.semester import zuordnung
+from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
 from upb_sync_core.events import panda as cal_events
 from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDestinations, Page
 from upb_sync_core.events.semester import semester_of
+from upb_sync_core.events.store import read as read_inventory
 
-_EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid)
+# ValueError: a state or manifest check of one course (review N5) makes only that course incomplete.
+_EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid, ValueError)
 
 
 def _error(exc):
@@ -51,13 +53,15 @@ class PandaSource:
     name = "panda"
     needs_credentials = True
 
-    def __init__(self, *, course_options=None, boundaries=(), now=None, kurs=None):
-        self.kurs = kurs
+    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None):
+        self.course = course
         self.course_options = course_options or {}
         self.boundaries = tuple(boundaries)
         self.now = now
         self.confirmed_files = {}
         self.pending_files = {}
+        self._course_dirs = {}
+        self._texts = {}
 
     def sync(self, environment):
         u = environment
@@ -65,6 +69,7 @@ class PandaSource:
         s = Session(u)
         self.confirmed_files = {}
         self.pending_files = {}
+        self._texts = {}
         self._unparsed = {}
         try:
             s.login()
@@ -72,122 +77,145 @@ class PandaSource:
             code = _error(exc)
             u.context.abort(code)
             u.log.event(level='error', source='panda', error=code)
-            return [_area('panda:kursliste', code)]
+            return [_area('panda:course-list', code)]
         state = status.load(u.storage)
         try:
             course_list = read_courses(s)
         except _EXPECTED as exc:
             code = _error(exc)
             u.log.event(level='error', source='panda', error=code)
-            return [_area('panda:kursliste', code)]
-        areas = [_area('panda:kursliste', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
+            return [_area('panda:course-list', code)]
+        areas = [_area('panda:course-list', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
         destinations = {}
-        frequency = Counter(k.shortname for k in course_list.kurse)
+        frequency = Counter(k.shortname for k in course_list.courses)
         # C must also recognize excluded courses to discard their ICS events.
-        short_names = {k.shortname:k.id for k in course_list.kurse if frequency[k.shortname] == 1}
-        kurse = course_list.kurse
-        if self.kurs is not None:
+        short_names = {k.shortname:k.id for k in course_list.courses if frequency[k.shortname] == 1}
+        courses = course_list.courses
+        if self.course is not None:
             if not course_list.complete:
                 return areas
-            kurse = tuple(k for k in kurse if k.id == self.kurs)
-            if not kurse:
-                return [*areas, _area('panda:kursauswahl', ErrorCode.COURSE_UNKNOWN)]
-        for kurs in kurse:
+            courses = tuple(k for k in courses if k.id == self.course)
+            if not courses:
+                return [*areas, _area('panda:course-selection', ErrorCode.COURSE_UNKNOWN)]
+        # Course folders of the whole course list: equal names get a counter by course ID (plan readability §5.3).
+        try:
+            self._course_dirs = course_dirs(u.storage, state.manifest, [
+                (k, attribution(k, self.course_options.get(k.id), boundaries=self.boundaries)) for k in course_list.courses])
+        except PathInvalid:
+            self._course_dirs = {}  # each course then names itself and fails alone
+        for course in courses:
             if u.context.aborted is not None:
-                areas.append(_area(f'panda:kurs:{kurs.id}', u.context.aborted))
+                areas.append(_area(f'panda:course:{course.id}', u.context.aborted))
                 continue
             try:
-                path, new_items = self._course(s, kurs, state, now)
+                path, new_items = self._course(s, course, state, now)
                 areas.extend(new_items)
                 if path is not None:
-                    destinations[kurs.id] = path
+                    destinations[course.id] = path
             except _EXPECTED as exc:
                 code = _error(exc)
-                if kurs.id in self._unparsed:
-                    self._unparsed[kurs.id] = replace(self._unparsed[kurs.id], complete=False)
-                u.log.event(level='error', source='panda', error=code, ids=[kurs.id])
-                areas.extend(_area(f'panda:{part}:{kurs.id}', code) for part in ('kurs', 'bewertungen', 'ankuendigungen'))
+                if course.id in self._unparsed:
+                    self._unparsed[course.id] = replace(self._unparsed[course.id], complete=False)
+                u.log.event(level='error', source='panda', error=code, ids=[course.id])
+                areas.extend(_area(f'panda:{part}:{course.id}', code) for part in ('course', 'grades', 'announcements'))
             if not u.dry_run:
                 # E persists its own file state; do not overwrite its changes.
                 current = status.load(u.storage)
-                current.kurse.update(state.kurse)
+                current.courses.update(state.courses)
                 state = current
         ics, months = self._calendar(s, state, now)
         # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
-        areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.kurs is not None))
+        areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.course is not None))
         unparsed = PandaEventsRaw(ics, now, months, now, tuple(self._unparsed.values()))
         plan = cal_events.prepare_panda(u, unparsed, PandaDestinations(destinations, short_names, self.boundaries), now=now)
-        if self.kurs is not None:
+        if self.course is not None:
             # Discarded foreign course events are still unread in the later full run.
-            plan = replace(plan, abrufe={k:v for k,v in plan.abrufe.items() if k != 'panda-monatsansicht'})
+            plan = replace(plan, fetches={k:v for k,v in plan.fetches.items() if k != 'panda-month-view'})
         current = status.load(u.storage) if not u.dry_run else state
-        current.kurse.update(state.kurse)
+        current.courses.update(state.courses)
         areas.extend(cal_events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
+        self._activity_texts(u, current, destinations)
         if not u.dry_run:
             status.save(u.storage, current)
         return areas
 
-    def _course(self, s, kurs, state, now):
+    def _activity_texts(self, u, state, destinations):
+        """After the events step: activity instructions with the deadlines of the valid inventory (§6.6).
+
+        A blocked inventory keeps the last written files until the next complete run.
+        """
+        for course_id, texts in self._texts.items():
+            if course_id not in destinations:
+                continue
+            inventory = read_inventory(u.storage, f'course-{course_id}', destinations[course_id]/cal_events.EVENTS)
+            if inventory.status == 'locked':
+                continue
+            try:
+                write_activity_texts(u, state, texts, inventory.cal_events)
+            except _EXPECTED as exc:
+                u.log.event(level='error', source='panda', error=_error(exc), ids=[course_id])
+
+    def _course(self, s, course, state, now):
         u = s.u
-        semester = zuordnung(kurs, self.course_options.get(kurs.id), boundaries=self.boundaries)
-        entry = {**state.kurse.get(str(kurs.id), {}), 'semester':semester, 'shortname':kurs.shortname,
-                   'inprogress':kurs.inprogress, 'rolle':Role.UNCLEAR.value}
-        state.kurse[str(kurs.id)] = entry
-        (raw,) = s.ajax([('core_courseformat_get_state', {'courseid':kurs.id})])
-        structure = structure_of(raw, kurs.id)
+        semester = attribution(course, self.course_options.get(course.id), boundaries=self.boundaries)
+        entry = {**state.courses.get(str(course.id), {}), 'semester':semester, 'shortname':course.shortname,
+                   'inprogress':course.inprogress, 'role':Role.UNCLEAR.value}
+        state.courses[str(course.id)] = entry
+        (raw,) = s.ajax([('core_courseformat_get_state', {'courseid':course.id})])
+        structure = structure_of(raw, course.id)
         role = check_role(s, structure)
-        entry['rolle'] = role.role.value
+        entry['role'] = role.role.value
         if role.role == Role.TEACHING:  # intentional skip (D54): no error code (plan ops-diagnostics §4.5)
             u.log.event(level='info', source='panda', step='course_skipped',
-                          comparison=ErrorCode.ROLE_TEACHING.value, ids=[kurs.id])
+                          comparison=ErrorCode.ROLE_TEACHING.value, ids=[course.id])
             return None, []
         if role.role != Role.STUDENT:
             u.log.event(level='warning', source='panda', step='course_skipped', error=ErrorCode.ROLE_UNCLEAR,
-                          ids=[kurs.id])
-            return None, [_area(f'panda:kurs:{kurs.id}', ErrorCode.ROLE_UNCLEAR)]
-        self._unparsed[kurs.id] = CourseEventsRaw(kurs.id, False, frozenset(), frozenset(), s.profile_timezone, (), now)
-        page = s.page(f'/course/view.php?id={kurs.id}', 'kurs', kurs=kurs.id)
+                          ids=[course.id])
+            return None, [_area(f'panda:course:{course.id}', ErrorCode.ROLE_UNCLEAR)]
+        self._unparsed[course.id] = CourseEventsRaw(course.id, False, frozenset(), frozenset(), s.profile_timezone, (), now)
+        page = s.page(f'/course/view.php?id={course.id}', 'course', course=course.id)
         if page.select_one('form.editmode-switch-form'):
-            u.context.set_role(kurs.id, Role.TEACHING)
-            entry['rolle'] = Role.TEACHING.value
-            self._unparsed.pop(kurs.id)
+            u.context.set_role(course.id, Role.TEACHING)
+            entry['role'] = Role.TEACHING.value
+            self._unparsed.pop(course.id)
             u.log.event(level='info', source='panda', step='course_skipped', comparison=ErrorCode.ROLE_TEACHING.value,
-                          ids=[kurs.id])
+                          ids=[course.id])
             return None, []
         check_course_page(structure, page)
         payload = tuple(d for a in structure.activities for d in date_lines(
             page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
-        self._unparsed[kurs.id] = replace(self._unparsed[kurs.id], cmids=structure.cmids, payload=payload)
-        destinations = paths_for(u.storage, kurs, semester, structure)
+        self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
+        destinations = paths_for(u.storage, course, semester, structure, state.manifest,
+                                 self._course_dirs.get(course.id))
         pages, announcements = {}, []
         for a in structure.activities:
             if a.module == 'label':
                 continue
             if a.module == 'forum':
-                announcements.extend(read_forum(s, kurs.id, a.id, destinations.kurs))
+                announcements.extend(read_forum(s, course.id, a.id, destinations.course))
                 continue
             if a.module == 'assign':
                 if a.id not in role.a1:
                     continue
                 u.context.set_a1(a.id)
-            result = read_activity(s, a, kurs.id, destinations.activities[a.id])
+            result = read_activity(s, a, course.id, destinations.activities[a.id])
             pages[a.id] = result
             if result.assignment_page:
-                old = self._unparsed[kurs.id]
-                self._unparsed[kurs.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
-        self._unparsed[kurs.id] = replace(self._unparsed[kurs.id], complete=True)
-        links = write_course(u, kurs, semester, structure, destinations, page, pages,
-                             role.grades, tuple(announcements), state)
-        entry['pfad'] = str(destinations.kurs.relative_to(u.storage.root))
+                old = self._unparsed[course.id]
+                self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
+        self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
+                                                     role.rows, tuple(announcements), state)
         if not u.dry_run:
             status.save(u.storage, state)
         result = media.process(links, u)
-        self.confirmed_files[kurs.id] = set(result.dateien)
-        self.pending_files[kurs.id] = set(result.pending)
-        u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[kurs.id])
+        self.confirmed_files[course.id] = set(result.files)
+        self.pending_files[course.id] = set(result.pending)
+        u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
-        return destinations.kurs, [_area(f'panda:kurs:{kurs.id}', code), _area(f'panda:bewertungen:{kurs.id}'),
-                            _area(f'panda:ankuendigungen:{kurs.id}')]
+        return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
+                            _area(f'panda:announcements:{course.id}')]
 
     def _calendar(self, s, state, now):
         ics, months = None, None
@@ -200,7 +228,7 @@ class PandaSource:
         if s.u.context.aborted is not None:
             return ics, months
         try:
-            last = state.abrufe.get('panda-monatsansicht', {}).get('abgerufen')
+            last = state.fetches.get('panda-month-view', {}).get('fetched')
             last = datetime.fromisoformat(last) if last else None
             semester = semester_of(now.date(), self.boundaries)
             boundary = next((g.begin for g in self.boundaries if g.name == semester), None)

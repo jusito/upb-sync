@@ -58,19 +58,19 @@ def _panda_canonical(path: str, query: str, register: SecretRegister) -> str | N
 
 def canonical(url: str, register: SecretRegister) -> str:
     try:
-        teile = urlsplit(url.strip())
-        host = (teile.hostname or "").lower().rstrip(".")
-        _ = teile.port
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower().rstrip(".")
+        _ = parts.port
     except ValueError:
         return REMOVED
-    if teile.scheme.lower() not in ("http", "https") or not host:
+    if parts.scheme.lower() not in ("http", "https") or not host:
         return REMOVED
-    if teile.username is not None or teile.password is not None:
+    if parts.username is not None or parts.password is not None:
         return REMOVED
     if _is_uni(host):
         if host not in _PANDA_HOSTS:
             return REMOVED
-        return _panda_canonical(teile.path, teile.query, register) or REMOVED
+        return _panda_canonical(parts.path, parts.query, register) or REMOVED
     return REMOVED if register.contains(url) else url
 
 

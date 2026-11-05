@@ -69,13 +69,13 @@ def test_not_implemented_adapter_exit_1(root, capsys, monkeypatch):
     assert (root / "state" / "state.json").exists()
 
 
-@pytest.mark.parametrize("quelle", [[], ["--source", "panda"], ["--source", "paul"]])
-def test_without_secret_exit_4_before_each_request(root, quelle, monkeypatch):
+@pytest.mark.parametrize("source", [[], ["--source", "panda"], ["--source", "paul"]])
+def test_without_secret_exit_4_before_each_request(root, source, monkeypatch):
     def no_net(*a, **kw):
         raise AssertionError("Request trotz fehlendem Secret")
 
     monkeypatch.setattr("upb_sync_core.net.transport.Transport.send", no_net)
-    assert cli.main(quelle) == 4
+    assert cli.main(source) == 4
     assert any(z.get("error") == ErrorCode.CREDENTIALS_MISSING for z in _log(root))
     assert not (root / "state" / "state.json").exists()
 
@@ -147,11 +147,11 @@ def test_dry_run_writes_nothing(root, monkeypatch):
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, writes)
-    (root / "state" / ".sperre").write_bytes(b"")  # storage lock created beforehand (plan Medien-zweistufig M17)
+    (root / "state" / ".storage.lock").write_bytes(b"")  # storage lock created beforehand (plan Medien-zweistufig M17)
     assert cli.main(["--source", "uni-web", "--dry-run"]) == 0
     assert list((root / "data").iterdir()) == []
-    assert [p.name for p in (root / "state").iterdir()] == [".sperre"]
-    assert (root / "state" / ".sperre").read_bytes() == b""
+    assert [p.name for p in (root / "state").iterdir()] == [".storage.lock"]
+    assert (root / "state" / ".storage.lock").read_bytes() == b""
 
 
 @pytest.mark.parametrize("name", ["data", "submissions", "logs", "state", "config"])
@@ -212,10 +212,10 @@ def test_course_is_passed_explicitly_to_panda(root, monkeypatch):
     class Panda:
         name = "panda"
         needs_credentials = False
-        def __init__(self, *, kurs):
-            assert kurs == 980011
+        def __init__(self, *, course):
+            assert course == 980011
         def sync(self, u):
-            return [Area("panda:kursliste", AreaStatus.COMPLETE)]
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
     monkeypatch.setitem(cli.SOURCES, "panda", Panda)
     assert cli.main(["--source", "panda", "--course", "980011"]) == 0
 
@@ -346,7 +346,7 @@ def test_pending_files_per_course_logged(root, monkeypatch):
         def sync(self, u):
             self.confirmed_files = {980011: {root / "data/a.pdf"}}
             self.pending_files = {980011: {root / "data/v.mp4", root / "data/w.mp4"}}
-            return [Area("panda:kursliste", AreaStatus.COMPLETE)]
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
 
     monkeypatch.setitem(cli.SOURCES, "panda", Panda)
     assert cli.main(["--source", "panda"]) == 0
@@ -354,8 +354,8 @@ def test_pending_files_per_course_logged(root, monkeypatch):
     assert (z["ids"], z["value"], z["source"]) == ([980011], 2, "panda")
 
 
-@pytest.mark.parametrize("quelle", ["uni-web", "paul"])
-def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatch, tmp_path_factory, quelle):
+@pytest.mark.parametrize("source", ["uni-web", "paul"])
+def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatch, tmp_path_factory, source):
     """MZ-R3: only PANDA runs set `kodiermeldungen` (plan Medien-zweistufig §4.3a)."""
     from upb_sync_core.storage import state as status
     from upb_sync_core.storage.storage import Storage
@@ -365,17 +365,17 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
 
     r = SecretRegister()
     a = Storage(root, r, Log.only_stderr(r, strict=True))
-    status.save(a, status.State(kodiermeldungen={"980011": {"epoche": "e" * 32, "nr": 1}}))
+    status.save(a, status.State(encoding_reports={"980011": {"epoch": "e" * 32, "number": 1}}))
     d = status.newer_service_state()
-    d["epoche"] = "e" * 32
-    d["verworfen"] = [{"nr": 2, "auftrag": "a" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_error",
-                       "zeit": "2026-11-03T09:00:00.000000Z"}]
-    d["naechste_nr"] = 3
+    d["epoch"] = "e" * 32
+    d["discarded"] = [{"number": 2, "job": "a" * 16, "course": 980011, "cmid": None, "error": "ffmpeg_error",
+                       "time": "2026-11-03T09:00:00.000000Z"}]
+    d["next_number"] = 3
     status.save_service_state(a, d)
 
     def marker():
         unparsed = json.loads((root / "state/state.json").read_text(encoding="utf-8"))
-        return json.dumps(unparsed["kodiermeldungen"], sort_keys=True).encode()
+        return json.dumps(unparsed["encoding_reports"], sort_keys=True).encode()
 
     before = marker()
     # Productive source; the network fails, the run still ends regularly.
@@ -384,7 +384,7 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     credentials = tmp_path_factory.mktemp("secret") / "uni_credentials"
     credentials.write_text(credentials_text("nutzer", secrets.token_hex(10)), encoding="utf-8")
     monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(credentials))
-    assert cli.main(["--source", quelle]) == 1
+    assert cli.main(["--source", source]) == 1
     assert marker() == before
     assert any(z.get("step") == "run_end" for z in _log(root))
     assert not any(z.get("step") in ("encoding_state", "encoding_report") for z in _log(root))
@@ -572,3 +572,84 @@ def test_help_stays_available_with_old_mount_path(old_mount):
 def test_without_old_mount_path_the_run_starts(root, monkeypatch, old_mount):
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
     assert cli.main(['--source', 'uni-web']) == 0
+
+
+# Plan readability §8.1 (RD14): migration before credentials and requests; dry-run only plans
+
+def _tree(root):
+    import hashlib
+    return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None)
+            for p in sorted(root.rglob("*")) if not p.relative_to(root).as_posix().startswith(("logs", "state/.storage.lock"))}
+
+
+def test_dry_run_with_pending_migration_exit_4_nothing_changed(root):
+    from helpers.legacy_storage import build
+    build(root)
+    before = _tree(root)
+    assert cli.main(["--dry-run", "--source", "panda"]) == 4
+    assert _tree(root) == before
+    lines = _log(root)
+    assert any(z.get("error") == "migration_pending" for z in lines)
+    assert next(z for z in lines if z.get("step") == "migration_plan")["metric"] == "migration_operations"
+    assert not any(z.get("method") for z in lines)  # no request
+
+
+def test_writing_run_migrates_before_credentials(root, monkeypatch):
+    from helpers.legacy_storage import build
+    build(root)
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(root / "fehlt"))
+    assert cli.main(["--source", "panda"]) == 4
+    lines = _log(root)
+    steps = [z.get("step") or z.get("error") for z in lines]
+    assert steps.index("migration_end") < steps.index("credentials_missing")
+    assert json.loads((root / "state/state.json").read_text())["version"] == 2
+    assert not any(z.get("method") for z in lines)
+
+
+def test_unknown_state_version_exit_4(root):
+    (root / "state/state.json").write_text('{"version": 7}')
+    assert cli.main(["--source", "uni-web"]) == 4
+    assert any(z.get("error") == "migration_failed" for z in _log(root))
+
+
+# Review round 7, N7: a leftover placement journal is recovered before credentials, login and source selection
+
+def _killed_placement(root):
+    """state.json names `Kurs`, the folder was renamed to `Kurs neu` before a hard kill; the journal remained."""
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync_core.storage import state as status
+    from upb_sync_core.storage.storage import Storage
+    storage = Storage(root, SecretRegister(), Log.only_stderr(SecretRegister(), strict=False))
+    s = status.State()
+    s.manifest["courses"]["980011"] = {"path": "data/WS2026-27/Kurs", "semester": "WS2026-27", "shortname": "K",
+                                       "fullname": "Kurs", "url": "https://panda.uni-paderborn.de/course/view.php?id=980011"}
+    (root / "data/WS2026-27/Kurs").mkdir(parents=True)
+    status.save(storage, s)
+    ino = os.lstat(root / "data/WS2026-27/Kurs").st_ino
+    (root / "state/placement.json").write_text(json.dumps({"version": 1, "course": 980011, "entries": [
+        {"kind": "courses", "key": "980011", "path": "data/WS2026-27/Kurs", "ino": ino}]}))
+    os.rename(root / "data/WS2026-27/Kurs", root / "data/WS2026-27/Kurs neu")
+
+
+@pytest.mark.parametrize("source", ["panda", "paul"])
+def test_placement_recovered_before_credentials_and_sources(root, monkeypatch, source):
+    _killed_placement(root)
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(root / "fehlt"))
+    if source == "paul":
+        monkeypatch.setitem(cli.SOURCES, "paul", lambda: type("Q", (), {"name": "paul", "needs_credentials": False,
+                                                                         "sync": lambda self, u: []})())
+    cli.main(["--source", source])
+    assert not (root / "state/placement.json").exists()
+    state = json.loads((root / "state/state.json").read_text())
+    assert state["manifest"]["courses"]["980011"]["path"] == "data/WS2026-27/Kurs neu"
+    assert any(z.get("step") == "placement_recovered" for z in _log(root))
+
+
+def test_placement_recovery_failure_is_reported(root):
+    (root / "state/placement.json").mkdir()
+    (root / "state/placement.json/x").write_text("")
+    assert cli.main(["--source", "panda"]) == 4
+    lines = _log(root)
+    assert any(z.get("error") == "storage_write_error" and z.get("step") == "placement_recovery" for z in lines)
+    assert not any(z.get("error") == "internal_error" for z in lines)

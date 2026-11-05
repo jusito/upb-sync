@@ -1,6 +1,7 @@
 """Read activity pages and pass proven media links to E; no downloads."""
 
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -15,6 +16,8 @@ from upb_sync.sources.panda.pages import PandaError, date_lines, read
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 from upb_sync_core.events.panda import Page
 
+MY_SUBMISSION = 'my-submission'
+
 
 @dataclass(frozen=True)
 class ActivityPage:
@@ -25,26 +28,26 @@ class ActivityPage:
     status: dict | None = None
 
 
-def media_links(html, environment, *, rule, kurs, dir, cmid=None):
+def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None):
     soup = BeautifulSoup(html, 'html.parser')
     result = {}
     for node in soup.select('a[href], img[src], source[src], video[src], iframe[src]'):
         url = urljoin(PANDA, node.get('href') or node.get('src'))
         try:
-            teile = urlsplit(url)
-            query = parse_qs(teile.query, keep_blank_values=True)
+            parts = urlsplit(url)
+            query = parse_qs(parts.query, keep_blank_values=True)
         except ValueError:
             continue
         if 'lang' in query:
             continue
-        if teile.scheme != 'https' or teile.username or teile.password:
+        if parts.scheme != 'https' or parts.username or parts.password:
             continue
         kind = None
-        if teile.hostname == 'panda.uni-paderborn.de' and teile.path.startswith('/pluginfile.php/'):
-            if '/assignfeedback_' in teile.path:
+        if parts.hostname == 'panda.uni-paderborn.de' and parts.path.startswith('/pluginfile.php/'):
+            if '/assignfeedback_' in parts.path:
                 continue
             kind = Kind.VIDEO if node.name in ('video', 'source') or 'mediafallbacklink' in node.get('class', []) else Kind.FILE
-        elif teile.hostname == 'videos.uni-paderborn.de' and teile.path == '/media/embed':
+        elif parts.hostname == 'videos.uni-paderborn.de' and parts.path == '/media/embed':
             for key in ('key', 'token'):
                 for secret in query.get(key, []):
                     try:
@@ -60,77 +63,78 @@ def media_links(html, environment, *, rule, kurs, dir, cmid=None):
             kind = Kind.YOUTUBE
         if kind is None:
             continue
-        environment.context.remember_link(url, Origin(rule=rule, kurs=kurs))
+        environment.context.remember_link(url, Origin(rule=rule, course=course))
         before = result.get(url)
         if before is None or kind == Kind.VIDEO:
-            result[url] = MediaLink(kind, url, kurs, Path(dir), cmid)
+            result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner)
     return tuple(result.values())
 
 
-def read_activity(session, aktivitaet, kurs, dir):
+def read_activity(session, activity, course, dir):
     u = session.u
-    cmid, typ = aktivitaet.id, aktivitaet.module
-    if typ in ('quiz', 'workshop'):
+    cmid, type = activity.id, activity.module
+    if type in ('quiz', 'workshop'):
         # Intentional skip (D42, D44): info with the reason in `comparison`, no error code (plan ops-diagnostics §4.5).
         u.log.event(level='info', source='panda', step='activity_skipped', ids=[cmid],
-                      comparison=ErrorCode.BLOCKED_D42.value if typ == 'quiz' else ErrorCode.BLOCKED_N27.value)
+                      comparison=ErrorCode.BLOCKED_D42.value if type == 'quiz' else ErrorCode.BLOCKED_N27.value)
         return ActivityPage(None)
-    if typ not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
+    if type not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)
-    url = PANDA+f'/mod/{typ}/view.php?id={cmid}'
-    with u.client.send('GET', url, kurs=kurs) as reply:
+    url = PANDA+f'/mod/{type}/view.php?id={cmid}'
+    with u.client.send('GET', url, course=course) as reply:
         session.check_redirect(reply)
         if reply.status in (301, 302, 303, 307, 308):
-            if typ == 'url':
-                destination = u.client.redirect(reply, kurs=kurs)
+            if type == 'url':
+                destination = u.client.redirect(reply, course=course)
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-                html = '<a href="'+destination.url.replace('&', '&amp;').replace('"', '&quot;')+'">Ziel</a>'
-                links = media_links(html, u, rule='P5', kurs=kurs, dir=dir, cmid=cmid) if video_id(destination.url) else ()
+                html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(activity.name)+'</a>'
+                links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name) if video_id(destination.url) else ()
                 return ActivityPage(html, links)
             destination = urljoin(url, reply.head.get('location', ''))
-            teile = urlsplit(destination)
-            if typ != 'resource' or teile.hostname != 'panda.uni-paderborn.de' or not teile.path.startswith('/pluginfile.php/') or 'lang' in parse_qs(teile.query):
+            parts = urlsplit(destination)
+            if type != 'resource' or parts.hostname != 'panda.uni-paderborn.de' or not parts.path.startswith('/pluginfile.php/') or 'lang' in parse_qs(parts.query):
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-            u.context.remember_link(destination, Origin(rule='P5', kurs=kurs))
-            return ActivityPage('', (MediaLink(Kind.FILE, destination, kurs, Path(dir), cmid),))
+            u.context.remember_link(destination, Origin(rule='P5', course=course))
+            return ActivityPage('', (MediaLink(Kind.FILE, destination, course, Path(dir), cmid),))
         if reply.status != 200:
             raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
         try:
-            soup = read(reply.content(HTML_LIMIT), typ, kurs=kurs, cmid=cmid)
+            soup = read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid)
         except PandaError as exc:
             if exc.error == ErrorCode.SESSION_LOST:
                 session.abort(exc.error)
             raise
     main = soup.select_one('#region-main')
-    if typ == 'assign':
+    if type == 'assign':
         intro = main.select_one('#intro, .intro, .activity-description')
         status = main.select_one('.submissionstatustable')
         if intro is None or status is None:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
         own = main.select_one('.fileuploadsubmission')
-        own_links = media_links(str(own or ''), u, rule='P5', kurs=kurs, dir=Path(dir)/'eigene_abgabe', cmid=cmid)
+        own_links = media_links(str(own or ''), u, rule='P5', course=course, dir=Path(dir)/MY_SUBMISSION, cmid=cmid,
+                                owner=activity.name)
         if own and own.select('a[href]') and not own_links:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
-        links = media_links(str(intro), u, rule='P5', kurs=kurs, dir=dir, cmid=cmid)+own_links
-        payload = date_lines(main, cmid, typ, aktivitaet.name, Page.ASSIGNMENT)
+        links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)+own_links
+        payload = date_lines(main, cmid, type, activity.name, Page.ASSIGNMENT)
         status_values = {}
         for row in status.select('tr'):
             cells = row.find_all(['th', 'td'], recursive=False)
             if len(cells) == 2:
                 status_values[cells[0].get_text(' ', strip=True)] = cells[1].get_text(' ', strip=True)
         return ActivityPage(str(intro), links, payload, True, status_values)
-    if typ == 'folder':
+    if type == 'folder':
         content = main.select_one('.foldertree')
-    elif typ == 'page':
+    elif type == 'page':
         content = main.select_one('.box.generalbox, .mod_pagecontent')
-    elif typ == 'url':
+    elif type == 'url':
         content = main.select_one('.urlworkaround')
     else:
         content = main
     if content is None:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-    links = media_links(str(content), u, rule='P5', kurs=kurs, dir=dir, cmid=cmid)
-    if typ in ('resource', 'vimp') and not links:
+    links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)
+    if type in ('resource', 'vimp') and not links:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     return ActivityPage(str(content), links)

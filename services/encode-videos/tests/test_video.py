@@ -6,9 +6,9 @@ from upb_sync_core.storage.storage import Storage
 from upb_sync_encode_videos.mp4info import inspect
 
 
-def encode_video(quelle, destination, storage, register, log, **options):
+def encode_video(source, destination, storage, register, log, **options):
     """Encoding service path: checked memfd, only then the storage write path (plan Medien-zweistufig §6.1)."""
-    with encode_stream(quelle, storage.root, register, log, **options) as stream:
+    with encode_stream(source, storage.root, register, log, **options) as stream:
         storage.write_stream(destination, stream)
 
 
@@ -17,9 +17,9 @@ def test_video_real_encoding(net, tmp_path, clips, audio):
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/aus.mp4"
     # source under an allowed root.
-    quelle = tmp_path / "state/teile/ein.teil"
-    a.write(quelle, clips[audio].read_bytes())
-    encode_video(quelle, destination, a, net.register, net.log)
+    source = tmp_path / "state/parts/ein.part"
+    a.write(source, clips[audio].read_bytes())
+    encode_video(source, destination, a, net.register, net.log)
     i = inspect(destination)
     assert i.video and i.faststart and abs(i.duration - 3) < 0.1
     assert i.aac == (audio != "still")
@@ -32,9 +32,9 @@ def test_medium_and_one_thread_show_in_the_x264_header(net, tmp_path, clips):
     """OD3: the x264 options header of the output carries the chosen preset and thread count."""
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/aus.mp4"
-    quelle = tmp_path / "state/teile/ein.teil"
-    a.write(quelle, clips["aac"].read_bytes())
-    encode_video(quelle, destination, a, net.register, net.log, preset="medium", threads="1")
+    source = tmp_path / "state/parts/ein.part"
+    a.write(source, clips["aac"].read_bytes())
+    encode_video(source, destination, a, net.register, net.log, preset="medium", threads="1")
     data = destination.read_bytes()
     for feature in (b"crf=27.0", b"subme=7", b"me=hex", b" threads=1 ", b"lookahead_threads=1"):
         assert feature in data
@@ -47,8 +47,8 @@ def test_medium_and_one_thread_show_in_the_x264_header(net, tmp_path, clips):
 )
 def test_destination_limit_720p_without_upscale(net, tmp_path, width, height, expected):
     a = Storage(tmp_path, net.register, net.log)
-    quelle = tmp_path / "state/teile/ein.teil"
-    quelle.parent.mkdir(parents=True)
+    source = tmp_path / "state/parts/ein.part"
+    source.parent.mkdir(parents=True)
     subprocess.run(
         [
             "ffmpeg",
@@ -67,13 +67,13 @@ def test_destination_limit_720p_without_upscale(net, tmp_path, width, height, ex
             "-f",
             "mp4",
             "-y",
-            str(quelle),
+            str(source),
         ],
         check=True,
         capture_output=True,
     )
     destination = tmp_path / "data/aus.mp4"
-    encode_video(quelle, destination, a, net.register, net.log)
+    encode_video(source, destination, a, net.register, net.log)
     info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(destination)]))
     video = next(s for s in info["streams"] if s["codec_type"] == "video")
     assert (video["width"], video["height"]) == expected
@@ -82,7 +82,7 @@ def test_destination_limit_720p_without_upscale(net, tmp_path, width, height, ex
 
 def test_aac_bit_identical_copied(net, tmp_path, clips):
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     a.write(q, clips["aac"].read_bytes())
     destination = tmp_path / "data/aus.mp4"
     encode_video(q, destination, a, net.register, net.log)
@@ -97,8 +97,8 @@ def test_aac_bit_identical_copied(net, tmp_path, clips):
 
 def test_separate_tracks(net, tmp_path, clips):
     a = Storage(tmp_path, net.register, net.log)
-    v = tmp_path / "state/teile/v.teil"
-    sound = tmp_path / "state/teile/a.teil"
+    v = tmp_path / "state/parts/v.part"
+    sound = tmp_path / "state/parts/a.part"
     v.parent.mkdir(parents=True)
     for map_, path in (("0:v:0", v), ("0:a:0", sound)):
         subprocess.run(
@@ -130,7 +130,7 @@ def test_acceptance_120s_duration_keyframes_sync_hop(net, tmp_path):
     import re
 
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     q.parent.mkdir(parents=True)
     draw = "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='%{pts\\:hms}':x=10:y=10:fontsize=18:fontcolor=white"
     subprocess.run(
@@ -229,7 +229,7 @@ def test_write_abort_cleans_up_child_and_memfd(net, tmp_path, clips, monkeypatch
     from pathlib import Path
 
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     a.write(q, clips["aac"].read_bytes())
     destination = tmp_path / "data/alt.mp4"
     a.write(destination, b"alt")
@@ -258,7 +258,7 @@ def test_write_abort_cleans_up_child_and_memfd(net, tmp_path, clips, monkeypatch
 
 def test_aspect_ratio_also_on_not_square_pixels(net, tmp_path):
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     q.parent.mkdir(parents=True)
     subprocess.run(
         [
@@ -305,7 +305,7 @@ def test_encode_stream_delivers_checked_memfd_and_writes_nothing(net, tmp_path, 
     from upb_sync_core.net.subprocesses import FfmpegStream
 
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     a.write(q, clips["aac"].read_bytes())
     before = _tree(tmp_path / "state")
     with encode_stream(q, tmp_path, net.register, net.log) as stream:
@@ -322,7 +322,7 @@ def test_encode_stream_delivers_checked_memfd_and_writes_nothing(net, tmp_path, 
 
 def test_progress_per_poll_one_living_process(net, tmp_path, fake_ffmpeg):
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     a.write(q, fake_ffmpeg.output.read_bytes())
     fake_ffmpeg.configure(sleep=1.3)
     polls = []
@@ -343,7 +343,7 @@ def test_invalid_output_is_ffmpeg_error_without_write(net, tmp_path, fake_ffmpeg
     from upb_sync_core.net.subprocesses import FfmpegError
 
     a = Storage(tmp_path, net.register, net.log)
-    q = tmp_path / "state/teile/ein.teil"
+    q = tmp_path / "state/parts/ein.part"
     a.write(q, fake_ffmpeg.output.read_bytes())
     fake_ffmpeg.configure(mode="muell")
     before = _tree(tmp_path / "state")

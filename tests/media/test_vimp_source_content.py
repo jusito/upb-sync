@@ -70,10 +70,10 @@ def film(net, tmp_path, clips, monkeypatch):
 
     def encode():
         """Encoding service after the sync; same shape as before: {} without a job, else {course: complete?}."""
-        if not load(f.a).kodierung:
+        if not load(f.a).encoding_jobs:
             return {}
         encode_jobs(f.a)
-        return {1: SimpleNamespace(complete=not load(f.a).kodierung)}
+        return {1: SimpleNamespace(complete=not load(f.a).encoding_jobs)}
 
     f.download = download
     f.encode = encode
@@ -81,14 +81,14 @@ def film(net, tmp_path, clips, monkeypatch):
 
 
 def raw_file(f):
-    (k,) = load(f.a).kodierung
-    return f.a.root/'state/teile'/f'{k}.teil'
+    (k,) = load(f.a).encoding_jobs
+    return f.a.root/'state/parts'/f'{k}.part'
 
 
 def first_run(f):
     assert f.download().complete
     assert f.encode()[1].complete and f.starts == 1
-    return load(f.a).dateien[0]
+    return load(f.a).files[0]
 
 
 def change_same_length(p):
@@ -100,33 +100,33 @@ def change_same_length(p):
 def test_real_encode_then_two_bound_address_change_and_validator(film):
     f = film
     e = first_run(f)
-    assert e.quellinhalt_sha256 == hashlib.sha256(f.body).hexdigest()
+    assert e.source_content_sha256 == hashlib.sha256(f.body).hexdigest()
     original = f.destination.read_bytes(), f.destination.stat().st_mtime_ns
     for query, lm in [('&1001=', f.lm), ('&1002=&selection=public-value', 'Tue, 27 Oct 2026 12:00:00 GMT')]:
         f.query, f.lm = query, lm
-        assert f.download().dateien == {f.destination}
+        assert f.download().files == {f.destination}
         assert f.bytes == len(f.body) and f.starts == 0 and f.encode() == {}
-        new = load(f.a).dateien[0]
-        assert new.quellidentitaet != e.quellidentitaet and new.last_modified == lm
-        assert new.quellinhalt_sha256 == e.quellinhalt_sha256
+        new = load(f.a).files[0]
+        assert new.source_identity != e.source_identity and new.last_modified == lm
+        assert new.source_content_sha256 == e.source_content_sha256
         assert (f.destination.read_bytes(), f.destination.stat().st_mtime_ns) == original
-        assert not load(f.a).teile
+        assert not load(f.a).parts
         e = new
     f.token = secrets.token_hex(16)
-    assert f.download().dateien == {f.destination} and f.bytes == 0 and f.encode() == {}
+    assert f.download().files == {f.destination} and f.bytes == 0 and f.encode() == {}
     assert f.n.register.contains(f.token)
 
 
-@pytest.mark.parametrize('case', ['bytes','legacy','quellhash','lokal','lokal_waehrend_body','kodiert'])
+@pytest.mark.parametrize('case', ['bytes','legacy','quellhash','lokal','lokal_waehrend_body','encoded'])
 def test_no_wrong_byte_comparison_confirmation(film, case):
     f = film
     first_run(f)
     state = load(f.a)
-    if case == 'legacy': state.dateien[0].quellinhalt_sha256 = None
-    if case == 'quellhash': state.dateien[0].quellinhalt_sha256 = '0'*64
-    if case == 'kodiert':
-        state.dateien[0].kodiert = False
-        state.dateien[0].quellinhalt_sha256 = None
+    if case == 'legacy': state.files[0].source_content_sha256 = None
+    if case == 'quellhash': state.files[0].source_content_sha256 = '0'*64
+    if case == 'encoded':
+        state.files[0].encoded = False
+        state.files[0].source_content_sha256 = None
     save(f.a, state)
     if case == 'bytes': f.body = f.body[:-1] + bytes([f.body[-1] ^ 1])
     if case == 'lokal': change_same_length(f.destination)
@@ -134,7 +134,7 @@ def test_no_wrong_byte_comparison_confirmation(film, case):
     f.query = '&1001='
     assert f.download().complete and f.bytes == len(f.body)
     assert f.encode()[1].complete and f.starts == 1
-    assert load(f.a).dateien[0].quellinhalt_sha256 is not None
+    assert load(f.a).files[0].source_content_sha256 is not None
 
 
 @pytest.mark.parametrize('time_point', ['vor_encoder','vor_uebernahme'])
@@ -152,7 +152,7 @@ def test_mutated_input_gets_no_encoding_proof(film, monkeypatch, time_point):
     assert not f.encode()[1].complete
     assert f.starts == (0 if time_point == 'vor_encoder' else 1)
     assert (f.destination.read_bytes(), f.destination.stat().st_mtime_ns) == original
-    assert load(f.a).dateien[0] == old
+    assert load(f.a).files[0] == old
 
 
 def test_outputmutation_after_replace_is_not_as_encode_confirmed(film, monkeypatch):
@@ -172,13 +172,13 @@ def test_outputmutation_after_replace_is_not_as_encode_confirmed(film, monkeypat
     with monkeypatch.context() as m:
         m.setattr(Storage, 'write_stream', lambda self, path, chunks, **kw: after_replace(path, chunks, **kw))
         assert f.encode()[1].complete
-    new = load(f.a).dateien[0]
+    new = load(f.a).files[0]
     assert new != old and sha256(f.destination) != new.sha256
     assert new.sha256 == checked[0]
-    assert new.quellinhalt_sha256 is not None
+    assert new.source_content_sha256 is not None
     assert f.download().complete and f.bytes == len(f.body)
     assert f.encode()[1].complete and f.starts == 1
-    assert sha256(f.destination) == load(f.a).dateien[0].sha256
+    assert sha256(f.destination) == load(f.a).files[0].sha256
 
 
 def cache_after_commit_error(f, monkeypatch):
@@ -195,8 +195,8 @@ def cache_after_commit_error(f, monkeypatch):
         m.setattr(Loader, '_save', error)
         assert not f.download().complete and f.starts == 0
     assert f.bytes == len(f.body)
-    (key,) = load(f.a).teile
-    return key, f.a.root/'state/teile'/f'{key}.teil'
+    (key,) = load(f.a).parts
+    return key, f.a.root/'state/parts'/f'{key}.part'
 
 
 @pytest.mark.parametrize('corrupt', [False, True])
@@ -205,15 +205,15 @@ def test_checked_cache_or_refetch_after_cache_corruption(film, monkeypatch, corr
     old = first_run(f)
     original = f.destination.read_bytes(), f.destination.stat().st_mtime_ns
     key, part = cache_after_commit_error(f, monkeypatch)
-    assert load(f.a).dateien[0] == old
+    assert load(f.a).files[0] == old
     if corrupt: change_same_length(part)
-    assert f.download().dateien == {f.destination} and f.encode() == {}
+    assert f.download().files == {f.destination} and f.encode() == {}
     assert f.bytes == (len(f.body) if corrupt else 0)
     assert (f.destination.read_bytes(), f.destination.stat().st_mtime_ns) == original
-    assert not part.exists() and key not in load(f.a).teile
+    assert not part.exists() and key not in load(f.a).parts
 
 
-@pytest.mark.parametrize('fraction', ['ziel','mehrdeutig','quelle','quellpfad'])
+@pytest.mark.parametrize('fraction', ['target','ambiguous','source','source_path'])
 @pytest.mark.parametrize('token_name', ['token','%74oken'])
 def test_source_cache_needs_unique_resource_binding(film, monkeypatch, fraction, token_name):
     f = film
@@ -221,17 +221,17 @@ def test_source_cache_needs_unique_resource_binding(film, monkeypatch, fraction,
     first_run(f)
     key, part = cache_after_commit_error(f, monkeypatch)
     s = load(f.a)
-    if fraction == 'ziel': s.teile[key]['ziel'] = 'data/fremd/video.mp4'
-    if fraction == 'quelle': s.teile[key]['quellidentitaet'] = '0'*64
-    if fraction == 'quellpfad':
-        s.teile[key]['quellpfad'] = 'vimp/m107'
-        s.teile[key]['vollstaendig'] = False
-    if fraction == 'mehrdeutig':
-        s.teile['f'*16] = dict(s.teile[key])
-        f.a.write_part(part.with_name('f'*16+'.teil'), [f.body])
+    if fraction == 'target': s.parts[key]['target'] = 'data/fremd/video.mp4'
+    if fraction == 'source': s.parts[key]['source_identity'] = '0'*64
+    if fraction == 'source_path':
+        s.parts[key]['source_path'] = 'vimp/m107'
+        s.parts[key]['complete'] = False
+    if fraction == 'ambiguous':
+        s.parts['f'*16] = dict(s.parts[key])
+        f.a.write_part(part.with_name('f'*16+'.part'), [f.body])
     save(f.a, s)
-    if fraction == 'quelle':
-        assert f.download().dateien == {f.destination} and f.bytes == len(f.body)
+    if fraction == 'source':
+        assert f.download().files == {f.destination} and f.bytes == len(f.body)
     else:
         before = part.read_bytes()
         assert not f.download().complete and f.bytes == 0
@@ -253,7 +253,7 @@ def test_encode_state_commit_error_has_no_wrong_confirmation(film, monkeypatch, 
         return original_stream(self, path, chunks, **kw)
 
     def commit_error(storage, s):
-        if after_replace and not s.kodierung:
+        if after_replace and not s.encoding_jobs:
             raise OSError('synthetic-private-state-commit')
         return original_state(storage, s)
 
@@ -261,13 +261,13 @@ def test_encode_state_commit_error_has_no_wrong_confirmation(film, monkeypatch, 
         m.setattr(Storage, 'write_stream', write_error)
         m.setattr(status, 'save', commit_error)
         assert not f.encode()[1].complete
-    new = load(f.a).dateien[0]
-    assert new == old and load(f.a).teile and load(f.a).kodierung
+    new = load(f.a).files[0]
+    assert new == old and load(f.a).parts and load(f.a).encoding_jobs
     assert (sha256(f.destination) == new.sha256) == (not after_replace)
     # The open job is the cache: no body, the next takeover confirms.
     assert f.download().complete and f.bytes == 0
     assert f.encode()[1].complete
-    assert sha256(f.destination) == load(f.a).dateien[0].sha256 != old.sha256
+    assert sha256(f.destination) == load(f.a).files[0].sha256 != old.sha256
     assert 'synthetic-private' not in f.n.log._stderr.getvalue()
 
 
@@ -283,9 +283,9 @@ def test_cleanup_error_after_byte_comparison_commit_preserves_valid_proof(film, 
 
     monkeypatch.setattr(f.a, 'delete_part', error)
     assert not f.download().complete and f.starts == 0
-    e = load(f.a).dateien[0]
-    assert sha256(f.destination) == e.sha256 and e.quellinhalt_sha256 is not None
-    assert load(f.a).teile and 'synthetic-private' not in f.n.log._stderr.getvalue()
+    e = load(f.a).files[0]
+    assert sha256(f.destination) == e.sha256 and e.source_content_sha256 is not None
+    assert load(f.a).parts and 'synthetic-private' not in f.n.log._stderr.getvalue()
 
 
 def test_foreign_adapterstate_and_moved_destination_stay_preserved(film):
@@ -295,34 +295,34 @@ def test_foreign_adapterstate_and_moved_destination_stay_preserved(film):
 
     def adapter():
         s = load(f.a)
-        s.abrufe['panda-monatsansicht'] = {'abgerufen':'2026-10-28T10:00:00Z'}
-        s.kurse['2'] = {'semester':'WS2026-27'}
+        s.fetches['panda-month-view'] = {'fetched':'2026-10-28T10:00:00Z'}
+        s.courses['2'] = {'semester':'WS2026-27'}
         save(f.a, s)
 
     f.hook = adapter
-    assert f.download().dateien == {f.destination}
+    assert f.download().files == {f.destination}
     s = load(f.a)
-    assert s.abrufe and s.kurse['2'] == {'semester':'WS2026-27'}
+    assert s.fetches and s.courses['2'] == {'semester':'WS2026-27'}
     dir = f.destination.parent.with_name('umbenannter-kurs')
     f.destination.parent.rename(dir)
     f.destination = dir/'video.mp4'
     f.link = replace(f.link, dir=dir)
-    s.dateien[0].lokaler_pfad = str(f.destination.relative_to(f.a.root))
+    s.files[0].local_path = str(f.destination.relative_to(f.a.root))
     save(f.a, s)
     f.query = '&1002='
-    assert f.download().dateien == {f.destination} and f.encode() == {}
-    assert f.bytes == len(f.body) and sha256(f.destination) == s.dateien[0].sha256
+    assert f.download().files == {f.destination} and f.encode() == {}
+    assert f.bytes == len(f.body) and sha256(f.destination) == s.files[0].sha256
 
 
-@pytest.mark.parametrize('fraction', ['rolle','herkunft'])
+@pytest.mark.parametrize('fraction', ['role','subsources'])
 def test_source_hash_replaces_no_current_policy(film, fraction):
     f = film
     old = first_run(f)
     f.query = '&1001='
-    if fraction == 'rolle': f.n.context.set_role(1, Role.TEACHING)
+    if fraction == 'role': f.n.context.set_role(1, Role.TEACHING)
     else: f.n.context._links.clear()
     assert not f.download().complete and f.bytes == 0 and f.starts == 0
-    assert load(f.a).dateien[0] == old
+    assert load(f.a).files[0] == old
 
 
 def test_dry_run_no_body_or_source_hash_upgrade(film):
@@ -346,8 +346,8 @@ def test_sourcehash_bypasses_no_secret_protection(film, monkeypatch, channel):
         key, part = cache_after_commit_error(f, monkeypatch)
         part.write_bytes((f.token.encode()+f.body)[:len(f.body)])
         s = load(f.a)
-        s.teile[key]['sha256'] = sha256(part)
-        s.dateien[0].quellinhalt_sha256 = sha256(part)
+        s.parts[key]['sha256'] = sha256(part)
+        s.files[0].source_content_sha256 = sha256(part)
         save(f.a, s)
     assert not f.download().complete and f.starts == 0
     assert sha256(f.destination) == old.sha256
@@ -362,16 +362,16 @@ def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, muta
     # Valid old V3 inventory that has no encoding proof yet.
     assert f.download().complete
     s = load(f.a)
-    ((k, job),) = s.kodierung.items()
+    ((k, job),) = s.encoding_jobs.items()
     f.a.write(f.destination, f.body)
-    s.dateien.append(FileEntry('vimp/m106', **job['version'], sha256=hashlib.sha256(f.body).hexdigest(),
-                                  lokaler_pfad=str(f.destination.relative_to(f.a.root)),
-                                  quellidentitaet=job['quellidentitaet']))
-    s.kodierung, s.teile = {}, {}
+    s.files.append(FileEntry('vimp/m106', **job['version'], sha256=hashlib.sha256(f.body).hexdigest(),
+                                  local_path=str(f.destination.relative_to(f.a.root)),
+                                  source_identity=job['source_identity']))
+    s.encoding_jobs, s.parts = {}, {}
     save(f.a, s)
-    f.a.delete_part(f.a.root/'state/teile'/f'{k}.teil')
-    old = load(f.a).dateien[0]
-    assert not old.kodiert and old.sha256 == hashlib.sha256(f.body).hexdigest()
+    f.a.delete_part(f.a.root/'state/parts'/f'{k}.part')
+    old = load(f.a).files[0]
+    assert not old.encoded and old.sha256 == hashlib.sha256(f.body).hexdigest()
 
     with monkeypatch.context() as m:
         if mutation == 'headers':
@@ -401,13 +401,13 @@ def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, muta
         assert result.complete and f.encode()[1].complete and f.starts == 1
     else:
         assert not result.complete and f.encode() == {} and f.starts == 0
-        assert load(f.a).dateien[0] == old and not load(f.a).teile
-        assert not list((f.a.root/'state/teile').glob('*.teil'))
+        assert load(f.a).files[0] == old and not load(f.a).parts
+        assert not list((f.a.root/'state/parts').glob('*.part'))
         # Without a new copy mutation only the proven raw inventory or a real refetch may serve.
         assert f.download().complete
         assert f.bytes == (0 if mutation == 'kopie_fehler' else len(f.body))
         assert f.encode()[1].complete and f.starts == 1
-    new = load(f.a).dateien[0]
-    assert new.kodiert and new.quellinhalt_sha256 == old.sha256
-    assert sha256(f.destination) == new.sha256 and not load(f.a).teile
+    new = load(f.a).files[0]
+    assert new.encoded and new.source_content_sha256 == old.sha256
+    assert sha256(f.destination) == new.sha256 and not load(f.a).parts
     assert 'synthetic-private-rawcopy' not in f.n.log._stderr.getvalue()

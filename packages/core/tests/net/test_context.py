@@ -56,9 +56,9 @@ def test_role_and_cm_attribution():
 def test_origin_multiple_courses_and_normalization():
     k = Context()
     url = f"{P}/pluginfile.php/1/course/section/0/a.pdf"
-    k.remember_link(url, Origin(rule="P4", kurs=1))
-    k.remember_link(url, Origin(rule="P4", kurs=2))
-    assert {h.kurs for h in k.origins(url)} == {1, 2}
+    k.remember_link(url, Origin(rule="P4", course=1))
+    k.remember_link(url, Origin(rule="P4", course=2))
+    assert {h.course for h in k.origins(url)} == {1, 2}
     assert k.origins(url + "?x=1") == ()
 
 
@@ -75,7 +75,7 @@ def test_record_counts():
 def test_start_ytdlp_with_panda_link():
     k = Context()
     base(k)
-    call = k.start_ytdlp(YT_LINK, kurs=1)
+    call = k.start_ytdlp(YT_LINK, course=1)
     assert call.video == VIDEO_A
     assert call.start_url == f"{YT}/watch?v={VIDEO_A}"
     assert k.current_call == call
@@ -87,13 +87,13 @@ def test_start_ytdlp_embed_is_watch():
     k = Context()
     base(k)
     k.set_role(2, Role.STUDENT)
-    call = k.start_ytdlp(YT_EMBED_TEACHING, kurs=2)
+    call = k.start_ytdlp(YT_EMBED_TEACHING, course=2)
     assert call.video == VIDEO_B
     assert call.start_url == f"{YT}/watch?v={VIDEO_B}"
 
 
 @pytest.mark.parametrize(
-    "url, kurs",
+    "url, course",
     [
         (YT_EMBED_TEACHING, 2),  # course without the student role
         (YT_LINK, 2),  # link remembered only under course 1
@@ -101,27 +101,27 @@ def test_start_ytdlp_embed_is_watch():
         (f"{YT}/playlist?list=PL123", 1),  # no single video
     ],
 )
-def test_start_ytdlp_rejected(url, kurs):
+def test_start_ytdlp_rejected(url, course):
     k = Context()
     base(k)
-    k.remember_link(f"{YT}/playlist?list=PL123", Origin(rule="P5", kurs=1))
+    k.remember_link(f"{YT}/playlist?list=PL123", Origin(rule="P5", course=1))
     with pytest.raises(YtDlpRejected):
-        k.start_ytdlp(url, kurs=kurs)
+        k.start_ytdlp(url, course=course)
     assert k.current_call is None
 
 
 def test_start_ytdlp_only_one_open_call():
     k = Context()
     base(k)
-    k.start_ytdlp(YT_LINK, kurs=1)
+    k.start_ytdlp(YT_LINK, course=1)
     with pytest.raises(YtDlpRejected):
-        k.start_ytdlp(YT_LINK, kurs=1)
+        k.start_ytdlp(YT_LINK, course=1)
 
 
 def test_stop_ytdlp_makes_origin_invalid():
     k = Context()
     base(k)
-    call = k.start_ytdlp(YT_LINK, kurs=1)
+    call = k.start_ytdlp(YT_LINK, course=1)
     medium = "https://rr2---sn-x.googlevideo.com/videoplayback?id=1"
     k.remember_link(medium, Origin(rule="Y2", call=call.id, video=VIDEO_A))
     k.stop_ytdlp(call)

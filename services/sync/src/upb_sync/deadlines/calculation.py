@@ -11,15 +11,15 @@ class ReferenceMissing(ValueError):
 @dataclass(frozen=True)
 class RuleResult:
     rule_id: str
-    titel: str
-    typ: str
-    geltungsbereich: str
+    title: str
+    type: str
+    scope: str
     begin: date
     finish: date
     time_start: time | None = None
     time_end: time | None = None
     exam: str | None = None
-    vorbehalt: str | None = None
+    caveats: str | None = None
 
 
 def calculate(file, semester, *, references, exams=()):
@@ -32,9 +32,9 @@ def calculate(file, semester, *, references, exams=()):
         a,j=season(sequence)
         return j+int(a=='WS' and month<=3)
     def point(ref,sequence=False):
-        if ref.endswith('@folgesemester'):
-            ref=ref.removesuffix('@folgesemester');sequence=True
-        if ref in ('semester.beginn','semester.ende','vorlesungszeit.beginn'):
+        if ref.endswith('@next-semester'):
+            ref=ref.removesuffix('@next-semester');sequence=True
+        if ref in ('semester.begin','semester.end','lecture-period.begin'):
             if sequence or ref not in references:raise ReferenceMissing('rule_reference_missing')
             return references[ref]
         id,field=ref.split('.')
@@ -44,37 +44,37 @@ def calculate(file, semester, *, references, exams=()):
     def expression(a,sequence=False,exam=None):
         aart,j=season(sequence)
         if set(a)=={'WS','SS'}:return expression(a[aart],sequence,exam)
-        if 'tag_monat' in a:
-            s=a['tag_monat'][aart];tag,month=int(s[:2]),int(s[3:5]);d=date(calendar_year(month,sequence),month,tag)
-        elif 'datum' in a:
+        if 'day_month' in a:
+            s=a['day_month'][aart];tag,month=int(s[:2]),int(s[3:5]);d=date(calendar_year(month,sequence),month,tag)
+        elif 'date' in a:
             # Concrete semester values have no implicit fallback.
             key=f'WS{j}-{(j+1)%100:02d}' if aart=='WS' else f'SS{j}'
-            if key not in a['datum']:raise ReferenceMissing('rule_reference_missing')
-            v=a['datum'][key];d=v if type(v) is date else date.fromisoformat(v)
-        elif 'bezug' in a:
-            d=exam if a['bezug']=='pruefungstermin' else point(a['bezug'],sequence)
+            if key not in a['date']:raise ReferenceMissing('rule_reference_missing')
+            v=a['date'][key];d=v if type(v) is date else date.fromisoformat(v)
+        elif 'reference' in a:
+            d=exam if a['reference']=='exam-date' else point(a['reference'],sequence)
             if d is None:raise ReferenceMissing('rule_reference_missing')
-            d+=timedelta(days=a.get('tage',0))
-        elif 'nter_wochentag' in a:
-            n=a['nter_wochentag'];first=date(calendar_year(n['monat'],sequence),n['monat'],1)
+            d+=timedelta(days=a.get('days',0))
+        elif 'nth_weekday' in a:
+            n=a['nth_weekday'];first=date(calendar_year(n['month'],sequence),n['month'],1)
             if n['n']==-1:
                 next_month=date(first.year+1,1,1) if first.month==12 else date(first.year,first.month+1,1)
                 last=next_month-timedelta(days=1)
-                d=last-timedelta(days=(last.weekday()-n['wochentag'])%7)
-            else:d=first+timedelta(days=(n['wochentag']-first.weekday())%7+7*(n['n']-1))
+                d=last-timedelta(days=(last.weekday()-n['weekday'])%7)
+            else:d=first+timedelta(days=(n['weekday']-first.weekday())%7+7*(n['n']-1))
         else:
-            n=a['wochentag_folgewoche'];b=point(n['bezug'],sequence)
-            d=b+timedelta(days=7-b.weekday()+n['wochentag'])
-        return next_workday(d) if a.get('werktag')=='naechster' else d
+            n=a['weekday_next_week'];b=point(n['reference'],sequence)
+            d=b+timedelta(days=7-b.weekday()+n['weekday'])
+        return next_workday(d) if a.get('workday')=='next' else d
     results=[]
     for r in file.rules:
-        dynamic=r['beginn'].get('bezug')=='pruefungstermin'
+        dynamic=r['begin'].get('reference')=='exam-date'
         for exam,date_value in (exams if dynamic else ((None,None),)):
-            begin=expression(r['beginn'],exam=date_value) if dynamic else point(r['id']+'.beginn')
-            finish=expression(r['ende'],exam=date_value) if 'ende' in r else begin
+            begin=expression(r['begin'],exam=date_value) if dynamic else point(r['id']+'.begin')
+            finish=expression(r['end'],exam=date_value) if 'end' in r else begin
             if finish<begin:raise ReferenceMissing('rule_reference_missing')
-            u=r.get('uhrzeiten',{});u=u.get(semester,u.get(kind))
-            results.append(RuleResult(r['id'],r['titel'],r['typ'],r['geltungsbereich'],begin,finish,
-                time.fromisoformat(u['beginn']) if u else None,time.fromisoformat(u['ende']) if u else None,
-                exam,r.get('vorbehalt')))
+            u=r.get('times',{});u=u.get(semester,u.get(kind))
+            results.append(RuleResult(r['id'],r['title'],r['type'],r['scope'],begin,finish,
+                time.fromisoformat(u['begin']) if u else None,time.fromisoformat(u['end']) if u else None,
+                exam,r.get('caveat')))
     return tuple(results)

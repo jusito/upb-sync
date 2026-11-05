@@ -25,10 +25,10 @@ def extract(link, environment, call):
         or info.get("live_status") not in (None, "not_live", "was_live")
     ):
         raise MediaError(ErrorCode.YOUTUBE_NO_FORMAT)
-    spuren = info.get("requested_formats") or [info]
-    if not 1 <= len(spuren) <= 2:
+    tracks = info.get("requested_formats") or [info]
+    if not 1 <= len(tracks) <= 2:
         raise MediaError(ErrorCode.YOUTUBE_NO_FORMAT)
-    for track in spuren:
+    for track in tracks:
         try:
             u = urlsplit(track["url"])
         except KeyError, TypeError, ValueError:
@@ -44,4 +44,4 @@ def extract(link, environment, call):
         environment.context.remember_link(
             track["url"], Origin("Y2" if had_y2 else "Y1", call=call.id, video=call.video)
         )
-    return info, spuren
+    return info, tracks

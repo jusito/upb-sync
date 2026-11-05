@@ -1,0 +1,1523 @@
+{
+ "panda": {
+  "data": [
+   "WS2026-27",
+   "WS2026-27/Beispielkurs",
+   "WS2026-27/Beispielkurs/01 Abschnitt",
+   "WS2026-27/Beispielkurs/01 Abschnitt/01 Aktivität 1",
+   "WS2026-27/Beispielkurs/01 Abschnitt/01 Aktivität 1/instructions.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/02 Aktivität 2",
+   "WS2026-27/Beispielkurs/01 Abschnitt/02 Aktivität 2/instructions.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3",
+   "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/instructions.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4",
+   "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4/instructions.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/06 Ankündigungen",
+   "WS2026-27/Beispielkurs/announcements",
+   "WS2026-27/Beispielkurs/announcements/2026-10-21 Beispielthema.md",
+   "WS2026-27/Beispielkurs/events.json",
+   "WS2026-27/Beispielkurs/events.md",
+   "WS2026-27/Beispielkurs/grades.md",
+   "WS2026-27/Beispielkurs/instructions.md",
+   "WS2026-27/general",
+   "WS2026-27/general/events.json",
+   "unassigned",
+   "unassigned/Zweiter Kurs",
+   "unassigned/Zweiter Kurs/01 Abschnitt",
+   "unassigned/Zweiter Kurs/01 Abschnitt/01 Aktivität 1",
+   "unassigned/Zweiter Kurs/01 Abschnitt/01 Aktivität 1/instructions.md",
+   "unassigned/Zweiter Kurs/events.json",
+   "unassigned/Zweiter Kurs/events.md",
+   "unassigned/Zweiter Kurs/instructions.md"
+  ],
+  "events": {
+   "WS2026-27/Beispielkurs/events.json": {
+    "events": [
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-assignment-page"
+      ],
+      "time.kind": "time-point",
+      "type": "cutoff"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-assignment-page"
+      ],
+      "time.kind": "time-point",
+      "type": "opens"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-html"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-html"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-html"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     }
+    ],
+    "keys": [
+     "events",
+     "version"
+    ]
+   },
+   "WS2026-27/general/events.json": {
+    "events": [
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics"
+      ],
+      "time.kind": "time-point",
+      "type": "other"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics"
+      ],
+      "time.kind": "time-point",
+      "type": "other"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics"
+      ],
+      "time.kind": "time-point",
+      "type": "other"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "other"
+     }
+    ],
+    "keys": [
+     "events",
+     "version"
+    ]
+   },
+   "unassigned/Zweiter Kurs/events.json": {
+    "events": [
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "closes"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "closes"
+     }
+    ],
+    "keys": [
+     "events",
+     "version"
+    ]
+   }
+  },
+  "state": {
+   "encoding-service.json": null,
+   "state.json": [
+    "courses",
+    "courses.980011",
+    "courses.980011.inprogress",
+    "courses.980011.role",
+    "courses.980011.semester",
+    "courses.980011.shortname",
+    "courses.980013",
+    "courses.980013.inprogress",
+    "courses.980013.role",
+    "courses.980013.semester",
+    "courses.980013.shortname",
+    "deferred",
+    "encoding_jobs",
+    "encoding_reports",
+    "fetches",
+    "fetches.panda-html:980011",
+    "fetches.panda-html:980011.fetched",
+    "fetches.panda-html:980013",
+    "fetches.panda-html:980013.fetched",
+    "fetches.panda-ics",
+    "fetches.panda-ics.fetched",
+    "fetches.panda-ics.from",
+    "fetches.panda-ics.until",
+    "fetches.panda-month-view",
+    "fetches.panda-month-view.fetched",
+    "fetches.panda-month-view.from",
+    "fetches.panda-month-view.until",
+    "files",
+    "health",
+    "manifest",
+    "manifest.activities",
+    "manifest.activities.9900001",
+    "manifest.activities.9900001.course",
+    "manifest.activities.9900001.module",
+    "manifest.activities.9900001.name",
+    "manifest.activities.9900001.path",
+    "manifest.activities.9900001.position",
+    "manifest.activities.9900001.section",
+    "manifest.activities.9900001.url",
+    "manifest.activities.9900003",
+    "manifest.activities.9900003.course",
+    "manifest.activities.9900003.module",
+    "manifest.activities.9900003.name",
+    "manifest.activities.9900003.path",
+    "manifest.activities.9900003.position",
+    "manifest.activities.9900003.section",
+    "manifest.activities.9900003.url",
+    "manifest.activities.9900004",
+    "manifest.activities.9900004.course",
+    "manifest.activities.9900004.module",
+    "manifest.activities.9900004.name",
+    "manifest.activities.9900004.path",
+    "manifest.activities.9900004.position",
+    "manifest.activities.9900004.section",
+    "manifest.activities.9900004.url",
+    "manifest.activities.9900023",
+    "manifest.activities.9900023.course",
+    "manifest.activities.9900023.module",
+    "manifest.activities.9900023.name",
+    "manifest.activities.9900023.path",
+    "manifest.activities.9900023.position",
+    "manifest.activities.9900023.section",
+    "manifest.activities.9900023.status",
+    "manifest.activities.9900023.status.Abgabestatus",
+    "manifest.activities.9900023.url",
+    "manifest.activities.9900045",
+    "manifest.activities.9900045.course",
+    "manifest.activities.9900045.module",
+    "manifest.activities.9900045.name",
+    "manifest.activities.9900045.path",
+    "manifest.activities.9900045.position",
+    "manifest.activities.9900045.section",
+    "manifest.activities.9900045.url",
+    "manifest.activities.9900071",
+    "manifest.activities.9900071.course",
+    "manifest.activities.9900071.module",
+    "manifest.activities.9900071.name",
+    "manifest.activities.9900071.path",
+    "manifest.activities.9900071.position",
+    "manifest.activities.9900071.section",
+    "manifest.activities.9900071.url",
+    "manifest.announcements",
+    "manifest.announcements.950001",
+    "manifest.announcements.950001.course",
+    "manifest.announcements.950001.date",
+    "manifest.announcements.950001.path",
+    "manifest.announcements.950001.title",
+    "manifest.courses",
+    "manifest.courses.980011",
+    "manifest.courses.980011.fullname",
+    "manifest.courses.980011.path",
+    "manifest.courses.980011.semester",
+    "manifest.courses.980011.shortname",
+    "manifest.courses.980011.url",
+    "manifest.courses.980013",
+    "manifest.courses.980013.fullname",
+    "manifest.courses.980013.path",
+    "manifest.courses.980013.semester",
+    "manifest.courses.980013.shortname",
+    "manifest.courses.980013.url",
+    "manifest.grade_items",
+    "manifest.grade_items.980011",
+    "manifest.grade_items.980011.item-9901003",
+    "manifest.grade_items.980011.item-9901003.cmid",
+    "manifest.grade_items.980011.item-9901003.kind",
+    "manifest.grade_items.980011.item-9901003.name",
+    "manifest.grade_items.980011.item-9901003.parent",
+    "manifest.grade_items.980011.item-9901003.position",
+    "manifest.grade_items.980011.item-9901003.values",
+    "manifest.grade_items.980011.item-9901023",
+    "manifest.grade_items.980011.item-9901023.cmid",
+    "manifest.grade_items.980011.item-9901023.kind",
+    "manifest.grade_items.980011.item-9901023.name",
+    "manifest.grade_items.980011.item-9901023.parent",
+    "manifest.grade_items.980011.item-9901023.position",
+    "manifest.grade_items.980011.item-9901023.values",
+    "manifest.grade_items.980013",
+    "manifest.sections",
+    "manifest.sections.10680021",
+    "manifest.sections.10680021.course",
+    "manifest.sections.10680021.parent",
+    "manifest.sections.10680021.path",
+    "manifest.sections.10680021.position",
+    "manifest.sections.10680021.title",
+    "manifest.sections.10680023",
+    "manifest.sections.10680023.course",
+    "manifest.sections.10680023.parent",
+    "manifest.sections.10680023.path",
+    "manifest.sections.10680023.position",
+    "manifest.sections.10680023.title",
+    "manifest.submission_courses",
+    "manifest.submission_courses.980011",
+    "manifest.submissions",
+    "manifest.submissions.9900023",
+    "manifest.submissions.9900023.course",
+    "manifest.submissions.9900023.path",
+    "parts",
+    "runs",
+    "version"
+   ]
+  },
+  "submissions": [
+   "WS2026-27",
+   "WS2026-27/Beispielkurs",
+   "WS2026-27/Beispielkurs/Aktivität 2"
+  ]
+ },
+ "paul+uni-web": {
+  "data": [
+   "SS2027",
+   "SS2027/general",
+   "SS2027/general/events.json",
+   "WS2026-27",
+   "WS2026-27/general",
+   "WS2026-27/general/events.json",
+   "WS2026-27/general/timetable.json"
+  ],
+  "events": {
+   "SS2027/general/events.json": {
+    "events": [
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
+       "uni-web"
+      ],
+      "time.kind": "date",
+      "type": "lecture-period"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
+       "uni-web"
+      ],
+      "time.kind": "date",
+      "type": "semester"
+     }
+    ],
+    "keys": [
+     "events",
+     "version"
+    ]
+   },
+   "WS2026-27/general/events.json": {
+    "events": [
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
+       "uni-web"
+      ],
+      "time.kind": "date",
+      "type": "lecture-free"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
+       "uni-web"
+      ],
+      "time.kind": "date",
+      "type": "lecture-period"
+     },
+     {
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
+       "uni-web"
+      ],
+      "time.kind": "date",
+      "type": "semester"
+     }
+    ],
+    "keys": [
+     "events",
+     "version"
+    ]
+   }
+  },
+  "state": {
+   "encoding-service.json": null,
+   "state.json": [
+    "courses",
+    "deferred",
+    "encoding_jobs",
+    "encoding_reports",
+    "fetches",
+    "fetches.paul-exams:SS2027",
+    "fetches.paul-exams:SS2027.fetched",
+    "fetches.paul-exams:WS2026-27",
+    "fetches.paul-exams:WS2026-27.fetched",
+    "fetches.paul-ics:2026-10",
+    "fetches.paul-ics:2026-10.fetched",
+    "fetches.paul-ics:2026-10.from",
+    "fetches.paul-ics:2026-10.until",
+    "fetches.paul-ics:2026-11",
+    "fetches.paul-ics:2026-11.fetched",
+    "fetches.paul-ics:2026-11.from",
+    "fetches.paul-ics:2026-11.until",
+    "fetches.paul-ics:2026-12",
+    "fetches.paul-ics:2026-12.fetched",
+    "fetches.paul-ics:2026-12.from",
+    "fetches.paul-ics:2026-12.until",
+    "fetches.paul-ics:2027-01",
+    "fetches.paul-ics:2027-01.fetched",
+    "fetches.paul-ics:2027-01.from",
+    "fetches.paul-ics:2027-01.until",
+    "fetches.paul-ics:2027-02",
+    "fetches.paul-ics:2027-02.fetched",
+    "fetches.paul-ics:2027-02.from",
+    "fetches.paul-ics:2027-02.until",
+    "fetches.paul-ics:2027-03",
+    "fetches.paul-ics:2027-03.fetched",
+    "fetches.paul-ics:2027-03.from",
+    "fetches.paul-ics:2027-03.until",
+    "fetches.rules",
+    "fetches.rules.fetched",
+    "fetches.uni-web",
+    "fetches.uni-web-deadlines",
+    "fetches.uni-web-deadlines.changed",
+    "fetches.uni-web-deadlines.sha256",
+    "fetches.uni-web.fetched",
+    "fetches.uni-web.lecture_periods",
+    "fetches.uni-web.lecture_periods.SS2027",
+    "fetches.uni-web.lecture_periods.SS2027.begin",
+    "fetches.uni-web.lecture_periods.SS2027.end",
+    "fetches.uni-web.lecture_periods.WS2026-27",
+    "fetches.uni-web.lecture_periods.WS2026-27.begin",
+    "fetches.uni-web.lecture_periods.WS2026-27.end",
+    "fetches.uni-web.semester_boundaries",
+    "fetches.uni-web.semester_boundaries[].begin",
+    "fetches.uni-web.semester_boundaries[].end",
+    "fetches.uni-web.semester_boundaries[].name",
+    "files",
+    "health",
+    "manifest",
+    "manifest.activities",
+    "manifest.announcements",
+    "manifest.courses",
+    "manifest.grade_items",
+    "manifest.sections",
+    "manifest.submission_courses",
+    "manifest.submissions",
+    "parts",
+    "runs",
+    "runs[].exit_code",
+    "runs[].time",
+    "version"
+   ]
+  },
+  "submissions": []
+ }
+}

@@ -17,7 +17,7 @@ POLICY_MD = ROOT / "docs" / "request-policy.md"
 def test_case(case):
     context = context_for(case)
     result = policy.check(
-        build_request(case), context, kurs=case.kurs, provenance=case.provenance, input_url=case.url
+        build_request(case), context, course=case.course, provenance=case.provenance, input_url=case.url
     )
     if case.allowed:
         assert isinstance(result, policy.Allowed), result

@@ -10,10 +10,10 @@ from upb_sync_core.output.errors import ErrorCode
 
 
 @contextmanager
-def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=None, duration=None,
+def encode_stream(source, root: Path, register, log, *, audio_input=None, audio=None, duration=None,
                   progress=None, preset="veryslow", threads="auto"):
     """Returns the MP4-checked output in the memfd; writes nothing. Inputs only below state/ or data/."""
-    info = inspect(quelle)
+    info = inspect(source)
     sound = inspect(audio_input) if audio_input is not None else info
     mode = audio or ("copy" if sound.aac else "aac")
     if mode == "copy" and not sound.aac:
@@ -27,7 +27,7 @@ def encode_stream(quelle, root: Path, register, log, *, audio_input=None, audio=
     roots = (Path(root) / "state", Path(root) / "data")
     a = call(
         "ffmpeg",
-        str(quelle),
+        str(source),
         register,
         roots,
         audio=mode,

@@ -17,32 +17,32 @@ _SEM = r"(?:WS([0-9]{4})-([0-9]{2})|SS([0-9]{4}))"
 _PATTERN = {
     'panda': (
         (r'panda', 'source'),
-        (r'panda:kursliste', 'course_list'),
-        (r'panda:kursauswahl', 'course_selection'),
-        (r'panda:kodierung', 'encoding'),
-        (r'panda:kurs:([1-9][0-9]*)', 'course'),
-        (r'panda:bewertungen:([1-9][0-9]*)', 'grades'),
-        (r'panda:ankuendigungen:([1-9][0-9]*)', 'announcements'),
-        (r'panda:termine-html:([1-9][0-9]*)', 'events_html'),
-        (r'panda:termine-ics', 'events_ics'),
-        (r'panda:termine-monatsansicht', 'events_month_view'),
-        (r'panda:termine-schreiben', 'events_write'),
-        (r'panda:termine-bestand:kurs-([1-9][0-9]*)', 'events_inventory'),
-        (r'panda:termine-bestand:allgemein-'+_SEM, 'events_inventory_general'),
+        (r'panda:course-list', 'course_list'),
+        (r'panda:course-selection', 'course_selection'),
+        (r'panda:encoding', 'encoding'),
+        (r'panda:course:([1-9][0-9]*)', 'course'),
+        (r'panda:grades:([1-9][0-9]*)', 'grades'),
+        (r'panda:announcements:([1-9][0-9]*)', 'announcements'),
+        (r'panda:events-html:([1-9][0-9]*)', 'events_html'),
+        (r'panda:events-ics', 'events_ics'),
+        (r'panda:events-month-view', 'events_month_view'),
+        (r'panda:events-write', 'events_write'),
+        (r'panda:events-inventory:course-([1-9][0-9]*)', 'events_inventory'),
+        (r'panda:events-inventory:general-'+_SEM, 'events_inventory_general'),
     ),
     **{q: (
         (re.escape(q), 'source'),
         (re.escape(q)+':login', 'login'),
-        (re.escape(q)+':schreiben', 'write'),
-        (re.escape(q)+':termine-bestand:(?:allgemein|stundenplan)-'+_SEM, 'events_inventory_general'),
-        (r'regeln', 'rules'),
-        (r'regeln:'+_SEM, 'rules'),
-        *(([(r'paul:pruefungen:'+_SEM, 'exams'),
-             (r'paul:sitzungen:([0-9]{4})-(0[1-9]|1[0-2])', 'sessions')]) if q=='paul' else
-          [(r'uni-web:tabelle', 'table'), (r'uni-web:fristen', 'deadlines')]),
+        (re.escape(q)+':write', 'write'),
+        (re.escape(q)+':events-inventory:(?:general|timetable)-'+_SEM, 'events_inventory_general'),
+        (r'rules', 'rules'),
+        (r'rules:'+_SEM, 'rules'),
+        *(([(r'paul:exams:'+_SEM, 'exams'),
+             (r'paul:sessions:([0-9]{4})-(0[1-9]|1[0-2])', 'sessions')]) if q=='paul' else
+          [(r'uni-web:table', 'table'), (r'uni-web:deadlines', 'deadlines')]),
     ) for q in ('paul', 'uni-web')},
 }
-_TYPES = {q: frozenset(typ for _, typ in pattern) for q, pattern in _PATTERN.items()}
+_TYPES = {q: frozenset(type for _, type in pattern) for q, pattern in _PATTERN.items()}
 _COURSE_TYPES = frozenset(('course', 'grades', 'announcements', 'events_html', 'events_inventory'))
 _STATUSES = frozenset(('complete', 'incomplete', 'deferred'))
 _SERVICE = frozenset(('service_active', 'service_silent', 'service_missing'))
@@ -59,15 +59,15 @@ _REQUIRED_RULES = {'panda': frozenset(('P1','P2','P3','P4','P8','P9','P10','P11'
                   'uni-web': frozenset(('W1','W2'))}
 
 
-def _request_kind(z, quelle):
+def _request_kind(z, source):
     """Required fields per network event; regular non-requests stay explicitly visible."""
     step = z.get('step')
     if not _NET_FIELDS & z.keys() and step not in ('chain_ended','destination_read_only'):
         return None
-    if z.get('source') != quelle or 'method' not in z:
+    if z.get('source') != source or 'method' not in z:
         raise ValueError
     rule = z.get('rule')
-    if rule is not None and rule not in _SOURCE_RULES[quelle]:
+    if rule is not None and rule not in _SOURCE_RULES[source]:
         raise ValueError
     if step in ('chain_ended','destination_read_only'):
         allowed = _FINAL_DESTINATION_RULES if step == 'chain_ended' else {'P5'}
@@ -88,13 +88,13 @@ def _request_kind(z, quelle):
     return 'rejected'
 
 
-def log_areas(log, quelle, areas):
+def log_areas(log, source, areas):
     """Reduce existing area names to fixed types and numbers before logging."""
     for area in areas:
-        for pattern, typ in _PATTERN.get(quelle, ()):
+        for pattern, type in _PATTERN.get(source, ()):
             match = re.fullmatch(pattern, area.name)
             if match is not None:
-                log.event(step='area_end', source=quelle, metric=typ,
+                log.event(step='area_end', source=source, metric=type,
                              comparison=area.status.value,
                              ids=[int(g) for g in match.groups() if g is not None], error=area.error)
                 break
@@ -128,9 +128,9 @@ def _line(text):
     return z
 
 
-def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: str | None = None, register=None) -> dict:
+def evaluate(path: Path | None, *, source: str, course: int | None = None, run: str | None = None, register=None) -> dict:
     """Evaluate one complete single log file; raw data never leaves this function."""
-    report = {'source': quelle, 'ids': [] if kurs is None else [kurs], 'complete': False,
+    report = {'source': source, 'ids': [] if course is None else [course], 'complete': False,
                'areas': [], 'requests': {}, 'rejected': 0,
                'ffmpeg': {'succeeded': 0, 'duration_ms': []}, 'confirmed_files': [],
                'pending_files': [],
@@ -152,12 +152,12 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                         run = z['run']
                     if z['run'] != run or (expected_run is not None and z['run'] != expected_run) or finish is not None:
                         raise ValueError
-                    if z.get('source', quelle) != quelle:
+                    if z.get('source', source) != source:
                         raise ValueError
                     if z.get('error'):
                         error.add(z['error'])
                     if z.get('step') == 'run_start':
-                        if start is not None or z.get('source') != quelle or z.get('ids', []) != report['ids']:
+                        if start is not None or z.get('source') != source or z.get('ids', []) != report['ids']:
                             raise ValueError
                         if z.get('comparison') not in ('dry_run', 'writing'):
                             raise ValueError
@@ -169,20 +169,20 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                     elif start is None:
                         raise ValueError
                     if z.get('step') == 'area_end':
-                        typ, ids = z.get('metric'), z.get('ids')
-                        if typ not in _TYPES[quelle] or z.get('comparison') not in _STATUSES or ids is None:
+                        area_type, ids = z.get('metric'), z.get('ids')
+                        if area_type not in _TYPES[source] or z.get('comparison') not in _STATUSES or ids is None:
                             raise ValueError
-                        if quelle == 'panda' and typ in _COURSE_TYPES and ids != [kurs]:
+                        if source == 'panda' and area_type in _COURSE_TYPES and ids != [course]:
                             raise ValueError
-                        identifier = (typ, *ids)
+                        identifier = (area_type, *ids)
                         if identifier in seen:
                             raise ValueError
                         seen.add(identifier)
-                        b = {'type': typ, 'ids': ids, 'status': z['comparison']}
+                        b = {'type': area_type, 'ids': ids, 'status': z['comparison']}
                         if z.get('error'):
                             b['error'] = z['error']
                         report['areas'].append(b)
-                    kind = _request_kind(z, quelle) if z.get('step') != 'ffmpeg' else None
+                    kind = _request_kind(z, source) if z.get('step') != 'ffmpeg' else None
                     if kind is not None:
                         if net_completion is not None:
                             raise ValueError
@@ -202,10 +202,10 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
                         report['ffmpeg']['succeeded'] += 1
                         report['ffmpeg']['duration_ms'].append(z['duration_ms'])
                     if z.get('metric') in ('confirmed_files', 'encoding_pending'):
-                        if z.get('ids') != [kurs] or type(z.get('value')) is not int or z['value'] < 0:
+                        if z.get('ids') != [course] or type(z.get('value')) is not int or z['value'] < 0:
                             raise ValueError
                         field = 'confirmed_files' if z['metric'] == 'confirmed_files' else 'pending_files'
-                        report[field].append({'ids': [kurs], 'count': z['value']})
+                        report[field].append({'ids': [course], 'count': z['value']})
                     if z.get('step') == 'encoding_state':
                         # Plan Medien-zweistufig §7.3: open jobs, unreported discards, service state.
                         if (z.get('metric') != 'jobs' or type(z.get('value')) is not int or z['value'] < 0
@@ -224,7 +224,7 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
     expected = {'panda': {'course_list', 'course', 'grades', 'announcements', 'events_ics',
                           'events_month_view', 'events_html', 'encoding'},
                 'paul': {'exams', 'sessions', 'rules'},
-                'uni-web': {'table', 'deadlines', 'rules'}}[quelle]
+                'uni-web': {'table', 'deadlines', 'rules'}}[source]
     if finish is not None:
         report['exit_code'] = finish['value']
     if start is not None and finish is not None:
@@ -235,7 +235,7 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
             valid = False
     if run is not None:
         report['run'] = run
-    if quelle == 'panda':
+    if source == 'panda':
         if len(states) == 1:
             report['encoding'] = states[0]
         if len(states) != 1 or len(report['pending_files']) != 1:
@@ -244,10 +244,10 @@ def evaluate(path: Path | None, *, quelle: str, kurs: int | None = None, run: st
         error.add(ErrorCode.REPORT_INCOMPLETE.value)
     if start is not None and not {'version', 'commit'} <= start.keys():
         error.add(ErrorCode.REPORT_INCOMPLETE.value)
-    if not valid or start is None or finish is None or finish.get('count') != len(report['areas']) or not expected <= types or (quelle == 'panda' and len(report['confirmed_files']) != 1):
+    if not valid or start is None or finish is None or finish.get('count') != len(report['areas']) or not expected <= types or (source == 'panda' and len(report['confirmed_files']) != 1):
         error.add(ErrorCode.REPORT_INCOMPLETE.value)
     if (net_completion is None or net_completion['value'] != sum(report['requests'].values()) or
-            net_completion['count'] != report['rejected'] or not _REQUIRED_RULES[quelle] <= report['requests'].keys()):
+            net_completion['count'] != report['rejected'] or not _REQUIRED_RULES[source] <= report['requests'].keys()):
         error.add(ErrorCode.REPORT_INCOMPLETE.value)
     report['errors'] = sorted(error)
     report['complete'] = (ErrorCode.REPORT_INCOMPLETE.value not in error and

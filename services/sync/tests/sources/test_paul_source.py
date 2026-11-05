@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC,date,datetime,timedelta
 import pytest
-from upb_sync_core.storage.state import State,save
+from upb_sync_core.storage.state import State,load,save
 from upb_sync_core.run import exit_code
 from upb_sync.sources.paul import PaulRaw,read_paul,prepare_paul,write_paul
 from upb_sync_core.events.model import Subsource,Attribution,Unknown
@@ -19,7 +19,7 @@ def run(u,r=None,delete=False):
     b=write_paul(u,p,s,complete=p.complete,delete=p.complete if delete else frozenset())
     return p,b,s
 
-def sessions(u):return read(u.storage,'stundenplan-WS2026-27',u.storage.root/'data/WS2026-27/allgemein/stundenplan.json').cal_events
+def sessions(u):return read(u.storage,'timetable-WS2026-27',u.storage.root/'data/WS2026-27/general/timetable.json').cal_events
 
 
 def test_readonly_prepare_c_time_model_ids_and_locations(d_environment):
@@ -28,20 +28,25 @@ def test_readonly_prepare_c_time_model_ids_and_locations(d_environment):
     p=prepare_paul(u,raw(),now=NOW);assert snapshot(u)==before
     assert {str(p):p.read_bytes() for p in u.storage.root.rglob('*') if p.is_file()}==all_before
     assert exit_code(write_paul(u,p,State(),complete=p.complete))==0
-    assert len(sessions(u))==12 and all(t.ort=='A 1 101' and t.typ=='veranstaltung' and t.zuordnung==Attribution.OPEN and t.url is None for t in sessions(u))
-    ts=cal_events(u);exams=[t for t in ts if t.typ=='pruefung'];assert len(exams)==8
-    assert all(t.vorbehalt=={'id-vorlaeufig'} and t.verbindlich for t in exams)
-    assert sum(isinstance(t.zeit,Unknown) for t in exams)==4
-    assert any(t.id.startswith('regeln:WS2026-27:pruefung-abmeldung:') and t.zeit.start==date(2027,2,7) for t in ts)
+    assert len(sessions(u))==12 and all(t.location=='A 1 101' and t.type=='course-event' and t.attribution==Attribution.OPEN and t.url is None for t in sessions(u))
+    ts=cal_events(u);exams=[t for t in ts if t.type=='exam'];assert len(exams)==8
+    assert all(t.caveats=={'id-provisional'} and t.binding for t in exams)
+    assert sum(isinstance(t.time,Unknown) for t in exams)==4
+    assert any(t.id.startswith('rules:WS2026-27:pruefung-abmeldung:') and t.time.start==date(2027,2,7) for t in ts)
 
-@pytest.mark.parametrize('count,zuordnung',[(0,'offen'),(1,'sicher'),(2,'offen')])
-def test_lv_only_unique_from_shortname(d_environment,count,zuordnung):
+@pytest.mark.parametrize('count,attribution',[(0,'open'),(1,'safe'),(2,'open')])
+def test_lv_only_unique_from_shortname(d_environment,count,attribution):
     u=d_environment;prepare(u)
+    s=load(u.storage)  # RD23: assignment through manifest.courses
     for n in range(count):
-        p=u.storage.root/f'data/WS2026-27/Kurs{n}/kurs.json';p.parent.mkdir(parents=True);p.write_text(json.dumps(dict(id=980001+n,shortname='L.999.00001.WS2627',fullname='Gleicher Titel')))
+        s.manifest['courses'][str(980001+n)]={'path':f'data/WS2026-27/Kurs{n}','semester':'WS2026-27','shortname':'L.999.00001.WS2627',
+            'fullname':'Gleicher Titel','url':f'https://panda.uni-paderborn.de/course/view.php?id={980001+n}'}
+    s.manifest['courses']['980090']={'path':'data/SS2027/Andere','semester':'SS2027','shortname':'L.999.00001.SS27',
+        'fullname':'Anderes Semester','url':'https://panda.uni-paderborn.de/course/view.php?id=980090'}
+    save(u.storage,s)
     run(u)
-    ts=[t for t in cal_events(u) if t.lv_nummer=='L.999.00001'];assert ts and all(t.zuordnung==zuordnung for t in ts)
-    assert all((t.kurs==980001) if count==1 else t.kurs is None for t in ts)
+    ts=[t for t in cal_events(u) if t.paul_course_number=='L.999.00001'];assert ts and all(t.attribution==attribution for t in ts)
+    assert all((t.course==980001) if count==1 else t.course is None for t in ts)
 
 @pytest.mark.parametrize('release',[False,True])
 def test_sessions_deletion_release_month_outer(d_environment,release):
@@ -60,7 +65,7 @@ def test_unoccupied_empty_list_keeps_exams_and_t2(d_environment,variant):
     for tr in s.select('tr.tbdata'):
         if variant=='null':tr.decompose()
         elif variant=='fremde_zeilen':tr['class']='fremd'
-    text=str(s).replace('filename: exam_registration.htm','unbekannt') if variant=='template' else str(s)
+    text=str(s).replace('filename: exam_registration.htm','unknown') if variant=='template' else str(s)
     p,b,_=run(u,raw(exams={'WS2026-27':text}),delete=True)
     assert exit_code(b)==1
     assert {t.id for t in cal_events(u)}=={t.id for t in old}
@@ -76,14 +81,14 @@ def test_separate_runs_t2_complete_new(d_environment):
     s.select_one('tr.tbdata').decompose()
     run(u,raw(exams={'WS2026-27':str(s)}),delete=True)
     after={t.id for t in cal_events(u) if 'pruefung-abmeldung' in t.id}
-    assert after<before and any(t.id=='regeln:WS2026-27:lv-phase-1' for t in cal_events(u))
+    assert after<before and any(t.id=='rules:WS2026-27:lv-phase-1' for t in cal_events(u))
 
-@pytest.mark.parametrize('variant',['geaendert','geloescht','state_kaputt'])
+@pytest.mark.parametrize('variant',['changed','geloescht','state_kaputt'])
 def test_c_state_authoritative_blocked_stays(d_environment,variant):
     u=d_environment;prepare(u);run(u)
-    p=u.storage.root/'data/WS2026-27/allgemein/stundenplan.json';s=u.storage.root/'state/termine/stundenplan-WS2026-27.json';original=s.read_bytes()
+    p=u.storage.root/'data/WS2026-27/general/timetable.json';s=u.storage.root/'state/events/timetable-WS2026-27.json';original=s.read_bytes()
     if variant=='geloescht':p.unlink()
-    elif variant=='geaendert':p.write_text('lokal')
+    elif variant=='changed':p.write_text('lokal')
     else:s.write_text('{"version":1,"termine":[{}]}')
     before=snapshot(u);plan,b,_=run(u)
     if variant=='state_kaputt':assert exit_code(b)==1 and snapshot(u)==before
@@ -108,23 +113,23 @@ def test_exams_and_rules_need_own_deletion_release(d_environment,release):
     soup=BeautifulSoup(raw().exams['WS2026-27'],'html.parser');soup.select_one('tr.tbdata').decompose()
     run(u,raw(exams={'WS2026-27':str(soup)}),delete=release)
     new=cal_events(u)
-    assert sum(t.typ=='pruefung' for t in new)==(7 if release else 8)
+    assert sum(t.type=='exam' for t in new)==(7 if release else 8)
     assert sum('pruefung-abmeldung' in t.id for t in new)==sum('pruefung-abmeldung' in t.id for t in old)-(1 if release else 0)
 
 
 def test_past_month_and_semester_are_not_covered(d_environment):
     from upb_sync_core.events.model import Date
     u=d_environment;prepare(u);run(u)
-    old=replace(sessions(u)[0],id='paul:sitzung:999000000000099',zeit=Date(date(2026,9,20),date(2026,9,20)))
-    p=u.storage.root/'data/WS2026-27/allgemein/stundenplan.json'
-    write(u.storage,u.register,'stundenplan-WS2026-27',p,(*sessions(u),old))
-    old_sem=u.storage.root/'data/SS2026/allgemein/termine.json'
-    old_event=replace(next(t for t in cal_events(u) if t.typ=='pruefung'),zeit=Date(date(2026,5,20),date(2026,5,20)))
-    write(u.storage,u.register,'allgemein-SS2026',old_sem,(old_event,))
+    old=replace(sessions(u)[0],id='paul:session:999000000000099',time=Date(date(2026,9,20),date(2026,9,20)))
+    p=u.storage.root/'data/WS2026-27/general/timetable.json'
+    write(u.storage,u.register,'timetable-WS2026-27',p,(*sessions(u),old))
+    old_sem=u.storage.root/'data/SS2026/general/events.json'
+    old_event=replace(next(t for t in cal_events(u) if t.type=='exam'),time=Date(date(2026,5,20),date(2026,5,20)))
+    write(u.storage,u.register,'general-SS2026',old_sem,(old_event,))
     old_bytes=old_sem.read_bytes()
     run(u,delete=True)
     assert old_sem.read_bytes()==old_bytes
-    assert (u.storage.root/'state/termine/allgemein-SS2026.json').read_bytes()==old_bytes
+    assert (u.storage.root/'state/events/general-SS2026.json').read_bytes()==old_bytes
     assert old in sessions(u)
     assert len(sessions(u))==13
 
@@ -135,7 +140,7 @@ def test_late_h4_release_no_fetches_no_deletion(d_environment):
     p=prepare_paul(u,raw(months={(2026,10):empty}),now=NOW)
     full=p.complete-{Subsource.PAUL_ICS};s=State()
     b=write_paul(u,p,s,complete=full,delete=full)
-    assert exit_code(b)==1 and sessions(u)==before and not any(k.startswith('paul-ics:') for k in s.abrufe)
+    assert exit_code(b)==1 and sessions(u)==before and not any(k.startswith('paul-ics:') for k in s.fetches)
     with pytest.raises(ValueError):write_paul(u,p,s,complete=full,delete=p.complete)
 
 
@@ -146,11 +151,11 @@ def test_partial_months_login_error_and_legitimate_zero_inventories(d_environmen
     defective=b'<html>Login</html>' if broken=='loginseite' else text.replace('CampusNetZeit','FremdeZone').encode('utf-16-le')
     p,b,s=run(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):defective,(2026,12):empty}))
     assert exit_code(b)==1 and len(sessions(u))==12
-    assert next(x for x in b if x.name=='paul:sitzungen:2026-12').status=='complete'
-    assert next(x for x in b if x.name=='paul:sitzungen:2026-11').status=='incomplete'
-    assert 'paul-ics:2026-12' in s.abrufe and 'paul-ics:2026-11' not in s.abrufe
+    assert next(x for x in b if x.name=='paul:sessions:2026-12').status=='complete'
+    assert next(x for x in b if x.name=='paul:sessions:2026-11').status=='incomplete'
+    assert 'paul-ics:2026-12' in s.fetches and 'paul-ics:2026-11' not in s.fetches
 
-@pytest.mark.parametrize('start,end,month,kind,ambiguous',[('20261025T023000','20261025T033000',(2026,10),'zeitpunkt',True),('20270328T023000','20270328T033000',(2027,3),'unbekannt',False)])
+@pytest.mark.parametrize('start,end,month,kind,ambiguous',[('20261025T023000','20261025T033000',(2026,10),'time-point',True),('20270328T023000','20270328T033000',(2027,3),'unknown',False)])
 def test_dst_changes_over_c(d_environment,start,end,month,kind,ambiguous):
     u=d_environment;prepare(u)
     text=(F/'paul/oktober.ics').read_bytes().decode('utf-16-le')
@@ -158,8 +163,8 @@ def test_dst_changes_over_c(d_environment,start,end,month,kind,ambiguous):
     e='BEGIN:VEVENT\r\nUID:999000000000001\r\nSUMMARY:Synthetisch\r\nDTSTART;TZID=CampusNetZeit:'+start+'\r\nDTEND;TZID=CampusNetZeit:'+end+'\r\nLOCATION:A 1 101\r\nEND:VEVENT\r\nEND:VCALENDAR'
     run(u,raw(months={month:(zone+e).encode('utf-16-le')}))
     t,=sessions(u)
-    assert t.to_json()['zeit']['art']==kind
-    if kind=='zeitpunkt':assert t.zeit.ambiguous==ambiguous and t.zeit.start.isoformat()=='2026-10-25T02:30:00+02:00'
+    assert t.to_json()['time']['kind']==kind
+    if kind=='time-point':assert t.time.ambiguous==ambiguous and t.time.start.isoformat()=='2026-10-25T02:30:00+02:00'
 
 
 def test_c7_origin_only_in_same_run(d_environment,paul_mock,testserver,tmp_path):
@@ -181,7 +186,7 @@ def test_error_of_one_month_does_not_prevent_other_months(d_environment,paul_moc
     u=d_environment;prepare(u);soup=BeautifulSoup(paul_mock.fixture('export.html'),'html.parser')
     soup.select_one('option[value="Y2026M11"]').decompose();paul_mock.form=str(soup)
     rawdata=read_paul(u,State(),now=NOW)
-    assert rawdata.months[(2026,11)] is None and rawdata.error['paul:sitzungen:2026-11']=='paul_month_missing'
+    assert rawdata.months[(2026,11)] is None and rawdata.error['paul:sessions:2026-11']=='paul_month_missing'
     assert sum(x is not None for x in rawdata.months.values())==5
     assert exit_code(run(u,rawdata)[1])==1 and len(sessions(u))==12
 
@@ -243,38 +248,38 @@ def test_additional_timezone_transition_blocks_only_affected_month(d_environment
     from upb_sync_core.events.coverage import covers
     u=d_environment;prepare(u)
     _,_,state=run(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):single_ics()}))
-    old_fetch=dict(state.abrufe['paul-ics:2026-11'])
-    old=sessions(u);old_nov=next(t for t in old if t.zeit.start.month==11)
+    old_fetch=dict(state.fetches['paul-ics:2026-11'])
+    old=sessions(u);old_nov=next(t for t in old if t.time.start.month==11)
     text=single_ics(uid='999000000000097').decode('utf-16-le')
     broken=text.replace('END:STANDARD','RDATE:20260601T030000\r\nEND:STANDARD').encode('utf-16-le')
     p=prepare_paul(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):broken}),now=NOW+timedelta(days=7))
     b=write_paul(u,p,state,complete=p.complete,delete=p.complete);s=state
     areas={x.name:x for x in b}
-    assert exit_code(b)==1 and areas['paul:sitzungen:2026-11'].error=='ics_timezone'
-    assert areas['paul:sitzungen:2026-10'].status=='complete'
+    assert exit_code(b)==1 and areas['paul:sessions:2026-11'].error=='ics_timezone'
+    assert areas['paul:sessions:2026-10'].status=='complete'
     assert old_nov in sessions(u) and len(sessions(u))==13
-    assert not covers(p.dateien['stundenplan-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
-    assert s.abrufe['paul-ics:2026-11']==old_fetch
-    assert s.abrufe['paul-ics:2026-10']['abgerufen']=='2026-11-04T10:00:00Z'
-    assert s.abrufe['paul-pruefungen:WS2026-27'] and len([t for t in cal_events(u) if t.typ=='pruefung'])==8
+    assert not covers(p.files['timetable-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
+    assert s.fetches['paul-ics:2026-11']==old_fetch
+    assert s.fetches['paul-ics:2026-10']['fetched']=='2026-11-04T10:00:00Z'
+    assert s.fetches['paul-exams:WS2026-27'] and len([t for t in cal_events(u) if t.type=='exam'])==8
 
 
-@pytest.mark.parametrize('quelle',['pruefung','sitzung'])
-def test_invalid_source_id_protects_only_affected_area(d_environment,quelle):
+@pytest.mark.parametrize('source',['exam','session'])
+def test_invalid_source_id_protects_only_affected_area(d_environment,source):
     from bs4 import BeautifulSoup
     from upb_sync_core.events.coverage import covers
     u=d_environment;prepare(u)
     _,_,state=run(u,raw(months={(2026,10):raw().months[(2026,10)],(2026,11):single_ics()}))
-    old_fetches={k:dict(v) for k,v in state.abrufe.items()}
-    old=cal_events(u);old_nov=next(t for t in sessions(u) if t.zeit.start.month==11)
+    old_fetches={k:dict(v) for k,v in state.fetches.items()}
+    old=cal_events(u);old_nov=next(t for t in sessions(u) if t.time.start.month==11)
     soup=BeautifulSoup(raw().exams['WS2026-27'],'html.parser')
-    if quelle=='pruefung':soup.select_one('tr.tbdata').find_all('td')[2].append('\u200b')
+    if source=='exam':soup.select_one('tr.tbdata').find_all('td')[2].append('\u200b')
     else:soup.select_one('tr.tbdata').decompose()
     text=raw().months[(2026,10)].decode('utf-16-le')
     import re
     events=list(re.finditer(r'BEGIN:VEVENT.*?END:VEVENT\r\n',text,re.S))
     october=(text[:events[-1].start()]+text[events[-1].end():]).encode('utf-16-le')
-    uid='999000000000097'+('\u200b' if quelle=='sitzung' else '')
+    uid='999000000000097'+('\u200b' if source=='session' else '')
     ss=BeautifulSoup(raw().exams['WS2026-27'],'html.parser')
     for option in ss.select('option'):
         option.attrs.pop('selected',None)
@@ -284,23 +289,23 @@ def test_invalid_source_id_protects_only_affected_area(d_environment,quelle):
     b=write_paul(u,p,state,complete=p.complete,delete=p.complete);s=state
     areas={x.name:x for x in b}
     assert exit_code(b)==1
-    assert areas['paul:sitzungen:2026-10'].status=='complete'
-    assert areas['paul:pruefungen:SS2027'].status=='complete'
-    assert s.abrufe['paul-ics:2026-10']['abgerufen']=='2026-11-04T10:00:00Z'
-    assert s.abrufe['paul-pruefungen:SS2027']['abgerufen']=='2026-11-04T10:00:00Z'
-    assert len([t for t in sessions(u) if t.zeit.start.month==10])==11
-    assert len([t for t in cal_events(u,'SS2027') if t.typ=='pruefung'])==8
-    if quelle=='pruefung':
-        assert areas['paul:pruefungen:WS2026-27'].error=='paul_exams_unknown'
-        assert s.abrufe['paul-pruefungen:WS2026-27']==old_fetches['paul-pruefungen:WS2026-27']
-        assert Subsource.PAUL_EXAMS not in p.dateien['allgemein-WS2026-27'].coverage
-        assert [t for t in cal_events(u) if t.typ=='pruefung']==[t for t in old if t.typ=='pruefung']
+    assert areas['paul:sessions:2026-10'].status=='complete'
+    assert areas['paul:exams:SS2027'].status=='complete'
+    assert s.fetches['paul-ics:2026-10']['fetched']=='2026-11-04T10:00:00Z'
+    assert s.fetches['paul-exams:SS2027']['fetched']=='2026-11-04T10:00:00Z'
+    assert len([t for t in sessions(u) if t.time.start.month==10])==11
+    assert len([t for t in cal_events(u,'SS2027') if t.type=='exam'])==8
+    if source=='exam':
+        assert areas['paul:exams:WS2026-27'].error=='paul_exams_unknown'
+        assert s.fetches['paul-exams:WS2026-27']==old_fetches['paul-exams:WS2026-27']
+        assert Subsource.PAUL_EXAMS not in p.files['general-WS2026-27'].coverage
+        assert [t for t in cal_events(u) if t.type=='exam']==[t for t in old if t.type=='exam']
         assert {t.id for t in cal_events(u) if 'pruefung-abmeldung' in t.id}=={t.id for t in old if 'pruefung-abmeldung' in t.id}
-        assert areas['paul:sitzungen:2026-11'].status=='complete' and old_nov not in sessions(u)
+        assert areas['paul:sessions:2026-11'].status=='complete' and old_nov not in sessions(u)
     else:
-        assert areas['paul:sitzungen:2026-11'].error=='ics_invalid'
-        assert s.abrufe['paul-ics:2026-11']==old_fetches['paul-ics:2026-11'] and old_nov in sessions(u)
-        assert not covers(p.dateien['stundenplan-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
-        assert areas['paul:pruefungen:WS2026-27'].status=='complete'
-        assert 'paul-pruefungen:WS2026-27' in s.abrufe
-        assert len([t for t in cal_events(u) if t.typ=='pruefung'])==7
+        assert areas['paul:sessions:2026-11'].error=='ics_invalid'
+        assert s.fetches['paul-ics:2026-11']==old_fetches['paul-ics:2026-11'] and old_nov in sessions(u)
+        assert not covers(p.files['timetable-WS2026-27'].coverage[Subsource.PAUL_ICS],old_nov)
+        assert areas['paul:exams:WS2026-27'].status=='complete'
+        assert 'paul-exams:WS2026-27' in s.fetches
+        assert len([t for t in cal_events(u) if t.type=='exam'])==7

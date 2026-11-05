@@ -69,41 +69,41 @@ class Creation:
         self._services.append(d)
         return d
 
-    def job(self, *, destination=DESTINATION, quellpfad="vimp/m106", unparsed=None, kurs=980011, cmid=106, copies=(),
+    def job(self, *, destination=DESTINATION, source_path="vimp/m106", unparsed=None, course=980011, cmid=106, copies=(),
                 since=TIME, entry_key=None):
         unparsed = unparsed if unparsed is not None else (self.clips["aac"].read_bytes(),)
         s = load(self.storage)
         keys, hashes = [], []
         for i, payload in enumerate(unparsed):
             k = entry_key[i] if entry_key else hashlib.sha256(f"{destination}#{i}#{since}".encode()).hexdigest()[:16]
-            part = self.root / "state/teile" / f"{k}.teil"
+            part = self.root / "state/parts" / f"{k}.part"
             part.parent.mkdir(exist_ok=True)
             part.write_bytes(payload)
-            entry = {"quellidentitaet": "2" * 64, "quellpfad": quellpfad, "ziel": destination, "laenge": len(payload),
-                       "vollstaendig": True, "sha256": _sha(payload),
-                       "version": {"etag": None, "groesse": len(payload), "last_modified": "Mon, 26 Oct 2026"}}
-            if quellpfad.startswith("youtube/"):
+            entry = {"source_identity": "2" * 64, "source_path": source_path, "target": destination, "length": len(payload),
+                       "complete": True, "sha256": _sha(payload),
+                       "version": {"etag": None, "size": len(payload), "last_modified": "Mon, 26 Oct 2026"}}
+            if source_path.startswith("youtube/"):
                 entry["format_id"] = ("137", "140")[i]
             else:
-                entry.update(etag=None, gesamt=len(payload))
-            s.teile[k] = entry
+                entry.update(etag=None, total=len(payload))
+            s.parts[k] = entry
             keys.append(k)
             hashes.append(_sha(payload))
-        s.kodierung[keys[0]] = {
-            "eingaben": keys,
-            "quellinhalt_sha256": source_content(quellpfad, hashes),
-            "quellpfad": quellpfad,
-            "version": {"etag": None, "groesse": len(unparsed[0]), "last_modified": "Mon, 26 Oct 2026"},
-            "quellidentitaet": "2" * 64,
-            "spuren": [{"format_id": f, "groesse": 1, "etag": None, "last_modified": None,
-                        "quellidentitaet": "3" * 64} for f in ("137", "140")[:len(unparsed)]]
-            if quellpfad.startswith("youtube/") else [],
+        s.encoding_jobs[keys[0]] = {
+            "inputs": keys,
+            "source_content_sha256": source_content(source_path, hashes),
+            "source_path": source_path,
+            "version": {"etag": None, "size": len(unparsed[0]), "last_modified": "Mon, 26 Oct 2026"},
+            "source_identity": "2" * 64,
+            "tracks": [{"format_id": f, "size": 1, "etag": None, "last_modified": None,
+                        "source_identity": "3" * 64} for f in ("137", "140")[:len(unparsed)]]
+            if source_path.startswith("youtube/") else [],
             "audio": "copy" if len(unparsed) == 2 else None,
-            "dauer": 3.0,
-            "kurs": kurs,
+            "duration": 3.0,
+            "course": course,
             "cmid": cmid,
-            "kopien": [dict(k) for k in copies],
-            "seit": since,
+            "copies": [dict(k) for k in copies],
+            "since": since,
         }
         save(self.storage, s)
         return keys[0]
@@ -115,7 +115,7 @@ class Creation:
         return load_service_state(self.storage)
 
     def part_files(self):
-        return sorted(p.name for p in (self.root / "state/teile").glob("*.teil"))
+        return sorted(p.name for p in (self.root / "state/parts").glob("*.part"))
 
     def log_lines(self):
         (file,) = (self.root / "logs").glob("encoding-*.log")
@@ -183,8 +183,8 @@ def error_while_encoding(monkeypatch, exception):
 def test_success_entry_job_and_parts_away_raw_file_after_commit(creation):
     old = FileEntry("panda/termine/1", None, 2, None, "0" * 64, "data/fremd.json")
     s = creation.state()
-    s.dateien.append(old)
-    s.kurse["980011"] = {"semester": "WS2026-27"}
+    s.files.append(old)
+    s.courses["980011"] = {"semester": "WS2026-27"}
     save(creation.storage, s)
     k = creation.job()
     unparsed = creation.clips["aac"].read_bytes()
@@ -193,13 +193,13 @@ def test_success_entry_job_and_parts_away_raw_file_after_commit(creation):
     destination = creation.root / DESTINATION
     assert destination.read_bytes() == creation.fake.output.read_bytes()
     s = creation.state()
-    assert s.kodierung == {} and k not in s.teile and creation.part_files() == []
-    assert s.kurse == {"980011": {"semester": "WS2026-27"}} and old in s.dateien
-    (e,) = [e for e in s.dateien if e.lokaler_pfad == DESTINATION]
+    assert s.encoding_jobs == {} and k not in s.parts and creation.part_files() == []
+    assert s.courses == {"980011": {"semester": "WS2026-27"}} and old in s.files
+    (e,) = [e for e in s.files if e.local_path == DESTINATION]
     assert e == FileEntry("vimp/m106", None, len(unparsed), "Mon, 26 Oct 2026", _sha(destination.read_bytes()), DESTINATION,
-                             kodiert=True, spuren=[], quellidentitaet="2" * 64, quellinhalt_sha256=_sha(unparsed))
+                             encoded=True, tracks=[], source_identity="2" * 64, source_content_sha256=_sha(unparsed))
     state_now = creation.state_now()
-    assert state_now["versuch"] is None and state_now["fehlschlaege"] == {} and state_now["verworfen"] == []
+    assert state_now["attempt"] is None and state_now["failures"] == {} and state_now["discarded"] == []
     assert len(creation.fake.starts()) == 1
     assert [z["step"] for z in creation.log_lines() if z.get("step") in
             ("job_start", "ffmpeg", "job_taken_over")] == ["job_start", "ffmpeg", "job_taken_over"]
@@ -208,11 +208,11 @@ def test_success_entry_job_and_parts_away_raw_file_after_commit(creation):
 
 
 def test_direct_video_without_source_content_in_entry(creation):
-    creation.job(destination="data/kurs/Blatt 1.mp4", quellpfad="/pluginfile.php/55/mod_resource/content/0/Blatt 1.mp4",
+    creation.job(destination="data/kurs/Blatt 1.mp4", source_path="/pluginfile.php/55/mod_resource/content/0/Blatt 1.mp4",
                    cmid=None)
     creation.service().tick()
-    (e,) = creation.state().dateien
-    assert e.kodiert and e.quellinhalt_sha256 is None and e.lokaler_pfad == "data/kurs/Blatt 1.mp4"
+    (e,) = creation.state().files
+    assert e.encoded and e.source_content_sha256 is None and e.local_path == "data/kurs/Blatt 1.mp4"
     assert creation.steps("job_taken_over")[0]["ids"] == [980011]
 
 
@@ -220,21 +220,21 @@ def _with_old_destination(creation):
     destination = creation.root / DESTINATION
     creation.storage.write(destination, b"alte fassung")
     s = creation.state()
-    old = FileEntry("vimp/m106", None, 12, None, _sha(b"alte fassung"), DESTINATION, kodiert=True)
-    s.dateien.append(old)
+    old = FileEntry("vimp/m106", None, 12, None, _sha(b"alte fassung"), DESTINATION, encoded=True)
+    s.files.append(old)
     save(creation.storage, s)
     return destination, old
 
 
 def _remove_job(creation, k):
     s = creation.state()
-    del s.kodierung[k]
+    del s.encoding_jobs[k]
     save(creation.storage, s)
 
 
 def _change_job(creation, k):
     s = creation.state()
-    s.kodierung[k]["quellinhalt_sha256"] = "9" * 64
+    s.encoding_jobs[k]["source_content_sha256"] = "9" * 64
     save(creation.storage, s)
 
 
@@ -248,27 +248,27 @@ def test_job_during_encoding_removed_or_changed_discarded_without_failure(creati
     intervention(monkeypatch, lambda: change(creation, k))
     d.tick()
     assert destination.read_bytes() == b"alte fassung" and destination.stat().st_mtime_ns == mtime
-    assert old in creation.state().dateien
+    assert old in creation.state().files
     (z,) = creation.steps("job_discarded")
     assert z["comparison"] == "job_changed" and "error" not in z
     state_now = creation.state_now()
-    assert state_now["fehlschlaege"] == {} and state_now["verworfen"] == [] and state_now["versuch"] is None
+    assert state_now["failures"] == {} and state_now["discarded"] == [] and state_now["attempt"] is None
     assert not list(destination.parent.glob(".tmp-*"))
 
 
-@pytest.mark.parametrize("kind", ["geaendert", "fehlend"])
+@pytest.mark.parametrize("kind", ["changed", "fehlend"])
 def test_raw_file_during_encoding_changed_is_failure_destination_unchanged(creation, monkeypatch, kind):
     destination, old = _with_old_destination(creation)
     k = creation.job()
-    part = creation.root / "state/teile" / f"{k}.teil"
+    part = creation.root / "state/parts" / f"{k}.part"
     d = creation.service()
-    intervention(monkeypatch, lambda: part.write_bytes(b"anders") if kind == "geaendert" else part.unlink())
+    intervention(monkeypatch, lambda: part.write_bytes(b"anders") if kind == "changed" else part.unlink())
     d.tick()
     assert destination.read_bytes() == b"alte fassung"
-    assert k in creation.state().kodierung
+    assert k in creation.state().encoding_jobs
     state_now = creation.state_now()
-    assert state_now["fehlschlaege"][k]["anzahl"] == 1
-    assert state_now["wiederholungen"][k]["fehler"] == "raw_source_changed"
+    assert state_now["failures"][k]["count"] == 1
+    assert state_now["retries"][k]["error"] == "raw_source_changed"
     assert creation.steps("job_retry")[0]["error"] == "raw_source_changed"
 
 
@@ -278,14 +278,14 @@ def test_course_during_encoding_renamed_new_destination(creation, monkeypatch):
 
     def rename():
         s = creation.state()
-        s.teile[k]["ziel"] = new
+        s.parts[k]["target"] = new
         save(creation.storage, s)
 
     d = creation.service()
     intervention(monkeypatch, rename)
     d.tick()
     assert (creation.root / new).is_file() and not (creation.root / DESTINATION).exists()
-    assert [e.lokaler_pfad for e in creation.state().dateien] == [new]
+    assert [e.local_path for e in creation.state().files] == [new]
 
 
 def test_foreign_entry_at_destination_nothing_written(creation):
@@ -293,15 +293,15 @@ def test_foreign_entry_at_destination_nothing_written(creation):
     creation.storage.write(destination, b"fremd")
     s = creation.state()
     foreign = FileEntry("/pluginfile.php/1/fremd.mp4", None, 5, None, _sha(b"fremd"), DESTINATION)
-    s.dateien.append(foreign)
+    s.files.append(foreign)
     save(creation.storage, s)
     k = creation.job()
     creation.service().tick()
-    assert destination.read_bytes() == b"fremd" and creation.state().dateien == [foreign]
+    assert destination.read_bytes() == b"fremd" and creation.state().files == [foreign]
     assert creation.fake.starts() == []  # already detected before ffmpeg
     z = creation.steps("job_retry")[0]
     assert z["error"] == "path_invalid" and z["comparison"] == "destination_occupied"
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
+    assert creation.state_now()["failures"][k]["count"] == 1
 
 
 def test_error_before_replace_without_loss_and_retry_after_replace(creation, monkeypatch):
@@ -323,7 +323,7 @@ def test_error_before_replace_without_loss_and_retry_after_replace(creation, mon
     assert len(creation.fake.starts()) == 1 and creation.time_of_day.waited == [60]
     assert destination.read_bytes() == creation.fake.output.read_bytes()
     s = creation.state()
-    assert s.kodierung == {} and [e.lokaler_pfad for e in s.dateien] == [DESTINATION] and s.dateien[0].kodiert
+    assert s.encoding_jobs == {} and [e.local_path for e in s.files] == [DESTINATION] and s.files[0].encoded
     assert not list(destination.parent.glob(".tmp-*"))
 
     # Write error before the replace: old file stays byte-identical, no temp file.
@@ -332,37 +332,37 @@ def test_error_before_replace_without_loss_and_retry_after_replace(creation, mon
     full_under_data(monkeypatch, d)
     d.tick()
     assert destination.read_bytes() == before and not list(destination.parent.glob(".tmp-*"))
-    assert creation.state_now()["fehlschlaege"][k2]["anzahl"] == 1
+    assert creation.state_now()["failures"][k2]["count"] == 1
 
 
 # M9 copies
 
 def test_youtube_in_two_courses_a_encoding_two_entries(creation):
     copy_item = "data/WS2026-27/zwei__2/youtube__AbCdEfGhIj0.mp4"
-    creation.job(destination="data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4", quellpfad="youtube/AbCdEfGhIj0",
+    creation.job(destination="data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4", source_path="youtube/AbCdEfGhIj0",
                    unparsed=(creation.clips["video"].read_bytes(), creation.clips["audio"].read_bytes()),
-                   copies=[{"ziel": copy_item, "kurs": 2, "cmid": 7}])
+                   copies=[{"target": copy_item, "course": 2, "cmid": 7}])
     creation.service().tick()
     assert len(creation.fake.starts()) == 1
     s = creation.state()
-    entries = {e.lokaler_pfad: e for e in s.dateien}
+    entries = {e.local_path: e for e in s.files}
     assert set(entries) == {"data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4", copy_item}
     hashes = [_sha(creation.clips[n].read_bytes()) for n in ("video", "audio")]
     for e in entries.values():
-        assert e.kodiert and len(e.spuren) == 2 and e.quellinhalt_sha256 == source_content("youtube/AbCdEfGhIj0", hashes)
-        assert (creation.root / e.lokaler_pfad).read_bytes() == creation.fake.output.read_bytes()
-    assert s.teile == {} and creation.part_files() == []
+        assert e.encoded and len(e.tracks) == 2 and e.source_content_sha256 == source_content("youtube/AbCdEfGhIj0", hashes)
+        assert (creation.root / e.local_path).read_bytes() == creation.fake.output.read_bytes()
+    assert s.parts == {} and creation.part_files() == []
 
 
 def test_copy_course_before_takeover_moves_copy_to_new_location(creation, monkeypatch):
     old = "data/WS2026-27/zwei__2/youtube__AbCdEfGhIj0.mp4"
     new = "data/WS2026-27/Zwei neu__2/youtube__AbCdEfGhIj0.mp4"
     k = creation.job(destination="data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4",
-                       quellpfad="youtube/AbCdEfGhIj0", copies=[{"ziel": old, "kurs": 2, "cmid": 7}])
+                       source_path="youtube/AbCdEfGhIj0", copies=[{"target": old, "course": 2, "cmid": 7}])
 
     def move():
         s = creation.state()
-        s.kodierung[k]["kopien"][0]["ziel"] = new
+        s.encoding_jobs[k]["copies"][0]["target"] = new
         save(creation.storage, s)
 
     d = creation.service()
@@ -376,12 +376,12 @@ def test_failed_copy_main_destination_applies(creation):
     main = "data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4"
     creation.storage.write(creation.root / copy_item, b"fremd")
     s = creation.state()
-    s.dateien.append(FileEntry("/pluginfile.php/1/x.mp4", None, 5, None, _sha(b"fremd"), copy_item))
+    s.files.append(FileEntry("/pluginfile.php/1/x.mp4", None, 5, None, _sha(b"fremd"), copy_item))
     save(creation.storage, s)
-    creation.job(destination=main, quellpfad="youtube/AbCdEfGhIj0", copies=[{"ziel": copy_item, "kurs": 2, "cmid": 7}])
+    creation.job(destination=main, source_path="youtube/AbCdEfGhIj0", copies=[{"target": copy_item, "course": 2, "cmid": 7}])
     creation.service().tick()
     s = creation.state()
-    assert s.kodierung == {} and {e.lokaler_pfad for e in s.dateien} == {main, copy_item}
+    assert s.encoding_jobs == {} and {e.local_path for e in s.files} == {main, copy_item}
     assert (creation.root / copy_item).read_bytes() == b"fremd"
     assert any(z.get("level") == "warning" and z.get("ids") == [2, 7] for z in creation.log_lines())
 
@@ -402,11 +402,11 @@ def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case)
     argv = []
     if case == "sperre_symlink":  # MZ-R6: service lock not usable
         (root_main / "fremd").write_bytes(b"")
-        (root_main / "state/.kodierdienst.sperre").symlink_to(root_main / "fremd")
+        (root_main / "state/.encoding-service.lock").symlink_to(root_main / "fremd")
     elif case == "stand_verzeichnis":  # MZ-R6: service state not writable
-        (root_main / "state/kodierdienst.json").mkdir()
+        (root_main / "state/encoding-service.json").mkdir()
     elif case == "stand_symlink":
-        (root_main / "state/kodierdienst.json").symlink_to(root_main / "fremd")
+        (root_main / "state/encoding-service.json").symlink_to(root_main / "fremd")
     elif case == "argument":
         argv = ["irgendwas"]
     elif case == "speicher_text":
@@ -440,7 +440,7 @@ def test_invalid_encoder_setting_exit_4_before_log_and_lock(root_main, monkeypat
     for _ in range(10):
         assert encoding_service.main([]) == 4
     assert list((root_main / "logs").iterdir()) == []
-    assert not (root_main / "state/.kodierdienst.sperre").exists()
+    assert not (root_main / "state/.encoding-service.lock").exists()
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.splitlines() == [
@@ -482,7 +482,7 @@ def test_open_job_is_encoded_with_the_current_settings(creation):
     assert "-filter_threads" in args
     (z,) = creation.steps("service_start")
     assert (z["video_preset"], z["video_threads"]) == ("medium", "1")
-    assert creation.state().kodierung == {}
+    assert creation.state().encoding_jobs == {}
 
 
 def test_changed_settings_encode_nothing_again(creation):
@@ -494,13 +494,13 @@ def test_changed_settings_encode_nothing_again(creation):
     first.tick()
     first.terminate()  # releases the service lock for the restarted service
     destination = creation.root / DESTINATION
-    before = destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().dateien
+    before = destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().files
     d = encoding_service.Service(creation.root, creation.log, time_of_day=creation.time_of_day,
                                  wait=creation.time_of_day.wait, settings=EncoderSettings("medium", "auto"))
     creation._services.append(d)
     d.start(heartbeat=False)
     assert d.tick() == encoding_service.TICK
-    assert (destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().dateien) == before
+    assert (destination.read_bytes(), destination.stat().st_mtime_ns, creation.state().files) == before
     assert len(creation.fake.starts()) == 1
 
 
@@ -546,7 +546,7 @@ def test_unreadable_state_is_service_error_without_counter(creation, monkeypatch
     (creation.root / "state/state.json").write_text("{kaputt")
     with pytest.raises(ValueError):
         d.tick()
-    assert creation.state_now()["fehlschlaege"] == {}
+    assert creation.state_now()["failures"] == {}
 
 
 def test_empty_queue_no_log_growth(creation):
@@ -566,14 +566,14 @@ def test_heartbeat_thread_writes_last_progress(creation, monkeypatch):
         d.progress()
         expected = status.timestamp(creation.time_of_day.now)
         for _ in range(100):
-            if (creation.state_now() or {}).get("herzschlag") == expected:
+            if (creation.state_now() or {}).get("heartbeat") == expected:
                 break
             threading.Event().wait(0.02)
-        assert creation.state_now()["herzschlag"] == expected
+        assert creation.state_now()["heartbeat"] == expected
         # If the main loop hangs, the thread keeps writing, but the heartbeat ages.
         creation.time_of_day.now += timedelta(minutes=20)
         threading.Event().wait(0.2)
-        assert creation.state_now()["herzschlag"] == expected
+        assert creation.state_now()["heartbeat"] == expected
     finally:
         d.terminate()
 
@@ -658,7 +658,7 @@ def test_service_writes_state_only_under_storage_lock(creation, monkeypatch):
     d.tick()
     error_while_encoding(monkeypatch, FfmpegError(ErrorCode.FFMPEG_ERROR))
     d.tick()
-    assert without == [] and creation.state().kodierung == {}
+    assert without == [] and creation.state().encoding_jobs == {}
 
 
 def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
@@ -673,7 +673,7 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
         creation.time_of_day.now += timedelta(seconds=seconds)
         while creation.time_of_day.now >= next[0]:
             d.state_now.save()  # like the heartbeat thread every 60 s
-            heart = status.from_timestamp(creation.state_now()["herzschlag"])
+            heart = status.from_timestamp(creation.state_now()["heartbeat"])
             old.append((creation.time_of_day.now - heart).total_seconds())
             next[0] += timedelta(seconds=encoding_service.HEARTBEAT)
         if creation.time_of_day.now - begin >= timedelta(minutes=20):
@@ -682,14 +682,14 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     monkeypatch.setattr(lock, "_sleep", sleep)
     d.tick()
     assert len(old) >= 19 and max(old) <= 65
-    assert creation.state().kodierung == {}
-    assert creation.state_now()["fehlschlaege"] == {}  # waiting does not count
+    assert creation.state().encoding_jobs == {}
+    assert creation.state_now()["failures"] == {}  # waiting does not count
     # Sync's view: according to the patched clock the service counts as active.
     from types import SimpleNamespace
     from upb_sync_core.run import AreaStatus
     from upb_sync_core.media import encoding
     monkeypatch.setattr(encoding, "_now", lambda: creation.time_of_day.now)
-    creation.job(since="2026-11-03T09:30:00.000000Z", destination=DESTINATION.replace("video", "offen"))
+    creation.job(since="2026-11-03T09:30:00.000000Z", destination=DESTINATION.replace("video", "open"))
     u = SimpleNamespace(storage=creation.storage, log=creation.log, dry_run=False)
     assert encoding.encoding_state(u, {980011}).status == AreaStatus.COMPLETE
     assert creation.steps("encoding_state")[-1]["comparison"] == "service_active"
@@ -715,7 +715,7 @@ def test_encoding_error_immediately_discarded_old_version_stays(creation, monkey
     deleted_before_commit = []
 
     def count(storage, s):
-        deleted_before_commit.append(not (creation.root / "state/teile" / f"{k}.teil").exists())
+        deleted_before_commit.append(not (creation.root / "state/parts" / f"{k}.part").exists())
         commits.append(1)
         return original(storage, s)
 
@@ -724,12 +724,12 @@ def test_encoding_error_immediately_discarded_old_version_stays(creation, monkey
     d.tick()
     assert len(commits) == 1 and deleted_before_commit == [False]
     s = creation.state()
-    assert s.kodierung == {} and s.teile == {} and creation.part_files() == []
-    assert destination.read_bytes() == b"alte fassung" and destination.stat().st_mtime_ns == mtime and s.dateien == [old]
+    assert s.encoding_jobs == {} and s.parts == {} and creation.part_files() == []
+    assert destination.read_bytes() == b"alte fassung" and destination.stat().st_mtime_ns == mtime and s.files == [old]
     state_now = creation.state_now()
-    (m,) = state_now["verworfen"]
-    assert (m["auftrag"], m["kurs"], m["cmid"], m["fehler"]) == (k, 980011, 106, code)
-    assert state_now["fehlschlaege"] == {} and state_now["wiederholungen"] == {} and state_now["versuch"] is None
+    (m,) = state_now["discarded"]
+    assert (m["job"], m["course"], m["cmid"], m["error"]) == (k, 980011, 106, code)
+    assert state_now["failures"] == {} and state_now["retries"] == {} and state_now["attempt"] is None
     (z,) = creation.steps("job_discarded")
     assert z["error"] == code and z["comparison"] == "reload" and z["ids"] == [980011, 106]
     assert len(creation.fake.starts()) <= 1
@@ -742,12 +742,12 @@ def test_foreign_signal_immediately_again_on_third_discarded(creation):
     for count in (1, 2):
         assert d.tick() == 0
         state_now = creation.state_now()
-        assert state_now["fehlschlaege"][k]["anzahl"] == count and state_now["versuch"] is None
+        assert state_now["failures"][k]["count"] == count and state_now["attempt"] is None
         assert creation.steps("job_retry")[-1]["comparison"] == "signal"
     assert creation.time_of_day.waited == []  # no spacing
     d.tick()
     assert len(creation.fake.starts()) == 3
-    assert creation.state().kodierung == {} and creation.state_now()["verworfen"][0]["fehler"] == "ffmpeg_error"
+    assert creation.state().encoding_jobs == {} and creation.state_now()["discarded"][0]["error"] == "ffmpeg_error"
 
 
 def test_exit_255_after_foreign_sigterm_is_interruption(creation):
@@ -757,40 +757,40 @@ def test_exit_255_after_foreign_sigterm_is_interruption(creation):
     d = creation.service()
     assert d.tick() == 0
     state_now = creation.state_now()
-    assert state_now["fehlschlaege"][k]["anzahl"] == 1 and state_now["verworfen"] == []
+    assert state_now["failures"][k]["count"] == 1 and state_now["discarded"] == []
     assert creation.steps("job_retry")[-1]["comparison"] == "signal"
-    assert k in creation.state().kodierung and creation.time_of_day.waited == []
+    assert k in creation.state().encoding_jobs and creation.time_of_day.waited == []
 
 
 def test_open_attempt_on_start_is_crash(creation):
     k = creation.job()
-    qi = creation.state().kodierung[k]["quellinhalt_sha256"]
+    qi = creation.state().encoding_jobs[k]["source_content_sha256"]
     d = creation.service()
     for round in (1, 2, 3):
         with d.state_now:
-            d.state_now.payload["versuch"] = {"auftrag": k, "quellinhalt_sha256": qi, "beginn": TIME, "abbruch": None}
+            d.state_now.payload["attempt"] = {"job": k, "source_content_sha256": qi, "started": TIME, "interrupted": None}
         d.state_now.save()
         crash(creation, d)
         d = creation.service()  # A restart reads the open attempt; the check runs at the start of the tick
         d._crash(creation.state())
         state_now = creation.state_now()
-        assert state_now["versuch"] is None
+        assert state_now["attempt"] is None
         if round < 3:
-            assert state_now["fehlschlaege"][k]["anzahl"] == round
+            assert state_now["failures"][k]["count"] == round
             assert creation.steps("job_retry")[-1]["error"] == "encoding_crash"
-    assert creation.state().kodierung == {} and creation.fake.starts() == []
-    assert creation.state_now()["verworfen"][0]["fehler"] == "encoding_crash"
+    assert creation.state().encoding_jobs == {} and creation.fake.starts() == []
+    assert creation.state_now()["discarded"][0]["error"] == "encoding_crash"
 
 
 def test_aborted_attempt_does_not_count(creation):
     k = creation.job()
     d = creation.service()
     with d.state_now:
-        d.state_now.payload["versuch"] = {"auftrag": k, "quellinhalt_sha256": creation.state().kodierung[k][
-            "quellinhalt_sha256"], "beginn": TIME, "abbruch": TIME}
+        d.state_now.payload["attempt"] = {"job": k, "source_content_sha256": creation.state().encoding_jobs[k][
+            "source_content_sha256"], "started": TIME, "interrupted": TIME}
     d.state_now.save()
     d.tick()
-    assert creation.state_now()["fehlschlaege"] == {} and creation.state().kodierung == {}
+    assert creation.state_now()["failures"] == {} and creation.state().encoding_jobs == {}
 
 
 @pytest.mark.parametrize("kind", ["enospc", "destination_occupied"])
@@ -803,32 +803,32 @@ def test_takeover_error_three_attempts_a_ffmpeg_then_a_failure(creation, monkeyp
     else:
         def prove():
             s = creation.state()
-            s.dateien.append(FileEntry("/pluginfile.php/1/fremd.mp4", None, 1, None, "0" * 64, DESTINATION))
+            s.files.append(FileEntry("/pluginfile.php/1/fremd.mp4", None, 1, None, "0" * 64, DESTINATION))
             save(creation.storage, s)
         intervention(monkeypatch, prove)
         code = "path_invalid"
     d.tick()
     assert len(creation.fake.starts()) == 1 and creation.time_of_day.waited == [60, 120]
     state_now = creation.state_now()
-    assert state_now["fehlschlaege"][k]["anzahl"] == 1 and state_now["wiederholungen"][k]["fehler"] == code
+    assert state_now["failures"][k]["count"] == 1 and state_now["retries"][k]["error"] == code
     assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
 
 
 def test_missing_raw_file_spacing_grows_third_discarded(creation):
     k = creation.job()
-    (creation.root / "state/teile" / f"{k}.teil").unlink()
+    (creation.root / "state/parts" / f"{k}.part").unlink()
     d = creation.service()
     d.tick()
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
+    assert creation.state_now()["failures"][k]["count"] == 1
     assert d.tick() == encoding_service.TICK  # not eligible within the spacing
     creation.time_of_day.now += timedelta(minutes=1)
     d.tick()
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 2
+    assert creation.state_now()["failures"][k]["count"] == 2
     creation.time_of_day.now += timedelta(minutes=1)
     assert d.tick() == encoding_service.TICK
     creation.time_of_day.now += timedelta(minutes=1)
     d.tick()
-    assert creation.state().kodierung == {} and creation.state_now()["verworfen"][0]["fehler"] == "raw_source_changed"
+    assert creation.state().encoding_jobs == {} and creation.state_now()["discarded"][0]["error"] == "raw_source_changed"
     assert creation.fake.starts() == []
     assert [encoding_service.spacing(n) for n in (1, 2, 3, 6, 7, 20)] == [60, 120, 240, 1920, 3600, 3600]
 
@@ -844,20 +844,20 @@ def test_counter_per_job_a_and_b(creation, monkeypatch):
     def only(id_):
         def choose(snapshot):
             chosen = original(snapshot)
-            return (id_, snapshot.kodierung[id_]) if id_ in snapshot.kodierung else chosen
+            return (id_, snapshot.encoding_jobs[id_]) if id_ in snapshot.encoding_jobs else chosen
         return choose
 
     creation.fake.configure()
     monkeypatch.setattr(d, "_choose", only(b))
     d.tick()  # B taken over in between
-    assert b not in creation.state().kodierung
+    assert b not in creation.state().encoding_jobs
     creation.fake.configure(mode="sigkill")
     monkeypatch.setattr(d, "_choose", original)
     d.tick()
-    assert creation.state_now()["fehlschlaege"][a]["anzahl"] == 2
+    assert creation.state_now()["failures"][a]["count"] == 2
     d.tick()
-    assert a not in creation.state().kodierung
-    assert [m["auftrag"] for m in creation.state_now()["verworfen"]] == [a]
+    assert a not in creation.state().encoding_jobs
+    assert [m["job"] for m in creation.state_now()["discarded"]] == [a]
 
 
 def test_success_and_newer_source_content_set_counter_back(creation):
@@ -865,21 +865,21 @@ def test_success_and_newer_source_content_set_counter_back(creation):
     creation.fake.configure(mode="sigkill")
     d = creation.service()
     d.tick()
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
+    assert creation.state_now()["failures"][k]["count"] == 1
     # New source content under the same ID: counter starts at 1.
     s = creation.state()
-    part = creation.root / "state/teile" / f"{k}.teil"
+    part = creation.root / "state/parts" / f"{k}.part"
     part.write_bytes(creation.clips["mp3"].read_bytes())
-    s.teile[k]["sha256"] = _sha(part.read_bytes())
-    s.teile[k]["laenge"] = part.stat().st_size
-    s.kodierung[k]["quellinhalt_sha256"] = _sha(part.read_bytes())
+    s.parts[k]["sha256"] = _sha(part.read_bytes())
+    s.parts[k]["length"] = part.stat().st_size
+    s.encoding_jobs[k]["source_content_sha256"] = _sha(part.read_bytes())
     save(creation.storage, s)
     d.tick()
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
+    assert creation.state_now()["failures"][k]["count"] == 1
     creation.fake.configure()
     d.tick()
     state_now = creation.state_now()
-    assert state_now["fehlschlaege"] == {} and state_now["wiederholungen"] == {} and state_now["verworfen"] == []
+    assert state_now["failures"] == {} and state_now["retries"] == {} and state_now["discarded"] == []
 
 
 def test_new_queued_job_same_id_new_since_inherits_no_counter(creation):
@@ -888,12 +888,12 @@ def test_new_queued_job_same_id_new_since_inherits_no_counter(creation):
     d = creation.service()
     d.tick()
     d.tick()
-    assert creation.state_now()["fehlschlaege"][k]["anzahl"] == 2
+    assert creation.state_now()["failures"][k]["count"] == 2
     s = creation.state()
-    s.kodierung[k]["seit"] = "2026-11-03T09:59:00.000000Z"
+    s.encoding_jobs[k]["since"] = "2026-11-03T09:59:00.000000Z"
     save(creation.storage, s)
     d.tick()
-    assert k in creation.state().kodierung and creation.state_now()["fehlschlaege"][k]["anzahl"] == 1
+    assert k in creation.state().encoding_jobs and creation.state_now()["failures"][k]["count"] == 1
 
 
 def test_sigterm_during_ffmpeg_does_not_count(creation):
@@ -904,8 +904,8 @@ def test_sigterm_during_ffmpeg_does_not_count(creation):
     with pytest.raises(encoding_service.Ended):
         d.tick()
     state_now = creation.state_now()
-    assert state_now["versuch"]["auftrag"] == k and state_now["versuch"]["abbruch"] is not None
-    assert state_now["fehlschlaege"] == {} and k in creation.state().kodierung
+    assert state_now["attempt"]["job"] == k and state_now["attempt"]["interrupted"] is not None
+    assert state_now["failures"] == {} and k in creation.state().encoding_jobs
     assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
     pid = creation.fake.starts()[0]["pid"]
     with pytest.raises(ProcessLookupError):
@@ -918,15 +918,15 @@ def test_job_between_decision_and_commit_changed_no_message(creation, monkeypatc
     @contextmanager
     def error_and_change(*a, **kw):
         s = creation.state()
-        s.kodierung[k]["seit"] = "2026-11-03T09:59:00.000000Z"  # sync has re-queued
+        s.encoding_jobs[k]["since"] = "2026-11-03T09:59:00.000000Z"  # sync has re-queued
         save(creation.storage, s)
         raise FfmpegError(ErrorCode.FFMPEG_ERROR)
         yield
 
     monkeypatch.setattr(encoding_service, "encode_stream", error_and_change)
     creation.service().tick()
-    assert k in creation.state().kodierung and creation.part_files() == [f"{k}.teil"]
-    assert creation.state_now()["verworfen"] == []
+    assert k in creation.state().encoding_jobs and creation.part_files() == [f"{k}.part"]
+    assert creation.state_now()["discarded"] == []
     (z,) = creation.steps("job_discarded")
     assert z["comparison"] == "job_changed"
 
@@ -951,7 +951,7 @@ def test_discard_commit_message_and_delete_under_the_storage_lock(creation, monk
         return original_state(storage, s)
 
     def message(self):
-        if self.payload["verworfen"]:
+        if self.payload["discarded"]:
             events.append(("meldung", blocked()))
         return original_snapshot(self)
 
@@ -965,7 +965,7 @@ def test_discard_commit_message_and_delete_under_the_storage_lock(creation, monk
     error_while_encoding(monkeypatch, FfmpegError(ErrorCode.FFMPEG_ERROR))
     d.tick()
     assert events[:3] == [("commit", True), ("meldung", True), ("loeschen", True)]
-    assert creation.state().kodierung == {} and creation.part_files() == [] and len(creation.state_now()["verworfen"]) == 1
+    assert creation.state().encoding_jobs == {} and creation.part_files() == [] and len(creation.state_now()["discarded"]) == 1
 
 
 def test_crash_after_step_one_the_discarding_without_message(creation, monkeypatch):
@@ -986,12 +986,12 @@ def test_crash_after_step_one_the_discarding_without_message(creation, monkeypat
         d.tick()
     monkeypatch.setattr(encoding_service.Snapshot, "save", original)
     crash(creation, d)
-    assert creation.state().kodierung == {}
-    assert creation.state_now()["verworfen"] == []  # no false exit-1 report
+    assert creation.state().encoding_jobs == {}
+    assert creation.state_now()["discarded"] == []  # no false exit-1 report
     d2 = creation.service()
     d2.tick()  # open attempt belongs to a vanished job: silently discarded
     state_now = creation.state_now()
-    assert state_now["versuch"] is None and state_now["verworfen"] == [] and state_now["fehlschlaege"] == {}
+    assert state_now["attempt"] is None and state_now["discarded"] == [] and state_now["failures"] == {}
 
 
 def test_crash_after_step_two_free_raw_file(creation, monkeypatch):
@@ -1005,13 +1005,13 @@ def test_crash_after_step_two_free_raw_file(creation, monkeypatch):
     monkeypatch.setattr(d.storage, "delete_part", crash)
     with pytest.raises(SystemExit):
         d.tick()
-    assert creation.state().teile == {} and creation.part_files() == [f"{k}.teil"]
-    assert len(creation.state_now()["verworfen"]) == 1
+    assert creation.state().parts == {} and creation.part_files() == [f"{k}.part"]
+    assert len(creation.state_now()["discarded"]) == 1
 
 
 def test_ffmpeg_error_on_changed_input_is_raw_source_changed(creation, monkeypatch):
     k = creation.job()
-    part = creation.root / "state/teile" / f"{k}.teil"
+    part = creation.root / "state/parts" / f"{k}.part"
 
     @contextmanager
     def changes_and_fails(*a, **kw):
@@ -1021,57 +1021,57 @@ def test_ffmpeg_error_on_changed_input_is_raw_source_changed(creation, monkeypat
 
     monkeypatch.setattr(encoding_service, "encode_stream", changes_and_fails)
     creation.service().tick()
-    assert k in creation.state().kodierung and creation.state_now()["verworfen"] == []
-    assert creation.state_now()["wiederholungen"][k]["fehler"] == "raw_source_changed"
+    assert k in creation.state().encoding_jobs and creation.state_now()["discarded"] == []
+    assert creation.state_now()["retries"][k]["error"] == "raw_source_changed"
 
 
 # reports without displacement (N-9) and reported marker (N-6)
 
 def test_retries_a_entry_per_job_discard_stays(creation):
     k = creation.job()
-    v = creation.job(since="2026-11-03T08:00:00.000000Z", destination=DESTINATION.replace("video", "v"), kurs=5, cmid=9)
+    v = creation.job(since="2026-11-03T08:00:00.000000Z", destination=DESTINATION.replace("video", "v"), course=5, cmid=9)
     d = creation.service()
     snapshot = creation.state()
-    d._discard(v, snapshot.kodierung[v], ErrorCode.FFMPEG_ERROR)
-    job = creation.state().kodierung[k]
+    d._discard(v, snapshot.encoding_jobs[v], ErrorCode.FFMPEG_ERROR)
+    job = creation.state().encoding_jobs[k]
     save = d.state_now.save
     d.state_now.save = lambda: None  # save 5000 fsyncs; the content is written once at the end
     for i in range(5000):
         with d.state_now:
-            d.state_now.payload["fehlschlaege"].pop(k, None)
-        d._failure(k, job, encoding_service._Failure(ErrorCode.ENCODING_CRASH, "unterbrechung"))
+            d.state_now.payload["failures"].pop(k, None)
+        d._failure(k, job, encoding_service._Failure(ErrorCode.ENCODING_CRASH, "interruption"))
     save()
     state_now = creation.state_now()
-    assert list(state_now["wiederholungen"]) == [k] and state_now["wiederholungen"][k]["anzahl"] == 5000
-    assert [m["auftrag"] for m in state_now["verworfen"]] == [v]
+    assert list(state_now["retries"]) == [k] and state_now["retries"][k]["count"] == 5000
+    assert [m["job"] for m in state_now["discarded"]] == [v]
 
 
 def test_discards_covered_by_marker_drop_out(creation):
     d = creation.service()
     with d.state_now:
-        epoch = d.state_now.payload["epoche"]
-        d.state_now.payload["verworfen"] = [
-            {"nr": n, "auftrag": f"{n:016x}", "kurs": kurs, "cmid": None, "fehler": "ffmpeg_error", "zeit": TIME}
-            for n, kurs in ((1, 1), (2, 2), (3, 1))]
-        d.state_now.payload["naechste_nr"] = 4
+        epoch = d.state_now.payload["epoch"]
+        d.state_now.payload["discarded"] = [
+            {"number": n, "job": f"{n:016x}", "course": course, "cmid": None, "error": "ffmpeg_error", "time": TIME}
+            for n, course in ((1, 1), (2, 2), (3, 1))]
+        d.state_now.payload["next_number"] = 4
     d.state_now.save()
     s = creation.state()
-    s.kodiermeldungen = {"1": {"epoche": epoch, "nr": 1}, "2": {"epoche": "f" * 32, "nr": 9}}
+    s.encoding_reports = {"1": {"epoch": epoch, "number": 1}, "2": {"epoch": "f" * 32, "number": 9}}
     save(creation.storage, s)
     d.tick()
-    assert [m["nr"] for m in creation.state_now()["verworfen"]] == [2, 3]
+    assert [m["number"] for m in creation.state_now()["discarded"]] == [2, 3]
 
 
 def test_over_1000_unreported_oldest_falls_out(creation):
     d = creation.service()
     with d.state_now:
-        d.state_now.payload["verworfen"] = [
-            {"nr": n, "auftrag": f"{n:016x}", "kurs": 1, "cmid": None, "fehler": "ffmpeg_error", "zeit": TIME}
+        d.state_now.payload["discarded"] = [
+            {"number": n, "job": f"{n:016x}", "course": 1, "cmid": None, "error": "ffmpeg_error", "time": TIME}
             for n in range(1, 1002)]
-        d.state_now.payload["naechste_nr"] = 1002
+        d.state_now.payload["next_number"] = 1002
     d.state_now.save()
     d.tick()
-    assert [m["nr"] for m in creation.state_now()["verworfen"]] == list(range(2, 1002))
+    assert [m["number"] for m in creation.state_now()["discarded"]] == list(range(2, 1002))
     (z,) = creation.steps("service_error")
     assert z["count"] == 1
 
@@ -1099,20 +1099,20 @@ def test_service_state_with_old_code_starts_new_epoch_ec11(creation):
     """Plan english-contracts EC11 (D78): a service state with an old error code counts as missing."""
     d = creation.service()
     with d.state_now:
-        epoch = d.state_now.payload["epoche"]
+        epoch = d.state_now.payload["epoch"]
     d.state_now.save()
     d.terminate()
-    path = creation.root / "state" / "kodierdienst.json"
+    path = creation.root / "state" / "encoding-service.json"
     payload = json.loads(path.read_text())
-    payload["verworfen"] = [{"nr": 1, "auftrag": "a" * 16, "kurs": 1, "cmid": None, "fehler": "ffmpeg_fehler",
-                             "zeit": TIME}]
+    payload["discarded"] = [{"number": 1, "job": "a" * 16, "course": 1, "cmid": None, "error": "ffmpeg_fehler",
+                             "time": TIME}]
     path.write_text(json.dumps(payload))
     assert load_service_state(creation.storage) is None
     creation.job()
     d = creation.service()
     assert d.tick() == 0
-    assert creation.state_now()["epoche"] != epoch
-    assert creation.state().kodierung == {}
+    assert creation.state_now()["epoch"] != epoch
+    assert creation.state().encoding_jobs == {}
 
 
 def test_video_max_mib_under_its_new_name_old_name_changes_nothing(root_main, monkeypatch):
@@ -1138,9 +1138,71 @@ def test_old_mount_path_stops_before_the_log(root_main, monkeypatch, capsys, tmp
     assert encoding_service.main([]) == 4
     err = capsys.readouterr().err
     assert "error=old_mount_path" in err and str(old) not in err
-    assert not list((root_main / "logs").iterdir()) and not (root_main / "state/.kodierdienst.sperre").exists()
+    assert not list((root_main / "logs").iterdir()) and not (root_main / "state/.encoding-service.lock").exists()
     old.rmdir()
     monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
     monkeypatch.setattr(encoding_service.Service, "run", lambda self: 0)
     monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
     assert encoding_service.main([]) == 0
+
+
+# Plan readability §8.4 (RD9): the service migrates its own state and waits for a pending storage migration
+
+OLD = {"version": 1, "epoche": "e" * 32, "naechste_nr": 5, "herzschlag": TIME, "versuch": None, "fehlschlaege": {
+    "a" * 16: {"quellinhalt_sha256": "1" * 64, "seit": TIME, "anzahl": 2}},
+    "verworfen": [{"nr": 4, "auftrag": "b" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_error", "zeit": TIME}],
+    "wiederholungen": {"c" * 16: {"nr": 3, "kurs": 980011, "cmid": 106, "fehler": "encoding_crash", "anzahl": 1,
+                                   "zuletzt": TIME}}}
+
+
+def test_old_service_state_migrated_at_start(creation):
+    old = creation.root / "state/kodierdienst.json"
+    old.write_text(json.dumps(OLD))
+    (creation.root / "state/.kodierdienst.sperre").write_text("")
+    creation.service()
+    new = creation.state_now()
+    assert new["version"] == 2 and new["epoch"] == "e" * 32 and new["next_number"] == 5
+    assert new["discarded"] == [{"number": 4, "job": "b" * 16, "course": 980011, "cmid": None, "error": "ffmpeg_error",
+                                 "time": TIME}]
+    assert new["failures"] == {"a" * 16: {"source_content_sha256": "1" * 64, "since": TIME, "count": 2}}
+    assert new["retries"]["c" * 16]["last"] == TIME
+    assert not old.exists() and not (creation.root / "state/.kodierdienst.sperre").exists()
+    assert len(creation.steps("service_state_migrated")) == 1
+
+
+def test_invalid_old_service_state_starts_a_new_epoch(creation):
+    (creation.root / "state/kodierdienst.json").write_text(json.dumps({**OLD, "epoche": "x"}))
+    creation.service()
+    assert creation.state_now()["epoch"] != "e" * 32 and not creation.steps("service_state_migrated")
+    assert not (creation.root / "state/kodierdienst.json").exists()  # review F8: no stale old file stays
+
+
+@pytest.mark.parametrize("pending", ["journal", "state_v1"])
+def test_pending_storage_migration_no_takeover_no_error_count(creation, pending):
+    k = creation.job()
+    if pending == "journal":
+        (creation.root / "state/migration.json").write_text("{}")
+    else:
+        raw = json.loads((creation.root / "state/state.json").read_text())
+        (creation.root / "state/state.json").write_text(json.dumps({**raw, "version": 1}))
+    d = creation.service()
+    assert d.tick() == encoding_service.TICK and d.tick() == encoding_service.TICK
+    assert len(creation.steps("migration_pending")) == 1
+    assert all(z["level"] == "info" and "error" not in z for z in creation.steps("migration_pending"))
+    assert not creation.steps("service_error") and creation.part_files() == [f"{k}.part"]
+
+
+def test_pending_placement_no_takeover_until_the_sync_recovered(creation):
+    """Review round 6, N6: after a hard kill during a placement the job targets in state.json can be stale; the
+    service waits like for a pending migration until the next sync recovered and removed the journal."""
+    k = creation.job()
+    journal = creation.root / "state/placement.json"
+    journal.write_text("{}")
+    d = creation.service()
+    assert d.tick() == encoding_service.TICK and d.tick() == encoding_service.TICK
+    assert len(creation.steps("placement_pending")) == 1
+    assert all(z["level"] == "info" and "error" not in z for z in creation.steps("placement_pending"))
+    assert not creation.steps("service_error") and creation.part_files() == [f"{k}.part"]
+    assert k in creation.state().encoding_jobs
+    journal.unlink()
+    assert d.tick() == 0 and creation.state().encoding_jobs == {}

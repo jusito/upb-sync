@@ -20,17 +20,17 @@ def test_autumn_month_and_25_hours_tag():
     oct = month_intervals([(2026,10)])
     assert oct == (Interval(datetime(2026,9,30,22,tzinfo=UTC),datetime(2026,10,31,23,tzinfo=UTC)),)
     for h in (0,1):
-        assert covers(oct,cal_event(zeit=from_utc(datetime(2026,10,25,h,30,tzinfo=UTC))))
-    t = cal_event(zeit=Date(date(2026,10,25),date(2026,10,25)))
+        assert covers(oct,cal_event(time=from_utc(datetime(2026,10,25,h,30,tzinfo=UTC))))
+    t = cal_event(time=Date(date(2026,10,25),date(2026,10,25)))
     tag = (Interval(datetime(2026,10,24,22,tzinfo=UTC),datetime(2026,10,25,23,tzinfo=UTC)),)
     assert covers(tag,t)
     assert not covers((Interval(tag[0].from_,tag[0].until-timedelta(hours=1)),),t)
-    assert not covers(oct,cal_event(zeit=Date(date(2026,10,31),date(2026,11,1))))
+    assert not covers(oct,cal_event(time=Date(date(2026,10,31),date(2026,11,1))))
 
 
 def test_all_day_over_adjacent_intervals_and_unknown():
-    assert covers(month_intervals([(2026,10),(2026,11)]),cal_event(zeit=Date(date(2026,10,31),date(2026,11,1))))
-    t = cal_event(aktivitaet=9900001,zeit=Unknown('unbekannt'))
+    assert covers(month_intervals([(2026,10),(2026,11)]),cal_event(time=Date(date(2026,10,31),date(2026,11,1))))
+    t = cal_event(activity=9900001,time=Unknown('unknown'))
     assert not covers(month_intervals([(2026,10)]),t)
     assert covers(WHOLE,t)
     assert covers(Activities(frozenset({9900001})),t)

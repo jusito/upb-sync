@@ -53,7 +53,7 @@ def test_follow_up_head_keeps_identity_capitalization(case):
     assert ds[0].part.read_bytes() == payload
 
 
-@pytest.mark.parametrize("mode", ["etag", "start", "gesamt", "200", "encoding"])
+@pytest.mark.parametrize("mode", ["etag", "start", "total", "200", "encoding"])
 def test_follow_up_piece_must_version_and_exact_area_bind(case, mode):
     l, a, n = case
     payload = b"a" * (10 * 1024 * 1024) + b"b" * 100
@@ -69,7 +69,7 @@ def test_follow_up_piece_must_version_and_exact_area_bind(case, mode):
                 r.header["ETag"] = '"neu"'
             if mode == "start":
                 r.header["Content-Range"] = "bytes 10485759-10485858/10485860"
-            if mode == "gesamt":
+            if mode == "total":
                 r.header["Content-Range"] = "bytes 10485760-10485859/10485861"
             if mode == "200":
                 return Route(200, r.header, r.body)
@@ -82,11 +82,11 @@ def test_follow_up_piece_must_version_and_exact_area_bind(case, mode):
         l.load_youtube([track(payload)], 1, a.root / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.error.value == "youtube_version"
     assert e.value.step == {
-        "etag": "youtube_validator", "start": "youtube_range", "gesamt": "youtube_total_size",
+        "etag": "youtube_validator", "start": "youtube_range", "total": "youtube_total_size",
         "200": "youtube_range_status", "encoding": "youtube_encoding",
     }[mode]
     assert e.value.__cause__ is None and e.value.__context__ is None
-    assert not list((a.root / "state/teile").glob("*.teil"))
+    assert not list((a.root / "state/parts").glob("*.part"))
     assert not (a.root / "data/x.mp4").exists()
 
 
@@ -116,9 +116,9 @@ def test_head_round_per_track_a_byte_never_two_open_unchanged_without_body(case,
     video, sound = b"v" * 300, b"t" * 200
     set(n, lambda req: range_route(video if "itag=137" in req.path else sound, etag=None)(req))
     concurrent = _open_counter(n, monkeypatch)
-    spuren = [track(video), {"url": url2, "filesize": len(sound), "format_id": "140"}]
+    tracks = [track(video), {"url": url2, "filesize": len(sound), "format_id": "140"}]
     destination = a.root / "data/x.mp4"
-    ds, vs, equal = l.load_youtube(spuren, 1, destination, "youtube/" + VIDEO_A)
+    ds, vs, equal = l.load_youtube(tracks, 1, destination, "youtube/" + VIDEO_A)
     assert not equal and [d.part.read_bytes() for d in ds] == [video, sound]
     assert [(r.path.split("itag=")[1], r.header["Range"]) for r in n.server.requests] == [
         ("137", "bytes=0-0"), ("140", "bytes=0-0"), ("137", "bytes=0-299"), ("140", "bytes=0-199")]
@@ -126,9 +126,9 @@ def test_head_round_per_track_a_byte_never_two_open_unchanged_without_body(case,
     assert max(concurrent) == 0
     # Unchanged and destination intact: only the head round, no media body.
     a.write(destination, b"kodiert")
-    l.state.dateien = [FileEntry("youtube/" + VIDEO_A, None, 300, None, sha256(destination), "data/x.mp4", True, vs)]
+    l.state.files = [FileEntry("youtube/" + VIDEO_A, None, 300, None, sha256(destination), "data/x.mp4", True, vs)]
     before = len(n.server.requests)
-    assert l.load_youtube(spuren, 1, destination, "youtube/" + VIDEO_A) == ([], vs, True)
+    assert l.load_youtube(tracks, 1, destination, "youtube/" + VIDEO_A) == ([], vs, True)
     assert [r.header["Range"] for r in n.server.requests[before:]] == ["bytes=0-0", "bytes=0-0"]
 
 
@@ -162,7 +162,7 @@ def test_server_caps_replies_over_10_mib_anyway_complete(case):
 
 
 @pytest.mark.parametrize("fraction,step", [
-    ("gesamt", "youtube_total_size"), ("bereich", "youtube_range"), ("etag", "youtube_validator"),
+    ("total", "youtube_total_size"), ("bereich", "youtube_range"), ("etag", "youtube_validator"),
     ("last_modified", "youtube_validator"), ("encoding", "youtube_encoding"), ("200", "youtube_range_status"),
     ("416", "youtube_next_status"), ("ohne_content_range", "youtube_range"),
 ])
@@ -177,7 +177,7 @@ def test_deviating_piece_discards_track_without_mix(case, fraction, step):
         nr += 1
         r = (first if nr < 3 else second)(req)
         if nr == 3:
-            if fraction == "gesamt":
+            if fraction == "total":
                 r.header["Content-Range"] = f"bytes {PIECE}-{PIECE + 99}/{PIECE + 101}"
             if fraction == "bereich":
                 r.header["Content-Range"] = f"bytes {PIECE - 1}-{PIECE + 98}/{PIECE + 100}"
@@ -202,7 +202,7 @@ def test_deviating_piece_discards_track_without_mix(case, fraction, step):
         l.load_youtube([track(old)], 1, destination, "youtube/" + VIDEO_A)
     assert e.value.error.value == "youtube_version" and e.value.step == step
     assert e.value.__cause__ is None and e.value.__context__ is None
-    assert not list((a.root / "state").rglob("*.teil")) and not l.state.teile
+    assert not list((a.root / "state").rglob("*.part")) and not l.state.parts
     assert destination.read_bytes() == b"alter bestand" and nr == 3
 
 
@@ -223,7 +223,7 @@ def test_head_without_range_is_no_fallback(case, fraction):
     with pytest.raises(MediaError) as e:
         l.load_youtube([track(payload)], 1, a.root / "data/x.mp4", "youtube/" + VIDEO_A)
     assert e.value.step == {"200": "youtube_range_status", "ohne_content_range": "youtube_range"}[fraction]
-    assert len(n.server.requests) == 1 and not list((a.root / "state").rglob("*.teil"))
+    assert len(n.server.requests) == 1 and not list((a.root / "state").rglob("*.part"))
 
 
 def test_opposing_track_sizes_and_etag_change_detected(case):
@@ -232,7 +232,7 @@ def test_opposing_track_sizes_and_etag_change_detected(case):
     l, a, n = case
     destination = a.root / "data/x.mp4"
     a.write(destination, b"kodiert")
-    l.state.dateien = [
+    l.state.files = [
         FileEntry(
             "youtube/" + VIDEO_A,
             '"alt"',
@@ -244,7 +244,7 @@ def test_opposing_track_sizes_and_etag_change_detected(case):
             [
                 {
                     "format_id": "137",
-                    "groesse": 100000,
+                    "size": 100000,
                     "etag": '"alt"',
                     "last_modified": "Mon, 26 Oct 2026 12:00:00 GMT",
                 }
@@ -337,7 +337,7 @@ def test_version_diagnosis_distinguishes_transferred_byte_count(case, monkeypatc
     assert info.value.error.value == 'youtube_version'
     assert info.value.step == step
     assert info.value.__cause__ is None and info.value.__context__ is None
-    assert nr == 2 and not list((a.root/'state/teile').glob('*.teil'))
+    assert nr == 2 and not list((a.root/'state/parts').glob('*.part'))
 
 
 def test_opposing_sizes_per_track_instead_of_sum(case):
@@ -348,25 +348,25 @@ def test_opposing_sizes_per_track_instead_of_sum(case):
     a.write(destination, b"kodiert")
     lm = "Mon, 26 Oct 2026 12:00:00 GMT"
     old = [
-        {"format_id": "137", "groesse": 10000, "etag": '"v1"', "last_modified": lm},
-        {"format_id": "140", "groesse": 10000, "etag": '"v1"', "last_modified": lm},
+        {"format_id": "137", "size": 10000, "etag": '"v1"', "last_modified": lm},
+        {"format_id": "140", "size": 10000, "etag": '"v1"', "last_modified": lm},
     ]
-    l.state.dateien = [FileEntry("youtube/" + VIDEO_A, '"v1"', 10000, lm, sha256(destination), "data/x.mp4", True, old)]
-    spuren = [
+    l.state.files = [FileEntry("youtube/" + VIDEO_A, '"v1"', 10000, lm, sha256(destination), "data/x.mp4", True, old)]
+    tracks = [
         {"url": URL, "filesize": 11024, "format_id": "137"},
         {"url": URL.replace("137", "140"), "filesize": 8976, "format_id": "140"},
     ]
     call = n.context.current_call
-    n.context.remember_link(spuren[1]["url"], Origin("Y2", call=call.id, video=VIDEO_A))
+    n.context.remember_link(tracks[1]["url"], Origin("Y2", call=call.id, video=VIDEO_A))
 
     def reply(req):
         return range_route(b"a" * (11024 if "itag=137" in req.path else 8976))(req)
 
     set(n, reply)
-    ds, vs, equal = l.load_youtube(spuren, 1, destination, "youtube/" + VIDEO_A)
+    ds, vs, equal = l.load_youtube(tracks, 1, destination, "youtube/" + VIDEO_A)
     assert not equal and len(ds) == 2
-    assert sum(s["groesse"] for s in vs) == sum(s["groesse"] for s in old)
-    assert [s["groesse"] for s in vs] != [s["groesse"] for s in old]
+    assert sum(s["size"] for s in vs) == sum(s["size"] for s in old)
+    assert [s["size"] for s in vs] != [s["size"] for s in old]
 
 
 def test_y3_after_ended_call_loader_delta0(case):

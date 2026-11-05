@@ -15,8 +15,9 @@ import warnings
 from pathlib import Path
 
 from upb_sync_core import build_info
-from upb_sync_core.storage import lock, state
-from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage import lock, migration, state
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, Storage
+from upb_sync.sources.panda.writing import recover_placement
 from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.output.log import Log, untame_libraries, install_error_channels, tame_libraries
 from upb_sync_core.output.pilot_report import log_areas
@@ -50,7 +51,8 @@ Exit codes:
   1  error, or an area incomplete
   2  complete, but deletions deferred
   4  invalid call, missing secret, directories not prepared, renamed variables or
-     directory (env_renamed, directory_renamed), or storage lock busy for more than 10 min
+     directory (env_renamed, directory_renamed), storage lock busy for more than 10 min,
+     or a storage migration pending (--dry-run) or failed (migration_pending, migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
 
@@ -212,12 +214,27 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
 
 def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area]) -> int:
     if arguments.course is not None:
-        sources = [SOURCES["panda"](kurs=arguments.course)]
+        sources = [SOURCES["panda"](course=arguments.course)]
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
                  comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
                  commit=build_info.commit())
+
+    # Plan readability §8.1: a storage of version 1 is migrated before credentials and requests.
+    stop = migration.run(root, register, log, dry_run=arguments.dry_run)
+    if stop is not None:
+        return stop
+    # Review N7: a placement journal left by a hard kill is recovered on every writing run, before credentials,
+    # login and whatever the source selection; until then the encoding service waits (placement_pending).
+    if not arguments.dry_run and (root / "state" / state.PLACEMENT_FILE).exists():
+        try:
+            storage = Storage(root, register, log)
+            recover_placement(storage, state.load(storage))
+        except (OSError, ValueError, PathInvalid, SecretInOutput):
+            log.event(level="error", error=ErrorCode.STORAGE_WRITE_ERROR, step="placement_recovery")
+            return EXIT_USAGE
+        log.event(step="placement_recovered")
 
     credentials = None
     if any(q.needs_credentials for q in sources):
@@ -232,21 +249,21 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     storage = Storage(root, register, log, dry_run=arguments.dry_run)
     transport = Transport()
     try:
-        for quelle in sources:
-            client = PolicyClient(context, log, register, transport, quelle=quelle.name)
+        for source in sources:
+            client = PolicyClient(context, log, register, transport, source=source.name)
             environment = Environment(client, context, storage, log, register, arguments.dry_run, credentials)
             try:
-                new_items = quelle.sync(environment)
+                new_items = source.sync(environment)
             except Exception as exception:
-                log.event(level="error", source=quelle.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
-                new_items = [Area(quelle.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
+                log.event(level="error", source=source.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
+                new_items = [Area(source.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
             areas.extend(new_items)
-            log_areas(log, quelle.name, new_items)
-            for kurs, dateien in getattr(quelle, "confirmed_files", {}).items():
-                log.event(source=quelle.name, metric="confirmed_files", ids=[kurs], value=len(dateien))
-            for kurs, dateien in getattr(quelle, "pending_files", {}).items():
-                log.event(source=quelle.name, metric="encoding_pending", ids=[kurs], value=len(dateien))
-            log.net_completion(quelle.name)
+            log_areas(log, source.name, new_items)
+            for course, files in getattr(source, "confirmed_files", {}).items():
+                log.event(source=source.name, metric="confirmed_files", ids=[course], value=len(files))
+            for course, files in getattr(source, "pending_files", {}).items():
+                log.event(source=source.name, metric="encoding_pending", ids=[course], value=len(files))
+            log.net_completion(source.name)
     finally:
         transport.close()
 

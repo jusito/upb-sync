@@ -65,7 +65,7 @@
   "datum": "2026-10-28"
  },
  "html/vimp.html": {
-  "quelle": "aswe_lecture1_video.har Antwort #24",
+  "quelle": "aswe_lecture1_video.har Antwort #24; Aktivitätskopf (Abschluss, Daten, Beschreibung) synthetisch nach Moodle 4.5 activity_header.mustache ergänzt (Plan readability RD17)",
   "synthetisch": false,
   "datum": "2026-10-28"
  },
@@ -83,5 +83,10 @@
   "quelle": "synthetisch [V]: Ressourcen-303 nach AP-B §5.1; keine HAR-Header gelesen",
   "synthetisch": true,
   "datum": "2026-10-28"
+ },
+ "html/grade_report.html": {
+  "quelle": "synthetisch nach dem Aufbau des Samples rwce-bewertung (Moodle 4.5): nur table.user-grade mit Aktionsmenüs, row_/cat_-IDs und allen Zeilenarten; Werte, Feedback, Kursnummer und Nutzer-ID erfunden",
+  "synthetisch": true,
+  "datum": "2026-11-05"
  }
 }

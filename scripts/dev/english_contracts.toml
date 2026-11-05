@@ -333,6 +333,9 @@ os_error = "os_error"
 run_aborted = "run_aborted"
 # Plan repo-layout (D131): new code, no old name
 old_mount_path = "old_mount_path"
+# Plan readability (§8): new codes, no old name
+migration_pending = "migration_pending"
+migration_failed = "migration_failed"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.
@@ -343,130 +346,10 @@ names = ["zeit", "quelle", "ort", "fehler", "anzahl", "kurs", "kursliste", "typ"
 
 # Old names that stay on purpose: file, name, exact number of findings, reason (plan §6.1).
 [[keep]]
-file = "packages/core/src/upb_sync_core/output/pilot_report.py"
-name = "regeln"
-count = 1
-reason = "area name pattern, internal (plan §3.10, package 4)"
-
-[[keep]]
-file = "services/sync/tests/deadlines/test_rule_file.py"
-name = "typ"
-count = 1
-reason = "rule file key (package 4)"
-
-[[keep]]
-file = "tests/helpers/encoding_service.py"
-name = "fehler"
-count = 1
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "tests/helpers/encoding_service.py"
-name = "verworfen"
-count = 2
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "services/encode-videos/tests/test_encoding_service.py"
-name = "anzahl"
-count = 15
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "services/encode-videos/tests/test_encoding_service.py"
-name = "fehler"
-count = 7
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "services/encode-videos/tests/test_encoding_service.py"
-name = "verworfen"
-count = 22
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "tests/media/test_migration.py"
-name = "kodierung"
-count = 1
-reason = "state.json key (package 4)"
-
-[[keep]]
-file = "tests/media/test_migration.py"
-name = "vollstaendig"
-count = 1
-reason = "state.json part key (package 4)"
-
-[[keep]]
-file = "tests/media/test_vimp_identity.py"
-name = "vollstaendig"
-count = 1
-reason = "state.json part key (package 4)"
-
-[[keep]]
-file = "tests/media/test_vimp_source_content.py"
-name = "vollstaendig"
-count = 1
-reason = "state.json part key (package 4)"
-
-[[keep]]
-file = "packages/core/tests/output/test_pilot_report.py"
-name = "kodierung"
-count = 2
-reason = "internal area name piece (package 4)"
-
-[[keep]]
-file = "packages/core/tests/output/test_pilot_report.py"
-name = "kursliste"
-count = 2
-reason = "internal area name piece (package 4)"
-
-[[keep]]
 file = "tests/sources/panda/test_fixtures_clean.py"
 name = "quelle"
 count = 1
 reason = "fixture manifest key (test data)"
-
-[[keep]]
-file = "tests/sources/panda/test_review_regressions.py"
-name = "vollstaendig"
-count = 1
-reason = "state.json part key (package 4)"
-
-[[keep]]
-file = "services/sync/tests/sources/panda/test_run_panda.py"
-name = "verworfen"
-count = 1
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "services/sync/tests/sources/test_paul_source.py"
-name = "zeit"
-count = 1
-reason = "termine.json field (package 4)"
-
-[[keep]]
-file = "services/sync/tests/test_cli.py"
-name = "verworfen"
-count = 1
-reason = "kodierdienst.json key (state, package 4)"
-
-[[keep]]
-file = "services/sync/tests/test_live_check.py"
-name = "kodierung"
-count = 1
-reason = "internal area name piece (package 4)"
-
-[[keep]]
-file = "services/sync/tests/test_live_check.py"
-name = "kursliste"
-count = 1
-reason = "internal area name piece (package 4)"
-
-[[keep]]
-file = "services/sync/tests/test_storage_golden.py"
-name = "zeit"
-count = 1
-reason = "termine.json field (package 4)"
 
 [[keep]]
 file = "services/encode-videos/tests/test_encoding_service.py"
@@ -599,19 +482,3 @@ file = "services/sync/tests/test_live_check.py"
 name = "--bericht"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
-
-[[keep]]
-file = "packages/core/tests/storage/test_state.py"
-name = "kodierung"
-count = 1
-reason = "state.json key: absence check (review M1)"
-
-[[keep]]
-file = "packages/core/tests/events/test_model.py"
-name = "ort"
-count = 1
-reason = "termine.json field: absence check (review M1)"
-
-# Text that stays even though it contains an old name.
-[protected_tokens]
-tokens = ["./.local/export/abgaben"]

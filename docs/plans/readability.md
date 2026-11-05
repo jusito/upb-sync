@@ -736,7 +736,8 @@ Neudownload; ein Lauf, der die Migration abschließt, setzt danach normal fort.
 - Neue Dateien tragen Version 2 (`state.json`, `events.json`, `timetable.json`, `encoding-service.json`,
   Regeldatei). Alte Leser scheitern daran vor jedem Schreiben (B9): alter Sync nach dem Login, alter Dienst ohne
   Übernahme oder Verwerfen. Neue Leser lehnen Version 1 außerhalb der Migration ab.
-- Kein automatischer Downgrade. Rückweg nur über eine vorherige Sicherung von `state/` und `data/` (README).
+- Kein automatischer Downgrade. Rückweg nur über eine vorherige Sicherung von `state/` und `data/`, beide
+  gemeinsam zurückgespielt (README).
 - Der Migrationscode liest alte Namen nur für diesen Umstieg. Rückbau, sobald der Root den migrierten Stand des
   Nutzer-Deployments belegt hat (Vorschlag: mit Paket 5, D85).
 
@@ -875,3 +876,238 @@ F11–F14 hat der Nutzer am 2026-11-04 beantwortet (D89–D92). Folgepaket: `eve
 - Unabhängiges Review (D71) ohne Befunde high oder critical.
 - Migrationshinweis an den Nutzer: Sicherung von `state/` (und nach Wunsch `data/`), `--dry-run` zeigt den
   Umfang, dann `docker compose up -d`; Syncthing-Folgen (§8.6).
+
+## Abschluss
+
+### Auftrag und Basis
+
+- **Auftrag:** Umsetzung dieses Plans durch einen Subagenten (Auftrag des Root 2026-11-05): Schritte 1–8 test
+  zuerst, Abnahme §15 ohne Review-Gate, ohne Merge und ohne `pkg/readability/done`. Plan-Commit 0dd6690
+  (`docs: define readable storage layout and migration`), Kopfhinweis zu repo-layout b85891b; Entscheidungen
+  D81–D93. Zusatzpflicht aus dem Planreview (L6): Vorfahrenregel mit `Path.is_relative_to`, RD13-Fall mit
+  Geschwisterordnern gleichen Namensanfangs.
+- **Basis:** `main` b6b1465 (repo-layout gemerged); leichter Tag `pkg/readability/start` auf b6b1465, Branch
+  `feat/readability`, Worktree `.local/agents/worktrees/readability`.
+
+### Zuordnung der Planpfade (repo-layout §5.3, §8, §9)
+
+| Plan | Umsetzung |
+|---|---|
+| `src/panda_sync/storage/{paths,state,storage,lock}.py`, neu `manifest.py`, `migration.py` | `packages/core/src/upb_sync_core/storage/…` |
+| `src/panda_sync/output/markdown.py`, neu `views.py`; `events/` | `packages/core/src/upb_sync_core/output/…`, `…/events/…` |
+| `src/panda_sync/media/download.py`, `encoding.py` | `packages/core/src/upb_sync_core/media/…` |
+| `src/panda_sync/media/{folders,sync,job}.py`, `sources/`, `deadlines/`, `cli.py` | `services/sync/src/upb_sync/…` |
+| `src/panda_sync/media/encoding_service.py` | `services/encode-videos/src/upb_sync_encode_videos/encoding_service.py` |
+| `config/deadline-rules.yaml` | `services/sync/config/deadline-rules.yaml` |
+| `tests/storage/test_{paths,manifest,migration,state,storage}.py`, `tests/output/test_views.py`, `tests/events/…` | `packages/core/tests/…` |
+| `tests/media/test_folders.py`, `tests/sources/…`, `test_cli.py`, `test_storage_golden.py` | `services/sync/tests/…` |
+| `tests/media/test_encoding_service.py` | `services/encode-videos/tests/test_encoding_service.py` |
+| RD7 (Sync und Kodierdienst zusammen) | `tests/media/test_video_names.py` (repo-layout §8) |
+| `tests/helpers/legacy_storage.py`, `helpers/portable.py` | `tests/helpers/…` |
+| Snapshot `storage-readability.json` | `services/sync/tests/fixtures/golden/`; der 2b-Snapshot für die RD12-Gegenprobe aus b6b1465 unter `tests/fixtures/legacy/storage-dbfee4f.json` |
+| `panda-sync`, `panda-start`, `/srv/panda`, Image `panda-sync:local` | `upb-sync`, `upb-sync-start`, `/srv/upb-sync`, Images nach repo-layout §6.1 |
+
+### Commits
+
+| Commit | Schritt |
+|---|---|
+| 3aed02b | 1 `feat(storage): build platform-safe names` |
+| ee2d633 | 2 `fix(panda): strip action menus from grade cells` |
+| 0236262 | 3 `refactor!: rename state, event and rule schemas to English` |
+| 0d2dcc5 | 4 `feat!: store courses without IDs using a manifest` |
+| a2874ea | 5 `feat: write readable instructions, events and grades` |
+| 6ebd542 | 6 `feat: migrate existing storage in one step` |
+| — | 7 entfällt (kein Beleg nach §9, siehe unten) |
+| 5d1e5a4 | 8 `docs: describe the readable storage layout` |
+| dieser Commit | Abschluss, D146 |
+
+### Rot/Grün je Schritt (beobachtet)
+
+| Schritt | Rot | Grün |
+|---|---|---|
+| Basis | — | Suite 2501 passed; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0 |
+| 1 | `test_paths.py` 46 failed/15 passed, `test_folders.py` 5 failed/5 passed | 61 + 10 passed; Suite 2552 passed |
+| 2 | `test_grades.py` Sammelfehler (`read_grade_rows` fehlt) | grades, fixtures_clean, role 17 passed; Suite 2555 passed |
+| 3 | Suite nach dem Codemod (Bezeichner mit `rename_to_english.py apply` und einer Behelfstabelle, Strings mit einem Behelfs-Codemod, 1705 Stellen): Kern 64 failed, weitere in Sync, Kodierdienst und Root (22 Keep-Zähler) | Suite 2559 passed; EC15-Snapshot neu erzeugt: Pfade unter `data/` und `submissions/` und Terminzahlen gleich, nur State-Schlüssel und Terminfelder/-werte geändert |
+| 4 | neue Tests auf dem Stand von Schritt 3 (Hilfs-Worktree, PYTHONPATH auf dessen Quellen): `test_writing.py`, `test_manifest.py`, `test_video_names.py` Sammelfehler; neue `test_storage.py`-Fälle ohne `move`/`create_folder` | Suite 2572 passed; RD24 Requests je Regel vor (0236262) = nachher: P1 4, P2 4, P3 2, P4 4, P5 30, P6 6, P7 18, P8 2, P9 2, P10 2, P11 22, P13 8, V1 6 |
+| 5 | `test_views.py` 2 failed/11 passed vor der Linkregel (§6.1) | Suite 2590 passed; Snapshot mit `instructions.md`, `events.md`, `grades.md` neu erzeugt |
+| 6 | `test_migration.py` auf a2874ea: Sammelfehler (Modul fehlt); RD9-Diensttests auf dem Dienst von a2874ea 3 failed/1 passed; Mutationsprobe L6: Vorfahrenregel mit `str.startswith` → `test_ancestor_rule_by_path_not_by_text_prefix` und die Abbruchschleife failed | `test_migration.py` 30 passed (Abbruch an jedem der über 40 Kontrollpunkte), CLI 3 neue passed; Suite 2627 passed |
+| 8 | — (Doku) | `check-contracts` 0, `git diff --check` sauber, Doku-Vertragstests 38 passed |
+
+### Abnahme
+
+- **Suite** (`PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider`)
+  auf dem Stand dieses Commits: 2627 passed in 180 s.
+- **Prüfwerkzeuge:** `scripts/dev/rename_to_english.py check` 0 findings, `check-contracts` 0 findings,
+  `uv lock --offline --check` 0.
+- **Docker-Abnahme (§10)** auf 5d1e5a4, Wegwerf-Klon (`git clone --no-hardlinks`) in `/tmp`, eigenes
+  Compose-Projekt mit Wegwerf-Images und -Volumes, Override mit `network_mode: none` auch für `sync`, synthetische
+  `.env` ohne Zugangsdaten; Altbestand aus `legacy_storage.py` (Teil des offenen Auftrags durch ein mit `ffmpeg`
+  erzeugtes 2-s-Video ersetzt) per `tar` in die Volumes:
+  - `SYNC_DRY_RUN=true SYNC_SOURCE=panda docker compose run --rm sync` → Exit 4, `step=migration_plan
+    metric=migration_operations value=49 count=2`, `error=migration_pending`; Baum (Namen und Inhalte) unverändert
+    bis auf die eigene Sperrdatei `state/.storage.lock`.
+  - `docker compose up -d encode-videos` mit State-Version 1 → `service_state_migrated` (aus `kodierdienst.json`),
+    dann `step=migration_pending`; keine Übernahme, Auftrag und `state/teile/` unverändert.
+  - `SYNC_SOURCE=panda docker compose run --rm sync` ohne Zugangsdaten → `migration_start`, `migration_plan`,
+    `migration_end value=49`, dann Exit 4 `credentials_missing`; kein Request (0 Logzeilen mit `method`).
+    Statt `--source uni-web` mit erwartetem Netzfehler, damit kein Request auch nur versucht wird.
+  - Danach `job_start`, `ffmpeg`, `job_taken_over`: der Dienst kodierte den offenen Auftrag an das neue Ziel
+    `…/02 Vorlesung 1/Vorlesung 1 (2).mp4` und die Kopie `data/unassigned/Zweiter Kurs/01 Abschnitt/Abschnitt.mp4`;
+    `encoding_jobs` leer, `state/parts/` nur noch mit dem unvollständigen Teil.
+  - Aufgeräumt: `compose down -v` des Projekts, die drei Wegwerf-Images entfernt, `/tmp`-Ordner gelöscht; keine
+    Nutzer-Images oder -Volumes berührt. Die Windows-Gegenprobe (NTFS) bleibt dem Operator (§10, optional).
+
+### Abweichungen vom Plan
+
+- **Schritt 7 (Rückbau D77) entfällt:** Der Auftrag enthielt keinen Beleg nach §9 (Lauf des Nutzer-Deployments
+  ohne `env_renamed`/`directory_renamed`). F-B bleibt offen; `env_renamed`, `directory_renamed` und ihre Tests
+  bleiben. Der Root kann den Rückbau mit Beleg als kleines Folgepaket nachholen.
+- **RD1:** Hypothesis ist nicht im Lockfile; statt dessen eine Zufallsprobe mit festem Seed über 3000 Texte.
+- **RD20, Menütextregel für Altwerte:** liegt bei der Migration im Kern und ist in `test_migration.py` getestet,
+  nicht in `test_grades.py`.
+- **RD12 „normaler Fixture-Lauf mit 0 Downloads und 0 neuen Aufträgen“:** geprüft als „jeder `files`-Eintrag ist
+  nach der Migration intakt (`Loader.intact`), Auftragsschlüssel unverändert“ und in der Docker-Abnahme durch die
+  Übernahme des offenen Auftrags; kein PANDA-Fixture-Lauf auf dem migrierten Helferbaum (dessen IDs passen nicht
+  zum PandaScenario). Gegenprobe zum 2b-Snapshot als Teilmenge: jede Pfadform und jeder State-Schlüssel des
+  Snapshots kommt im Helfer vor.
+- **Vorprüfung „Ziel von einem bleibenden Eintrag belegt“:** tritt nur bei festen Namen auf (`general`,
+  `unassigned`, `announcements`, `my-submission`, `instructions.md`); sonst gilt ein vorhandener Eintrag nach §5.3
+  als belegt und der Name erhält einen Zähler. Ungültige alte Terminbestände bleiben unverändert liegen (gezählt).
+- **§6.2 Beschreibung und §6.6 Zeitpunkt:** siehe D146; Kurs-`instructions.md` und `grades.md` schreibt der
+  Kursschritt, Aktivitäts-`instructions.md` der Schritt nach `write_panda`; bei gesperrtem Terminbestand bleiben die
+  Aktivitätsdateien des letzten Laufs.
+- **Schnittstellen:** `Storage.move`, `Storage.create_folder`, `Storage.put`, `Storage.delete_state`,
+  `Storage.submission_dir(path)`; die Namen `rename`/`mkdir` wertet der Architekturtest als direktes Schreiben.
+  Kursordnernamen bildet der Lauf für die ganze Kursliste je Semester, damit der Zähler der Kurs-ID folgt.
+  `vimp.html` erhielt einen synthetischen Aktivitätskopf nach Moodle 4.5 (Herkunft vermerkt).
+- **§3.8:** Ausnahmetexte (153) und übrige interne Werte (z. B. `net`, `whole`, `retry`, `interruption`,
+  Seitentyp `assignment`, Dry-run-Planwerte) englisch; `typ` heißt in lokalen Namen jetzt `type`.
+- Schritt 8: `.local/agents/followup-lesbarkeit.md` im Hauptcheckout gelöscht (Inhalt steht in D69, D81–D93 und
+  diesem Plan).
+
+### Provisorische Annahmen des Root (Blocker-Regel 2026-11-04)
+
+- D146 (Beschreibung: Kursseitentext zusätzlich, zuletzt geschriebene Beschreibung und Status bei nicht gelesener
+  Aufgabenseite).
+- Schritt 7 ausgelassen mangels Beleg (Planregel §9, keine neue Entscheidung).
+
+### Nutzerentscheidungen
+
+Keine neuen.
+
+### Review-Runden
+
+**Runde 1 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“, 1 medium, 7 low; Befunde
+`.local/agents/reviews/readability-r1.json`).** Je Befund Test zuerst, dann Behebung auf `feat/readability`:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| F1 medium: Kollisionssuffix (`reserve`) und `.mp4` heben einen Pfad über D90 (Reviewer: 209 bzw. 204 Einheiten) | `reserve(…, base=data)` hängt Suffix bzw. Endung an den vollen Namen und kürzt danach; gilt für Dateien, ViMP und YouTube | `test_folders.py` Sammelfehler (`as_video`, `base` fehlen) → 12 passed | 595543b |
+| F2 low: `with_suffix(".mp4")` kürzt Namen mit Punkt | `as_video` nach der Endungsregel §5.1 (`Talk 1.2 recording` → `Talk 1.2 recording.mp4`) | wie F1 | 595543b |
+| F3 low: unbewertete Zellen in `grades.md` leer statt „–“ | angezeigte „-“ der aktuellen P13-Zeile erscheinen als „–“; im Manifest wird weiter kein „-“ gespeichert (RD20) | `test_grades_md…` failed → passed | bb75ff7 |
+| F4 low: README-Rückweg konnte `state/` allein zurückspielen | Sicherung von `state/` mit `data/`; nach `migration_failed` fortsetzen oder beide gemeinsam zurückspielen, nie `state/` allein | Doku | 2719cd4 |
+| F5 low: unlesbare `state.json` meldete `migration_failed` | nur ein lesbarer State der Version 1 oder einer anderen Version ist ein Migrationsfall; unlesbar → normaler State-Fehler des Laufs | `test_unreadable_state_is_not_a_migration` 3 failed → passed | 16b241b |
+| F6 low: D146-Dedupe per Teilstring | Vergleich ohne Markdown-Auszeichnung, Groß-/Kleinschreibung und Leerraum; D146 bleibt provisorisch (Nutzer bestätigt später) | `test_course_page_text_is_not_repeated…` failed (Text doppelt) → passed | d7d1b76 |
+| F7 low: harter Abbruch zwischen Umbenennung und State-Speichern verlor nachgetragene Pfade | findet der Lauf einen Ordner unter `.tmp-move-*` oder am Wunschpfad, während das Manifest noch den alten Pfad nennt, trägt er alle Pfade darunter nach | `test_hard_kill…` 2 failed → passed | ecf35f1 |
+| F8 low: ungültige `kodierdienst.json` blieb liegen; Schritte 5/6 nicht testfirst | Datei wird mit der alten Sperrdatei entfernt (neue Epoche wie D78); die Testfirst-Lücke steht bereits oben | `test_invalid_old_service_state…` failed → passed | 5d8d1a3 |
+
+**Harter Abbruch beim Platzieren (F7, seit Runde 5 systematisch geschlossen, siehe N5):** Vor der ersten
+Umbenennung der Platzierung eines Kurses schreibt der Lauf `state/placement.json` mit dem Inode jedes Ordners,
+den das Manifest für den Kurs nennt (und jeder Ankündigungsdatei samt Anhangordner); nach dem State-Speichern,
+das die Umbenennungen festhält, entfernt er die Datei. Findet der nächste Lauf sie und nennt `state.json` noch
+die aufgezeichneten Pfade, sucht er jeden Ordner über seinen Inode und trägt die Pfade in zwei Durchgängen nach.
+**Belegt** durch `test_placement_kills.py`: sieben Szenarien (Tausch in einem Ordner, Tausch über Ordner, Zyklus
+aus drei, Dreierkette vorwärts und rückwärts, neues Element auf einem alten Pfad, Vorab-Verschiebung in einen im
+selben Lauf umbenannten Unterabschnitt), SIGKILL nach jeder Umbenennung, vor jedem State-Speichern und vor dem
+Entfernen des Journals (54 Abbruchpunkte), danach zwei Läufe: kein Fehler, kein `path_invalid`, Endbild gleich
+dem Lauf ohne Abbruch (Ordner, eigene Dateien, Dateieinträge), keine Datei verloren, kein `.tmp-move-*` und kein
+Journal übrig. **Nicht durch diesen Test belegt:** ein Abbruch während der Wiederherstellung selbst (sie speichert
+erst den State, dann entfernt sie das Journal; ein zweiter Durchgang erkennt am geänderten State, dass nichts mehr
+nachzutragen ist), Umbenennungen von Ankündigungen (gleicher Mechanismus, kein eigenes Szenario) und das
+Umbenennen von Videodateien in der Mediensynchronisation (Umbenennung, dann sofort State-Speichern; nach einem
+Abbruch dazwischen findet der nächste Lauf den alten Eintrag im selben Ordner, die alte Datei fehlt, und er trägt
+nur die Pfade auf den neuen Namen nach, ohne erneuten Download; Spur des Reviewers in Runde 6). Der Kodierdienst
+übernimmt keinen Auftrag, solange das Journal besteht (N6).
+SIGTERM und SIGINT enden geordnet mit State-Speichern (D72).
+
+Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 2 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** F1–F8 als behoben bestätigt. Ein neuer Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N1 low: Die F7-Restrisikobeschreibung traf nicht zu. SIGKILL zwischen den beiden Umbenennungen der zweiten Phase eines Tauschs: `_current(B)` lieferte den Manifestpfad, unter dem schon A lag, statt B's eigenem `.tmp-move-m<B>`; `_move` scheiterte dann an `RENAME_NOREPLACE`, der Kurs blieb bei jedem Lauf `path_invalid` | `_current` prüft zuerst den eigenen `.tmp-move-<buchstabe><id>`, nimmt einen Manifestpfad nicht, dessen Halter selbst unter seinem Temporärnamen liegt, und übernimmt dann den Wunschpfad; wiederhergestellte Pfade werden in zwei Durchgängen nachgetragen, damit ein Tausch kein Element in das andere trägt. Restrisiko-Text zu F7 berichtigt (oben) | `test_hard_kill_between_the_two_renames_of_a_swap` failed (`PathInvalid`) → passed | fe47ef5 |
+
+Abnahme nach Runde 2: Suite 2635 passed in 181 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 3 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N1 als behoben bestätigt. Ein neuer, schon vorher
+bestehender Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N2 medium: Zieht ein Element X in einen später sortierten Ordner und braucht ein anderes Element Y (verschoben oder neu) X' alten Pfad, lief Y's Gruppe zuerst; `_move` warf `PathInvalid`, weil X noch nicht weg war, und der Kurs blieb bei jedem Lauf `path_invalid` (Probe des Reviewers: „Aufgabe“ von „01 Abschnitt“ nach „02 Zwei“, eine vorhandene oder neue „Aufgabe“ an Position 1 in „01 Abschnitt“). Widerspricht §5.4 Schritt 4 und D83 | Ist ein Wunschpfad von einem Element dieses Laufs belegt, das seinen Ordner verlässt, zieht dieses zuerst auf seinen eigenen `.tmp-move-<buchstabe><id>` im Wunschordner; die Eigen-Temporärregel aus N1 übernimmt es in seiner Gruppe. F7-Restrisiko um die liegenbleibenden Dateien ergänzt (oben) | RD5 `test_move_across_folders_frees_the_old_path_for_another_element`: Fälle vorhandenes Y und neues Y 2 failed (`PathInvalid`), Gegenrichtung passed → alle 3 passed | 6603204 |
+
+Abnahme nach Runde 3: Suite 2638 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 4 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N2 als behoben bestätigt; Proben für Zyklen und Dreierketten in
+beiden Richtungen bestehen. Zwei neue Befunde:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N3 low (a), nachgestellt: SIGKILL nach der Vorab-Verschiebung über Ordnergrenzen und vor dem State-Speichern ließ den Kurs bei `path_invalid`, weil `_in_transit` den Temporärnamen des Halters nur im selben Ordner suchte | `_current` sucht den eigenen Temporärnamen im Wunschordner und neben dem alten Pfad, `_in_transit` den des Halters neben dessen Pfad und in dessen Wunschordner; zusätzlich wird der State nach jeder Gruppe mit einer Umbenennung gespeichert | `test_hard_kill_after_a_cross_folder_pre_move` (X unter `02 Zwei/.tmp-move-m<X>`, neues `01 Abschnitt/01 Aufgabe`) failed (`PathInvalid`) → passed | 0bfa3f3 |
+| N3 low (b), nur verfolgt: Vorab-Verschiebung in einen Unterabschnitt, der im selben Lauf umbenannt wird, legte dessen Zielordner leer an; die Gruppe des Unterabschnitts scheiterte | Vorab-Verschiebung in den Wunschordner nur, wenn er schon existiert, sonst auf den eigenen Temporärnamen neben dem alten Pfad; `_current` findet beide | `test_pre_move_into_a_subsection_renamed_in_the_same_run` failed (`PathInvalid`) → passed | 0bfa3f3 |
+| N4 low: Runden 1–3 waren Codex zugeschrieben | Zuschreibung berichtigt: Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war; gleiche Formulierung für Runde 4 | Doku | dieser Commit |
+
+Abnahme nach Runde 4: Suite 2640 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 5 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N3 und N4 als behoben bestätigt. Ein neuer Befund; auf Weisung
+des Root nach drei Runden mit Abbruch-Randfällen systematisch geschlossen statt Einzelfall um Einzelfall:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N5 medium: SIGKILL innerhalb einer Ordnergruppe eines Zyklus über Ordner (nach X' Vorab-Verschiebung und Y's Umbenennung, vor dem Speichern) führte in jedem späteren Lauf zu `ValueError: manifest path twice`; `ValueError` stand nicht in `_EXPECTED`, die ganze PANDA-Quelle brach ab | Platzierungsjournal `state/placement.json` mit Inodes vor der ersten Umbenennung, Wiederherstellung über Inodes in zwei Durchgängen vor jeder Pfadberechnung (`recover_placement` beim Start der PANDA-Quelle); das Speichern je Gruppe aus Runde 4 entfällt. `ValueError` aus State- und Manifestprüfungen macht nur den betroffenen Kurs unvollständig (`internal_error`). Abbruch-Text oben neu gefasst | siehe Matrix; `test_state_consistency_error_only_makes_its_course_incomplete` failed (`ValueError` entkam) → passed | a83569b |
+
+Fehlerinjektionsmatrix (`test_placement_kills.py`, Abbruch nach jeder Umbenennung, vor jedem State-Speichern,
+ab der Behebung auch vor dem Entfernen des Journals; je Abbruch zwei Folgeläufe):
+
+| Szenario | Rot auf fb248d1 (Abbruchpunkte, fehlgeschlagen) | Grün auf a83569b (Abbruchpunkte, fehlgeschlagen) |
+|---|---|---|
+| Tausch in einem Ordner | 7, 2 (Endbild vertauscht nach Umbenennung 4 und vor dem Speichern) | 7, 0 |
+| Tausch über Ordner | 8, 4 (`ValueError` nach Umbenennung 1–3 und vor dem Speichern) | 7, 0 |
+| Zyklus aus drei | 11, 7 (`ValueError`) | 9, 0 |
+| Dreierkette vorwärts | 10, 6 (`ValueError` 4, `PathInvalid` 2) | 9, 0 |
+| Dreierkette rückwärts | 10, 2 (`PathInvalid`) | 9, 0 |
+| neues Element auf altem Pfad | 6, 0 | 5, 0 |
+| Vorab-Verschiebung in umbenannten Unterabschnitt | 10, 0 | 8, 0 |
+| **Summe** | **62, 21** | **54, 0** |
+
+Die Zahl der Abbruchpunkte sinkt, weil das Speichern je Gruppe entfällt; das Entfernen des Journals kam als
+Abbruchpunkt hinzu.
+
+Abnahme nach Runde 5: Suite 2648 passed in 185 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 6 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N5 als behoben bestätigt, nachgeprüft mit echten
+`os._exit`-Abbrüchen auch mit Kursumbenennung, 0 Fehlschläge. Ein neuer Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N6 low: Der Kodierdienst beachtete `state/placement.json` nicht; zwischen einem harten Abbruch beim Platzieren und dem nächsten PANDA-Lauf konnte er einen Auftrag mit veraltetem Ziel in `state.json` übernehmen | `tick` übernimmt keinen Auftrag, solange das Journal besteht, und loggt einmal `step=placement_pending` (Stufe `info`, ohne Fehlerzählung), wie bei ausstehender Migration; der Dateiname liegt als `PLACEMENT_FILE` im Kern. Abschluss-Text zum Umbenennen von Videodateien nach der Spur des Reviewers berichtigt | `test_pending_placement_no_takeover_until_the_sync_recovered` failed (Übernahme, `tick` 0 statt 60) → passed | 7843a8d |
+
+Abnahme nach Runde 6: Suite 2649 passed in 186 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 7 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N6 als behoben bestätigt. Zwei neue Befunde:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N7 low: `recover_placement` lief erst nach erfolgreicher PANDA-Anmeldung; bei scheiternder Anmeldung oder nur `paul`/`uni-web` hielt ein liegengebliebenes Journal den Kodierdienst an | Die Wiederherstellung läuft in der CLI in jedem schreibenden Lauf unter der Ablagesperre direkt nach dem Migrationsschritt, vor Zugangsdaten, Anmeldung und Quellauswahl (`step=placement_recovered`); scheitert sie, endet der Lauf mit Exit 4 und `error=storage_write_error step=placement_recovery` statt mit einem Absturz; README nennt den Handeingriff. Der Aufruf in der PANDA-Quelle entfällt | `test_placement_recovered_before_credentials_and_sources` (`--source panda` ohne Zugangsdaten, `--source paul`) und `test_placement_recovery_failure_is_reported` 3 failed → passed | b60c606, e41bd13 |
+| N8 low: README nannte `state/placement.json` nicht | README: Zweck der Datei, Warten von `encode-videos` mit `placement_pending`, wann sie verschwindet, Vorgehen bei gescheiterter Wiederherstellung; Zeile `state/` der Containerpfad-Tabelle ergänzt | Doku | e41bd13 |
+
+Abnahme nach Runde 7: Suite 2652 passed in 186 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.

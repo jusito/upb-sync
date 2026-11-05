@@ -36,17 +36,17 @@ def _text(a):
 def _form(text,register):
     try:
         soup=BeautifulSoup(text,'html.parser');forms=soup.select('form')
-        if len(forms)!=1:raise ValueError('Formular')
+        if len(forms)!=1:raise ValueError('form')
         form=forms[0]
-        if form.get('method','').lower()!='post' or urljoin(DSF,form.get('action',''))!=DSF+'/IdentityServer/Account/Login':raise ValueError('Formularziel')
+        if form.get('method','').lower()!='post' or urljoin(DSF,form.get('action',''))!=DSF+'/IdentityServer/Account/Login':raise ValueError('form target')
         controls=form.select('input[name],button[name],select[name],textarea[name]')
-        if len(controls)!=len(_FIELDS) or {x['name'] for x in controls}!=_FIELDS:raise ValueError('Formularfelder')
+        if len(controls)!=len(_FIELDS) or {x['name'] for x in controls}!=_FIELDS:raise ValueError('form fields')
         payload={x['name']:x.get('value','') for x in controls}
         for name in ('ReturnUrl','CancelUrl'):
-            if not payload[name].startswith('/IdentityServer/connect/authorize/callback?'):raise ValueError('Rücksprung')
+            if not payload[name].startswith('/IdentityServer/connect/authorize/callback?'):raise ValueError('return jump')
             register.remember(payload[name])
         register.remember(payload['__RequestVerificationToken'])
-        if not payload['__RequestVerificationToken']:raise ValueError('Token fehlt')
+        if not payload['__RequestVerificationToken']:raise ValueError('token missing')
         return payload
     except (ValueError,SecretTooShort,TypeError,AttributeError):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None

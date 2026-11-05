@@ -16,11 +16,11 @@ class Interval:
     def __post_init__(self):
         if any(not isinstance(d, datetime) or d.utcoffset() != timedelta(0) for d in (self.from_,self.until)) \
                 or self.until <= self.from_:
-            raise ValueError('UTC-Intervall')
+            raise ValueError('UTC interval')
 
 
 class _Whole(Enum):
-    WHOLE = 'ganz'
+    WHOLE = 'whole'
 
 
 WHOLE = _Whole.WHOLE
@@ -38,12 +38,12 @@ def covers(coverage: Coverage, cal_event):
     if coverage is WHOLE:
         return True
     if isinstance(coverage, Activities):
-        return cal_event.aktivitaet in coverage.cmids
-    if isinstance(cal_event.zeit, Unknown):
+        return cal_event.activity in coverage.cmids
+    if isinstance(cal_event.time, Unknown):
         return False
-    if isinstance(cal_event.zeit, Date):
-        range_start = datetime.combine(cal_event.zeit.start, time(), BERLIN).astimezone(UTC)
-        finish = datetime.combine(cal_event.zeit.finish+timedelta(days=1), time(), BERLIN).astimezone(UTC)
+    if isinstance(cal_event.time, Date):
+        range_start = datetime.combine(cal_event.time.start, time(), BERLIN).astimezone(UTC)
+        finish = datetime.combine(cal_event.time.finish+timedelta(days=1), time(), BERLIN).astimezone(UTC)
         # Adjacent months together cover a multi-day event.
         rest = range_start
         for interval in sorted(coverage, key=lambda i:i.from_):
@@ -53,7 +53,7 @@ def covers(coverage: Coverage, cal_event):
             if rest >= finish:
                 return True
         return False
-    start = cal_event.zeit.start.astimezone(UTC)
+    start = cal_event.time.start.astimezone(UTC)
     return any(i.from_ <= start < i.until for i in coverage)
 
 

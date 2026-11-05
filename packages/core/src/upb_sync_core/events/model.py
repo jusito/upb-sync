@@ -1,4 +1,4 @@
-"""Version 1 of termine.json and stundenplan.json; strict reader."""
+"""Version 2 of events.json and timetable.json (plan readability §3.5); strict reader."""
 
 from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
@@ -7,56 +7,58 @@ from enum import StrEnum
 from upb_sync_core.events import ids
 from upb_sync_core.events.times import BERLIN, sort_key
 
+VERSION = 2
+
 
 class Source(StrEnum):
     PANDA = 'panda'
     PAUL = 'paul'
     UNI_WEB = 'uni-web'
-    RULES = 'regeln'
+    RULES = 'rules'
 
 
 class Subsource(StrEnum):
     PANDA_ICS = 'panda-ics'
-    PANDA_MONTH_VIEW = 'panda-monatsansicht'
+    PANDA_MONTH_VIEW = 'panda-month-view'
     PANDA_HTML = 'panda-html'
-    PANDA_ASSIGNMENT_PAGE = 'panda-aufgabenseite'
+    PANDA_ASSIGNMENT_PAGE = 'panda-assignment-page'
     PAUL_ICS = 'paul-ics'
-    PAUL_EXAMS = 'paul-pruefungen'
+    PAUL_EXAMS = 'paul-exams'
     UNI_WEB = 'uni-web'
-    RULES = 'regeln'
+    RULES = 'rules'
 
 
 class EventType(StrEnum):
-    SUBMISSION = 'abgabe'
-    OPENS = 'oeffnet'
-    CLOSES = 'schliesst'
+    SUBMISSION = 'submission'
+    OPENS = 'opens'
+    CLOSES = 'closes'
     CUTOFF = 'cutoff'
     START = 'start'
-    EXAM = 'pruefung'
-    COURSE_EVENT = 'veranstaltung'
-    REGISTRATION = 'anmeldung'
-    DEREGISTRATION = 'abmeldung'
-    LECTURE_PERIOD = 'vorlesungszeit'
+    EXAM = 'exam'
+    COURSE_EVENT = 'course-event'
+    REGISTRATION = 'registration'
+    DEREGISTRATION = 'deregistration'
+    LECTURE_PERIOD = 'lecture-period'
     SEMESTER = 'semester'
-    OTHER = 'sonstiges'
-    GRADING_OPENS = 'beurteilung-oeffnet'
-    GRADING_CLOSES = 'beurteilung-schliesst'
-    LECTURE_FREE = 'vorlesungsfrei'
+    OTHER = 'other'
+    GRADING_OPENS = 'grading-opens'
+    GRADING_CLOSES = 'grading-closes'
+    LECTURE_FREE = 'lecture-free'
 
 
 class Attribution(StrEnum):
-    SAFE = 'sicher'
-    OPEN = 'offen'
+    SAFE = 'safe'
+    OPEN = 'open'
 
 
 class Caveat(StrEnum):
-    CUTOFF_DATE_UNCLEAR = 'stichtag-unklar'
-    ID_PROVISIONAL = 'id-vorlaeufig'
+    CUTOFF_DATE_UNCLEAR = 'cutoff-date-unclear'
+    ID_PROVISIONAL = 'id-provisional'
 
 
 def _text(val):
     if not isinstance(val, str) or not val.strip():
-        raise ValueError('Text')
+        raise ValueError('text')
 
 
 def _berlin(dt):
@@ -77,9 +79,9 @@ class TimePoint:
         if self.finish is not None:
             _berlin(self.finish)
             if self.finish.astimezone(UTC) < self.start.astimezone(UTC):
-                raise ValueError('Zeitfolge')
+                raise ValueError('time order')
         if type(self.ambiguous) is not bool:
-            raise ValueError('mehrdeutig')
+            raise ValueError('ambiguous')
         if self.raw_text is not None:
             _text(self.raw_text)
 
@@ -103,7 +105,7 @@ class Date:
 
     def __post_init__(self):
         if type(self.start) is not date or type(self.finish) is not date or self.finish < self.start:
-            raise ValueError('Datumsfolge')
+            raise ValueError('date order')
         if self.raw_text is not None:
             _text(self.raw_text)
 
@@ -122,140 +124,140 @@ Time = TimePoint | Date | Unknown
 @dataclass(frozen=True)
 class Event:
     id: str
-    quelle: Source
-    herkunft: frozenset[Subsource]
-    typ: EventType
-    titel: str
-    zeit: Time
-    verbindlich: bool
-    zuordnung: Attribution
-    abgerufen: datetime
-    vorbehalt: frozenset[Caveat] = frozenset()
-    geltungsbereich: str | None = None
-    ort: str | None = None
-    kurs: int | None = None
-    lv_nummer: str | None = None
-    aktivitaet: int | None = None
-    bezug: str | None = None
+    source: Source
+    subsources: frozenset[Subsource]
+    type: EventType
+    title: str
+    time: Time
+    binding: bool
+    attribution: Attribution
+    fetched: datetime
+    caveats: frozenset[Caveat] = frozenset()
+    scope: str | None = None
+    location: str | None = None
+    course: int | None = None
+    paul_course_number: str | None = None
+    activity: int | None = None
+    related: str | None = None
     url: str | None = None
 
     def __post_init__(self):
-        ids.check(self.id, self.quelle)
-        if not isinstance(self.quelle, Source) or not isinstance(self.typ, EventType) \
-                or not isinstance(self.zuordnung, Attribution) or not isinstance(self.zeit, Time):
-            raise ValueError('Termintyp')
-        if not isinstance(self.herkunft, frozenset) or not self.herkunft or any(
-                not isinstance(h, Subsource) or not (h == self.quelle or h.startswith(self.quelle + '-'))
-                for h in self.herkunft):
-            raise ValueError('Herkunft')
-        if type(self.verbindlich) is not bool or self.verbindlich != (self.quelle != Source.RULES):
-            raise ValueError('Verbindlichkeit')
-        if not isinstance(self.abgerufen, datetime) or self.abgerufen.utcoffset() != timedelta(0):
-            raise ValueError('Abruf UTC')
-        if not isinstance(self.vorbehalt, frozenset) or any(not isinstance(v, Caveat) for v in self.vorbehalt):
-            raise ValueError('Vorbehalt')
-        _text(self.titel)
-        for f in ('geltungsbereich', 'ort', 'lv_nummer', 'bezug', 'url'):
+        ids.check(self.id, self.source)
+        if not isinstance(self.source, Source) or not isinstance(self.type, EventType) \
+                or not isinstance(self.attribution, Attribution) or not isinstance(self.time, Time):
+            raise ValueError('event type')
+        if not isinstance(self.subsources, frozenset) or not self.subsources or any(
+                not isinstance(h, Subsource) or not (h == self.source or h.startswith(self.source + '-'))
+                for h in self.subsources):
+            raise ValueError('subsources')
+        if type(self.binding) is not bool or self.binding != (self.source != Source.RULES):
+            raise ValueError('binding')
+        if not isinstance(self.fetched, datetime) or self.fetched.utcoffset() != timedelta(0):
+            raise ValueError('fetch time not UTC')
+        if not isinstance(self.caveats, frozenset) or any(not isinstance(v, Caveat) for v in self.caveats):
+            raise ValueError('caveat')
+        _text(self.title)
+        for f in ('scope', 'location', 'paul_course_number', 'related', 'url'):
             if (val := getattr(self, f)) is not None:
                 _text(val)
-        for f in ('kurs', 'aktivitaet'):
+        for f in ('course', 'activity'):
             if (val := getattr(self, f)) is not None and (type(val) is not int or not 0 < val < 10**18):
-                raise ValueError('Quell-ID')
+                raise ValueError('source ID')
 
     def to_json(self):
         result = {f.name: getattr(self, f.name) for f in fields(self) if getattr(self, f.name) is not None}
-        result['herkunft'] = sorted(self.herkunft)
-        if self.vorbehalt:
-            result['vorbehalt'] = sorted(self.vorbehalt)
+        result['subsources'] = sorted(self.subsources)
+        if self.caveats:
+            result['caveats'] = sorted(self.caveats)
         else:
-            del result['vorbehalt']
-        result['abgerufen'] = self.abgerufen.astimezone(UTC).isoformat().replace('+00:00', 'Z')
-        result['zeit'] = time_to_json(self.zeit)
+            del result['caveats']
+        result['fetched'] = self.fetched.astimezone(UTC).isoformat().replace('+00:00', 'Z')
+        result['time'] = time_to_json(self.time)
         return result
 
     @classmethod
     def from_json(cls, unparsed):
-        required = {'id', 'quelle', 'herkunft', 'typ', 'titel', 'zeit', 'verbindlich', 'zuordnung', 'abgerufen'}
+        required = {'id', 'source', 'subsources', 'type', 'title', 'time', 'binding', 'attribution', 'fetched'}
         _fields(unparsed, required, {f.name for f in fields(cls)} - required)
         payload = dict(unparsed)
         try:
-            for name, typ in [('quelle', Source), ('typ', EventType), ('zuordnung', Attribution)]:
-                payload[name] = typ(payload[name])
-            payload['herkunft'] = _set(payload['herkunft'], Subsource)
-            payload['vorbehalt'] = _set(payload.get('vorbehalt', []), Caveat)
-            payload['abgerufen'] = datetime.fromisoformat(payload['abgerufen'])
-            payload['zeit'] = time_from_json(payload['zeit'])
+            for name, type in [('source', Source), ('type', EventType), ('attribution', Attribution)]:
+                payload[name] = type(payload[name])
+            payload['subsources'] = _set(payload['subsources'], Subsource)
+            payload['caveats'] = _set(payload.get('caveats', []), Caveat)
+            payload['fetched'] = datetime.fromisoformat(payload['fetched'])
+            payload['time'] = time_from_json(payload['time'])
             return cls(**payload)
         except (TypeError, KeyError, OverflowError) as exc:
-            raise ValueError('Termin-JSON') from exc
+            raise ValueError('event JSON') from exc
 
 
 def _fields(unparsed, required, optional=()):
     if not isinstance(unparsed, dict) or not required <= unparsed.keys() or unparsed.keys() - required - set(optional) \
             or any(v is None for v in unparsed.values()):
-        raise ValueError('JSON-Felder')
+        raise ValueError('JSON fields')
 
 
-def _set(values, typ):
+def _set(values, type):
     if not isinstance(values, list) or len(set(values)) != len(values):
-        raise ValueError('JSON-Menge')
-    return frozenset(typ(x) for x in values)
+        raise ValueError('JSON set')
+    return frozenset(type(x) for x in values)
 
 
-def time_to_json(zeit):
-    if isinstance(zeit, Unknown):
-        return {'art': 'unbekannt', 'rohtext': zeit.raw_text}
-    result = {'art': 'datum' if isinstance(zeit, Date) else 'zeitpunkt', 'start': zeit.start.isoformat()}
-    if zeit.finish is not None:
-        result['ende'] = zeit.finish.isoformat()
-    if isinstance(zeit, TimePoint) and zeit.ambiguous:
-        result['mehrdeutig'] = True
-    if zeit.raw_text is not None:
-        result['rohtext'] = zeit.raw_text
+def time_to_json(time):
+    if isinstance(time, Unknown):
+        return {'kind': 'unknown', 'raw_text': time.raw_text}
+    result = {'kind': 'date' if isinstance(time, Date) else 'time-point', 'start': time.start.isoformat()}
+    if time.finish is not None:
+        result['end'] = time.finish.isoformat()
+    if isinstance(time, TimePoint) and time.ambiguous:
+        result['ambiguous'] = True
+    if time.raw_text is not None:
+        result['raw_text'] = time.raw_text
     return result
 
 
 def _read_berlin(text):
     dt = datetime.fromisoformat(text)
     if dt.utcoffset() is None:
-        raise ValueError('Offset fehlt')
+        raise ValueError('offset missing')
     berlin = dt.astimezone(BERLIN)
     if dt.isoformat() != berlin.isoformat():
-        raise ValueError('Berlin-Offset falsch')
+        raise ValueError('wrong Berlin offset')
     return berlin
 
 
 def time_from_json(unparsed):
     if not isinstance(unparsed, dict):
-        raise ValueError('Zeit-JSON')
-    kind = unparsed.get('art')
-    if kind == 'unbekannt':
-        _fields(unparsed, {'art', 'rohtext'})
-        return Unknown(unparsed['rohtext'])
-    if kind == 'datum':
-        _fields(unparsed, {'art', 'start', 'ende'}, {'rohtext'})
-        return Date(date.fromisoformat(unparsed['start']), date.fromisoformat(unparsed['ende']), unparsed.get('rohtext'))
-    if kind == 'zeitpunkt':
-        _fields(unparsed, {'art', 'start'}, {'ende', 'mehrdeutig', 'rohtext'})
-        return TimePoint(_read_berlin(unparsed['start']), _read_berlin(unparsed['ende']) if 'ende' in unparsed else None,
-                         unparsed.get('mehrdeutig', False), unparsed.get('rohtext'))
-    raise ValueError('Zeitart')
+        raise ValueError('time JSON')
+    kind = unparsed.get('kind')
+    if kind == 'unknown':
+        _fields(unparsed, {'kind', 'raw_text'})
+        return Unknown(unparsed['raw_text'])
+    if kind == 'date':
+        _fields(unparsed, {'kind', 'start', 'end'}, {'raw_text'})
+        return Date(date.fromisoformat(unparsed['start']), date.fromisoformat(unparsed['end']), unparsed.get('raw_text'))
+    if kind == 'time-point':
+        _fields(unparsed, {'kind', 'start'}, {'end', 'ambiguous', 'raw_text'})
+        return TimePoint(_read_berlin(unparsed['start']), _read_berlin(unparsed['end']) if 'end' in unparsed else None,
+                         unparsed.get('ambiguous', False), unparsed.get('raw_text'))
+    raise ValueError('time kind')
 
 
 def to_json(cal_events):
     cal_events = tuple(cal_events)
     if len({t.id for t in cal_events}) != len(cal_events):
-        raise ValueError('Doppelte ID')
-    return {'version': 1, 'termine': [t.to_json() for t in sorted(cal_events, key=sort_key)]}
+        raise ValueError('duplicate ID')
+    return {'version': VERSION, 'events': [t.to_json() for t in sorted(cal_events, key=sort_key)]}
 
 
 def from_json(unparsed):
     try:
-        _fields(unparsed, {'version', 'termine'})
-        if type(unparsed['version']) is not int or unparsed['version'] != 1 or not isinstance(unparsed['termine'], list):
-            raise ValueError('Schema-Version')
-        cal_events = tuple(Event.from_json(t) for t in unparsed['termine'])
+        _fields(unparsed, {'version', 'events'})
+        if type(unparsed['version']) is not int or unparsed['version'] != VERSION or not isinstance(unparsed['events'], list):
+            raise ValueError('schema version')
+        cal_events = tuple(Event.from_json(t) for t in unparsed['events'])
         to_json(cal_events)  # including uniqueness
         return tuple(sorted(cal_events, key=sort_key))
     except (TypeError, KeyError, OverflowError) as exc:
-        raise ValueError('Termin-JSON') from exc
+        raise ValueError('event JSON') from exc

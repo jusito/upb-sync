@@ -14,8 +14,8 @@ PANDA = "panda.uni-paderborn.de"
 def test_allowed_destination_is_sent(net, status):
     path = P7_URL.split(PANDA)[1]
     net.server.route("GET", PANDA, "/mod/resource/view.php", status=status, header={"Location": path})
-    with net.client.send("GET", f"{P}/mod/resource/view.php?id=101&redirect=1", kurs=1) as reply:
-        result = net.client.redirect(reply, kurs=1)
+    with net.client.send("GET", f"{P}/mod/resource/view.php?id=101&redirect=1", course=1) as reply:
+        result = net.client.redirect(reply, course=1)
     assert isinstance(result, Reply)
     result.close()
     assert result.rule == "P7"
@@ -43,9 +43,9 @@ def test_303_after_post_is_get_without_body(net, monkeypatch):
 )
 def test_forbidden_destination_not_fetched(net, location):
     net.server.route("GET", PANDA, "/course/view.php", status=302, header={"Location": location})
-    with net.client.send("GET", f"{P}/course/view.php?id=1", kurs=1) as reply:
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1) as reply:
         before = net.state_now()
-        result = net.client.redirect(reply, kurs=1)
+        result = net.client.redirect(reply, course=1)
     assert result == DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED)
     assert net.state_now() == before
 
@@ -94,9 +94,9 @@ def test_p2_chain_ends_before_my(net):
 
 def test_p5_url_destination_only_read(net):
     net.server.route("GET", PANDA, "/mod/url/view.php", status=303, header={"Location": "https://example.org/x"})
-    with net.client.send("GET", f"{P}/mod/url/view.php?id=104", kurs=1) as reply:
+    with net.client.send("GET", f"{P}/mod/url/view.php?id=104", course=1) as reply:
         before = net.state_now()
-        result = net.client.redirect(reply, kurs=1)
+        result = net.client.redirect(reply, course=1)
     assert result == DestinationReadOnly("https://example.org/x")
     assert net.state_now() == before
     assert all("error" not in z for z in net.log_lines())

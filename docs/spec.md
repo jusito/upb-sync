@@ -93,7 +93,7 @@ Notizen §7. Abweichungen von WiWi und ZfS sind nicht modelliert.
 
 - **Prüfungsabmeldung bis O11:** Je PAUL-Prüfung mit bekanntem Datum T gilt `datum` T−2
   mit `vorbehalt: stichtag-unklar`, ohne Uhrzeit. Ohne Prüfungsdatum keine Frist.
-- **Regel gegen PAUL:** Regeltermine sind `verbindlich: false`. Ein PAUL-Termin zu
+- **Regel gegen PAUL:** Regeltermine sind `binding: false`. Ein PAUL-Termin zu
   demselben Thema und derselben LV ist maßgeblich und verweist über `bezug` auf die
   Regel. Die Regel bleibt als allgemeiner Termin bestehen. Für Prüfungsfristen gibt es
   keine PAUL-Quelle (D24).
@@ -147,9 +147,9 @@ Exporte bleiben dann (D40).
 
 ## 4. Ablage
 
-**Nachtrag 2026-11-04 (Paket 4, D69, D81–D93):** Dieser Abschnitt beschreibt das Layout ab der Umsetzung
-von Paket 4. Bis dahin gilt das bisherige Layout mit ID-Suffixen; alte Namen und die Zuordnung alt → neu
-stehen nur im [Plan readability](plans/readability.md) §3. Namen in Ablage und `state/` sind englisch (D68),
+**Nachtrag 2026-11-04 (Paket 4, D69, D81–D93):** Dieser Abschnitt beschreibt das Layout seit der Umsetzung
+von Paket 4. Alte Namen (Layout mit ID-Suffixen) und die Zuordnung alt → neu stehen nur im
+[Plan readability](plans/readability.md) §3. Namen in Ablage und `state/` sind englisch (D68),
 Beschriftungen in erzeugten Markdown-Dateien deutsch (D89).
 
 ```
@@ -294,7 +294,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Kodierauftrag gilt für Löschen und H2/H3 als vorhanden; die alte Fassung bleibt bis zur Übernahme.
   Ein Link, der einen Auftrag erzeugt oder bestätigt, ist erfolgreich gelesen; offene Aufträge machen
   keinen Bereich unvollständig. Verworfene Aufträge (D63) und ein fehlender Kodierdienst wirken nur über den
-  Meldebereich `panda:kodierung` (§6). Er ist kein Lesebereich: Er bestimmt Exit-Code und Bericht, hält
+  Meldebereich `panda:encoding` (§6). Er ist kein Lesebereich: Er bestimmt Exit-Code und Bericht, hält
   aber kein Löschen auf.
 
 ### 5.2 Änderungen und Integrität
@@ -318,7 +318,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 - **ViMP-Kodierausgabe bei identischen Quellbytes (Nachtrag 2026-10-28):** Nach vollständigem,
   geprüftem V3-Neuabruf oder bewiesenem Quellcache darf eine intakte bestätigte Kodierausgabe
   bei gleichem Originalquell-SHA-256 erhalten bleiben, auch nach einem URI-/Validatorwechsel.
-  Dafür trägt der Dateieintrag optional `quellinhalt_sha256`; ohne diesen Nachweis keine neue
+  Dafür trägt der Dateieintrag optional `source_content_sha256`; ohne diesen Nachweis keine neue
   Bytevergleichsausnahme. Nach dem Quellenlesen den lokalen Encoded-SHA-256 erneut prüfen.
   Aktuelle Quellenbindung/Validatoren erst nach allen Guards bestätigen, Zielbytes/mtime erhalten.
   Ressourcenidentitäten und deren Cachegrenzen bleiben streng; ein notwendiger Medienbody bleibt
@@ -340,7 +340,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   `*.googlevideo.com`.
   Spuren werden weiter nicht über Läufe fortgesetzt.
 - **YouTube-Quellinhalt (Nachtrag 2026-11-03, D61):** Wie ViMP trägt ein bestätigtes YouTube-Video
-  `quellinhalt_sha256`, gebildet über alle Spuren. Ergibt ein Neuabruf dieselben Rohbytes, entfällt die
+  `source_content_sha256`, gebildet über alle Spuren. Ergibt ein Neuabruf dieselben Rohbytes, entfällt die
   Kodierung; der Medienabruf bleibt, weil die signierte URI in der Identität steht (F10).
 - Videos werden als H.264 gespeichert, CRF 27, Preset nach `VIDEO_PRESET` (Standard `veryslow`, D64), Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
@@ -353,7 +353,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
   andernfalls werden sie in AAC mit 128 kbit/s umgewandelt.
 - **Zweistufige Medienverarbeitung (Nachtrag 2026-11-03, D58–D60):** Der Sync lädt jedes neue oder
-  geänderte Video nur unverändert nach `state/teile/`, geprüft wie jede Teildatei, und speichert erst
+  geänderte Video nur unverändert nach `state/parts/`, geprüft wie jede Teildatei, und speichert erst
   danach einen dauerhaften Kodierauftrag; er startet nie `ffmpeg`. `data/` erhält nie eine Rohfassung;
   eine vorhandene alte Fassung bleibt, bis der Kodierdienst die neue übernimmt. Der Dienst kodiert
   höchstens ein Video zugleich. Er übernimmt nur, wenn Auftrag und SHA-256 der Rohquelle unter der
@@ -366,7 +366,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   `medium`) wählt das x264-Preset, `VIDEO_THREADS` (`auto` oder `1`) die Threads; `1` begrenzt Dekoder,
   Filter und Encoder auf je einen Thread. Ohne Wert gelten `veryslow` und `auto`, also der bisherige
   Aufruf. Der Kodierdienst liest beide beim Start; sie gelten für jede danach begonnene Kodierung.
-  Der Kodiernachweis (`kodiert`, `quellinhalt_sha256`) enthält keine Kodiereinstellung: Ein Wechsel kodiert
+  Der Kodiernachweis (`encoded`, `source_content_sha256`) enthält keine Kodiereinstellung: Ein Wechsel kodiert
   vorhandene Videos nicht neu, der Quellinhalt-Skip (E2, E8) bleibt unverändert. Offene Aufträge und ein
   durch den Neustart abgebrochener Versuch werden mit dem neuen Wert kodiert. Die Ablage kann daher
   Videos beider Presets enthalten. CRF, 720p-Grenze, Audioregel und `faststart` bleiben fest.
@@ -392,7 +392,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 
 **Zuordnung** in dieser Reihenfolge: `semester` in `config/kurse.yaml` → Semesterkürzel im
 Kurznamen (beobachtet `.WS2627`; Form für das SS offen, O7) → `startdate` in einem bekannten
-Semester. Ohne Treffer kommt der Kurs nach `unzugeordnet/`. Die Zuordnung wird jeden Lauf neu
+Semester. Ohne Treffer kommt der Kurs nach `unassigned/`. Die Zuordnung wird jeden Lauf neu
 bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 **Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; `submissions/` ist nie betroffen.
@@ -404,7 +404,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 | 2 | `behalten_bis` ≥ heute in `config/kurse.yaml` | behalten; synchronisieren, solange er in der Kursliste steht, sonst unverändert lassen |
 | 3 | in der Kursliste als `inprogress` | synchronisieren, nicht löschen |
 | 4 | in der Kursliste, Semester aktuell oder später | synchronisieren |
-| 5 | in `unzugeordnet/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
+| 5 | in `unassigned/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
 | 6 | sicher einem älteren Semester zugeordnet oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen |
 
 ### 5.5 Kalender (Nachtrag 2026-11-04, D96–D108; Vertragsänderung zu Garantie 1 und 2)
@@ -463,7 +463,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Dienstlog `logs/encoding-<UTC>.log`; Zugangsdatei mit `user=…`/`password=…`. Unverändert bleiben
   `IMT_USER`, `IMT_PASS`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`, `PANDA_ROOT`, `SYNC_UID`, `SYNC_GID`,
   `VIDEO_PRESET`, `VIDEO_THREADS`, `--dry-run`, Quellnamen, Regel-IDs, Dienste und Einstiege. Namen unter
-  `state/`, Ablage-Inhalte und `termine.json` folgen mit Paket 4 (D76).
+  `state/`, Ablage-Inhalte und Terminbestände sind seit Paket 4 englisch (D76, D84).
   **Kein Übergang:** Alte Namen werden nicht gelesen. Fail-closed (D77): Nicht leere alte
   Auswahlvariablen in der `.env` beenden den Compose-Start vor jeder Arbeit mit Exit 4 (`env_renamed`, ohne
   Wert); ein Eintrag mit dem alten Namen des Abgabe-Wurzelordners beendet den Sync vor Sperre, Log und
@@ -485,7 +485,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
   ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und
   `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt in festem Takt ab, kodiert
-  streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.sperre`; eine zweite
+  streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.storage.lock`; eine zweite
   Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
   nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_too_large`, MP4-Prüfung,
   abgelehnter Aufruf), verwirft der Dienst Auftrag und Rohdateien, die alte Endfassung bleibt, und der
@@ -636,7 +636,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Ablagesperre), steht die Zeile nur auf stderr. Weitere Signale während des Beendens werden ignoriert,
   ebenso ein Signal nach Beginn des regulären Laufabschlusses (Vermerk und `run_end`).
   Dies sind Prozesscodes; der Compose-Client bei `up` hat eine eigene Exit-Semantik.
-  Der Bereich `panda:kodierung` ist unvollständig (Exit 1), wenn ein noch nicht gemeldeter verworfener
+  Der Bereich `panda:encoding` ist unvollständig (Exit 1), wenn ein noch nicht gemeldeter verworfener
   Auftrag eines Kurses dieses Laufs vorliegt (D63, mit Kurs/cmid im Bericht; Gemeldet-Marke je Kurs in
   `state.json`, die nur PANDA-Läufe für ihre ausgewerteten Kurse setzen), oder bei offenem
   Auftrag ohne aktiven Kodierdienst (`encoding_service_missing`, `encoding_service_silent`). Derselbe Lauf hat das
@@ -755,7 +755,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Request mit Regel-ID), `state/` und Konsolenausgabe enthalten nur Felder einer festen
   Positivliste (Notizen §4; Namen in §7.3). Für Fehler gibt es dort `location`, die Code-Stelle. Der Kodierdienst
   schreibt je Dienststart `logs/encoding-<zeitstempel>.log` mit derselben Positivliste; Warteschlange
-  `kodierung` und Dienststand `state/kodierdienst.json` haben eigene Allowlists ([Plan
+  `encoding_jobs` und Dienststand `state/encoding-service.json` haben eigene Allowlists ([Plan
   Medien-zweistufig](plans/Medien-zweistufig.md) §4, §6.4). Der Kalenderdienst schreibt je Dienststart
   `logs/calendar-<zeitstempel>.log` mit derselben Positivliste; sein Dienststand `state/calendar-sync.json` hat eine
   eigene Allowlist ([Plan calendar-sync](plans/calendar-sync.md) §8, §11). Sein Register enthält `DAV_PASSWORD` und
@@ -862,7 +862,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (115 Codes):
+**Fehlerkatalog** (117 Codes):
 
 | Gruppe | Codes |
 |---|---|
@@ -872,7 +872,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |
 | Umleitungen | `redirect_destination_rejected`, `redirect_limit` |
 | Netz | `net_timeout`, `net_error`, `response_too_large` |
-| Ablage | `submissions_protected`, `path_invalid` |
+| Ablage | `submissions_protected`, `path_invalid`, `migration_pending`, `migration_failed` |
 | Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
 | PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
 | PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown` |
@@ -901,7 +901,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
 | E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
-| E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `zuordnung: offen`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
+| E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `attribution: open`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
 | E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
@@ -950,7 +950,7 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O4 | Ist die PAUL-ICS-`UID` stabil? | Monat wird als Ganzes ersetzt | zwei Exporte desselben Monats vergleichen |
 | O5 | stabile Prüfungs-ID im PAUL-Link | vorläufige ID (§4.2) | geschwärzte Kopie analysieren bzw. Live-Check |
 | O6 | Zugang zu `COURSEDETAILS` eigener LVs | gesperrt; nur Regeln | Live-Check bzw. neue geschwärzte Aufzeichnung |
-| O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `zuordnung: offen`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
+| O7 | LV-Nummer im Kurznamen; Semesterkürzel im SS | `attribution: open`; Zuordnung über `startdate` | Live-Check: Listen abgleichen |
 | O11 | Prüfungsabmeldung: Stichtag, Uhrzeit; Bedeutung von `00:01-23:59` | §3.1, §4.3 | Prüfungsordnung bzw. ZIM; Nutzer |
 | O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`upb-sync-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |

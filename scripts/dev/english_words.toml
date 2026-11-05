@@ -1901,5 +1901,21 @@ words = [
     "wfile", "what", "whence", "while", "whole", "widen", "width", "window", "winner", "wins", "with",
     "withheld", "withhold", "without", "word", "words", "workday", "workshop", "writable", "write",
     "writer", "writes", "writing", "written", "wrong", "wronly", "yaml", "year", "yield", "youtube",
-    "ytdlp", "zero", "zip", "zone", "zoneinfo", "zones"
+    "ytdlp", "zero", "zip", "zone", "zoneinfo", "zones",
+    "alphabet", "budget", "characters", "depends", "emoji", "fitting", "idempotent", "ignorecase", "independent", "language", "maketrans", "nfc", "nfd", "portable", "problem", "problems", "random", "randrange", "rng", "room", "samples", "shorten", "shortened", "shortening", "subfolder", "tail", "translate", "trim", "units", "worst",
+    "columns", "stripped",
+    "caveats", "related", "subsources", "when",
+    "checkout",
+    "adopts", "argtypes", "cdll", "char", "ctypes", "dirs", "eexist", "einval", "enosys", "example", "fdcwd", "fit", "folded", "follows", "fsencode", "lexists", "libc", "long", "mtimes", "non", "noreplace", "platform", "renameat", "renames", "restype", "stems", "stitle", "strerror", "swap", "uint", "wish",
+    "letter",
+    "dates", "generated", "keeping", "longer", "notes", "shown", "subsections", "titles", "weekdays",
+    "ancestor", "bijective", "chains", "checkpoint", "checkpoints", "converts", "cycles", "deep", "device", "execution", "gone", "grandchild", "helper", "inodes", "journal", "leaf", "migrate", "onto", "operations", "ops", "others", "picture", "plain", "planner", "plans", "removes", "resumes", "rewrites", "setup", "shifted", "staying", "subsection", "validate", "zfill",
+    "another", "rendering",
+    "carried", "hard", "killed", "recovers",
+    "stale", "swapped", "transit",
+    "departing", "frees",
+    "cross", "into", "pre", "shape", "wishes",
+    "consistency", "counted", "dead", "got", "kills", "like", "placement", "points", "recover", "scenarios",
+    "recovered",
+    "recovery"
 ]

@@ -21,13 +21,13 @@ def arguments(argv, env):
             raise ValueError
     if argv:
         return list(argv)
-    quelle, kurs = env.get('SYNC_SOURCE', ''), env.get('PANDA_COURSE', '')
+    source, course = env.get('SYNC_SOURCE', ''), env.get('PANDA_COURSE', '')
     dry = env.get('SYNC_DRY_RUN', 'false')
-    if quelle not in ('', 'panda', 'paul', 'uni-web') or dry not in ('true', 'false'):
+    if source not in ('', 'panda', 'paul', 'uni-web') or dry not in ('true', 'false'):
         raise ValueError
-    if kurs and (quelle != 'panda' or re.fullmatch(r'[1-9][0-9]*', kurs) is None):
+    if course and (source != 'panda' or re.fullmatch(r'[1-9][0-9]*', course) is None):
         raise ValueError
-    return (['--source', quelle] if quelle else []) + (['--course', kurs] if kurs else []) + (
+    return (['--source', source] if source else []) + (['--course', course] if course else []) + (
         ['--dry-run'] if dry == 'true' else [])
 
 

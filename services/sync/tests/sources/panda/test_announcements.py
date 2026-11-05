@@ -13,7 +13,7 @@ def prepare(panda, ux='0', mode='1'):
     u, r = panda
     r.functions['core_user_get_user_preferences'] = lambda a: {'preferences': [{'name':a['name'], 'value':ux if a['name']=='forum_useexperimentalui' else mode}], 'warnings': []}
     u.context.assign_cm(9900001, 980011, 'forum')
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     s = Session(u)
     s.login()
     return s
@@ -52,7 +52,7 @@ def test_news_paging_three_discussions_attachments_and_batch(panda, net):
     result = read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
     assert len(result) == 3
     assert {b.id for b in result} == {950001,950002,950003}
-    assert all(b.stem.endswith('__d'+str(b.id)) and b.links[0].dir.name == b.stem for b in result)
+    assert all(b.date == '2026-10-21' and b.title and b.links[0].dir == u.storage.root/'data/kurs' for b in result)
     assert all(u.context.origins(b.links[0].url)[0].rule == 'P11' for b in result)
     assert all('discuss.php' not in a.path and 'mode=' not in a.path for a in net.server.requests)
     requests = [a for a in net.server.requests if a.path.startswith('/lib/ajax/') and b'mod_forum_get_discussion_posts' in a.body]
@@ -73,14 +73,14 @@ def test_not_news_only_metadata_and_preference_once_per_run(panda, net):
 def test_failed_preference_never_as_precheck_reuse(panda, net):
     u,r=panda
     s=prepare(panda)
-    r.functions['core_user_get_user_preferences']={'preferences':[],'warnings':[{'warningcode':'unbekannt'}]}
+    r.functions['core_user_get_user_preferences']={'preferences':[],'warnings':[{'warningcode':'unknown'}]}
     for _ in range(2):
         with pytest.raises(PandaError):
             read_forum(s,980011,9900001,u.storage.root/'data/kurs')
     assert not any(a.path.startswith('/mod/forum/') for a in net.server.requests)
 
 
-@pytest.mark.parametrize('prefs', [[{}], ['unbekannt'], [{'name':'forum_useexperimentalui','value':[]}], [{'name':'forum_displaymode','value':{}}]])
+@pytest.mark.parametrize('prefs', [[{}], ['unknown'], [{'name':'forum_useexperimentalui','value':[]}], [{'name':'forum_displaymode','value':{}}]])
 def test_unknown_preference_structure_stops_before_forum(panda, net, prefs):
     u,r=panda
     s=prepare(panda)

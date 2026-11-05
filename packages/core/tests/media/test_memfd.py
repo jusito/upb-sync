@@ -14,7 +14,7 @@ from upb_sync_core.output.errors import ErrorCode
         ("schnell", ErrorCode.VIDEO_TOO_LARGE),
         ("langsam", ErrorCode.VIDEO_TOO_LARGE),
         ("still", ErrorCode.FFMPEG_TIMEOUT),
-        ("fehler", ErrorCode.FFMPEG_ERROR),
+        ("error", ErrorCode.FFMPEG_ERROR),
     ],
 )
 def test_memfd_boundaries_and_cleanup(tmp_path, monkeypatch, mode, expected):
@@ -29,7 +29,7 @@ def test_memfd_boundaries_and_cleanup(tmp_path, monkeypatch, mode, expected):
             "schnell": f"import os;os.write({fd},b'x'*200000)",
             "langsam": f"import os,time;os.write({fd},b'x'*200000);time.sleep(5)",
             "still": "import time;time.sleep(5)",
-            "fehler": f'import os;os.write({fd},b"Teilausgabe");raise SystemExit(1)',
+            "error": f'import os;os.write({fd},b"Teilausgabe");raise SystemExit(1)',
         }[mode]
         p = original(["/usr/bin/python3", "-c", code], **kw)
         children.append(p)

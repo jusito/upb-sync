@@ -5,14 +5,14 @@ F=FIXTURES/'paul/oktober.ics'
 
 def test_twelve_sessions_location_and_utf16():
     s=read(F.read_bytes());assert len(s)==12
-    assert s[0].ort=='A 1 101' and s[0].begin.tzinfo is None
+    assert s[0].location=='A 1 101' and s[0].begin.tzinfo is None
     assert read(b'\xff\xfe'+F.read_bytes())==s
 
 
 def test_folding_escapes_empty_calendar():
     text=F.read_bytes().decode('utf-16-le')
     e=read(text.replace('SUMMARY:Veranstaltung 1\r\n','SUMMARY:Ein\\, gefalteter\r\n  Titel\\nText\r\n',1).encode('utf-16-le'))
-    assert e[0].titel=='Ein, gefalteter Titel\nText'
+    assert e[0].title=='Ein, gefalteter Titel\nText'
     assert read((text[:text.index('BEGIN:VEVENT')]+'END:VCALENDAR\r\n').encode('utf-16-le'))==()
 
 @pytest.mark.parametrize('a,b,code',[('CampusNetZeit','Fremd','ics_timezone'),('TZOFFSETTO:+0100','TZOFFSETTO:+0200','ics_timezone'),('BYMONTH=10','BYMONTH=9','ics_timezone'),('TZID=CampusNetZeit','TZID=Europe/Berlin','ics_invalid'),('END:VCALENDAR','','ics_invalid'),('DTSTART;TZID=CampusNetZeit:','DTSTART:','ics_invalid')])

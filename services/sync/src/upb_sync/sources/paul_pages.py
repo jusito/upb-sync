@@ -33,7 +33,7 @@ class SemesterOption:
 
 @dataclass(frozen=True)
 class ExamRaw:
-    lv_nummer: str
+    paul_course_number: str
     lv_title: str
     label: str
     kind: str
@@ -68,7 +68,7 @@ def exams(text):
     try:
         semester=semester_choice(text)
         tables=soup.select('table.nb.list > tbody')
-        if len(tables)!=1:raise ValueError('Liste')
+        if len(tables)!=1:raise ValueError('list')
         result=[];lv=None;kind='';ids=set()
         for row in tables[0].find_all('tr',recursive=False):
             classes=set(row.get('class',[]));cells=row.find_all('td',recursive=False)
@@ -80,12 +80,12 @@ def exams(text):
                 kind=normalize(row.get_text(' ',strip=True))
             elif classes=={'tbdata'} and len(cells)==5 and lv:
                 label=normalize(cells[2].get_text(' ',strip=True));raw_text=normalize(cells[3].get_text(' ',strip=True))
-                if not label or ':' in label or not raw_text:raise ValueError('Prüfungsdaten')
+                if not label or ':' in label or not raw_text:raise ValueError('exam data')
                 id=(lv[0],label)
                 if id in ids:raise PaulPageError(ErrorCode.PAUL_EXAM_ID_COLLISION)
                 ids.add(id);result.append(ExamRaw(*lv,label,kind,raw_text,*date_value(raw_text)))
-            elif row.get_text(strip=True):raise ValueError('Zeilentyp')
-        if not result:raise ValueError('Unbelegte leere Liste')
+            elif row.get_text(strip=True):raise ValueError('line type')
+        if not result:raise ValueError('unproven empty list')
         if any(p.begin is None for p in result):warnings=(*warnings,ErrorCode.PAUL_DATE_UNKNOWN)
         return ExamList(tuple(semester),tuple(result),warnings)
     except PaulPageError:raise
@@ -103,26 +103,26 @@ def export_form(text):
     soup,warnings=page(text,'scheduler_export.htm')
     try:
         selects=soup.select('select[name="month"]')
-        if len(selects)!=1:raise ValueError('Monatswahl')
+        if len(selects)!=1:raise ValueError('month selection')
         months=set()
         for o in selects[0].select('option'):
             v=o.get('value','')
             if v in ('','0'):continue
             m=re.fullmatch(r'Y([0-9]{4})M([0-9]{2})',v)
-            if not m:raise ValueError('Monat')
+            if not m:raise ValueError('month')
             year,month=map(int,m.groups());date(year,month,1);months.add((year,month))
-        if not months:raise ValueError('Keine Monate')
+        if not months:raise ValueError('no months')
         form=selects[0].find_parent('form')
-        if form is None or form.get('method','').lower()!='post':raise ValueError('Exportformular')
+        if form is None or form.get('method','').lower()!='post':raise ValueError('export form')
         destination=urlsplit(urljoin('https://paul.uni-paderborn.de/scripts/mgrqispi.dll',form.get('action','')))
-        if (destination.scheme,destination.netloc,destination.path)!=('https','paul.uni-paderborn.de','/scripts/mgrqispi.dll') or destination.query or destination.fragment:raise ValueError('Exportziel')
+        if (destination.scheme,destination.netloc,destination.path)!=('https','paul.uni-paderborn.de','/scripts/mgrqispi.dll') or destination.query or destination.fragment:raise ValueError('export target')
         fixed={'APPNAME':'CampusNet','PRGNAME':'SCHEDULER_EXPORT_START','ARGUMENTS':'sessionno,menuid,date','menuid':'000441','week':'0'}
         for name,value in fixed.items():
             f=form.select(f'[name="{name}"]')
-            if len(f)!=1:raise ValueError('Exportfeld')
+            if len(f)!=1:raise ValueError('export field')
             if name=='week' and f[0].name=='select':
-                if f[0].select_one('option[value="0"]') is None:raise ValueError('Wochenauswahl')
-            elif f[0].get('value')!=value:raise ValueError('Exportfeld')
+                if f[0].select_one('option[value="0"]') is None:raise ValueError('week selection')
+            elif f[0].get('value')!=value:raise ValueError('export field')
         return ExportForm(frozenset(months),warnings)
     except (ValueError,TypeError,AttributeError):
         raise PaulPageError(ErrorCode.PAUL_PAGE_UNKNOWN) from None
@@ -142,13 +142,13 @@ def semester_choice(text):
     soup,_=page(text,'exam_registration.htm')
     try:
         select=soup.select('select#semester')
-        if len(select)!=1:raise ValueError('Semesterwahl')
+        if len(select)!=1:raise ValueError('semester selection')
         semester=[]
         for o in select[0].select('option'):
             id=o.get('value','')
-            if not re.fullmatch(r'[0-9]{1,18}',id):raise ValueError('Semester-ID')
+            if not re.fullmatch(r'[0-9]{1,18}',id):raise ValueError('semester ID')
             semester.append(SemesterOption(*semester_head(o.get_text(' ',strip=True)),id,o.has_attr('selected')))
-        if not semester or sum(s.chosen for s in semester)!=1 or len({(s.kind,s.year) for s in semester})!=len(semester):raise ValueError('Semesterwahl')
+        if not semester or sum(s.chosen for s in semester)!=1 or len({(s.kind,s.year) for s in semester})!=len(semester):raise ValueError('semester selection')
         return tuple(semester)
     except (ValueError,TypeError,AttributeError):
         raise PaulPageError(ErrorCode.PAUL_EXAMS_UNKNOWN) from None

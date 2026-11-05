@@ -19,11 +19,11 @@ def test_real_16_subtopics_and_technical_module_type():
             parent = next(a for a in raw['section'] if a['id'] == cm['sectionid'])
             assert child.parents == int(parent['id'])
             assert child.position == parent['cmlist'].index(cm['id'])+1
-    soup = read((FIXTURES/'html/kurs_unterabschnitte.html').read_bytes(), 'kurs', kurs=980011)
+    soup = read((FIXTURES/'html/kurs_unterabschnitte.html').read_bytes(), 'course', course=980011)
     # HTML save and HAR come from different points in time.
     with pytest.raises(PandaError):
         check_course_page(s, soup)
-    reconstructed = read((FIXTURES/'html/kurs_unterabschnitte_rekonstruiert.html').read_bytes(), 'kurs', kurs=980011)
+    reconstructed = read((FIXTURES/'html/kurs_unterabschnitte_rekonstruiert.html').read_bytes(), 'course', course=980011)
     check_course_page(s, reconstructed)
 
 
@@ -52,11 +52,11 @@ def test_unknown_structure_fail_closed(fraction):
 def test_course_page_cm_reconciliation():
     raw = json.loads((FIXTURES/'ajax/state_kurs.json').read_text())
     s = structure_of(raw, 980013)
-    soup = read((FIXTURES/'html/kurs.html').read_bytes(), 'kurs', kurs=980013)
+    soup = read((FIXTURES/'html/kurs.html').read_bytes(), 'course', course=980013)
     with pytest.raises(PandaError):
         check_course_page(s, soup)
     # A consistent pair is synthetic; the real pair is never silently aligned.
-    soup = read((FIXTURES/'html/kurs_rekonstruiert.html').read_bytes(), 'kurs', kurs=980013)
+    soup = read((FIXTURES/'html/kurs_rekonstruiert.html').read_bytes(), 'course', course=980013)
     check_course_page(s, soup)
     soup.select_one('[id^="module-"]').decompose()
     with pytest.raises(PandaError):

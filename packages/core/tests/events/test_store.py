@@ -20,30 +20,30 @@ def storage_for(tmp_path, *, dry_run=False):
 
 def test_state_authoritative_fallback_and_restoration(tmp_path):
     storage,register,_,_ = storage_for(tmp_path)
-    path = tmp_path/'data/WS2026-27/kurs__c980001/termine.json'
-    assert read(storage,'kurs-980001',path).status == 'fehlt'
-    write(storage,register,'kurs-980001',path,[cal_event()])
-    state = tmp_path/'state/termine/kurs-980001.json'
+    path = tmp_path/'data/WS2026-27/kurs__c980001/events.json'
+    assert read(storage,'course-980001',path).status == 'missing'
+    write(storage,register,'course-980001',path,[cal_event()])
+    state = tmp_path/'state/events/course-980001.json'
     assert state.read_bytes() == path.read_bytes()
     path.write_text('kein JSON')
-    inventory = read(storage,'kurs-980001',path)
-    assert inventory.status == 'gueltig' and inventory.cal_events == (cal_event(),)
-    write(storage,register,'kurs-980001',path,inventory.cal_events)
+    inventory = read(storage,'course-980001',path)
+    assert inventory.status == 'valid' and inventory.cal_events == (cal_event(),)
+    write(storage,register,'course-980001',path,inventory.cal_events)
     assert state.read_bytes() == path.read_bytes()
     state.unlink()
-    assert read(storage,'kurs-980001',path).cal_events == (cal_event(),)
+    assert read(storage,'course-980001',path).cal_events == (cal_event(),)
 
 
 @pytest.mark.parametrize('broken', ['kein JSON', '{"version":1,"termine":[{"id":"panda:event:1"}]}'])
 def test_broken_authoritative_inventory_blocks_completely(tmp_path,broken):
     storage,register,_,stderr = storage_for(tmp_path)
-    path = tmp_path/'data/WS2026-27/allgemein/termine.json'
-    write(storage,register,'allgemein-WS2026-27',path,[cal_event()])
-    state = tmp_path/'state/termine/allgemein-WS2026-27.json'
+    path = tmp_path/'data/WS2026-27/general/events.json'
+    write(storage,register,'general-WS2026-27',path,[cal_event()])
+    state = tmp_path/'state/events/general-WS2026-27.json'
     state.write_text(broken)
     before = (state.read_bytes(),path.read_bytes())
-    inventory = read(storage,'allgemein-WS2026-27',path)
-    assert inventory.status == 'gesperrt'
+    inventory = read(storage,'general-WS2026-27',path)
+    assert inventory.status == 'locked'
     assert not inventory.cal_events
     assert (state.read_bytes(),path.read_bytes()) == before
     assert 'events_inventory_invalid' in stderr.getvalue()
@@ -51,11 +51,11 @@ def test_broken_authoritative_inventory_blocks_completely(tmp_path,broken):
 
 def test_canonicalization_all_text_fields_and_secret_atomic(tmp_path):
     storage,register,_,_ = storage_for(tmp_path)
-    path = tmp_path/'data/WS2026-27/kurs__c980001/termine.json'
+    path = tmp_path/'data/WS2026-27/kurs__c980001/events.json'
     link = 'https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001&sesskey=EXAMPLE'
-    t = cal_event(titel='Titel '+link,ort=link,geltungsbereich=link,url=link,
-               zeit=replace(cal_event().zeit,raw_text=link))
-    write(storage,register,'kurs-980001',path,[t])
+    t = cal_event(title='Titel '+link,location=link,scope=link,url=link,
+               time=replace(cal_event().time,raw_text=link))
+    write(storage,register,'course-980001',path,[t])
     text = path.read_text()
     assert 'sesskey' not in text
     assert text.count('https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001') == 5
@@ -63,17 +63,17 @@ def test_canonicalization_all_text_fields_and_secret_atomic(tmp_path):
     register.remember('synthetisches-Geheimnis-12345')
     before = path.read_bytes()
     with pytest.raises(SecretInOutput):
-        write(storage,register,'kurs-980001',path,[cal_event(titel='synthetisches-Geheimnis-12345')])
+        write(storage,register,'course-980001',path,[cal_event(title='synthetisches-Geheimnis-12345')])
     assert path.read_bytes() == before
-    assert (tmp_path/'state/termine/kurs-980001.json').read_bytes() == before
+    assert (tmp_path/'state/events/course-980001.json').read_bytes() == before
 
 
 def test_vimp_link_is_removed(tmp_path):
     storage,register,_,_ = storage_for(tmp_path)
-    path = tmp_path/'data/WS2026-27/kurs__c980001/termine.json'
-    t = cal_event(titel='Video https://videos.uni-paderborn.de/m/abc',
+    path = tmp_path/'data/WS2026-27/kurs__c980001/events.json'
+    t = cal_event(title='Video https://videos.uni-paderborn.de/m/abc',
                url='https://videos.uni-paderborn.de/m/abc')
-    write(storage,register,'kurs-980001',path,[t])
+    write(storage,register,'course-980001',path,[t])
     assert 'videos.uni-paderborn.de' not in path.read_text()
     assert '[Link entfernt]' in path.read_text()
 
@@ -84,45 +84,45 @@ def test_interface_d_and_dry_run(tmp_path):
     from upb_sync_core.events.model import Caveat
     from upb_sync_core.events.semester import SemesterBoundary, name
     storage,register,_,_ = storage_for(tmp_path,dry_run=True)
-    p = cal_event(id=ids.paul_exam_provisional('L.999.00001','Klausur'),quelle=Source.PAUL,
-               herkunft=frozenset({Subsource.PAUL_EXAMS}),typ=EventType.EXAM,
-               vorbehalt=frozenset({Caveat.ID_PROVISIONAL}))
-    r = cal_event(id=ids.rule('WS2026-27','abmeldung','L.999.00001:Klausur'),quelle=Source.RULES,
-               herkunft=frozenset({Subsource.RULES}),verbindlich=False,geltungsbereich='allgemein')
-    assert EventType.LECTURE_FREE == 'vorlesungsfrei'
+    p = cal_event(id=ids.paul_exam_provisional('L.999.00001','Klausur'),source=Source.PAUL,
+               subsources=frozenset({Subsource.PAUL_EXAMS}),type=EventType.EXAM,
+               caveats=frozenset({Caveat.ID_PROVISIONAL}))
+    r = cal_event(id=ids.rule('WS2026-27','deregistration','L.999.00001:Klausur'),source=Source.RULES,
+               subsources=frozenset({Subsource.RULES}),binding=False,scope='general')
+    assert EventType.LECTURE_FREE == 'lecture-free'
     g = SemesterBoundary(name('WS',2026),date(2026,10,1),date(2027,3,31))
     assert SemesterBoundary.from_json(g.to_json()) == g
-    path = tmp_path/'data/WS2026-27/allgemein/stundenplan.json'
-    write(storage,register,'stundenplan-WS2026-27',path,[p,r])
+    path = tmp_path/'data/WS2026-27/general/timetable.json'
+    write(storage,register,'timetable-WS2026-27',path,[p,r])
     assert not path.exists()
     assert len(storage.planned) == 2
 
 
 def test_identical_canonicalized_bytes_preserve_state_and_data_mtime(tmp_path):
     storage,register,_,_ = storage_for(tmp_path)
-    path=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
-    original=cal_event(titel='Beispiel https://panda.uni-paderborn.de/course/view.php?id=980001&sesskey=EXAMPLE')
-    write(storage,register,'kurs-980001',path,[original])
-    state=tmp_path/'state/termine/kurs-980001.json'
+    path=tmp_path/'data/WS2026-27/kurs__980001/events.json'
+    original=cal_event(title='Beispiel https://panda.uni-paderborn.de/course/view.php?id=980001&sesskey=EXAMPLE')
+    write(storage,register,'course-980001',path,[original])
+    state=tmp_path/'state/events/course-980001.json'
     before={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in (state,path)}
     # Different source URL, identical final output.
-    equal=replace(original,titel=original.titel.replace('EXAMPLE','OTHER_EXAMPLE'))
-    write(storage,register,'kurs-980001',path,[equal])
+    equal=replace(original,title=original.title.replace('EXAMPLE','OTHER_EXAMPLE'))
+    write(storage,register,'course-980001',path,[equal])
     assert before=={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in before}
 
 
 @pytest.mark.parametrize('action',['veraendert','geloescht'])
 def test_noop_repairs_local_data_further(tmp_path,action):
     storage,register,_,_=storage_for(tmp_path)
-    path=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
-    write(storage,register,'kurs-980001',path,[cal_event()])
-    state=tmp_path/'state/termine/kurs-980001.json'
+    path=tmp_path/'data/WS2026-27/kurs__980001/events.json'
+    write(storage,register,'course-980001',path,[cal_event()])
+    state=tmp_path/'state/events/course-980001.json'
     before=(state.read_bytes(),state.stat().st_mtime_ns)
     if action=='veraendert':
         path.write_bytes(b'Lokale Aenderung')
     else:
         path.unlink()
-    write(storage,register,'kurs-980001',path,[cal_event()])
+    write(storage,register,'course-980001',path,[cal_event()])
     assert path.read_bytes()==before[0]
     assert (state.read_bytes(),state.stat().st_mtime_ns)==before
 
@@ -130,9 +130,9 @@ def test_noop_repairs_local_data_further(tmp_path,action):
 @pytest.mark.parametrize('guard',['secret_name','secret_inhalt','symlink_datei','symlink_parent','fremde_wurzel','struktur'])
 def test_equality_bypasses_no_guard(tmp_path,guard):
     storage,register,_,_=storage_for(tmp_path)
-    path=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
-    t=cal_event(titel='Vertraulicher Titel')
-    write(storage,register,'kurs-980001',path,[t])
+    path=tmp_path/'data/WS2026-27/kurs__980001/events.json'
+    t=cal_event(title='Vertraulicher Titel')
+    write(storage,register,'course-980001',path,[t])
     before=path.read_bytes()
     error=PathInvalid
     if guard=='secret_name':
@@ -152,18 +152,18 @@ def test_equality_bypasses_no_guard(tmp_path,guard):
     elif guard=='fremde_wurzel':
         storage.root=tmp_path/'andere_wurzel'
     else:
-        object.__setattr__(t,'id','unbekannt')
+        object.__setattr__(t,'id','unknown')
         error=ValueError
     with pytest.raises(error):
-        write(storage,register,'kurs-980001',path,[t])
+        write(storage,register,'course-980001',path,[t])
     assert path.read_bytes()==before
 
 
 def test_state_before_data_and_error_stops_data(tmp_path,monkeypatch):
     storage,register,_,_=storage_for(tmp_path)
-    path=tmp_path/'data/WS2026-27/kurs__980001/termine.json'
-    write(storage,register,'kurs-980001',path,[cal_event()])
-    state=tmp_path/'state/termine/kurs-980001.json'
+    path=tmp_path/'data/WS2026-27/kurs__980001/events.json'
+    write(storage,register,'course-980001',path,[cal_event()])
+    state=tmp_path/'state/events/course-980001.json'
     original=storage.write_json
     calls=[]
 
@@ -172,7 +172,7 @@ def test_state_before_data_and_error_stops_data(tmp_path,monkeypatch):
         original(p,d)
 
     monkeypatch.setattr(storage,'write_json',record)
-    write(storage,register,'kurs-980001',path,[cal_event(titel='Neu')])
+    write(storage,register,'course-980001',path,[cal_event(title='Neu')])
     assert calls==[state,path]
     before=path.read_bytes()
 
@@ -182,5 +182,5 @@ def test_state_before_data_and_error_stops_data(tmp_path,monkeypatch):
 
     monkeypatch.setattr(storage,'write_json',broken)
     with pytest.raises(OSError):
-        write(storage,register,'kurs-980001',path,[cal_event(titel='Noch neuer')])
+        write(storage,register,'course-980001',path,[cal_event(title='Noch neuer')])
     assert path.read_bytes()==before

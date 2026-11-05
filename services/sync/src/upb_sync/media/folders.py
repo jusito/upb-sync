@@ -7,45 +7,86 @@ from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import PathInvalid
 
 
-# Spec §4 and AP B: this namespace belongs to the adapters, even before their first write.
-ADAPTER_FILES = frozenset(
+# Plan readability §5.3: names the adapters own in their folders, taken even before the first write.
+RESERVED_NAMES = frozenset(
     {
-        "kurs.json",
-        "aktivitaet.json",
-        "termine.json",
-        "stundenplan.json",
-        "anweisungen.md",
-        "anweisung.md",
-        "bewertung.json",
+        "instructions.md",
         "feedback.md",
+        "my-submission",
+        "announcements",
+        "events.json",
+        "events.md",
+        "grades.md",
+        "timetable.json",
     }
 )
 _REVIEW = re.compile(r"review__a[0-9]+\.md")
 
 
-def raw_destination(url: str, dir: Path) -> Path:
+def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
+    """Safe name per segment of the source path (§5.1); with `base` (data/) also the length limits of §5.6."""
     path = urlsplit(url).path
-    teile = unquote(path).split("/")
-    if any(t in (".", "..") or "\\" in t for t in teile):
+    parts = unquote(path).split("/")
+    if any(t in (".", "..") or "\\" in t for t in parts):
         raise PathInvalid
-    if "mod_folder" in teile:
-        i = teile.index("mod_folder")
-        if teile[i + 1 : i + 2] != ["content"] or len(teile) < i + 4:
+    if "mod_folder" in parts:
+        i = parts.index("mod_folder")
+        if parts[i + 1 : i + 2] != ["content"] or len(parts) < i + 4:
             raise PathInvalid
-        names = teile[i + 3 :]
+        names = parts[i + 3 :]
     else:
-        names = teile[-1:]
+        names = parts[-1:]
     if not all(names):
         raise PathInvalid
-    return dir.joinpath(*(paths.clean(n) for n in names))
+    names = [paths.safe_name(n, file=i == len(names) - 1) for i, n in enumerate(names)]
+    if base is None:
+        return dir.joinpath(*names)
+    destination = dir
+    for i, name in enumerate(names):
+        parent = paths.units(destination.relative_to(base).as_posix())
+        last = i == len(names) - 1
+        budget = paths.file_budget(parent) if last else paths.folder_budget(parent, levels_below=None)
+        short = paths.shorten(name, budget, file=last)
+        if short is None:
+            raise PathInvalid
+        destination = destination / short
+    return destination
 
 
-def reserve(destination: Path, quellpfad: str, occupied: dict[Path, str]) -> Path:
-    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or (destination in occupied and occupied[destination] != quellpfad):
-        destination = destination.with_name(paths.collision(destination.name, quellpfad))
-    if destination in occupied and occupied[destination] != quellpfad:
+def _taken(destination: Path, source_path: str, occupied: dict[Path, str]) -> bool:
+    """Taken by another source, also when equal only after NFC and casefold (§5.3)."""
+    if occupied.get(destination, source_path) != source_path:
+        return True
+    name = paths.fold(destination.name)
+    return any(p != destination and p.parent == destination.parent and paths.fold(p.name) == name and q != source_path
+               for p, q in occupied.items())
+
+
+def as_video(destination: Path) -> Path:
+    """`.mp4` instead of the extension of §5.1; a name like `Talk 1.2 recording` keeps its dots."""
+    stem, _ = paths.split_extension(destination.name, file=True)
+    return destination.with_name(stem + ".mp4")
+
+
+def fit(destination: Path, base: Path) -> Path:
+    """Length limit of §5.6 for a file below `base` (data/)."""
+    parent = destination.parent.relative_to(base).as_posix()
+    short = paths.shorten(destination.name, paths.file_budget(paths.units(parent)), file=True)
+    if short is None:
         raise PathInvalid
-    occupied[destination] = quellpfad
+    return destination.with_name(short)
+
+
+def reserve(destination: Path, source_path: str, occupied: dict[Path, str], *, base: Path | None = None) -> Path:
+    """Collision suffix on the full name, then (with `base`) the length limit of §5.6 (review F1)."""
+    if paths.fold(destination.name) in RESERVED_NAMES or _REVIEW.fullmatch(paths.fold(destination.name)) \
+            or _taken(destination, source_path, occupied):
+        destination = destination.with_name(paths.collision(destination.name, source_path))
+    if base is not None:
+        destination = fit(destination, base)
+    if _taken(destination, source_path, occupied):
+        raise PathInvalid
+    occupied[destination] = source_path
     return destination
 
 

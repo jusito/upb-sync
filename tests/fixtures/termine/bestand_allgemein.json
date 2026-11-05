@@ -1,40 +1,40 @@
 {
-  "version": 1,
-  "termine": [
+  "version": 2,
+  "events": [
     {
-      "id": "paul:sitzung:999000000000001",
-      "quelle": "paul",
-      "herkunft": [
+      "id": "paul:session:999000000000001",
+      "source": "paul",
+      "subsources": [
         "paul-ics"
       ],
-      "typ": "sonstiges",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "other",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2026-10-28",
-        "ende": "2026-10-28"
+        "end": "2026-10-28"
       },
-      "verbindlich": true,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z"
+      "binding": true,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z"
     },
     {
-      "id": "regeln:WS2026-27:lv-phase-1",
-      "quelle": "regeln",
-      "herkunft": [
-        "regeln"
+      "id": "rules:WS2026-27:lv-phase-1",
+      "source": "rules",
+      "subsources": [
+        "rules"
       ],
-      "typ": "sonstiges",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "other",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2026-10-28",
-        "ende": "2026-10-28"
+        "end": "2026-10-28"
       },
-      "verbindlich": false,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z",
-      "geltungsbereich": "allgemein"
+      "binding": false,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z",
+      "scope": "general"
     }
   ]
 }

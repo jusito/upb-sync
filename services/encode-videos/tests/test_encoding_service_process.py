@@ -42,16 +42,16 @@ def job(root, unparsed: bytes, destination: str, since=TIME) -> str:
     a = _Storage(root).storage
     s = load(a)
     k = hashlib.sha256(f"{destination}{since}".encode()).hexdigest()[:16]
-    (root / "state/teile").mkdir(exist_ok=True)
-    (root / "state/teile" / f"{k}.teil").write_bytes(unparsed)
+    (root / "state/parts").mkdir(exist_ok=True)
+    (root / "state/parts" / f"{k}.part").write_bytes(unparsed)
     sha = hashlib.sha256(unparsed).hexdigest()
-    s.teile[k] = {"quellidentitaet": "2" * 64, "quellpfad": "vimp/m106", "ziel": destination, "etag": None,
-                  "gesamt": len(unparsed), "laenge": len(unparsed), "vollstaendig": True, "sha256": sha,
-                  "version": {"etag": None, "groesse": len(unparsed), "last_modified": None}}
-    s.kodierung[k] = {"eingaben": [k], "quellinhalt_sha256": source_content("vimp/m106", [sha]),
-                      "quellpfad": "vimp/m106", "version": {"etag": None, "groesse": len(unparsed), "last_modified": None},
-                      "quellidentitaet": "2" * 64, "spuren": [], "audio": None, "dauer": 3.0, "kurs": 980011,
-                      "cmid": 106, "kopien": [], "seit": since}
+    s.parts[k] = {"source_identity": "2" * 64, "source_path": "vimp/m106", "target": destination, "etag": None,
+                  "total": len(unparsed), "length": len(unparsed), "complete": True, "sha256": sha,
+                  "version": {"etag": None, "size": len(unparsed), "last_modified": None}}
+    s.encoding_jobs[k] = {"inputs": [k], "source_content_sha256": source_content("vimp/m106", [sha]),
+                      "source_path": "vimp/m106", "version": {"etag": None, "size": len(unparsed), "last_modified": None},
+                      "source_identity": "2" * 64, "tracks": [], "audio": None, "duration": 3.0, "course": 980011,
+                      "cmid": 106, "copies": [], "since": since}
     save(a, s)
     return k
 
@@ -108,7 +108,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
         wait_until(lambda: fake_ffmpeg.starts())
         second = start(root, fake_ffmpeg)
         try:
-            wait_until(lambda: load(_Storage(root).storage).kodierung == {})
+            wait_until(lambda: load(_Storage(root).storage).encoding_jobs == {})
             wait_until(lambda: any('"service_waiting"' in p.read_text() for p in (root / "logs").iterdir()))
             assert finish(first) == 0
             time.sleep(0.5)  # the second one takes over the service lock and finds nothing left
@@ -119,7 +119,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
         kill_leftovers(fake_ffmpeg)
     starts = fake_ffmpeg.starts()
     assert len(starts) == 3 and max(s["gleichzeitig"] for s in starts) == 1
-    assert all(not any(".sperre" in fd for fd in s["fds"]) for s in starts)
+    assert all(not any(".storage.lock" in fd for fd in s["fds"]) for s in starts)
     assert sorted(p.name for p in (root / "data/kurs").iterdir()) == ["v0.mp4", "v1.mp4", "v2.mp4"]
     logs = sorted((root / "logs").iterdir())
     assert len(logs) == 2 and all(p.name.startswith("encoding-") for p in logs)
@@ -139,9 +139,9 @@ def test_sigkill_during_ffmpeg_releases_locks(root, fake_ffmpeg, clips):
         # The orphaned fake ffmpeg keeps running but holds no lock descriptor.
         os.kill(fake_ffmpeg.starts()[0]["pid"], 0)
         assert is_free(root, lock.STORAGE) and is_free(root, lock.SERVICE)
-        assert not any(".sperre" in fd for fd in fake_ffmpeg.starts()[0]["fds"])
+        assert not any(".storage.lock" in fd for fd in fake_ffmpeg.starts()[0]["fds"])
         state_now = load_service_state(_Storage(root).storage)
-        assert state_now["versuch"]["auftrag"] == k and state_now["versuch"]["abbruch"] is None
+        assert state_now["attempt"]["job"] == k and state_now["attempt"]["interrupted"] is None
     finally:
         kill_leftovers(fake_ffmpeg)
 
@@ -166,8 +166,8 @@ def test_sigterm_during_ffmpeg(root, fake_ffmpeg, clips):
     assert (root / "state/state.json").read_bytes() == before
     assert _no_temp(root) and not (root / "data/kurs/v.mp4").exists()
     state_now = load_service_state(_Storage(root).storage)
-    assert state_now["versuch"]["auftrag"] == k and state_now["versuch"]["abbruch"] is not None
-    assert state_now["fehlschlaege"] == {} and state_now["wiederholungen"] == {}
+    assert state_now["attempt"]["job"] == k and state_now["attempt"]["interrupted"] is not None
+    assert state_now["failures"] == {} and state_now["retries"] == {}
 
 
 def test_sigterm_on_wait_on_storage_lock(root, fake_ffmpeg, clips):
@@ -185,8 +185,8 @@ def test_sigterm_on_wait_on_storage_lock(root, fake_ffmpeg, clips):
     assert (root / "state/state.json").read_bytes() == before
     assert _no_temp(root) and not (root / "data/kurs/v.mp4").exists()
     state_now = load_service_state(_Storage(root).storage)
-    assert state_now["versuch"]["auftrag"] == k and state_now["versuch"]["abbruch"] is not None
-    assert state_now["fehlschlaege"] == {}
+    assert state_now["attempt"]["job"] == k and state_now["attempt"]["interrupted"] is not None
+    assert state_now["failures"] == {}
 
 
 def test_argument_exit_4_without_log_file(root, fake_ffmpeg):

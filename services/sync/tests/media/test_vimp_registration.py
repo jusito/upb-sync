@@ -56,7 +56,7 @@ def test_format_from_player_page_unchanged_until_v3_without_secret_registration(
     assert prepare(link, net) == (source, 3)
     assert net.register.contains(KEY) and net.register.contains(TOKEN)
     assert not net.register.contains(format_value)
-    with net.client.send('GET', source, kurs=1) as reply:
+    with net.client.send('GET', source, course=1) as reply:
         assert reply.status == 200
     assert [urlsplit(a.path).path for a in net.server.requests] == [
         '/media/embed', '/media/playercomm', f'/getMedium/{KEY}.mp4',
@@ -75,7 +75,7 @@ def test_format_role_does_not_widen_authority_policy(net, tmp_path, format_value
     assert not net.register.contains(format_value)
     state_now = net.state_now()
     with pytest.raises(PolicyRejected) as info:
-        net.client.send('GET', source, kurs=1)
+        net.client.send('GET', source, course=1)
     assert info.value.error == ErrorCode.POLICY_URL
     assert net.state_now() == state_now
 
@@ -121,7 +121,7 @@ def test_short_secrets_and_unknown_values_stay_closed(url, step):
     assert url not in repr(info.value.args)
 
 
-@pytest.mark.parametrize('position', ['medienkey', 'key', 'token', 'unbekannt', 'id'])
+@pytest.mark.parametrize('position', ['medienkey', 'key', 'token', 'unknown', 'id'])
 def test_real_secrets_also_equal_format_further_before_disk_write_protected(net, tmp_path, position):
     secret = 'SyntheticPrivateSecretToProtect'
     if position == 'medienkey':
@@ -129,7 +129,7 @@ def test_real_secrets_also_equal_format_further_before_disk_write_protected(net,
     elif position == 'id':
         url = f'{V}/media/playercomm?' + urlencode({'id':secret, 'token':TOKEN})
     else:
-        name = {'key':'key', 'token':'token', 'unbekannt':'unknown'}[position]
+        name = {'key':'key', 'token':'token', 'unknown':'unknown'}[position]
         url = f'{V}/getMedium/{KEY}.mp4?' + urlencode({'format': secret, name:secret})
     _register(url, net.register)
     assert net.register.contains(secret)

@@ -44,9 +44,9 @@ def vimp(net, tmp_path, monkeypatch):
     return f
 
 
-def route(f, url=None, *, kurs=1, body=None, etag=None, last_modified='Mon, 26 Oct 2026 12:00:00 GMT'):
+def route(f, url=None, *, course=1, body=None, etag=None, last_modified='Mon, 26 Oct 2026 12:00:00 GMT'):
     url = url or f.url
-    f.n.context.remember_link(url, Origin('V1', kurs))
+    f.n.context.remember_link(url, Origin('V1', course))
     u = urlsplit(url)
     f.n.server.routes[('GET', u.hostname, u.path)] = range_route(
         f.body if body is None else body, etag=etag, last_modified=last_modified, **{'Content-Type':'video/mp4'})
@@ -58,25 +58,25 @@ def loader(f, *, dry_run=False):
     return Loader(f.n.client, f.a, load(f.a))
 
 
-def quelle(f, l, url=None, *, kurs=1, cmid=106):
-    return l.load(url or f.url, kurs, f.destination, quellpfad=f'vimp/m{cmid}', resumption=False)
+def source(f, l, url=None, *, course=1, cmid=106):
+    return l.load(url or f.url, course, f.destination, source_path=f'vimp/m{cmid}', resumption=False)
 
 
 def confirmed(f):
     route(f)
     l = loader(f)
-    r = quelle(f, l)
+    r = source(f, l)
     f.a.write(f.destination, b'benign encoded result')
-    l.enter(r, f.destination, kodiert=True)
+    l.enter(r, f.destination, encoded=True)
     l.remove(r)
     f.was_read = 0
-    return load(f.a).dateien[0]
+    return load(f.a).files[0]
 
 
 def legacy_file(f):
     e = confirmed(f)
     state = load(f.a)
-    state.dateien[0] = replace(e, quellidentitaet=_source_identity(f.url))
+    state.files[0] = replace(e, source_identity=_source_identity(f.url))
     save(f.a, state)
     return state
 
@@ -84,9 +84,9 @@ def legacy_file(f):
 def legacy_cache(f):
     route(f)
     l = loader(f)
-    r = quelle(f, l)
+    r = source(f, l)
     state = load(f.a)
-    state.teile[r.entry_key]['quellidentitaet'] = _source_identity(f.url)
+    state.parts[r.entry_key]['source_identity'] = _source_identity(f.url)
     save(f.a, state)
     f.was_read = 0
     return r, state
@@ -109,7 +109,7 @@ def test_real_vimp_video_after_token_change_two_follow_up_runs_without_body_enco
     u = Environment(f.n.client, f.n.context, f.a, f.n.log, f.n.register, False)
     page(f.token)
     assert process([link], u).complete
-    assert encode_jobs(f.a).dateien == {f.destination}
+    assert encode_jobs(f.a).files == {f.destination}
     before = f.destination.read_bytes(), f.destination.stat().st_mtime_ns
     for token in (f.new, secrets.token_hex(16)):
         url = page(token)
@@ -117,8 +117,8 @@ def test_real_vimp_video_after_token_change_two_follow_up_runs_without_body_enco
         state_now = f.n.state_now()
         new = replace(u)
         result = process([link], new)
-        assert result.complete and result.dateien == {f.destination}
-        assert f.was_read == 0 and load(f.a).kodierung == {} and not result.pending
+        assert result.complete and result.files == {f.destination}
+        assert f.was_read == 0 and load(f.a).encoding_jobs == {} and not result.pending
         assert f.n.state_now()[0] - state_now[0] == 3
         assert f.n.server.requests[-1].path == url.removeprefix(V)
         assert f.n.register.contains(token)
@@ -129,27 +129,27 @@ def test_real_vimp_video_after_token_change_two_follow_up_runs_without_body_enco
     assert f.token not in f.n.log._stderr.getvalue()
 
 
-@pytest.mark.parametrize('case', ['key','pfad','format','leerform','unknown','zusaetzlich','reihenfolge','cmid','kurs'])
+@pytest.mark.parametrize('case', ['key','path','format','leerform','unknown','zusaetzlich','reihenfolge','cmid','course'])
 def test_token_exception_preserves_all_other_resource_differences(vimp, case):
     f = vimp
     old = confirmed(f)
     url = f.url.replace(f.token, f.new)
-    kurs, cmid = 1, 106
+    course, cmid = 1, 106
     if case == 'key': url = url.replace('/getMedium/', '/getMedium/anderer-')
-    if case == 'pfad': url = url.replace('.mp4?', '.andere.mp4?')
+    if case == 'path': url = url.replace('.mp4?', '.andere.mp4?')
     if case == 'format': url = url.replace('format=mp4', 'format=source')
     if case == 'leerform': url = url.replace('format=mp4', 'format=')
     if case == 'unknown': url += '&selection=public-alpha'
     if case == 'zusaetzlich': url += '&flag'
     if case == 'reihenfolge': url = url.split('?')[0]+'?token='+f.new+'&format=mp4'
     if case == 'cmid': cmid = 107
-    if case == 'kurs':
-        kurs = 5
-        f.n.context.set_role(kurs, Role.STUDENT)
-    route(f, url, kurs=kurs)
-    r = quelle(f, loader(f), url, kurs=kurs, cmid=cmid)
+    if case == 'course':
+        course = 5
+        f.n.context.set_role(course, Role.STUDENT)
+    route(f, url, course=course)
+    r = source(f, loader(f), url, course=course, cmid=cmid)
     assert not r.unchanged and f.was_read == len(f.body)
-    assert r.quellidentitaet != old.quellidentitaet
+    assert r.source_identity != old.source_identity
     assert f.destination.read_bytes() == b'benign encoded result'
 
 
@@ -168,13 +168,13 @@ def test_ambiguous_or_missing_auth_role_stays_full_uri_bound(vimp, query, reject
     if rejected:
         route(f)
         state_now = f.n.state_now()
-        with pytest.raises(PolicyRejected): quelle(f, loader(f))
+        with pytest.raises(PolicyRejected): source(f, loader(f))
         assert f.n.state_now() == state_now and not (f.a.root/'state').exists()
         return
     confirmed(f)
     url = f.url.replace(f.token, f.new)
     route(f, url)
-    r = quelle(f, loader(f), url)
+    r = source(f, loader(f), url)
     assert not r.unchanged and f.was_read == len(f.body)
 
 
@@ -187,21 +187,21 @@ def test_token_change_on_unchanged_public_rawquery(vimp, query):
     confirmed(f)
     url = f.url.replace(f.token, f.new)
     route(f, url)
-    assert quelle(f, loader(f), url).unchanged and f.was_read == 0
+    assert source(f, loader(f), url).unchanged and f.was_read == 0
     assert f.n.server.requests[-1].path == url.removeprefix(V)
 
 
 def test_legacy_file_proof_lazy_upgrade_then_token_change(vimp):
     f = vimp
     before = legacy_file(f)
-    r = quelle(f, loader(f))
+    r = source(f, loader(f))
     assert r.unchanged and f.was_read == 0
-    updated = load(f.a).dateien[0]
-    assert updated.quellidentitaet != before.dateien[0].quellidentitaet
-    assert updated == replace(before.dateien[0], quellidentitaet=r.quellidentitaet)
+    updated = load(f.a).files[0]
+    assert updated.source_identity != before.files[0].source_identity
+    assert updated == replace(before.files[0], source_identity=r.source_identity)
     url = f.url.replace(f.token, f.new)
     route(f, url)
-    assert quelle(f, loader(f), url).unchanged and f.was_read == 0
+    assert source(f, loader(f), url).unchanged and f.was_read == 0
 
 
 @pytest.mark.parametrize('case', ['token_geaendert','digest_fehlt','validator','lokal','kodiernachweis'])
@@ -210,15 +210,15 @@ def test_legacy_metadata_alone_allow_no_takeover(vimp, case):
     state = legacy_file(f)
     url = f.url
     if case == 'token_geaendert': url = url.replace(f.token, f.new)
-    if case == 'digest_fehlt': state.dateien[0].quellidentitaet = None
-    if case == 'kodiernachweis': state.dateien[0].kodiert = False
+    if case == 'digest_fehlt': state.files[0].source_identity = None
+    if case == 'kodiernachweis': state.files[0].encoded = False
     save(f.a, state)
     if case == 'lokal': f.destination.write_bytes(b'damaged')
     route(f, url, last_modified='Tue, 27 Oct 2026 12:00:00 GMT' if case=='validator' else 'Mon, 26 Oct 2026 12:00:00 GMT')
-    r = quelle(f, loader(f), url)
+    r = source(f, loader(f), url)
     if case == 'kodiernachweis':
-        assert not load(f.a).dateien[0].kodiert
-        assert load(f.a).dateien[0].quellidentitaet == _source_identity(f.url)
+        assert not load(f.a).files[0].encoded
+        assert load(f.a).files[0].source_identity == _source_identity(f.url)
     else:
         assert not r.unchanged and f.was_read == len(f.body)
 
@@ -227,35 +227,35 @@ def test_dry_run_migrates_no_legacy_inventory(vimp):
     f = vimp
     legacy_file(f)
     before = {p:p.read_bytes() for p in f.a.root.rglob('*') if p.is_file() and 'logs' not in p.parts}
-    assert quelle(f, loader(f, dry_run=True)).unchanged
+    assert source(f, loader(f, dry_run=True)).unchanged
     assert f.was_read == 0 and all(p.read_bytes()==b for p,b in before.items())
 
 
 def test_legacy_source_cache_saves_body_without_encoding_proof_and_is_migrated(vimp):
     f = vimp
     r, state = legacy_cache(f)
-    result = quelle(f, loader(f))
+    result = source(f, loader(f))
     assert not result.unchanged and f.was_read == 0 and result.part.read_bytes() == f.body
-    assert load(f.a).teile[r.entry_key]['quellidentitaet'] == result.quellidentitaet
-    assert result.quellidentitaet != state.teile[r.entry_key]['quellidentitaet']
+    assert load(f.a).parts[r.entry_key]['source_identity'] == result.source_identity
+    assert result.source_identity != state.parts[r.entry_key]['source_identity']
     url = f.url.replace(f.token, f.new)
     route(f, url)
-    assert quelle(f, loader(f), url).part.read_bytes() == f.body and f.was_read == 0
+    assert source(f, loader(f), url).part.read_bytes() == f.body and f.was_read == 0
 
 
-@pytest.mark.parametrize('case', ['uri','hash','laenge','version','incomplete'])
+@pytest.mark.parametrize('case', ['uri','hash','length','version','incomplete'])
 def test_legacy_cache_requires_uri_length_hash_and_version(vimp, case):
     f = vimp
     r, state = legacy_cache(f)
     url = f.url
     if case == 'uri': url = url.replace(f.token, f.new)
     if case == 'hash': r.part.write_bytes(b'x'*len(f.body))
-    if case == 'laenge': state.teile[r.entry_key]['laenge'] -= 1
-    if case == 'version': state.teile[r.entry_key]['version']['last_modified'] = 'invalid old version'
-    if case == 'incomplete': state.teile[r.entry_key]['vollstaendig'] = False
+    if case == 'length': state.parts[r.entry_key]['length'] -= 1
+    if case == 'version': state.parts[r.entry_key]['version']['last_modified'] = 'invalid old version'
+    if case == 'incomplete': state.parts[r.entry_key]['complete'] = False
     save(f.a, state)
     route(f, url)
-    result = quelle(f, loader(f), url)
+    result = source(f, loader(f), url)
     assert not result.unchanged and f.was_read == len(f.body)
     assert result.part.read_bytes() == f.body
 
@@ -265,44 +265,44 @@ def test_legacy_cache_secret_check_before_migration(vimp):
     r, state = legacy_cache(f)
     evil = (f.token.encode()+b'x'*len(f.body))[:len(f.body)]
     r.part.write_bytes(evil)
-    state.teile[r.entry_key]['sha256'] = sha256(r.part)
+    state.parts[r.entry_key]['sha256'] = sha256(r.part)
     save(f.a, state)
     before = (f.a.root/'state/state.json').read_bytes()
-    with pytest.raises(SecretInOutput): quelle(f, loader(f))
+    with pytest.raises(SecretInOutput): source(f, loader(f))
     assert not r.part.exists() and f.was_read == 0
     assert (f.a.root/'state/state.json').read_bytes() == before
     assert f.token not in f.n.log._stderr.getvalue()
 
 
-@pytest.mark.parametrize('case', ['mehrdeutig','fremdes_ziel','fremder_quellpfad'])
+@pytest.mark.parametrize('case', ['ambiguous','fremdes_ziel','fremder_quellpfad'])
 def test_partial_proofs_are_not_false_assigned_or_deleted(vimp, case):
     f = vimp
     r, state = legacy_cache(f)
-    if case == 'mehrdeutig':
-        state.teile['f'*16] = dict(state.teile[r.entry_key])
-        f.a.write_part(r.part.with_name('f'*16+'.teil'), [f.body])
-    if case == 'fremdes_ziel': state.teile[r.entry_key]['ziel'] = 'data/anderer-kurs/video.mp4'
-    if case == 'fremder_quellpfad': state.teile[r.entry_key]['quellpfad'] = 'vimp/m107'
+    if case == 'ambiguous':
+        state.parts['f'*16] = dict(state.parts[r.entry_key])
+        f.a.write_part(r.part.with_name('f'*16+'.part'), [f.body])
+    if case == 'fremdes_ziel': state.parts[r.entry_key]['target'] = 'data/anderer-kurs/video.mp4'
+    if case == 'fremder_quellpfad': state.parts[r.entry_key]['source_path'] = 'vimp/m107'
     save(f.a, state)
     before = {p:p.read_bytes() for p in (f.a.root/'state').rglob('*') if p.is_file()}
-    with pytest.raises(MediaError): quelle(f, loader(f))
+    with pytest.raises(MediaError): source(f, loader(f))
     assert all(p.read_bytes()==b for p,b in before.items())
 
 
-@pytest.mark.parametrize('case', ['herkunft','rolle','kurs','host','port','userinfo'])
+@pytest.mark.parametrize('case', ['subsources','role','course','host','port','userinfo'])
 def test_cache_replaces_no_real_policy_release(vimp, case):
     f = vimp
     confirmed(f)
-    url, kurs = f.url, 1
-    if case == 'herkunft': f.n.context._links.clear()
-    if case == 'rolle': f.n.context.set_role(1, Role.TEACHING)
-    if case == 'kurs': kurs = 5
+    url, course = f.url, 1
+    if case == 'subsources': f.n.context._links.clear()
+    if case == 'role': f.n.context.set_role(1, Role.TEACHING)
+    if case == 'course': course = 5
     if case == 'host': url = url.replace('videos.uni-paderborn.de', 'evil.example')
     if case == 'port': url = url.replace('videos.uni-paderborn.de', 'videos.uni-paderborn.de:444')
     if case == 'userinfo': url = url.replace('https://', 'https://user@')
     before = (f.a.root/'state/state.json').read_bytes()
     state_now = f.n.state_now()
-    with pytest.raises(PolicyRejected): quelle(f, loader(f), url, kurs=kurs)
+    with pytest.raises(PolicyRejected): source(f, loader(f), url, course=course)
     assert f.n.state_now() == state_now and f.was_read == 0
     assert (f.a.root/'state/state.json').read_bytes() == before
 
@@ -319,7 +319,7 @@ def test_v3_proof_is_needed_not_only_matching_url(vimp, monkeypatch):
 
     monkeypatch.setattr(f.n.client, 'send', different)
     before = (f.a.root/'state/state.json').read_bytes()
-    with pytest.raises(MediaError): quelle(f, loader(f))
+    with pytest.raises(MediaError): source(f, loader(f))
     assert f.was_read == 0 and (f.a.root/'state/state.json').read_bytes() == before
 
 
@@ -328,7 +328,7 @@ def test_default_port_and_request_form_on_token_change(vimp):
     confirmed(f)
     url = f.url.replace(f.token, f.new).replace('videos.uni-paderborn.de', 'videos.uni-paderborn.de:443')
     route(f, url)
-    assert quelle(f, loader(f), url).unchanged and f.was_read == 0
+    assert source(f, loader(f), url).unchanged and f.was_read == 0
 
 
 def test_changed_format_empty_value_or_unknown_value_stays_bound(vimp):
@@ -338,7 +338,7 @@ def test_changed_format_empty_value_or_unknown_value_stays_bound(vimp):
     for url in (f.url.replace('format&', 'format=&'), f.url.replace('first-value', 'second-value')):
         route(f, url)
         f.was_read = 0
-        assert not quelle(f, loader(f), url).unchanged and f.was_read == len(f.body)
+        assert not source(f, loader(f), url).unchanged and f.was_read == len(f.body)
 
 
 @pytest.mark.parametrize('legacy', [False, True])
@@ -347,16 +347,16 @@ def test_moved_vimp_cache_keeps_key_and_newer_adapterstate(vimp, legacy):
     r, state = legacy_cache(f)
     if not legacy:
         # The first download already delivers the new proof before the fixture resets it.
-        state.teile[r.entry_key]['quellidentitaet'] = r.quellidentitaet
+        state.parts[r.entry_key]['source_identity'] = r.source_identity
     f.destination = f.destination.with_name('verschoben.mp4')
-    state.teile[r.entry_key]['ziel'] = str(f.destination.relative_to(f.a.root))
-    state.kurse['1'] = {'semester':'WS2026-27'}
-    state.abrufe['panda-monatsansicht'] = {'abgerufen':'2026-10-28T10:00:00Z'}
+    state.parts[r.entry_key]['target'] = str(f.destination.relative_to(f.a.root))
+    state.courses['1'] = {'semester':'WS2026-27'}
+    state.fetches['panda-month-view'] = {'fetched':'2026-10-28T10:00:00Z'}
     save(f.a, state)
     url = f.url if legacy else f.url.replace(f.token, f.new)
     route(f, url)
-    result = quelle(f, loader(f), url)
+    result = source(f, loader(f), url)
     assert result.entry_key == r.entry_key and result.part == r.part and f.was_read == 0
     afterwards = load(f.a)
-    assert afterwards.kurse == state.kurse and afterwards.abrufe == state.abrufe
-    assert afterwards.teile[r.entry_key]['ziel'] == state.teile[r.entry_key]['ziel']
+    assert afterwards.courses == state.courses and afterwards.fetches == state.fetches
+    assert afterwards.parts[r.entry_key]['target'] == state.parts[r.entry_key]['target']

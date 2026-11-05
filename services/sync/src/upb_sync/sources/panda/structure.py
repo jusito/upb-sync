@@ -27,7 +27,7 @@ class Activity:
 
 @dataclass(frozen=True)
 class Structure:
-    kurs: int
+    course: int
     editmode: bool
     topics: tuple[Topic, ...]
     activities: tuple[Activity, ...]
@@ -41,11 +41,11 @@ def _id(val):
     return int(val)
 
 
-def structure_of(unparsed, kurs):
+def structure_of(unparsed, course):
     try:
         if isinstance(unparsed, str):
             unparsed = json.loads(unparsed)
-        if _id(unparsed["course"]["id"]) != kurs or type(unparsed["course"]["editmode"]) is not bool:
+        if _id(unparsed["course"]["id"]) != course or type(unparsed["course"]["editmode"]) is not bool:
             raise ValueError
         sections = {_id(s["id"]): s for s in unparsed["section"]}
         cms = {_id(c["id"]): c for c in unparsed["cm"]}
@@ -105,7 +105,7 @@ def structure_of(unparsed, kurs):
             visit(sid, position)
         if visited != set(sections):
             raise ValueError
-        return Structure(kurs, unparsed["course"]["editmode"], tuple(topics), tuple(activities),
+        return Structure(course, unparsed["course"]["editmode"], tuple(topics), tuple(activities),
                         {i: c["module"] for i, c in cms.items()}, frozenset(visible))
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise PandaError(ErrorCode.STRUCTURE_DEVIATION) from None

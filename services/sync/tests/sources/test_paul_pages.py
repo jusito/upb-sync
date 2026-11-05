@@ -6,7 +6,7 @@ F=FIXTURES/'paul'
 
 def test_exams_and_semester_choice_without_action_links():
     r=exams((F/'pruefungen.html').read_text())
-    assert len(r.exams)==8 and len({x.lv_nummer for x in r.exams})==6
+    assert len(r.exams)==8 and len({x.paul_course_number for x in r.exams})==6
     assert sum(x.begin is None for x in r.exams)==4
     assert len(r.semester)>=2 and sum(s.chosen for s in r.semester)==1
     assert all(x not in repr(r) for x in ('REGEXAM','EXAMUNREG','EXAMDETAILS','COURSEDETAILS','href'))

@@ -56,8 +56,8 @@ def base(k: Context) -> None:
     k.set_role(1, Role.STUDENT)
     k.set_role(2, Role.TEACHING)
     k.set_role(3, Role.UNCLEAR)
-    for cmid, typ in MODULE_COURSE1.items():
-        k.assign_cm(cmid, 1, typ)
+    for cmid, type in MODULE_COURSE1.items():
+        k.assign_cm(cmid, 1, type)
     k.assign_cm(201, 2, "forum")
     k.assign_cm(205, 2, "assign")
     k.assign_cm(401, 4, "quiz")
@@ -66,19 +66,19 @@ def base(k: Context) -> None:
     k.set_preferences(useexperimentalui="0", displaymode="1")
     k.set_paul_session(SESSION)
     k.bind_a4(A4_URL)
-    k.remember_link(P7_URL, Origin(rule="P4", kurs=1))
-    k.remember_link(P7_URL_COURSE2, Origin(rule="P4", kurs=2))
+    k.remember_link(P7_URL, Origin(rule="P4", course=1))
+    k.remember_link(P7_URL_COURSE2, Origin(rule="P4", course=2))
     k.remember_link(P7_URL_WITHOUT_COURSE, Origin(rule="P11"))
-    k.remember_link(P7_URL_FEEDBACK, Origin(rule="P5", kurs=1))
-    k.remember_link(V1_URL, Origin(rule="P5", kurs=1))
-    k.remember_link(V1_URL_FOREIGN, Origin(rule="P5", kurs=1))
-    k.remember_link(V2_URL, Origin(rule="V1", kurs=1))
-    k.remember_link(V3_URL, Origin(rule="V2", kurs=1))
-    k.remember_link(V3_URL_DIFFERENT, Origin(rule="V1", kurs=1))
-    k.remember_link(P7_URL_FROM_P3, Origin(rule="P3", kurs=1))
+    k.remember_link(P7_URL_FEEDBACK, Origin(rule="P5", course=1))
+    k.remember_link(V1_URL, Origin(rule="P5", course=1))
+    k.remember_link(V1_URL_FOREIGN, Origin(rule="P5", course=1))
+    k.remember_link(V2_URL, Origin(rule="V1", course=1))
+    k.remember_link(V3_URL, Origin(rule="V2", course=1))
+    k.remember_link(V3_URL_DIFFERENT, Origin(rule="V1", course=1))
+    k.remember_link(P7_URL_FROM_P3, Origin(rule="P3", course=1))
     k.remember_link(C7_URL, Origin(rule="C5"))
-    k.remember_link(YT_LINK, Origin(rule="P5", kurs=1))
-    k.remember_link(YT_EMBED_TEACHING, Origin(rule="P5", kurs=2))
+    k.remember_link(YT_LINK, Origin(rule="P5", course=1))
+    k.remember_link(YT_EMBED_TEACHING, Origin(rule="P5", course=2))
 
 
 def redirect_from(rule: str) -> Provenance:
@@ -96,7 +96,7 @@ class Case:
     json: object = None
     unparsed: bytes | None = None  # Body as raw bytes (application/json), e.g. with duplicate keys
     headers: dict = field(default_factory=dict)
-    kurs: int | None = None
+    course: int | None = None
     provenance: Provenance | None = None
     preparation: Callable[[Context], object] | None = None
     error: F | None = None
@@ -125,23 +125,23 @@ def batch(*elements, info=None, index=None):
 
 
 def ytdlp(k: Context):
-    return k.start_ytdlp(YT_LINK, kurs=1)
+    return k.start_ytdlp(YT_LINK, course=1)
 
 
 def ytdlp_with_medium(video=VIDEO_A, stop=False, restart=False):
     def preparation(k: Context):
-        call = k.start_ytdlp(YT_LINK, kurs=1)
+        call = k.start_ytdlp(YT_LINK, course=1)
         k.remember_link(GV_URL, Origin(rule="Y2", call=call.id, video=video))
         if stop or restart:
             k.stop_ytdlp(call)
         if restart:
-            k.start_ytdlp(YT_LINK, kurs=1)
+            k.start_ytdlp(YT_LINK, course=1)
 
     return preparation
 
 
-def recorded(rule, kurs=None):
-    return lambda k: k.record(rule, kurs)
+def recorded(rule, course=None):
+    return lambda k: k.record(rule, course)
 
 
 def aborted(error):
@@ -185,9 +185,9 @@ P11_REJECTED = [
 ]
 
 
-def _check_updates(kurs, *cmids):
+def _check_updates(course, *cmids):
     return ("core_course_check_updates", {
-        "courseid": kurs, "tocheck": [{"contextlevel": "module", "id": c, "since": 0} for c in cmids],
+        "courseid": course, "tocheck": [{"contextlevel": "module", "id": c, "since": 0} for c in cmids],
         "filter": ["configuration"]})
 
 
@@ -195,7 +195,7 @@ def _p11_cases():
     cases = []
     for name, args in P11_ALLOWED:
         url, body = batch((name, args))
-        cases.append(ok(f"P11 {name}", "P11", "POST", url, json=body, kurs=1 if name == "mod_forum_get_discussion_posts" else None))
+        cases.append(ok(f"P11 {name}", "P11", "POST", url, json=body, course=1 if name == "mod_forum_get_discussion_posts" else None))
     url, body = batch(("core_course_get_enrolled_courses_by_timeline_classification",
                        {"classification": "allincludinghidden", "limit": 50, "offset": 0}))
     cases.append(ok("P11 Timeline allincludinghidden (D53)", "P11", "POST", url, json=body))
@@ -206,14 +206,14 @@ def _p11_cases():
     cases.append(ok("P11 Batch aus zwei erlaubten", "P11", "POST", url, json=body))
     url, body = batch(_check_updates(4, 401, 402))
     cases.append(ok("P11 check_updates quiz und assign des Kurses", "P11", "POST", url, json=body))
-    for name, kurs, cmids in (
+    for name, course, cmids in (
         ("unbekanntes Modul", 4, (401, 999)),
         ("Modul aus anderem Kurs", 4, (401, 105)),
         ("Modul vom Typ resource", 1, (105, 101)),
         ("Modul vom Typ forum", 2, (201,)),
         ("Kurs passt nicht", 1, (401,)),
     ):
-        url, body = batch(_check_updates(kurs, *cmids))
+        url, body = batch(_check_updates(course, *cmids))
         cases.append(no(f"P11 check_updates {name}", "P11", F.COURSE_ATTRIBUTION, "POST", url, json=body))
     for name, args in P11_REJECTED:
         url, body = batch((name, args))
@@ -232,7 +232,7 @@ def _p11_cases():
     cases.append(no("P11 ohne sesskey", "P11", F.PARAMETER_MISSING, "POST", url.replace(f"sesskey={SESSKEY}&", ""), json=body))
     cases.append(no("P11 GET", "P11", F.POLICY_METHOD, "GET", url))
     url, body = batch(("mod_forum_get_discussion_posts", P11_ALLOWED[4][1]))
-    cases.append(no("P11 Forumbeiträge Kurs lehrend", "P11", F.ROLE_MISSING, "POST", url, json=body, kurs=2))
+    cases.append(no("P11 Forumbeiträge Kurs lehrend", "P11", F.ROLE_MISSING, "POST", url, json=body, course=2))
     cases.append(no("P11 Forumbeiträge ohne Kurs", "P11", F.COURSE_ATTRIBUTION, "POST", url, json=body))
     url, body = batch(("core_calendar_get_calendar_upcoming_view", {"courseid": 2}))
     cases.append(no("P11 Kalender Kurs lehrend", "P11", F.ROLE_MISSING, "POST", url, json=body))
@@ -288,10 +288,10 @@ CASES: list[Case] = [
     no("http statt https", "P3", F.POLICY_SCHEMA, "GET", "http://panda.uni-paderborn.de/my/courses.php"),
     no("Port 8443", "P3", F.POLICY_PORT, "GET", "https://panda.uni-paderborn.de:8443/my/courses.php"),
     ok("Port 443 ausgeschrieben", "P3", "GET", "https://panda.uni-paderborn.de:443/my/courses.php"),
-    ok("Port 443 mit Herkunft", "P7", "GET", P7_URL.replace("panda.uni-paderborn.de", "panda.uni-paderborn.de:443"), kurs=1),
+    ok("Port 443 mit Herkunft", "P7", "GET", P7_URL.replace("panda.uni-paderborn.de", "panda.uni-paderborn.de:443"), course=1),
     no("Port 443 mit Großschreibung", "P3", F.POLICY_URL, "GET", "https://PANDA.uni-paderborn.de:443/my/courses.php"),
     ok("Fragment wird nicht gesendet", "P3", "GET", "https://panda.uni-paderborn.de/my/courses.php#inhalt"),
-    ok("P7 mit Fragment aus Herkunft ohne Fragment", "P7", "GET", P7_URL + "#page=2", kurs=1),
+    ok("P7 mit Fragment aus Herkunft ohne Fragment", "P7", "GET", P7_URL + "#page=2", course=1),
     no("IP-Adresse", None, F.POLICY_HOST, "GET", "https://131.234.0.1/my/courses.php"),
     no("Zugangsdaten in URL", "P3", F.POLICY_URL, "GET", "https://nutzer@panda.uni-paderborn.de/my/courses.php"),
     no("Label-Trick evilgooglevideo", None, F.POLICY_HOST, "GET", "https://evilgooglevideo.com/videoplayback?id=1", preparation=ytdlp),
@@ -301,27 +301,27 @@ CASES: list[Case] = [
     no("kein Fallback upb.de", None, F.POLICY_HOST, "GET", "https://panda.upb.de/my/courses.php"),
     no("fremder Host", None, F.POLICY_HOST, "GET", "https://example.org/"),
     # §1.2 methods
-    no("PUT auf P4", "P4", F.POLICY_METHOD, "PUT", f"{P}/course/view.php?id=1", kurs=1),
-    no("HEAD auf P4", "P4", F.POLICY_METHOD, "HEAD", f"{P}/course/view.php?id=1", kurs=1),
-    no("DELETE auf P4", "P4", F.POLICY_METHOD, "DELETE", f"{P}/course/view.php?id=1", kurs=1),
-    no("POST auf P4", "P4", F.POLICY_METHOD, "POST", f"{P}/course/view.php?id=1", kurs=1),
+    no("PUT auf P4", "P4", F.POLICY_METHOD, "PUT", f"{P}/course/view.php?id=1", course=1),
+    no("HEAD auf P4", "P4", F.POLICY_METHOD, "HEAD", f"{P}/course/view.php?id=1", course=1),
+    no("DELETE auf P4", "P4", F.POLICY_METHOD, "DELETE", f"{P}/course/view.php?id=1", course=1),
+    no("POST auf P4", "P4", F.POLICY_METHOD, "POST", f"{P}/course/view.php?id=1", course=1),
     # §1.3 path
     no("Pfad mit ..", "P3", F.POLICY_URL, "GET", f"{P}/course/../my/courses.php"),
     no("Pfad mit //", None, F.POLICY_PATH, "GET", f"{P}//my/courses.php"),
     no("Pfad %2e%2e", None, F.POLICY_PATH, "GET", f"{P}/%2e%2e/my/courses.php"),
     no("Prozentkodierung außerhalb pluginfile", None, F.POLICY_PATH, "GET", f"{P}/my/cour%73es.php"),
-    no("pluginfile mit kodiertem ..", "P7", F.POLICY_PATH, "GET", f"{P}/pluginfile.php/55/mod_resource/content/%2e%2e/x.pdf", kurs=1),
-    ok("P7 kodierter Dateiname", "P7", "GET", P7_URL, kurs=1),
+    no("pluginfile mit kodiertem ..", "P7", F.POLICY_PATH, "GET", f"{P}/pluginfile.php/55/mod_resource/content/%2e%2e/x.pdf", course=1),
+    ok("P7 kodierter Dateiname", "P7", "GET", P7_URL, course=1),
     # §1.4 Parameter
-    no("P4 unbekannter Parameter", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/view.php?id=1&foo=2", kurs=1),
-    no("P4 doppelter Parameter", "P4", F.PARAMETER_DUPLICATE, "GET", f"{P}/course/view.php?id=1&id=1", kurs=1),
-    no("P4 Pflicht fehlt", "P4", F.PARAMETER_MISSING, "GET", f"{P}/course/view.php", kurs=1),
-    no("P4 falscher Typ", "P4", F.PARAMETER_VALUE, "GET", f"{P}/course/view.php?id=abc", kurs=1),
-    no("P4 Array-Name", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/view.php?id=1&id[]=2", kurs=1),
+    no("P4 unbekannter Parameter", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/view.php?id=1&foo=2", course=1),
+    no("P4 doppelter Parameter", "P4", F.PARAMETER_DUPLICATE, "GET", f"{P}/course/view.php?id=1&id=1", course=1),
+    no("P4 Pflicht fehlt", "P4", F.PARAMETER_MISSING, "GET", f"{P}/course/view.php", course=1),
+    no("P4 falscher Typ", "P4", F.PARAMETER_VALUE, "GET", f"{P}/course/view.php?id=abc", course=1),
+    no("P4 Array-Name", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/view.php?id=1&id[]=2", course=1),
     no("P2 Name in Query und Body", "P2", F.PARAMETER_CONFLICT, "POST", f"{P}/login/index.php?username=nutzer", form=_p2_form()),
     no("P9 doppelt im Body", "P9", F.PARAMETER_DUPLICATE, "POST", f"{P}/calendar/export.php", form={**P9_FORM, "export": ["Export", "Export"]}),
     # §1.5 sesskey
-    no("sesskey in Query von P4", "P4", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&sesskey={SESSKEY}", kurs=1),
+    no("sesskey in Query von P4", "P4", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&sesskey={SESSKEY}", course=1),
     no("sesskey in GET P8", "P8", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/calendar/export.php?sesskey={SESSKEY}"),
     # §1.8 cookies and Authorization to Y
     no("Cookie an Y1", "Y1", F.HEADER_INADMISSIBLE, "GET", YT_LINK, headers={"Cookie": "SID=" + secrets.token_hex(8)}, preparation=ytdlp),
@@ -333,13 +333,13 @@ CASES: list[Case] = [
     no("Host-Header mit Port", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Host": "panda.uni-paderborn.de:8443"}),
     no("Host-Header an Y1", "Y1", F.HEADER_INADMISSIBLE, "GET", YT_LINK, headers={"Host": "example.org"}, preparation=ytdlp),
     no("Host-Header an Y3", "Y3", F.HEADER_INADMISSIBLE, "GET", GV_URL, headers={"Host": "rr9---sn-x.googlevideo.com"}, preparation=ytdlp_with_medium()),
-    no("Range an P4", "P4", F.HEADER_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1", headers={"Range": "bytes=0-"}, kurs=1),
+    no("Range an P4", "P4", F.HEADER_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1", headers={"Range": "bytes=0-"}, course=1),
     # §1.11 lang
-    no("lang in Query", "P4", F.LANG_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&lang=en", kurs=1),
-    no("LANG in Query", "P4", F.LANG_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&LANG=en", kurs=1),
+    no("lang in Query", "P4", F.LANG_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&lang=en", course=1),
+    no("LANG in Query", "P4", F.LANG_INADMISSIBLE, "GET", f"{P}/course/view.php?id=1&LANG=en", course=1),
     no("lang im Body", "P2", F.LANG_INADMISSIBLE, "POST", f"{P}/login/index.php", form=_p2_form(lang="en")),
     no("lang bei Y1", "Y1", F.LANG_INADMISSIBLE, "GET", f"{YT_LINK}&lang=en", preparation=ytdlp),
-    no("lang bei P13", "P13", F.LANG_INADMISSIBLE, "GET", f"{P}/grade/report/user/index.php?id=1&lang=en", kurs=1),
+    no("lang bei P13", "P13", F.LANG_INADMISSIBLE, "GET", f"{P}/grade/report/user/index.php?id=1&lang=en", course=1),
     # P1–P4, P8, W1, W2
     ok("P1 Loginseite", "P1", "GET", f"{P}/login/index.php"),
     no("P1 Zusatzparameter", "P1", F.PARAMETER_UNKNOWN, "GET", f"{P}/login/index.php?foo=1"),
@@ -353,11 +353,11 @@ CASES: list[Case] = [
     no("P3 Zusatzparameter", "P3", F.PARAMETER_UNKNOWN, "GET", f"{P}/my/courses.php?x=1"),
     no("P3 nach Loginfehlschlag", "P3", F.RUN_HALTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.LOGIN_FAILED)),
     no("P3 nach Passwortablauf", "P3", F.RUN_HALTED, "GET", f"{P}/my/courses.php", preparation=aborted(F.PASSWORD_EXPIRED)),
-    ok("P4 Kursseite", "P4", "GET", f"{P}/course/view.php?id=1", kurs=1),
-    no("P4 Kurs lehrend", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=2", kurs=2),
-    no("P4 Kurs unklar", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=3", kurs=3),
-    no("P4 Kurs ohne Rolle", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=4", kurs=4),
-    no("P4 id passt nicht zum Kurs", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/view.php?id=2", kurs=1),
+    ok("P4 Kursseite", "P4", "GET", f"{P}/course/view.php?id=1", course=1),
+    no("P4 Kurs lehrend", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=2", course=2),
+    no("P4 Kurs unklar", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=3", course=3),
+    no("P4 Kurs ohne Rolle", "P4", F.ROLE_MISSING, "GET", f"{P}/course/view.php?id=4", course=4),
+    no("P4 id passt nicht zum Kurs", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/view.php?id=2", course=1),
     no("P4 ohne Kurs", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/view.php?id=1"),
     ok("P8 Exportseite", "P8", "GET", f"{P}/calendar/export.php"),
     no("P8 Zusatzparameter", "P8", F.PARAMETER_UNKNOWN, "GET", f"{P}/calendar/export.php?x=1"),
@@ -368,55 +368,55 @@ CASES: list[Case] = [
     no("W2 falscher Pfad", None, F.POLICY_NO_RULE, "GET", f"{W}/studium/paul-info/fristen-und-termine/x"),
     no("W2 POST", "W2", F.POLICY_METHOD, "POST", f"{W}/studium/paul-info/fristen-und-termine"),
     # P5, S6, N-27
-    ok("P5 resource redirect=1", "P5", "GET", f"{P}/mod/resource/view.php?id=101&redirect=1", kurs=1),
-    ok("P5 resource", "P5", "GET", f"{P}/mod/resource/view.php?id=101", kurs=1),
-    ok("P5 folder", "P5", "GET", f"{P}/mod/folder/view.php?id=102", kurs=1),
-    ok("P5 page", "P5", "GET", f"{P}/mod/page/view.php?id=103", kurs=1),
-    ok("P5 url", "P5", "GET", f"{P}/mod/url/view.php?id=104", kurs=1),
-    ok("P5 assign mit A1", "P5", "GET", f"{P}/mod/assign/view.php?id=105", kurs=1),
-    ok("P5 vimp", "P5", "GET", f"{P}/mod/vimp/view.php?id=106", kurs=1),
-    no("P5 assign ohne A1", "P5", F.A1_MISSING, "GET", f"{P}/mod/assign/view.php?id=108", kurs=1),
-    no("P5 assign mit action", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/assign/view.php?id=105&action=editsubmission", kurs=1),
-    no("P5 assign Abgabekommentare", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/assign/view.php?id=105&action=viewpluginassignsubmission&nonjscomment=1", kurs=1),
-    no("P5 quiz gesperrt", "P5", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/view.php?id=109", kurs=1),
-    no("P5 workshop gesperrt", "P5", F.BLOCKED_N27, "GET", f"{P}/mod/workshop/view.php?id=110", kurs=1),
-    no("P5 vimp mit Zusatzparameter", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/vimp/view.php?id=106&x=1", kurs=1),
-    no("P5 folder mit redirect", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/folder/view.php?id=102&redirect=1", kurs=1),
-    no("P5 resource Kurs lehrend", "P5", F.ROLE_MISSING, "GET", f"{P}/mod/resource/view.php?id=201", kurs=2),
-    no("P5 cm aus anderem Kurs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/resource/view.php?id=201", kurs=1),
-    no("P5 unbekannter Modultyp", None, F.POLICY_NO_RULE, "GET", f"{P}/mod/lesson/view.php?id=101", kurs=1),
+    ok("P5 resource redirect=1", "P5", "GET", f"{P}/mod/resource/view.php?id=101&redirect=1", course=1),
+    ok("P5 resource", "P5", "GET", f"{P}/mod/resource/view.php?id=101", course=1),
+    ok("P5 folder", "P5", "GET", f"{P}/mod/folder/view.php?id=102", course=1),
+    ok("P5 page", "P5", "GET", f"{P}/mod/page/view.php?id=103", course=1),
+    ok("P5 url", "P5", "GET", f"{P}/mod/url/view.php?id=104", course=1),
+    ok("P5 assign mit A1", "P5", "GET", f"{P}/mod/assign/view.php?id=105", course=1),
+    ok("P5 vimp", "P5", "GET", f"{P}/mod/vimp/view.php?id=106", course=1),
+    no("P5 assign ohne A1", "P5", F.A1_MISSING, "GET", f"{P}/mod/assign/view.php?id=108", course=1),
+    no("P5 assign mit action", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/assign/view.php?id=105&action=editsubmission", course=1),
+    no("P5 assign Abgabekommentare", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/assign/view.php?id=105&action=viewpluginassignsubmission&nonjscomment=1", course=1),
+    no("P5 quiz gesperrt", "P5", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/view.php?id=109", course=1),
+    no("P5 workshop gesperrt", "P5", F.BLOCKED_N27, "GET", f"{P}/mod/workshop/view.php?id=110", course=1),
+    no("P5 vimp mit Zusatzparameter", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/vimp/view.php?id=106&x=1", course=1),
+    no("P5 folder mit redirect", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/folder/view.php?id=102&redirect=1", course=1),
+    no("P5 resource Kurs lehrend", "P5", F.ROLE_MISSING, "GET", f"{P}/mod/resource/view.php?id=201", course=2),
+    no("P5 cm aus anderem Kurs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/resource/view.php?id=201", course=1),
+    no("P5 unbekannter Modultyp", None, F.POLICY_NO_RULE, "GET", f"{P}/mod/lesson/view.php?id=101", course=1),
     # P6, S2 (T-04) and course binding
-    ok("P6 Präferenzen (0, 1)", "P6", "GET", f"{P}/mod/forum/view.php?id=107", kurs=1),
-    ok("P6 mit Seite", "P6", "GET", f"{P}/mod/forum/view.php?id=107&p=2", kurs=1),
-    no("P6 Präferenzen (1, 1)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", kurs=1, preparation=preference("1", "1")),
-    no("P6 Präferenzen (0, 4)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", kurs=1, preparation=preference("0", "4")),
-    no("P6 Präferenzen (1, 4)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", kurs=1, preparation=preference("1", "4")),
+    ok("P6 Präferenzen (0, 1)", "P6", "GET", f"{P}/mod/forum/view.php?id=107", course=1),
+    ok("P6 mit Seite", "P6", "GET", f"{P}/mod/forum/view.php?id=107&p=2", course=1),
+    no("P6 Präferenzen (1, 1)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", course=1, preparation=preference("1", "1")),
+    no("P6 Präferenzen (0, 4)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", course=1, preparation=preference("0", "4")),
+    no("P6 Präferenzen (1, 4)", "P6", F.FORUM_PREFERENCE, "GET", f"{P}/mod/forum/view.php?id=107", course=1, preparation=preference("1", "4")),
     *[
-        no(f"P6 mit {name}", "P6", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/forum/view.php?id=107&{name}=1", kurs=1)
+        no(f"P6 mit {name}", "P6", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/forum/view.php?id=107&{name}=1", course=1)
         for name in ("mode", "o", "s", "f", "page", "search", "showall")
     ],
-    no("P6 negative Seite", "P6", F.PARAMETER_VALUE, "GET", f"{P}/mod/forum/view.php?id=107&p=-1", kurs=1),
+    no("P6 negative Seite", "P6", F.PARAMETER_VALUE, "GET", f"{P}/mod/forum/view.php?id=107&p=-1", course=1),
     no("discuss.php", None, F.POLICY_FORBIDDEN, "GET", f"{P}/mod/forum/discuss.php?d=9"),
-    no("P6 Forum aus Kurs 2 mit kurs=1", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=201", kurs=1),
-    no("P6 Forum ohne Zuordnung", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=999", kurs=1),
-    no("P6 Kurs lehrend", "P6", F.ROLE_MISSING, "GET", f"{P}/mod/forum/view.php?id=201", kurs=2),
+    no("P6 Forum aus Kurs 2 mit kurs=1", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=201", course=1),
+    no("P6 Forum ohne Zuordnung", "P6", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/forum/view.php?id=999", course=1),
+    no("P6 Kurs lehrend", "P6", F.ROLE_MISSING, "GET", f"{P}/mod/forum/view.php?id=201", course=2),
     # P7, course binding
-    ok("P7 mit Range", "P7", "GET", P7_URL, kurs=1, headers={"Range": "bytes=100-"}),
-    ok("P7 Link aus P3-Antwort", "P7", "GET", P7_URL_FROM_P3, kurs=1),
+    ok("P7 mit Range", "P7", "GET", P7_URL, course=1, headers={"Range": "bytes=100-"}),
+    ok("P7 Link aus P3-Antwort", "P7", "GET", P7_URL_FROM_P3, course=1),
     *[
-        no(f"P7 Herkunft mit Regel {rule!r}", "P7", F.ORIGIN_MISSING, "GET", P7_URL_ORIGIN_CHECK, kurs=1,
-             preparation=lambda k, rule=rule: k.remember_link(P7_URL_ORIGIN_CHECK, Origin(rule=rule, kurs=1)))
+        no(f"P7 Herkunft mit Regel {rule!r}", "P7", F.ORIGIN_MISSING, "GET", P7_URL_ORIGIN_CHECK, course=1,
+             preparation=lambda k, rule=rule: k.remember_link(P7_URL_ORIGIN_CHECK, Origin(rule=rule, course=1)))
         for rule in (None, "X99", "P12", "C6")
     ],
-    ok("P7 forcedownload", "P7", "GET", P7_URL + "?forcedownload=1", kurs=1, preparation=lambda k: k.remember_link(P7_URL + "?forcedownload=1", Origin(rule="P5", kurs=1))),
-    no("P7 nur aus Kurs lehrend gemerkt", "P7", F.ROLE_MISSING, "GET", P7_URL_COURSE2, kurs=2),
-    no("P7 nur aus Kurs unklar gemerkt", "P7", F.ROLE_MISSING, "GET", P7_URL_COURSE2, kurs=3, preparation=lambda k: k.remember_link(P7_URL_COURSE2, Origin(rule="P4", kurs=3))),
-    no("P7 mit anderem Kurs angefragt", "P7", F.ORIGIN_MISSING, "GET", P7_URL_COURSE2, kurs=1),
-    no("P7 Link ohne Kurs", "P7", F.ORIGIN_MISSING, "GET", P7_URL_WITHOUT_COURSE, kurs=1),
+    ok("P7 forcedownload", "P7", "GET", P7_URL + "?forcedownload=1", course=1, preparation=lambda k: k.remember_link(P7_URL + "?forcedownload=1", Origin(rule="P5", course=1))),
+    no("P7 nur aus Kurs lehrend gemerkt", "P7", F.ROLE_MISSING, "GET", P7_URL_COURSE2, course=2),
+    no("P7 nur aus Kurs unklar gemerkt", "P7", F.ROLE_MISSING, "GET", P7_URL_COURSE2, course=3, preparation=lambda k: k.remember_link(P7_URL_COURSE2, Origin(rule="P4", course=3))),
+    no("P7 mit anderem Kurs angefragt", "P7", F.ORIGIN_MISSING, "GET", P7_URL_COURSE2, course=1),
+    no("P7 Link ohne Kurs", "P7", F.ORIGIN_MISSING, "GET", P7_URL_WITHOUT_COURSE, course=1),
     no("P7 Link ohne Kurs, ohne kurs-Angabe", "P7", F.COURSE_ATTRIBUTION, "GET", P7_URL_WITHOUT_COURSE),
-    no("P7 ohne Herkunft", "P7", F.ORIGIN_MISSING, "GET", f"{P}/pluginfile.php/55/mod_resource/content/0/anders.pdf", kurs=1),
-    no("P7 assignfeedback_editpdf", "P7", F.POLICY_PATH, "GET", P7_URL_FEEDBACK, kurs=1),
-    no("P7 Zusatzparameter", "P7", F.PARAMETER_UNKNOWN, "GET", P7_URL + "?x=1", kurs=1),
+    no("P7 ohne Herkunft", "P7", F.ORIGIN_MISSING, "GET", f"{P}/pluginfile.php/55/mod_resource/content/0/anders.pdf", course=1),
+    no("P7 assignfeedback_editpdf", "P7", F.POLICY_PATH, "GET", P7_URL_FEEDBACK, course=1),
+    no("P7 Zusatzparameter", "P7", F.PARAMETER_UNKNOWN, "GET", P7_URL + "?x=1", course=1),
     # P9, P10
     ok("P9 exakter Body", "P9", "POST", f"{P}/calendar/export.php", form=P9_FORM),
     no("P9 Zusatzfeld", "P9", F.PARAMETER_UNKNOWN, "POST", f"{P}/calendar/export.php", form={**P9_FORM, "events[exportevents]": "all", "generateurl": "1"}),
@@ -440,16 +440,16 @@ CASES: list[Case] = [
     no("Y2 doppelter Schlüssel videoId", "Y2", F.BODY_INVALID, "POST", f"{YT}/youtubei/v1/player",
          unparsed=f'{{"videoId":"{VIDEO_B}","videoId":"{VIDEO_A}"}}'.encode(), preparation=ytdlp),
     # P12, C6 blocked
-    no("P12 gesperrt", "P12", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", kurs=1),
+    no("P12 gesperrt", "P12", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", course=1),
     no("C6 gesperrt", "C6", F.BLOCKED_O6, "GET", paul("COURSEDETAILS", "000434")),
     # P13, S6
-    ok("P13 nur id", "P13", "GET", f"{P}/grade/report/user/index.php?id=1", kurs=1),
-    ok("P13 vor der Rolle", "P13", "GET", f"{P}/grade/report/user/index.php?id=4", kurs=4),
-    no("P13 vor der Rolle zum zweiten Mal", "P13", F.ROLE_MISSING, "GET", f"{P}/grade/report/user/index.php?id=4", kurs=4, preparation=recorded("P13", 4)),
-    no("P13 Kurs lehrend", "P13", F.ROLE_MISSING, "GET", f"{P}/grade/report/user/index.php?id=2", kurs=2),
-    no("P13 userview", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&userview=1", kurs=1),
-    no("P13 userid", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&userid=3", kurs=1),
-    no("P13 group", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&group=3", kurs=1),
+    ok("P13 nur id", "P13", "GET", f"{P}/grade/report/user/index.php?id=1", course=1),
+    ok("P13 vor der Rolle", "P13", "GET", f"{P}/grade/report/user/index.php?id=4", course=4),
+    no("P13 vor der Rolle zum zweiten Mal", "P13", F.ROLE_MISSING, "GET", f"{P}/grade/report/user/index.php?id=4", course=4, preparation=recorded("P13", 4)),
+    no("P13 Kurs lehrend", "P13", F.ROLE_MISSING, "GET", f"{P}/grade/report/user/index.php?id=2", course=2),
+    no("P13 userview", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&userview=1", course=1),
+    no("P13 userid", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&userid=3", course=1),
+    no("P13 group", "P13", F.PARAMETER_UNKNOWN, "GET", f"{P}/grade/report/user/index.php?id=1&group=3", course=1),
     no("grade/report/overview", None, F.POLICY_FORBIDDEN, "GET", f"{P}/grade/report/overview/index.php?id=1"),
     no("grade/report/index.php", None, F.POLICY_FORBIDDEN, "GET", f"{P}/grade/report/index.php?id=1"),
     # Prohibition list §2.1
@@ -469,17 +469,17 @@ CASES: list[Case] = [
     ],
     no("POST review.php", "P12", F.BLOCKED_D42, "POST", f"{P}/mod/quiz/review.php?attempt=5&cmid=109"),
     # V1–V3
-    ok("V1 aus P5-vimp", "V1", "GET", V1_URL, kurs=1),
-    ok("V2 aus V1", "V2", "GET", V2_URL, kurs=1),
-    ok("V3 aus V2 mit Range", "V3", "GET", V3_URL, kurs=1, headers={"Range": "bytes=0-"}),
-    ok("V3 unverändert mit weiterem Parameter", "V3", "GET", V3_URL_DIFFERENT, kurs=1),
-    no("V3 doppelter Parameter", "V3", F.PARAMETER_DUPLICATE, "GET", V3_URL + "&token=x", kurs=1,
-         preparation=lambda k: k.remember_link(V3_URL + "&token=x", Origin(rule="V2", kurs=1))),
-    no("V1 fremder Parametername", "V1", F.PARAMETER_UNKNOWN, "GET", V1_URL_FOREIGN, kurs=1),
-    no("V1 ohne Herkunft", "V1", F.ORIGIN_MISSING, "GET", f"{V}/media/embed?key={secrets.token_hex(16)}", kurs=1),
-    no("V2 ohne Herkunft", "V2", F.ORIGIN_MISSING, "GET", f"{V}/media/playercomm?action=mediaview&context=embeded&id=1&token=t", kurs=1),
-    no("V3 ohne Herkunft", "V3", F.ORIGIN_MISSING, "GET", f"{V}/getMedium/abc.mp4?format&token=t", kurs=1),
-    no("V1 nach Loginfehlschlag", "V1", F.RUN_HALTED, "GET", V1_URL, kurs=1, preparation=aborted(F.LOGIN_FAILED)),
+    ok("V1 aus P5-vimp", "V1", "GET", V1_URL, course=1),
+    ok("V2 aus V1", "V2", "GET", V2_URL, course=1),
+    ok("V3 aus V2 mit Range", "V3", "GET", V3_URL, course=1, headers={"Range": "bytes=0-"}),
+    ok("V3 unverändert mit weiterem Parameter", "V3", "GET", V3_URL_DIFFERENT, course=1),
+    no("V3 doppelter Parameter", "V3", F.PARAMETER_DUPLICATE, "GET", V3_URL + "&token=x", course=1,
+         preparation=lambda k: k.remember_link(V3_URL + "&token=x", Origin(rule="V2", course=1))),
+    no("V1 fremder Parametername", "V1", F.PARAMETER_UNKNOWN, "GET", V1_URL_FOREIGN, course=1),
+    no("V1 ohne Herkunft", "V1", F.ORIGIN_MISSING, "GET", f"{V}/media/embed?key={secrets.token_hex(16)}", course=1),
+    no("V2 ohne Herkunft", "V2", F.ORIGIN_MISSING, "GET", f"{V}/media/playercomm?action=mediaview&context=embeded&id=1&token=t", course=1),
+    no("V3 ohne Herkunft", "V3", F.ORIGIN_MISSING, "GET", f"{V}/getMedium/abc.mp4?format&token=t", course=1),
+    no("V1 nach Loginfehlschlag", "V1", F.RUN_HALTED, "GET", V1_URL, course=1, preparation=aborted(F.LOGIN_FAILED)),
     # A1–A4, C1
     ok("A1 feste Parameter", "A1", "GET", A1_URL),
     no("A1 fremde client_id", "A1", F.PARAMETER_VALUE, "GET", A1_URL.replace("ClassicWeb", "Fremd")),

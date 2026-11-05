@@ -6,9 +6,9 @@ ROOT = Path(__file__).parent / 'fixtures'
 
 
 def test_fixtures_present_and_anonymous():
-    dateien = list((ROOT/'paul').glob('*')) + list((ROOT/'uniweb').glob('*'))
-    assert len(dateien) >= 8
-    for path in dateien:
+    files = list((ROOT/'paul').glob('*')) + list((ROOT/'uniweb').glob('*'))
+    assert len(files) >= 8
+    for path in files:
         text = path.read_bytes().decode('utf-16-le' if path.suffix == '.ics' else 'utf-8')
         assert 'mailto:' not in text.casefold()
         assert not re.search(r'filetransfer\.exe\?',text)

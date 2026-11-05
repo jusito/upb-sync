@@ -21,9 +21,9 @@ def test_sync_file_and_error(net, environment):
     u = urlsplit(P7_URL)
     net.server.routes[("GET", u.hostname, u.path)] = range_route(b"datei")
     link = MediaLink(Kind.FILE, P7_URL, 1, environment.storage.root / "data/kurs")
-    r = process([link, replace(link, url=P7_URL.replace("Blatt%201", "unbekannt"))], environment)
-    assert not r.complete and len(r.dateien) == 1
-    assert next(iter(r.dateien)).read_bytes() == b"datei"
+    r = process([link, replace(link, url=P7_URL.replace("Blatt%201", "unknown"))], environment)
+    assert not r.complete and len(r.files) == 1
+    assert next(iter(r.files)).read_bytes() == b"datei"
 
 
 def test_encoding_first_in_service(net, environment, clips, monkeypatch):
@@ -31,11 +31,11 @@ def test_encoding_first_in_service(net, environment, clips, monkeypatch):
     net.server.routes[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, environment.storage.root / "data/kurs")
     r = process([link], environment)
-    assert r.complete and not r.dateien and len(r.pending) == 1
+    assert r.complete and not r.files and len(r.pending) == 1
     assert not list((environment.storage.root / "data").rglob("*.mp4"))
     e = encode_jobs(environment.storage)
-    assert len(e.dateien) == 1 and e.dateien == r.pending
-    assert next(iter(e.dateien)).exists()
+    assert len(e.files) == 1 and e.files == r.pending
+    assert next(iter(e.files)).exists()
 
 
 def test_youtube_complete_replay(net, environment, clips):
@@ -48,7 +48,7 @@ def test_youtube_complete_replay(net, environment, clips):
     assert r.complete, r.error
     assert net.context.current_call is None
     e = encode_jobs(environment.storage)
-    assert e.discarded == [] and len(e.dateien) == 1
+    assert e.discarded == [] and len(e.files) == 1
     assert all(z.get("rule") in ("Y1", "Y2", "Y3", None) for z in net.log_lines())
     assert not any(z.get("method") and z.get("error") for z in net.log_lines())
     assert all("Cookie" not in a.header for a in net.server.requests)
@@ -72,7 +72,7 @@ def test_video_follow_up_run_version_and_integrity(net, environment, clips, monk
     net.server.routes[key] = range_route(clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    destination = next(iter(encode_jobs(environment.storage).dateien))
+    destination = next(iter(encode_jobs(environment.storage).files))
     old = destination.read_bytes()
     if change == "etag":
         net.server.routes[key] = range_route(clips["aac"].read_bytes(), etag='"v2"')
@@ -90,9 +90,9 @@ def test_video_follow_up_run_version_and_integrity(net, environment, clips, monk
     r = process([link], new)
     assert r.complete, r.error
     if change == "unveraendert":
-        assert r.dateien == {destination} and not r.pending and encode_jobs(new.storage).dateien == set()
+        assert r.files == {destination} and not r.pending and encode_jobs(new.storage).files == set()
     else:
-        assert r.pending == {destination} and encode_jobs(new.storage).dateien == {destination}
+        assert r.pending == {destination} and encode_jobs(new.storage).files == {destination}
     assert destination.read_bytes() == old
 
 
@@ -117,7 +117,7 @@ def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeyp
     with monkeypatch.context() as m:
         m.setattr(encoding_service, "encode_stream", error)
         assert encode_jobs(environment.storage).discarded == ["ffmpeg_error"]
-    assert list((environment.storage.root / "state/teile").glob("*.teil")) == []
+    assert list((environment.storage.root / "state/parts").glob("*.part")) == []
     new = replace(environment)
     was_read = []
     stream = Reply.stream
@@ -130,7 +130,7 @@ def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeyp
     monkeypatch.setattr(Reply, "stream", count)
     assert process([link], new).complete
     assert sum(was_read) == len(clips["aac"].read_bytes())
-    assert len(encode_jobs(new.storage).dateien) == 1
+    assert len(encode_jobs(new.storage).files) == 1
 
 
 def test_youtube_in_run_only_once_load_and_local_copy(net, environment, clips, monkeypatch):
@@ -154,11 +154,11 @@ def test_youtube_in_run_only_once_load_and_local_copy(net, environment, clips, m
     assert r.complete and len(r.pending) == 2
     # per track a one-byte head round plus the complete track in pieces (plan Medien-zweistufig §10)
     assert sum(media_bytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
-    (job,) = load(environment.storage).kodierung.values()
-    assert len(job["kopien"]) == 1
+    (job,) = load(environment.storage).encoding_jobs.values()
+    assert len(job["copies"]) == 1
     e = encode_jobs(environment.storage)
-    assert len(e.dateien) == 2
-    assert len({p.read_bytes() for p in e.dateien}) == 1
+    assert len(e.files) == 2
+    assert len({p.read_bytes() for p in e.files}) == 1
 
 
 def test_youtube_follow_up_run_unchanged_no_bodies_or_encoding(net, environment, clips, monkeypatch):
@@ -168,7 +168,7 @@ def test_youtube_follow_up_run_unchanged_no_bodies_or_encoding(net, environment,
     youtube_replay(net, clips)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    destination = next(iter(encode_jobs(environment.storage).dateien))
+    destination = next(iter(encode_jobs(environment.storage).files))
 
     def forbidden(*a, **kw):
         raise AssertionError("Unverändertes Video neu geladen")
@@ -176,8 +176,8 @@ def test_youtube_follow_up_run_unchanged_no_bodies_or_encoding(net, environment,
     monkeypatch.setattr(environment.storage, "write_part", forbidden)
     new = replace(environment)
     r = process([link], new)
-    assert r.complete and r.dateien == {destination} and not r.pending
-    assert encode_jobs(new.storage).dateien == set()
+    assert r.complete and r.files == {destination} and not r.pending
+    assert encode_jobs(new.storage).files == set()
 
 
 def test_remaining_files_after_status_error_further(net, environment):
@@ -192,7 +192,7 @@ def test_remaining_files_after_status_error_further(net, environment):
     dir = environment.storage.root / "data/kurs"
     environment.storage.write(dir / "1.pdf", b"alt")
     r = process([MediaLink(Kind.FILE, url, 1, dir) for url in urls], environment)
-    assert not r.complete and len(r.dateien) == 2
+    assert not r.complete and len(r.files) == 2
     assert (dir / "1.pdf").read_bytes() == b"alt"
     assert (dir / "2.pdf").read_bytes() == b"2"
 
@@ -226,7 +226,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         [MediaLink(Kind.VIDEO, url, 1, environment.storage.root / "data/kurs") for url in urls], environment
     ).complete
     e = encode_jobs(environment.storage)
-    assert e.discarded == ["video_too_large"] and len(e.dateien) == 1
+    assert e.discarded == ["video_too_large"] and len(e.files) == 1
     assert nr == 2
 
 
@@ -238,17 +238,17 @@ def test_media_save_overwrites_no_newer_adapter_data(net, environment, clips):
     net.server.routes[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    foreign = environment.storage.root / "data/kurs/termine.json"
+    foreign = environment.storage.root / "data/kurs/events.json"
     environment.storage.write(foreign, b"[]")
     current = load(environment.storage)
-    current.kurse["1"] = {"semester": "WS2026-27"}
-    current.abrufe["panda-monatsansicht"] = {"abgerufen": "2026-10-27T00:00:00Z"}
-    current.dateien.append(FileEntry("panda/termine/1", None, 2, None, sha256(foreign), "data/kurs/termine.json"))
+    current.courses["1"] = {"semester": "WS2026-27"}
+    current.fetches["panda-month-view"] = {"fetched": "2026-10-27T00:00:00Z"}
+    current.files.append(FileEntry("panda/termine/1", None, 2, None, sha256(foreign), "data/kurs/events.json"))
     save(environment.storage, current)
-    assert len(encode_jobs(environment.storage).dateien) == 1
+    assert len(encode_jobs(environment.storage).files) == 1
     afterwards = load(environment.storage)
-    assert afterwards.kurse == current.kurse and afterwards.abrufe == current.abrufe
-    assert {e.lokaler_pfad for e in afterwards.dateien} == {"data/kurs/termine.json", "data/kurs/Blatt 1.mp4"}
+    assert afterwards.courses == current.courses and afterwards.fetches == current.fetches
+    assert {e.local_path for e in afterwards.files} == {"data/kurs/events.json", "data/kurs/Blatt 1.mp4"}
 
 
 def test_collision_names_stay_on_reversed_order_stable(net, environment):
@@ -263,10 +263,10 @@ def test_collision_names_stay_on_reversed_order_stable(net, environment):
         net.server.routes[("GET", u.hostname, u.path)] = range_route(f"datei{i}".encode())
         links.append(MediaLink(Kind.FILE, url, 1, environment.storage.root / "data/kurs"))
     r = process(links, environment)
-    before = {p: p.read_bytes() for p in r.dateien}
+    before = {p: p.read_bytes() for p in r.files}
     assert r.complete and len(before) == 2
     r = process(reversed(links), replace(environment))
-    assert r.complete and {p: p.read_bytes() for p in r.dateien} == before
+    assert r.complete and {p: p.read_bytes() for p in r.files} == before
 
 
 def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
@@ -276,7 +276,7 @@ def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
     destination = environment.storage.root / "data/kurs/Blatt 1.pdf"
     environment.storage.write(destination, b"alt")
     state = State(
-        dateien=[FileEntry(urlsplit(P7_URL).path, '"alt"', 3, None, sha256(destination), "data/kurs/Blatt 1.pdf")]
+        files=[FileEntry(urlsplit(P7_URL).path, '"alt"', 3, None, sha256(destination), "data/kurs/Blatt 1.pdf")]
     )
     save(environment.storage, state)
     state_path = environment.storage.root / "state/state.json"
@@ -287,7 +287,7 @@ def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
     environment.storage.dry_run = True
     r = process([MediaLink(Kind.FILE, P7_URL, 1, destination.parent)], environment)
     assert r.complete and destination.read_bytes() == b"alt" and state_path.read_bytes() == before
-    assert environment.storage.planned and not (environment.storage.root / "state/teile").exists()
+    assert environment.storage.planned and not (environment.storage.root / "state/parts").exists()
 
 
 def test_youtube_role_teaching_starts_no_request(net, environment):
@@ -319,11 +319,11 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
         yield
 
     assert process([link], environment).complete
-    assert len(list((environment.storage.root / "state/teile").glob("*.teil"))) == 2
+    assert len(list((environment.storage.root / "state/parts").glob("*.part"))) == 2
     with monkeypatch.context() as m:
         m.setattr(encoding_service, "encode_stream", error)
         assert encode_jobs(environment.storage).discarded == ["ffmpeg_error"]
-    assert list((environment.storage.root / "state/teile").glob("*.teil")) == []
+    assert list((environment.storage.root / "state/parts").glob("*.part")) == []
     stream = Reply.stream
     media_bytes = []
 
@@ -338,7 +338,7 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
     assert process([link], new).complete
     # per track a one-byte head round plus the complete track in pieces (plan Medien-zweistufig §10)
     assert sum(media_bytes) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size
-    assert len(encode_jobs(new.storage).dateien) == 1
+    assert len(encode_jobs(new.storage).files) == 1
 
 
 # Plan ops-diagnostics OD12 (D66, D74): an OSError is `os_error` with an errno class, never `download_reply`.

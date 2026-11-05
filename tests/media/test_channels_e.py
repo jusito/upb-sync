@@ -24,21 +24,21 @@ _ENCODER = [
 ]
 
 
-@pytest.mark.parametrize("kodierung", _ENCODER)
-def test_secret_download_never_on_disk(net, tmp_path, kodierung):
+@pytest.mark.parametrize("encoding_jobs", _ENCODER)
+def test_secret_download_never_on_disk(net, tmp_path, encoding_jobs):
     secret = "Synthetic" + secrets.token_hex(8) + '/<&>"'
     net.register.remember(secret)
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/alt.pdf"
     a.write(destination, b"alt")
     u = urlsplit(P7_URL)
-    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"a" * 65530 + kodierung(secret) + b"z" * 65536)
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"a" * 65530 + encoding_jobs(secret) + b"z" * 65536)
     with Scanner(tmp_path, _variants(secret)) as scanner:
         with pytest.raises(SecretInOutput):
             Loader(net.client, a, State()).load(P7_URL, 1, destination)
     assert scanner.match == []
     assert destination.read_bytes() == b"alt"
-    assert not list(tmp_path.rglob("*.teil")) and not list(tmp_path.rglob(".tmp-*"))
+    assert not list(tmp_path.rglob("*.part")) and not list(tmp_path.rglob(".tmp-*"))
 
 
 def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr(net, tmp_path, clips):

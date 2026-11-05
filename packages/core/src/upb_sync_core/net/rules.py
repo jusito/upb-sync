@@ -92,7 +92,7 @@ PAUL_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N[0-9]{6}(,[^,\x00-\x1f]{0,40}
 
 @dataclass(frozen=True)
 class Param:
-    typ: EventType
+    type: EventType
     required: bool = True
 
 
@@ -100,8 +100,8 @@ def schema(**params: Param | EventType) -> Mapping[str, Param]:
     return MappingProxyType({n: (p if isinstance(p, Param) else Param(p)) for n, p in params.items()})
 
 
-def optional(typ: EventType) -> Param:
-    return Param(typ, required=False)
+def optional(type: EventType) -> Param:
+    return Param(type, required=False)
 
 
 NO = schema()
@@ -302,12 +302,12 @@ P11_FUNCTIONS: Mapping[str, P11Function] = MappingProxyType({
 
 def _is_logincheck(val: str) -> bool:
     try:
-        teile = urlsplit(val)
+        parts = urlsplit(val)
     except ValueError:
         return False
-    if (teile.scheme, teile.netloc, teile.path, teile.fragment) != ("https", HOST_PAUL, "/scripts/mgrqispi.dll", ""):
+    if (parts.scheme, parts.netloc, parts.path, parts.fragment) != ("https", HOST_PAUL, "/scripts/mgrqispi.dll", ""):
         return False
-    pairs = parse_qsl(teile.query, keep_blank_values=True)
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
     return sorted(pairs) == sorted([
         ("APPNAME", "CampusNet"), ("PRGNAME", "LOGINCHECK"),
         ("ARGUMENTS", "-N000000000000001,ids_mode"), ("ids_mode", "Y"),
@@ -335,9 +335,9 @@ def _paul(id_, prgname, menu, evidence, **extra) -> "Regel":
     )
 
 
-def _p5(typ: str, **extra) -> "Regel":
+def _p5(type: str, **extra) -> "Regel":
     return Rule(
-        "P5", P, "GET", f"/mod/{typ}/view.php", "request-policy.md §2.1 P5",
+        "P5", P, "GET", f"/mod/{type}/view.php", "request-policy.md §2.1 P5",
         query=extra.pop("query", schema(id=INT)), conditions=extra.pop("conditions", _P5_BASE), **extra,
     )
 

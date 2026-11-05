@@ -17,14 +17,15 @@ class Kind(StrEnum):
 class MediaLink:
     kind: Kind
     url: str
-    kurs: int
+    course: int
     dir: Path
     cmid: int | None = None
+    owner: str | None = None  # name of the video file: activity, section title or announcement stem (§5.2)
 
 
 @dataclass(frozen=True)
 class MediaResult:
     complete: bool
-    dateien: frozenset[Path]  # confirmed by this run
+    files: frozenset[Path]  # confirmed by this run
     error: tuple[ErrorCode, ...]
     pending: frozenset[Path] = frozenset()  # Targets and copies with an open encoding job (plan Medien-zweistufig §7.2)

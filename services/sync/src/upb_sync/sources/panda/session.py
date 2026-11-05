@@ -106,22 +106,22 @@ class Session:
         if destination.hostname == "panda.uni-paderborn.de" and destination.path == "/login/index.php":
             self.abort(ErrorCode.SESSION_LOST)
 
-    def page(self, path, typ, *, kurs=None, cmid=None):
-        with self.u.client.send("GET", urljoin(PANDA, path), kurs=kurs) as reply:
+    def page(self, path, type, *, course=None, cmid=None):
+        with self.u.client.send("GET", urljoin(PANDA, path), course=course) as reply:
             self.check_redirect(reply)
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
             try:
-                return read(reply.content(HTML_LIMIT), typ, kurs=kurs, cmid=cmid)
+                return read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid)
             except PandaError as exc:
                 if exc.error == ErrorCode.SESSION_LOST:
                     self.abort(exc.error)
                 raise
 
-    def ajax(self, calls, *, kurs=None):
+    def ajax(self, calls, *, course=None):
         body = [{"index": n, "methodname": name, "args": args} for n, (name, args) in enumerate(calls)]
         query = {"sesskey": self.sesskey, "info": ",".join(n for n, _ in calls)}
-        with self.u.client.send("POST", PANDA+"/lib/ajax/service.php", query=query, json=body, kurs=kurs) as reply:
+        with self.u.client.send("POST", PANDA+"/lib/ajax/service.php", query=query, json=body, course=course) as reply:
             self.check_redirect(reply)
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)

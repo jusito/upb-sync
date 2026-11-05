@@ -10,8 +10,8 @@ def test_real_extractor_synthetic_replay(net, tmp_path, clips):
     youtube_replay(net, clips)
     call = net.context.start_ytdlp(YT_LINK, 1)
     try:
-        info, spuren = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
-        assert info["id"] == VIDEO_A and len(spuren) == 2
+        info, tracks = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
+        assert info["id"] == VIDEO_A and len(tracks) == 2
         assert all(a.path.startswith(("/watch?", "/youtubei/v1/player")) for a in net.server.requests)
     except Exception as e:
         raise AssertionError(net.log_lines()) from e
@@ -51,7 +51,7 @@ def test_replay_variants_stay_incomplete_without_side_paths(net, tmp_path, clips
     assert not r.complete
     if variant in ("manifest", "live"):
         assert r.error[0].value == "youtube_no_format"
-    assert not r.dateien and not r.pending and load(u.storage).kodierung == {}
+    assert not r.files and not r.pending and load(u.storage).encoding_jobs == {}
     assert not (tmp_path / "data").exists()
     assert net.context.current_call is None
     assert all(a.host in ("www.youtube.com",) for a in net.server.requests)
@@ -104,8 +104,8 @@ def test_format_choice_destination720_fallback1080(net, tmp_path, clips, heights
                 extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
             assert e.value.error.value == "youtube_no_format"
         else:
-            _, spuren = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
-            assert next(s["height"] for s in spuren if s.get("vcodec") != "none") == expected
+            _, tracks = extract(MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data"), net, call)
+            assert next(s["height"] for s in tracks if s.get("vcodec") != "none") == expected
     finally:
         net.context.stop_ytdlp(call)
 

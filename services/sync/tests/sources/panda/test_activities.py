@@ -24,27 +24,27 @@ def test_pages_and_media_origin(panda, net, module_name, html, kinds):
     s = Session(u)
     s.login()
     u.context.assign_cm(9900001, 980011, module_name)
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     r.get(f'/mod/{module_name}/view.php', page(module_name, 980011, 9900001, html))
     result = read_activity(s, Activity(9900001, 'Aktivität', module_name, 970001, 1), 980011, u.storage.root/'data/aktivitaet')
     assert [l.kind for l in result.links] == kinds
-    assert all(l.kurs == 980011 and l.cmid == 9900001 for l in result.links)
+    assert all(l.course == 980011 and l.cmid == 9900001 for l in result.links)
     for link in result.links:
         assert u.context.origins(link.url)
         if link.kind == Kind.VIMP:
             assert u.register.contains(r.secrets['VIMP_KEY'])
             assert u.register.contains(r.secrets['VIMP_TOKEN'])
             net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed')
-        with u.client.send('GET', link.url, kurs=980011):
+        with u.client.send('GET', link.url, course=980011):
             pass
     before = net.state_now()
     with pytest.raises(PolicyRejected) as e:
-        u.client.send('GET', PANDA+'/pluginfile.php/960001/mod_resource/content/0/fremd.pdf', kurs=980011)
+        u.client.send('GET', PANDA+'/pluginfile.php/960001/mod_resource/content/0/fremd.pdf', course=980011)
     assert e.value.error.value == 'origin_missing'
     assert net.state_now() == before
     if module_name=='vimp':
         with pytest.raises(PolicyRejected) as e:
-            u.client.send('GET','https://videos.uni-paderborn.de/media/embed?key=fremde_herkunft',kurs=980011)
+            u.client.send('GET','https://videos.uni-paderborn.de/media/embed?key=fremde_herkunft',course=980011)
         assert e.value.error.value=='origin_missing'
         assert net.state_now()==before
 
@@ -56,7 +56,7 @@ def test_redirects_no_destination_fetches(panda, net, module_name, destination, 
     s = Session(u)
     s.login()
     u.context.assign_cm(9900001, 980011, module_name)
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     redirect = json.loads((FIXTURES/'http/resource_redirect.json').read_text()) if module_name=='resource' else {'status':303,'location':destination}
     assert redirect['location']==destination
     net.server.route('GET', HOST, f'/mod/{module_name}/view.php', status=redirect['status'], header={'Location':redirect['location']})
@@ -68,9 +68,9 @@ def test_redirects_no_destination_fetches(panda, net, module_name, destination, 
 
 def test_youtube_in_label_and_no_lang_links(panda, net):
     u, r = panda
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     html = '<iframe src="https://www.youtube.com/embed/abcdefghijk"></iframe><a href="https://panda.uni-paderborn.de/pluginfile.php/960001/mod_label/content/0/datei.pdf?lang=en">Ignorieren</a>'
-    links = media_links(html, u, rule='P4', kurs=980011, dir=u.storage.root/'data/abschnitt')
+    links = media_links(html, u, rule='P4', course=980011, dir=u.storage.root/'data/abschnitt')
     assert len(links) == 1 and links[0].kind == Kind.YOUTUBE
     call = u.context.start_ytdlp(links[0].url, 980011)
     assert call.start_url == 'https://www.youtube.com/watch?v=abcdefghijk'
@@ -81,21 +81,21 @@ def test_youtube_in_label_and_no_lang_links(panda, net):
     assert net.state_now() == before
 
 
-@pytest.mark.parametrize('file,typ,kurs,cmid', [('assign','assign',980011,9900023),
+@pytest.mark.parametrize('file,type,course,cmid', [('assign','assign',980011,9900023),
     ('folder','folder',980013,9900051),('vimp','vimp',980011,9900031),('resource_video','resource',980013,9900045)])
-def test_redacted_activity_fixtures_productive_parse(panda, net, file, typ, kurs, cmid):
+def test_redacted_activity_fixtures_productive_parse(panda, net, file, type, course, cmid):
     u,r=panda
     s=Session(u)
     s.login()
-    u.context.assign_cm(cmid,kurs,typ)
-    u.context.set_role(kurs,'studierend')
-    if typ=='assign':
+    u.context.assign_cm(cmid,course,type)
+    u.context.set_role(course,'student')
+    if type=='assign':
         u.context.set_a1(cmid)
-    r.get(f'/mod/{typ}/view.php',(FIXTURES/'html'/(file+'.html')).read_text())
-    result=read_activity(s,Activity(cmid,'Aktivität',typ,970001,1),kurs,u.storage.root/'data/aktivitaet')
+    r.get(f'/mod/{type}/view.php',(FIXTURES/'html'/(file+'.html')).read_text())
+    result=read_activity(s,Activity(cmid,'Aktivität',type,970001,1),course,u.storage.root/'data/aktivitaet')
     assert result.html is not None
-    assert result.assignment_page == (typ=='assign')
-    assert result.links or typ=='assign'
+    assert result.assignment_page == (type=='assign')
+    assert result.links or type=='assign'
     for link in result.links:
         assert u.context.origins(link.url)
 
@@ -104,7 +104,7 @@ def test_unregistrable_vimp_token_is_page_error(panda):
     u,_=panda
     with pytest.raises(PandaError):
         media_links('<iframe src="https://videos.uni-paderborn.de/media/embed?key=x"></iframe>',u,
-                    rule='P5',kurs=980011,dir=u.storage.root/'data/aktivitaet')
+                    rule='P5',course=980011,dir=u.storage.root/'data/aktivitaet')
 
 
 @pytest.mark.parametrize('module_name,reason', [('quiz', 'blocked_d42'), ('workshop', 'blocked_n27')])

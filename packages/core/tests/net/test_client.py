@@ -18,7 +18,7 @@ def _send(net, case: Case):
     headers = {**case.headers, "Content-Type": "application/json"} if case.unparsed is not None else case.headers
     return net.client.send(
         case.method, case.url, form=case.form, json=case.json, content=case.unparsed, headers=headers,
-        kurs=case.kurs, provenance=case.provenance,
+        course=case.course, provenance=case.provenance,
     )
 
 
@@ -51,13 +51,13 @@ def test_cookies_only_to_setting_host(net):
     with net.client.send("GET", f"{P}/my/courses.php") as reply:
         assert "set-cookie" not in reply.head
     assert net.register.contains(secret)
-    with net.client.send("GET", f"{P}/course/view.php?id=1", kurs=1):
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1):
         pass
     assert net.server.requests[-1].header.get("Cookie") == f"MoodleSessionupblms={secret}"
-    with net.client.send("GET", V1_URL, kurs=1):
+    with net.client.send("GET", V1_URL, course=1):
         pass
     assert "Cookie" not in net.server.requests[-1].header
-    call = net.context.start_ytdlp(YT_LINK, kurs=1)
+    call = net.context.start_ytdlp(YT_LINK, course=1)
     with net.client.send("GET", call.start_url):
         pass
     assert "Cookie" not in net.server.requests[-1].header
@@ -65,7 +65,7 @@ def test_cookies_only_to_setting_host(net):
 
 def test_cookie_of_y_host_is_not_saved(net):
     net.server.route("GET", "www.youtube.com", "/watch", header={"Set-Cookie": "VISITOR=abcdef123456"})
-    call = net.context.start_ytdlp(YT_LINK, kurs=1)
+    call = net.context.start_ytdlp(YT_LINK, course=1)
     with net.client.send("GET", call.start_url):
         pass
     with net.client.send("GET", call.start_url):
@@ -75,19 +75,19 @@ def test_cookie_of_y_host_is_not_saved(net):
 
 def test_reply_content_stream_and_close(net):
     net.server.route("GET", "panda.uni-paderborn.de", P7_URL.split("panda.uni-paderborn.de")[1], body=b"x" * 200_000)
-    with net.client.send("GET", P7_URL, kurs=1) as reply:
-        teile = list(reply.stream(chunk=64 * 1024))
-    assert sum(len(t) for t in teile) == 200_000
+    with net.client.send("GET", P7_URL, course=1) as reply:
+        parts = list(reply.stream(chunk=64 * 1024))
+    assert sum(len(t) for t in parts) == 200_000
     assert reply.closed
-    with net.client.send("GET", P7_URL, kurs=1) as reply:
+    with net.client.send("GET", P7_URL, course=1) as reply:
         with pytest.raises(ResponseTooLarge):
             reply.content(max_bytes=1000)
-    with net.client.send("GET", P7_URL, kurs=1) as reply:
+    with net.client.send("GET", P7_URL, course=1) as reply:
         assert reply.content(max_bytes=300_000) == b"x" * 200_000
 
 
 def test_range_header(net):
-    with net.client.send("GET", P7_URL, kurs=1, range=(100, None)):
+    with net.client.send("GET", P7_URL, course=1, range=(100, None)):
         pass
     assert net.server.requests[-1].header["Range"] == "bytes=100-"
 
@@ -115,7 +115,7 @@ def test_timeout_is_net_error_without_url(net):
 def test_rejected_carries_no_url(net):
     secret = secrets.token_hex(10)
     with pytest.raises(PolicyRejected) as info:
-        net.client.send("GET", f"{P}/course/view.php?id=1&sesskey={secret}", kurs=1)
+        net.client.send("GET", f"{P}/course/view.php?id=1&sesskey={secret}", course=1)
     assert secret not in str(info.value) + repr(info.value) + repr(info.value.args)
 
 

@@ -12,14 +12,14 @@ from upb_sync_encode_videos.encoding_service import Service
 
 @dataclass
 class Result:
-    dateien: set[Path]  # Targets and copies of the taken-over jobs
+    files: set[Path]  # Targets and copies of the taken-over jobs
     discarded: list[str]  # Error codes of newly discarded jobs
 
 
 def encode_jobs(storage, settings=None) -> Result:
     root = storage.root
     before = load(storage)
-    previously = len((load_service_state(storage) or {}).get("verworfen", []))
+    previously = len((load_service_state(storage) or {}).get("discarded", []))
     log = Log.only_stderr(SecretRegister(), strict=True, stderr=io.StringIO())
     options = {} if settings is None else {"settings": settings}
     service = Service(root, log, wait=lambda seconds: None, **options)
@@ -30,13 +30,13 @@ def encode_jobs(storage, settings=None) -> Result:
     finally:
         service.terminate()
     after = load(storage)
-    kodiert = {e.lokaler_pfad for e in after.dateien if e.kodiert}
-    dateien = set()
-    for k, a in before.kodierung.items():
-        if k not in after.kodierung:
-            destinations = [before.teile[k]["ziel"], *(x["ziel"] for x in a["kopien"])]
-            dateien |= {root / z for z in destinations if z in kodiert}
-    return Result(dateien, [m["fehler"] for m in load_service_state(storage)["verworfen"][previously:]])
+    encoded = {e.local_path for e in after.files if e.encoded}
+    files = set()
+    for k, a in before.encoding_jobs.items():
+        if k not in after.encoding_jobs:
+            destinations = [before.parts[k]["target"], *(x["target"] for x in a["copies"])]
+            files |= {root / z for z in destinations if z in encoded}
+    return Result(files, [m["error"] for m in load_service_state(storage)["discarded"][previously:]])
 
 
 def raise_unexpected():

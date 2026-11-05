@@ -1,75 +1,75 @@
 {
-  "version": 1,
-  "termine": [
+  "version": 2,
+  "events": [
     {
       "id": "panda:event:9200001",
-      "quelle": "panda",
-      "herkunft": [
+      "source": "panda",
+      "subsources": [
         "panda-ics"
       ],
-      "typ": "sonstiges",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "other",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2026-09-27",
-        "ende": "2026-09-27"
+        "end": "2026-09-27"
       },
-      "verbindlich": true,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z"
+      "binding": true,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z"
     },
     {
       "id": "panda:event:9200002",
-      "quelle": "panda",
-      "herkunft": [
+      "source": "panda",
+      "subsources": [
         "panda-ics"
       ],
-      "typ": "sonstiges",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "other",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2027-12-01",
-        "ende": "2027-12-01"
+        "end": "2027-12-01"
       },
-      "verbindlich": true,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z"
+      "binding": true,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z"
     },
     {
       "id": "panda:event:9200003",
-      "quelle": "panda",
-      "herkunft": [
+      "source": "panda",
+      "subsources": [
         "panda-ics"
       ],
-      "typ": "sonstiges",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "other",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2026-10-28",
-        "ende": "2026-10-28"
+        "end": "2026-10-28"
       },
-      "verbindlich": true,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z"
+      "binding": true,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z"
     },
     {
-      "id": "panda:cm:9900001:abgabe",
-      "quelle": "panda",
-      "herkunft": [
-        "panda-aufgabenseite"
+      "id": "panda:cm:9900001:submission",
+      "source": "panda",
+      "subsources": [
+        "panda-assignment-page"
       ],
-      "typ": "abgabe",
-      "titel": "Synthetischer Termin",
-      "zeit": {
-        "art": "datum",
+      "type": "submission",
+      "title": "Synthetischer Termin",
+      "time": {
+        "kind": "date",
         "start": "2026-10-28",
-        "ende": "2026-10-28"
+        "end": "2026-10-28"
       },
-      "verbindlich": true,
-      "zuordnung": "offen",
-      "abgerufen": "2026-10-20T10:00:00Z",
-      "aktivitaet": 9900001,
-      "kurs": 980001
+      "binding": true,
+      "attribution": "open",
+      "fetched": "2026-10-20T10:00:00Z",
+      "activity": 9900001,
+      "course": 980001
     }
   ]
 }

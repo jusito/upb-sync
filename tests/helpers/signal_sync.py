@@ -40,7 +40,7 @@ def _source(name):
     class P7Source:
         needs_credentials = False
 
-        def __init__(self, *, kurs=None):
+        def __init__(self, *, course=None):
             self.name = name
 
         def sync(self, environment):
