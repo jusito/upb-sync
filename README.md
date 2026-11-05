@@ -568,7 +568,7 @@ sich nach der Reihenfolge der Versuche und bleibt danach fest. Jeder Abruf erzeu
 
 **Eigene Abgabe (D144):** `my-submission/` enthält nur die eigenen Dateien der Abgabe und den Online-Text als
 `online-text.md`, nie Aufgabenanhänge oder Abgabekommentare. Ein Anhang, den eine ältere Version dort ablegte,
-verschwindet beim nächsten Lauf, der die Aufgabenseite liest (`step=my_submission_cleanup`).
+verschwindet beim nächsten Lauf, der die Aufgabenseite liest (`step=my_submission_cleanup`, D151, provisorisch).
 
 **Kopie nach `submissions/` (D145):** Nach jedem Lauf kopiert der Sync jede bestätigte Datei aus `my-submission/`
 und `online-text.md` in den Abgabeordner der Aktivität. Er überschreibt, verschiebt und löscht dort nie etwas.

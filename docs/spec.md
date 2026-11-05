@@ -132,8 +132,8 @@ Exporte bleiben dann (D40).
   Dateien und Online-Text (`my-submission/online-text.md`) jeweils aus der Vollfassung, die schon auf derselben
   Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Eine Datei in
   `my-submission/`, die aus keinem Abgabe-Plugin stammt (ein Aufgabenanhang, den ein Build vor D144 dort ablegte),
-  entfernt der nächste Lauf, der die Aufgabenseite vollständig liest, aus `data/` (Garantien 4 und 5); nach
-  `submissions/` kommt sie nie. Danach kommen Bewertung und Feedback-Text nur aus der
+  entfernt der nächste Lauf, der die Aufgabenseite vollständig liest, vor seinen Downloads aus `data/` (Garantien 4
+  und 5; D151, provisorisch); nach `submissions/` kommt sie nie. Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
   keine Feedback-Dateien. **Sicherung (Nachtrag 2026-11-04, D145; Vertragsänderung zu §4):** Jede bestätigte
