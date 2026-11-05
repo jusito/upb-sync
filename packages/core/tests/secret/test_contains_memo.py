@@ -1,9 +1,11 @@
 """SecretRegister.contains remembers results until the register learns a new variant (plan secret-check-speed, C)."""
 
+import gc
 import inspect
 import random
 import sys
 import threading
+import weakref
 
 import pytest
 
@@ -272,3 +274,28 @@ def test_secret_learned_during_decoding_is_found(monkeypatch, oversized):
         t.join()
     monkeypatch.setattr(module, "_views", views)
     assert r.contains(payload) is True
+
+
+def test_repeated_growth_keeps_no_old_variant_sets():
+    """Review round 4, SCS-R9: memo entries keep no historical variant set alive."""
+    r = SecretRegister()
+    published = []
+    for i in range(300):
+        r.remember(f"synthetic-token-{i:08d}-abcdefghijklmnop")
+        published.append(weakref.ref(r._variants))
+        assert r.contains(f"safe-payload-{i:08d}") is False
+        assert r.contains(f"x synthetic-token-{i:08d}-abcdefghijklmnop") is True
+    gc.collect()
+    assert sum(ref() is not None for ref in published) == 1  # only the current set
+
+
+def test_growth_removes_the_memo_entries():
+    """Review round 4, SCS-R9: entries of an older register state are dropped when the register grows."""
+    r = _register(SECRET)
+    assert r.contains("harmless value") is False
+    assert len(r._memo) == 1
+    r.remember(SECRET)  # no new variant: the memo stays
+    assert len(r._memo) == 1
+    r.remember(LATER)
+    assert r._memo == {}
+    assert r._memo_bytes == 0

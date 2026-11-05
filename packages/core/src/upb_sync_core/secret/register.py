@@ -20,6 +20,7 @@ import html
 import json
 import re
 import threading
+import weakref
 from collections.abc import Callable
 from typing import NamedTuple
 from urllib.parse import quote_from_bytes, unquote_to_bytes
@@ -380,8 +381,9 @@ class SecretRegister:
     def __init__(self) -> None:
         self._variants: set[bytes] = set()
         self._count = 0  # learned secrets with new variants (`len`)
-        # payload → (variant set the result belongs to, result); the set is replaced on growth, never changed
-        self._memo: dict[bytes, tuple[set[bytes], bool]] = {}
+        # payload → (weak reference to the variant set the result belongs to, result). The set is replaced on
+        # growth, never changed; a weak reference keeps no old set alive and never points to a later one.
+        self._memo: dict[bytes, tuple[weakref.ref, bool]] = {}
         self._memo_bytes = 0
         self._lock = threading.Lock()  # remember() and memo writes; readers take a reference to `_variants`
 
@@ -397,6 +399,8 @@ class SecretRegister:
                 # a new set, never changed in place: a reader keeps iterating its own reference, and the identity
                 # of the set marks the register state (memo, StreamChecker)
                 self._variants = self._variants | new
+                self._memo.clear()  # entries of the old set no longer count
+                self._memo_bytes = 0
                 self._count += 1
 
     def contains(self, payload: str | bytes) -> bool:
@@ -405,7 +409,7 @@ class SecretRegister:
         unparsed = payload.encode("utf-8", "surrogatepass") if isinstance(payload, str) else bytes(payload)
         known = self._memo.get(unparsed)
         variants = self._variants
-        if known is not None and known[0] is variants:
+        if known is not None and known[0]() is variants:
             return known[1]
         views = _views(unparsed)
         while True:
@@ -418,12 +422,14 @@ class SecretRegister:
         if len(unparsed) * 32 > MEMO_BYTES or not self._lock.acquire(blocking=False):
             return result  # too large to remember, or a writer holds the lock: do not wait for it
         try:
+            if self._variants is not variants:
+                return result  # grown since the check: the result belongs to an old set
             if len(self._memo) >= MEMO_ENTRIES or self._memo_bytes + len(unparsed) > MEMO_BYTES:
                 self._memo.clear()
                 self._memo_bytes = 0
             if unparsed not in self._memo:
                 self._memo_bytes += len(unparsed)
-            self._memo[unparsed] = (variants, result)
+            self._memo[unparsed] = (weakref.ref(variants), result)
         finally:
             self._lock.release()
         return result
