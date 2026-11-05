@@ -409,15 +409,22 @@ FIRST_ = "first-secret-abcdef"
 LATE_ = "late-learned-token-123"
 
 
-def _grow_between_views(make, view_index, chunks):
-    """Release the chunks; just before view `view_index` of the first call the register learns LATE_."""
+def _grow_between_views(make, view_index, chunks, paused=False):
+    """Release the chunks; just before view `view_index` of the first call the register learns LATE_.
+
+    paused: `remember()` is preempted between replacing the variant set and counting it (review round 2, SCS-R6);
+    the count follows only after the call has returned.
+    """
     register = _register([FIRST_])
     checker = make(register)
     original = checker._view
 
     def view(i, payload, end):
-        if i == view_index and len(register) == 1:
-            register.remember(LATE_)
+        if i == view_index and LATE_.encode() not in register._variants:
+            if paused:
+                register._variants = register._variants | module._variants(LATE_.encode())
+            else:
+                register.remember(LATE_)
         return original(i, payload, end)
 
     checker._view = view
@@ -425,22 +432,43 @@ def _grow_between_views(make, view_index, chunks):
     try:
         for chunk in chunks:
             released += checker.release(chunk)
+            if paused and len(register) == 1 and LATE_.encode() in register._variants:
+                register._count += 1  # second half of remember()
         released += checker.finalize()
     except SecretInStream as e:
         return released, e.comparison
     return released, None
 
 
+@pytest.mark.parametrize("paused", [False, True], ids=["remember", "paused_remember"])
 @pytest.mark.parametrize("view_index", range(6))
 @pytest.mark.parametrize("encoded", [LATE_.encode(), "".join(f"%{b:02x}" for b in LATE_.encode()).encode(),
                                      "".join(f"&#{b};" for b in LATE_.encode()).encode(),
                                      "".join(f"\\u{b:04x}" for b in LATE_.encode()).encode()],
                          ids=["raw", "percent", "html", "json"])
-def test_growth_between_views_is_caught_at_least_like_before(view_index, encoded):
+def test_growth_between_views_is_caught_at_least_like_before(view_index, encoded, paused):
     """Fail closed: the fast checker finds everything the previous one finds, wherever the growth lands."""
     noise = bytes(b for b in random.Random(1).randbytes(3000) if b not in b"%&\\+")
     chunks = [b"head " + noise + encoded + b" tail"]
-    before = _grow_between_views(ReferenceStreamChecker, view_index, chunks)
-    after = _grow_between_views(_fast, view_index, chunks)
+    before = _grow_between_views(ReferenceStreamChecker, view_index, chunks, paused)
+    after = _grow_between_views(_fast, view_index, chunks, paused)
     assert after == (b"", "variant_finding")  # caught in the call during which the register grew
     assert len(before[0]) >= len(after[0])  # the previous checker releases at least as much (here: later views only)
+
+
+def test_set_changed_between_calls_without_count_is_caught_like_before():
+    """SCS-R6 across calls: the set changed, the count has not followed yet; the next call must search fully."""
+    stream = [b"pre " + LATER.encode() + b"&" + b"b" * 30, b"!" + b"z" * 10]
+    results = []
+    for make in (ReferenceStreamChecker, _fast):
+        register = _register([FIRST])
+        checker = make(register)
+        trace = [checker.release(stream[0])]
+        register._variants = register._variants | module._variants(LATER.encode())  # first half of remember()
+        try:
+            trace.append(checker.release(stream[1]))
+        except SecretInStream as e:
+            trace.append(e.comparison)
+        results.append(trace)
+    assert results[0] == results[1]
+    assert results[1][-1] == "variant_finding"

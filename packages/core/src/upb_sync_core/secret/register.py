@@ -251,23 +251,26 @@ class StreamChecker:
     encodings, every view is searched fully as before. Withheld bytes, overlap, results and reasons are
     unchanged.
 
-    Precondition of the windowed search: the variants do not change during a call. If `remember()` runs in
-    another thread during a call, the call searches every view of that call again with the current variants
-    and the checker stays on the full search: it then finds at least what the previous checker finds, wherever
-    the growth lands between its views (fail closed).
+    Precondition of the windowed search: it uses the variant set the checker was created with. The register
+    replaces that set when it grows and never changes it in place, so its identity shows a growth even before
+    the register's count follows. A call that starts with another set searches fully, from then on. A call
+    whose set changes before its end (`remember()` in another thread) searches every view of that call again
+    with the set at its end and searches fully from then on; it then finds at least what the previous checker
+    finds in that call (fail closed). A set that changes only after that end counts as a growth before the
+    next call.
     """
 
     def __init__(self, register: "SecretRegister") -> None:
         self._register = register
-        self._overlap = max(register.longest_variant - 1, 0)
+        self._variants = register._variants  # the set the windowed search relies on (replaced on growth)
+        self._overlap = max(max((len(v) for v in self._variants), default=0) - 1, 0)
         self._open = [b""] * len(_VIEWS)
         self._rest = [b""] * len(_VIEWS)
         self._withheld = b""
         self._reasons: set[str] = set()
-        self._count = len(register)  # register state the windowed search relies on
         self._full = False  # search every view fully from now on
         self._changed = [0] * len(_VIEWS)  # length of the overlap prefix that may differ from the stream
-        self._spaced = [v for v in register._variants if b" " in v]
+        self._spaced = [v for v in self._variants if b" " in v]
         self._searched: list[bytes] = []  # views searched by windows in the current call
 
     def _comparison(self) -> str | None:
@@ -296,7 +299,7 @@ class StreamChecker:
 
     def _search(self, i: int, view: _View, done: bytes) -> tuple[bytes, bool]:
         """Windowed search of one view; also tracks the changed prefix of the next overlap."""
-        variants = self._register._variants
+        variants = self._variants
         rest = self._rest[i]
         changed_end = 0
         if view.search == SEARCH_ALL:
@@ -331,15 +334,15 @@ class StreamChecker:
         self._reasons.clear()
         if not self._register._variants:
             return False
-        if len(self._register) != self._count:
+        if self._register._variants is not self._variants:
             self._full = True  # bytes the raw view searched earlier were not searched for the new variants
         self._searched = []
         # Evaluate all views: keep decoder state and concurrent reasons.
         match = any([self._view(i, chunk, end) for i in range(len(_VIEWS))])
-        if self._searched and len(self._register) != self._count:
+        variants = self._register._variants
+        if self._searched and variants is not self._variants:
             # the register grew during this call: search its views again under the current variants
             self._full = True
-            variants = self._register._variants
             if any(v in haystack for haystack in self._searched for v in variants):
                 self._reasons.add("variant_finding")
                 match = True
