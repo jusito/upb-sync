@@ -61,7 +61,7 @@ def _quizzes():
 
 
 @pytest.mark.parametrize('case', ['valid', 'not_object', 'itemids_type', 'itemid_bool', 'duplicate_id', 'foreign_id',
-                                  'warnings_type', 'updates_type'])
+                                  'warnings_type', 'updates_type', 'foreign_id_no_attempts'])
 def test_attempt_ids_per_quiz_instance(panda, net, case):
     """QS4, §3.4 Q: attempt IDs per quiz from the P11 reply; a warning skips only its quiz; a missing quiz has none;
     an invalid reply gives no attempt at all."""
@@ -83,6 +83,9 @@ def test_attempt_ids_per_quiz_instance(panda, net, case):
         reply['instances'].append({'id': 9900099, 'updates': [{'name': 'attempts', 'itemids': [900]}]})
     elif case == 'warnings_type':
         reply['warnings'] = {'item': 'module'}
+    elif case == 'foreign_id_no_attempts':  # review round 1, F8: a foreign instance makes the reply invalid
+        reply['instances'] = [{'contextlevel': 'module', 'id': 9900099, 'updates': [{'name': 'configuration'}]}]
+        reply['warnings'] = []
     elif case == 'updates_type':
         reply['instances'][1]['updates'] = {'name': 'attempts'}
     r.functions['core_course_check_updates'] = reply

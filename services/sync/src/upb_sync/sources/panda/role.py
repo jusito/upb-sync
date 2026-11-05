@@ -24,14 +24,16 @@ def _is_id(value) -> bool:
     return type(value) is int and value > 0
 
 
-def _attempts(payload, quizzes):
-    """Attempt IDs per requested quiz and the quizzes with a warning; ValueError for an invalid reply (§3.4 Q)."""
+def _attempts(payload, quizzes, requested):
+    """Attempt IDs per requested quiz and the quizzes with a warning; ValueError for an invalid reply (§3.4 Q):
+    no object, a type error, or an instance that was not requested or comes twice."""
     if not isinstance(payload, dict) or not isinstance(payload.get('instances'), list) \
             or not isinstance(payload.get('warnings'), list):
         raise ValueError
     attempts, seen = {}, set()
     for instance in payload['instances']:
         if not isinstance(instance, dict) or not _is_id(instance.get('id')) or instance['id'] in seen \
+                or instance['id'] not in requested \
                 or not isinstance(instance.get('updates'), list):
             raise ValueError
         seen.add(instance['id'])
@@ -78,9 +80,7 @@ def check_role(session, structure):
             warnings = True
             checked = {}
         try:
-            attempts, skipped = _attempts(payload, quizzes)
-            if set(attempts) - set(checked):  # an instance that the reply does not attribute (foreign, double)
-                raise ValueError
+            attempts, skipped = _attempts(payload, quizzes, cmids)
         except ValueError:
             attempts, skipped, attempts_valid = {}, frozenset(), False
         for cmid, ids in attempts.items():
