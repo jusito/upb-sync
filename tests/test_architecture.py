@@ -4,6 +4,8 @@
 - subprocesses only in `net/subprocesses.py`
 - `print` only in `cli.py`
 - writing file access only in `ablage/` and `output/log.py`; reading `open` everywhere
+- the rules hold in the `src/` package of every workspace member (plan repo-layout RL3); the core imports no
+  service package, and service packages do not import each other (RL2)
 """
 
 import ast
@@ -12,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "panda_sync"
+from helpers.paths import CORE, ENCODE_VIDEOS, ROOT, SYNC, UTIL
+
+PACKAGES = sorted([*ROOT.glob("packages/*/src/*"), *ROOT.glob("services/*/src/*")])
 
 NET_MODULE = {"socket", "urllib.request", "http.client", "httpcore", "requests", "urllib3", "aiohttp", "ssl"}
 NET_HTTPX = {"Client", "AsyncClient", "HTTPTransport", "AsyncHTTPTransport",
@@ -24,13 +28,22 @@ WRITE_METHODS = {"write_text", "write_bytes", "mkdir", "unlink", "rename", "touc
 WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedirs", "rmdir", "removedirs",
               "symlink", "link", "chmod", "chown", "truncate", "open", "mkfifo", "mknod"}
 
-ALLOWED_NET = {"net/transport.py"}
-ALLOWED_PROCESS = {"net/subprocesses.py"}
-ALLOWED_PRINT = {"cli.py"}
+# Allowances name the member package (code review RL-R4): the same file name in another member gets none.
+ALLOWED_NET = {"upb_sync_core/net/transport.py"}
+ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py"}
+ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py"}
+YTDLP = "upb_sync_core/net/ytdlp.py"
 
 
-def _write_allowed(rel: str) -> bool:
-    return rel.startswith("storage/") or rel == "output/log.py"
+def _write_allowed(where: str) -> bool:
+    # initialize_storage.py (util image) creates the storage roots as a one-shot root job before every service
+    return where.startswith("upb_sync_core/storage/") or where in ("upb_sync_core/output/log.py",
+                                                                   "upb_sync_util/initialize_storage.py")
+
+
+def _package_of(rel: str) -> Path:
+    (package,) = [p for p in PACKAGES if (p / rel).is_file()]
+    return package
 
 
 def _module(name: str) -> str:
@@ -64,6 +77,7 @@ def violations(root: Path) -> list[str]:
     findings = []
     for file in sorted(root.rglob("*.py")):
         rel = file.relative_to(root).as_posix()
+        where = f"{root.name}/{rel}"
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=rel)
         aliases = _aliases(tree)
 
@@ -78,7 +92,7 @@ def violations(root: Path) -> list[str]:
                         kind = "net"
                     if alias.name.split(".")[0] in PROCESS_MODULE:
                         kind = "prozess"
-                    if alias.name in ("shutil", "tempfile") and not _write_allowed(rel):
+                    if alias.name in ("shutil", "tempfile") and not _write_allowed(where):
                         kind = "schreiben"
             elif isinstance(node, ast.ImportFrom):
                 module_name = node.module or ""
@@ -88,12 +102,12 @@ def violations(root: Path) -> list[str]:
                     kind = "net"
                 if module_name.split(".")[0] in PROCESS_MODULE or (module_name == "os" and names & PROCESS_OS):
                     kind = "prozess"
-                if module_name == "sys" and "addaudithook" in names and rel != "net/ytdlp.py":
+                if module_name == "sys" and "addaudithook" in names and where != YTDLP:
                     kind = "audit"
-                if module_name == "os" and "memfd_create" in names and rel != "net/subprocesses.py":
+                if module_name == "os" and "memfd_create" in names and where != "upb_sync_core/net/subprocesses.py":
                     kind = "memfd"
                 if (module_name in ("shutil", "tempfile") or (module_name == "os" and names & WRITE_OS)) \
-                        and not _write_allowed(rel):
+                        and not _write_allowed(where):
                     kind = "schreiben"
             elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                 m = resolved(node.value)
@@ -101,35 +115,35 @@ def violations(root: Path) -> list[str]:
                     kind = "net"
                 if m == "os" and (node.attr in PROCESS_OS or node.attr.startswith(("exec", "spawn"))):
                     kind = "prozess"
-                if m == "os" and node.attr in WRITE_OS and not _write_allowed(rel):
+                if m == "os" and node.attr in WRITE_OS and not _write_allowed(where):
                     kind = "schreiben"
                 if m == "importlib" and node.attr == "import_module":
                     kind = "dynamisch"
-                if m == "builtins" and node.attr == "print" and rel not in ALLOWED_PRINT:
+                if m == "builtins" and node.attr == "print" and where not in ALLOWED_PRINT:
                     kind = "print"
             elif isinstance(node, ast.Call):
                 f = node.func
-                if isinstance(f, ast.Name) and f.id == "print" and rel not in ALLOWED_PRINT:
+                if isinstance(f, ast.Name) and f.id == "print" and where not in ALLOWED_PRINT:
                     kind = "print"
                 if isinstance(f, ast.Name) and f.id == "__import__":
                     kind = "dynamisch"
-                if isinstance(f, ast.Name) and f.id == "open" and _write_mode(node, 1) and not _write_allowed(rel):
+                if isinstance(f, ast.Name) and f.id == "open" and _write_mode(node, 1) and not _write_allowed(where):
                     kind = "schreiben"
-                if isinstance(f, ast.Attribute) and not _write_allowed(rel):
+                if isinstance(f, ast.Attribute) and not _write_allowed(where):
                     if f.attr in WRITE_METHODS or (f.attr == "open" and _write_mode(node, 0)):
                         kind = "schreiben"
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 module = ([a.name for a in node.names] if isinstance(node, ast.Import)
                           else [node.module or ""])
-                if any(m.split(".")[0] == "yt_dlp" for m in module) and rel != "net/ytdlp.py":
+                if any(m.split(".")[0] == "yt_dlp" for m in module) and where != YTDLP:
                     kind = "ytdlp"
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                 m = resolved(node.value)
-                if m == "sys" and node.attr == "addaudithook" and rel != "net/ytdlp.py":
+                if m == "sys" and node.attr == "addaudithook" and where != YTDLP:
                     kind = "audit"
-                if m == "os" and node.attr == "memfd_create" and rel != "net/subprocesses.py":
+                if m == "os" and node.attr == "memfd_create" and where != "upb_sync_core/net/subprocesses.py":
                     kind = "memfd"
-            if kind == "net" and rel in ALLOWED_NET or kind == "prozess" and rel in ALLOWED_PROCESS:
+            if kind == "net" and where in ALLOWED_NET or kind == "prozess" and where in ALLOWED_PROCESS:
                 continue
             if kind:
                 findings.append(f"{rel}:{node.lineno}: {kind}")
@@ -137,14 +151,15 @@ def violations(root: Path) -> list[str]:
 
 
 def test_architecture_respected():
-    assert violations(SRC) == []
+    assert PACKAGES == sorted([CORE, SYNC, ENCODE_VIDEOS, UTIL])
+    assert {p.name: violations(p) for p in PACKAGES} == {p.name: [] for p in PACKAGES}
 
 
 def test_allowed_sites_use_their_right():
     # Otherwise the test checks nothing: the allowed modules must really contain the patterns
-    transport = (SRC / "net" / "transport.py").read_text(encoding="utf-8")
+    transport = (CORE / "net" / "transport.py").read_text(encoding="utf-8")
     assert "httpx.HTTPTransport" in transport
-    assert "subprocess.Popen" in (SRC / "net" / "subprocesses.py").read_text(encoding="utf-8")
+    assert "subprocess.Popen" in (CORE / "net" / "subprocesses.py").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -183,11 +198,16 @@ def test_allowed_sites_use_their_right():
         ("sources/panda/__init__.py", "_s = __import__('socket')", "dynamisch"),
         ("sources/panda/__init__.py", "import importlib\n_s = importlib.import_module('socket')", "dynamisch"),
         ("sources/panda/__init__.py", "import importlib as il\n_s = il.import_module('subprocess')", "dynamisch"),
+        # every member (RL3)
+        ("encoding_service.py", "import socket", "net"),
+        ("video.py", "import subprocess", "prozess"),
+        ("initialize_storage.py", "import socket", "net"),
     ],
 )
 def test_inserted_violation_is_reported(tmp_path, file, insertion, kind):
-    copy_item = tmp_path / "panda_sync"
-    shutil.copytree(SRC, copy_item)
+    package = _package_of(file)
+    copy_item = tmp_path / package.name
+    shutil.copytree(package, copy_item)
     destination = copy_item / file
     destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
     findings = violations(copy_item)
@@ -196,9 +216,9 @@ def test_inserted_violation_is_reported(tmp_path, file, insertion, kind):
 
 # Plan Medien-zweistufig §3: service modules without direct net, yt-dlp and credential imports (M15).
 
-SERVICE_MODULE = ("media/encoding_service.py", "media/encoding.py")
-FORBIDDEN_IN_SERVICE = {"panda_sync.net.transport", "panda_sync.net.client", "panda_sync.net.ytdlp",
-                      "panda_sync.secret.credentials"}
+SERVICE_MODULE = (ENCODE_VIDEOS / "encoding_service.py", CORE / "media" / "encoding.py")
+FORBIDDEN_IN_SERVICE = {"upb_sync_core.net.transport", "upb_sync_core.net.client", "upb_sync_core.net.ytdlp",
+                      "upb_sync_core.secret.credentials"}
 
 
 def imports(source_text: str) -> set[str]:
@@ -213,26 +233,26 @@ def imports(source_text: str) -> set[str]:
 
 
 def test_service_modules_without_net_ytdlp_and_credentials():
-    for rel in SERVICE_MODULE:
-        assert not imports((SRC / rel).read_text(encoding="utf-8")) & FORBIDDEN_IN_SERVICE, rel
+    for file in SERVICE_MODULE:
+        assert not imports(file.read_text(encoding="utf-8")) & FORBIDDEN_IN_SERVICE, file
 
 
-@pytest.mark.parametrize("insertion", ["from panda_sync.net.client import PolicyClient",
-                                      "from panda_sync.net import transport", "import panda_sync.net.ytdlp",
-                                      "from panda_sync.secret.credentials import load"])
+@pytest.mark.parametrize("insertion", ["from upb_sync_core.net.client import PolicyClient",
+                                      "from upb_sync_core.net import transport", "import upb_sync_core.net.ytdlp",
+                                      "from upb_sync_core.secret.credentials import load"])
 def test_service_import_rule_detects_violation(insertion):
     assert imports(insertion) & FORBIDDEN_IN_SERVICE
 
 
 # Plan Medien-zweistufig §7.1 (M1): the sync never starts ffmpeg.
 
-WITHOUT_ENCODING = ("panda_sync.media.video", "panda_sync.net.subprocesses")
+WITHOUT_ENCODING = ("upb_sync_encode_videos.video", "upb_sync_core.net.subprocesses")
 
 
 def test_sync_and_sources_without_encoding_and_subprocess():
-    sources = sorted((SRC / "sources").rglob("*.py"))
+    sources = sorted((SYNC / "sources").rglob("*.py"))
     assert len(sources) >= 10  # the scan must reach the real source modules, never an empty directory
-    dateien = [SRC / "media/sync.py", SRC / "media/encoding.py", *sources]
+    dateien = [SYNC / "media/sync.py", CORE / "media/encoding.py", *sources]
     for file in dateien:
         names = imports(file.read_text(encoding="utf-8"))
         assert not any(n == m or n.startswith(m + ".") for n in names for m in WITHOUT_ENCODING), file
@@ -240,11 +260,66 @@ def test_sync_and_sources_without_encoding_and_subprocess():
 
 def test_only_the_encoding_service_imports_encoder_settings():
     """Plan ops-diagnostics §3 (OD6): the sync reads no VIDEO_* variable."""
-    importers = [file.relative_to(SRC).as_posix() for file in sorted(SRC.rglob("*.py"))
-                 if any(n == "panda_sync.media.encoder_settings" or n.startswith("panda_sync.media.encoder_settings.")
+    files = sorted(file for package in PACKAGES for file in package.rglob("*.py"))
+    importers = [file.relative_to(ROOT).as_posix() for file in files
+                 if any(n == "upb_sync_encode_videos.encoder_settings" or n.startswith("upb_sync_encode_videos.encoder_settings.")
                         for n in imports(file.read_text(encoding="utf-8")))]
-    assert importers == ["media/encoding_service.py"]
-    readers = [file.relative_to(SRC).as_posix() for file in sorted(SRC.rglob("*.py"))
+    assert importers == ["services/encode-videos/src/upb_sync_encode_videos/encoding_service.py"]
+    readers = [file.relative_to(ROOT).as_posix() for file in files
                for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
                if isinstance(node, ast.Constant) and node.value in ("VIDEO_PRESET", "VIDEO_THREADS")]
-    assert set(readers) == {"media/encoder_settings.py"}
+    assert set(readers) == {"services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py"}
+
+
+# Plan repo-layout §5.3 (RL2): the core imports no service package; service packages do not import each other.
+
+def boundary_violations(packages: list[Path]) -> list[str]:
+    names = {p.name for p in packages}
+    findings = []
+    for package in packages:
+        allowed = {package.name} if package.name == "upb_sync_core" else {package.name, "upb_sync_core"}
+        for file in sorted(package.rglob("*.py")):
+            for name in sorted(imports(file.read_text(encoding="utf-8"))):
+                top = name.split(".")[0]
+                if top in names and top not in allowed:
+                    findings.append(f"{package.name}/{file.relative_to(package).as_posix()}: {top}")
+    return findings
+
+
+def test_import_boundaries_between_members():
+    assert boundary_violations(PACKAGES) == []
+
+
+@pytest.mark.parametrize("file, insertion, target", [
+    ("run.py", "from upb_sync import cli", "upb_sync"),
+    ("media/download.py", "import upb_sync_encode_videos.video", "upb_sync_encode_videos"),
+    ("cli.py", "from upb_sync_encode_videos import encoding_service", "upb_sync_encode_videos"),
+    ("encoding_service.py", "from upb_sync.media import job", "upb_sync"),
+    ("initialize_storage.py", "import upb_sync", "upb_sync"),
+])
+def test_inserted_import_across_members_is_reported(tmp_path, file, insertion, target):
+    copies = []
+    for package in PACKAGES:
+        shutil.copytree(package, tmp_path / package.name)
+        copies.append(tmp_path / package.name)
+    destination = tmp_path / _package_of(file).name / file
+    destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
+    assert f"{_package_of(file).name}/{file}: {target}" in boundary_violations(copies)
+
+
+@pytest.mark.parametrize("file, insertion, kind", [
+    ("cli.py", "print('x')", "print"),
+    ("initialize_storage.py", "print('x')", "print"),
+    ("initialize_storage.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("storage/x.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("output/log.py", "open('/tmp/x', 'w')", "schreiben"),
+    ("net/transport.py", "import socket", "net"),
+    ("net/subprocesses.py", "import subprocess", "prozess"),
+    ("net/ytdlp.py", "import yt_dlp", "ytdlp"),
+])
+def test_allowances_hold_only_in_their_member(tmp_path, file, insertion, kind):
+    """Code review RL-R4: an allowed file name in another member package gets no allowance."""
+    destination = tmp_path / "upb_sync_other" / file
+    destination.parent.mkdir(parents=True)
+    destination.write_text(insertion + "\n", encoding="utf-8")
+    assert violations(tmp_path / "upb_sync_other") == [f"{file}:1: {kind}"]

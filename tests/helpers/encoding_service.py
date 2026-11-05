@@ -4,10 +4,10 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-from panda_sync.storage.state import load, load_service_state
-from panda_sync.output.log import Log
-from panda_sync.secret.register import SecretRegister
-from panda_sync.media.encoding_service import Service
+from upb_sync_core.storage.state import load, load_service_state
+from upb_sync_core.output.log import Log
+from upb_sync_core.secret.register import SecretRegister
+from upb_sync_encode_videos.encoding_service import Service
 
 
 @dataclass
@@ -37,3 +37,9 @@ def encode_jobs(storage, settings=None) -> Result:
             destinations = [before.teile[k]["ziel"], *(x["ziel"] for x in a["kopien"])]
             dateien |= {root / z for z in destinations if z in kodiert}
     return Result(dateien, [m["fehler"] for m in load_service_state(storage)["verworfen"][previously:]])
+
+
+def raise_unexpected():
+    """An unexpected error raised in an importable module: its `__name__` is a valid log location. Test modules of
+    the member `services/encode-videos/` get a module name with a hyphen under `--import-mode=importlib`."""
+    raise RuntimeError("synthetisch")

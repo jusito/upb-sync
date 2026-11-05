@@ -1,0 +1,13 @@
+[project]
+name = "upb-sync-util"
+version = "0.1.0"
+description = "UPB Sync util image: small one-shot jobs without network, such as initialize-storage"
+requires-python = "==3.14.*"
+dependencies = []
+
+[project.scripts]
+initialize-storage = "upb_sync_util.initialize_storage:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"

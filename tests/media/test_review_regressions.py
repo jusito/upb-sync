@@ -3,13 +3,13 @@
 from dataclasses import replace
 from urllib.parse import urlsplit
 import pytest
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import State, load
-from panda_sync.media.download import Loader
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.net.response import NetError
-from panda_sync.net.context import Origin
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import State, load
+from upb_sync_core.media.download import Loader
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_core.net.response import NetError
+from upb_sync_core.net.context import Origin
+from upb_sync.sources.base import Environment
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import range_route
 from helpers.policy_cases import P
@@ -117,7 +117,7 @@ def test_source_switch_through_public_api(net, tmp_path):
 
 def test_all_output_audio_tracks_are_aac(net, tmp_path, clips):
     import subprocess, json
-    from tests.media.test_video import encode_video  # service path: encode_stream, then storage
+    from test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
     source = tmp_path / "state/teile/mixed.teil"
@@ -158,8 +158,8 @@ def test_all_output_audio_tracks_are_aac(net, tmp_path, clips):
 
 
 def test_download_preserves_adapter_metadata_namespace(net, tmp_path):
-    from panda_sync.storage.state import FileEntry, save
-    from panda_sync.media.download import sha256
+    from upb_sync_core.storage.state import FileEntry, save
+    from upb_sync_core.media.download import sha256
 
     a = Storage(tmp_path, net.register, net.log)
     target = tmp_path / "data/kurs/aktivitaet.json"
@@ -254,7 +254,7 @@ def test_query_values_stay_only_in_digest(net, tmp_path):
 def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
     net, tmp_path, clips, kind, monkeypatch
 ):
-    from panda_sync.media.mp4info import inspect
+    from upb_sync_encode_videos.mp4info import inspect
 
     a = Storage(tmp_path, net.register, net.log)
     env = Environment(net.client, net.context, a, net.log, net.register, False)
@@ -303,8 +303,8 @@ def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
 @pytest.mark.parametrize("present", [False, True])
 def test_adapter_namespace_is_reserved_before_download(net, tmp_path, name, present):
     from dataclasses import asdict
-    from panda_sync.storage.state import FileEntry, save
-    from panda_sync.media.download import sha256
+    from upb_sync_core.storage.state import FileEntry, save
+    from upb_sync_core.media.download import sha256
 
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/kurs" / name
@@ -342,8 +342,8 @@ def test_normal_filename_in_adapter_dir_stays_unchanged(net, tmp_path):
 @pytest.mark.parametrize("codecs", [("aac", "mp3"), ("mp3", "aac"), ("aac", "aac")])
 def test_all_mapped_audio_tracks_are_provably_aac(net, tmp_path, clips, codecs):
     import json, subprocess
-    from panda_sync.media.mp4info import inspect
-    from tests.media.test_video import encode_video  # service path: encode_stream, then storage
+    from upb_sync_encode_videos.mp4info import inspect
+    from test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
     source = tmp_path / "state/teile/multi.teil"
@@ -395,7 +395,7 @@ def test_all_mapped_audio_tracks_are_provably_aac(net, tmp_path, clips, codecs):
 @pytest.mark.parametrize("change", [False, True])
 @pytest.mark.parametrize("confirmed", [False, True])
 def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path, change, confirmed, monkeypatch):
-    from panda_sync.net.response import Reply
+    from upb_sync_core.net.response import Reply
     from helpers.policy_cases import YT_LINK
 
     a = Storage(tmp_path, net.register, net.log)
@@ -449,8 +449,8 @@ def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path,
 
 def test_existing_adapter_state_protects_also_not_fixed_names(net, tmp_path):
     from dataclasses import asdict
-    from panda_sync.storage.state import FileEntry, save
-    from panda_sync.media.download import sha256
+    from upb_sync_core.storage.state import FileEntry, save
+    from upb_sync_core.media.download import sha256
 
     a = Storage(tmp_path, net.register, net.log)
     destination = tmp_path / "data/kurs/adapter-export.txt"
@@ -471,9 +471,9 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     net, tmp_path, clips, monkeypatch, classification, failed_attempt
 ):
     from contextlib import contextmanager
-    from panda_sync.net.response import Reply
-    from panda_sync.media.mp4info import inspect
-    from panda_sync.media import encoding_service
+    from upb_sync_core.net.response import Reply
+    from upb_sync_encode_videos.mp4info import inspect
+    from upb_sync_encode_videos import encoding_service
 
     a = Storage(tmp_path, net.register, net.log)
     env = Environment(net.client, net.context, a, net.log, net.register, False)
@@ -508,8 +508,8 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     assert repeated.pending == {target} and bodies == [] and list(load(a).kodierung) == [job]
     if failed_attempt:
         # D63: encoding error → job and raw copy discarded; the raw inventory stays, the next run re-queues.
-        from panda_sync.output.errors import ErrorCode
-        from panda_sync.net.subprocesses import FfmpegError
+        from upb_sync_core.output.errors import ErrorCode
+        from upb_sync_core.net.subprocesses import FfmpegError
 
         @contextmanager
         def fails(*args, **kwargs):

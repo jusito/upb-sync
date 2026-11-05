@@ -9,13 +9,13 @@ import pytest
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import youtube_replay
 from helpers.policy_cases import YT_LINK
-from panda_sync.storage import state as status
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import FileEntry, load
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.media.encoding import source_content
-from panda_sync.net.response import Reply
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage import state as status
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import FileEntry, load
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_core.media.encoding import source_content
+from upb_sync_core.net.response import Reply
+from upb_sync.sources.base import Environment
 
 VID = YT_LINK.rsplit("=", 1)[1]
 

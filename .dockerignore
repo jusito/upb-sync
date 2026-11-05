@@ -1,21 +1,2 @@
+# Builds ohne eigene Ignore-Datei bekommen nichts; jedes Dockerfile hat seine Dockerfile.dockerignore (plan repo-layout §6.3).
 *
-!pyproject.toml
-!uv.lock
-!README.md
-!src/
-**/__pycache__
-!scripts/
-!scripts/build/
-!scripts/build/install_ffmpeg.sh
-!scripts/build/read_build_commit.py
-!scripts/runtime/
-!scripts/runtime/initialize_storage.py
-!scripts/runtime/start_sync.py
-!scripts/runtime/live_check.py
-# Nur für die Build-Kennung (Stage build-info, D65); nie im Runtime-Image.
-!.git/HEAD
-!.git/refs/
-!.git/packed-refs
-# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
-**/*.env*
-**/.env*

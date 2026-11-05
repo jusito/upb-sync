@@ -8,21 +8,20 @@ from bs4 import BeautifulSoup
 
 from helpers.media_routes import range_route
 from helpers.panda_routes import HOST, PANDA, PandaScenario, page
-from media.conftest import clips
-from panda_sync.storage.storage import PathInvalid
-from panda_sync.storage.state import State, load
-from panda_sync.output.errors import ErrorCode
-from panda_sync.run import exit_code
-from panda_sync.media.job import Kind
-from panda_sync.net.response import Reply
-from panda_sync.net.context import YtDlpRejected
-from panda_sync.net.subprocesses import FfmpegError
-from panda_sync.sources.panda import PandaSource
-from panda_sync.sources.panda.activities import ActivityPage
-from panda_sync.sources.panda.course_list import CourseEntry
-from panda_sync.sources.panda.writing import paths_for, write_course
-from tests.sources.panda.test_run_panda import NOW, fake_media, fresh_run
-from tests.sources.panda.test_writing import structure
+from upb_sync_core.storage.storage import PathInvalid
+from upb_sync_core.storage.state import State, load
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.run import exit_code
+from upb_sync.media.job import Kind
+from upb_sync_core.net.response import Reply
+from upb_sync_core.net.context import YtDlpRejected
+from upb_sync_core.net.subprocesses import FfmpegError
+from upb_sync.sources.panda import PandaSource
+from upb_sync.sources.panda.activities import ActivityPage
+from upb_sync.sources.panda.course_list import CourseEntry
+from upb_sync.sources.panda.writing import paths_for, write_course
+from sources.panda.test_run_panda import NOW, fake_media, fresh_run
+from sources.panda.test_writing import structure
 
 
 @pytest.mark.parametrize('symlink', [True, False])
@@ -157,7 +156,7 @@ def test_r4_url_redirect_video_job_or_only_link_data(panda, net, monkeypatch, de
 def _active_service(u):
     """Running encoding service with a fresh heartbeat (plan Medien-zweistufig §7.3)."""
     from datetime import UTC, datetime
-    from panda_sync.storage import state as status
+    from upb_sync_core.storage import state as status
     state_now=status.load_service_state(u.storage) or status.newer_service_state()
     state_now['herzschlag']=status.timestamp(datetime.now(UTC))
     status.save_service_state(u.storage,state_now)
@@ -167,7 +166,7 @@ def _service(u, monkeypatch, *, encodes, fails):
     """Service works off the queue; counts encodings, optionally with an encoding error (D63)."""
     from contextlib import contextmanager
     from helpers.encoding_service import encode_jobs
-    from panda_sync.media import encoding_service
+    from upb_sync_encode_videos import encoding_service
     original=encoding_service.encode_stream
 
     @contextmanager

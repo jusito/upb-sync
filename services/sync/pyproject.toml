@@ -1,0 +1,19 @@
+[project]
+name = "upb-sync"
+version = "0.1.0"
+description = "UPB Sync: one-way mirror of PANDA, PAUL and Uni-Web into a local store"
+requires-python = "==3.14.*"
+dependencies = [
+    "upb-sync-core",
+    "pyyaml==6.0.3",
+]
+
+[project.scripts]
+upb-sync = "upb_sync.cli:main"
+
+[tool.uv.sources]
+upb-sync-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"

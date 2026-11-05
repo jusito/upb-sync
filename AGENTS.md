@@ -1,4 +1,4 @@
-# panda — Regeln für Agenten
+# UPB Sync — Regeln für Agenten
 
 ## Ziel
 

@@ -701,5 +701,248 @@ Keine. F20, F22 und F23 hat der Nutzer am 2026-11-04 beantwortet (D130–D132), 
 
 ## Abschluss
 
-Wird in der Umsetzung (Paket `repo-layout`) ausgefüllt: Auftrag (Plan-Commit), Basis-Commit, Review-Runden mit
-Befunden, Abnahme (Suite, Compose-Vergleich, Docker), Nutzerentscheidungen.
+### Auftrag und Basis
+
+- **Auftrag:** Umsetzung dieses Plans durch einen Subagenten (Auftrag des Root 2026-11-04): Schritte, RL1–RL13,
+  Abnahme §15, Test zuerst, ohne Merge und ohne `pkg/repo-layout/done`. Plan-Commit 336a7f4, nach `main` gemerged
+  mit 9750d5c (`pkg/repo-layout-spec/done`); Nutzerentscheidungen D120–D134.
+- **Basis:** `main` 5f7baa7 (Paket 3 gemerged); leichter Tag `pkg/repo-layout/start`. Branch
+  `refactor/repo-layout`, Worktree `.local/agents/worktrees/repo-layout`. Branch, Worktree und Tag fehlten und hat
+  der Subagent angelegt.
+
+### Commits
+
+| Commit | Schritt |
+|---|---|
+| 4e652b5 | 1 (Teil) `chore(dev)`: Einmalskript `scripts/dev/move_to_workspace.py`, Tabelle `workspace_moves.toml`, Test |
+| 0a9fabe | 1 `refactor!: split the code into a uv workspace` |
+| 6dfe2a3 | 2 `build: build one image per service` |
+| c44d827 | 3 `feat!: split compose into service files under the project name upb-sync` |
+| 4f144c3 | 4a `feat!: rename the project to UPB Sync` |
+| 76b86d5 | 4b `feat!: rename environment variables with the project prefix` |
+| 9fc2b43 | 4c `feat!: rename the container path to /srv/upb-sync and stop on the old mount path` |
+| b85891b | 6 `docs: describe the UPB Sync layout and the switch-over` |
+| 38d9af4 | RL9-Korrektur: Kommentare im Kodierdienst-Dockerfile, gekürzte Starttests (Umbenennungen über den Paketbereich) |
+| d727b66 | `style(tests)`: Leerzeile am Ende von `tests/helpers/plugin.py` |
+
+### Schritt 0: Neuabgleich (5f7baa7, 2026-11-04)
+
+- Suite: `PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider` →
+  2440 passed in 175 s; `--collect-only -q` → 2440.
+- `git grep -nE 'location=.panda_sync\.'`: 15 Literale in `cli.py`, `events/panda.py`, `events/store.py`,
+  `media/encoding_service.py`, `net/ytdlp.py`, `sources/paul.py`, `sources/uni_web.py`, `storage/storage.py`. Der
+  Umzug in Schritt 1 hat sie mit den Paketnamen umgeschrieben; nach 4a liefert der Befehl außerhalb `docs/plans/`
+  keinen Treffer (Exit 1).
+- Importgraph (AST, transitiv ab `cli` und `media.encoding_service`) bestätigt B3. Paket 3: `build_info`,
+  `media/file_class` → Kern; `media/encoder_settings` → Kodierdienst (nur `encoding_service` importiert es).
+- Vorher-Bild Compose (`git archive 5f7baa7` nach `/tmp/…/panda`, `template.env` als `.env`): Projekt `panda`,
+  Volumes `panda_*`, Secret `panda_uni_credentials`, Config `panda_deadline_rules`, Image `panda-sync:local`.
+- Testzuordnung (§8) aus den Importen samt `helpers` und Unterordner-`conftest.py` (Testdateien ohne die neuen
+  `test_net_block.py`): Kern 39, Sync 35, Kodierdienst 5 (`test_encoder_settings`, `test_encoding_service`,
+  `test_encoding_service_process`, `test_mp4info`, `test_video`), Util 1 (`test_initialize_storage`); unter `tests/`
+  bleiben die 10 Medientests unter `tests/media/` und `sources/panda/test_review_regressions.py`, die Sync und
+  Kodierdienst zusammen brauchen, die Fixture-Prüfungen
+  (`events/test_fixtures.py`, `sources/panda/test_fixtures_clean.py`, `test_fixtures_anonymous.py`) und die
+  Vertrags-, Architektur- und Codemod-Tests. Die Zuordnung je Datei steht in `scripts/dev/workspace_moves.toml`.
+  Fixtures bleiben unter `tests/fixtures/`, außer `golden/` (einziger Verbraucher `test_storage_golden.py`) →
+  `services/sync/tests/fixtures/golden/`.
+
+### Rot/Grün je Schritt
+
+| Schritt | Rot (Tests zuerst) | Grün (volle Suite) |
+|---|---|---|
+| 1 | `test_architecture.py` 45 failed; `test_project_scripts.py` Sammelfehler (kein `packages/`); `test_move_to_workspace.py` 4 failed ohne Skript | 2461 passed; `uv lock --offline --check` 0 |
+| 2 | `test_build_contract.py` 9 failed | 2466 passed |
+| 3 | `test_compose_contract.py` + `test_repository_layout.py` 12 failed | 2473 passed; RL10 siehe unten |
+| 4a | RL8-Test 1 failed (60 Fundstellen) | 2475 passed |
+| 4b | 6 failed; RL12-Test des Kodierdienstes lief in den Timeout (alter Name noch gelesen, echter Dienst startete) | 2481 passed |
+| 4c | 4 failed, 3 errors; RL13-Test des Kodierdienstes 1 failed | 2489 passed (erster Lauf: Katalogzähler 114 → 115 nachgezogen) |
+| 6 | — (Doku) | 2489 passed; `check-contracts` 0 findings; `git diff --check` 0 |
+| Ende (d727b66) | — | 2488 passed in 174 s (38d9af4 entfernt einen eigenen, doppelten neuen Test) |
+
+### Abnahme
+
+- **Suite (RL4):** 2488 = 2440 (Basis) + 48 neu. Alle 2440 Basistests erscheinen 1:1 wieder (Knotenname ohne Pfad);
+  fünf Namen ändern sich nur durch Modul- bzw. Befehlsnamen in Parameter-IDs:
+  `test_service_import_rule_detects_violation[…]` (4×, `panda_sync.net`/`panda_sync.secret` →
+  `upb_sync_core.…`) und `test_project_script_target_is_importable[panda-sync]` → `[upb-sync]`. Ein Basistest wurde
+  nach Code-Review Runde 2 (RL-R9) umbenannt, weil sein Name den alten Befehl trägt:
+  `test_cli_signals.py::test_panda_start_ends_with_the_same_code` → `test_upb_sync_start_ends_with_the_same_code`
+  (RL4-Namensausnahme). Neu:
+  - RL1 `test_project_scripts.py`: `test_root_is_a_virtual_workspace_over_packages_and_services`,
+    `test_every_member_directory_has_a_pyproject`, `test_member_directory_without_pyproject_is_reported`,
+    `test_console_scripts_of_the_workspace`, `test_project_script_target_is_importable[initialize-storage]`;
+  - RL2 `test_architecture.py`: `test_import_boundaries_between_members`,
+    `test_inserted_import_across_members_is_reported[…]` (5);
+  - RL3 `test_architecture.py`: `test_inserted_violation_is_reported[encoding_service.py-import socket-net]`,
+    `[video.py-import subprocess-prozess]`, `[initialize_storage.py-import socket-net]`;
+    `services/{sync,encode-videos,util}/tests/test_net_block.py::test_network_block_holds_in_member_tests` (3);
+  - RL5 `test_build_contract.py`: `test_dockerignore_admits_only_the_workspace_root_the_core_and_its_own_service`,
+    `test_root_dockerignore_admits_nothing`, `test_each_image_installs_only_its_member`,
+    `test_only_the_encoding_service_installs_ffmpeg`, `test_util_image_has_no_build_info`;
+  - RL6 `test_compose_contract.py`: `test_root_names_the_project_and_includes_only_the_service_files`,
+    `test_every_service_file_names_the_project_and_declares_what_it_uses`,
+    `test_every_service_builds_its_own_image_from_the_repository_root`, `test_security_values_spelled_out_per_service`,
+    `test_override_template_lives_under_docs_examples`;
+  - RL7/RL8 `tests/test_repository_layout.py`: `test_root_holds_only_the_conventional_entries`,
+    `test_every_service_folder_has_image_ignore_file_and_compose_file`,
+    `test_no_old_project_names_outside_the_exceptions`, `test_old_name_and_misplaced_marker_are_reported`;
+  - RL12: `test_start_sync.py::test_old_environment_names_change_nothing`,
+    `test_cli.py::test_new_environment_names_for_root_run_id_and_credentials`,
+    `test_cli.py::test_old_environment_names_change_nothing`,
+    `test_encoding_service.py::test_video_max_mib_under_its_new_name_old_name_changes_nothing`,
+    `test_compose_contract.py::test_new_environment_names_only_rl12`;
+  - RL13: `test_cli.py::test_old_mount_path_stops_before_lock_log_and_requests`,
+    `test_help_stays_available_with_old_mount_path`, `test_without_old_mount_path_the_run_starts`;
+    `test_start_sync.py::test_old_mount_path_through_the_start_adapter[args0-4]`, `[args1-0]`;
+    `test_encoding_service.py::test_old_mount_path_stops_before_the_log`;
+    `test_compose_contract.py::test_container_paths_only_below_srv_upb_sync_rl13`;
+    `test_contract_docs.py::test_old_mount_path_in_the_catalog_group_run_and_call_rl13`;
+  - Umzugsskript (§11) `tests/test_move_to_workspace.py`: 4 Tests.
+  Geänderte Vertragstests ohne neuen Namen: alle Tests in `test_build_contract.py` und `test_compose_contract.py`
+  lesen je Dienst; `test_encoder_settings_only_for_the_encoding_service_od6` erlaubt dem Sync `VIDEO_MAX_MIB` (D129,
+  „erhalten wie bisher Sync und Kodierdienst“), weiter keine Kodier-Settings.
+- **RL1 / §5.4:** `uv lock --offline` löst 21 Pakete ohne Netz; `uv lock --offline --check` → 0;
+  `uv sync --offline --frozen` → 0 (alle Members, Gruppe `dev`). Kein Netzabruf nötig.
+- **RL9:** `git diff -M --name-status 5f7baa7...HEAD` → 164 R, 34 M, 25 A, 1 D. Einziges D/A-Paar:
+  `src/panda_sync/__init__.py` → `packages/core/src/upb_sync_core/__init__.py`. Die Datei hat eine Zeile, die §9.1
+  umbenennt („panda-sync:“ → „UPB Sync:“); über den ganzen Bereich ist die Ähnlichkeit damit 0 %. In 0a9fabe ist sie
+  `R100`, die Zeile ändert erst 4f144c3. Nach Code-Review Runde 1 (Stand 9b2ace4: 163 R, 40 M, 30 A, 2 D) kommt
+  `tests/test_start_sync.py` → `services/sync/tests/test_start_sync.py` als zweites D/A-Paar hinzu (Ähnlichkeit 42 %):
+  Die neuen RL12/RL13-Tests stehen dort wieder vollständig (RL-R3); Tests werden nicht für die Umbenennungserkennung
+  gekürzt. In 0a9fabe ist die Datei `R`.
+- **RL10 (Compose vorher ↔ nachher):** `docker compose config --format json` von 5f7baa7 und b85891b (je Wegwerfordner
+  mit `template.env` als `.env`), normalisiert verglichen. Unterschiede nur: Projektname `panda` → `upb-sync`,
+  Volume-, Secret- und Config-Präfix, `image` (drei Images), `build.dockerfile` je Dienst, Einstieg
+  `panda-start` → `upb-sync-start`, Env-Namen nach §9.2, Containerpfade `/srv/panda/…` → `/srv/upb-sync/…`. Dienste,
+  Volume-Schlüssel, `read_only`, `network_mode`, `cap_drop`, `cap_add`, `security_opt`, `user`, `init`, `restart`,
+  `depends_on`, `tmpfs`, `pull_policy`, Secrets und Configs gleich. Je Dienstdatei
+  `docker compose --env-file .env -f services/<d>/compose.yaml config --quiet` → 0 (util, sync, encode-videos).
+- **RL11:** `rename_to_english.py check-contracts` → `0 findings`; `git diff --check 5f7baa7` → 0.
+- **Docker (§15)** auf b85891b, Host-Daemon (Compose v5.6.1), Build aus `git clone --no-hardlinks` in einem frischen
+  `/tmp`-Ordner (`.git` ist ein Verzeichnis), Projekt `-p upb-sync-acceptance`, `.env` = `template.env` ohne
+  Zugangsdaten. Jeder Sync-Lauf mit einer zusätzlichen Abnahmedatei `network_mode: none` für `sync`;
+  `initialize-storage` und `encode-videos` sind ohnehin netzlos. Kein Request an Uni-Systeme oder YouTube.
+  1. `build` → Exit 0; `upb-sync:local` 230 MB, `upb-sync-encode-videos:local` 852 MB, `upb-sync-util:local` 181 MB.
+  2. `run --rm initialize-storage` → Exit 0; `750 1000:1000` für `/srv/upb-sync/{data,submissions,logs,state}`;
+     `/srv/panda` existiert nicht.
+  3. `up -d encode-videos` → `running`; `NetworkMode=none`, `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `User=1000:1000`;
+     Mounts nur die Volumes `data`, `logs`, `state` (kein Secret, kein `submissions`); Dienstlog `service_start` mit
+     `version` `0.1.0` und `commit` `b85891b5bd35b182f607178b568178f9c0991ea5` (= HEAD des Klons; aus einem echten
+     `.git`, deshalb nicht `unknown`).
+  4. `command -v ffmpeg`: `upb-sync-encode-videos:local` → `/usr/bin/ffmpeg`; `upb-sync:local` und
+     `upb-sync-util:local` → nicht gefunden (Exit 127).
+  5. `docker run --rm --network none upb-sync:local --help` → Exit 0 (`usage: upb-sync …`);
+     `run --rm sync --source panda --course 0` → Exit 4, `[upb-sync][ERROR] error=invalid_call`, kein Sync-Log.
+  6. `find / -xdev` nach `.env*`, `*.env`, `.git`, `README.md`, `HEAD`, `packed-refs`: in keinem der drei Images
+     ein Treffer; kein `/app`; `/usr/local/share/upb-sync/build-commit` nur in Sync- und Kodierdienst-Image. Installiert
+     sind je Image nur die eigenen Members (Sync: Kern, `upb_sync`, `yaml`; Kodierdienst: Kern,
+     `upb_sync_encode_videos`, kein `yaml`; Util: nur `upb_sync_util`).
+  7. Kopie der alten Override-Vorlage (5f7baa7) mit Zielen `/srv/panda/…`, Quellen als Wegwerf-Volumes:
+     `run --rm sync --help` → Exit 0; `run --rm sync --source panda --course 1` → Exit 4,
+     `[upb-sync][ERROR] error=old_mount_path`, kein Sync-Log; `encode-videos` → `Restarting (4)`, `RestartCount=7`,
+     Dienstausgabe 7× `[upb-sync][ERROR] error=old_mount_path`.
+  Aufgeräumt: `down -v` des Abnahmeprojekts (Container und Volumes inkl. `old_*`), die drei `upb-sync*:local`-Images
+  (gab es vorher nicht), der `/tmp`-Ordner; kein Netzwerk übrig; `panda-sync:*`-Images und `panda_*`-Volumes des
+  Nutzers unberührt. Nach b85891b ändern 38d9af4 und d727b66 nur Kommentare im Kodierdienst-Dockerfile, Tests und
+  eine Leerzeile; die Images sind davon nicht betroffen.
+
+### Abweichungen vom Plan
+
+1. **Umzugswerkzeug (§11):** `rename_to_english.py apply` kann es nicht: `rename_dotted` benennt jedes Segment für
+   sich um, `panda_sync` bekäme nur einen neuen Namen für alle Members (gelesen, keine Probe nötig). Deshalb
+   `scripts/dev/move_to_workspace.py` mit Test; die Tabelle `workspace_moves.toml` enthält Dateien und Ordner
+   (`git mv`), die Modulnamen leitet das Skript aus den Pfaden unter `src/` ab.
+2. **`pythonpath`:** listet `tests` und die vier `tests/`-Ordner der Members (§5.1 nannte nur `tests`). Testmodule
+   importieren einander (`events.test_model`, `secret.test_channels`, `sources.panda.test_run_panda`, `test_cli`,
+   `test_video`); Importe der Form `tests.x.y` wurden auf diese Namen umgestellt.
+3. **Gemeinsame Fixtures:** `tests/media/conftest.py` und `tests/sources/panda/conftest.py` wurden zu
+   `tests/helpers/media_fixtures.py` und `tests/helpers/panda_fixtures.py` (`git mv`), die das Plugin über
+   `pytest_plugins` lädt; so bleiben sie und `conftest.py` → `helpers/plugin.py` als Umbenennung erkennbar (RL9).
+4. **Architekturregeln (RL3):** `initialize_storage.py` (vorher außerhalb von `src/`, nie geprüft) darf schreiben und
+   `print` nutzen; es legt als root-Job die Ablage-Wurzeln an.
+5. **Codemod:** `rename_to_english.py` behandelt in `check-contracts` auch `*/tests/*` als Testdateien (eine Zeile).
+   Außer `[scope]` und `[[keep]].file` (§11) wurden in `english_names.toml` die `[[embedded_code]]`-Einträge mit
+   Marker `panda_sync` auf neue Pfade und Marker `upb_sync` gesetzt und in `english_contracts.toml` `[error_codes]`
+   um `old_mount_path` ergänzt; sonst wäre `check-contracts` bzw. der Tabellentest rot.
+6. **Bindestrich im Modulnamen:** Unter `--import-mode=importlib` heißen Testmodule unter
+   `services/encode-videos/tests/` z. B. `services.encode-videos.tests.test_encoding_service`; ein Fehlerort aus so
+   einem Modul ist kein gültiger `location`-Wert. Ein Test wirft deshalb über
+   `helpers.encoding_service.raise_unexpected`. Produktivcode ist nicht betroffen.
+7. **Testplugin:** bereinigt zusätzlich `VIDEO_*`-Exporte (bisher deckte `PANDA_` `PANDA_VIDEO_MAX_MIB` ab).
+8. **Reihenfolge:** Schritt 6 (Doku) vor der Docker-Abnahme (Schritt 5), damit die Abnahme den Endstand prüft.
+9. **Zwischenstände:** Zwischen 0a9fabe und 6dfe2a3 zeigt das Dockerfile auf die alte Struktur, zwischen 6dfe2a3 und
+   c44d827 die Compose-Datei auf das alte Dockerfile; die Suite ist in jedem Commit grün.
+10. **Docker-Abnahme:** Sync-Läufe zusätzlich mit `network_mode: none`; die Alt-Override-Kopie nutzt Wegwerf-Volumes
+    statt Hostverzeichnissen (docker-outside-of-docker, keine Bind-Mounts von Containerpfaden).
+11. **RL13 über `upb-sync-start`:** `test_start_sync.py` prüft den Weg über das Startskript mit einem Treiber
+    `upb-sync`, der die Konstante setzt; das Startskript selbst prüft nicht, es übergibt an die CLI.
+12. **spec:** Der Vorschlag für `DAV_USER` im Kalenderabschnitt §6 heißt jetzt `upb-sync` (D128, RL8).
+
+### Provisorische Annahmen des Subagenten (Blocker-Regel 2026-11-04)
+
+- Util-Image: `Dockerfile.dockerignore` lässt wie die anderen `packages/core/` zu (Vorlage §6.3, Kern kommt mit
+  `validate-env`); Image-Nutzer `upb-sync`, Compose setzt `user: "0:0"`. Das Kodierdienst-Image legt
+  `/srv/upb-sync/config` nicht an (nur der Sync nutzt die Regeldatei).
+- `OLD_MOUNT_PATH` und `old_mount_present()` liegen in `upb_sync_core.run`; die Prüfung steht in der CLI direkt nach
+  dem Einlesen der Argumente, im Kodierdienst nach der Argument- und `VIDEO_MAX_MIB`-Prüfung.
+- Keine dieser Annahmen ändert einen Vertrag; `docs/decisions.md` bleibt unverändert.
+
+### Integration von `main` (2026-11-05)
+
+- `main` stand inzwischen auf 05bc5e9 (Merge `quiz-submissions-spec`, nur Doku: D140–D145, spec §3.2/§4/§8/§9,
+  request-policy P12 und Q, Pläne `quiz-submissions.md` und `quiz-submissions-spec.md`). Merge c2dfeb6
+  `chore(repo-layout): merge main into refactor/repo-layout` ohne Konflikte; `git merge-base --is-ancestor main
+  HEAD` → 0.
+- RL8 nach dem Merge: keine Fundstelle; die neuen Texte in spec, request-policy und intent nennen keinen alten
+  Namen und keinen alten Pfad. Der Plan `quiz-submissions.md` verwendet schon die Namen nach repo-layout (sein
+  „Namensstand“); kein Folge-Commit nötig.
+- Prüfungen auf c2dfeb6: Suite 2488 passed in 173 s; `uv lock --offline --check` → 0; `check-contracts` → 0 findings;
+  `git diff --check 5f7baa7 HEAD` → 0. Der Merge ändert weder Dockerfiles noch Compose-Dateien noch Code; keine neue
+  Docker-Abnahme.
+
+### Nutzerentscheidungen
+
+D120–D134 (Plan-Kopf); keine neuen.
+
+### Review-Runden
+
+**Code-Review Runde 1** (frischer, rein lesender Claude-Reviewer, Skill `lucas-review`, als Ersatz nach D62/D71,
+weil Codex nicht verfügbar war: Nutzungslimit bis 2026-11-05 15:30; Urteil „freigabefähig“, 1 medium, 6 low; Befunde
+`.local/agents/reviews/repo-layout-r1.json`). Alle Befunde auf dem Branch behoben:
+
+| Befund | Behebung | Commit | Rot → Grün |
+|---|---|---|---|
+| RL-R1 (medium) README-Umstieg: wer `compose.bind.yaml` über `COMPOSE_FILE` lud, läuft ohne kopiertes Override still auf leeren Volumes | Schritte 3 und 4 sagen das ausdrücklich, je Fall ein Befehl, dazu eine Prüfung (`"type": "bind"` in `docker compose config`) | ce8a195 | Doku |
+| RL-R6 spec §6 nannte `PANDA_*`-Werte des Syncs | „seine `SYNC_*`-Werte, `VIDEO_MAX_MIB` und `PANDA_COURSE`“ | ce8a195 | Doku |
+| RL-R5 RL8: offener Beginn-Marker nahm den Rest aus; Groß-/Kleinschreibung | offener, doppelter oder einzelner End-Marker ist ein Befund, die Zeilen danach bleiben geprüft; Vergleich ohne Groß-/Kleinschreibung | 6e0fa99 | 2 neue Tests rot → grün; zwei Treffer nur durch Kleinschreibung bekamen neutrale Namen (`comparison` in `test_log.py`, Hilfsfunktion in `test_storage_golden.py`) |
+| RL-R7 ContextVars `panda_ytdlp_*` | `upb_sync_ytdlp_active`, `…_transport`, `…_probe`; RL8 prüft das frühere Präfix `panda_ytdlp` | 6e0fa99 | RL8 rot (3 Fundstellen) → grün |
+| RL-R4 Architektur-Erlaubnisse galten für den Dateinamen in jedem Member | Erlaubnisse nennen das Paket (`upb_sync_core/net/transport.py`, `upb_sync/cli.py`, `upb_sync_util/initialize_storage.py`, `upb_sync_core/storage/` …) | bfbd077 | `test_allowances_hold_only_in_their_member` mit Member `upb_sync_other`: 8 failed → passed |
+| RL-R2 Member-Tests importierten Testmodule anderer Members | `helpers.secret_scan` (Scanner, `_variants`, `_views`, `_hit`), `helpers.help_words`, `helpers.paths.EVENT_FIXTURES`; Layouttest prüft die Regel | 3a50c50 | Regeltest rot (4 Fundstellen: `test_parts`, `test_initialize_storage`, `test_panda`, `test_end_to_end`) → grün |
+| RL-R3 Starttests für die Umbenennungserkennung gekürzt | beide RL12-Tests und der RL13-Test wieder wie in 4b/4c; dreifache Leerzeile in `test_cli.py` entfernt; RL9-Folge oben vermerkt | 7384977 | Tests grün beim ersten Lauf (Abdeckung wiederhergestellt, kein Codefehler) |
+
+**Bewertung zu RL-R7, Regel `panda_` + Bezeichner:** nicht eingeführt. Etwa neun `panda_*`-Bezeichner meinen das
+System PANDA (`panda_event`, `panda_cm`, `panda_routes`, `panda_cookie`, `panda_export`, `panda_monate_batch`,
+`panda_fixtures`, `_panda_canonical`, …), und neuer Quellcode für PANDA fügt weitere hinzu (z. B. Plan
+quiz-submissions). Eine allgemeine Regel bräuchte eine wachsende Positivliste; §13.1 erlaubt Ausnahmen nur als
+ausdrückliche Listenänderung. Stattdessen steht das konkrete frühere Präfix `panda_ytdlp` in RL8.
+
+**Zusätzlich (eigener Befund):** `rename_to_english.py check` meldete 43 nicht eingeordnete englische Wörter aus
+diesem Paket (auf 5f7baa7: 0). 9b2ace4 nimmt sie in die geprüfte `[english]`-Liste auf; `check` → 0 findings.
+
+**Prüfungen auf 9b2ace4:** Suite 2501 passed in 176 s (2488 + 13 neue Tests dieser Runde; Basistests weiter 1:1:
+0 fehlend gegenüber 5f7baa7); `uv lock --offline --check` → 0; `check-contracts` → 0 findings; `check` → 0 findings;
+`git diff --check 5f7baa7 HEAD` → 0. Keine Änderung an Dockerfiles, Compose-Dateien oder Image-Inhalt außer dem Namen
+der drei ContextVars im Kern (Laufzeitname, ohne Außenwirkung); keine neue Docker-Abnahme.
+
+**Code-Review Runde 2** (frischer, rein lesender Claude-Reviewer, Skill `lucas-review`, Ersatz nach D62/D71 aus
+demselben Grund; Urteil „freigabefähig“). RL-R1 bis RL-R7 bestätigt behoben. Neue Befunde:
+
+| Befund | Behebung | Rot → Grün |
+|---|---|---|
+| RL-R8 (medium) Abschluss nannte Codex als Reviewer von Runde 1 | Runde 1 und 2: frischer Claude-Reviewer (`lucas-review`) als Ersatz nach D62/D71, Codex wegen Nutzungslimit nicht verfügbar | Doku |
+| RL-R9 (low) `test_panda_start_ends_with_the_same_code` trug den alten Befehlsnamen | umbenannt in `test_upb_sync_start_ends_with_the_same_code`, als RL4-Namensausnahme unter „Abnahme“ vermerkt | Test grün (reine Umbenennung) |
+
+Prüfungen nach Runde 2: betroffener Test 1 passed; `test_repository_layout.py`, `test_english_contracts.py` grün;
+`check-contracts` → 0 findings; `check` → 0 findings; `git diff --check` → 0. Kein Code außer dem Testnamen geändert,
+daher keine volle Suite (letzter Volllauf 9b2ace4: 2501 passed).

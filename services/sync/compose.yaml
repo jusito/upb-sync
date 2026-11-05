@@ -1,0 +1,72 @@
+# UPB Sync: Sync als One-shot-Job; Zeitplan folgt separat in AP G.
+# Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/sync/compose.yaml`.
+name: upb-sync
+
+include:
+  - ../util/compose.yaml
+
+services:
+  sync:
+    build:
+      context: ../..
+      dockerfile: services/sync/Dockerfile
+      target: runtime
+    image: upb-sync:local
+    pull_policy: build
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: [upb-sync-start]
+    depends_on:
+      initialize-storage:
+        condition: service_completed_successfully
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    environment:
+      SYNC_SOURCE: "${SYNC_SOURCE:-}"
+      PANDA_COURSE: "${PANDA_COURSE:-}"
+      # nur erkennen, nie verwenden (D77): upb-sync-start bricht mit env_renamed ab
+      PANDA_QUELLE: "${PANDA_QUELLE:-}"
+      PANDA_KURS: "${PANDA_KURS:-}"
+      SYNC_DRY_RUN: "${SYNC_DRY_RUN:-false}"
+      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
+      SYNC_CREDENTIALS_FORMAT: operator-env
+      SYNC_UID: "${SYNC_UID:-1000}"
+      SYNC_GID: "${SYNC_GID:-1000}"
+    tmpfs:
+      - /tmp
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/upb-sync/data
+      - type: volume
+        source: submissions
+        target: /srv/upb-sync/submissions
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
+      - type: volume
+        source: state
+        target: /srv/upb-sync/state
+    configs:
+      - source: deadline_rules
+        target: /srv/upb-sync/config/deadline-rules.yaml
+    secrets:
+      - uni_credentials
+
+volumes:
+  data:
+  submissions:
+  logs:
+  state:
+
+configs:
+  deadline_rules:
+    file: ./config/deadline-rules.yaml
+
+secrets:
+  uni_credentials:
+    file: ../../.env

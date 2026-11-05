@@ -1,8 +1,8 @@
-"""The real `panda-sync` CLI as a subprocess against the local test server (plan ops-diagnostics OD17).
+"""The real `upb-sync` CLI as a subprocess against the local test server (plan ops-diagnostics OD17).
 
 Run as a script with the project interpreter. Every source of the CLI is replaced by one source that loads
 the P7 test file through the productive client, redirected to 127.0.0.1:<SIGNAL_TEST_PORT>; any other
-connection fails. Optional test points, each announced by a file under PANDA_ROOT:
+connection fails. Optional test points, each announced by a file under SYNC_ROOT:
 SIGNAL_TEST_MARK_WAIT=1 writes `waiting` before each wait for the storage lock;
 SIGNAL_TEST_HOLD_RECORD=1 writes `recording` inside `record_run` and continues once `go` exists.
 """
@@ -17,13 +17,13 @@ sys.path.insert(0, os.environ["SIGNAL_TEST_PATH"])  # tests/, for the helpers
 
 from helpers.policy_cases import P7_URL, base  # noqa: E402
 from helpers.testserver import RedirectingTransport  # noqa: E402
-from panda_sync import cli  # noqa: E402
-from panda_sync.media import Kind, MediaLink, process  # noqa: E402
-from panda_sync.net.transport import Transport  # noqa: E402
-from panda_sync.run import Area, AreaStatus  # noqa: E402
-from panda_sync.storage import lock, state  # noqa: E402
+from upb_sync import cli  # noqa: E402
+from upb_sync.media import Kind, MediaLink, process  # noqa: E402
+from upb_sync_core.net.transport import Transport  # noqa: E402
+from upb_sync_core.run import Area, AreaStatus  # noqa: E402
+from upb_sync_core.storage import lock, state  # noqa: E402
 
-ROOT = Path(os.environ["PANDA_ROOT"])
+ROOT = Path(os.environ["SYNC_ROOT"])
 _connect = socket.socket.connect
 
 

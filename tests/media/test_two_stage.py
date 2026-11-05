@@ -14,12 +14,12 @@ import pytest
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import range_route, youtube_replay
 from helpers.policy_cases import P, P7_URL, V, V1_URL, YT_LINK
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import load
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.net.response import Reply
-from panda_sync.net.context import Origin, Role
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import load
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_core.net.response import Reply
+from upb_sync_core.net.context import Origin, Role
+from upb_sync.sources.base import Environment
 
 MP4_URL = P + "/pluginfile.php/55/mod_resource/content/0/clip.mp4"
 
@@ -134,7 +134,7 @@ def test_data_gets_no_raw_version_old_stays_until_takeover(net, environment, cli
 
 def test_changed_encoder_settings_reencode_nothing(net, environment, clips, fake_ffmpeg, monkeypatch):
     """OD4 (D64): byte-identical ViMP, YouTube and direct sources after a settings change → 0 jobs."""
-    from panda_sync.media.encoder_settings import EncoderSettings
+    from upb_sync_encode_videos.encoder_settings import EncoderSettings
 
     dir = environment.storage.root / "data/kurs"
     route(net, P7_URL, clips["aac"].read_bytes())
@@ -166,7 +166,7 @@ def test_abort_in_download_no_job(net, environment, clips):
 
 def test_synthetic_secrets_the_urls_never_in_state(net, environment, clips):
     """M3: ViMP key and token appear neither in the job nor anywhere else in state/."""
-    from tests.secret.test_channels import _hit, _variants
+    from helpers.secret_scan import _hit, _variants
 
     key, token = vimp_page(net, clips["aac"].read_bytes())
     r = process([MediaLink(Kind.VIMP, V1_URL, 1, environment.storage.root / "data/kurs", 106)], environment)
@@ -216,7 +216,7 @@ def test_new_file_same_named_beside_open_destination_keeps_suffix(net, environme
     s = load(environment.storage)
     (k,) = s.kodierung
     s.kodierung[k]["kopien"] = [{"ziel": "data/kopie/belegt.mp4", "kurs": 1, "cmid": None}]
-    from panda_sync.storage.state import save
+    from upb_sync_core.storage.state import save
     save(environment.storage, s)
     u2 = new(environment)
     process([], u2)
@@ -320,7 +320,7 @@ def test_youtube_reversed_order_a_job(net, environment, clips, fake_ffmpeg, tmp_
 
 def test_broken_job_without_parts_on_copy_is_switched(net, environment, clips):
     """MZ-R8: job whose input parts are missing, found via a copy destination → refetch and switch (§7.1)."""
-    from panda_sync.storage.state import save
+    from upb_sync_core.storage.state import save
 
     youtube_replay(net, clips)
     vid = YT_LINK.rsplit("=", 1)[1]

@@ -1,0 +1,42 @@
+# Opt-in für vorhandene Hostbestände in Sync und Kodierdienst; Initialisierung sieht sie nicht.
+# Als compose.override.yaml in den Repository-Root kopieren; Compose lädt sie dann automatisch.
+services:
+  sync:
+    volumes:
+      - type: bind
+        source: ./.local/export/data
+        target: /srv/upb-sync/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/abgaben
+        target: /srv/upb-sync/submissions
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/upb-sync/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/state
+        target: /srv/upb-sync/state
+        bind:
+          create_host_path: false
+  encode-videos:
+    volumes:
+      - type: bind
+        source: ./.local/export/data
+        target: /srv/upb-sync/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/upb-sync/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/export/state
+        target: /srv/upb-sync/state
+        bind:
+          create_host_path: false

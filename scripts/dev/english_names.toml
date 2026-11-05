@@ -2,12 +2,15 @@
 # apply reads only this file. Keys are the old (German) names, values the new names.
 
 [scope]
-python = ["src", "tests", "scripts"]
-text = ["README.md", "docs/*.md", "docs/plans/*.md", "pyproject.toml"]
+python = ["packages", "services", "tests", "scripts"]
+text = ["README.md", "docs/*.md", "docs/plans/*.md", "pyproject.toml", "packages/*/pyproject.toml",
+        "services/*/pyproject.toml"]
 exclude = ["scripts/dev/rename_to_english.py", "tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
-module_roots = ["src", "tests", ""]  # "": repository root (`import tests.x`)
-first_party = ["panda_sync", "hilfen"]
-path_prefixes = ["", "src/", "src/panda_sync/", "tests/"]
+module_roots = ["packages/core/src", "services/sync/src", "services/encode-videos/src", "services/util/src", "tests", ""]
+# "": repository root (`import tests.x`)
+first_party = ["upb_sync_core", "upb_sync", "upb_sync_encode_videos", "upb_sync_util", "hilfen"]
+path_prefixes = ["", "packages/core/src/", "packages/core/src/upb_sync_core/", "services/sync/src/upb_sync/",
+                 "services/encode-videos/src/upb_sync_encode_videos/", "tests/"]
 
 [paths]
 # old repo-relative path = new basename; parents are renamed by their own entry.
@@ -2465,7 +2468,7 @@ old = ":_wirft"
 new = ":_raises"
 
 [[strings]]
-file = "tests/test_cli.py"
+file = "services/sync/tests/test_cli.py"
 old = ":wirft"
 new = ":raises"
 
@@ -2476,8 +2479,8 @@ new = ":test_error_channels_log_only_class_and_location"
 
 # String literals in these files that contain `marker` are embedded Python code: rewritten as code.
 [[embedded_code]]
-file = "tests/netz/test_ytdlp.py"
-marker = "from panda_sync"
+file = "packages/core/tests/net/test_ytdlp.py"
+marker = "from upb_sync"
 
 [[embedded_code]]
 file = "tests/quellen/test_ende_zu_ende_d.py"
@@ -2488,17 +2491,17 @@ file = "tests/geheim/test_kanaele.py"
 marker = "from hilfen"
 
 [[embedded_code]]
-file = "tests/test_live_check.py"
-marker = "panda_sync"
+file = "services/sync/tests/test_live_check.py"
+marker = "upb_sync"
 
 
 [[embedded_code]]
-file = "tests/test_architektur.py"
-marker = "import panda_sync"
+file = "tests/test_architecture.py"
+marker = "import upb_sync"
 
 [[embedded_code]]
-file = "tests/test_architektur.py"
-marker = "from panda_sync"
+file = "tests/test_architecture.py"
+marker = "from upb_sync"
 
 [[strings]]
 file = "tests/medien/test_kodierdienst.py"
@@ -2506,8 +2509,8 @@ old = "speichere"
 new = "save"
 
 [[embedded_code]]
-file = "tests/medien/test_kodierdienst_prozess.py"
-marker = "import panda_sync"
+file = "services/encode-videos/tests/test_encoding_service_process.py"
+marker = "import upb_sync"
 
 [protected_keywords]
 # Keyword names collected by `**kwargs` of these callees are data keys (log fields in ausgabe/log.py

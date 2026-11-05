@@ -1,0 +1,15 @@
+# Buildkontext ist der Repository-Root (D65, plan repo-layout §6.3): nur Workspace-Root, Kern und dieser Dienst.
+*
+!pyproject.toml
+!uv.lock
+!packages/core/
+!services/sync/
+# Nur für die Build-Kennung (Stage build-info, D65); nie im Runtime-Image.
+!scripts/build/read_build_commit.py
+!.git/HEAD
+!.git/refs/
+!.git/packed-refs
+**/__pycache__
+# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
+**/*.env*
+**/.env*

@@ -2,8 +2,8 @@ import json
 import secrets
 from urllib.parse import urlsplit
 import pytest
-from panda_sync.media.vimp import prepare
-from panda_sync.media.job import Kind, MediaLink
+from upb_sync.media.vimp import prepare
+from upb_sync.media.job import Kind, MediaLink
 from helpers.policy_cases import V1_URL, V
 
 
@@ -35,20 +35,20 @@ def test_vimp_order_source_choice_and_secrets(net, tmp_path):
 
 
 def test_vimp_missing_structure(net, tmp_path):
-    from panda_sync.media.download import MediaError
+    from upb_sync_core.media.download import MediaError
 
     with pytest.raises(MediaError):
         prepare(MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / "data", 106), net)
 
 
 def test_vimp_end_to_end_cookie_limits_and_state_without_key(net, tmp_path, clips):
-    from panda_sync.media import process
+    from upb_sync.media import process
     from helpers.encoding_service import encode_jobs
-    from panda_sync.sources.base import Environment
-    from panda_sync.storage.storage import Storage
+    from upb_sync.sources.base import Environment
+    from upb_sync_core.storage.storage import Storage
     from helpers.media_routes import range_route
     from helpers.policy_cases import P
-    from tests.secret.test_channels import Scanner, _variants
+    from helpers.secret_scan import Scanner, _variants
 
     key = secrets.token_hex(16)
     token = secrets.token_hex(16)
@@ -98,9 +98,9 @@ def test_vimp_end_to_end_cookie_limits_and_state_without_key(net, tmp_path, clip
 
 
 def test_v3_without_v1_origin_delta0(net, tmp_path):
-    from panda_sync.media.download import Loader
-    from panda_sync.storage.storage import Storage
-    from panda_sync.storage.state import State
+    from upb_sync_core.media.download import Loader
+    from upb_sync_core.storage.storage import Storage
+    from upb_sync_core.storage.state import State
 
     url = V + "/getMedium/" + secrets.token_hex(16) + ".mp4?format&token=" + secrets.token_hex(16)
     state_now = net.state_now()
@@ -110,10 +110,10 @@ def test_v3_without_v1_origin_delta0(net, tmp_path):
 
 
 def test_foreign_host_in_v1_src_is_from_productive_client_with_delta0_rejected(net, tmp_path, monkeypatch):
-    from panda_sync.media import process
-    from panda_sync.sources.base import Environment
-    from panda_sync.storage.storage import Storage
-    from panda_sync.net.client import PolicyRejected
+    from upb_sync.media import process
+    from upb_sync.sources.base import Environment
+    from upb_sync_core.storage.storage import Storage
+    from upb_sync_core.net.client import PolicyRejected
     from pathlib import Path
 
     token = secrets.token_hex(16)

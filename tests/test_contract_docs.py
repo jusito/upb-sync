@@ -4,9 +4,9 @@ import re
 from pathlib import Path
 
 from output.test_pilot_report import full_evidence
-from panda_sync.output.errors import ErrorCode
-from panda_sync.output.log import _SEVERITIES, CHECKER
-from panda_sync.output.pilot_report import evaluate
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.log import _SEVERITIES, CHECKER
+from upb_sync_core.output.pilot_report import evaluate
 
 SPEC = (Path(__file__).resolve().parents[1] / "docs/spec.md").read_text(encoding="utf-8")
 SECTION = SPEC.split("### 7.3 ", 1)[1].split("\n## ", 1)[0]
@@ -48,6 +48,12 @@ def test_report_keys_match_evaluate(tmp_path):
     report = evaluate(full_evidence(tmp_path), quelle="panda", kurs=980011)
     assert report["complete"] is True
     spans = set(SPAN.findall(_block("**F-Bericht**", "\n\n")))
-    values = {"panda-live-check", "not_measured", "dry_run", "writing", '{"complete": false, "errors": [...]}'}
+    values = {"upb-sync-live-check", "not_measured", "dry_run", "writing", '{"complete": false, "errors": [...]}'}
     optional = {"error"}  # areas[].error only for incomplete areas
     assert spans - values == _keys(report) | optional
+
+
+def test_old_mount_path_in_the_catalog_group_run_and_call_rl13():
+    """Plan repo-layout §9.3 (RL13): the new code sits in the group „Lauf und Aufruf“."""
+    (row,) = [line for line in SPEC.splitlines() if line.startswith("| Lauf und Aufruf |")]
+    assert "`old_mount_path`" in row

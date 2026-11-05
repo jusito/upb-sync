@@ -14,14 +14,14 @@ import pytest
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import range_route
 from helpers.policy_cases import V, V1_URL
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import FileEntry, load, save
-from panda_sync.media import Kind, MediaLink, process
-from panda_sync.media import encoding_service
-from panda_sync.media.download import sha256
-from panda_sync.net.response import Reply
-from panda_sync.net.context import Role
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import FileEntry, load, save
+from upb_sync.media import Kind, MediaLink, process
+from upb_sync_encode_videos import encoding_service
+from upb_sync_core.media.download import sha256
+from upb_sync_core.net.response import Reply
+from upb_sync_core.net.context import Role
+from upb_sync.sources.base import Environment
 
 
 @pytest.fixture
@@ -182,7 +182,7 @@ def test_outputmutation_after_replace_is_not_as_encode_confirmed(film, monkeypat
 
 
 def cache_after_commit_error(f, monkeypatch):
-    from panda_sync.media.download import Loader
+    from upb_sync_core.media.download import Loader
     original = Loader._save
 
     def error(l, **kw):
@@ -240,7 +240,7 @@ def test_source_cache_needs_unique_resource_binding(film, monkeypatch, fraction,
 
 @pytest.mark.parametrize('after_replace', [False, True])
 def test_encode_state_commit_error_has_no_wrong_confirmation(film, monkeypatch, after_replace):
-    from panda_sync.storage import state as status
+    from upb_sync_core.storage import state as status
     f = film
     old = first_run(f)
     f.query, f.body = '&1001=', f.variant

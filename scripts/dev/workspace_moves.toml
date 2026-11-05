@@ -1,0 +1,118 @@
+# One-time move into the uv workspace (plan repo-layout §5.3, §8, §11): old path = new path, file or directory.
+# scripts/dev/move_to_workspace.py apply moves each entry with `git mv` and rewrites the Python module names;
+# a module follows its file from `src/` to the `src/` of its member. Kept as the record of the move.
+
+[paths]
+
+# Core: packages of D122, modules two services need (D126)
+"src/panda_sync/__init__.py" = "packages/core/src/upb_sync_core/__init__.py"
+"src/panda_sync/build_info.py" = "packages/core/src/upb_sync_core/build_info.py"
+"src/panda_sync/run.py" = "packages/core/src/upb_sync_core/run.py"
+"src/panda_sync/events" = "packages/core/src/upb_sync_core/events"
+"src/panda_sync/net" = "packages/core/src/upb_sync_core/net"
+"src/panda_sync/output" = "packages/core/src/upb_sync_core/output"
+"src/panda_sync/secret" = "packages/core/src/upb_sync_core/secret"
+"src/panda_sync/storage" = "packages/core/src/upb_sync_core/storage"
+"src/panda_sync/media/download.py" = "packages/core/src/upb_sync_core/media/download.py"
+"src/panda_sync/media/encoding.py" = "packages/core/src/upb_sync_core/media/encoding.py"
+"src/panda_sync/media/file_class.py" = "packages/core/src/upb_sync_core/media/file_class.py"
+
+# Sync
+"src/panda_sync/media/__init__.py" = "services/sync/src/upb_sync/media/__init__.py"
+"src/panda_sync/media/job.py" = "services/sync/src/upb_sync/media/job.py"
+"src/panda_sync/media/folders.py" = "services/sync/src/upb_sync/media/folders.py"
+"src/panda_sync/media/sync.py" = "services/sync/src/upb_sync/media/sync.py"
+"src/panda_sync/media/vimp.py" = "services/sync/src/upb_sync/media/vimp.py"
+"src/panda_sync/media/youtube.py" = "services/sync/src/upb_sync/media/youtube.py"
+"src/panda_sync/cli.py" = "services/sync/src/upb_sync/cli.py"
+"src/panda_sync/deadlines" = "services/sync/src/upb_sync/deadlines"
+"src/panda_sync/sources" = "services/sync/src/upb_sync/sources"
+"scripts/runtime/start_sync.py" = "services/sync/scripts/start_sync.py"
+"scripts/runtime/live_check.py" = "services/sync/scripts/live_check.py"
+
+# Encoding service
+"src/panda_sync/media/encoding_service.py" = "services/encode-videos/src/upb_sync_encode_videos/encoding_service.py"
+"src/panda_sync/media/video.py" = "services/encode-videos/src/upb_sync_encode_videos/video.py"
+"src/panda_sync/media/mp4info.py" = "services/encode-videos/src/upb_sync_encode_videos/mp4info.py"
+"src/panda_sync/media/encoder_settings.py" = "services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py"
+
+# Util image
+"scripts/runtime/initialize_storage.py" = "services/util/src/upb_sync_util/initialize_storage.py"
+
+# Tests: shared infrastructure becomes the plugin helpers.plugin
+"tests/conftest.py" = "tests/helpers/plugin.py"
+
+# Tests of the core
+"tests/events/test_coverage.py" = "packages/core/tests/events/test_coverage.py"
+"tests/events/test_end_to_end.py" = "packages/core/tests/events/test_end_to_end.py"
+"tests/events/test_ics.py" = "packages/core/tests/events/test_ics.py"
+"tests/events/test_ids.py" = "packages/core/tests/events/test_ids.py"
+"tests/events/test_merge.py" = "packages/core/tests/events/test_merge.py"
+"tests/events/test_model.py" = "packages/core/tests/events/test_model.py"
+"tests/events/test_panda.py" = "packages/core/tests/events/test_panda.py"
+"tests/events/test_semester.py" = "packages/core/tests/events/test_semester.py"
+"tests/events/test_store.py" = "packages/core/tests/events/test_store.py"
+"tests/events/test_times.py" = "packages/core/tests/events/test_times.py"
+"tests/media/test_download.py" = "packages/core/tests/media/test_download.py"
+"tests/media/test_file_class.py" = "packages/core/tests/media/test_file_class.py"
+"tests/media/test_memfd.py" = "packages/core/tests/media/test_memfd.py"
+"tests/media/test_parts.py" = "packages/core/tests/media/test_parts.py"
+"tests/media/test_youtube_ranges.py" = "packages/core/tests/media/test_youtube_ranges.py"
+"tests/net" = "packages/core/tests/net"
+"tests/output" = "packages/core/tests/output"
+"tests/storage" = "packages/core/tests/storage"
+"tests/secret/test_credentials.py" = "packages/core/tests/secret/test_credentials.py"
+"tests/secret/test_operator_env.py" = "packages/core/tests/secret/test_operator_env.py"
+"tests/secret/test_register.py" = "packages/core/tests/secret/test_register.py"
+"tests/secret/test_stream_checker.py" = "packages/core/tests/secret/test_stream_checker.py"
+"tests/secret/test_stream_reasons.py" = "packages/core/tests/secret/test_stream_reasons.py"
+"tests/test_build_info.py" = "packages/core/tests/test_build_info.py"
+"tests/test_run.py" = "packages/core/tests/test_run.py"
+"tests/test_smoke.py" = "packages/core/tests/test_smoke.py"
+
+# Tests of the sync
+"tests/deadlines" = "services/sync/tests/deadlines"
+"tests/media/test_encoding.py" = "services/sync/tests/media/test_encoding.py"
+"tests/media/test_folders.py" = "services/sync/tests/media/test_folders.py"
+"tests/media/test_vimp_registration.py" = "services/sync/tests/media/test_vimp_registration.py"
+"tests/media/test_youtube.py" = "services/sync/tests/media/test_youtube.py"
+"tests/media/test_youtube_redirects.py" = "services/sync/tests/media/test_youtube_redirects.py"
+"tests/secret/test_channels.py" = "services/sync/tests/secret/test_channels.py"
+"tests/sources/conftest.py" = "services/sync/tests/sources/conftest.py"
+"tests/sources/test_end_to_end_d.py" = "services/sync/tests/sources/test_end_to_end_d.py"
+"tests/sources/test_paul_ics.py" = "services/sync/tests/sources/test_paul_ics.py"
+"tests/sources/test_paul_login.py" = "services/sync/tests/sources/test_paul_login.py"
+"tests/sources/test_paul_pages.py" = "services/sync/tests/sources/test_paul_pages.py"
+"tests/sources/test_paul_source.py" = "services/sync/tests/sources/test_paul_source.py"
+"tests/sources/test_uni_web_pages.py" = "services/sync/tests/sources/test_uni_web_pages.py"
+"tests/sources/test_uni_web_source.py" = "services/sync/tests/sources/test_uni_web_source.py"
+"tests/sources/panda/test_activities.py" = "services/sync/tests/sources/panda/test_activities.py"
+"tests/sources/panda/test_announcements.py" = "services/sync/tests/sources/panda/test_announcements.py"
+"tests/sources/panda/test_assign.py" = "services/sync/tests/sources/panda/test_assign.py"
+"tests/sources/panda/test_course_list.py" = "services/sync/tests/sources/panda/test_course_list.py"
+"tests/sources/panda/test_events_raw.py" = "services/sync/tests/sources/panda/test_events_raw.py"
+"tests/sources/panda/test_grades.py" = "services/sync/tests/sources/panda/test_grades.py"
+"tests/sources/panda/test_locks.py" = "services/sync/tests/sources/panda/test_locks.py"
+"tests/sources/panda/test_pages.py" = "services/sync/tests/sources/panda/test_pages.py"
+"tests/sources/panda/test_role.py" = "services/sync/tests/sources/panda/test_role.py"
+"tests/sources/panda/test_run_panda.py" = "services/sync/tests/sources/panda/test_run_panda.py"
+"tests/sources/panda/test_semester.py" = "services/sync/tests/sources/panda/test_semester.py"
+"tests/sources/panda/test_session.py" = "services/sync/tests/sources/panda/test_session.py"
+"tests/sources/panda/test_structure.py" = "services/sync/tests/sources/panda/test_structure.py"
+"tests/sources/panda/test_writing.py" = "services/sync/tests/sources/panda/test_writing.py"
+"tests/test_cli.py" = "services/sync/tests/test_cli.py"
+"tests/test_cli_signals.py" = "services/sync/tests/test_cli_signals.py"
+"tests/test_storage_golden.py" = "services/sync/tests/test_storage_golden.py"
+"tests/test_start_sync.py" = "services/sync/tests/test_start_sync.py"
+"tests/test_live_check.py" = "services/sync/tests/test_live_check.py"
+"tests/fixtures/golden" = "services/sync/tests/fixtures/golden"
+
+# Tests of the encoding service
+"tests/media/test_encoder_settings.py" = "services/encode-videos/tests/test_encoder_settings.py"
+"tests/media/test_encoding_service.py" = "services/encode-videos/tests/test_encoding_service.py"
+"tests/media/test_encoding_service_process.py" = "services/encode-videos/tests/test_encoding_service_process.py"
+"tests/media/test_mp4info.py" = "services/encode-videos/tests/test_mp4info.py"
+"tests/media/test_video.py" = "services/encode-videos/tests/test_video.py"
+
+# Tests of the util image
+"tests/test_initialize_storage.py" = "services/util/tests/test_initialize_storage.py"

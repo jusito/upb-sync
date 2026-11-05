@@ -1079,7 +1079,7 @@ def contract_findings_python(src, c, rel):
                         for v in _value_strings(stmt.value):
                             if _german_value(v.value, c, known):
                                 found.append(("german-value", v.value, v.lineno))
-    if rel.startswith("tests/"):
+    if rel.startswith("tests/") or "/tests/" in rel:  # tests/ and the tests/ of every workspace member
         names = {o for n in ("log_fields", "report_keys") for o, v in c.sections[n].items() if o != v}
         for node in ast.walk(src.tree):
             consts = []

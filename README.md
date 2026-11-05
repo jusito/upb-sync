@@ -1,4 +1,4 @@
-# panda-sync
+# UPB Sync
 
 Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lokale Ablage.
 
@@ -9,15 +9,15 @@ Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 1. `template.env` im Editor als lokale `.env` kopieren.
 2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
    Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
-   `PANDA_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
-3. Zuerst nur den Kodierdienst starten, dann den Pilot über `panda-live-check` laufen lassen
+   `SYNC_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
+3. Zuerst nur den Kodierdienst starten, dann den Pilot über `upb-sync-live-check` laufen lassen
    (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
 ```sh
 docker compose up -d encode-videos
 ```
 
-Das baut das Image, initialisiert die Daten-Volumes und startet nur `initialize-storage` und
+Das baut die Images, initialisiert die Daten-Volumes und startet nur `initialize-storage` und
 den dauerhaften Kodierdienst `encode-videos`, keinen Sync. Erst nach erfolgreichem Pilot folgt
 der Normalbetrieb:
 
@@ -31,7 +31,7 @@ Quellen. Weitere Läufe: `docker compose run --rm sync` (liefert den Prozesscode
 Codeaktualisierung baut derselbe Befehl mit Cache neu. Der Sync endet nach seinem Lauf, der
 Kodierdienst läuft weiter; `docker compose up` im Vordergrund endet deshalb nicht mehr von
 selbst. Ein Zeitplandienst ist noch nicht umgesetzt.
-Auch `PANDA_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
+Auch `SYNC_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
 vollständige Kursinventur und den globalen Kalender; die Kurs-ID begrenzt Kursinhalte.
 
 Reale Zugangsdaten nur selbst im Editor pflegen. `.env` und Sicherungen sind ignoriert
@@ -56,20 +56,22 @@ vor Log und Request mit Prozesscode 4 (`storage_blocked`). Die Sperre wirkt nur,
 für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt (benanntes Volume oder
 Bind-Mount desselben Hosts, nicht NFS/SMB).
 
-`encode-videos` läuft aus demselben Image, nicht-root mit derselben UID/GID, mit
+`encode-videos` läuft aus eigenem Image `upb-sync-encode-videos:local`, dem einzigen mit `ffmpeg`,
+nicht-root mit derselben UID/GID wie der Sync, mit
 schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
-ohne `.env`, Secret und Regeldatei; nur `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
+ohne `.env`, Secret und Regeldatei; nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
 kommen einzeln ins Environment (siehe Videos).
 Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt jede Minute die Warteschlange
 ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
 wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
 respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
-ungültige `PANDA_VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
+ungültige `VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
 `docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
 `encoding_service_missing` bzw. `encoding_service_silent`. Status: `docker compose ps`,
 `docker compose logs encode-videos` und die Zeile `encoding_state` im Sync-Log.
 `docker compose down` stoppt den Dienst; offene Aufträge bleiben in `state/` und werden nach
-dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` läuft als root: Er setzt
+dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` (Util-Image
+`upb-sync-util:local`) läuft als root: Er setzt
 Modus und Eigentümer der vier frischen leeren Volume-Wurzeln, niemals rekursiv.
 Bestehende passende Wurzeln bleiben unverändert; falsche Rechte werden gemeldet.
 Standard ist UID/GID `1000:1000`. Die gewählte UID/GID muss die private Operator-`.env`
@@ -81,18 +83,18 @@ Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
 Die gesamte `.env` wird nur als readonly Datei-Secret eingebunden; ausschließlich die
 nichtgeheimen Auswahlwerte gehen einzeln ins Container-Environment. Der Zugangslader
 interpretiert nur `IMT_USER` und `IMT_PASS`, führt keinen Shellcode aus und löst keine
-Variablen auf. Der direkte CLI-Weg mit `PANDA_CREDENTIALS_FILE` und den UTF-8-Zeilen
+Variablen auf. Der direkte CLI-Weg mit `SYNC_CREDENTIALS_FILE` und den UTF-8-Zeilen
 `user=…`/`password=…` bleibt außerhalb des Compose-Operator-Modus unterstützt.
 Rohe Compose-Diagnosen sowie `config --environment` sind keine sicheren Berichte;
 keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
-| `/srv/panda/data/` | gespiegelte Kurse und Termine | benanntes Volume `data` |
-| `/srv/panda/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `submissions` |
-| `/srv/panda/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `logs` |
-| `/srv/panda/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `state` |
-| `/srv/panda/config/deadline-rules.yaml` | gepflegte Regeln aus dem Checkout | readonly Compose-Config |
+| `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
+| `/srv/upb-sync/submissions/` | leere Assignmentordner; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
+| `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge, Dienststand `kodierdienst.json`, Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
@@ -155,15 +157,15 @@ Eine 200-Antwort oder ein fehlendes `Content-Range` verwirft die Spur.
 
 ### Vorhandene Hostbestände weiterverwenden
 
-Vor dem ersten neuen Start die kommentierte `COMPOSE_FILE=compose.yaml:compose.bind.yaml`-Zeile
-in `.env` aktivieren und die bisherige UID/GID übernehmen. Das Override bindet nur die vier
-zuvor aus den Volumes exportierten Verzeichnisse `.local/export/{data,submissions,logs,state}/`
-in den Sync ein und `data/`, `logs/` und `state/` derselben Hostpfade in `encode-videos`.
+Vor dem ersten neuen Start die Vorlage `docs/examples/compose.override.yaml` als
+`compose.override.yaml` in den Repository-Root kopieren und die bisherige UID/GID übernehmen; Compose
+lädt die Datei automatisch, Git ignoriert sie. Das Override bindet nur die vier zuvor aus den Volumes
+exportierten Verzeichnisse `.local/export/{data,submissions,logs,state}/` in den Sync ein und `data/`,
+`logs/` und `state/` derselben Hostpfade in `encode-videos`. Die Ziele liegen unter `/srv/upb-sync/`.
 
-**Migration:** Wer `compose.bind.yaml` über `COMPOSE_FILE` nutzt, braucht nichts weiter. Wer eine
-eigene Kopie nutzt (etwa als `compose.override.yaml`), ergänzt vor dem ersten `up -d` den Block
-`encode-videos` mit denselben drei Bind-Mounts. Fehlt er, arbeitet der Dienst auf den benannten
-Volumes, und der Sync meldet `encoding_service_missing` (Exit 1).
+**Migration:** Ein eigenes Override braucht den Block `encode-videos` mit denselben drei Bind-Mounts.
+Fehlt er, arbeitet der Dienst auf den benannten Volumes, und der Sync meldet
+`encoding_service_missing` (Exit 1).
 Fehlende Verzeichnisse werden abgewiesen. Der root-Job sieht diese Bind-Mounts nicht.
 Es gibt keine automatische Übernahme, Löschung oder Rechteänderung des Altbestands.
 Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
@@ -173,7 +175,7 @@ Ohne Opt-in verwendet ein neues Deployment eigene benannte Volumes.
 Nach vorhandenem Image ohne Secret/Mounts Hilfe lesen:
 
 ```sh
-docker run --rm panda-sync:local --help
+docker run --rm upb-sync:local --help
 ```
 
 Explizite CLI-Argumente ersetzen die Quell-/Kurs-/Dry-run-Auswahl aus `.env`.
@@ -181,14 +183,14 @@ Die RAM-Grenze wird auch dann und im F-Kindprozess vor Requests geprüft.
 Nach konkretem Liveauftrag (Beispiel-ID durch die beauftragte Kurs-ID ersetzen):
 
 ```sh
-docker compose run --rm --entrypoint panda-live-check sync --source panda --course 12345
-docker compose run --rm --entrypoint panda-live-check sync --source paul
-docker compose run --rm --entrypoint panda-live-check sync --source uni-web
+docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 12345
+docker compose run --rm --entrypoint upb-sync-live-check sync --source paul
+docker compose run --rm --entrypoint upb-sync-live-check sync --source uni-web
 ```
 
-Der Image-Einstieg startet genau ein `panda-start`-Kind, verwirft dessen rohe stdout/stderr
+Der Image-Einstieg startet genau ein `upb-sync-start`-Kind, verwirft dessen rohe stdout/stderr
 und verwendet die vorhandene strenge Logauswertung. Kein Neustart oder zusätzlicher Login.
-Eine frische `PANDA_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
+Eine frische `SYNC_RUN_ID` korreliert ausschließlich den eigenen Lauf. Alte, fremde,
 ungültige oder unvollständige Logs bestätigen keinen Erfolg. Quellfehler-/Signalstatus bleibt;
 ein Quellerfolg ohne gültigen Beleg wird 1. Der Pilot schreibt den globalen Monatskalender-
 Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
@@ -196,7 +198,7 @@ Fortschritt nicht fort, damit ein späterer Gesamtlauf fremde Termine nachliest.
 Ein vorhandenes Volume-Log rein offline auswerten, mit vorhandenem Image und ohne Build/Pull:
 
 ```sh
-docker compose run --rm --no-deps --pull never --entrypoint panda-live-check sync --source panda --course 12345 --report logs/20261028T120000Z.log
+docker compose run --rm --no-deps --pull never --entrypoint upb-sync-live-check sync --source panda --course 12345 --report logs/20261028T120000Z.log
 ```
 
 Die Auswahl und der Logname sind Beispiele. Kein Init, Quelllauf, Transport oder Zugangslader;
@@ -215,11 +217,12 @@ bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unvers
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
 zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
 eine länger als 10 min belegte Ablagesperre (`storage_blocked`) oder einen nicht vollzogenen
-Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten). `130` bzw. `143`
+Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten) oder ein altes
+Mount-Ziel eines Overrides (`old_mount_path`, siehe [Umstieg auf UPB Sync](#umstieg-auf-upb-sync)). `130` bzw. `143`
 heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) abgebrochen (128 +
 Signalnummer, D72). Er schreibt dann `run_aborted` und `run_end` ins Log, räumt Temp-Dateien auf, gibt
 die Ablagesperre frei, wird nicht als Lauf vermerkt und löscht nichts; ein zweites Signal während des
-Beendens bleibt wirkungslos. `panda-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
+Beendens bleibt wirkungslos. `upb-sync-live-check` meldet einen solchen Lauf als unvollständig. Der Meldebereich
 `panda:kodierung` führt zu `1`, wenn ein noch nicht gemeldeter verworfener Auftrag eines Kurses
 dieses PANDA-Laufs vorliegt oder ein Auftrag offen ist und der Kodierdienst fehlt oder still
 ist. Offene Aufträge bei laufendem Dienst und Wiederholungsmeldungen ändern den Code nicht.
@@ -240,15 +243,105 @@ Dateien liegen, der F-Bericht wertet sie nicht mehr aus. Ein Dienststand mit fr�
 als fehlend: Der Kodierdienst beginnt mit neuer Epoche, noch nicht gemeldete Verwerfungen erscheinen
 nicht mehr im Sync-Bericht, offene Aufträge bleiben und werden kodiert (D78).
 
+## Umstieg auf UPB Sync
+
+Das Projekt heißt UPB Sync (D124); Compose-Projekt, Volumes, Images, Befehle, Env-Variablen und
+Containerpfade heißen `upb-sync` (D125, D129, D131). Die neuen Volumes beginnen leer; die alten werden
+nie gelesen und nicht migriert. Reihenfolge für ein bestehendes Deployment:
+
+<!-- rl8-old-names:begin -->
+1. Im alten Stand `docker compose down` (ohne `-v`). Das stoppt den dauerhaft laufenden alten
+   Kodierdienst des Projekts `panda`; sonst liefen zwei Kodierdienste auf denselben
+   Bind-Verzeichnissen. Nachträglich geht auch `docker compose -p panda down`.
+2. `git pull`.
+3. `.env`: `PANDA_SOURCE` → `SYNC_SOURCE`, `PANDA_DRY_RUN` → `SYNC_DRY_RUN`, `PANDA_VIDEO_MAX_MIB` →
+   `VIDEO_MAX_MIB`; `PANDA_COURSE` bleibt. Ein vergessener alter Name wird still ignoriert, es gilt der
+   Standard des neuen Namens (aus einem Pilot würde ein Gesamtlauf, aus `true` ein schreibender Lauf).
+   `COMPOSE_PROJECT_NAME` darf nicht gesetzt sein. Eine alte Zeile
+   `COMPOSE_FILE=compose.yaml:compose.bind.yaml` entfernen (`compose.bind.yaml` gibt es nicht mehr).
+   **Wer sie genutzt hat, muss in Schritt 4 die Vorlage kopieren.** Ohne Override laufen `sync` und
+   `encode-videos` still auf den neuen, leeren benannten Volumes statt auf den Hostverzeichnissen.
+4. Hostverzeichnisse weiter einbinden:
+   - Bisher `compose.bind.yaml` über `COMPOSE_FILE`: `cp docs/examples/compose.override.yaml compose.override.yaml`
+     (Ziele schon unter `/srv/upb-sync/`, Quellen wie bisher `.local/export/…`; eigene Änderungen an
+     `compose.bind.yaml` übernehmen).
+   - Bisher eigenes `compose.override.yaml`: Ziele `/srv/panda/` → `/srv/upb-sync/`, z. B.
+     `sed -i 's#/srv/panda/#/srv/upb-sync/#' compose.override.yaml`, oder die Vorlage neu kopieren. Vergessen →
+     `sync` und `encode-videos` enden mit Exit 4 `old_mount_path` (der Kodierdienst erscheint als `Restarting`).
+
+   Prüfen: `docker compose config --format json | grep -c '"type": "bind"'` muss bei Hostverzeichnissen
+   größer als 0 sein; 0 heißt, das Override fehlt.
+5. `docker compose up -d`: baut die drei Images, legt die Volumes `upb-sync_*` an,
+   `initialize-storage` richtet sie ein.
+6. Alte Volumes und das alte Image aufräumen (nur der Nutzer, ohne Prüfung und Kopie, D130). Die
+   Namen gelten für einen Checkout im Verzeichnis `panda` ohne `COMPOSE_PROJECT_NAME`. Zuerst ansehen:
+
+   ```sh
+   docker volume ls --filter label=com.docker.compose.project=panda
+   ```
+
+   Dann aufräumen:
+
+   ```sh
+   docker volume rm panda_data panda_logs panda_state panda_submissions
+   docker image rm panda-sync:local
+   ```
+
+   Ein Volume unter dem alten Abgabenamen aus der Zeit vor den englischen Namen steht in keiner
+   aktuellen Compose-Datei; zeigt die Liste es, entscheidet der Nutzer selbst.
+<!-- rl8-old-names:end -->
+
+**Folgen:** Bei Bind-Mounts (Override) bleiben `data/`, `submissions/`, `logs/` und `state/` in den
+Hostverzeichnissen; nichts geht verloren, die Kodierwarteschlange bleibt. Bei benannten Volumes sind
+die neuen Volumes leer; der nächste Sync lädt alles neu, was PANDA, PAUL und Uni-Web noch zeigen.
+Mit dem Aufräumen gehen verloren: eigene Abgaben unter `submissions/` (D13, nach der Bewertung nicht
+mehr abrufbar, D39), schon exportierte Bewertungen, Feedback und Reviews, die PANDA nicht mehr zeigt
+(D40), Kurse älterer Semester mit Behalten-bis, die Kodierwarteschlange samt Rohfassungen und alte
+Logs. Der Nutzer hat dieses Risiko akzeptiert (D130). Syncthing und andere Consumer bleiben bei
+Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Stand.
+
+## Aufbau des Repositorys
+
+| Ort | Inhalt |
+|---|---|
+| `compose.yaml` | nur `name: upb-sync` und `include:` der Dienstdateien |
+| `packages/core/` | Kernpaket `upb-sync-core` (`upb_sync_core`): Termine, Netz-Policy, Ausgabe, Secrets, Ablage, gemeinsame Medienteile |
+| `services/sync/` | Sync (`upb-sync`): Image, Compose-Datei, Quellen, Fristen, Regeldatei `config/deadline-rules.yaml`, Einstiege `upb-sync-start` und `upb-sync-live-check` |
+| `services/encode-videos/` | Kodierdienst (`upb-sync-encode-videos`): Image mit `ffmpeg`, Compose-Datei |
+| `services/util/` | Util-Image (`upb-sync-util`) für netzlose One-shot-Jobs: `initialize-storage` |
+| `tests/` | übergreifende Tests, gemeinsame Testhilfen (`helpers`) und Fixtures |
+| `docs/` | Intent, Spec, Pläne, Entscheidungen; `docs/examples/compose.override.yaml` |
+
+Jeder Ordner unter `services/` hat `Dockerfile`, `Dockerfile.dockerignore` (Buildkontext ist der
+Repository-Root; zugelassen sind nur Workspace-Root, Kern und der eigene Dienst), `compose.yaml` und
+einen uv-Member mit `src/` und `tests/`.
+
+Betrieb nur aus dem Root (`docker compose …` ohne `-f`). Eine Dienstdatei allein dient Entwicklung und
+Ansicht (`config`, `build`, Fehlersuche an einem Dienst):
+
+```sh
+docker compose --env-file .env -f services/sync/compose.yaml config --quiet
+```
+
+**Achtung:** Ohne `--env-file .env` liest Compose die Root-`.env` dann nicht. Mit `-f` lädt Compose
+auch das Root-`compose.override.yaml` nicht; bei Bind-Mounts liefe ein so gestarteter Dienst gegen die
+leeren benannten Volumes. Wer das Override braucht, gibt es ausdrücklich mit an:
+`docker compose --env-file .env -f services/sync/compose.yaml -f compose.override.yaml …`.
+
 ## Entwicklung
 
-Nur für Entwicklung und Tests, keine Betriebsvoraussetzung:
+Nur für Entwicklung und Tests, keine Betriebsvoraussetzung. Ein uv-Workspace mit einem `uv.lock` im
+Root; `uv sync` installiert alle Members:
 
 ```sh
 uv sync
-uv run pytest -q                 # Tests erreichen nur 127.0.0.1
+uv run pytest -q                 # alle Members; Tests erreichen nur 127.0.0.1
+uv run pytest -q services/sync/tests   # ein Member allein
 git config core.hooksPath .githooks
 ```
+
+Gemeinsame Testhilfen liegen unter `tests/helpers/` und wirken als Plugin `helpers.plugin` in allen
+Members (Netzsperre, Bereinigung der Operator-Variablen).
 
 ## Videos
 
@@ -266,7 +359,7 @@ Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 `encode-videos` kodiert höchstens ein Video zugleich, in einen Arbeitsspeicherbereich (memfd),
 prüft die Ausgabe als MP4 und übernimmt sie unter der Ablagesperre nur, wenn Auftrag und
 SHA-256 der Rohquelle noch gelten; sonst verwirft er die Ausgabe. Danach löscht er die
-Rohdateien. `PANDA_VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
+Rohdateien. `VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
 Kodierdienst; dessen Container braucht diese RAM-Menge plus Reserve. Zusätzlich werden die
 Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der Platte benötigt.
 Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
@@ -325,7 +418,7 @@ unvollständig; gültige andere Semester und Monate werden weiter verarbeitet.
 Textänderungen. Beide Adapter berechnen die gepflegten Regeln vollständig neu, einschließlich
 T−2 aus vorhandenen beziehungsweise frisch gelesenen Prüfungen. Regeltermine sind
 `verbindlich: false`. Die Startdatei liegt unter
-[config/deadline-rules.yaml](config/deadline-rules.yaml) und muss im laufenden `config/`
+[services/sync/config/deadline-rules.yaml](services/sync/config/deadline-rules.yaml) und muss im laufenden `config/`
 vorhanden sein. Fehlende oder ungültige Regeln machen den Bereich unvollständig; der
 vorhandene Regelbestand bleibt erhalten.
 

@@ -1,0 +1,48 @@
+# UPB Sync: Kodierdienst encode-videos, dauerhaft; kodiert Aufträge des Syncs streng nacheinander,
+# ohne Netz, Secrets und submissions/ (D58–D60).
+# Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/encode-videos/compose.yaml`.
+name: upb-sync
+
+include:
+  - ../util/compose.yaml
+
+services:
+  encode-videos:
+    build:
+      context: ../..
+      dockerfile: services/encode-videos/Dockerfile
+      target: runtime
+    image: upb-sync-encode-videos:local
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: [encode-videos]
+    network_mode: none
+    depends_on:
+      initialize-storage:
+        condition: service_completed_successfully
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    environment:
+      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
+      VIDEO_PRESET: "${VIDEO_PRESET:-veryslow}"
+      VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/upb-sync/data
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
+      - type: volume
+        source: state
+        target: /srv/upb-sync/state
+
+volumes:
+  data:
+  logs:
+  state:

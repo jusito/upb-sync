@@ -1,10 +1,10 @@
 from dataclasses import replace
 import pytest
-from panda_sync.media import Kind, MediaLink, process
+from upb_sync.media import Kind, MediaLink, process
 from helpers.encoding_service import encode_jobs
-from panda_sync.storage.storage import Storage
-from panda_sync.storage.state import load
-from panda_sync.sources.base import Environment
+from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.state import load
+from upb_sync.sources.base import Environment
 from helpers.policy_cases import P7_URL
 from helpers.media_routes import range_route
 from urllib.parse import urlsplit
@@ -99,10 +99,10 @@ def test_video_follow_up_run_version_and_integrity(net, environment, clips, monk
 def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeypatch):
     """D63: the service discards job and raw file; the next sync reloads the original."""
     from contextlib import contextmanager
-    from panda_sync.media import encoding_service
-    from panda_sync.net.subprocesses import FfmpegError
-    from panda_sync.output.errors import ErrorCode
-    from panda_sync.net.response import Reply
+    from upb_sync_encode_videos import encoding_service
+    from upb_sync_core.net.subprocesses import FfmpegError
+    from upb_sync_core.output.errors import ErrorCode
+    from upb_sync_core.net.response import Reply
 
     u = urlsplit(P7_URL)
     net.server.routes[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
@@ -136,7 +136,7 @@ def test_after_encoding_error_refetch_with_body(net, environment, clips, monkeyp
 def test_youtube_in_run_only_once_load_and_local_copy(net, environment, clips, monkeypatch):
     from helpers.media_routes import youtube_replay
     from helpers.policy_cases import YT_LINK
-    from panda_sync.net.response import Reply
+    from upb_sync_core.net.response import Reply
 
     youtube_replay(net, clips)
     stream = Reply.stream
@@ -181,7 +181,7 @@ def test_youtube_follow_up_run_unchanged_no_bodies_or_encoding(net, environment,
 
 
 def test_remaining_files_after_status_error_further(net, environment):
-    from panda_sync.net.context import Origin
+    from upb_sync_core.net.context import Origin
     from helpers.policy_cases import P
 
     urls = [P + f"/pluginfile.php/55/mod_resource/content/0/{i}.pdf" for i in range(3)]
@@ -199,10 +199,10 @@ def test_remaining_files_after_status_error_further(net, environment):
 
 def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkeypatch):
     from contextlib import contextmanager
-    from panda_sync.media import encoding_service
-    from panda_sync.net.subprocesses import FfmpegError
-    from panda_sync.output.errors import ErrorCode
-    from panda_sync.net.context import Origin
+    from upb_sync_encode_videos import encoding_service
+    from upb_sync_core.net.subprocesses import FfmpegError
+    from upb_sync_core.output.errors import ErrorCode
+    from upb_sync_core.net.context import Origin
 
     urls = [P7_URL, P7_URL.replace("Blatt%201", "zweites")]
     for url in urls:
@@ -231,8 +231,8 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
 
 
 def test_media_save_overwrites_no_newer_adapter_data(net, environment, clips):
-    from panda_sync.storage.state import load, save, FileEntry
-    from panda_sync.media.download import sha256
+    from upb_sync_core.storage.state import load, save, FileEntry
+    from upb_sync_core.media.download import sha256
 
     u = urlsplit(P7_URL)
     net.server.routes[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
@@ -252,7 +252,7 @@ def test_media_save_overwrites_no_newer_adapter_data(net, environment, clips):
 
 
 def test_collision_names_stay_on_reversed_order_stable(net, environment):
-    from panda_sync.net.context import Origin
+    from upb_sync_core.net.context import Origin
     from helpers.policy_cases import P
 
     urls = [P + f"/pluginfile.php/{i}/mod_resource/content/0/x.pdf" for i in (55, 66)]
@@ -270,8 +270,8 @@ def test_collision_names_stay_on_reversed_order_stable(net, environment):
 
 
 def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
-    from panda_sync.storage.state import save, State, FileEntry
-    from panda_sync.media.download import sha256
+    from upb_sync_core.storage.state import save, State, FileEntry
+    from upb_sync_core.media.download import sha256
 
     destination = environment.storage.root / "data/kurs/Blatt 1.pdf"
     environment.storage.write(destination, b"alt")
@@ -292,7 +292,7 @@ def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
 
 def test_youtube_role_teaching_starts_no_request(net, environment):
     from helpers.policy_cases import YT_LINK
-    from panda_sync.net.context import Origin
+    from upb_sync_core.net.context import Origin
 
     net.context.remember_link(YT_LINK, Origin("P4", 2))
     state_now = net.state_now()
@@ -305,10 +305,10 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
     from contextlib import contextmanager
     from helpers.media_routes import youtube_replay
     from helpers.policy_cases import YT_LINK
-    from panda_sync.media import encoding_service
-    from panda_sync.net.response import Reply
-    from panda_sync.net.subprocesses import FfmpegError
-    from panda_sync.output.errors import ErrorCode
+    from upb_sync_encode_videos import encoding_service
+    from upb_sync_core.net.response import Reply
+    from upb_sync_core.net.subprocesses import FfmpegError
+    from upb_sync_core.output.errors import ErrorCode
 
     youtube_replay(net, clips)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
@@ -348,8 +348,8 @@ def test_youtube_after_encoding_error_tracks_new_load(net, environment, clips, m
                                           ("EXDEV", "other"), (None, "none")])
 def test_os_error_with_errno_class_old_file_stays(net, environment, monkeypatch, where, number, klass):
     import errno
-    from panda_sync.media import download
-    from panda_sync.output.errors import ErrorCode
+    from upb_sync_core.media import download
+    from upb_sync_core.output.errors import ErrorCode
 
     u = urlsplit(P7_URL)
     net.server.routes[("GET", u.hostname, u.path)] = range_route(b"neu", etag='"v2"')
@@ -381,14 +381,14 @@ def test_os_error_with_errno_class_old_file_stays(net, environment, monkeypatch,
 ])
 def test_errno_classes(number, klass):
     import errno
-    from panda_sync.media.sync import errno_class
+    from upb_sync.media.sync import errno_class
 
     assert errno_class(OSError(getattr(errno, number), "x")) == klass
     assert errno_class(FileNotFoundError()) == "none"
 
 
 def test_unmapped_exception_is_internal_error_never_download_reply():
-    from panda_sync.media import sync
-    from panda_sync.output.errors import ErrorCode
+    from upb_sync.media import sync
+    from upb_sync_core.output.errors import ErrorCode
 
     assert sync._error(RuntimeError("synthetic")) == ErrorCode.INTERNAL_ERROR

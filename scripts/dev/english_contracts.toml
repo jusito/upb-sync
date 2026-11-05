@@ -2,20 +2,22 @@
 # Read by `rename_to_english.py apply-contracts` and `check-contracts`; old = "new".
 
 [scope]
-python = ["src", "tests", "scripts/runtime"]
-text = ["README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile", "docs/*.md",
-        "docs/plans/*.md"]
+python = ["packages", "services", "tests"]
+text = ["README.md", "template.env", "compose.yaml", "services/*/compose.yaml", "docs/examples/compose.override.yaml",
+        "services/*/Dockerfile", "docs/*.md", "docs/plans/*.md"]
 exclude = ["tests/test_rename_to_english.py", "tests/test_english_contracts.py"]
 # Documents that map old names to new ones on purpose (history, migration tables): apply-contracts and
 # check-contracts leave them alone. A new plan with such a table is added here (plan english-contracts §6.5).
 migration_docs = ["docs/decisions.md", "docs/plans/english-contracts.md", "docs/plans/readability.md"]
 # Attribute calls `<receiver>.event(...)` whose receiver ends in one of these names are log calls,
 # as are `Log.only_stderr(...).event(...)`, `Log.open_in(...).event(...)`, `self.event(...)` inside
-# class Log of src/panda_sync/output/log.py and `self._log_event(...)` in src/panda_sync/net/client.py.
+# class Log of packages/core/src/upb_sync_core/output/log.py and `self._log_event(...)` in
+# packages/core/src/upb_sync_core/net/client.py.
 log_receivers = ["log", "_log", "message", "service", "_ACTIVE"]
-log_reader_files = ["src/panda_sync/output/log.py", "src/panda_sync/output/pilot_report.py",
-                    "scripts/runtime/live_check.py", "tests/output/test_log.py",
-                    "tests/output/test_pilot_report.py", "tests/test_live_check.py"]
+log_reader_files = ["packages/core/src/upb_sync_core/output/log.py",
+                    "packages/core/src/upb_sync_core/output/pilot_report.py", "services/sync/scripts/live_check.py",
+                    "packages/core/tests/output/test_log.py", "packages/core/tests/output/test_pilot_report.py",
+                    "services/sync/tests/test_live_check.py"]
 # Functions whose string arguments are log values (check-contracts c).
 log_value_calls = ["_secret_found", "_net_diagnosis", "_y3_diagnosis", "_y3_rejected"]
 
@@ -329,6 +331,8 @@ directory_renamed = "directory_renamed"
 # Plan ops-diagnostics (Paket 3, D72, D74): new codes, no old name
 os_error = "os_error"
 run_aborted = "run_aborted"
+# Plan repo-layout (D131): new code, no old name
+old_mount_path = "old_mount_path"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.
@@ -339,13 +343,13 @@ names = ["zeit", "quelle", "ort", "fehler", "anzahl", "kurs", "kursliste", "typ"
 
 # Old names that stay on purpose: file, name, exact number of findings, reason (plan §6.1).
 [[keep]]
-file = "src/panda_sync/output/pilot_report.py"
+file = "packages/core/src/upb_sync_core/output/pilot_report.py"
 name = "regeln"
 count = 1
 reason = "area name pattern, internal (plan §3.10, package 4)"
 
 [[keep]]
-file = "tests/deadlines/test_rule_file.py"
+file = "services/sync/tests/deadlines/test_rule_file.py"
 name = "typ"
 count = 1
 reason = "rule file key (package 4)"
@@ -363,19 +367,19 @@ count = 2
 reason = "kodierdienst.json key (state, package 4)"
 
 [[keep]]
-file = "tests/media/test_encoding_service.py"
+file = "services/encode-videos/tests/test_encoding_service.py"
 name = "anzahl"
 count = 15
 reason = "kodierdienst.json key (state, package 4)"
 
 [[keep]]
-file = "tests/media/test_encoding_service.py"
+file = "services/encode-videos/tests/test_encoding_service.py"
 name = "fehler"
 count = 7
 reason = "kodierdienst.json key (state, package 4)"
 
 [[keep]]
-file = "tests/media/test_encoding_service.py"
+file = "services/encode-videos/tests/test_encoding_service.py"
 name = "verworfen"
 count = 22
 reason = "kodierdienst.json key (state, package 4)"
@@ -405,13 +409,13 @@ count = 1
 reason = "state.json part key (package 4)"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "kodierung"
 count = 2
 reason = "internal area name piece (package 4)"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "kursliste"
 count = 2
 reason = "internal area name piece (package 4)"
@@ -429,97 +433,97 @@ count = 1
 reason = "state.json part key (package 4)"
 
 [[keep]]
-file = "tests/sources/panda/test_run_panda.py"
+file = "services/sync/tests/sources/panda/test_run_panda.py"
 name = "verworfen"
 count = 1
 reason = "kodierdienst.json key (state, package 4)"
 
 [[keep]]
-file = "tests/sources/test_paul_source.py"
+file = "services/sync/tests/sources/test_paul_source.py"
 name = "zeit"
 count = 1
 reason = "termine.json field (package 4)"
 
 [[keep]]
-file = "tests/test_cli.py"
+file = "services/sync/tests/test_cli.py"
 name = "verworfen"
 count = 1
 reason = "kodierdienst.json key (state, package 4)"
 
 [[keep]]
-file = "tests/test_live_check.py"
+file = "services/sync/tests/test_live_check.py"
 name = "kodierung"
 count = 1
 reason = "internal area name piece (package 4)"
 
 [[keep]]
-file = "tests/test_live_check.py"
+file = "services/sync/tests/test_live_check.py"
 name = "kursliste"
 count = 1
 reason = "internal area name piece (package 4)"
 
 [[keep]]
-file = "tests/test_storage_golden.py"
+file = "services/sync/tests/test_storage_golden.py"
 name = "zeit"
 count = 1
 reason = "termine.json field (package 4)"
 
 [[keep]]
-file = "tests/media/test_encoding_service.py"
+file = "services/encode-videos/tests/test_encoding_service.py"
 name = "ffmpeg_fehler"
 count = 1
 reason = "old code on purpose: EC11 (D78)"
 
 [[keep]]
-file = "tests/output/test_log.py"
+file = "packages/core/tests/output/test_log.py"
 name = "fehler"
 count = 1
 reason = "old field on purpose: strict mode rejects it (EC7)"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "zeit"
 count = 1
 reason = "old log on purpose: EC8"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "lauf"
 count = 1
 reason = "old log on purpose: EC8"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "stufe"
 count = 1
 reason = "old log on purpose: EC8"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "schritt"
 count = 1
 reason = "old log on purpose: EC8"
 
 [[keep]]
-file = "tests/output/test_pilot_report.py"
+file = "packages/core/tests/output/test_pilot_report.py"
 name = "lauf_start"
 count = 1
 reason = "old log on purpose: EC8"
 
 [[keep]]
-file = "tests/sources/test_end_to_end_d.py"
+file = "services/sync/tests/sources/test_end_to_end_d.py"
 name = "uniweb_zeilen"
 count = 1
 reason = "old metric prefix on purpose: absence check (EC12)"
 
 [[keep]]
-file = "src/panda_sync/cli.py"
+file = "services/sync/src/upb_sync/cli.py"
 name = "abgaben"
 count = 1
 reason = "transition lock: old root directory (plan §4.2, D77)"
 
 [[keep]]
-file = "tests/test_cli.py"
+file = "services/sync/tests/test_cli.py"
 name = "abgaben"
 count = 1
 reason = "transition lock test (EC9)"
@@ -537,73 +541,73 @@ count = 2
 reason = "transition lock test (EC5)"
 
 [[keep]]
-file = "tests/test_start_sync.py"
+file = "services/sync/tests/test_start_sync.py"
 name = "PANDA_QUELLE"
 count = 3
 reason = "transition lock test (EC5)"
 
 [[keep]]
-file = "tests/test_start_sync.py"
+file = "services/sync/tests/test_start_sync.py"
 name = "PANDA_KURS"
 count = 3
 reason = "transition lock test (EC5)"
 
 [[keep]]
-file = "scripts/runtime/start_sync.py"
+file = "services/sync/scripts/start_sync.py"
 name = "PANDA_QUELLE"
 count = 1
 reason = "transition lock (plan §4.2, D77)"
 
 [[keep]]
-file = "scripts/runtime/start_sync.py"
+file = "services/sync/scripts/start_sync.py"
 name = "PANDA_KURS"
 count = 1
 reason = "transition lock (plan §4.2, D77)"
 
 [[keep]]
-file = "compose.yaml"
+file = "services/sync/compose.yaml"
 name = "PANDA_QUELLE"
 count = 2
 reason = "passed through only for the transition lock (plan §4.2, D77)"
 
 [[keep]]
-file = "compose.yaml"
+file = "services/sync/compose.yaml"
 name = "PANDA_KURS"
 count = 2
 reason = "passed through only for the transition lock (plan §4.2, D77)"
 
 [[keep]]
-file = "tests/test_cli.py"
+file = "services/sync/tests/test_cli.py"
 name = "--quelle"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
 
 [[keep]]
-file = "tests/test_cli.py"
+file = "services/sync/tests/test_cli.py"
 name = "--kurs"
 count = 2
 reason = "old option on purpose: invalid call (EC6)"
 
 [[keep]]
-file = "tests/test_live_check.py"
+file = "services/sync/tests/test_live_check.py"
 name = "--quelle"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
 
 [[keep]]
-file = "tests/test_live_check.py"
+file = "services/sync/tests/test_live_check.py"
 name = "--bericht"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
 
 [[keep]]
-file = "tests/storage/test_state.py"
+file = "packages/core/tests/storage/test_state.py"
 name = "kodierung"
 count = 1
 reason = "state.json key: absence check (review M1)"
 
 [[keep]]
-file = "tests/events/test_model.py"
+file = "packages/core/tests/events/test_model.py"
 name = "ort"
 count = 1
 reason = "termine.json field: absence check (review M1)"

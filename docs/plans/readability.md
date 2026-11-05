@@ -11,6 +11,11 @@ und `termine.json` bytegleich (2b EC13, EC15); nur der Abgabe-Wurzelordner heiß
 „Altbestand“ meint daher: Ablage und State im Format von e9265a8 unter der Wurzel `submissions/`. Dieser Plan ist
 neben `docs/decisions.md` und `english-contracts.md` die einzige Doku, in der diese alten Namen dauerhaft stehen.
 
+**Pfade nach Paket repo-layout:** Paket 4 setzt auf dem uv-Workspace auf. Pfade `src/panda_sync/…` und `tests/…` in
+diesem Plan gelten übersetzt nach [Plan repo-layout](repo-layout.md) §5.3 (Module) und §8 (Tests), z. B.
+`src/panda_sync/storage/` → `packages/core/src/upb_sync_core/storage/`, `src/panda_sync/sources/` →
+`services/sync/src/upb_sync/sources/`; die Zuordnung je Datei steht in `scripts/dev/workspace_moves.toml`.
+
 ## 1. Ziel und Abgrenzung
 
 **Ziel:** Ein Mensch liest `data/` per Syncthing auf Windows, Android, Linux und Mac (D69). Jeder Name ist dort

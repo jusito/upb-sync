@@ -273,8 +273,8 @@ def test_invalid_table_is_rejected_without_changes(repo, capsys, patch, message)
 
 
 def test_repository_table_names_every_code_and_field():
-    from panda_sync.output.errors import ErrorCode
-    from panda_sync.output.log import CHECKER
+    from upb_sync_core.output.errors import ErrorCode
+    from upb_sync_core.output.log import CHECKER
 
     table = tomllib.loads((ROOT / "scripts/dev/english_contracts.toml").read_text(encoding="utf-8"))
     codes, fields = table["error_codes"], table["log_fields"]
@@ -290,7 +290,8 @@ def test_repository_table_names_every_code_and_field():
     contracts = module.load_contracts(ROOT / "scripts/dev/english_contracts.toml", names,
                                       ROOT / "scripts/dev/english_words.toml")
     assert module.validate_contracts(contracts) == []
-    assert {r["file"] for r in contracts.embedded} >= {"tests/test_live_check.py", "tests/net/test_ytdlp.py"}
+    assert {r["file"] for r in contracts.embedded} >= {"services/sync/tests/test_live_check.py",
+                                                         "packages/core/tests/net/test_ytdlp.py"}
 
 
 def run_repo(module, root, command):
@@ -308,17 +309,17 @@ def test_repository_has_no_old_contract_names(capsys):
 ])
 def test_check_finds_injected_old_names(tmp_path, capsys, injected, kind):
     module = load()
-    for rel in ("scripts/dev", "src", "tests", "scripts/runtime", "docs", "config"):
+    for rel in ("scripts/dev", "packages", "services", "tests", "docs"):
         source = ROOT / rel
         if source.is_dir():
             import shutil
             shutil.copytree(source, tmp_path / rel, ignore=shutil.ignore_patterns("__pycache__"))
-    for rel in ("README.md", "template.env", "compose.yaml", "compose.bind.yaml", "Dockerfile"):
+    for rel in ("README.md", "template.env", "compose.yaml"):
         (tmp_path / rel).write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
-    (tmp_path / "src/panda_sync/injected.py").write_text(injected, encoding="utf-8")
+    (tmp_path / "packages/core/src/upb_sync_core/injected.py").write_text(injected, encoding="utf-8")
     assert module.main(["check-contracts", "--root", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert f"{kind} src/panda_sync/injected.py:" in out
+    assert f"{kind} packages/core/src/upb_sync_core/injected.py:" in out
 
 
 def test_migration_docs_keep_old_names(repo, capsys):
