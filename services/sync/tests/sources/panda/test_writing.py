@@ -429,6 +429,9 @@ def test_grades_md_and_keeping_rows_p13_no_longer_shows(panda):
     text = (p.course / 'grades.md').read_text()
     assert 'Aktionen' not in text and 'Bewertungsanalyse' not in text and '4242' not in (root / 'state/state.json').read_text()
     assert '| **CTFs** | Kategorie | | | |' in text
+    # review F3: a cell P13 shows as ungraded reads "–", no "-" is stored (RD20)
+    assert '| Exercises gesamt | Gesamtergebnis | – | 0–100 | – |' in text
+    assert '| [Abgabe 1](https://panda.uni-paderborn.de/mod/assign/view.php?id=9900012) | Aufgabe | – | 0–20 | – |' in text
     assert '| [Exercise 01](https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900010) | Test | 8,50 | 0–10 | 85,00 % |' in text
     assert '## Feedback\n\n### CSR CTF\n\nGut gelöst, siehe Hinweise.' in text
     items = state.manifest['grade_items']['980011']

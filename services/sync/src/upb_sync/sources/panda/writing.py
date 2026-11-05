@@ -392,7 +392,9 @@ def put(storage, path, content) -> None:
 
 def _grades_text(state, course, rows, entries):
     items = state.manifest['grade_items'].get(str(course.id), {})
-    shown = [(r.key, items[r.key]) for r in rows if r.key in items]
+    # A cell P13 shows as "-" reads "–" while no value is stored; "-" itself is never stored (§6.5, RD20).
+    shown = [(r.key, {**items[r.key], 'values': {**{k: '-' for k, v in r.values.items() if v == '-'},
+                                                **items[r.key]['values']}}) for r in rows if r.key in items]
     keys = {k for k, _ in shown}
     hidden = views.sort_hidden([(k, v) for k, v in items.items() if k not in keys])
     activities = {**state.manifest['activities'], **entries['activities']}
