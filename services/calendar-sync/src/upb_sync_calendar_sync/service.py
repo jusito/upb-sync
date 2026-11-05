@@ -239,6 +239,10 @@ class Calendar:
         m = result.metrics
         self.log.event(step="reconcile_end", comparison=result.status, metric="calendar_events",
                        value=m["calendar_events"], count=m["items_unchanged"])
+        # A round without a change writes exactly this one line (§11); the counts follow only after a change.
+        if not any(m[name] for name in ("items_created", "items_updated", "items_deleted", "items_failed",
+                                        "deletions_deferred")):
+            return
         for name in ("items_created", "items_updated", "items_deleted", "items_skipped", "items_failed",
                      "deletions_deferred"):
             if m[name]:

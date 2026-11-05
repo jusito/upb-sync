@@ -71,6 +71,21 @@ def test_unchanged_inventory_zero_writes_and_exactly_two_requests_on_the_next_ro
     assert ends[-1]["comparison"] == "complete" and ends[-1]["count"] == 5 and "metric" in ends[-1]
 
 
+def test_round_without_change_writes_exactly_one_reconcile_end_line_even_with_a_skipped_event(world):
+    populate(world, 2)
+    events = world.inventories["course-72243"] + [event_json("panda:event:50", "ohne Zeit", kind="unknown")]
+    world.set_inventory("course-72243", events)
+    calendar = world.calendar()
+    first = calendar.round(world.snapshot())
+    assert first.metrics["items_skipped"] == 1
+    assert {l.get("metric") for l in world.lines() if l.get("step") == "reconcile_end"} == {
+        "calendar_events", "items_created", "items_skipped"}
+    before = len(world.lines())
+    calendar.round(world.snapshot())
+    new = [l for l in world.lines()[before:] if l.get("step") == "reconcile_end"]
+    assert len(new) == 1 and new[0]["comparison"] == "complete" and new[0]["count"] == 2
+
+
 def test_changed_event_updated_with_if_match_and_foreign_resource_deleted(world):
     populate(world)
     calendar = world.calendar()
