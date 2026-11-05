@@ -1,6 +1,6 @@
 # Plan follow-ups: kleine Folgepakete
 
-Status: Umsetzung 2026-11-05 · Branch `feat/follow-ups` · Basis `6529f6d` (`pkg/follow-ups/start`).
+Status: umgesetzt 2026-11-05, Review ausstehend · Branch `feat/follow-ups` · Basis `6529f6d` (`pkg/follow-ups/start`).
 Grundlage: [decisions.md](../decisions.md) D91, F10 (wird D152), Abweichung `cal_event` aus Paket 2
 ([english-contracts](english-contracts.md)).
 
@@ -68,4 +68,56 @@ nur synthetische Fixtures; Konventionelle Commits über die Hooks.
 
 ## Abschluss
 
-(folgt nach der Umsetzung)
+### Auftrag
+
+Siehe oben: Nutzerfreigabe 2026-11-04 „events.md general, cal_event naming, Download performance, F10 YouTube
+skip“ (ohne Download-Performance). Umgesetzt ab Plan-Commit `b6ffeae`.
+
+### Basis und Commits
+
+Basis `6529f6d` (`pkg/follow-ups/start`, leichter Tag). Reihenfolge abweichend vom Plan: Punkt 2 zuerst, weil
+Punkte 1 und 3 dieselben Dateien berühren.
+
+| Commit | Inhalt |
+|---|---|
+| `b6ffeae` | `docs(follow-ups)`: dieser Plan |
+| `3d70741` | `refactor(events)`: `cal_event` → `event` (Punkt 2) |
+| `d4f8b47` | `feat(events)`: `general/events.md` (Punkt 1, D91) |
+| `cb2f02e` | `feat(media)!`: YouTube ohne Medienabruf bei gleichem `itag`/`clen`/`lmt` (Punkt 3, D152) |
+
+### Abnahme (beobachtet)
+
+| Schritt | Rot | Grün | Suite danach |
+|---|---|---|---|
+| Basis | – | – | 3236 passed |
+| Punkt 2 | Refactoring ohne neue Tests | `git grep cal_event` nur noch in diesem Plan | 3236 passed |
+| Punkt 1 | `test_views.py`, `test_store.py`, `test_uni_web_source.py`: 3 failed, 41 passed (`general_events_md` fehlt; `general/events.md` fehlt) | 44 passed; Golden `storage-readability.json` mit `GOLDEN_WRITE=1` neu: nur drei Zeilen `general/events.md` dazu | 3241 passed |
+| Punkt 3 | `test_youtube_ranges.py`, `test_state.py`, `test_youtube.py`: 4 failed, 184 passed (`KeyError: 'content_key'`, `track schema`, Y3-Requests im Folgelauf) | 188 passed | 3252 passed |
+
+Endstand (Baum vor diesem Abschluss-Commit plus Abschluss): Suite 3252 passed. Prüfungen auf der Spitze: `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde,
+`uv lock --offline --check` ohne Änderung. Docker: nicht nötig (keine Änderung an Images, Compose oder
+Diensten außerhalb der Python-Pakete), nicht gelaufen.
+
+### Abweichungen und Ausformungen
+
+- Punkt 2: Gleichnamige lokale Namen erhielten sprechende Namen statt `event`: `moodle_events` in
+  `write_panda`, Testhelfer `moodle_event` in `test_end_to_end.py`, `ics_events` in `test_paul_source.py`.
+  Der Modulalias in `sources/panda/__init__.py` heißt jetzt `events`. Kein Vertrag betroffen
+  (`check-contracts` 0 Befunde; JSON-Feld, Log-Felder und State-Schlüssel unverändert).
+  `english_names.toml` zeigt `termin = "event"`, `termine = "events"`.
+- Punkt 1: Ort ist `events.store.write` (alle Schreiber von `general-*`), nicht nur der PANDA-Terminschritt.
+  Doku: spec §4 (Layout, Lesbare Dateien), README, D91-Status.
+- Punkt 3: `english_words.toml` kennt `clen` und `lmt` als englische Fachwörter (wie schon `itag`).
+  `state.json` erlaubt `tracks[].content_key` (Digest); ältere Builds lehnen einen solchen State ab
+  (Commit als `!` markiert). Doku: spec §5.2 Nachtrag, README, F10 aus „Offene Fragen“ nach D152.
+
+### Root-Annahmen und Nutzerentscheidungen
+
+- D91 (Nutzer 2026-11-04): umgesetzt. Ausformung ohne Spalte „Aktivität“ und ohne Lesefassung für
+  `timetable.json` als einfachste Lesart (F13-Wortlaut ist nicht mehr erhalten, D91 nennt nur `events.md`).
+- D152 (provisorisch — Annahme des Root, nachträglich zu bestätigen): Variante (A), Überspringen vor dem
+  Kopf-Request.
+
+### Review-Runden
+
+ausstehend.
