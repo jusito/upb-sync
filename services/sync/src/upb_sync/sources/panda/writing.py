@@ -269,14 +269,14 @@ class _Journal:
             self.written = False
 
 
-def recover_placement(u, state) -> None:
+def recover_placement(storage, state) -> None:
     """After a hard kill during a placement: every recorded folder is found by its inode and the stale state paths
     follow it, in two passes (no swap or cycle carries one element into another). Only while state.json is
     still the one from before the placement (every recorded manifest path unchanged); a later save already holds
     the moves. Then the journal goes."""
-    root = u.storage.root
+    root = storage.root
     path = root / "state" / PLACEMENT
-    if u.dry_run or not path.exists():
+    if storage.dry_run or not path.exists():
         return
     journal = migration.read_json(path)
     entries = journal.get("entries", []) if isinstance(journal, dict) else []
@@ -303,8 +303,8 @@ def recover_placement(u, state) -> None:
             done.append((current, placeholder))
         for (old, new), (_, placeholder) in zip(pairs, done):
             manifest_schema.carry(state, placeholder, new)
-    status.save(u.storage, state)
-    u.storage.delete_state(path)
+    status.save(storage, state)
+    storage.delete_state(path)
 
 
 def place(u, state, course, destinations, journal=None) -> None:

@@ -610,3 +610,46 @@ def test_unknown_state_version_exit_4(root):
     (root / "state/state.json").write_text('{"version": 7}')
     assert cli.main(["--source", "uni-web"]) == 4
     assert any(z.get("error") == "migration_failed" for z in _log(root))
+
+
+# Review round 7, N7: a leftover placement journal is recovered before credentials, login and source selection
+
+def _killed_placement(root):
+    """state.json names `Kurs`, the folder was renamed to `Kurs neu` before a hard kill; the journal remained."""
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync_core.storage import state as status
+    from upb_sync_core.storage.storage import Storage
+    storage = Storage(root, SecretRegister(), Log.only_stderr(SecretRegister(), strict=False))
+    s = status.State()
+    s.manifest["courses"]["980011"] = {"path": "data/WS2026-27/Kurs", "semester": "WS2026-27", "shortname": "K",
+                                       "fullname": "Kurs", "url": "https://panda.uni-paderborn.de/course/view.php?id=980011"}
+    (root / "data/WS2026-27/Kurs").mkdir(parents=True)
+    status.save(storage, s)
+    ino = os.lstat(root / "data/WS2026-27/Kurs").st_ino
+    (root / "state/placement.json").write_text(json.dumps({"version": 1, "course": 980011, "entries": [
+        {"kind": "courses", "key": "980011", "path": "data/WS2026-27/Kurs", "ino": ino}]}))
+    os.rename(root / "data/WS2026-27/Kurs", root / "data/WS2026-27/Kurs neu")
+
+
+@pytest.mark.parametrize("source", ["panda", "paul"])
+def test_placement_recovered_before_credentials_and_sources(root, monkeypatch, source):
+    _killed_placement(root)
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(root / "fehlt"))
+    if source == "paul":
+        monkeypatch.setitem(cli.SOURCES, "paul", lambda: type("Q", (), {"name": "paul", "needs_credentials": False,
+                                                                         "sync": lambda self, u: []})())
+    cli.main(["--source", source])
+    assert not (root / "state/placement.json").exists()
+    state = json.loads((root / "state/state.json").read_text())
+    assert state["manifest"]["courses"]["980011"]["path"] == "data/WS2026-27/Kurs neu"
+    assert any(z.get("step") == "placement_recovered" for z in _log(root))
+
+
+def test_placement_recovery_failure_is_reported(root):
+    (root / "state/placement.json").mkdir()
+    (root / "state/placement.json/x").write_text("")
+    assert cli.main(["--source", "panda"]) == 4
+    lines = _log(root)
+    assert any(z.get("error") == "storage_write_error" and z.get("step") == "placement_recovery" for z in lines)
+    assert not any(z.get("error") == "internal_error" for z in lines)

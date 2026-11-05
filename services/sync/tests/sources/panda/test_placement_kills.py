@@ -71,7 +71,7 @@ SCENARIOS = {
 def sync(u, s):
     """One sync of the course as PandaSource runs it: recovery, paths, writing, activity texts, state save."""
     state = status_module.load(u.storage)
-    recover_placement(u, state)
+    recover_placement(u.storage, state)
     p = paths_for(u.storage, COURSE, SEM, s, state.manifest)
     _, texts = write_course(u, COURSE, SEM, s, p, BeautifulSoup('', 'html.parser'), {}, (), (), state)
     write_activity_texts(u, state, texts, ())

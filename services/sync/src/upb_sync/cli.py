@@ -16,7 +16,8 @@ from pathlib import Path
 
 from upb_sync_core import build_info
 from upb_sync_core.storage import lock, migration, state
-from upb_sync_core.storage.storage import Storage
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, Storage
+from upb_sync.sources.panda.writing import recover_placement
 from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.output.log import Log, untame_libraries, install_error_channels, tame_libraries
 from upb_sync_core.output.pilot_report import log_areas
@@ -224,6 +225,16 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     stop = migration.run(root, register, log, dry_run=arguments.dry_run)
     if stop is not None:
         return stop
+    # Review N7: a placement journal left by a hard kill is recovered on every writing run, before credentials,
+    # login and whatever the source selection; until then the encoding service waits (placement_pending).
+    if not arguments.dry_run and (root / "state" / state.PLACEMENT_FILE).exists():
+        try:
+            storage = Storage(root, register, log)
+            recover_placement(storage, state.load(storage))
+        except (OSError, ValueError, PathInvalid, SecretInOutput):
+            log.event(level="error", error=ErrorCode.STORAGE_WRITE_ERROR, step="placement_recovery")
+            return EXIT_USAGE
+        log.event(step="placement_recovered")
 
     credentials = None
     if any(q.needs_credentials for q in sources):
