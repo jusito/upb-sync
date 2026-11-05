@@ -38,6 +38,9 @@ _JOB_FIELDS = frozenset({"inputs", "source_content_sha256", "source_path", "vers
 _COPY_FIELDS = frozenset({"target", "course", "cmid"})
 _ERROR_CODES = frozenset(f.value for f in ErrorCode)
 SERVICE_FILE = "encoding-service.json"
+# Written by the sync while it renames the folders of a course (plan readability §5.4, review N5): after a hard kill
+# it lets the next sync recover, and the encoding service waits while it exists (N6).
+PLACEMENT_FILE = "placement.json"
 
 
 def _check_identity(val):

@@ -1190,3 +1190,19 @@ def test_pending_storage_migration_no_takeover_no_error_count(creation, pending)
     assert len(creation.steps("migration_pending")) == 1
     assert all(z["level"] == "info" and "error" not in z for z in creation.steps("migration_pending"))
     assert not creation.steps("service_error") and creation.part_files() == [f"{k}.part"]
+
+
+def test_pending_placement_no_takeover_until_the_sync_recovered(creation):
+    """Review round 6, N6: after a hard kill during a placement the job targets in state.json can be stale; the
+    service waits like for a pending migration until the next sync recovered and removed the journal."""
+    k = creation.job()
+    journal = creation.root / "state/placement.json"
+    journal.write_text("{}")
+    d = creation.service()
+    assert d.tick() == encoding_service.TICK and d.tick() == encoding_service.TICK
+    assert len(creation.steps("placement_pending")) == 1
+    assert all(z["level"] == "info" and "error" not in z for z in creation.steps("placement_pending"))
+    assert not creation.steps("service_error") and creation.part_files() == [f"{k}.part"]
+    assert k in creation.state().encoding_jobs
+    journal.unlink()
+    assert d.tick() == 0 and creation.state().encoding_jobs == {}

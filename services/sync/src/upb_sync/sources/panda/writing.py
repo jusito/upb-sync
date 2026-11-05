@@ -233,7 +233,7 @@ def _departing(u, state, items, parent) -> dict:
     return result
 
 
-PLACEMENT = "placement.json"  # below state/: inodes of a course's folders while its placement renames
+PLACEMENT = status.PLACEMENT_FILE  # below state/: inodes of a course's folders while its placement renames
 
 
 class _Journal:

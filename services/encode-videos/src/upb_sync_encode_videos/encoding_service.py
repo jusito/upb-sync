@@ -106,6 +106,7 @@ class Service:
         self._not_before: dict[str, tuple[str, datetime]] = {}
         self._ended = False
         self._migration_reported = False
+        self._placement_reported = False
 
     # Life cycle
 
@@ -223,6 +224,12 @@ class Service:
                 self._migration_reported = True
                 self.log.event(step="migration_pending")
             return TICK
+        if (self.root / "state" / status.PLACEMENT_FILE).exists():  # job targets may be stale until the sync recovered (N6)
+            if not self._placement_reported:
+                self._placement_reported = True
+                self.log.event(step="placement_pending")
+            return TICK
+        self._placement_reported = False
         snapshot = status.load(self.storage)
         self._clean(snapshot)
         self._crash(snapshot)
