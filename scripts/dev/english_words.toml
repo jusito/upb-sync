@@ -1929,5 +1929,5 @@ words = [
     "added", "clone", "hits", "mkdtemp", "networks", "newest", "overrides", "quiet", "radicale", "seeded", "summaries", "trusting", "vlogs",
     "behind", "built", "left", "cannot", "decimal", "harness", "leaked", "production", "slip", "tags", "throwaway", "unremovable",
     "absent", "appears", "cloze", "fence", "formulation", "headings", "popup", "qtext", "questions", "quizzes", "radio",
-    "reviews", "selector", "textarea"
+    "reviews", "selector", "textarea", "numbered", "online", "stamps"
 ]

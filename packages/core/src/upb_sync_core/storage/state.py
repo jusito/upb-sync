@@ -241,7 +241,7 @@ def parse(unparsed) -> State:
     _check_parts(unparsed.get("parts", {}))
     _check_encoding(unparsed.get("encoding_jobs", {}))
     _check_reports(unparsed.get("encoding_reports", {}))
-    manifest = unparsed.get("manifest", manifest_schema.empty())
+    manifest = manifest_schema.complete(unparsed.get("manifest", manifest_schema.empty()))
     manifest_schema.check(manifest)
     return State(
         files=[FileEntry(**d) for d in unparsed.get("files", [])],

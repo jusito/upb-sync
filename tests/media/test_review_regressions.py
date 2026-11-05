@@ -297,7 +297,8 @@ def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
         "grades.md",
         "timetable.json",
         "feedback.md",
-        "review__a123.md",
+        "review-123.md",
+        "Review-2.md",
     ],
 )
 @pytest.mark.parametrize("present", [False, True])

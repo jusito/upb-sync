@@ -18,6 +18,7 @@ from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
 from upb_sync.sources.panda.activities import media_links
+from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.session import PANDA
 
 ANNOUNCEMENTS = "announcements"
@@ -436,10 +437,30 @@ class ActivityText:
 _DESCRIPTION = '\n## Beschreibung\n\n'
 
 
-def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
+def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
+    """Number `k` of `review-<k>.md` (plan quiz-submissions §4.3): kept from the manifest; on the first write the
+    position of the ID among the run's attempt IDs of the quiz (ascending, from 1), else the next free number."""
+    entries = manifest["reviews"]
+    used = {e["number"] for e in entries.values() if e["cmid"] == cmid}
+    numbers = {}
+    for position, attempt in enumerate(ids, 1):
+        entry = entries.get(str(attempt))
+        if entry is not None:
+            numbers[attempt] = entry["number"]
+        elif attempt in read:
+            number = position
+            while number in used:
+                number += 1
+            used.add(number)
+            numbers[attempt] = number
+    return numbers
+
+
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
+                 reviews=None):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
-    `grades`: the P13 rows of the course (GradeRow).
+    `grades`: the P13 rows of the course (GradeRow). `reviews`: cmid → QuizReviews or None (plan quiz-submissions §4).
     """
     root = u.storage.root
     drafts = []
@@ -498,6 +519,17 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
+    review_entries = {}
+    names = {a.id: a.name for a in structure.activities}
+    for cmid, found in (reviews or {}).items():
+        if found is None:
+            continue
+        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
+        for attempt, review in found.reviews.items():
+            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
+            drafts.append((path, render_review(review, names[cmid], cmid, numbers[attempt], u.register)))
+            review_entries[str(attempt)] = {"course": course.id, "cmid": cmid, "number": numbers[attempt],
+                                            "path": _rel(root, path)}
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
@@ -506,7 +538,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
             raise SecretInOutput
-    if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
+    if u.register.contains_structure([entries, review_entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
             u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
     journal = _Journal(u, state, course.id)
@@ -520,6 +552,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
+    state.manifest["reviews"].update(review_entries)
     for path, content in drafts:
         put(u.storage, path, content)
     for dir in destinations.sections.values():

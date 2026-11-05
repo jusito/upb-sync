@@ -20,7 +20,9 @@ RESERVED_NAMES = frozenset(
         "timetable.json",
     }
 )
-_REVIEW = re.compile(r"review__a[0-9]+\.md")
+_REVIEW = re.compile(r"review-[0-9]+\.md")  # quiz reviews in the activity folder (plan quiz-submissions §4.3)
+_ONLINE_TEXT = "online-text.md"  # the own online text in my-submission/ (§5.1)
+_MY_SUBMISSION = "my-submission"
 
 
 def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
@@ -79,7 +81,9 @@ def fit(destination: Path, base: Path) -> Path:
 
 def reserve(destination: Path, source_path: str, occupied: dict[Path, str], *, base: Path | None = None) -> Path:
     """Collision suffix on the full name, then (with `base`) the length limit of §5.6 (review F1)."""
-    if paths.fold(destination.name) in RESERVED_NAMES or _REVIEW.fullmatch(paths.fold(destination.name)) \
+    name = paths.fold(destination.name)
+    if name in RESERVED_NAMES or _REVIEW.fullmatch(name) \
+            or (name == _ONLINE_TEXT and destination.parent.name == _MY_SUBMISSION) \
             or _taken(destination, source_path, occupied):
         destination = destination.with_name(paths.collision(destination.name, source_path))
     if base is not None:

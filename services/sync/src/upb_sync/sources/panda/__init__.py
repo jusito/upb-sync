@@ -15,6 +15,7 @@ from upb_sync_core.net.context import Role
 from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
+from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
 from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
 from upb_sync.sources.panda.pages import PandaError, date_lines
@@ -188,7 +189,13 @@ class PandaSource:
         self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
         destinations = paths_for(u.storage, course, semester, structure, state.manifest,
                                  self._course_dirs.get(course.id))
-        pages, announcements = {}, []
+        pages, announcements, reviews = {}, [], {}
+        review_error = None
+        if any(a.module == 'quiz' for a in structure.activities) and not role.attempts_valid:
+            # §3.4 Q: an invalid P11 reply gives no P12 in this course; existing reviews stay (D40)
+            review_error = ErrorCode.REVIEW_UNKNOWN
+            u.log.event(level='error', source='panda', step=REVIEW_STEP, error=review_error,
+                        comparison='attempts_unknown', ids=[course.id])
         for a in structure.activities:
             if a.module == 'label':
                 continue
@@ -201,12 +208,17 @@ class PandaSource:
                 u.context.set_a1(a.id)
             result = read_activity(s, a, course.id, destinations.activities[a.id])
             pages[a.id] = result
+            if a.module == 'quiz' and review_error is None:
+                reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
             if result.assignment_page:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state)
+                                                     role.rows, tuple(announcements), state, reviews)
+        if reviews:
+            u.log.event(level='info', source='panda', metric='reviews_written',
+                        value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
         if not u.dry_run:
             status.save(u.storage, state)
         result = media.process(links, u)
@@ -214,6 +226,7 @@ class PandaSource:
         self.pending_files[course.id] = set(result.pending)
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
+        code = code or review_error
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
                             _area(f'panda:announcements:{course.id}')]
 

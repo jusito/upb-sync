@@ -43,6 +43,11 @@ def example():
     m["submissions"]["3516727"] = {"course": 72243,
                                    "path": "submissions/WS2026-27/Real World Crypto Engineering/Exercise 01"}
     m["submission_courses"]["72243"] = "submissions/WS2026-27/Real World Crypto Engineering"
+    m["activities"]["3516728"] = {"course": 72243, "section": 869334, "position": 6, "name": "Test 01",
+                                  "module": "quiz", "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516728",
+                                  "path": course + "/02 03 TLS/06 Test 01"}
+    m["reviews"]["4959675"] = {"course": 72243, "cmid": 3516728, "number": 2,
+                               "path": course + "/02 03 TLS/06 Test 01/review-2.md"}
     return m
 
 
@@ -51,8 +56,19 @@ def test_schema_roundtrip_in_state(storage):
     state.save(storage, s)
     raw = json.loads((storage.root / "state/state.json").read_text())
     assert set(raw["manifest"]) == {"courses", "sections", "activities", "announcements", "grade_items",
-                                    "submissions", "submission_courses"}
+                                    "submissions", "submission_courses", "reviews"}
+    assert raw["version"] == 2
     assert state.load(storage).manifest == example()
+
+
+def test_state_without_reviews_is_read_as_empty(storage):
+    """A state.json written before quiz-submissions (no `manifest.reviews`) stays readable; version stays 2."""
+    m = example()
+    del m["reviews"]
+    raw = {"version": 2, "manifest": m}
+    (storage.root / "state/state.json").write_text(json.dumps(raw))
+    assert state.load(storage).manifest["reviews"] == {}
+    assert state.parse(raw).manifest["reviews"] == {}
 
 
 @pytest.mark.parametrize("change", [
@@ -67,6 +83,16 @@ def test_schema_roundtrip_in_state(storage):
     lambda m: m["grade_items"]["72243"]["item-501234"].update(kind="other"),
     lambda m: m["submissions"]["3516727"].update(path="data/x"),
     lambda m: m["announcements"]["123456"].update(date="28.10.2026"),
+    lambda m: m["reviews"]["4959675"].update(fremd=1),
+    lambda m: m["reviews"]["4959675"].pop("cmid"),
+    lambda m: m["reviews"]["4959675"].update(number=0),
+    lambda m: m["reviews"]["4959675"].update(number="2"),
+    lambda m: m["reviews"]["4959675"].update(path="submissions/x/review-2.md"),
+    lambda m: m["reviews"]["4959675"].update(path=m["reviews"]["4959675"]["path"].replace("review-2", "review-3")),
+    lambda m: m["reviews"].update({"4959676": {**m["reviews"]["4959675"], "path": m["reviews"]["4959675"]["path"]}}),
+    lambda m: m["reviews"].update({"4959676": {**m["reviews"]["4959675"],
+                                               "path": m["reviews"]["4959675"]["path"].replace("06 Test", "07 Test")}}),
+    lambda m: m["reviews"].update({"x": m["reviews"]["4959675"]}),
 ])
 def test_unknown_keys_and_invalid_values_rejected(storage, change):
     m = example()
@@ -95,3 +121,4 @@ def test_carry_moves_every_path_below(storage):
     assert [c["target"] for c in s.encoding_jobs["a" * 16]["copies"]] == [
         "data/SS2027/RWCE/x.mp4", "data/WS2026-27/Real World Crypto Engineering 2/x.mp4"]
     assert s.manifest["submission_courses"]["72243"].startswith("submissions/")
+    assert s.manifest["reviews"]["4959675"]["path"] == "data/SS2027/RWCE/02 03 TLS/06 Test 01/review-2.md"

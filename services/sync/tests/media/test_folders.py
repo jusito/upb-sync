@@ -103,3 +103,22 @@ def test_video_extension_keeps_the_file_limit_and_dotted_names():
     assert units(original.relative_to(base).as_posix()) == 200
     result = reserve(as_video(original), "/pluginfile.php/55/mod_folder/content/3/" + "y" * 60, {}, base=base)
     assert result.suffix == ".mp4" and units(result.relative_to(base).as_posix()) <= 200
+
+
+# Plan quiz-submissions §4.3, §5.1 (QS12): `review-<n>.md` in every activity folder and `online-text.md` in
+# my-submission/ belong to the adapter; a download of the same name gets the source hash suffix.
+
+@pytest.mark.parametrize("dir,name,reserved", [
+    ("data/kurs/01 Test", "review-1.md", True),
+    ("data/kurs/01 Test", "Review-12.md", True),
+    ("data/kurs/01 Test", "review-x.md", False),
+    ("data/kurs/01 Test", "review__a5.md", False),
+    ("data/kurs/01 Aufgabe/my-submission", "online-text.md", True),
+    ("data/kurs/01 Aufgabe/my-submission", "Online-Text.md", True),
+    ("data/kurs/01 Aufgabe", "online-text.md", False),
+])
+def test_review_and_online_text_names_are_reserved(dir, name, reserved):
+    o = Path("/r") / dir
+    got = destination_name(f"https://panda.uni-paderborn.de/pluginfile.php/55/mod_resource/content/0/{name}", o, {})
+    assert (got.name != name) is reserved
+    assert got.suffix == ".md"

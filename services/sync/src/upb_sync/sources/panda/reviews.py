@@ -46,6 +46,29 @@ class Review:
     questions: tuple[Question, ...]
 
 
+@dataclass(frozen=True)
+class QuizReviews:
+    """The attempt IDs of a quiz from P11 in this run (ascending) and the reviews read for them."""
+    ids: tuple[int, ...]
+    reviews: dict[int, Review]
+
+
+def quiz_reviews(session, course, cmid, role) -> QuizReviews | None:
+    """§4.1: P12 for every attempt ID of this quiz from the P11 reply, in ascending order (D142: every run)."""
+    u = session.u
+    if cmid in role.attempts_skipped or cmid not in role.attempts:
+        u.log.event(level='info', source='panda', step=STEP, ids=[cmid],
+                    comparison='attempts_skipped' if cmid in role.attempts_skipped else 'attempts_none')
+        return None
+    ids = role.attempts[cmid]
+    found = {}
+    for attempt in ids:
+        review = fetch_review(session, course, cmid, attempt)
+        if review is not None:
+            found[attempt] = review
+    return QuizReviews(ids, found)
+
+
 def fetch_review(session, course, cmid, attempt) -> Review | None:
     """One GET P12. None: no review (redirect or popup close page, logged as `info`); PandaError otherwise."""
     u = session.u

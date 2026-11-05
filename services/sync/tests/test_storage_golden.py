@@ -81,8 +81,17 @@ def _root_for_panda(net, root):
     routes = PandaRoutes(net.server)
     scenario = PandaScenario(routes, four=False)
     _add_news_forum(scenario, routes)
+    _add_quiz_review(scenario, routes)
     PandaSource(now=NOW).sync(u)
     return root
+
+
+def _add_quiz_review(scenario, routes):
+    """One finished attempt of the quiz 9900003, so that review-1.md is written (plan quiz-submissions QS12)."""
+    from helpers.panda_routes import FIXTURES
+
+    scenario.updates[9900003] = [{"name": "attempts", "itemids": [990001]}]
+    routes.get("/mod/quiz/review.php", (FIXTURES / "html/quiz_review.html").read_text(encoding="utf-8"))
 
 
 def _add_news_forum(scenario, routes):
