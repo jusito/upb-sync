@@ -1932,5 +1932,11 @@ words = [
     "absent", "appears", "cloze", "fence", "formulation", "headings", "popup", "qtext", "questions", "quizzes", "radio",
     "reviews", "selector", "textarea", "numbered", "online", "stamps", "external", "sheet", "submitted",
     "adds", "dedent", "enough", "excl", "initial", "injected", "injector", "isalnum", "leftover", "memoryview", "raced",
-    "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed"
+    "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed",
+    "alnum", "bmp", "cached", "continued", "decodes", "decoding", "dense", "differential", "digits", "edges", "fast",
+    "fromhex", "fuzz", "getrandbits", "grown", "learned", "lengths", "margin", "memo", "mid", "negative", "noise",
+    "overlapping", "randbytes", "replacement", "roll", "seeds", "shorter", "spaced", "subsequences", "surrogate",
+    "trace", "triggers", "twice", "windows",
+    "getswitchinterval", "oversized", "searched", "setswitchinterval", "stress", "trigger",
+    "entered", "getsourcelines", "published", "publishing", "settrace", "tracer"
 ]
