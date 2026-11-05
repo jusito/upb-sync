@@ -1,0 +1,113 @@
+"""SecretRegister.contains remembers results until the register learns a new variant (plan secret-check-speed, C)."""
+
+import random
+
+import pytest
+
+from upb_sync_core.secret import register as module
+from upb_sync_core.secret.register import SecretRegister
+
+SECRET = "synthetic-memo-secret-&/ ä"
+LATER = "later-learned-value-42"
+
+
+def _reference(register: SecretRegister, payload) -> bool:
+    """`contains` before the memo: every view against every variant."""
+    if not register._variants:
+        return False
+    unparsed = payload.encode("utf-8", "surrogatepass") if isinstance(payload, str) else bytes(payload)
+    return any(v in view for view in module._views(unparsed) for v in register._variants)
+
+
+@pytest.fixture
+def decodes(monkeypatch):
+    calls = []
+    views = module._views
+
+    def counting(payload):
+        calls.append(payload)
+        return views(payload)
+
+    monkeypatch.setattr(module, "_views", counting)
+    return calls
+
+
+def _register(*values) -> SecretRegister:
+    r = SecretRegister()
+    for v in values:
+        r.remember(v)
+    return r
+
+
+def test_same_payload_is_decoded_once(decodes):
+    r = _register(SECRET)
+    assert r.contains("harmless value") is False
+    assert r.contains("harmless value") is False
+    assert r.contains(b"harmless value") is False
+    assert r.contains("x " + SECRET) is True
+    assert r.contains("x " + SECRET) is True
+    assert len(decodes) == 2
+
+
+def test_structure_save_twice_decodes_each_string_once(decodes):
+    r = _register(SECRET)
+    payload = {"files": [{"path": f"data/k/{n}.pdf", "size": n} for n in range(50)]}
+    assert r.contains_structure(payload) is False
+    first = len(decodes)
+    assert r.contains_structure(payload) is False
+    assert len(decodes) == first
+
+
+def test_new_secret_invalidates_cached_negative(decodes):
+    r = _register(SECRET)
+    payload = {"name": "prefix " + LATER + " suffix"}
+    assert r.contains_structure(payload) is False
+    assert r.contains("prefix " + LATER + " suffix") is False
+    r.remember(LATER)
+    assert r.contains_structure(payload) is True
+    assert r.contains("prefix " + LATER + " suffix") is True
+
+
+def test_known_secret_again_keeps_the_memo(decodes):
+    r = _register(SECRET)
+    assert r.contains("harmless value") is False
+    r.remember(SECRET)  # no new variant
+    assert r.contains("harmless value") is False
+    assert len(decodes) == 1
+
+
+def test_memo_is_bounded(monkeypatch):
+    monkeypatch.setattr(module, "MEMO_ENTRIES", 10)
+    monkeypatch.setattr(module, "MEMO_BYTES", 1000)
+    r = _register(SECRET)
+    for n in range(100):
+        assert r.contains(f"value {n}") is False
+        assert len(r._memo) <= 10
+    for n in range(20):
+        assert r.contains(str(n) * 200) is False
+        assert sum(len(k) for k in r._memo) <= 1000
+
+
+def test_same_results_as_without_memo():
+    rng = random.Random(4711)
+    secrets_ = [f"memo-{rng.getrandbits(64):016x}", "Pass wort&/+%ä", "1234567890", LATER]
+    pool = []
+    for s in secrets_:
+        b = s.encode()
+        pool += [s, b.hex(), "%" + "%".join(f"{c:02x}" for c in b), "".join(f"&#{c};" for c in s), s[:-1], s[1:]]
+    pool += ["harmless", "data/Kurs/Blatt 1.pdf", "&amp;", "%2F", "\\u0041", ""]
+    r = SecretRegister()
+    checked = found = 0
+    for step in range(3000):
+        if step % 600 == 599 and step // 600 < len(secrets_):
+            r.remember(secrets_[step // 600])
+        parts = [rng.choice(pool) for _ in range(rng.randint(1, 3))]
+        payload = rng.choice(["", " ", "x"]).join(parts)
+        if rng.random() < 0.3:
+            payload = payload.encode()
+        result = r.contains(payload)
+        assert result is _reference(r, payload), payload
+        checked += 1
+        found += result
+    assert checked == 3000
+    assert 300 < found < 2700
