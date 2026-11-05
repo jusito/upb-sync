@@ -998,7 +998,7 @@ Keine neuen.
 
 ### Review-Runden
 
-**Runde 1 (Codex nach D71, Urteil „freigabefähig“, 1 medium, 7 low; Befunde
+**Runde 1 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“, 1 medium, 7 low; Befunde
 `.local/agents/reviews/readability-r1.json`).** Je Befund Test zuerst, dann Behebung auf `feat/readability`:
 
 | Befund | Behebung | Rot → Grün | Commit |
@@ -1012,23 +1012,23 @@ Keine neuen.
 | F7 low: harter Abbruch zwischen Umbenennung und State-Speichern verlor nachgetragene Pfade | findet der Lauf einen Ordner unter `.tmp-move-*` oder am Wunschpfad, während das Manifest noch den alten Pfad nennt, trägt er alle Pfade darunter nach | `test_hard_kill…` 2 failed → passed | ecf35f1 |
 | F8 low: ungültige `kodierdienst.json` blieb liegen; Schritte 5/6 nicht testfirst | Datei wird mit der alten Sperrdatei entfernt (neue Epoche wie D78); die Testfirst-Lücke steht bereits oben | `test_invalid_old_service_state…` failed → passed | 5d8d1a3 |
 
-**Restrisiko zu F7 (in Runde 2 berichtigt, siehe N1):** Ein harter Abbruch nach der Umbenennung eines
-Elements und vor dem State-Speichern wird erkannt, solange der Ordner unter seinem eigenen `.tmp-move-*` liegt
-oder sein alter Manifestpfad fehlt; die Pfade darunter werden nachgetragen. Seit N1 gilt das auch für einen
-Tausch, der zwischen den beiden Umbenennungen der zweiten Phase abbricht. Offen bleibt ein SIGKILL **nach**
-beiden Umbenennungen eines Tauschs und vor dem State-Speichern: Dann liegt unter jedem alten Manifestpfad der
-Ordner des anderen Elements, ohne einen `.tmp-move-*`-Rest. Ohne Inode oder Journal ist das nicht
-unterscheidbar; der nächste Lauf tauscht die Ordner zurück, ordnet sie also vertauscht zu, und die
-Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Die Dateien
-des jeweils anderen Elements bleiben dabei als nicht verfolgte Reste im falschen Ordner liegen (Runde 3); sie
-verschwinden erst mit einer Löschung nach AP G oder von Hand. Ein Journal
-wie bei der Migration wäre nicht billig. SIGTERM und SIGINT sind nicht betroffen, weil der Lauf dann geordnet
-endet und den State speichert (D72).
+**Restrisiko zu F7 (berichtigt in Runde 2 und Runde 4, siehe N1, N3):** Der Lauf speichert den State nach
+jeder Ordnergruppe, in der etwas umbenannt wurde; ein harter Abbruch (SIGKILL) verliert also höchstens die
+Nachträge einer Gruppe. Danach erkennt der nächste Lauf einen Ordner unter seinem eigenen `.tmp-move-*` im
+Wunschordner oder neben dem alten Pfad (auch nach einer Vorab-Verschiebung über Ordnergrenzen) und einen
+Ordner am Wunschpfad, dessen Manifest-Halter selbst unterwegs ist, und trägt die Pfade darunter nach. Offen
+bleibt ein SIGKILL **nach** beiden Umbenennungen eines Tauschs und vor dem Speichern dieser Gruppe: Dann liegt
+unter jedem alten Manifestpfad der Ordner des anderen Elements, ohne einen `.tmp-move-*`-Rest. Ohne Inode oder
+Journal ist das nicht unterscheidbar; der nächste Lauf tauscht die Ordner zurück, ordnet sie also vertauscht
+zu, und die Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Die
+Dateien des jeweils anderen Elements bleiben dabei als nicht verfolgte Reste im falschen Ordner liegen (Runde 3);
+sie verschwinden erst mit einer Löschung nach AP G oder von Hand. Ein Journal wie bei der Migration wäre nicht
+billig. SIGTERM und SIGINT sind nicht betroffen, weil der Lauf dann geordnet endet und den State speichert (D72).
 
 Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
 
-**Runde 2 (Codex nach D71, Urteil „freigabefähig“).** F1–F8 als behoben bestätigt. Ein neuer Befund:
+**Runde 2 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** F1–F8 als behoben bestätigt. Ein neuer Befund:
 
 | Befund | Behebung | Rot → Grün | Commit |
 |---|---|---|---|
@@ -1037,7 +1037,7 @@ Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0
 Abnahme nach Runde 2: Suite 2635 passed in 181 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
 
-**Runde 3 (Codex nach D71, Urteil „freigabefähig“).** N1 als behoben bestätigt. Ein neuer, schon vorher
+**Runde 3 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N1 als behoben bestätigt. Ein neuer, schon vorher
 bestehender Befund:
 
 | Befund | Behebung | Rot → Grün | Commit |
@@ -1045,4 +1045,16 @@ bestehender Befund:
 | N2 medium: Zieht ein Element X in einen später sortierten Ordner und braucht ein anderes Element Y (verschoben oder neu) X' alten Pfad, lief Y's Gruppe zuerst; `_move` warf `PathInvalid`, weil X noch nicht weg war, und der Kurs blieb bei jedem Lauf `path_invalid` (Probe des Reviewers: „Aufgabe“ von „01 Abschnitt“ nach „02 Zwei“, eine vorhandene oder neue „Aufgabe“ an Position 1 in „01 Abschnitt“). Widerspricht §5.4 Schritt 4 und D83 | Ist ein Wunschpfad von einem Element dieses Laufs belegt, das seinen Ordner verlässt, zieht dieses zuerst auf seinen eigenen `.tmp-move-<buchstabe><id>` im Wunschordner; die Eigen-Temporärregel aus N1 übernimmt es in seiner Gruppe. F7-Restrisiko um die liegenbleibenden Dateien ergänzt (oben) | RD5 `test_move_across_folders_frees_the_old_path_for_another_element`: Fälle vorhandenes Y und neues Y 2 failed (`PathInvalid`), Gegenrichtung passed → alle 3 passed | 6603204 |
 
 Abnahme nach Runde 3: Suite 2638 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 4 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N2 als behoben bestätigt; Proben für Zyklen und Dreierketten in
+beiden Richtungen bestehen. Zwei neue Befunde:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N3 low (a), nachgestellt: SIGKILL nach der Vorab-Verschiebung über Ordnergrenzen und vor dem State-Speichern ließ den Kurs bei `path_invalid`, weil `_in_transit` den Temporärnamen des Halters nur im selben Ordner suchte | `_current` sucht den eigenen Temporärnamen im Wunschordner und neben dem alten Pfad, `_in_transit` den des Halters neben dessen Pfad und in dessen Wunschordner; zusätzlich wird der State nach jeder Gruppe mit einer Umbenennung gespeichert | `test_hard_kill_after_a_cross_folder_pre_move` (X unter `02 Zwei/.tmp-move-m<X>`, neues `01 Abschnitt/01 Aufgabe`) failed (`PathInvalid`) → passed | 0bfa3f3 |
+| N3 low (b), nur verfolgt: Vorab-Verschiebung in einen Unterabschnitt, der im selben Lauf umbenannt wird, legte dessen Zielordner leer an; die Gruppe des Unterabschnitts scheiterte | Vorab-Verschiebung in den Wunschordner nur, wenn er schon existiert, sonst auf den eigenen Temporärnamen neben dem alten Pfad; `_current` findet beide | `test_pre_move_into_a_subsection_renamed_in_the_same_run` failed (`PathInvalid`) → passed | 0bfa3f3 |
+| N4 low: Runden 1–3 waren Codex zugeschrieben | Zuschreibung berichtigt: Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war; gleiche Formulierung für Runde 4 | Doku | dieser Commit |
+
+Abnahme nach Runde 4: Suite 2640 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
