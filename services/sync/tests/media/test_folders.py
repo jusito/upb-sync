@@ -30,6 +30,7 @@ import hashlib
 
 from upb_sync.media.folders import raw_destination
 from upb_sync_core.storage import paths
+from helpers.portable import units
 
 _BASE = "https://panda.uni-paderborn.de/pluginfile.php/55/mod_folder/content/3/"
 
@@ -76,3 +77,29 @@ def test_mod_folder_subfolder_shortened_and_without_room():
     full = base / ("d" * 150)
     with pytest.raises(PathInvalid):
         raw_destination(_BASE + ("s" * 30) + "/x.pdf", full, base=base)
+
+
+# Code review round 1, F1 and F2: the D90 limit holds after collision suffix and `.mp4`
+
+from upb_sync.media.folders import as_video, reserve
+
+
+def test_collision_suffix_keeps_the_file_limit():
+    base = Path("/r/data")
+    o = base / ("d" * 150)
+    name = "x" * (200 - 151 - 4) + ".pdf"  # exactly 200 units
+    occupied = {o / name: "/pluginfile.php/1/a/" + name}
+    result = reserve(o / name, "/pluginfile.php/2/b/" + name, occupied, base=base)
+    assert result != o / name and units(result.relative_to(base).as_posix()) <= 200
+    assert occupied[result] == "/pluginfile.php/2/b/" + name
+
+
+def test_video_extension_keeps_the_file_limit_and_dotted_names():
+    assert as_video(Path("/r/data/k/Talk 1.2 recording")).name == "Talk 1.2 recording.mp4"
+    assert as_video(Path("/r/data/k/clip.mov")).name == "clip.mp4"
+    base = Path("/r/data")
+    o = base / ("d" * 150)
+    original = raw_destination(_BASE + "y" * 60, o, base=base)  # no extension, already at the limit
+    assert units(original.relative_to(base).as_posix()) == 200
+    result = reserve(as_video(original), "/pluginfile.php/55/mod_folder/content/3/" + "y" * 60, {}, base=base)
+    assert result.suffix == ".mp4" and units(result.relative_to(base).as_posix()) <= 200

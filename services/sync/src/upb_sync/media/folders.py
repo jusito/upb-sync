@@ -62,10 +62,28 @@ def _taken(destination: Path, source_path: str, occupied: dict[Path, str]) -> bo
                for p, q in occupied.items())
 
 
-def reserve(destination: Path, source_path: str, occupied: dict[Path, str]) -> Path:
+def as_video(destination: Path) -> Path:
+    """`.mp4` instead of the extension of §5.1; a name like `Talk 1.2 recording` keeps its dots."""
+    stem, _ = paths.split_extension(destination.name, file=True)
+    return destination.with_name(stem + ".mp4")
+
+
+def fit(destination: Path, base: Path) -> Path:
+    """Length limit of §5.6 for a file below `base` (data/)."""
+    parent = destination.parent.relative_to(base).as_posix()
+    short = paths.shorten(destination.name, paths.file_budget(paths.units(parent)), file=True)
+    if short is None:
+        raise PathInvalid
+    return destination.with_name(short)
+
+
+def reserve(destination: Path, source_path: str, occupied: dict[Path, str], *, base: Path | None = None) -> Path:
+    """Collision suffix on the full name, then (with `base`) the length limit of §5.6 (review F1)."""
     if paths.fold(destination.name) in RESERVED_NAMES or _REVIEW.fullmatch(paths.fold(destination.name)) \
             or _taken(destination, source_path, occupied):
         destination = destination.with_name(paths.collision(destination.name, source_path))
+    if base is not None:
+        destination = fit(destination, base)
     if _taken(destination, source_path, occupied):
         raise PathInvalid
     occupied[destination] = source_path

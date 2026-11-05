@@ -12,7 +12,7 @@ from upb_sync_core.media import encoding
 from upb_sync.media.job import Kind, MediaResult
 from upb_sync_core.media.download import Download, Loader, MediaError, read
 from upb_sync_core.media.file_class import classify
-from upb_sync.media.folders import raw_destination, reserve
+from upb_sync.media.folders import as_video, raw_destination, reserve
 from upb_sync.media.vimp import prepare
 from upb_sync.media.youtube import extract
 from upb_sync_core.net.response import NetError, ResponseTooLarge, ReplyWithheld
@@ -81,15 +81,6 @@ def _video_names(links) -> dict:
         for n, source_path in enumerate(sorted(members), 1):
             names[(dir, source_path)] = paths.with_counter(members[source_path] + ".mp4", n, file=True)
     return names
-
-
-def _fit(u, destination: Path) -> Path:
-    """Length limit of §5.6 for a file below data/."""
-    parent = destination.parent.relative_to(u.storage.root / "data").as_posix()
-    short = paths.shorten(destination.name, paths.file_budget(paths.units(parent)), file=True)
-    if short is None:
-        raise PathInvalid
-    return destination.with_name(short)
 
 
 def _known(run, u, dir: Path, source_path: str) -> Path | None:
@@ -205,6 +196,7 @@ def process(links, environment) -> MediaResult:
     seen = set()
     links = tuple(links)
     video_names = _video_names(links)
+    data = u.storage.root / "data"
     for link in links:
         if link in seen:
             continue
@@ -215,9 +207,9 @@ def process(links, environment) -> MediaResult:
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
-                destination = _fit(u, link.dir / video_names[(link.dir, f"youtube/{vid}")])
+                destination = reserve(link.dir / video_names[(link.dir, f"youtube/{vid}")], f"youtube/{vid}",
+                                      run.occupied, base=data)
                 _follow(run, u, _known(run, u, link.dir, f"youtube/{vid}"), destination)
-                destination = reserve(destination, f"youtube/{vid}", run.occupied)
                 file_class = "video"
                 u.storage._parts(destination, ("data",))
                 # Local duplicates also need role and PANDA origin in the current course.
@@ -261,27 +253,27 @@ def process(links, environment) -> MediaResult:
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
                 source_path = f"vimp/m{link.cmid}"
-                destination = _fit(u, link.dir / video_names[(link.dir, source_path)])
+                destination = reserve(link.dir / video_names[(link.dir, source_path)], source_path, run.occupied,
+                                      base=data)
                 _follow(run, u, _known(run, u, link.dir, source_path), destination)
-                destination = reserve(destination, source_path, run.occupied)
                 file_class = "video"
             else:
                 url = link.url
-                original = raw_destination(url, link.dir, base=u.storage.root / "data")
+                original = raw_destination(url, link.dir, base=data)
                 source_path = urlsplit(url).path
                 known = run.destinations.get((original.parent, source_path))
                 if known is not None:
                     # A known path stays only while it is the wish name (§5.4); the suffix keeps the type.
-                    wish = original.with_suffix(".mp4") if known.suffix == ".mp4" != original.suffix else original
-                    wish = reserve(wish, source_path, run.occupied)
+                    wish = as_video(original) if known.suffix == ".mp4" != original.suffix else original
+                    wish = reserve(wish, source_path, run.occupied, base=data)
                     _follow(run, u, known, wish)
                     known = wish
 
                 def choose_destination(is_video):
-                    candidate = original.with_suffix(".mp4") if is_video or link.kind == Kind.VIDEO else original
+                    candidate = as_video(original) if is_video or link.kind == Kind.VIDEO else original
                     if known is not None and known.suffix == candidate.suffix:
                         candidate = known
-                    final_destination = reserve(candidate, source_path, run.occupied)
+                    final_destination = reserve(candidate, source_path, run.occupied, base=data)
                     run.destinations[(original.parent, source_path)] = final_destination
                     return final_destination
 
