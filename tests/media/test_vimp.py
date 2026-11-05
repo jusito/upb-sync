@@ -48,7 +48,7 @@ def test_vimp_end_to_end_cookie_limits_and_state_without_key(net, tmp_path, clip
     from upb_sync_core.storage.storage import Storage
     from helpers.media_routes import range_route
     from helpers.policy_cases import P
-    from secret.test_channels import Scanner, _variants
+    from helpers.secret_scan import Scanner, _variants
 
     key = secrets.token_hex(16)
     token = secrets.token_hex(16)

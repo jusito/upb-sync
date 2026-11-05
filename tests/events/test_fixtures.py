@@ -1,7 +1,6 @@
 import json
-from pathlib import Path
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "termine"
+from helpers.paths import EVENT_FIXTURES as FIXTURES
 
 
 def test_fixtures_are_complete_and_synthetic():

@@ -427,7 +427,7 @@ def test_invalid_html_blocks_delete_but_not_other_course(tmp_path):
 
 
 def test_inventory_fixtures_inside_outside_and_foreign_sources(tmp_path):
-    from events.test_fixtures import FIXTURES
+    from helpers.paths import EVENT_FIXTURES as FIXTURES
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
     course_inventory = from_json(json.loads((FIXTURES/'bestand_kurs.json').read_text()))

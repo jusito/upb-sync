@@ -14,7 +14,7 @@ from upb_sync.media import Kind, MediaLink
 from upb_sync_core.media.download import MediaError
 from upb_sync.media.vimp import _register, prepare
 from upb_sync_core.net.client import PolicyRejected
-from secret.test_channels import Scanner, _variants
+from helpers.secret_scan import Scanner, _variants
 
 KEY = 'synthetic-medium-key-protected'
 TOKEN = 'synthetic-token-protected'

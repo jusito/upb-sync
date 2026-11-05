@@ -6,7 +6,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import quote
 import pytest
-from secret.test_channels import Scanner, _variants, _hit
+from helpers.secret_scan import Scanner, _variants, _hit
 from upb_sync_core.storage.storage import Storage, SecretInOutput
 from upb_sync_core.storage.state import State
 from upb_sync_core.media.download import Loader

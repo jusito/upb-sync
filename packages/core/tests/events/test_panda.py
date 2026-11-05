@@ -7,7 +7,7 @@ from upb_sync_core.events.ics import IcsInvalid
 from upb_sync_core.events.model import Date, Subsource, EventType, Unknown, Attribution
 from upb_sync_core.events.panda import (ActivityDate, CourseEventsRaw, Page,
     build_activity_data, build_ics, build_month, join)
-from events.test_fixtures import FIXTURES
+from helpers.paths import EVENT_FIXTURES as FIXTURES
 
 NOW = datetime(2026,10,27,10,tzinfo=UTC)
 

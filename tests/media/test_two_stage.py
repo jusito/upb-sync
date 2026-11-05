@@ -166,7 +166,7 @@ def test_abort_in_download_no_job(net, environment, clips):
 
 def test_synthetic_secrets_the_urls_never_in_state(net, environment, clips):
     """M3: ViMP key and token appear neither in the job nor anywhere else in state/."""
-    from secret.test_channels import _hit, _variants
+    from helpers.secret_scan import _hit, _variants
 
     key, token = vimp_page(net, clips["aac"].read_bytes())
     r = process([MediaLink(Kind.VIMP, V1_URL, 1, environment.storage.root / "data/kurs", 106)], environment)

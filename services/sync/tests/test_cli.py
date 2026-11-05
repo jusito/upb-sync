@@ -1,6 +1,7 @@
 """CLI: help, call errors, empty adapters, missing secret, exceptions, abort, --dry-run."""
 
 from helpers.credentials_file import credentials_text
+from helpers.help_words import GERMAN_HELP_WORDS
 import re
 import json
 import os
@@ -408,7 +409,6 @@ def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
 OLD_SUBMISSIONS = "abgaben"
 
 
-GERMAN_HELP_WORDS = ("Quelle", "Kurs", "Umgebung", "Fehler", "vollständig", "Verzeichnis", "nur", "oder")
 
 
 def test_help_is_english_ec6():

@@ -158,3 +158,51 @@ def test_old_names_match_case_insensitively(tmp_path):
     assert old_name_findings(tmp_path, ["a.py"]) == [
         "a.py:1: ['panda-sync']", "a.py:2: ['panda_sync']", "a.py:3: ['/srv/panda']", "a.py:4: ['PANDA_SOURCE']",
         "a.py:5: ['panda_ytdlp']"]
+
+
+# Code review RL-R2: shared test code lives in tests/helpers/; a member's tests import no test module of another
+# member or of tests/.
+
+def _test_roots(root):
+    return [root / "tests", *sorted(root.glob("packages/*/tests")), *sorted(root.glob("services/*/tests"))]
+
+
+def foreign_test_imports(root):
+    import ast
+
+    roots = _test_roots(root)
+    found = []
+    for own in roots[1:]:
+        for file in sorted(own.rglob("*.py")):
+            names = set()
+            for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    names |= {a.name for a in node.names}
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
+            for name in sorted(n for n in names if n.split(".")[0] != "helpers"):
+                path = name.replace(".", "/")
+                where = [r for r in roots if (r / f"{path}.py").is_file() or (r / path / "__init__.py").is_file()]
+                if where and own not in where:
+                    found.append(f"{file.relative_to(root).as_posix()}: {name}")
+    return found
+
+
+def test_member_tests_import_no_test_modules_of_other_members():
+    assert foreign_test_imports(ROOT) == []
+
+
+def test_foreign_test_import_is_reported(tmp_path):
+    files = {
+        "packages/core/tests/a/test_x.py": "from b.test_y import z\nfrom a.test_w import v\nimport helpers.paths\n",
+        "packages/core/tests/a/test_w.py": "v = 1\n",
+        "services/s/tests/b/test_y.py": "z = 1\n",
+        "services/s/tests/test_u.py": "from test_t import t\n",
+        "tests/test_t.py": "from b.test_y import z\nt = 1\n",
+        "tests/helpers/paths.py": "",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert foreign_test_imports(tmp_path) == ["packages/core/tests/a/test_x.py: b.test_y",
+                                              "services/s/tests/test_u.py: test_t"]

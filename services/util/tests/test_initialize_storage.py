@@ -50,7 +50,7 @@ def test_error_line_uses_english_names(capsys):
 
 def test_help_is_english_ec6(capsys):
     """Plan english-contracts EC6, §4.3: description, environment and exit codes in English."""
-    from test_cli import GERMAN_HELP_WORDS
+    from helpers.help_words import GERMAN_HELP_WORDS
     import re
     with pytest.raises(SystemExit) as info:
         load().main(['--help'])

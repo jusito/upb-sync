@@ -248,7 +248,7 @@ def test_short_answer_for_invalid_call_ec8(capsys):
 
 
 def test_help_and_old_options_ec6(capsys):
-    from test_cli import GERMAN_HELP_WORDS
+    from helpers.help_words import GERMAN_HELP_WORDS
     import re
     assert live_check.main(['--help']) == 0
     out = capsys.readouterr().out

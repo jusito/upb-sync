@@ -24,7 +24,7 @@ def test_resume_checks_complete_decoder_state(tmp_path, kodierung):
     part = tmp_path / "state/teile/x.teil"
     payload = kodierung(secret)
     boundary = len(payload) // 2
-    from secret.test_channels import Scanner, _variants
+    from helpers.secret_scan import Scanner, _variants
 
     with Scanner(tmp_path, _variants(secret.decode())) as scanner:
         a.write_part(part, [payload[:boundary]])
