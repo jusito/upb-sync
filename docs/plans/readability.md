@@ -1012,12 +1012,25 @@ Keine neuen.
 | F7 low: harter Abbruch zwischen Umbenennung und State-Speichern verlor nachgetragene Pfade | findet der Lauf einen Ordner unter `.tmp-move-*` oder am Wunschpfad, während das Manifest noch den alten Pfad nennt, trägt er alle Pfade darunter nach | `test_hard_kill…` 2 failed → passed | ecf35f1 |
 | F8 low: ungültige `kodierdienst.json` blieb liegen; Schritte 5/6 nicht testfirst | Datei wird mit der alten Sperrdatei entfernt (neue Epoche wie D78); die Testfirst-Lücke steht bereits oben | `test_invalid_old_service_state…` failed → passed | 5d8d1a3 |
 
-**Restrisiko zu F7:** Die Wiederherstellung deckt Umbenennungen, bei denen der alte Manifestpfad nach dem
-Abbruch fehlt. Bei einem Tausch zweier gleichnamiger Elemente kann nach einem SIGKILL zwischen den Umbenennungen
-und dem State-Speichern der alte Manifestpfad eines Elements schon den Ordner des anderen enthalten; ohne Inode
-oder Journal ist das nicht unterscheidbar, die beiden Ordner wären dann vertauscht zugeordnet (Dateien würden
-neu geladen, nichts gelöscht). Ein Journal wie bei der Migration wäre nicht billig; SIGTERM und SIGINT sind davon
-nicht betroffen, weil der Lauf dann geordnet endet und den State speichert (D72).
+**Restrisiko zu F7 (in Runde 2 berichtigt, siehe N1):** Ein harter Abbruch nach der Umbenennung eines
+Elements und vor dem State-Speichern wird erkannt, solange der Ordner unter seinem eigenen `.tmp-move-*` liegt
+oder sein alter Manifestpfad fehlt; die Pfade darunter werden nachgetragen. Seit N1 gilt das auch für einen
+Tausch, der zwischen den beiden Umbenennungen der zweiten Phase abbricht. Offen bleibt ein SIGKILL **nach**
+beiden Umbenennungen eines Tauschs und vor dem State-Speichern: Dann liegt unter jedem alten Manifestpfad der
+Ordner des anderen Elements, ohne einen `.tmp-move-*`-Rest. Ohne Inode oder Journal ist das nicht
+unterscheidbar; der nächste Lauf tauscht die Ordner zurück, ordnet sie also vertauscht zu, und die
+Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Ein Journal
+wie bei der Migration wäre nicht billig. SIGTERM und SIGINT sind nicht betroffen, weil der Lauf dann geordnet
+endet und den State speichert (D72).
 
 Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 2 (Codex nach D71, Urteil „freigabefähig“).** F1–F8 als behoben bestätigt. Ein neuer Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N1 low: Die F7-Restrisikobeschreibung traf nicht zu. SIGKILL zwischen den beiden Umbenennungen der zweiten Phase eines Tauschs: `_current(B)` lieferte den Manifestpfad, unter dem schon A lag, statt B's eigenem `.tmp-move-m<B>`; `_move` scheiterte dann an `RENAME_NOREPLACE`, der Kurs blieb bei jedem Lauf `path_invalid` | `_current` prüft zuerst den eigenen `.tmp-move-<buchstabe><id>`, nimmt einen Manifestpfad nicht, dessen Halter selbst unter seinem Temporärnamen liegt, und übernimmt dann den Wunschpfad; wiederhergestellte Pfade werden in zwei Durchgängen nachgetragen, damit ein Tausch kein Element in das andere trägt. Restrisiko-Text zu F7 berichtigt (oben) | `test_hard_kill_between_the_two_renames_of_a_swap` failed (`PathInvalid`) → passed | fe47ef5 |
+
+Abnahme nach Runde 2: Suite 2635 passed in 181 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
