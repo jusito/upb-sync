@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from upb_sync_core.storage import manifest as manifest_schema
+from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
@@ -142,7 +143,7 @@ def _holder(manifest, rel):
     return None
 
 
-def _move(u, state, moves, departing=None):
+def _move(u, state, moves, departing=None, journal=None):
     """`moves`: (current path or None, wish, temporary name in the wish folder). Two phases through the
     temporary names; a wish held by something outside this group raises PathInvalid before any rename.
 
@@ -156,7 +157,8 @@ def _move(u, state, moves, departing=None):
             if wish not in (departing or {}):
                 raise PathInvalid
             away[wish] = departing[wish]
-    changed = bool(away)
+    if journal is not None and (away or any(c is not None and c != wish for c, wish, _ in moves)):
+        journal.ensure()
     for path, tmp in away.items():
         storage.move(path, tmp)
         _carry(u, state, path, tmp)
@@ -164,7 +166,6 @@ def _move(u, state, moves, departing=None):
         if c is not None and c != wish and c != tmp:
             storage.move(c, tmp)
             _carry(u, state, c, tmp)
-            changed = True
     for c, wish, tmp in moves:
         if c is None:
             if not os.path.lexists(wish):
@@ -172,8 +173,6 @@ def _move(u, state, moves, departing=None):
         elif c != wish:
             storage.move(tmp, wish)
             _carry(u, state, tmp, wish)
-            changed = True
-    return changed
 
 
 _LETTERS = {"courses": "c", "sections": "s", "activities": "m"}
@@ -234,7 +233,81 @@ def _departing(u, state, items, parent) -> dict:
     return result
 
 
-def place(u, state, course, destinations) -> None:
+PLACEMENT = "placement.json"  # below state/: inodes of a course's folders while its placement renames
+
+
+class _Journal:
+    """Written before the first rename of a course's placement, removed after the state save that records it
+    (review N5). A hard kill in between leaves it; `recover_placement` then finds every folder by its inode."""
+
+    def __init__(self, u, state, course_id):
+        self.u, self.state, self.course_id, self.written = u, state, course_id, False
+
+    def ensure(self) -> None:
+        if self.written or self.u.dry_run:
+            return
+        root = self.u.storage.root
+        entries = []
+        for kind in ("courses", "sections", "activities", "announcements"):
+            for key, entry in self.state.manifest[kind].items():
+                if (int(key) if kind == "courses" else entry["course"]) != self.course_id:
+                    continue
+                paths = [entry["path"]]
+                if kind == "announcements":
+                    paths.append(entry["path"].removesuffix(".md"))  # the attachment folder of the same stem
+                for rel in paths:
+                    path = root / rel
+                    if os.path.lexists(path) and not path.is_symlink():
+                        entries.append({"kind": kind, "key": key, "path": rel, "ino": os.lstat(path).st_ino})
+        self.u.storage.write_json(root / "state" / PLACEMENT, {"version": 1, "course": self.course_id,
+                                                                "entries": entries})
+        self.written = True
+
+    def done(self) -> None:
+        if self.written:
+            self.u.storage.delete_state(self.u.storage.root / "state" / PLACEMENT)
+            self.written = False
+
+
+def recover_placement(u, state) -> None:
+    """After a hard kill during a placement: every recorded folder is found by its inode and the stale state paths
+    follow it, in two passes (no swap or cycle carries one element into another). Only while state.json is
+    still the one from before the placement (every recorded manifest path unchanged); a later save already holds
+    the moves. Then the journal goes."""
+    root = u.storage.root
+    path = root / "state" / PLACEMENT
+    if u.dry_run or not path.exists():
+        return
+    journal = migration.read_json(path)
+    entries = journal.get("entries", []) if isinstance(journal, dict) else []
+    m = state.manifest
+    if entries and all(isinstance(e, dict) and e.get("path") in (m.get(e.get("kind"), {}).get(e.get("key"), {}).get("path"),
+                                                                 m.get(e.get("kind"), {}).get(e.get("key"), {}).get(
+                                                                     "path", "").removesuffix(".md"))
+                       for e in entries):
+        found = {}
+        for base, dirs, files in os.walk(root / "data"):
+            for name in [*dirs, *files]:
+                full = Path(base) / name
+                found.setdefault(os.lstat(full).st_ino, full)
+        pairs = [(e["path"], _rel(root, found[e["ino"]])) for e in sorted(entries, key=lambda e: e["path"].count("/"))
+                 if e["ino"] in found and _rel(root, found[e["ino"]]) != e["path"]]
+        done = []
+        for i, (old, new) in enumerate(pairs):
+            current = old
+            for before, after in done:  # an earlier pass-one carry may have moved this path already
+                if current == before or current.startswith(before + "/"):
+                    current = after + current[len(before):]
+            placeholder = f"{old.rsplit('/', 1)[0]}/{MOVE_PREFIX}recovery-{i}"
+            manifest_schema.carry(state, current, placeholder)
+            done.append((current, placeholder))
+        for (old, new), (_, placeholder) in zip(pairs, done):
+            manifest_schema.carry(state, placeholder, new)
+    status.save(u.storage, state)
+    u.storage.delete_state(path)
+
+
+def place(u, state, course, destinations, journal=None) -> None:
     """Create or move course, section and activity folders top-down, carrying every path below."""
     items = [("c", "courses", course.id, destinations.course)]
     items += [("s", "sections", i, p) for i, p in destinations.sections.items()]
@@ -251,10 +324,8 @@ def place(u, state, course, destinations) -> None:
                 _carry(u, state, old, old.parent / f"{MOVE_PREFIX}recovered-{i}")
             for i, (old, current) in enumerate(stale):
                 _carry(u, state, old.parent / f"{MOVE_PREFIX}recovered-{i}", current)
-            changed = _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found],
-                            _departing(u, state, items, parent))
-            if (changed or stale) and not u.dry_run:
-                status.save(u.storage, state)  # every group on disk: a hard kill loses at most one group
+            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found],
+                  _departing(u, state, items, parent), journal)
 
 
 # Announcements (§5.2): stem `<date> <title>`, file `<stem>.md` and attachment folder `<stem>/`
@@ -274,7 +345,7 @@ def announcement_stems(u, state, course_dir, announcements) -> dict[int, Path]:
     return {i: parent / n for i, n in names.items()}
 
 
-def _place_announcements(u, state, stems) -> None:
+def _place_announcements(u, state, stems, journal=None) -> None:
     root = u.storage.root
     moves = []
     for key, stem in stems.items():
@@ -288,7 +359,7 @@ def _place_announcements(u, state, stems) -> None:
             if folder.is_dir() and not folder.is_symlink():
                 moves.append((folder, stem, stem.with_name(f"{MOVE_PREFIX}d{key}")))
     if moves:
-        _move(u, state, moves)
+        _move(u, state, moves, journal=journal)
 
 
 # Submission folders (§7, D13, D87): only `mkdir`; existing folders keep their names
@@ -438,12 +509,14 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
             u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
+    journal = _Journal(u, state, course.id)
     try:
-        place(u, state, course, destinations)
-        _place_announcements(u, state, stems)
+        place(u, state, course, destinations, journal)
+        _place_announcements(u, state, stems, journal)
     finally:
         if not u.dry_run:
             status.save(u.storage, state)  # renames already done stay recorded
+            journal.done()
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry

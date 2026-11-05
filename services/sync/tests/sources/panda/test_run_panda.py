@@ -646,3 +646,22 @@ def test_events_md_beside_events_json(panda, net):
     assert [l.rsplit(' | ', 1)[1].removesuffix(' |') for l in lines[4:]] == [names.get(e.get('activity'), '') for e in events]
     text = (folder(u, 'activities', 9900023)/'instructions.md').read_text()
     assert '## Fristen\n\n- Geöffnet: Mo, 12.10.2026, 11:00' in text
+
+
+def test_state_consistency_error_only_makes_its_course_incomplete(panda, net, monkeypatch):
+    """Review round 5, N5: a ValueError from state or manifest checks in one course is that course's error."""
+    from upb_sync.sources.panda import writing
+    u, r = panda
+    PandaScenario(r, four=False)
+    original = writing.place
+
+    def place(u, state, course, destinations, journal=None):
+        if course.id == 980011:
+            raise ValueError('manifest path twice')
+        return original(u, state, course, destinations, journal)
+
+    monkeypatch.setattr(writing, 'place', place)
+    result = PandaSource(now=NOW).sync(u)
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.INTERNAL_ERROR
+    assert next(b for b in result if b.name == 'panda:course:980013').status == AreaStatus.COMPLETE
+    assert any(z.get('error') == 'internal_error' and z.get('ids') == [980011] for z in net.log_lines())

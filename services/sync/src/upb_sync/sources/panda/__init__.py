@@ -16,7 +16,8 @@ from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
+from upb_sync.sources.panda.writing import (course_dirs, paths_for, recover_placement, write_activity_texts,
+                                           write_course)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -27,7 +28,8 @@ from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDes
 from upb_sync_core.events.semester import semester_of
 from upb_sync_core.events.store import read as read_inventory
 
-_EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid)
+# ValueError: a state or manifest check of one course (review N5) makes only that course incomplete.
+_EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid, ValueError)
 
 
 def _error(exc):
@@ -78,6 +80,7 @@ class PandaSource:
             u.log.event(level='error', source='panda', error=code)
             return [_area('panda:course-list', code)]
         state = status.load(u.storage)
+        recover_placement(u, state)  # after a hard kill during a placement (review N5)
         try:
             course_list = read_courses(s)
         except _EXPECTED as exc:
