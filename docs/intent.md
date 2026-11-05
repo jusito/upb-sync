@@ -4,6 +4,7 @@ Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27; Nachtrag 
 (D58–D60): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde);
 Nachtrag Preset (D64) vom Nutzer freigegeben 2026-11-03.
 Nachtrag Kalender 2026-11-04 vom Nutzer freigegeben 2026-11-04 („Freigeben“, D111).
+Nachtrag Test-Reviews und eigene Abgaben 2026-11-04 (D140): Freigabe durch den Nutzer ausstehend.
 
 ## Problem
 
@@ -28,6 +29,10 @@ Termine und Anweisungen. Die Anbindung der Werkzeuge folgt danach.
 
 Nachtrag 2026-11-04 (Nutzer, freigegeben 2026-11-04, D111; Grundlage D96–D100): Termine werden zusätzlich in
 einen eigenen CalDAV-Kalender des Dienstkontos gespiegelt, den panda vollständig verwaltet.
+
+Nachtrag 2026-11-04 (Nutzer 2026-11-03, D140; Freigabe durch den Nutzer ausstehend): Je Kurs kommen auch die
+eigene Abgabe zu jeder Aufgabe und das Review jedes beendeten eigenen Testversuchs lesbar in die Ablage. Abgerufen
+wird nur, was beim Ansehen nichts verändert; einen laufenden Testversuch öffnet der Dienst nie.
 
 ## Betroffene Nutzer und Systeme
 
