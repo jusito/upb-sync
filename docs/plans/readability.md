@@ -1025,8 +1025,10 @@ dem Lauf ohne Abbruch (Ordner, eigene Dateien, Dateieinträge), keine Datei verl
 Journal übrig. **Nicht durch diesen Test belegt:** ein Abbruch während der Wiederherstellung selbst (sie speichert
 erst den State, dann entfernt sie das Journal; ein zweiter Durchgang erkennt am geänderten State, dass nichts mehr
 nachzutragen ist), Umbenennungen von Ankündigungen (gleicher Mechanismus, kein eigenes Szenario) und das
-Umbenennen von Videodateien in der Mediensynchronisation (Umbenennung, dann sofort State-Speichern; ein Abbruch
-dazwischen lässt den alten Eintrag ohne Datei, der nächste Lauf lädt die Datei neu, nichts wird gelöscht).
+Umbenennen von Videodateien in der Mediensynchronisation (Umbenennung, dann sofort State-Speichern; nach einem
+Abbruch dazwischen findet der nächste Lauf den alten Eintrag im selben Ordner, die alte Datei fehlt, und er trägt
+nur die Pfade auf den neuen Namen nach, ohne erneuten Download; Spur des Reviewers in Runde 6). Der Kodierdienst
+übernimmt keinen Auftrag, solange das Journal besteht (N6).
 SIGTERM und SIGINT enden geordnet mit State-Speichern (D72).
 
 Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
@@ -1088,4 +1090,14 @@ Die Zahl der Abbruchpunkte sinkt, weil das Speichern je Gruppe entfällt; das En
 Abbruchpunkt hinzu.
 
 Abnahme nach Runde 5: Suite 2648 passed in 185 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 6 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N5 als behoben bestätigt, nachgeprüft mit echten
+`os._exit`-Abbrüchen auch mit Kursumbenennung, 0 Fehlschläge. Ein neuer Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N6 low: Der Kodierdienst beachtete `state/placement.json` nicht; zwischen einem harten Abbruch beim Platzieren und dem nächsten PANDA-Lauf konnte er einen Auftrag mit veraltetem Ziel in `state.json` übernehmen | `tick` übernimmt keinen Auftrag, solange das Journal besteht, und loggt einmal `step=placement_pending` (Stufe `info`, ohne Fehlerzählung), wie bei ausstehender Migration; der Dateiname liegt als `PLACEMENT_FILE` im Kern. Abschluss-Text zum Umbenennen von Videodateien nach der Spur des Reviewers berichtigt | `test_pending_placement_no_takeover_until_the_sync_recovered` failed (Übernahme, `tick` 0 statt 60) → passed | 7843a8d |
+
+Abnahme nach Runde 6: Suite 2649 passed in 186 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
