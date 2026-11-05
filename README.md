@@ -317,6 +317,82 @@ mehr abrufbar, D39), schon exportierte Bewertungen, Feedback und Reviews, die PA
 Logs. Der Nutzer hat dieses Risiko akzeptiert (D130). Syncthing und andere Consumer bleiben bei
 Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Stand.
 
+## Kalender (CalDAV)
+
+Der dauerhafte Dienst `calendar-sync` spiegelt alle Termine der Ablage (PANDA-Fristen und -Termine,
+Semester- und Vorlesungszeiten, An- und Abmeldefristen, PAUL-Stundenplan und -Prüfungen) in genau einen
+Kalender auf einem eigenen CalDAV-Server, z. B. Radicale (D96–D117). Er liest nur `state/state.json` und
+`state/events/`, nie `data/` oder `submissions/`, und sendet nur an den Server aus `DAV_SERVER`
+(request-policy §2.7). Der Kalender gehört ganz UPB Sync: Was nicht aus der Ablage stammt, löscht der
+Dienst, aber erst nach einem vollständigen Gesamtlauf des Syncs (Exit 0 ohne Quellen- oder Kursauswahl).
+Beträfe eine Löschung mindestens die Hälfte (und mindestens drei) der eigenen Einträge oder einen ganzen
+verschwundenen Terminbestand, wartet sie auf den nächsten Gesamtlauf (KH0–KH3, Plan §7). Ohne `DAV_*` ist der Dienst aus und wartet untätig.
+
+### Einrichtung für den Livebetrieb (Operator)
+
+Agenten führen diesen Schritt nicht aus; er braucht echte Zugangsdaten und den eigenen Server.
+
+1. Auf dem eigenen Radicale ein eigenes Dienstkonto anlegen, Vorschlag `upb-sync`, mit eigenem Passwort.
+   Der Server muss per `https` mit einem DNS-Namen und einem öffentlich gültigen Zertifikat erreichbar
+   sein, etwa hinter einem Reverse-Proxy (D109); `http`, IP-Adressen und eigene CAs lehnt der Dienst ab.
+2. In der `.env` (nur selbst im Editor) die drei Werte setzen, z. B.:
+
+   ```sh
+   DAV_SERVER=https://dav.example.org/
+   DAV_USER=upb-sync
+   DAV_PASSWORD="<Passwort in Doublequote-Syntax, jedes $ als $$>"
+   ```
+
+   `DAV_SERVER` ist die Basis-URL des Servers (ein Pfad wie `https://dav.example.org/radicale/` ist
+   erlaubt). Der Dienst findet Principal und Kalender-Home selbst (`/.well-known/caldav`) und legt den
+   Kalender `<home>upb-sync/` mit dem Anzeigenamen „UPB Sync“ an oder übernimmt ihn.
+3. Wer Hostverzeichnisse nutzt (`compose.override.yaml`), ergänzt den Block `calendar-sync` mit `logs`
+   und `state` aus `docs/examples/compose.override.yaml`; sonst arbeitet der Dienst auf leeren Volumes und
+   wartet (`service_waiting`, `comparison=state_unavailable`).
+4. Starten bzw. nach einer Änderung der `.env` neu erstellen:
+
+   ```sh
+   docker compose up -d calendar-sync
+   docker compose logs validate-env calendar-sync
+   ```
+
+   Erwartet (Live-Prüfung L1, Plan §13): `calendar_created` beim ersten Mal, danach `reconcile_end`
+   mit `comparison=complete`. Löschungen erfolgen erst, wenn ein Gesamtlauf mit Exit 0 in `state.json`
+   steht; gäbe es vorher etwas zu löschen, meldet das Log `calendar_deletion_deferred` mit `comparison=kh0`.
+5. Den Kalender `upb-sync/upb-sync/` in den Radicale-Rechten dem eigenen Konto **nur lesend** freigeben
+   und im Kalenderprogramm abonnieren. Schreibrechte wären möglich, aber eigene Einträge in diesem
+   Kalender löscht der Dienst bei der nächsten Runde (D98).
+6. Weitere Live-Prüfungen (L2–L4): ein von Hand angelegter Termin ist nach der nächsten Vollrunde
+   (spätestens 60 min) weg; ein zweiter Start ohne Änderung zeigt nur Requests `rule=K1` und `rule=K3`;
+   ein falsches Passwort ergibt `dav_auth_failed` und keinen zweiten Anmeldeversuch innerhalb von 60 min.
+
+**Status:** `docker compose logs calendar-sync` (Kompaktzeilen) und `logs/calendar-<UTC>.log` je
+Dienststart; eine Netzrunde nach jedem Sync, sonst stündlich. Anmeldefehler pausieren den Dienst 60 min,
+Netz- und Serverfehler (auch ein ungültiges Zertifikat, `net_error`) wiederholt er mit Abstand bis
+60 min. Ungültige `DAV_*` stoppen über `validate-env` das ganze Projekt mit einer Zeile, die die Variable
+nennt; mit `--no-deps` gestartet erscheint der Dienst als `Restarting`.
+
+**Abschalten:** alle drei `DAV_*` leeren und `docker compose up -d`. Nur `DAV_SERVER` zu leeren lässt
+die anderen gesetzt und stoppt das Projekt in `validate-env`. Der Kalender auf dem Server bleibt
+bestehen.
+
+### Abnahme mit einem Wegwerf-Radicale (Entwicklung)
+
+`services/calendar-sync/acceptance/acceptance.py` prüft einen Commit in Docker, ohne Uni-Verkehr und
+ohne echte Zugangsdaten. Es klont den Commit mit `git clone --no-hardlinks` nach `/tmp`, nutzt einen
+eigenen Compose-Projektnamen, Wegwerf-Images und -Volumes und räumt alles wieder ab:
+
+```sh
+python3 -I services/calendar-sync/acceptance/acceptance.py env-gate --commit HEAD   # Plan §3a, Punkte 1–7
+python3 -I services/calendar-sync/acceptance/acceptance.py radicale --commit HEAD   # Plan §16
+```
+
+`radicale` erzeugt zur Laufzeit eine Wegwerf-CA, ein Serverzertifikat für `dav.upb-sync.test` und einen
+synthetischen Nutzer, baut Radicale (PyPI) mit nur `https` in ein Wegwerf-Image und hängt die CA nur an
+den Trust-Store (`certifi`) eines Wegwerf-Images von `calendar-sync` an. Beide teilen ein internes
+Compose-Netz ohne Außenverbindung; der Sync läuft mit `network_mode: none`. Der Produktionscode prüft
+Zertifikate immer; ohne die CA scheitert die Verbindung (Prüfung E).
+
 ## Aufbau des Repositorys
 
 | Ort | Inhalt |
@@ -325,7 +401,8 @@ Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Sta
 | `packages/core/` | Kernpaket `upb-sync-core` (`upb_sync_core`): Termine, Netz-Policy, Ausgabe, Secrets, Ablage, gemeinsame Medienteile |
 | `services/sync/` | Sync (`upb-sync`): Image, Compose-Datei, Quellen, Fristen, Regeldatei `config/deadline-rules.yaml`, Einstiege `upb-sync-start` und `upb-sync-live-check` |
 | `services/encode-videos/` | Kodierdienst (`upb-sync-encode-videos`): Image mit `ffmpeg`, Compose-Datei |
-| `services/util/` | Util-Image (`upb-sync-util`) für netzlose One-shot-Jobs: `initialize-storage` |
+| `services/util/` | Util-Image (`upb-sync-util`) für netzlose One-shot-Jobs: `initialize-storage`, `validate-env` |
+| `services/calendar-sync/` | Kalenderdienst (`upb-sync-calendar-sync`): Image, Compose-Datei, Abnahme-Skript `acceptance/acceptance.py` |
 | `tests/` | übergreifende Tests, gemeinsame Testhilfen (`helpers`) und Fixtures |
 | `docs/` | Intent, Spec, Pläne, Entscheidungen; `docs/examples/compose.override.yaml` |
 

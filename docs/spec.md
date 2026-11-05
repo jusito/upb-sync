@@ -411,7 +411,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen nach Paket 4.
 
-- **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>panda/` auf dem DAV-Server aus
+- **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>upb-sync/` (Name nach D128, D147) auf dem DAV-Server aus
   `DAV_SERVER`. Er enthält je Termin aller gültigen Bestände `course-<id>`, `general-<sem>` und `timetable-<sem>`
   eine Ressource mit einem `VEVENT`. Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
   Jede andere Ressource darin wird gelöscht, nur nach den Regeln unten. Andere Collections des Kontos bleiben
