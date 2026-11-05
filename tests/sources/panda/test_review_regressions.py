@@ -19,7 +19,7 @@ from upb_sync_core.net.subprocesses import FfmpegError
 from upb_sync.sources.panda import PandaSource
 from upb_sync.sources.panda.activities import ActivityPage
 from upb_sync.sources.panda.course_list import CourseEntry
-from upb_sync.sources.panda.writing import paths_for, write_course
+from upb_sync.sources.panda.writing import paths_for, write_activity_texts, write_course
 from sources.panda.test_run_panda import NOW, fake_media, folder, fresh_run
 from sources.panda.test_writing import structure
 
@@ -33,7 +33,8 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     soup=BeautifulSoup('', 'html.parser')
     pages={9900001:ActivityPage('<p>Aufgabentext</p>')}
     before=paths_for(u.storage,course,'WS2026-27',s,state.manifest)
-    write_course(u,course,'WS2026-27',s,before,soup,pages,(),(),state)
+    _, texts=write_course(u,course,'WS2026-27',s,before,soup,pages,(),(),state)
+    write_activity_texts(u,state,texts,())
     old=before.activities[9900001]/'instructions.md'
     content,mtime=old.read_bytes(),old.stat().st_mtime_ns
     extern=u.storage.root.parent/(u.storage.root.name+'-extern.md')
@@ -54,11 +55,13 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     monkeypatch.setattr(Path,'read_bytes',was_read)
     if symlink:
         with pytest.raises(PathInvalid):
-            write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
+            _, texts=write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
+            write_activity_texts(u,state,texts,())
         assert not reads
         assert extern.read_bytes()==content
     else:
-        write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
+        _, texts=write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
+        write_activity_texts(u,state,texts,())
         destination=destinations.activities[9900001]/'instructions.md'
         assert destination.read_bytes()==content and destination.stat().st_mtime_ns==mtime
         assert not before.course.exists()
@@ -120,7 +123,8 @@ def test_r3_p4_descriptions_all_activities_without_detail_loss(panda, net, monke
     old=(assignment.read_bytes(),assignment.stat().st_mtime_ns)
     scenario.graded.add(9900023)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net)))==0
-    assert (assignment.read_bytes(),assignment.stat().st_mtime_ns)==old
+    text=assignment.read_text()  # the grade appears; the course page text stays (plan readability §6.2)
+    assert '## Bewertung' in text and 'Aufgabenhinweis' in text and old[0].decode().split('## Beschreibung')[1] in text
     assert not any(a.path.startswith(('/mod/quiz/view.php','/mod/quiz/review.php')) for a in net.server.requests)
 
 

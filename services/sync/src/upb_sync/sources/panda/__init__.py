@@ -16,7 +16,7 @@ from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import course_dirs, paths_for, write_course
+from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -25,6 +25,7 @@ from upb_sync_core.events import months_to_read
 from upb_sync_core.events import panda as cal_events
 from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDestinations, Page
 from upb_sync_core.events.semester import semester_of
+from upb_sync_core.events.store import read as read_inventory
 
 _EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid)
 
@@ -59,6 +60,7 @@ class PandaSource:
         self.confirmed_files = {}
         self.pending_files = {}
         self._course_dirs = {}
+        self._texts = {}
 
     def sync(self, environment):
         u = environment
@@ -66,6 +68,7 @@ class PandaSource:
         s = Session(u)
         self.confirmed_files = {}
         self.pending_files = {}
+        self._texts = {}
         self._unparsed = {}
         try:
             s.login()
@@ -130,9 +133,26 @@ class PandaSource:
         current = status.load(u.storage) if not u.dry_run else state
         current.courses.update(state.courses)
         areas.extend(cal_events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
+        self._activity_texts(u, current, destinations)
         if not u.dry_run:
             status.save(u.storage, current)
         return areas
+
+    def _activity_texts(self, u, state, destinations):
+        """After the events step: activity instructions with the deadlines of the valid inventory (§6.6).
+
+        A blocked inventory keeps the last written files until the next complete run.
+        """
+        for course_id, texts in self._texts.items():
+            if course_id not in destinations:
+                continue
+            inventory = read_inventory(u.storage, f'course-{course_id}', destinations[course_id]/cal_events.EVENTS)
+            if inventory.status == 'locked':
+                continue
+            try:
+                write_activity_texts(u, state, texts, inventory.cal_events)
+            except _EXPECTED as exc:
+                u.log.event(level='error', source='panda', error=_error(exc), ids=[course_id])
 
     def _course(self, s, course, state, now):
         u = s.u
@@ -184,8 +204,8 @@ class PandaSource:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
-        links = write_course(u, course, semester, structure, destinations, page, pages,
-                             role.rows, tuple(announcements), state)
+        links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
+                                                     role.rows, tuple(announcements), state)
         if not u.dry_run:
             status.save(u.storage, state)
         result = media.process(links, u)

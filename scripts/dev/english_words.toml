@@ -1907,5 +1907,6 @@ words = [
     "caveats", "related", "subsources", "when",
     "checkout",
     "adopts", "argtypes", "cdll", "char", "ctypes", "dirs", "eexist", "einval", "enosys", "example", "fdcwd", "fit", "folded", "follows", "fsencode", "lexists", "libc", "long", "mtimes", "non", "noreplace", "platform", "renameat", "renames", "restype", "stems", "stitle", "strerror", "swap", "uint", "wish",
-    "letter"
+    "letter",
+    "dates", "generated", "keeping", "longer", "notes", "shown", "subsections", "titles", "weekdays"
 ]

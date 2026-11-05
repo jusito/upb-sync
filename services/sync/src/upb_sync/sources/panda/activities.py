@@ -1,6 +1,7 @@
 """Read activity pages and pass proven media links to E; no downloads."""
 
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -87,7 +88,7 @@ def read_activity(session, activity, course, dir):
                 destination = u.client.redirect(reply, course=course)
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-                html = '<a href="'+destination.url.replace('&', '&amp;').replace('"', '&quot;')+'">Ziel</a>'
+                html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(activity.name)+'</a>'
                 links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name) if video_id(destination.url) else ()
                 return ActivityPage(html, links)
             destination = urljoin(url, reply.head.get('location', ''))

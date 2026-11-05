@@ -15,7 +15,7 @@ from upb_sync.sources.panda.announcements import Announcement
 from upb_sync.sources.panda.course_list import CourseEntry
 from upb_sync.sources.panda.grades import GradeRow
 from upb_sync.sources.panda.structure import structure_of
-from upb_sync.sources.panda.writing import course_dirs, paths_for, write_course
+from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
 
 COURSE = CourseEntry(980011, 'L.999.00001.WS2627', 'L.999.00001 Kurs(in English)', 0, True)
 SEM = 'WS2026-27'
@@ -40,9 +40,10 @@ def structure(title='Abschnitt', reordered=False, names=('Aufgabe', 'Label'), ex
                          'section': section_list, 'cm': cms}, 980011)
 
 
-def run(u, state, s, *, course=COURSE, semester=SEM, pages=PAGES, grades=(), announcements=(), soup=SOUP):
+def run(u, state, s, *, course=COURSE, semester=SEM, pages=PAGES, grades=(), announcements=(), soup=SOUP, events=()):
     p = paths_for(u.storage, course, semester, s, state.manifest)
-    links = write_course(u, course, semester, s, p, soup, pages, grades, announcements, state)
+    links, texts = write_course(u, course, semester, s, p, soup, pages, grades, announcements, state)
+    write_activity_texts(u, state, texts, events)
     if not u.dry_run:
         status.save(u.storage, state)
     return p, links
@@ -62,8 +63,10 @@ def test_layout_without_ids_manifest_and_idempotence(panda):
     assert p.course == root / 'data' / SEM / 'Kurs'
     assert p.sections[970001] == p.course / '01 Abschnitt'
     assert p.activities[9900001] == p.sections[970001] / '01 Aufgabe'
-    assert 'Labeltext' in (p.sections[970001] / 'instructions.md').read_text()
-    assert (p.activities[9900001] / 'instructions.md').read_text().strip() == 'Aufgabentext'
+    course_text = (p.course / 'instructions.md').read_text()
+    assert 'Abschnittstext' in course_text and 'Labeltext' in course_text
+    assert not (p.sections[970001] / 'instructions.md').exists()
+    assert (p.activities[9900001] / 'instructions.md').read_text().endswith('## Beschreibung\n\nAufgabentext\n')
     assert not any(n in {'kurs.json', 'aktivitaet.json', 'bewertung.json', 'anweisung.md', 'anweisungen.md'}
                    for n in (x.name for x in root.rglob('*')))
     m = state.manifest
@@ -335,3 +338,121 @@ def test_announcements_stem_file_and_attachment_folder(panda):
     p, _ = run(u, State(), structure(), announcements=long)
     stems = sorted(x.name for x in (p.course / 'announcements').glob('2026-10-28 Gleicher*.md'))
     assert len(stems) == 2 and stems[0] != stems[1] and all(units(x.removesuffix('.md')) <= 64 for x in stems)
+
+
+# Plan readability §6 (RD16–RD19)
+
+import json
+
+from helpers.paths import FIXTURES
+from upb_sync.sources.panda.grades import read_grade_rows
+
+
+def test_empty_generated_file_is_removed_in_a_complete_run_only(panda):
+    """RD16: an activity text that becomes empty disappears; feedback.md stays (D40)."""
+    u, _ = panda
+    state = State()
+    p, _ = run(u, state, structure())
+    text = p.activities[9900001] / 'instructions.md'
+    feedback = p.activities[9900001] / 'feedback.md'
+    feedback.write_text('Altes Feedback')
+    assert text.is_file()
+    run(u, state, structure(), pages={9900001: ActivityPage('<p> </p>', status={})},
+        soup=BeautifulSoup('', 'html.parser'))
+    assert not text.exists() and feedback.read_text() == 'Altes Feedback'
+    assert not (p.course / 'instructions.md').exists()  # only the frame left: no course text
+
+
+def test_vimp_instructions_without_completion_and_header_dates(panda, net):
+    """RD17 with the fixture vimp.html: description kept, completion conditions and header dates gone."""
+    from upb_sync.sources.panda.activities import read_activity
+    from upb_sync.sources.panda.session import Session
+    from upb_sync.sources.panda.structure import Activity
+    from helpers.panda_routes import HOST
+    u, r = panda
+    html = (FIXTURES / 'panda/html/vimp.html').read_text()
+    r.get('/mod/vimp/view.php', html)
+    from upb_sync_core.net.context import Role
+    net.context.assign_cm(9900031, 980011, 'vimp')
+    net.context.set_role(980011, Role.STUDENT)
+    page = read_activity(Session(u), Activity(9900031, 'Video 1', 'vimp', 970001, 1), 980011, u.storage.root / 'x')
+    extra = [{'id': '9900031', 'name': 'Video 1', 'module': 'vimp', 'sectionid': '970001', 'uservisible': True}]
+    p, _ = run(u, State(), structure(extra=extra), pages={9900031: page})
+    text = (p.activities[9900031] / 'instructions.md').read_text()
+    assert text.startswith('# Video 1\n\nVideo · [In PANDA öffnen](https://panda.uni-paderborn.de/mod/vimp/view.php?id=9900031)')
+    assert 'Synthetische Videobeschreibung' in text and 'Abschlussbedingungen' not in text
+    assert 'Geöffnet' not in text and HOST not in text.replace('https://panda.uni-paderborn.de', '')
+
+
+def test_course_instructions_with_subsections_and_old_section_files_removed(panda):
+    """RD18: kurs_unterabschnitte_rekonstruiert.html: texts in order, subsections ###; section files removed."""
+    u, _ = panda
+    raw = json.loads((FIXTURES / 'panda/ajax/state_unterabschnitte.json').read_text())
+    s = structure_of(raw, 980011)
+    soup = BeautifulSoup((FIXTURES / 'panda/html/kurs_unterabschnitte_rekonstruiert.html').read_text(), 'html.parser')
+    state = State()
+    p = paths_for(u.storage, COURSE, SEM, s, state.manifest)
+    for dir in p.sections.values():
+        dir.mkdir(parents=True, exist_ok=True)
+        (dir / 'instructions.md').write_text('# Alt\n\nAltbestand')
+    links, texts = write_course(u, COURSE, SEM, s, p, soup, {}, (), (), state)
+    text = (p.course / 'instructions.md').read_text()
+    titles = [t.title for t in s.topics if t.parents is None]
+    assert text.startswith('# L.999.00001 Kurs(in English)\n\n[In PANDA öffnen](https://panda.uni-paderborn.de/course/view.php?id=980011)')
+    assert [line[3:] for line in text.splitlines() if line.startswith('## ')] == titles
+    subsections = [t.title for t in s.topics if t.parents is not None]
+    assert subsections and all(f'### {t}' in text for t in subsections)
+    assert not any((d / 'instructions.md').exists() for d in p.sections.values())
+
+
+def _grade_run(u, state, html, course_page='<p></p>'):
+    extra = [{'id': str(i), 'name': n, 'module': m, 'sectionid': '970001', 'uservisible': True}
+             for i, n, m in ((9900010, 'Exercise 01', 'quiz'), (9900011, 'Exercise 02', 'quiz'),
+                             (9900012, 'Abgabe 1', 'assign'))]
+    s = structure(extra=extra)
+    rows = read_grade_rows(BeautifulSoup(html, 'html.parser'), s.module)
+    p, _ = run(u, state, s, grades=rows)
+    return p, rows
+
+
+def test_grades_md_and_keeping_rows_p13_no_longer_shows(panda):
+    """RD19, RD20: every row in table order with kind; no menu text; rows P13 drops stay with value and feedback;
+    "-" keeps the stored value; a new value replaces it; `cm-<cmid>` is merged into the row of its cmid."""
+    u, _ = panda
+    root = u.storage.root
+    html = (FIXTURES / 'panda/html/grade_report.html').read_text()
+    state = State()
+    state.manifest['grade_items']['980011'] = {'cm-9900011': {'kind': 'item', 'position': 0, 'name': 'Exercise 02',
+                                                              'cmid': 9900011, 'values': {'grade': '1,00', 'rank': '3'},
+                                                              'feedback': 'Altes Feedback'}}
+    p, rows = _grade_run(u, state, html)
+    text = (p.course / 'grades.md').read_text()
+    assert 'Aktionen' not in text and 'Bewertungsanalyse' not in text and '4242' not in (root / 'state/state.json').read_text()
+    assert '| **CTFs** | Kategorie | | | |' in text
+    assert '| [Exercise 01](https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900010) | Test | 8,50 | 0–10 | 85,00 % |' in text
+    assert '## Feedback\n\n### CSR CTF\n\nGut gelöst, siehe Hinweise.' in text
+    items = state.manifest['grade_items']['980011']
+    assert 'cm-9900011' not in items and items['item-8007']['values']['rank'] == '3'
+    assert items['item-8007']['values']['grade'] == '7,25' and items['item-8007']['feedback'] == 'Aufgabe 3 fehlt.'
+    assert 'grade' not in items['item-8008']['values']  # "-" is ungraded: no grade stored
+    assert not (p.activities[9900012] / 'instructions.md').exists()  # no grade, no page text: no content part
+    assert '## Bewertung\n\n8,50 (Bereich 0–10, 85,00 %)' in (p.activities[9900010] / 'instructions.md').read_text()
+    # Second run: P13 no longer shows a category, a manual and a computed aspect and an activity; one value is "-".
+    soup = BeautifulSoup(html, 'html.parser')
+    for key in ('cat_7003_4242', 'row_8002_4242', 'row_8005_4242', 'row_8006_4242'):
+        soup.find(id=key).parent.decompose()
+    soup.find(id='row_8007_4242').parent.select_one('.column-grade div div').string = '-'
+    soup.find(id='row_8009_4242').parent.select_one('.column-grade').string = '20,00'
+    _grade_run(u, state, str(soup))
+    text = (p.course / 'grades.md').read_text()
+    shown, hidden = text.split('## Nicht mehr in PANDA angezeigt')
+    for name in ('**CTFs**', 'CSR CTF', 'Exercise Semester Average', 'Exercise 01'):
+        assert name in hidden and name not in shown.split('## Feedback')[0]
+    assert '| CSR CTF | Manueller Aspekt | 4,00 | 0–5 | 80,00 % |' in hidden and '### CSR CTF' in hidden
+    assert '| [Exercise 02](https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900011) | Test | 7,25 |' in shown
+    assert '| Kurs gesamt | Gesamtergebnis | 20,00 |' in shown
+    # only categories → no file
+    only = '<table class="user-grade"><tr><th class="column-itemname" id="cat_1_2">K</th></tr></table>'
+    state.manifest['grade_items']['980011'] = {}
+    _grade_run(u, state, only)
+    assert not (p.course / 'grades.md').exists()

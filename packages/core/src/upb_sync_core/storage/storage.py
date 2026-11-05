@@ -239,6 +239,18 @@ class Storage:
         self._create_dir(Path(destination).parent)
         rename_noreplace(Path(source), Path(destination))
 
+    def put(self, path: Path, payload: bytes | None) -> None:
+        """Generated file below data/: write only when the bytes differ; None removes an existing file
+        (plan readability §6.1)."""
+        self._parts(path, (DATA,))
+        path = Path(path)
+        if payload is None:
+            if path.is_file() or path.is_symlink():
+                self.delete(path)
+            return
+        if not path.exists() or path.read_bytes() != payload:
+            self.write(path, payload)
+
     def delete(self, path: Path) -> None:
         """Only below data/, follows no symlinks. AP G makes the decision."""
         self._parts(path, (DATA,))

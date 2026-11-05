@@ -9,12 +9,16 @@
    "WS2026-27/Beispielkurs/01 Abschnitt/02 Aktivität 2",
    "WS2026-27/Beispielkurs/01 Abschnitt/02 Aktivität 2/instructions.md",
    "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3",
+   "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/instructions.md",
    "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4",
+   "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4/instructions.md",
    "WS2026-27/Beispielkurs/01 Abschnitt/06 Ankündigungen",
-   "WS2026-27/Beispielkurs/01 Abschnitt/instructions.md",
    "WS2026-27/Beispielkurs/announcements",
    "WS2026-27/Beispielkurs/announcements/2026-10-21 Beispielthema.md",
    "WS2026-27/Beispielkurs/events.json",
+   "WS2026-27/Beispielkurs/events.md",
+   "WS2026-27/Beispielkurs/grades.md",
+   "WS2026-27/Beispielkurs/instructions.md",
    "WS2026-27/general",
    "WS2026-27/general/events.json",
    "unassigned",
@@ -22,8 +26,9 @@
    "unassigned/Zweiter Kurs/01 Abschnitt",
    "unassigned/Zweiter Kurs/01 Abschnitt/01 Aktivität 1",
    "unassigned/Zweiter Kurs/01 Abschnitt/01 Aktivität 1/instructions.md",
-   "unassigned/Zweiter Kurs/01 Abschnitt/instructions.md",
-   "unassigned/Zweiter Kurs/events.json"
+   "unassigned/Zweiter Kurs/events.json",
+   "unassigned/Zweiter Kurs/events.md",
+   "unassigned/Zweiter Kurs/instructions.md"
   ],
   "events": {
    "WS2026-27/Beispielkurs/events.json": {

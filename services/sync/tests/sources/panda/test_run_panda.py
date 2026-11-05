@@ -217,7 +217,7 @@ def test_secrets_from_all_emitted_removed(panda, net, monkeypatch, capsys):
     output='\n'.join(p.read_text() for name in ('data','state','logs') for p in (u.storage.root/name).rglob('*') if p.is_file())
     output+=capsys.readouterr().err
     assert not u.register.contains(output)
-    assert '[Link entfernt]' in output
+    assert '(https://panda.uni-paderborn.de/course/view.php?id=980011)ViMPPAUL' in output  # removed links keep their labels
     assert all(u.register.contains(r.secrets[k]) for k in ('LOGINTOKEN','SESSKEY','VIMP_KEY','VIMP_TOKEN','AUTHTOKEN'))
 
 
@@ -629,3 +629,20 @@ def test_requests_per_rule_unchanged(panda, net):
     assert exit_code(PandaSource(now=NOW).sync(u)) == 1
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 1
     assert _requests_per_rule(net) == BASE_REQUESTS
+
+
+def test_events_md_beside_events_json(panda, net):
+    """RD21: events.md has one row per event of events.json, in its order; activities by manifest name."""
+    u, r = panda
+    PandaScenario(r, four=False)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    course = folder(u, 'courses', 980011)
+    events = json.loads((course/'events.json').read_text())['events']
+    lines = (course/'events.md').read_text().splitlines()
+    assert lines[:4] == ['# Termine – Beispielkurs', '', '| Wann | Was | Art | Aktivität |', '|---|---|---|---|']
+    assert len(lines) == 4 + len(events) and events
+    assert [l.split(' | ')[1] for l in lines[4:]] == [e['title'].replace('|', '\\|') for e in events]
+    names = {int(k): a['name'] for k, a in load(u.storage).manifest['activities'].items()}
+    assert [l.rsplit(' | ', 1)[1].removesuffix(' |') for l in lines[4:]] == [names.get(e.get('activity'), '') for e in events]
+    text = (folder(u, 'activities', 9900023)/'instructions.md').read_text()
+    assert '## Fristen\n\n- Geöffnet: Mo, 12.10.2026, 11:00' in text

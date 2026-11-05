@@ -7,6 +7,9 @@ from bs4 import BeautifulSoup, NavigableString
 
 from upb_sync_core.output import links
 
+# A line or list item of nothing but removed links or empty list markers disappears (plan readability §6.1).
+_ONLY_REMOVED = re.compile(r'\s*(-\s*)?(' + re.escape(links.REMOVED) + r'\s*)+|\s*-\s*')
+
 
 def markdown(html, register):
     soup = BeautifulSoup(html, "html.parser")
@@ -34,9 +37,10 @@ def markdown(html, register):
             if not url:
                 return text
             url = destination(url)
+            label = text.strip() if tag == 'a' else node.get('alt', '' if url == links.REMOVED else
+                                                             'Bild' if tag == 'img' else 'Video')
             if url == links.REMOVED:
-                return links.REMOVED
-            label = text.strip() if tag == 'a' else node.get('alt', 'Bild' if tag == 'img' else 'Video')
+                return label  # the label without the link; without a label the link disappears (§6.1)
             return f'[{label or "Link"}]({url})'
         if tag in ('strong', 'b'):
             return '**'+text.strip()+'**'
@@ -56,4 +60,5 @@ def markdown(html, register):
             return '\n\n'+text.strip()+'\n\n'
         return text
 
-    return re.sub(r'\n{3,}', '\n\n', render(soup)).strip()+'\n'
+    text = '\n'.join(line for line in render(soup).split('\n') if not _ONLY_REMOVED.fullmatch(line))
+    return re.sub(r'\n{3,}', '\n\n', text).strip()+'\n'

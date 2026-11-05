@@ -18,11 +18,13 @@ from upb_sync_core.events.model import (Date, Source, Subsource, Event, EventTyp
                                       TimePoint, Attribution)
 from upb_sync_core.events.times import from_local_time, from_unix, from_utc
 from upb_sync_core.events.semester import SemesterBoundary, semester_of
+from upb_sync_core.output import views
 from upb_sync_core.events.store import Inventory, read, write
 from upb_sync_core.events.merge import merge
 
 
 EVENTS = 'events.json'
+EVENTS_MD = 'events.md'
 TIMETABLE = 'timetable.json'
 GENERAL = 'general'
 
@@ -462,6 +464,15 @@ def _join_kept_events(plan, delete):
 _METRICS = {Subsource.PANDA_ICS: 'events_panda_ics', Subsource.PANDA_MONTH_VIEW: 'events_panda_month_view',
             Subsource.PANDA_HTML: 'events_panda_html', Subsource.PANDA_ASSIGNMENT_PAGE: 'events_panda_assignment_page'}
 
+def _events_md(environment, state, course, path, cal_events):
+    """`events.md` beside the course's events.json, with the same completeness (plan readability §6.4)."""
+    manifest = state.manifest
+    fullname = manifest['courses'].get(str(course),{}).get('fullname',str(course))
+    names = {int(k):a['name'] for k,a in manifest['activities'].items() if a['course'] == course}
+    text = views.events_md(fullname,cal_events,names)
+    environment.storage.put(path.parent/EVENTS_MD,None if text is None else text.encode())
+
+
 def write_panda(environment, plan, state, *, complete, delete=frozenset()):
     """First secure the replacement in all files, then clean up across files."""
     if not complete <= plan.complete or not delete <= complete:
@@ -507,6 +518,10 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
             if superseded:
                 r = merge(phase_one[entry_key],[],{},superseded)
                 write(environment.storage,environment.register,entry_key,d.path,r.cal_events)
+                phase_one[entry_key] = r.cal_events
+        for entry_key,cal_events in phase_one.items():
+            if entry_key.startswith('course-'):
+                _events_md(environment,state,int(entry_key.removeprefix('course-')),files[entry_key].path,cal_events)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source='panda',error=ErrorCode.INTERNAL_ERROR,
                              location='upb_sync_core.events.panda:write_panda')

@@ -6,7 +6,6 @@ elements through renames that never replace (§5.4); unchanged bytes are not rew
 
 import os
 from dataclasses import dataclass, replace
-from html import escape
 from pathlib import Path
 
 from upb_sync_core.storage import manifest as manifest_schema
@@ -14,6 +13,7 @@ from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.output.links import replace_links
+from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
 from upb_sync.sources.panda.activities import media_links
 from upb_sync.sources.panda.session import PANDA
@@ -21,6 +21,8 @@ from upb_sync.sources.panda.session import PANDA
 ANNOUNCEMENTS = "announcements"
 INSTRUCTIONS = "instructions.md"
 FEEDBACK = "feedback.md"
+GRADES = "grades.md"
+PAGE_DESCRIPTIONS = frozenset({"assign", "page", "url", "vimp"})  # else the course page text (§6.2)
 # Reserved names (§5.3): taken in their parent folder before any element gets a name.
 SEMESTER_RESERVED = frozenset({"general"})
 COURSE_RESERVED = frozenset({ANNOUNCEMENTS, INSTRUCTIONS, "events.json", "events.md", "grades.md"})
@@ -278,33 +280,55 @@ def _grade_items(u, state, course, rows) -> None:
         items[r.key] = entry
 
 
+@dataclass(frozen=True)
+class ActivityText:
+    """An activity's `instructions.md`, rendered after the events step with the events of the run (§6.6)."""
+    path: Path
+    cmid: int
+    name: str
+    module: str
+    url: str
+    status: dict | None
+    description: str
+    keep_description: bool = False  # the activity page was not read in this run (A1 gate): keep the last text
+
+
+_DESCRIPTION = '\n## Beschreibung\n\n'
+
+
 def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
-    """`grades`: the P13 rows of the course (GradeRow)."""
+    """Writes the course after complete reading; returns the media links and the activity texts.
+
+    `grades`: the P13 rows of the course (GradeRow).
+    """
     root = u.storage.root
     drafts = []
     links = []
+    texts = []
 
-    def text(path, html):
-        drafts.append((path, markdown(html, u.register).encode()))
+    def md(html):
+        return markdown(html, u.register)
 
+    sections = []
     for a in structure.topics:
         element = course_page.select_one(f'li.section[data-id="{a.id}"], li.section[data-sectionid="{a.id}"]')
         summary = element.select_one('.summarytext, .summary') if element else None
-        html = '<h1>'+escape(a.title)+'</h1>'+str(summary or '')
         links.extend(media_links(str(summary or ''), u, rule='P4', course=course.id,
                                 dir=destinations.sections[a.id], owner=a.title))
+        parts = [md(str(summary or ''))]
         for cm in structure.activities:
-            if cm.topic == a.id:
-                node = course_page.select_one(f'#module-{cm.id} .activity-altcontent')
-                if node:
-                    if cm.module != 'label':
-                        html += '<h2>'+escape(cm.name)+'</h2>'
-                    html += str(node)
-                    label = cm.module == 'label'
-                    dir = destinations.sections[a.id] if label else destinations.activities[cm.id]
-                    links.extend(media_links(str(node), u, rule='P4', course=course.id, dir=dir, cmid=cm.id,
-                                             owner=a.title if label else cm.name))
-        text(destinations.sections[a.id]/INSTRUCTIONS, html)
+            node = course_page.select_one(f'#module-{cm.id} .activity-altcontent') if cm.topic == a.id else None
+            if node:
+                label = cm.module == 'label'
+                if label:
+                    parts.append(md(str(node)))
+                dir = destinations.sections[a.id] if label else destinations.activities[cm.id]
+                links.extend(media_links(str(node), u, rule='P4', course=course.id, dir=dir, cmid=cm.id,
+                                         owner=a.title if label else cm.name))
+        sections.append((0 if a.parents is None else 1, a.title, parts))
+    url = PANDA+f'/course/view.php?id={course.id}'
+    drafts.append((destinations.course/INSTRUCTIONS,
+                   views.course_instructions(replace_links(course.fullname, u.register), url, sections)))
     by_cmid = {r.cmid: r for r in grades if r.cmid is not None}
     for a in structure.activities:
         if a.module == 'label':
@@ -312,24 +336,38 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         dir = destinations.activities[a.id]
         page = pages.get(a.id)
         if page is not None:
-            if page.html is not None:
-                text(dir/INSTRUCTIONS, page.html)
             links.extend(page.links)
+        description = ''
+        if a.module in PAGE_DESCRIPTIONS and page is not None and page.html:
+            description = md(views.clean_description(page.html, a.name))
+        node = course_page.select_one(f'#module-{a.id} .activity-altcontent')
+        course_text = md(views.clean_description(str(node), a.name)) if node else ''
+        if views.is_empty(description):
+            description = course_text
+        elif not views.is_empty(course_text) and course_text.strip() not in description:
+            description = description.strip() + '\n\n' + course_text  # no detail is lost (review R3)
+        texts.append(ActivityText(dir/INSTRUCTIONS, a.id, replace_links(a.name, u.register), a.module,
+                                  PANDA+f'/mod/{a.module}/view.php?id={a.id}',
+                                  _status(u, state, a.id, page), description,
+                                  a.module in PAGE_DESCRIPTIONS and page is None))
         grade = by_cmid.get(a.id)
-        if grade and markdown(grade.feedback, u.register).strip():
-            text(dir/FEEDBACK, grade.feedback)
+        if grade and md(grade.feedback).strip():
+            drafts.append((dir/FEEDBACK, md(grade.feedback)))
     stems = announcement_stems(u, state, destinations.course, announcements)
     for a in announcements:
         stem = stems[a.id]
-        text(stem.with_name(stem.name + '.md'), a.html)
+        drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
-    entries = _entries(u, course, semester, structure, destinations, pages, stems, announcements)
+    entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
+    _grade_items(u, state, course, grades)
+    drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
     # Check all text outputs, paths and manifest values before the first folder move, also in dry-run.
-    for path, content in drafts:
+    for path, content in [*drafts, *((t.path, t.description) for t in texts)]:
         u.storage._parts(path, ('data',))
-        if u.register.contains(str(path)) or u.register.contains(content):
+        if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
             raise SecretInOutput
-    if u.register.contains_structure(entries) or any(u.register.contains(str(p)) for p in _all_paths(destinations)):
+    if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
+            u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
     try:
         place(u, state, course, destinations)
@@ -340,20 +378,60 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
-    _grade_items(u, state, course, grades)
     for path, content in drafts:
-        u.storage._parts(path, ('data',))
-        if not path.exists() or path.read_bytes() != content:
-            u.storage.write(path, content)
+        put(u.storage, path, content)
+    for dir in destinations.sections.values():
+        put(u.storage, dir/INSTRUCTIONS, None)  # sections get no file of their own (§6.3)
     _submissions(u, state, course, semester, structure)
-    return tuple(links)
+    return tuple(links), tuple(texts)
+
+
+def put(storage, path, content) -> None:
+    storage.put(path, None if content is None else content.encode())
+
+
+def _grades_text(state, course, rows, entries):
+    items = state.manifest['grade_items'].get(str(course.id), {})
+    shown = [(r.key, items[r.key]) for r in rows if r.key in items]
+    keys = {k for k, _ in shown}
+    hidden = views.sort_hidden([(k, v) for k, v in items.items() if k not in keys])
+    activities = {**state.manifest['activities'], **entries['activities']}
+    links = {int(k): a['url'] for k, a in activities.items() if a['course'] == course.id}
+    return views.grades_md(entries['courses'][str(course.id)]['fullname'], shown, hidden, links)
+
+
+def write_activity_texts(u, state, texts, events) -> None:
+    """Activity `instructions.md` with the deadlines of the course's events (§6.2, §6.6)."""
+    items = {}
+    for course_items in state.manifest['grade_items'].values():
+        for key, item in course_items.items():
+            if item.get('cmid') is not None and (key.startswith('item-') or item['cmid'] not in items):
+                items[item['cmid']] = item
+    for t in texts:
+        description = t.description
+        if t.keep_description and t.path.is_file() and not t.path.is_symlink():
+            old = t.path.read_text(encoding='utf-8')
+            if _DESCRIPTION in old:
+                description = old.split(_DESCRIPTION, 1)[1]
+        content = views.activity_instructions(t.name, t.module, t.url, [e for e in events if e.activity == t.cmid],
+                                              items.get(t.cmid), t.status, description)
+        put(u.storage, t.path, content)
 
 
 def _all_paths(destinations):
     return [destinations.course, *destinations.sections.values(), *destinations.activities.values()]
 
 
-def _entries(u, course, semester, structure, destinations, pages, stems, announcements) -> dict:
+def _status(u, state, cmid, page):
+    """Submission status of the page; the stored one while the page is not read (A1 gate)."""
+    if page is not None and page.status is not None:
+        return {replace_links(k, u.register): replace_links(v, u.register) for k, v in page.status.items()}
+    if page is None:
+        return state.manifest["activities"].get(str(cmid), {}).get("status")
+    return None
+
+
+def _entries(u, state, course, semester, structure, destinations, pages, stems, announcements) -> dict:
     root = u.storage.root
     clean = lambda v: replace_links(v, u.register)
     entries = {"courses": {str(course.id): {
@@ -369,9 +447,9 @@ def _entries(u, course, semester, structure, destinations, pages, stems, announc
         entry = {"course": course.id, "section": a.topic, "position": a.position, "name": clean(a.name),
                  "module": a.module, "url": PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                  "path": _rel(root, destinations.activities[a.id])}
-        page = pages.get(a.id)
-        if page is not None and page.status is not None:
-            entry["status"] = {clean(k): clean(v) for k, v in page.status.items()}
+        status = _status(u, state, a.id, pages.get(a.id))
+        if status is not None:
+            entry["status"] = status
         entries["activities"][str(a.id)] = entry
     for a in announcements:
         stem = stems[a.id]
