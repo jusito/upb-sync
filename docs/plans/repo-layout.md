@@ -765,7 +765,10 @@ Keine. F20, F22 und F23 hat der Nutzer am 2026-11-04 beantwortet (D130–D132), 
 - **Suite (RL4):** 2488 = 2440 (Basis) + 48 neu. Alle 2440 Basistests erscheinen 1:1 wieder (Knotenname ohne Pfad);
   fünf Namen ändern sich nur durch Modul- bzw. Befehlsnamen in Parameter-IDs:
   `test_service_import_rule_detects_violation[…]` (4×, `panda_sync.net`/`panda_sync.secret` →
-  `upb_sync_core.…`) und `test_project_script_target_is_importable[panda-sync]` → `[upb-sync]`. Neu:
+  `upb_sync_core.…`) und `test_project_script_target_is_importable[panda-sync]` → `[upb-sync]`. Ein Basistest wurde
+  nach Code-Review Runde 2 (RL-R9) umbenannt, weil sein Name den alten Befehl trägt:
+  `test_cli_signals.py::test_panda_start_ends_with_the_same_code` → `test_upb_sync_start_ends_with_the_same_code`
+  (RL4-Namensausnahme). Neu:
   - RL1 `test_project_scripts.py`: `test_root_is_a_virtual_workspace_over_packages_and_services`,
     `test_every_member_directory_has_a_pyproject`, `test_member_directory_without_pyproject_is_reported`,
     `test_console_scripts_of_the_workspace`, `test_project_script_target_is_importable[initialize-storage]`;
@@ -904,7 +907,8 @@ D120–D134 (Plan-Kopf); keine neuen.
 
 ### Review-Runden
 
-**Code-Review Runde 1** (Codex, Urteil „freigabefähig“, 1 medium, 6 low; Befunde
+**Code-Review Runde 1** (frischer, rein lesender Claude-Reviewer, Skill `lucas-review`, als Ersatz nach D62/D71,
+weil Codex nicht verfügbar war: Nutzungslimit bis 2026-11-05 15:30; Urteil „freigabefähig“, 1 medium, 6 low; Befunde
 `.local/agents/reviews/repo-layout-r1.json`). Alle Befunde auf dem Branch behoben:
 
 | Befund | Behebung | Commit | Rot → Grün |
@@ -930,3 +934,15 @@ diesem Paket (auf 5f7baa7: 0). 9b2ace4 nimmt sie in die geprüfte `[english]`-Li
 0 fehlend gegenüber 5f7baa7); `uv lock --offline --check` → 0; `check-contracts` → 0 findings; `check` → 0 findings;
 `git diff --check 5f7baa7 HEAD` → 0. Keine Änderung an Dockerfiles, Compose-Dateien oder Image-Inhalt außer dem Namen
 der drei ContextVars im Kern (Laufzeitname, ohne Außenwirkung); keine neue Docker-Abnahme.
+
+**Code-Review Runde 2** (frischer, rein lesender Claude-Reviewer, Skill `lucas-review`, Ersatz nach D62/D71 aus
+demselben Grund; Urteil „freigabefähig“). RL-R1 bis RL-R7 bestätigt behoben. Neue Befunde:
+
+| Befund | Behebung | Rot → Grün |
+|---|---|---|
+| RL-R8 (medium) Abschluss nannte Codex als Reviewer von Runde 1 | Runde 1 und 2: frischer Claude-Reviewer (`lucas-review`) als Ersatz nach D62/D71, Codex wegen Nutzungslimit nicht verfügbar | Doku |
+| RL-R9 (low) `test_panda_start_ends_with_the_same_code` trug den alten Befehlsnamen | umbenannt in `test_upb_sync_start_ends_with_the_same_code`, als RL4-Namensausnahme unter „Abnahme“ vermerkt | Test grün (reine Umbenennung) |
+
+Prüfungen nach Runde 2: betroffener Test 1 passed; `test_repository_layout.py`, `test_english_contracts.py` grün;
+`check-contracts` → 0 findings; `check` → 0 findings; `git diff --check` → 0. Kein Code außer dem Testnamen geändert,
+daher keine volle Suite (letzter Volllauf 9b2ace4: 2501 passed).
