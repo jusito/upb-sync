@@ -93,7 +93,7 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
 | `/srv/upb-sync/submissions/` | Assignmentordner `<semester>/<kursname>/<aktivität>/`; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
-| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Manifest in `state.json`, Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
@@ -423,6 +423,18 @@ Syncthing-Ordners auf dem Gerät** (z. B. `C:\Users\<name>\Syncthing\upb-sync`, 
 als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf einem Gerät nicht in die Ablage
 zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
 wieder, große Dateien werden in der Regel nicht erneut übertragen.
+
+**Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
+(neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester), schreibt er vor der ersten Umbenennung die
+Inodes der betroffenen Ordner in diese Datei und entfernt sie, sobald `state.json` die neuen Pfade enthält. Sie
+bleibt nur nach einem harten Abbruch (z. B. `SIGKILL`, Stromausfall) liegen. Der nächste schreibende `upb-sync`-Lauf
+stellt dann vor Zugangsdaten, Anmeldung und Quellauswahl jeden Ordner über seinen Inode wieder her, trägt die
+Pfade nach (`step=placement_recovered`) und entfernt die Datei, auch wenn nur `--source paul` oder `uni-web` läuft
+oder die Anmeldung scheitert. Solange sie besteht, übernimmt `encode-videos` keinen Auftrag und wartet mit
+`step=placement_pending`. Scheitert die Wiederherstellung (`error=storage_write_error step=placement_recovery`,
+Exit 4), bleibt die Datei liegen und der Kodierdienst wartet weiter: Dann von Hand eingreifen, z. B. Rechte oder
+Platz in `state/` prüfen und den Lauf wiederholen; nur wenn `state.json` und `data/` nachweislich übereinstimmen,
+die Datei bei gestopptem Dienst löschen.
 
 **Umstellung eines vorhandenen Bestands (D85):** Der erste schreibende `upb-sync`-Lauf stellt einen
 Bestand mit `state.json` Version 1 (Layout mit ID-Suffixen) vor jeder Anmeldung und jedem Request in einem
