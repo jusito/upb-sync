@@ -59,4 +59,80 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
 
 ## Abschluss
 
-(folgt)
+- **Basis-Commit:** 6529f6d (`main`), leichter Tag `pkg/secret-check-speed/start`. Umgesetzt ab Plan-Commit e9122b7.
+- **Commits:**
+  - e9122b7 `docs`: dieser Plan.
+  - 16a2b64 `test`: Memo-Tests (rot) und Messskript.
+  - 159f3bb `perf`: Memo für `contains` (C).
+  - 7fa44d2 `test`: alter Prüfer als Orakel, Fuzz, gezielte Fälle (rot).
+  - 9570abf `perf`: schneller Prüfer (A).
+  - dbf2b72 `chore`: Namen nach Glossar.
+  - Dazu dieser Abschluss.
+- **Rot/Grün:**
+  - C: `test_contains_memo.py` gegen das Register von `main` ergab 4 failed (Memo-Treffer, Strukturprüfung, gleiches
+    Secret erneut, Größenbegrenzung) und 2 Wächter passed (Invalidierung, Property-Test). Nach 159f3bb grün.
+  - A: `test_stream_checker_reference.py` gegen das Register nach C ergab 5 failed (Fensterdekodierer je Ansicht ×4,
+    html dekodiert nur Entity-Segmente) und 110 Gleichwertigkeits-Wächter passed. Nach 9570abf grün.
+- **Mutationsprobe** (Abnahme der Tests, nicht in der Suite): Gebrochene Varianten des schnellen Prüfers und wie
+  viele Tests sie fangen:
+  - Wachstumsregel des Prototyps (nur bei längerer Variante zurückfallen): 2 failed.
+  - Ohne Rand: 8 failed.
+  - Rand − 1: 1 failed.
+  - Ohne Änderungs-Präfix: 2 failed.
+  - Präfix − 1: 1 failed.
+  - Ohne Vollsuche nach einem Treffer: 1 failed.
+  - Fenster nie durchsucht: 46 failed.
+  - percent_plus sucht nichts: 1 failed.
+  - html-Kandidat ohne `&#<Ziffer>`: 22 failed.
+  - Ohne Dicht-Zweig: 0 failed. Das ist erwartet, weil die Fenstersuche auch ohne ihn exakt ist; der Zweig spart
+    nur Zeit.
+- **Fuzz** (in der Suite, Seeds 1–8 × 400 Runden): 3200 Runden. Je Runde werden die `release`/`finalize`-Folge
+  samt Ausnahme und `comparison` sowie die `check`/`finish`-Folge mit Grund verglichen (auch nach einem Treffer).
+  1518 Runden mit Treffer, 1164 mit Register-Wachstum mitten im Strom (521 davon mit Treffer). 0 Abweichungen.
+- **Abnahme:**
+  - `uv sync --offline --frozen` ok.
+  - Suite: 3357 passed (vorher 3236; +121 neue Tests).
+  - `rename_to_english.py check` und `check-contracts`: je 0 Befunde.
+  - `uv lock --offline --check` ok.
+  - Baum dbf2b72: 41e6a2c.
+  - Kein Docker-Gate: nur Bibliothekscode, kein Compose-Pfad geändert.
+- **Messung** (`scripts/dev/time_secret_check.py`):
+  - Aufbau: synthetisch, Seed 20261105, 12 Secrets, 71 Varianten, längste 80 Bytes; Dev-Container, Python 3.14.
+  - Vorher mit dem `register.py` von 6529f6d, nachher mit dbf2b72, gleiches Skript.
+
+  | Messung | vorher | nachher |
+  |---|---|---|
+  | `release`, Zufallsbytes 64 MB, Chunks 64 KiB | 10,3 MB/s | 44,7 MB/s |
+  | `release`, dichter Text 16 MB | 7,3 MB/s | 7,4 MB/s (Dicht-Rückfall) |
+  | `release` ohne Secrets | 17 729 MB/s | 15 489 MB/s (Rauschen) |
+  | `state.save` 100 Einträge: erster / folgende | 123 / 123–125 ms | 51 / 6–7 ms |
+  | `state.save` 1000 Einträge: erster / folgende | 1188 / 1169–1184 ms | 405 / 43–45 ms |
+  | `state.save` 5000 Einträge: erster / folgende | 5860 / 5799–5929 ms | 1872 / 203–210 ms |
+
+  „Folgende“ heißt: Je Speicherstand kommt ein neuer Eintrag hinzu, wie im Sync. Nach jedem Register-Wachstum ist
+  der nächste Speicherstand kalt, also wie „erster“.
+- **Abweichungen vom Prototyp und vom Auftrag:**
+  1. Rückfall auf die Vollsuche bei *jedem* Register-Wachstum, nicht nur bei einer längeren Variante.
+     - Grund: Eine neue, nicht längere Variante kann wörtlich im Überhang einer Ansicht oder in einem
+       zurückgehaltenen `&name`-Kandidaten stehen, den die raw-Ansicht schon hinter sich hat.
+     - Belegt durch `test_shorter_secret_learned_mid_stream_*`; die Prototyp-Regel fällt dort durch (siehe
+       Mutationsprobe).
+     - Kosten: Nur Ströme, in denen das Register wächst (Y3-Stücke mit neuem Cookie), laufen danach mit alter
+       Geschwindigkeit.
+  2. Dauerhafte Vollsuche nach dem ersten Treffer. Ohne sie wichen `check`-Folgen nach einem Treffer ab; `release`
+     bricht dort ohnehin ab.
+  3. percent_plus ohne mitgeführte Spannen der percent-Ansicht: Nur Varianten mit Leerzeichen werden voll gesucht,
+     alle anderen deckt die percent-Ansicht im selben Aufruf ab. raw wird explizit voll gesucht.
+  4. Memo mit Registerstand je Eintrag statt Leeren in `remember`. Ein Ergebnis, das ein anderer Thread unter dem
+     alten Stand berechnet, gilt so nicht unter dem neuen.
+  5. Außerhalb des Zuschnitts „nur `register.py` und Tests“:
+     - `scripts/dev/time_secret_check.py` (Messskript, vom Root zugelassen);
+     - 35 englische Wörter in `scripts/dev/english_words.toml`, weil `rename_to_english.py check` jedes neue
+       englische Wort ohne Glossar-Eintrag meldet (bisherige Praxis der Code-Pakete). Der Branch
+       `feat/follow-ups` hängt dort womöglich auch an; ein Konflikt wäre eine Listenzeile.
+  6. Kein Caller geändert, kein Vertrag geändert.
+- **Befund außerhalb des Umfangs:** Ein Secret mit Nicht-BMP-Zeichen, das nur als `\u`-escaped JSON mit Surrogat-Paar
+  im Strom steht, findet schon `main` nicht. Unverändert und als Test festgehalten
+  (`test_non_bmp_json_surrogate_pair_is_unchanged`); Notiz in `.local/agents/bugs.md`.
+- **Review-Runden:** ausstehend.
+- **Nutzerentscheidungen:** keine neuen. Grundlage ist die Freigabe „Download performance“ vom 2026-11-04.
