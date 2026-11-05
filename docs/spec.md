@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, D142, D143 und D145 provisorisch, Intent-Nachtrag wartet auf den Nutzer · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D154–D156, D158 und D159 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -56,7 +56,8 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
    `docker inspect` und `/proc/<pid>/environ` sichtbar; das hat der Nutzer akzeptiert. Die Anwendung loggt und
    schreibt keine Werte aus der Umgebung.
 4. **Einweg:** Die Quellen gewinnen; lokale Änderungen in `data/` werden zurückgesetzt. Ausgenommen
-   sind `submissions/` und exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40).
+   sind exportierte Bewertungsdaten, die die Quelle nicht mehr zeigt (§3.2, D40); die eigene Abgabe in
+   `my-submission/` ist nicht ausgenommen (Nachtrag 2026-11-05, D154).
    Bei Videos geschieht das zeitversetzt über den Kodierdienst (Vertragsänderung D58, §5.2).
 5. **Kein Datenverlust durch unvollständiges Lesen:** Gelöscht wird nur, was in einem
    vollständig gelesenen Bestand fehlt (§5.1). Das gilt auch für den Kalender (§5.5, D106).
@@ -120,11 +121,37 @@ Exporte bleiben dann (D40).
   PANDA mit einer Umleitung bzw. im Popup-Modus mit einer Schließseite. Der Umleitung folgt der Lauf nie: kein Review, kein Fehler, vorhandene Reviews bleiben (D40);
   das Log nennt den Grund als Stufe `info` (`attempt_open`, `review_not_allowed`, `redirect`); eine Umleitung auf
   die Login-Seite bleibt `session_lost`. Eine 200-Antwort
-  ohne erkennbares Review macht den Kurs unvollständig (`review_unknown`). Jeder Lauf lädt jedes Review neu,
-  weil PANDA nach Testende oft mehr zeigt (D142). Je Versuch entsteht `review-<k>.md` im Aktivitätsordner des
+  ohne erkennbares Review macht den Kurs unvollständig (`review_unknown`). Je Versuch entsteht `review-<k>.md` im Aktivitätsordner des
   Tests (D143, §4): Zusammenfassung und je Frage Text, eigene Antwort, Punkte, Feedback und richtige Antwort,
-  soweit die Seite sie zeigt; Medien nur als Link nach §7.1. Links aus Reviews lösen keinen Download aus (keine
-  Herkunft für P7, ViMP oder YouTube). Belege: request-policy.md §2.1 P12, §3.1, §3.4 Q.
+  soweit die Seite sie zeigt. Belege: request-policy.md §2.1 P12, §3.1, §3.4 Q.
+  **Neu laden nur bei Änderung (Nachtrag 2026-11-05, D155; ersetzt D142):** Was das Review zeigt, hängt von der
+  Phase ab (`quiz_attempt_state()`): bis 2 min nach dem Ende des Versuchs (`immediately_after`), danach bis zum
+  Schließtermin (`later_while_open`), danach (`after_close`), jeweils mit dem für den Nutzer geltenden
+  Schließtermin samt Overrides. Ein P12 geht für einen Versuch nur raus, wenn (a) er keinen Eintrag in
+  `manifest.reviews` hat, (b) die Phase jetzt eine andere ist als die gespeicherte, (c) sich in der Bewertungszeile des
+  Tests aus P13 dieses Laufs Bewertung, Bereich oder Feedback geändert haben (Digest; Rang, Gewichtung und Beitrag
+  zur Kurssumme zählen nicht) oder (d) `review-<k>.md` oder eine Datei in
+  `review-<k>/` fehlt oder vom gespeicherten SHA-256 abweicht. Sonst kein Request und damit kein
+  `attempt_reviewed`; das Log zählt den Versuch als unverändert (`info`, `comparison=review_unchanged`).
+  Grundlagen ohne Request: Schließtermin aus den Aktivitätsdaten der Kursseite dieses Laufs (enthält Overrides);
+  fehlt er dort, der Termin `closes` des Tests aus `events.json` (Overrides ungeklärt, O19, O22), sonst kein
+  Schließtermin. Ende des Versuchs aus der Zeile „Abgeschlossen“ des zuletzt geladenen Reviews (Profilzeitzone
+  Berlin wie §4.3). Zeitbasis ist Moodles Uhr: Antwortzeit ist der Header `Date` der P12-Antwort, die Zeit jetzt die
+  lokale Zeit plus den Versatz aus der letzten PANDA-Antwort des Laufs mit `Date`; ohne `Date` gilt die lokale Uhr mit
+  einer Marge von 5 min zugunsten der früheren Phase. Die Phase gilt beim Laden als `after_close`, wenn die
+  Antwortzeit mindestens 120 s (plus Marge) nach dem angezeigten Schließtermin liegt (60 s Minutengenauigkeit, 60 s,
+  weil Moodle die Phase vor der Ausgabe festlegt, `review.php` Z. 69, der `Date`-Header aber erst mit ihr entsteht), als `immediately_after`, wenn
+  sie weniger als 180 s (plus Marge) nach der angezeigten Endminute liegt oder das Ende beim ersten Laden unlesbar
+  ist, sonst als `later_while_open`. Für die Phase jetzt gelten dieselben Grenzen, ein unlesbares Ende zählt dort
+  nicht (Minutengenauigkeit der Anzeige; D155 Annahme ii). Die Phase ist monoton: Der Eintrag speichert den benutzten
+  Schließtermin; die Phase sinkt nur, wenn ein in diesem Lauf bekannter Schließtermin später liegt als der gespeicherte
+  (dann ohne Marge berechnet, Änderung). Ein fehlender Termin oder die Marge allein senken sie nie. Ein Versuch ohne geladenes Review
+  (offen, nicht freigegeben) bleibt neu; seine Umleitung erzeugt keinen Logeintrag in Moodle.
+  **Medien (Nachtrag 2026-11-05, D156; ersetzt „nur Links“ aus D143):** Bilder und Dateien des Reviews aus
+  `pluginfile.php` lädt der Lauf nach `review-<k>/` (§4), nur über P7 mit der engen Herkunftsregel aus
+  request-policy.md §2.1 P7 (Komponente `question` bzw. `mod_quiz/feedback`, gebunden an den Versuch; bei `question`
+  nur die Nutzungs-ID und die Slots, die dieselbe Antwort in ihren `div.que`-IDs zeigt). Andere Links, auch Dateien
+  von Fragetypen `qtype_*` (D156 b, provisorisch), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
 - **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
   leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
@@ -133,16 +160,16 @@ Exporte bleiben dann (D40).
   Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Eine Datei in
   `my-submission/`, die aus keinem Abgabe-Plugin stammt (ein Aufgabenanhang, den ein Build vor D144 dort ablegte),
   entfernt der nächste Lauf, der die Aufgabenseite vollständig liest, vor seinen Downloads aus `data/` (Garantien 4
-  und 5; D151, provisorisch); nach `submissions/` kommt sie nie. Danach kommen Bewertung und Feedback-Text nur aus der
+  und 5; D151). Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
-  keine Feedback-Dateien. **Sicherung (Nachtrag 2026-11-04, D145; Vertragsänderung zu §4):** Jede bestätigte
-  Datei aus `my-submission/` kopiert der Lauf zusätzlich in den Abgabeordner unter `submissions/`, nur
-  hinzufügend (§4 Abgabeordner); so bleibt die eigene Abgabe auch nach der Kurslöschung (D13).
-- **Erhalt (D40):** Exportierte Reviews, Bewertungen, Feedback und eigene Abgaben bleiben
+  keine Feedback-Dateien. **Nur Spiegel (Nachtrag 2026-11-05, D154; Vertragsänderung, ersetzt die Sicherung aus
+  D145):** Die eigene Abgabe liegt nur in `my-submission/` und folgt den Regeln jeder Datei in `data/` (Garantien 4
+  und 5, §5.1, §5.4); eine Kopie außerhalb von `data/` gibt es nicht.
+- **Erhalt (D40):** Exportierte Reviews, Bewertungen und Feedback bleiben
   bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
-  Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert. Die Kopien unter `submissions/`
-  bleiben auch danach (D13, D145).
+  Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert. Eigene Abgaben fallen nicht unter D40
+  (D154).
 - **Nebenwirkungen (D44–D46, request-policy.md §3.5):** Workshops werden nicht abgerufen,
   weil der Abruf den Kurs für alle ändern kann; ihre Anleitung und Dateien fehlen.
 
@@ -161,10 +188,8 @@ data/<semester>/                            z. B. WS2026-27, SS2027
     announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
     NN <abschnitt>/[NN <unterabschnitt>/]
       NN <aktivität>/  [instructions.md]  <dateien>  [<aktivität>.mp4]
-        [review-<k>.md …]  [feedback.md  my-submission/[online-text.md]]
+        [review-<k>.md  [review-<k>/<dateien>] …]  [feedback.md  my-submission/[online-text.md]]
 data/unassigned/<kursname>/                 ohne sichere Semesterzuordnung (§5.4)
-submissions/<semester>/<kursname>/<aktivität>/   neue Abgabeordner; vorhandene behalten ihren Namen;
-                                            darin Kopien der eigenen Abgabe, nur hinzugefügt (D145)
 logs/  state/                               state/state.json mit Manifest
 ```
 
@@ -174,18 +199,18 @@ logs/  state/                               state/state.json mit Manifest
   YouTube-Videos nach ihrer Aktivität (sonst Abschnitt bzw. Ankündigung) mit Endung `.mp4`. Jedes Segment ist
   auf Windows, Android, Linux und Mac gültig: `<`, `>`, `:`, `"`, `|`, `?`, `*`, `/`, `\` ersetzt oder
   entfernt, keine Windows-reservierten Namen (CON, PRN, AUX, NUL, COM1–9, LPT1–9 und Varianten), kein Punkt oder
-  Leerzeichen am Ende, NFC, höchstens 120 Byte. **Pfadlänge (D90):** relativ zu `data/` bzw. `submissions/`,
+  Leerzeichen am Ende, NFC, höchstens 120 Byte. **Pfadlänge (D90):** relativ zu `data/`,
   gezählt in UTF-16-Einheiten, ist jeder Dateipfad höchstens 200, jeder Ordnerpfad höchstens 160 und jedes
   Ordnersegment höchstens 64 Einheiten lang; so bleiben unter Windows (259 je Datei, 247 je Ordner) 58 Einheiten
   für den Syncthing-Ordner auf dem Gerät. Längere Namen kürzt der Lauf von oben nach unten auf Anfang + `~` +
   8 Hex von SHA-256 über den vollen Namen + Endung, mit einer Reserve je tieferer PANDA-Ebene; das Ergebnis hängt
-  nur vom eigenen Namen und vom Elternpfad ab. Vorhandene Abgabeordner bleiben unverändert. Geschwister sind auch ohne Unterscheidung von Groß- und
+  nur vom eigenen Namen und vom Elternpfad ab. `review-<k>/` nutzt die Reserve für `my-submission/` (D156). Geschwister sind auch ohne Unterscheidung von Groß- und
   Kleinschreibung eindeutig: gleichnamige Elemente mit Quell-ID erhalten ` (2)` … in Reihenfolge der ID, Pfade
   anderer Manifest-Einträge gelten als belegt und werden nie übernommen, gleichnamige
   Downloads das bestehende Quellhash-Suffix `~<8 hex>`. Adapterdateinamen und `announcements/` bleiben im
   Zielordner reserviert. PAUL-Dateinamen kommen nie aus der Quelle. Regeln im Detail: Plan readability §5.
 - **Manifest** (D82): Abschnitt `manifest` in `state/state.json`. Er ordnet jede Kurs-, Abschnitts-,
-  Aktivitäts-, Ankündigungs- und Abgabeordner-ID ihrem Pfad zu und hält Kurs- und Aktivitätsdaten (Name, Art,
+  Aktivitäts- und Ankündigungs-ID ihrem Pfad zu und hält Kurs- und Aktivitätsdaten (Name, Art,
   Link, Abgabestatus) sowie jede Zeile der Bewertungsübersicht mit Werten und Feedback, geschlüsselt über ihre
   Posten-ID ohne Nutzer-ID; nichts davon liegt als Maschinendatei in der Ablage. Ein
   Ordner wird über das Manifest gefunden; bei neuem Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder
@@ -197,6 +222,15 @@ logs/  state/                               state/state.json mit Manifest
   des Tests (aufsteigend, ab 1, sonst die nächste freie Nummer) und ändert sich danach nicht. Die Datei liegt im
   Aktivitätsordner und zieht mit ihm um; ein Eintrag verschwindet nur mit dem Kurs (D40). `review-<k>.md` ist im
   Aktivitätsordner, `online-text.md` in `my-submission/` reserviert; der Name `review__a<attemptid>.md` entfällt.
+  **Nachtrag 2026-11-05 (D155, D156):** Der Eintrag hält zusätzlich `phase` (Phase beim letzten Laden),
+  `finished` (Ende des Versuchs, UTC, nur wenn lesbar), `close` (beim Laden benutzter Schließtermin, UTC, nur wenn
+  bekannt), `grade` (SHA-256 über Bewertung, Bereich und Feedback der
+  P13-Zeile des Tests, `null` ohne Zeile) und `sha256` (der geschriebenen `review-<k>.md`). Ein Eintrag ohne diese Felder
+  gilt als geändert und wird einmal neu geladen. Neben `review-<k>.md` liegt bei Bedarf der Ordner `review-<k>/`
+  mit den Dateien des Reviews (reserviert im Aktivitätsordner); er zieht mit dem Aktivitätsordner um. Seine Dateien
+  stehen wie jeder Download in `state/` (SHA-256, Validatoren). Ein neu geladenes Review ersetzt den Inhalt: Dateien,
+  die es nicht mehr nennt, entfallen samt State-Eintrag, aber nur, wenn alle seine Dateien in diesem Lauf bestätigt
+  sind (Garantie 5); ein leerer Ordner entfällt. Ohne neues Laden bleibt der Ordner unverändert.
 - **Lesbare Dateien** (D86): `data/` enthält keine Maschinendateien außer `events.json` und `timetable.json`.
   Eine Aktivität hat höchstens eine `instructions.md` (Titel, Art, Link „In PANDA öffnen“, Fristen aus
   `events.json`, Bewertung, Abgabestatus, Beschreibung ohne PANDA-Bedienelemente wie Abschlussbedingungen). Der
@@ -206,29 +240,17 @@ logs/  state/                               state/state.json mit Manifest
   Leerraum und Überschriften nichts enthält; der erzeugte Rahmen (Titel, Art, Link) zählt nicht. Wird eine
   erzeugte Datei leer, entfernt sie ein vollständiger Lauf des Kurses; `feedback.md` bleibt nach D40. Eine
   Zeile, die nur „[Link entfernt]“ enthielte, entfällt (§7.1 bleibt sonst gleich).
-- **Abgabeordner (D33, D87):** Für jedes Assignment legt der Lauf einen leeren Ordner
-  `submissions/<semester>/<kursname>/<aktivität>/` an, wenn das Manifest noch keinen kennt; ein gleichnamiger
-  vorhandener Ordner wird übernommen, wenn kein anderer Eintrag ihn hält, ein Kurs mit vorhandenem Kursordner erhält die neue Aktivität darin.
-  Nichts unter `submissions/` wird je umbenannt, überschrieben oder gelöscht, auch nicht mit dem Kurs (D13);
-  einzige Ausnahme sind eigene Reste `.tmp-copy-*` (D145, unten).
-  **Nachtrag 2026-11-04 (D145, Vertragsänderung; provisorisch):** Der Lauf legt dort Ordner und neue Dateien an,
-  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität, die aus einem Abgabe-Plugin stammt
-  (`assignsubmission_file`, `assignsubmission_onlinetext`), und `online-text.md` kommen als Kopie in ihren
-  Abgabeordner (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256,
-  geschieht nichts; hat sie anderen Inhalt oder ist der Name anders belegt, nimmt die Kopie den ersten freien
-  Namen `<stamm> (2)<endung>`, `(3)` …, sonst den Namen selbst. „Gleicher Name“ heißt gleich nach NFC und ohne
-  Unterscheidung von Groß- und Kleinschreibung, wie bei Geschwistern in `data/` (D150, provisorisch). Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
-  Namen und Pfadlänge nach D81 und D90. Ohne Eintrag `manifest.submissions.<cmid>` wird nichts kopiert. Löscht
-  der Nutzer eine Kopie, legt jeder spätere Lauf sie neu an, solange `my-submission/` sie noch hat; ändert er sie,
-  kommt die Kopie als `(2)` dazu. Einzige Löschung unter `submissions/`: eigene Reste `.tmp-copy-*` eines
-  abgebrochenen Kopierens, die der nächste Lauf entfernt; andere Namen fasst er nie an. Damit sind die
-  Abgabeordner aus D33 nicht mehr leer.
+- **Keine Abgabeordner (Nachtrag 2026-11-05, D154; Vertragsänderung, ersetzt D33, D87, D145, D150):** Es gibt
+  kein `submissions/`, keine Abgabeordner und keine Kopien. Einen vorhandenen Ordner `submissions/` unter der
+  Wurzel liest, ändert und löscht der Lauf nicht; aufräumen kann ihn nur der Nutzer ([Plan
+  user-decisions](plans/user-decisions.md) §3.4).
 - **Umstellung (D85):** Der erste schreibende Lauf der neuen Version stellt einen Bestand mit State-Version 1 vor
   jedem Request in einem Schritt um: Umbenennen und Verschieben in `data/` und `state/`, Umschreiben der Schlüssel,
-  Aufbau des Manifests aus den alten Adapterdateien und Suffixen, auch für vorhandene Abgabeordner. Kein
+  Aufbau des Manifests aus den alten Adapterdateien und Suffixen (Abgabeordner seit D154 nicht mehr). Kein
   Neudownload, SHA-256 und Kodieraufträge bleiben gültig. Ein Journal in `state/` macht die Umstellung
-  idempotent und nach Abbruch fortsetzbar. `--dry-run` vor der Umstellung und jeder nicht fortsetzbare Fall enden
-  mit Exit 4 (`migration_pending` bzw. `migration_failed`) vor jedem Request. Neue Dateien tragen Version 2;
+  idempotent und nach Abbruch fortsetzbar. Jeder nicht fortsetzbare Fall endet
+  mit Exit 4 (`migration_failed`) vor jedem Request; eine Vorschau per `--dry-run` (`migration_pending`) gibt es
+  seit D158 nicht mehr. Neue Dateien tragen Version 2;
   ältere Versionen lesen sie nicht und scheitern vor jedem Schreiben. Kein automatischer Downgrade. Ablauf:
   Plan readability §8.
 
@@ -291,8 +313,12 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Seite als ihr Typ erkannt wurde, alle Seiten einer Liste gelesen sind und weder H1 noch
   H4 greift (§7.2).
 - Gelöscht wird nur in vollständig gelesenen Bereichen, ohne Zurückstellung nach H2/H3,
-  und erst, wenn alle Bereiche gelesen sind. Sonst bleibt der Bestand. `--dry-run` zeigt
-  alle geplanten Änderungen, ohne sie auszuführen.
+  und erst, wenn alle Bereiche gelesen sind. Sonst bleibt der Bestand. Einen Dry-run gibt es nicht (D158).
+- **Eigene Abgabe (Nachtrag 2026-11-05, D154):** `my-submission/` hat keine eigene Regel. Ihr Bestand ist die
+  Abgabetabelle der Aufgabenseite; vollständig gelesen ist er nur, wenn der Lauf diese Seite vollständig gelesen
+  hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert.
+  `online-text.md` ist eine erzeugte Datei (§4 Lesbare Dateien): Zeigt die vollständig gelesene Seite keinen
+  Online-Text, entfällt sie.
 - **Ausstehende Videos (Nachtrag 2026-11-03, D58):** Ein Ziel mit offenem
   Kodierauftrag gilt für Löschen und H2/H3 als vorhanden; die alte Fassung bleibt bis zur Übernahme.
   Ein Link, der einen Auftrag erzeugt oder bestätigt, ist erfolgreich gelesen; offene Aufträge machen
@@ -354,9 +380,20 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 - Videos werden als H.264 gespeichert, CRF 27, Preset nach `VIDEO_PRESET` (Standard `veryslow`, D64), Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen
   (Nutzer: „720p als Zielgrenze“, 2026-10-27, D56), im Container
-  MP4 mit `faststart`. Kodiert wird nur im Kodierdienst (D58). `ffmpeg` schreibt in eine Datei im
-  Arbeitsspeicher (Obergrenze konfigurierbar, Standard 2 GiB); ihr Inhalt wird vor dem Schreiben auf die
-  Platte als MP4 geprüft. Die Registerprüfung dieser Ausgabe entfällt (Vertragsänderung D58, §7.1).
+  MP4 mit `faststart`. Kodiert wird nur im Kodierdienst (D58). **Nachtrag 2026-11-05 (D159; Vertragsänderung zu
+  D55):** `ffmpeg` schreibt in eine temporäre Datei unter `state/`, nie unter `data/` (Nutzer: „Nur halt außerhalb
+  des sync folders“); es erhält wie bisher nur einen offenen Dateideskriptor. Eine Größengrenze gibt es nicht mehr,
+  die Zeitgrenze bleibt. Der Inhalt wird als MP4 geprüft; die Registerprüfung dieser Ausgabe entfällt
+  (Vertragsänderung D58, §7.1). Erst die Übernahme berührt `data/`, auf demselben Weg wie jeder Download aus
+  `state/parts/`: Kopie in eine verborgene Datei `.tmp-<8 hex>` im Zielordner, `fsync`, Umbenennen auf den
+  Zielnamen. Kein Umbenennen von `state/` nach `data/` (eigene Volumes). Die temporäre Datei unter `state/`
+  entfällt nach jedem Auftrag; Reste nach Absturz oder Signal entfernt der Dienst beim Start. Voller Platz unter
+  `state/` ist ein I/O-Fehler mit Abstand (`storage_write_error`, `comparison=state_full`), kein Kodierfehler; abweichend
+  von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159, provisorisch). Befund: Während des Kopierens
+  liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
+  Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
+  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) entfernt der Sync zu Beginn
+  jedes Laufs unter der Ablagesperre, nur reguläre Dateien mit genau diesem Namen (D159, beides provisorisch).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
@@ -404,7 +441,7 @@ Kurznamen (beobachtet `.WS2627`; Form für das SS offen, O7) → `startdate` in 
 Semester. Ohne Treffer kommt der Kurs nach `unassigned/`. Die Zuordnung wird jeden Lauf neu
 bestimmt; ändert sie sich, wird der Ordner verschoben.
 
-**Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; `submissions/` ist nie betroffen.
+**Entscheidung je Kurs.** Die erste zutreffende Zeile gilt; sie gilt auch für `my-submission/` (D154).
 
 | # | Bedingung | Ergebnis |
 |---|---|---|
@@ -451,8 +488,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - Scheitern > 10 % der Schreib-Requests einer Runde (mindestens 3), endet die Runde (wie H4).
 - **Stand:** Der Schnappschuss (`state.json` und `state/events/*.json`) wird nur unter der Ablagesperre gelesen. Die
   Sperre wird vor jedem DAV-Request freigegeben; ein Sync wartet also nie auf den DAV-Server. Der Dienst schreibt
-  nur `state/calendar-sync.json` (Allowlist, eigene Sperre `state/.calendar-sync.lock`), nie `state.json`, `data/`
-  oder `submissions/`.
+  nur `state/calendar-sync.json` (Allowlist, eigene Sperre `state/.calendar-sync.lock`), nie `state.json` oder
+  `data/`.
 - **Fehlercodes (D107):** elf Codes der Gruppe „Kalender“ in §7.3.
 
 ## 6. Betrieb
@@ -463,16 +500,14 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Hilfetexte heißen englisch; Zuordnung und Umstieg in [Plan english-contracts](plans/english-contracts.md)
   §3 und §5. Namen: `PANDA_SOURCE`, `PANDA_COURSE`,
   `PANDA_RUN_ID`, `PANDA_CREDENTIALS_FILE`, `PANDA_CREDENTIALS_FORMAT` (`file` \| `operator-env`);
-  `--source`, `--course`, `--report`; Volume `submissions` unter `/srv/panda/submissions` (Wurzelordner
-  `submissions/`), Secret `uni_credentials`, Config `deadline_rules` aus `config/deadline-rules.yaml`,
+  `--source`, `--course`, `--report`; Secret `uni_credentials`, Config `deadline_rules` aus `config/deadline-rules.yaml`,
   Dienstlog `logs/encoding-<UTC>.log`; Zugangsdatei mit `user=…`/`password=…`. Unverändert bleiben
   `IMT_USER`, `IMT_PASS`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`, `PANDA_ROOT`, `SYNC_UID`, `SYNC_GID`,
-  `VIDEO_PRESET`, `VIDEO_THREADS`, `--dry-run`, Quellnamen, Regel-IDs, Dienste und Einstiege. Namen unter
+  `VIDEO_PRESET`, `VIDEO_THREADS`, Quellnamen, Regel-IDs, Dienste und Einstiege. Namen unter
   `state/`, Ablage-Inhalte und Terminbestände sind seit Paket 4 englisch (D76, D84).
-  **Kein Übergang:** Alte Namen werden nicht gelesen. Fail-closed (D77): Nicht leere alte
-  Auswahlvariablen in der `.env` beenden den Compose-Start vor jeder Arbeit mit Exit 4 (`env_renamed`, ohne
-  Wert); ein Eintrag mit dem alten Namen des Abgabe-Wurzelordners beendet den Sync vor Sperre, Log und
-  Requests mit Exit 4 (`directory_renamed`); alte CLI-Optionen und eine Zugangsdatei mit den alten
+  **Kein Übergang:** Alte Namen werden nicht gelesen und seit D157 (Nachtrag 2026-11-05, ersetzt die Sperren aus
+  D77) auch nicht mehr erkannt: Alte Auswahlvariablen in der `.env` und ein alter Abgabe-Wurzelordner wirken nicht;
+  alte CLI-Optionen und eine Zugangsdatei mit den alten
   Zeilennamen scheitern mit Exit 4 wie jeder ungültige Aufruf. Die alten Namen stehen nur im Plan (§3,
   §4.2) und in `decisions.md`. Alte Logs bleiben unverändert und werden vom F-Bericht nicht ausgewertet;
   ein Dienststand mit alten Fehlercodes wird neu angelegt (D78). Der Umstieg des Operators (`.env`, eigenes
@@ -488,12 +523,12 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 - **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus eigenem
   Image `upb-sync-encode-videos:local` (§6.1) mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
-  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und
-  `VIDEO_THREADS` kommen einzeln ins Environment (D64); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt in festem Takt ab, kodiert
+  ohne Secret, `.env`-Mount, `env_file` und Regeldatei. Nur `VIDEO_PRESET` und
+  `VIDEO_THREADS` kommen einzeln ins Environment (D64; `VIDEO_MAX_MIB` entfällt mit D159); der Sync erhält die beiden `VIDEO_*`-Werte nicht. Er sieht `data/`, `logs/` und `state/`. Er fragt in festem Takt ab, kodiert
   streng nacheinander und schreibt `state.json` nur unter der Ablagesperre `state/.storage.lock`; eine zweite
   Instanz wartet. SIGTERM durch Stop beendet `ffmpeg`, der Auftrag bleibt offen und zählt nicht. Fehler
-  nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout, `video_too_large`, MP4-Prüfung,
-  abgelehnter Aufruf), verwirft der Dienst Auftrag und Rohdateien, die alte Endfassung bleibt, und der
+  nach D63: Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0 bei genug freiem Platz, Timeout, MP4-Prüfung,
+  abgelehnter Aufruf; `video_too_large` entfällt mit D159), verwirft der Dienst Auftrag und Rohdateien, die alte Endfassung bleibt, und der
   nächste Sync lädt das Original neu und reiht wieder ein (höchstens ein Versuch je Sync). Unterbrechungen
   (fremdes Signal/OOM, Absturz, Stromausfall, Neustart) versucht er sofort erneut, nach drei Fehlschlägen
   in Folge wie zuvor. I/O- und Übernahmefehler wiederholt er mit Abstand bis 60 min, nach drei
@@ -504,7 +539,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - **Compose:** eigener Dienst `calendar-sync` aus eigenem Image (§6.1) mit Einstieg `calendar-sync` und
     `restart: unless-stopped`. Er läuft nicht-root mit der UID/GID des Syncs, schreibgeschützt und ohne
     Capabilities, im Standardnetz; die Netzgrenze ist die Policy (§2 Garantie 2).
-  - **Einbindungen:** Er sieht nur `logs/` und `state/`, nie `data/` und `submissions/`. Ins Environment kommen
+  - **Einbindungen:** Er sieht nur `logs/` und `state/`, nie `data/`. Ins Environment kommen
     nur `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD` (Weg nach dem Bullet „Zugangsdaten als Umgebungsvariablen“
     unten). Der Sync erhält kein `DAV_*`, der Dienst weder Regeldatei noch `IMT_*`.
   - **Aus (D115):** Der Kalender ist aus, wenn keine der drei Variablen `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD` einen Wert hat (leer und fehlend gelten gleich, weil Compose `${VAR:-}` beides als leer übergibt). Ist mindestens eine gesetzt, müssen alle drei gesetzt und gültig sein (D115). Ist der Kalender aus, schreibt der Dienst eine Zeile `calendar_disabled`
@@ -525,24 +560,22 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 - **Pilot vor Gesamtstart:** Für den Pilot nur `docker compose up -d encode-videos` starten; der
   Gesamtstart `docker compose up -d` startet auch den Sync im Umfang der `.env` und folgt erst nach
   erfolgreichem Pilot (§8 Live).
-- Jeder `upb-sync`-Lauf (auch `--dry-run` und der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
+- Jeder `upb-sync`-Lauf (auch der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
 - Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle), `PANDA_COURSE`
-  (leer = keine Auswahl), `SYNC_DRY_RUN` (`true`/`false`, Standard `false`),
-  `VIDEO_MAX_MIB` (Standard `2048`), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
+  (leer = keine Auswahl), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
-  Exit 4, ohne den Wert auszugeben (`Restarting` wie bei `VIDEO_MAX_MIB`). Eine Änderung wirkt mit
+  Exit 4, ohne den Wert auszugeben (`Restarting`). Eine Änderung wirkt mit
   dem nächsten `docker compose up -d`, das den Dienst neu erstellt.
-  Ungültige Auswahl, Boolean-, Speicher- oder Identitätswerte werden im Compose-Startadapter
-  vor Requests abgewiesen. Die Speichergrenze wird auch bei expliziten CLI-Argumenten und
-  im F-Kindprozess vor Requests geprüft, unabhängig von der Übernahme der `.env`-Auswahl.
-  `--dry-run` bleibt ein Netzlauf. Explizite CLI-Argumente ersetzen die Auswahl aus `.env`;
-  der direkte Aufruf bleibt `upb-sync [--source panda|paul|uni-web] [--course <courseid>] [--dry-run]`.
+  Ungültige Auswahl- oder Identitätswerte werden im Compose-Startadapter
+  vor Requests abgewiesen. `SYNC_DRY_RUN`, `--dry-run` (D158) und `VIDEO_MAX_MIB` samt Speichergrenze (D159)
+  entfallen (Nachtrag 2026-11-05). Explizite CLI-Argumente ersetzen die Auswahl aus `.env`;
+  der direkte Aufruf ist `upb-sync [--source panda|paul|uni-web] [--course <courseid>]`.
   `docker compose run --rm sync [Argumente]` nutzt denselben CLI-Pfad.
   Der gezielte PANDA-Pilot verwendet `--source panda --course <courseid>`: genau eine positive
   numerische ID, nur mit expliziter PANDA-Quelle. Erst nach vollständiger Kursinventur wird
@@ -563,10 +596,10 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Anführungszeichen bleiben literal. Die Vorlage erklärt diese Grammatik. Kein `env_file`: Die `.env` geht nie als
     Ganzes in einen Container, außer der Nutzer gibt das ausdrücklich frei.
   - **Jeder Dienst nur seine Einträge** (D114), einzeln über `environment:`. Variablen mit heutigem Compose-Standard
-    behalten ihn (`${SYNC_DRY_RUN:-false}`, `${VIDEO_MAX_MIB:-2048}`, `${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
+    behalten ihn (`${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
     mit Paket 3 `${VIDEO_PRESET:-veryslow}`, `${VIDEO_THREADS:-auto}`); alle übrigen stehen als `${VAR:-}`. Jeder
-    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte, `VIDEO_MAX_MIB` und `PANDA_COURSE`, der Kodierdienst
-    `VIDEO_MAX_MIB` und `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
+    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte und `PANDA_COURSE`, der Kodierdienst
+    `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
     alle geprüften Werte, die Initialisierung nur `SYNC_UID`/`SYNC_GID` als Argumente. Keine Compose-Secrets mit
     `environment`-Quelle: Sie scheitern mit `read_only: true` (Probe des Root, D113). `read_only` bleibt.
   - **Sichtbarkeit:** Die Werte stehen im Environment des Containers, also in `docker inspect` und
@@ -598,9 +631,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
-    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`, `SYNC_DRY_RUN`, `VIDEO_MAX_MIB`,
-    `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, die zwei alten Auswahlvariablen aus D77 (Namen im Plan english-contracts §3.1;
-    solange D88 sie nicht zurückbaut), `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`. Für die drei DAV-Werte gilt: alle
+    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
+    `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD` (die zwei alten
+    Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
   - Alle Prüfungen laufen. Danach gibt der Dienst eine Zusammenfassung aus: je Fehler eine englische Zeile
@@ -610,8 +643,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     ersten Request, mit einer Meldung, die die Variable nennt.
   - Die Dienste prüfen ihre Werte beim Start weiter selbst, mit denselben Prüffunktionen (zweite Linie, Exit 4).
   - Details: [Plan calendar-sync](plans/calendar-sync.md) §3b.
-- `data/`, `submissions/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
-  persistent und consumer-unabhängig, standardmäßig in vier benannten Volumes. Nur der
+- `data/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
+  persistent und consumer-unabhängig, standardmäßig in drei benannten Volumes (Volume `submissions` entfällt,
+  D154; Aufräumen nur durch den Nutzer nach [Plan user-decisions](plans/user-decisions.md) §3.4). Nur der
   netzlose Initialisierungsjob läuft als root und richtet frische Volume-Wurzeln mit Modus
   `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
   nicht-root mit schreibgeschütztem Root-Dateisystem und ohne Capabilities. Falsche Rechte
@@ -621,7 +655,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   `services/sync/config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
 - Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
   kopiert der Operator vor dem ersten neuen Start die Vorlage `docs/examples/compose.override.yaml` als
-  `compose.override.yaml` in den Repository-Root; Compose lädt sie automatisch. Das Override bindet die vier
+  `compose.override.yaml` in den Repository-Root; Compose lädt sie automatisch. Das Override bindet die drei
   vorhandenen Verzeichnisse mit `create_host_path: false` in den Sync und `data/`, `logs/` und
   `state/` in den Kodierdienst ein; der root-Job sieht sie nicht. Wer eine eigene Kopie des Overrides
   nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `encoding_service_missing`.
@@ -632,9 +666,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`storage_blocked`;
-  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), außerdem umbenannte Env-Variablen
-  (`env_renamed`) und ein Abgabe-Wurzelordner unter altem Namen (`directory_renamed`, D77), ab Paket
-  repo-layout auch ein altes Mount-Ziel im Container (`old_mount_path`, D131, §6.1).
+  Vertragsänderung: Exit 4 nach 10 min Sperrwartezeit), ab Paket
+  repo-layout auch ein altes Mount-Ziel im Container (`old_mount_path`, D131, §6.1); die Fälle `env_renamed` und
+  `directory_renamed` aus D77 entfallen mit D157.
   `130` bzw. `143` = Lauf durch SIGINT bzw. SIGTERM abgebrochen (128 + Signalnummer, D72): Der Sync
   beendet sich geordnet, schreibt `run_aborted` und `run_end` ins Log, vermerkt den Lauf nicht in
   `state/` und löscht nichts. Kommt das Signal vor dem Öffnen des Logs (Verzeichnisprüfung, Warten auf die
@@ -691,19 +725,19 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
 
 - **Name (D124, D125, D128):** Das Projekt heißt UPB Sync; PANDA bleibt der Name des Quellsystems. Was das
   Projekt meint, heißt `upb-sync`: Compose-Projekt (`name: upb-sync`, nicht mehr der Verzeichnisname), Volumes
-  `upb-sync_data`, `upb-sync_submissions`, `upb-sync_logs`, `upb-sync_state`, Befehle `upb-sync` (bisher
+  `upb-sync_data`, `upb-sync_logs`, `upb-sync_state` (`upb-sync_submissions` entfällt mit D154), Befehle `upb-sync` (bisher
   `panda-sync`), `upb-sync-start` (bisher `panda-start`), `upb-sync-live-check` (bisher `panda-live-check`),
   Image-Nutzer `upb-sync` mit UID/GID 1000, Kompaktzeile `[upb-sync][INFO|WARN|ERROR]` (§7.3), Containerpfade
-  `/srv/upb-sync/{data,submissions,logs,state,config}` statt `/srv/panda/…` (D131). Dienstnamen
+  `/srv/upb-sync/{data,logs,state,config}` statt `/srv/panda/…` (D131; `submissions` entfällt mit D154). Dienstnamen
   `initialize-storage`, `sync`, `encode-videos` und die Befehle `initialize-storage`, `encode-videos` bleiben.
   Quellname `panda`, Hosts, Regel-IDs und Bereiche `panda:…` bleiben (System). Einordnung je Vorkommen:
   Plan §9.1.
-- **Env-Variablen (D129, D133):** `SYNC_SOURCE` (bisher `PANDA_SOURCE`), `SYNC_DRY_RUN` (bisher `PANDA_DRY_RUN`),
-  `VIDEO_MAX_MIB` (bisher `PANDA_VIDEO_MAX_MIB`), `SYNC_ROOT`, `SYNC_RUN_ID`, `SYNC_CREDENTIALS_FILE`,
+- **Env-Variablen (D129, D133):** `SYNC_SOURCE` (bisher `PANDA_SOURCE`), `SYNC_DRY_RUN` (bisher `PANDA_DRY_RUN`; entfällt mit D158),
+  `VIDEO_MAX_MIB` (bisher `PANDA_VIDEO_MAX_MIB`; entfällt mit D159), `SYNC_ROOT`, `SYNC_RUN_ID`, `SYNC_CREDENTIALS_FILE`,
   `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID). Werte, Standards und
   Prüfungen bleiben. Alte Namen werden weder gelesen noch erkannt (D133): Ein verbliebener alter Name in der
   `.env` ist wirkungslos, es gilt der Standard des neuen Namens. Die Erkennung der zwei alten Auswahlvariablen
-  aus D77 bleibt bis D88.
+  aus D77 entfällt mit D157.
 - **Altes Mount-Ziel (D131):** Existiert `/srv/panda` im Container (nur durch ein Override mit altem Ziel),
   enden `upb-sync` (auch über `upb-sync-start` und den Live-Check) und `encode-videos` nach dem Einlesen der
   Argumente und vor Ablagesperre, Log und Requests mit Exit 4 und dem Fehlercode `old_mount_path` (erweitert
@@ -885,6 +919,14 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
 | Kalender | `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`, `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`, `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred` |
 
+**Nachtrag 2026-11-05 (D154, D157–D159):** Mit der Umsetzung des [Plans user-decisions](plans/user-decisions.md)
+entfallen `submissions_protected` und `migration_pending` (Gruppe „Ablage“, D154, D158), `env_renamed` und
+`directory_renamed` (Gruppe „Lauf und Aufruf“, D157) sowie `video_too_large` (Gruppe „Medien und Unterprozesse“,
+D159); im F-Bericht unten entfällt `mode` mit seinen Werten (D158). Alte Logs: Ein `run_start` mit `comparison=writing`
+nimmt der F-Bericht an und ignoriert das Feld; mit `comparison=dry_run` ist er `complete: false`
+(`log_field_inadmissible`). Katalog und F-Bericht ändern sich im
+Umsetzungsschritt, weil EC4 sie gegen den Code prüft.
+
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
@@ -903,15 +945,16 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links, auch nicht über den Kodierdienst (Log, `state/`, Ablage) |
 | S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
 | S5 | YouTube unter Policy | synthetischer Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie-, Fremdhost- und Manifest-Varianten abgelehnt; echter Verkehr nach O12 |
-| S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
+| S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); aus einer P12-Antwort nur P7 auf `question`/`mod_quiz/feedback` desselben Versuchs, nie andere P7-Pfade, V1 oder `yt-dlp` (D156); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
-| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; Abgabeordner bleiben; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
+| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
 | E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `attribution: open`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
 | E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
-| E18 | Test-Reviews und eigene Abgaben (D140–D145) | je beendetem Versuch `review-<k>.md` mit Zusammenfassung und Fragen; Umleitung auf `attempt.php` oder `view.php` → kein Folge-Request, kein Fehler, vorhandenes Review bleibt; unbekannte Seite → `review_unknown`, Kurs unvollständig; Nummer `k` stabil über Läufe; eigene Abgabe nur aus den Plugin-Feldern, Aufgabenanhang nie in `my-submission/`; Online-Text vollständig auch über 140 Zeichen, mehr als 5 Dateien vollständig; Kopie in `submissions/` nur hinzufügend, nie überschrieben, auch nach Kurslöschung vorhanden ([Plan](plans/quiz-submissions.md) §8, QS1–QS14) |
+| E18 | Test-Reviews und eigene Abgaben (D140–D144, D151, D154–D156) | je beendetem Versuch `review-<k>.md` mit Zusammenfassung und Fragen; Umleitung auf `attempt.php` oder `view.php` → kein Folge-Request, kein Fehler, vorhandenes Review bleibt; unbekannte Seite → `review_unknown`, Kurs unvollständig; Nummer `k` stabil über Läufe; P12 nur für neue Versuche, nach einem Phasenwechsel, bei geänderter P13-Zeile oder fehlender bzw. geänderter lokaler Review-Datei, sonst kein P12; Dateien aus `question`/`mod_quiz/feedback` in `review-<k>/`, Links darauf relativ, andere Links und YouTube nur als Link; Dateien eines ersetzten Reviews entfallen nur nach vollständigem Laden; eigene Abgabe nur aus den Plugin-Feldern, Aufgabenanhang nie in `my-submission/`; Online-Text vollständig auch über 140 Zeichen, mehr als 5 Dateien vollständig; kein `submissions/`, keine Kopie, `my-submission/` ohne Sonderschutz ([Plan](plans/quiz-submissions.md) §8, QS1–QS14; [Plan](plans/user-decisions.md) §8, UD1–UD12, UD15, UD16) |
+| E19 | Ohne Dry-run, Kodierausgabe außerhalb von `data/` (D158, D159) | kein `--dry-run`, kein `SYNC_DRY_RUN`, kein `VIDEO_MAX_MIB` in CLI, Compose, Vorlage und `validate-env`; Umstellung und Wiederaufnahme der Platzierung laufen im ersten Lauf; `ffmpeg` schreibt nur unter `state/`, `data/` sieht höchstens `.tmp-<8 hex>` im Zielordner und dann die geprüfte Datei; Kill an jedem Punkt von Kodieren, Prüfen, Kopieren und Umbenennen → `data/` hat die alte oder die neue Fassung, nie eine halbe, Reste unter `state/` entfernt der nächste Start; voller Platz unter `state/` → `storage_write_error` mit Abstand, keine Verwerfung ([Plan](plans/user-decisions.md) §8, UD17–UD22) |
 | E7 | Zweistufige Medien (D58–D60) | Sync startet kein `ffmpeg`; `data/` erhält keine Rohfassung, die alte Fassung bleibt bis zur Übernahme; Aufträge überdauern Läufe und Neustarts; Übernahme nur unter der Ablagesperre mit unverändertem Auftrag und Rohquell-SHA-256, sonst verworfen; höchstens ein `ffmpeg`; SIGTERM lässt den Auftrag offen; Kodierfehler sofort verworfen und vom nächsten Sync neu geladen, Unterbrechungen sofort und I/O-Fehler mit Abstand wiederholt, je nach drei Fehlschlägen verworfen (D63); alte Endfassung bleibt dabei; Pilot nur mit `up -d encode-videos`; Kodierstand im Log, Exit 1 nach verworfenem Auftrag oder bei fehlendem Dienst ([Plan](plans/Medien-zweistufig.md) §11, M1–M19) |
 | E8 | YouTube-Stückabruf (D61) | ohne starken `ETag` vollständige Spur aus Range-Stücken ≤ 10 MiB; abweichender Bereich, Gesamtgröße, Redirect-Ziel, `ETag`/`Last-Modified` oder Encoding verwirft die Spur ohne Mischung; nie zwei offene Y3-Antworten; Folgelauf mit gleichen Bytes kodiert nicht neu ([Plan](plans/Medien-zweistufig.md) §11, M20–M23) |
 | E9 | Kodier-Settings (D64) | `medium` bzw. `1` erscheinen im ffmpeg-Aufruf und im x264-Kennsatz der Ausgabe; ohne Werte ist der Aufruf unverändert; ungültige Werte → Exit 4 vor dem Log; Wechsel kodiert vorhandene Videos nicht neu; `service_start` nennt beide; nur `encode-videos` erhält sie ([Plan](plans/ops-diagnostics.md) §6, OD1–OD6) |
@@ -919,8 +962,8 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E11 | Diagnose im Log (D66, D74) | jede `download_reply`-Zeile mit Ursachenklasse; `OSError` → `os_error` mit errno-Klasse; `file_class` statt Name, auch bei Secret im Namen; Tests, Workshops und Lehrendenkurse ohne `error` (OD11–OD13, OD16) |
 | E12 | HTML aus P7 (D67, D73) | `index.html` aus einem Ordner bytegleich übernommen; Login-Umleitung, Fehlerstatus, Moodle-Merkmale, falsche Endung, HTML aus V3/Y3 → abgelehnt, alte Datei bleibt, Bereich unvollständig (OD14, OD15) |
 | E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `run_end`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
-| E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; nicht leere alte Auswahlvariablen → Exit 4 `env_renamed` ohne Wert; Abgabe-Wurzelordner unter altem Namen → Exit 4 `directory_renamed`, Δ0; alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
-| E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` und neuen Abgabeordnern plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar; Abgabeordner unverändert; `--dry-run` vor der Umstellung → Exit 4 ([Plan](plans/readability.md) §10, RD1–RD29) |
+| E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; alte Auswahlvariablen und ein alter Abgabe-Wurzelordner wirken nicht (D157, [Plan](plans/user-decisions.md) §8, UD14); alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
+| E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar ([Plan](plans/readability.md) §10, RD1–RD29; der Fall `--dry-run` entfällt mit D158) |
 | E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16) |
 | E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
 
@@ -961,9 +1004,10 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O12 | Welche Requests macht die feste `yt-dlp`-Version gegen das echte YouTube? | nur Y1–Y3, sonst Ablehnung; S5 offline gegen einen synthetischen Replay-Mock | Live-Check (`upb-sync-live-check` im Image): Das Log zeigt jeden gesendeten und abgelehnten Request mit Regel-ID; erfüllt, wenn ein Video vollständig geladen ist und kein Request abgelehnt wurde. Ein `yt-dlp`-Update wiederholt den Check |
 | O13 | Wie sieht die eigene Abgabedatei auf der Assignment-Seite aus (Beleg „Sheet 1“ ohne Datei-Link)? | Datei nach Moodle-Standard (`assignsubmission_file`); unbekannte Struktur → Bereich unvollständig, Exporte bleiben | gespeicherte Seite eines eingereichten, unbewerteten Assignments |
 | O15 | Begrenzt PANDA Reviews zeitlich? [V] | letzter Export bleibt (D40) | Testeinstellungen bzw. Live-Beobachtung |
-| O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden; Reviews laden keine Medien, nur Links (D143) | Review bzw. Bewertungsübersicht mit Bild als Fixture |
+| O16 | Liegen Fragen- und Feedbackbilder unter `question` bzw. `grade`? | nur tatsächlich gefundene, policykonforme Links laden; aus Reviews nur `question` und `mod_quiz/feedback` (D156), alles andere bleibt Link | Review bzw. Bewertungsübersicht mit Bild als Fixture |
 | O17 | Gibt es eine lesende Quelle für „kein offener Versuch“ ohne Testseite? `check_updates` liefert nur Versuchs-IDs | Testseiten nicht abrufen | geklärt (Paket 5, D70, D141): nicht nötig; `review.php` leitet bei offenem Versuch nur um, und der Umleitung folgt der Lauf nie |
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
-| O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | für Reviews ohne Bedeutung (D141); nur noch für Termine | Live-Check |
+| O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | für Termine wie bisher; für Reviews nur Ersatz, wenn die Kursseite keinen Schließtermin zeigt (D155 Annahme i) | Live-Check |
 | O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
 | O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
+| O22 | Zeigt PANDA auf jeder Kursseite die Aktivitätsdaten (`showactivitydates`, `course/format/classes/output/local/content/cm.php` Z. 222–233)? Nur sie enthalten den Schließtermin eines Tests mit Overrides [V] | Ersatz aus `events.json` (O19), sonst kein Schließtermin; ein verpasster Phasenwechsel lässt das Review auf dem Stand vor Testende (D155 Annahme i) | Live-Check: Kursseiten der eingeschriebenen Kurse mit Test |
