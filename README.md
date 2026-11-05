@@ -481,8 +481,15 @@ YouTube-Spuren kommen nach einem Kopf-Request `bytes=0-0` in Range-Stücken zu h
 streng nacheinander, je Spur 1 + ⌈Größe / 10 MiB⌉ Requests. Ohne starken `ETag` binden die
 signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche mit der Gesamtgröße der
 Extraktion, identity und gleiche Validator-Header die Stücke an eine Version (Annahme, O20).
-Weil die signierte URI je Lauf wechselt, lädt jeder Lauf YouTube-Videos neu; bei gleichen Bytes
-(`source_content_sha256` über alle Spuren) entfällt die Kodierung.
+Weil die signierte URI je Lauf wechselt, lädt ein Lauf YouTube-Videos neu, wenn sich `itag`, `clen` oder
+`lmt` der Spur-URL geändert haben oder fehlen; bleiben alle drei gleich und ist die Datei intakt, entfällt
+jeder Medienabruf (D152); das Log zeigt dann einmal `youtube_unchanged` (Stufe `info`, nur `ids`). Bei
+gleichen Bytes (`source_content_sha256` über alle Spuren) entfällt die Kodierung.
+
+**Rückweg nach D152:** Ein Build vor D152 lehnt einen `state.json` ab, dessen YouTube-Spuren
+`content_key` tragen. Für einen Rückweg diese Schlüssel aus `files[].tracks[]` und
+`encoding_jobs.*.tracks[]` entfernen oder den State zurücksetzen; der nächste Lauf lädt die Videos dann
+einmal voll.
 
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
@@ -502,7 +509,7 @@ Ein Mensch liest `data/` per Syncthing auf Windows, Android, Linux und Mac (D69)
 Quell-IDs; die Zuordnung Quell-ID → Pfad steht im Manifest in `state/state.json` (spec §4):
 
 ```
-data/<semester>/general/events.json  timetable.json
+data/<semester>/general/events.json  events.md  timetable.json
 data/<semester>/<kursname>/instructions.md  events.json  events.md  grades.md
 data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
 data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/

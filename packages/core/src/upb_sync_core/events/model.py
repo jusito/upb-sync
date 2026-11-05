@@ -244,11 +244,11 @@ def time_from_json(unparsed):
     raise ValueError('time kind')
 
 
-def to_json(cal_events):
-    cal_events = tuple(cal_events)
-    if len({t.id for t in cal_events}) != len(cal_events):
+def to_json(events):
+    events = tuple(events)
+    if len({t.id for t in events}) != len(events):
         raise ValueError('duplicate ID')
-    return {'version': VERSION, 'events': [t.to_json() for t in sorted(cal_events, key=sort_key)]}
+    return {'version': VERSION, 'events': [t.to_json() for t in sorted(events, key=sort_key)]}
 
 
 def from_json(unparsed):
@@ -256,8 +256,8 @@ def from_json(unparsed):
         _fields(unparsed, {'version', 'events'})
         if type(unparsed['version']) is not int or unparsed['version'] != VERSION or not isinstance(unparsed['events'], list):
             raise ValueError('schema version')
-        cal_events = tuple(Event.from_json(t) for t in unparsed['events'])
-        to_json(cal_events)  # including uniqueness
-        return tuple(sorted(cal_events, key=sort_key))
+        events = tuple(Event.from_json(t) for t in unparsed['events'])
+        to_json(events)  # including uniqueness
+        return tuple(sorted(events, key=sort_key))
     except (TypeError, KeyError, OverflowError) as exc:
         raise ValueError('event JSON') from exc

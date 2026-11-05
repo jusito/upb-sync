@@ -127,3 +127,29 @@ def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
     assert len(sent) == 4 and {z["rule"] for z in sent} == {"Y3"}
     assert not any(z.get("method") and z.get("error") for z in net.log_lines())
     assert net.context.current_call is None
+
+
+def test_second_run_with_same_itag_clen_lmt_sends_no_y3(net, tmp_path, clips):
+    """F10 (D152): a confirmed video with the same `itag`, `clen` and `lmt` is not fetched again."""
+    from dataclasses import replace
+    from upb_sync.media import process
+    from upb_sync_core.storage.storage import Storage
+    from upb_sync.sources.base import Environment
+    from helpers.encoding_service import encode_jobs
+
+    def with_lmt(player):
+        for track in player["streamingData"]["adaptiveFormats"]:
+            track["url"] += "&lmt=1730000000000000"
+
+    youtube_replay(net, clips, change=with_lmt)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")
+    assert process([link], u).complete
+    first = encode_jobs(u.storage)
+    assert first.discarded == [] and len(first.files) == 1
+    before = {p: p.read_bytes() for p in first.files}
+    sent = len(net.server.requests)
+    second = process([link], replace(u))
+    assert second.complete and second.files == frozenset(first.files) and not second.pending
+    assert not [a for a in net.server.requests[sent:] if a.host.endswith("googlevideo.com")]
+    assert {p: p.read_bytes() for p in first.files} == before

@@ -9,7 +9,7 @@ from upb_sync_core.events.model import (Date, Source, Subsource, Event, EventTyp
 from upb_sync_core.events.times import BERLIN
 
 
-def cal_event(**kwargs):
+def event(**kwargs):
     return replace(Event('panda:event:9000001', Source.PANDA,
                          frozenset({Subsource.PANDA_ICS}), EventType.OTHER,
                          'Termin', Date(date(2026, 11, 8), date(2026, 11, 8)),
@@ -17,11 +17,11 @@ def cal_event(**kwargs):
 
 
 def test_json_round_trip_and_optional_fields():
-    t = cal_event(course=980001, activity=9900001, location='A 1', paul_course_number='L.999.00001',
+    t = event(course=980001, activity=9900001, location='A 1', paul_course_number='L.999.00001',
                caveats=frozenset({Caveat.ID_PROVISIONAL}), related='paul:exam:42',
                scope='general', url='https://example.org/')
     assert from_json(to_json([t])) == (t,)
-    assert 'location' not in to_json([cal_event()])['events'][0]
+    assert 'location' not in to_json([event()])['events'][0]
 
 
 @pytest.mark.parametrize('kwargs', [dict(id='paul:session:1'), dict(subsources=frozenset()),
@@ -30,7 +30,7 @@ def test_json_round_trip_and_optional_fields():
     dict(fetched=datetime(2026, 1, 1)), dict(course=True)])
 def test_invariants(kwargs):
     with pytest.raises(ValueError):
-        cal_event(**kwargs)
+        event(**kwargs)
 
 
 @pytest.mark.parametrize('change', [dict(fremd=1), dict(location=None), dict(binding=1),
@@ -39,15 +39,15 @@ def test_invariants(kwargs):
     dict(time={'kind':'time-point','start':'2027-03-28T02:30:00+01:00'}),
     dict(time={'kind':'date','start':'2026-11-08','end':'2026-11-07'})])
 def test_json_strict(change):
-    j = to_json([cal_event()])
+    j = to_json([event()])
     j['events'][0].update(change)
     with pytest.raises(ValueError):
         from_json(j)
 
 
 def test_fold_round_trip_stays_distinguishable():
-    a = cal_event(time=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN), ambiguous=True))
-    b = cal_event(id='panda:event:9000002', time=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN, fold=1)))
+    a = event(time=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN), ambiguous=True))
+    b = event(id='panda:event:9000002', time=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN, fold=1)))
     assert a.time != b.time
     result = from_json(to_json([b, a]))
     assert [x.time.start.isoformat() for x in result] == ['2026-10-25T02:30:00+02:00', '2026-10-25T02:30:00+01:00']
@@ -60,14 +60,14 @@ def test_unknown_and_json_duplicates():
     with pytest.raises(ValueError):
         Unknown('')
     with pytest.raises(ValueError):
-        from_json({'version':1, 'events':to_json([cal_event()])['events'] * 2})
+        from_json({'version':1, 'events':to_json([event()])['events'] * 2})
     with pytest.raises(ValueError):
         from_json({'version':True, 'events':[]})
 
 
 def test_version_2_with_english_keys_and_version_1_rejected():
     """RD10 (plan readability §3.5): version 2, English fields and values; version 1 only for the migration."""
-    t = cal_event(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR}), scope='general', location='H1', course=980011,
+    t = event(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR}), scope='general', location='H1', course=980011,
                   paul_course_number='L.999.00001', activity=9900001)
     payload = to_json([t])
     assert set(payload) == {'version', 'events'} and payload['version'] == 2
