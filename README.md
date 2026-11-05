@@ -502,7 +502,7 @@ Ein Mensch liest `data/` per Syncthing auf Windows, Android, Linux und Mac (D69)
 Quell-IDs; die Zuordnung Quell-ID → Pfad steht im Manifest in `state/state.json` (spec §4):
 
 ```
-data/<semester>/general/events.json  timetable.json
+data/<semester>/general/events.json  events.md  timetable.json
 data/<semester>/<kursname>/instructions.md  events.json  events.md  grades.md
 data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
 data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/

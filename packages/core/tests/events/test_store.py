@@ -184,3 +184,27 @@ def test_state_before_data_and_error_stops_data(tmp_path,monkeypatch):
     with pytest.raises(OSError):
         write(storage,register,'course-980001',path,[event(title='Noch neuer')])
     assert path.read_bytes()==before
+
+
+def test_general_events_md_beside_events_json(tmp_path):
+    """D91: writing general-<semester> also writes events.md in the order of events.json; empty removes it."""
+    storage,register,_,_ = storage_for(tmp_path)
+    path = tmp_path/'data/WS2026-27/general/events.json'
+    later = event(id='panda:event:9000002',title='Später',course=None,activity=None)
+    earlier = event(title='Früher',course=None,activity=None,
+                    time=replace(event().time,start=event().time.start.replace(day=1)))
+    write(storage,register,'general-WS2026-27',path,[later,earlier])
+    lines = (path.parent/'events.md').read_text().splitlines()
+    assert lines[0] == '# Termine – Allgemein WS2026-27'
+    assert [l.split(' | ')[1] for l in lines[4:]] == ['Früher','Später']
+    write(storage,register,'general-WS2026-27',path,[])
+    assert not (path.parent/'events.md').exists() and path.exists()
+
+
+@pytest.mark.parametrize('entry_key, folder', [('course-980001','kurs'), ('timetable-WS2026-27','general')])
+def test_no_events_md_from_store_for_courses_and_timetable(tmp_path, entry_key, folder):
+    """Course events.md stays with the PANDA events step (§6.4); timetable.json gets no readable copy (D91)."""
+    storage,register,_,_ = storage_for(tmp_path)
+    path = tmp_path/f'data/WS2026-27/{folder}/'/('timetable.json' if entry_key.startswith('timetable') else 'events.json')
+    write(storage,register,entry_key,path,[event()])
+    assert not (path.parent/'events.md').exists()

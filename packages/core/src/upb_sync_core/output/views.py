@@ -128,6 +128,17 @@ def events_md(fullname, events, activity_names) -> str | None:
     return f'# Termine – {fullname}\n\n' + '\n'.join(lines) + '\n'
 
 
+def general_events_md(semester, events) -> str | None:
+    """`events.md` of `general/` (D91): like §6.4, without the activity column (no activity there)."""
+    if not events:
+        return None
+    lines = ['| Wann | Was | Art |', '|---|---|---|']
+    for e in events:
+        lines.append(f'| {_cell(when(e.time) + notes(e))} | {_cell(e.title)} | '
+                     f'{_cell(EVENT_TYPES.get(str(e.type), "Termin"))} |')
+    return f'# Termine – Allgemein {semester}\n\n' + '\n'.join(lines) + '\n'
+
+
 def _grade_row(item, url) -> str:
     values = item.get('values', {})
     show = lambda v: '–' if v == '-' else _cell(v or '')

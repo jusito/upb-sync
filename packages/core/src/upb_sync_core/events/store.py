@@ -4,9 +4,10 @@ import json
 import re
 from dataclasses import dataclass, replace
 
-from upb_sync_core.output import links
+from upb_sync_core.output import links, views
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.events.model import Event, from_json, to_json
+from upb_sync_core.events.times import sort_key
 
 
 @dataclass(frozen=True)
@@ -60,3 +61,7 @@ def write(storage, register, entry_key, path, events):
         storage._check_names(*parts)
         if not destination.exists() or destination.read_bytes() != unparsed:
             storage.write_json(destination,payload)
+    if entry_key.startswith('general-'):
+        # Readable copy beside events.json, with the same completeness (D91, plan readability §6.4).
+        text = views.general_events_md(entry_key.removeprefix('general-'),sorted(clean,key=sort_key))
+        storage.put(path.with_name('events.md'),None if text is None else text.encode())

@@ -155,7 +155,7 @@ Beschriftungen in erzeugten Markdown-Dateien deutsch (D89).
 
 ```
 data/<semester>/                            z. B. WS2026-27, SS2027
-  general/events.json  timetable.json       Semester, Regeln, PAUL-Prüfungen; PAUL-Sitzungen
+  general/events.json  events.md  timetable.json   Semester, Regeln, PAUL-Prüfungen (Lesefassung D91); PAUL-Sitzungen
   <kursname>/
     instructions.md  events.json  events.md  grades.md
     announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
@@ -201,7 +201,7 @@ logs/  state/                               state/state.json mit Manifest
   Eine Aktivität hat höchstens eine `instructions.md` (Titel, Art, Link „In PANDA öffnen“, Fristen aus
   `events.json`, Bewertung, Abgabestatus, Beschreibung ohne PANDA-Bedienelemente wie Abschlussbedingungen). Der
   Kurs hat `instructions.md` (Kursname, Link, Abschnittstexte und Labels), `events.md` (alle Termine aus
-  `events.json` als Tabelle) und `grades.md` (Bewertungsübersicht P13 als Tabelle, ohne Menütext; jede nicht mehr
+  `events.json` als Tabelle; ebenso `general/events.md` ohne Spalte „Aktivität“, D91) und `grades.md` (Bewertungsübersicht P13 als Tabelle, ohne Menütext; jede nicht mehr
   angezeigte Zeile, auch Kategorien, manuelle und berechnete Aspekte, bleibt samt Feedback nach D40). Keine leeren Markdown-Dateien: Leer ist, was nach Entfernen von
   Leerraum und Überschriften nichts enthält; der erzeugte Rahmen (Titel, Art, Link) zählt nicht. Wird eine
   erzeugte Datei leer, entfernt sie ein vollständiger Lauf des Kurses; `feedback.md` bleibt nach D40. Eine

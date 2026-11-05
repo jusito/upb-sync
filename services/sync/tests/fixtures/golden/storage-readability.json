@@ -32,6 +32,7 @@
    "WS2026-27/Beispielkurs/instructions.md",
    "WS2026-27/general",
    "WS2026-27/general/events.json",
+   "WS2026-27/general/events.md",
    "unassigned",
    "unassigned/Zweiter Kurs",
    "unassigned/Zweiter Kurs/01 Abschnitt",
@@ -541,9 +542,11 @@
    "SS2027",
    "SS2027/general",
    "SS2027/general/events.json",
+   "SS2027/general/events.md",
    "WS2026-27",
    "WS2026-27/general",
    "WS2026-27/general/events.json",
+   "WS2026-27/general/events.md",
    "WS2026-27/general/timetable.json"
   ],
   "events": {

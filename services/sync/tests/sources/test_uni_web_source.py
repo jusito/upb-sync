@@ -113,3 +113,12 @@ def test_kw_summer_deadline_2028_stays_nonbinding(d_environment):
     r=next(x for x in events(u,'SS2028') if x.id=='rules:SS2028:pruefung-phase-1-kw')
     assert exit_code(b)==0 and r.time.finish.isoformat()=='2028-06-28'
     assert r.source==Source.RULES and r.binding is False and r.scope=='faculty-kw'
+
+
+def test_general_events_md_written_with_events_json(d_environment):
+    """D91: the Uni-Web run writes a readable events.md beside each general/events.json."""
+    u=d_environment;prepare(u);run(u)
+    for sem in ('WS2026-27','SS2027'):
+        text=(u.storage.root/f'data/{sem}/general/events.md').read_text()
+        assert text.startswith(f'# Termine – Allgemein {sem}\n') and '| Vorlesungszeit |' in text
+    assert not (u.storage.root/'data/WS2026-27/general/timetable.md').exists()
