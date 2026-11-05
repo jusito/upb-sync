@@ -577,3 +577,150 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 | D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync entfernt sie unter der Ablagesperre | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
 
 - Offen: O16, O19, O22 (Live-Check).
+
+## Abschluss
+
+### Auftrag
+
+Nutzerentscheidungen vom 2026-11-05 (D153–D159, Zitate in decisions.md) nach diesem Plan, Schritte 1–10, Tests
+UD1–UD22; provisorische Annahmen nach §12 jeweils Option A. Umgesetzt ab Plan-Commit `82fcfca` (Spec-Paket
+`user-decisions-spec`, gemergt in `6ef1512`). Auftrag des Root: Test zuerst mit Rot/Grün je Schritt, systematische
+Fehlerinjektion an jedem Kill-Punkt jedes Löschens und Verschiebens (Review-Medienordner, Arbeitsdatei und Übernahme
+nach `data/`, Aufräumen der `.tmp-`), Policy-Tests für P12 → P7, Docker-Abnahme nach dem Muster des Kalender-Harness.
+
+### Basis und Commits
+
+Basis `6ef1512` (`pkg/user-decisions/start`, leichter Tag), Branch `feat/user-decisions`.
+
+| Commit | Schritt | Inhalt |
+|---|---|---|
+| `057a385` | 1 | `feat(net)`: P7 aus P12 (`FromReview`, zweite P7-Zeile), UD1, UD2 |
+| `91c72f0` | 2 | `feat(panda)`: Review nur bei Änderung (`review_phase.py`, Manifest-Felder), UD3–UD5 |
+| `33c893a` | 3 | `feat(panda)`: Review-Dateien in `review-<k>/`, UD6–UD8, UD15, Kill-Matrix |
+| `918ee6d` | 4 | `refactor(storage)!`: `submissions/` entfernt, UD9, UD10, UD12, UD16 |
+| `6dc9586` | 5 | `fix(panda)`: `online-text.md` wie jede erzeugte Datei, UD11 |
+| `d85b150` | 6 | `revert`: Umstiegssperren aus D77 entfernt, UD14 |
+| `b204350` | 7 | `refactor!`: kein Dry-run, UD17 |
+| `80a868b` | 8 | `feat(encode-videos)!`: Arbeitsdatei unter `state/`, UD18–UD22, Kill-Matrix |
+| `a3901ff` | 9 | `docs`: README, D160, Logwerte (UD13) |
+| (dieser) | 10 | `docs(user-decisions)`: Abschluss |
+
+### Abnahme (beobachtet)
+
+Rot wurde je Schritt vor der Umsetzung gemessen (Schritte 2 und 3 zusätzlich mit den neuen Tests gegen den
+Code des Vorschritts in einem Wegwerf-Worktree).
+
+| Schritt | Rot | Grün |
+|---|---|---|
+| Basis | – | Suite 3257 passed (262 s) |
+| 1 | `packages/core/tests/net`: 689 failed, 253 passed (`check()` kennt `review` nicht) | net + Policy: 943 passed |
+| 2 | Phase: Sammelfehler (Modul fehlt); `test_run_panda.py`, `test_manifest.py`: 26 failed, 87 passed | panda, storage, net, contract docs: 1543 passed |
+| 3 | 11 failed, 6 errors, 178 passed (Leser, Ablage, Kill-Datei) | Kill-Datei 10 passed (437 s); Bereich 2309 passed |
+| 4 | UD9/UD10/UD12: 5 failed, 1 passed; Vollauf mit Abgabeordner: 1 failed | Suite ohne Review-Kill-Datei 3409 passed |
+| 5 | UD11: 2 failed, 1 passed | panda: 283 passed |
+| 6 | UD14: 7 failed | Suite ohne Review-Kill-Datei 3407 passed |
+| 7 | UD17: 8 failed | Suite ohne Review-Kill-Datei 3393 passed |
+| 8 | UD18–UD22 und Aufräumen: 19 failed, 5 passed | Suite ohne Review-Kill-Datei 3408 passed; Kodier-Kill-Datei 4 passed |
+| 9 | Logwerte sofort grün (Prüfer kennt das Muster) | contract docs, layout, log: 73 passed |
+
+Endstand auf `a3901ff`: volle Suite **3419 passed in 801 s** (mit beiden Kill-Matrizen). `rename_to_english.py
+check` 0 Befunde, `check-contracts` 0 Befunde, `uv lock --offline --check` ohne Änderung, `git diff --check` sauber.
+Die Suite ist um rund 9 min länger; davon tragen die Review-Kill-Matrix gut 7 min und die Kodier-Matrix wenige
+Sekunden. Den größten Teil der Laufzeit kostet `SecretRegister.contains` (Profil), das Paket `secret-check-speed`
+verkürzt sie.
+
+**Fehlerinjektion** (`tests/helpers/kills.py`): Jede mutierende Dateioperation des Moduls
+`upb_sync_core.storage.storage` (anlegen/öffnen zum Schreiben, `write`, `fsync`, `ftruncate`, `os.replace`,
+`RENAME_NOREPLACE`, `unlink` auch über `Path.unlink`, `mkdir`, `rmdir`, `rmtree`) ist ein nummerierter Punkt. Ein Kill
+lässt danach nichts mehr auf die Platte (auch keine Aufräumpfade); `torn` schreibt die Hälfte; `OSError` wirkt einmal.
+
+| Bereich | Punkte | Fälle | Prüfung nach dem Fall | Ergebnis |
+|---|---|---|---|---|
+| Review-Medien (UD7): Download, Ersetzen, Löschen in `review-1/`, State-Speichern, `rmdir` | 134 (44 write, 40 fsync, 22 create, 18 rename, 9 unlink, 1 rmdir) | Kill an jedem Punkt, torn an jedem `write`, `OSError` EACCES/ENOSPC/EIO an jedem Punkt: 580 | jede Datei in `review-1/` eine vollständige alte oder neue Fassung, `review-1.md` alt oder neu (nach Fehler vollständig mit kanonischem Link); nach Aufräumen der `.tmp-` und einem sauberen Lauf exakt der Stand ohne Kill (`data/` ohne `.tmp-`, Manifest-Eintrag, Dateieinträge) | 0 Befunde |
+| Review-Medien, echter SIGKILL | 2 Phasen | vor `os.replace` einer Review-Datei, nach dem Löschen einer entfallenen | nach Aufräumen und zwei Läufen = Referenz | grün |
+| Umzug mit `review-<k>.md` und `review-<k>/` (UD8) | je Szenario alle Umbenennungen, Saves, Journal | 7 Szenarien | nach zwei Läufen = Lauf ohne Kill | grün |
+| Kodierauftrag (UD18): Arbeitsdatei, Dienststand, Kopie nach `.tmp-` neben dem Ziel, `fsync`, `os.replace`, State-Commit, Löschen von Rohdatei und Arbeitsdatei | 32 (12 write, 8 fsync, 5 create, 4 rename, 2 unlink, 1 mkdir) | Kill, torn, `OSError` ×3: 140 | Ziel alt oder neu vollständig, nie halb; Neustart: keine `ffmpeg-*.mp4`; Auftrag fertig wie ohne Kill; danach keine `.tmp-` in `data/` | 0 Befunde; an 2 Punkten (nach dem Commit: `fsync`, `unlink` der Rohdatei) bleibt eine unreferenzierte Rohdatei, siehe unten |
+| Kodierauftrag, echter SIGKILL | 3 Phasen | während `ffmpeg` schreibt (Ersatz schreibt halb und hängt), während der Kopie, nach `os.replace` | Neustart und nächster Sync = Referenz | grün |
+| Aufräumen `.tmp-<8 hex>` (UD20) und Arbeitsreste | Einzelfälle | Muster, Symlink, Ordner, Großbuchstaben, 9 Hex, Endung, `.stignore`, `OSError` | nur reguläre Dateien mit genau dem Muster | grün |
+
+### Docker-Abnahme
+
+Auf `a3901ff` mit einem Wegwerf-Harness (`.local/agents/scratch/user-decisions/docker_acceptance.py`, nicht
+versioniert): `git clone --no-hardlinks` in `/tmp`, eigenes Compose-Projekt `upbudaccept<hex>`, Wegwerf-Tags für
+jedes gebaute Image (Abbruch, falls ein Dienst ein Produktions-Tag nutzen würde), nur projekteigene Volumes, kein
+Bind-Mount, `sync` mit `network_mode: none`, synthetische `.env` und Eingaben. Ergebnis: **32 passed, 0 failed**
+(Lauf `upbudaccept56436512`); danach 0 Container, 0 Volumes, 0 Images des Projekts übrig.
+
+- Build aller fünf Dienst-Images mit Wegwerf-Tags: Exit 0.
+- `docker compose config`: 0 Treffer für `submissions`, die zwei alten Auswahlvariablen aus D77, `SYNC_DRY_RUN`,
+  `VIDEO_MAX_MIB`; Volumes genau `data`, `logs`, `state`.
+- `initialize-storage` mit drei frischen Volumes: Exit 0, genau drei Volumes.
+- `docker run --rm <sync-Image> --help`: Exit 0, ohne `--dry-run` und ohne `submissions`.
+- Wurzel mit `submissions/` und altem Abgabe-Wurzelordner (je Dateien, schreibgeschützter Ordner, Symlink; zwei
+  zusätzliche Projekt-Volumes): Sync-Lauf Exit 1 (Netz gesperrt, erwartet), kein Exit 4; alle 12 Einträge mit Namen,
+  Modus, mtime und Bytes unverändert.
+- `encode-videos` (Root-Dateisystem schreibgeschützt, getrennte Volumes `data` und `state`) kodiert einen
+  synthetischen 120-s-Auftrag: die Deskriptoren des laufenden `ffmpeg` unter der Wurzel zeigen nur auf
+  `state/encoding-work/ffmpeg-*.mp4` und die Rohdatei, nie auf `data/`; Übernahme nach `data/` (≈ 25 MB); danach keine
+  Arbeitsdatei und keine `.tmp-` mehr.
+- `docker kill` während `ffmpeg` schreibt: die Arbeitsdatei bleibt liegen; nach `up -d` ist sie weg, der Auftrag wird
+  fertig.
+- `docker kill` während der Übernahme (Testhaken im echten Dienstcode pausiert nach dem ersten Stück in
+  `.tmp-<8 hex>`): nach dem Neustart ist der Auftrag fertig, keine Arbeitsdatei; die `.tmp-` liegt bis zum nächsten
+  Sync in `data/`; der nächste Sync entfernt sie (`step=temp_cleanup`, `count` 1), 0 Netzantworten.
+
+Ein erster Lauf (`upbudaccept197bc0fd`) hatte 4 FAIL durch Fehler im Harness (Sonde in einem fremden Container sah
+die Prozesse von `encode-videos` nicht; falsche erwartete Eintragszahl 10 statt 12); nach der Korrektur der zweite
+Lauf wie oben.
+
+### Abweichungen und Ausformungen
+
+- **D160 (provisorisch, Root-Annahme):** Ein neu geladenes Review erhält `sha256` erst, wenn alle genannten Dateien
+  bestätigt sind und `review-<k>/` aufgeräumt ist; bis dahin gilt es als geändert, und der nächste Lauf lädt es neu
+  (ein weiterer `attempt_reviewed` je Lauf, solange ein Download scheitert). Sonst würde eine gescheiterte Datei nie
+  nachgeholt. Deckt auch Abbruch und Fehler zwischen Schreiben und Aufräumen ab.
+- **Symlink am Pfad eines Review-Dateieintrags (UD7, F7):** Der Plan erwartet „Eintrag entfällt, `not_regular`“. Ein
+  Symlink an einem verfolgten Pfad stoppt aber schon vorher alle Downloads des Kurses (bestehende Regel: Symlinks
+  in verfolgten Pfaden sind `path_invalid`, `media/sync.py` `_index`). Folge: Nichts wird verfolgt oder gelöscht,
+  Ziel unberührt, der Eintrag bleibt, der Kurs ist unvollständig, bis der Nutzer den Link entfernt. Für einen
+  Ordner am Pfad gilt die Planregel (Eintrag entfällt, `not_regular`). Der Test hält beides fest.
+- **Umbenannter Test:** Ein Review wird nicht neu geladen, nur weil der Test umbenannt wurde (kein Auslöser nach
+  D155); die Überschrift von `review-<k>.md` behält den Namen des letzten Ladens. README nennt das.
+- **`state_full` nach `ffmpeg`:** gilt für jedes `ffmpeg_error` bei weniger als 256 MiB frei, auch für eine
+  ungültige Ausgabe mit Exit 0 (gleicher Fehlercode, eine abgeschnittene Ausgabe bei vollem Platz ist dort
+  wahrscheinlich). Plan: „Exit ≠ 0“.
+- **`temp_cleanup`** wird nur bei `count > 0` geloggt. **`state_full`** loggt als `step=job_retry`.
+- **Katalog und F-Bericht in spec §7.3** änderten sich in den Schritten 4, 6, 7 und 8 statt in Schritt 9, weil EC4
+  sie gegen den Code prüft. Zahl im Titel 129 → 124.
+- **Tests in eigenen Dateien:** Kill-Matrizen in `test_review_media_kills.py` (wie geplant) und
+  `services/encode-videos/tests/test_work_file_kills.py` (Plan: in `test_encoding_service.py`); `test_memfd.py` ist
+  durch `packages/core/tests/media/test_work_file.py` ersetzt. Der Test-Server setzt `Date` jetzt über
+  `Testserver.date` (eigene Route gewinnt); `PandaScenario` kennt `activity_dates`, `grade_cells` und `feedback`; der
+  Ersatz-`ffmpeg` kennt den Modus `halb` und `running()`.
+- **Golden** `storage-readability.json` mit `GOLDEN_WRITE=1` neu geschrieben (UD16): `submissions` weg,
+  `review-1/skizze.png` und die Review-Felder dazu, sonst unverändert.
+- **`english_words.toml`:** neue englische Wörter in einer eigenen Zeile am Ende der Liste (Konflikt mit
+  `perf/secret-check-speed` löst der Root bei der Integration).
+- **Gefundene Fehler außerhalb des Pakets** (in `.local/agents/bugs.md`): (1) „Schließt:“ auf der Kursseite wird nie
+  erkannt (`casefold()` macht aus ß ss; `review_phase` liest das Label deshalb mit `lower()`, die Integrationstests
+  nutzen „Geschlossen:“); (2) eine Rohdatei bleibt unreferenziert liegen, wenn der Kodierdienst nach dem
+  State-Commit und vor dem Löschen der Rohdatei stirbt (besteht seit Medien-zweistufig; die Matrix prüft, dass es nur
+  diese zwei Punkte sind).
+
+### Provisorische Annahmen (nachträglich beim Nutzer zu bestätigen)
+
+D154 (5), D155 (i)–(iv), D156 (a) und (b), D158 (Lesart), D159 (a)–(d) jeweils Option A aus §12; neu D160.
+
+### Nutzerentscheidungen
+
+D153–D159 (2026-11-05). Keine neue Rückfrage während der Umsetzung.
+
+### Live-Check und Aufräumen durch den Nutzer
+
+L1′, L2′, L3 und das Aufräumen der Volumes `upb-sync_submissions` (und des alten Abgabe-Volumes aus D130) stehen im
+README („Test-Reviews und eigene Abgaben“, „Aufräumen nach dem Update“). Der erste Lauf nach dem Update lädt jedes
+vorhandene Review einmal (R3).
+
+### Review-Runden
+
+ausstehend
