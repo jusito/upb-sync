@@ -169,12 +169,17 @@ def _current(u, state, kind, key, wish, letter):
     entry = state.manifest[kind].get(str(key))
     if entry is not None and (root / entry["path"]).is_dir() and not (root / entry["path"]).is_symlink():
         return root / entry["path"]
+    found = None
     tmp = wish.parent / f"{MOVE_PREFIX}{letter}{key}"
     if tmp.is_dir() and not tmp.is_symlink():
-        return tmp
-    if wish.is_dir() and not wish.is_symlink() and _holder(state.manifest, _rel(root, wish)) in (None, (kind, str(key))):
-        return wish
-    return None
+        found = tmp
+    elif wish.is_dir() and not wish.is_symlink() and \
+            _holder(state.manifest, _rel(root, wish)) in (None, (kind, str(key))):
+        found = wish
+    if found is not None and entry is not None:
+        # The folder moved, but a hard kill lost the state save: the old paths below follow now (review F7).
+        _carry(u, state, root / entry["path"], found)
+    return found
 
 
 def place(u, state, course, destinations) -> None:

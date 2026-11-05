@@ -476,3 +476,27 @@ def test_course_page_text_is_not_repeated_in_another_rendering(panda):
                           '<p>Anderer Hinweis</p></div></li></li>', 'html.parser')
     p, _ = run(u, State(), structure(), pages=pages, soup=other)
     assert 'Anderer Hinweis' in (p.activities[9900001] / 'instructions.md').read_text()
+
+
+@pytest.mark.parametrize("killed_after", ["phase1", "phase2"])
+def test_hard_kill_after_a_move_recovers_the_carried_paths(panda, killed_after):
+    """Review F7: the folder already moved, but state.json still names the old paths (no save after SIGKILL).
+    The next run finds the folder (temporary name or wish path) and carries every path below it."""
+    u, _ = panda
+    root = u.storage.root
+    state = State()
+    p, _ = run(u, state, structure())
+    file = p.activities[9900001] / 'geladen.pdf'
+    file.write_bytes(b'Geladen')
+    state.files.append(FileEntry('/pluginfile.php/960001/mod_assign/intro/0/geladen.pdf', None, 7, None,
+                                 hashlib.sha256(b'Geladen').hexdigest(), file.relative_to(root).as_posix()))
+    status.save(u.storage, state)
+    renamed = CourseEntry(980011, COURSE.shortname, 'L.999.00001 Kurs neu', 0, True)
+    wish = root / 'data' / SEM / 'Kurs neu'
+    os.rename(p.course, wish.parent / '.tmp-move-c980011' if killed_after == 'phase1' else wish)
+    p2, _ = run(u, status.load(u.storage), structure(), course=renamed)
+    s = status.load(u.storage)
+    assert p2.course == wish and (wish / '01 Abschnitt' / '01 Aufgabe' / 'geladen.pdf').read_bytes() == b'Geladen'
+    assert s.files[0].local_path == (p2.activities[9900001] / 'geladen.pdf').relative_to(root).as_posix()
+    assert s.manifest['activities']['9900001']['path'] == p2.activities[9900001].relative_to(root).as_posix()
+    assert not list(wish.parent.glob('.tmp-move-*'))
