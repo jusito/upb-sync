@@ -17,9 +17,9 @@ from upb_sync_core.output.log import tame_libraries
 from upb_sync_core.net.response import Reply, ResponseTooLarge, ReplyWithheld, NetError
 from upb_sync_core.net.client import PolicyRejected
 
-_ACTIVE = ContextVar("panda_ytdlp_aktiv", default=False)
-_TRANSPORT = ContextVar("panda_ytdlp_transport", default=False)
-_PROBE = ContextVar("panda_ytdlp_probe", default=False)
+_ACTIVE = ContextVar("upb_sync_ytdlp_active", default=False)
+_TRANSPORT = ContextVar("upb_sync_ytdlp_transport", default=False)
+_PROBE = ContextVar("upb_sync_ytdlp_probe", default=False)
 _INSTALLED = False
 
 

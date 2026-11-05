@@ -32,7 +32,8 @@ def test_every_service_folder_has_image_ignore_file_and_compose_file():
 OLD_ENV = ("PANDA_SOURCE", "PANDA_DRY_RUN", "PANDA_VIDEO_MAX_MIB", "PANDA_ROOT", "PANDA_RUN_ID", "PANDA_CREDENTIALS_FILE",
            "PANDA_CREDENTIALS_FORMAT")
 OLD_NAMES = ("panda_sync", "panda-sync", "panda-start", "panda-live-check", "panda_data", "panda_logs", "panda_state",
-             "panda_submissions", "panda-ffmpeg", *OLD_ENV, "/srv/panda")
+             "panda_submissions", "panda-ffmpeg", *OLD_ENV, "/srv/panda",
+             "panda_ytdlp")  # former ContextVar names `panda_ytdlp_*` (code review RL-R7)
 EXEMPT = ("docs/decisions.md", "docs/plans/*.md", "tests/test_english_contracts.py", "tests/test_repository_layout.py",
           "scripts/dev/workspace_moves.toml", "tests/test_move_to_workspace.py")
 MARKED = ("docs/spec.md", "README.md")
@@ -58,7 +59,8 @@ def _strings(value):
 
 
 def _old(text):
-    return [name for name in OLD_NAMES if name in text]
+    """Old names in `text`, regardless of case (code review RL-R5)."""
+    return [name for name in OLD_NAMES if name.lower() in text.lower()]
 
 
 def old_name_findings(root, files):
@@ -78,14 +80,18 @@ def old_name_findings(root, files):
             found += [f"{rel}: {_old(v)}" for v in values if _old(v)]
             continue
         text = data.decode("utf-8", errors="replace")
-        inside, heading = False, ""
+        begin, heading, held = None, "", []  # held: findings inside an open range, kept if it never ends
         for number, line in enumerate(text.splitlines(), 1):
             if line.startswith("## "):
                 heading = line
             if BEGIN in line or END in line:
-                if rel not in MARKED or (rel == "README.md" and heading != "## Umstieg auf UPB Sync"):
+                misplaced = rel not in MARKED or (rel == "README.md" and heading != "## Umstieg auf UPB Sync")
+                if misplaced or (BEGIN in line) == (begin is not None):  # nested begin or end without begin
                     found.append(f"{rel}:{number}: marker")
-                inside = BEGIN in line
+                elif BEGIN in line:
+                    begin, held = number, []
+                else:
+                    begin = None
                 continue
             if OLD_MOUNT_MARKER in line:
                 in_tests = rel.startswith("tests/") or "/tests/" in rel
@@ -100,8 +106,10 @@ def old_name_findings(root, files):
                         and set(_old(line)) <= set(OLD_ENV)):
                     found.append(f"{rel}:{number}: {OLD_ENV_MARKER}")
                 continue
-            if not inside and _old(line):
-                found.append(f"{rel}:{number}: {_old(line)}")
+            if _old(line):
+                (held if begin is not None else found).append(f"{rel}:{number}: {_old(line)}")
+        if begin is not None:
+            found += [f"{rel}:{begin}: unterminated marker", *held]
     return found
 
 
@@ -129,3 +137,24 @@ def test_old_name_and_misplaced_marker_are_reported(tmp_path):
         "notes.md:2: marker", "scripts/dev/english_names.toml: ['panda_sync']",
         "services/sync/src/cli.py:1: rl8: old-env-name", "services/sync/src/cli.py:2: rl8: old-mount-path",
         "services/sync/tests/test_cli.py:2: rl8: old-env-name", "src/a.py:1: ['panda_sync']"]
+
+
+def test_unterminated_marker_is_reported_and_exempts_nothing(tmp_path):
+    """Code review RL-R5: a begin marker without end marker is a finding; the lines after it stay checked."""
+    files = {"docs/spec.md": f"{BEGIN}\npanda-start\n{END}\n{END}\n{BEGIN}\n{BEGIN}\n/srv/panda\n"}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert old_name_findings(tmp_path, sorted(files)) == [
+        "docs/spec.md:4: marker", "docs/spec.md:6: marker", "docs/spec.md:5: unterminated marker",
+        "docs/spec.md:7: ['/srv/panda']"]
+
+
+def test_old_names_match_case_insensitively(tmp_path):
+    """Code review RL-R5 and RL-R7: case does not hide an old name; former internal names count too."""
+    files = {"a.py": "X = 'Panda-Sync'\nY = 'PANDA_SYNC'\nZ = '/SRV/PANDA'\nW = 'panda_source'\n"
+                     "V = ContextVar('panda_ytdlp_aktiv')\nU = 'panda_routes'\n"}
+    (tmp_path / "a.py").write_text(files["a.py"], encoding="utf-8")
+    assert old_name_findings(tmp_path, ["a.py"]) == [
+        "a.py:1: ['panda-sync']", "a.py:2: ['panda_sync']", "a.py:3: ['/srv/panda']", "a.py:4: ['PANDA_SOURCE']",
+        "a.py:5: ['panda_ytdlp']"]

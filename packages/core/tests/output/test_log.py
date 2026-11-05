@@ -148,7 +148,7 @@ def test_contract_names_ec7(tmp_path, register, stderr):
 
     log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
     log.event(level="error", error=ErrorCode.INVALID_CALL)
-    log.event(level="warning", step="check_env", comparison="panda_source")
+    log.event(level="warning", step="check_env", comparison="sync_source")
     log.event(step="net_completion", source="panda", metric="requests", value=1, count=0, rule="P1",
               method="GET", duration_ms=3, location="m:f")
     with pytest.raises(LogFieldInadmissible):

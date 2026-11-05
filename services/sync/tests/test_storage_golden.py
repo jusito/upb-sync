@@ -67,7 +67,7 @@ def _layout(root):
     }
 
 
-def _panda_root(net, root):
+def _root_for_panda(net, root):
     for name in ("data", "submissions", "state"):
         (root / name).mkdir(parents=True)
     credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
@@ -100,7 +100,7 @@ def _add_news_forum(scenario, routes):
 
 
 def test_storage_layout_event_values_and_state_keys_stay(net, testserver, paul_mock, tmp_path):  # noqa: F811
-    panda = _layout(_panda_root(net, tmp_path / "panda"))
+    panda = _layout(_root_for_panda(net, tmp_path / "panda"))
     (tmp_path / "d").mkdir()
     cli_run(tmp_path / "d", testserver, "paul")
     cli_run(tmp_path / "d", testserver, "uni-web")
