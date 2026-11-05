@@ -882,6 +882,19 @@ Keine. F20, F22 und F23 hat der Nutzer am 2026-11-04 beantwortet (D130–D132), 
   dem Einlesen der Argumente, im Kodierdienst nach der Argument- und `VIDEO_MAX_MIB`-Prüfung.
 - Keine dieser Annahmen ändert einen Vertrag; `docs/decisions.md` bleibt unverändert.
 
+### Integration von `main` (2026-11-05)
+
+- `main` stand inzwischen auf 05bc5e9 (Merge `quiz-submissions-spec`, nur Doku: D140–D145, spec §3.2/§4/§8/§9,
+  request-policy P12 und Q, Pläne `quiz-submissions.md` und `quiz-submissions-spec.md`). Merge c2dfeb6
+  `chore(repo-layout): merge main into refactor/repo-layout` ohne Konflikte; `git merge-base --is-ancestor main
+  HEAD` → 0.
+- RL8 nach dem Merge: keine Fundstelle; die neuen Texte in spec, request-policy und intent nennen keinen alten
+  Namen und keinen alten Pfad. Der Plan `quiz-submissions.md` verwendet schon die Namen nach repo-layout (sein
+  „Namensstand“); kein Folge-Commit nötig.
+- Prüfungen auf c2dfeb6: Suite 2488 passed in 173 s; `uv lock --offline --check` → 0; `check-contracts` → 0 findings;
+  `git diff --check 5f7baa7 HEAD` → 0. Der Merge ändert weder Dockerfiles noch Compose-Dateien noch Code; keine neue
+  Docker-Abnahme.
+
 ### Nutzerentscheidungen
 
 D120–D134 (Plan-Kopf); keine neuen.
