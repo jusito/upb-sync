@@ -5,6 +5,7 @@ elements through renames that never replace (§5.4); unchanged bytes are not rew
 """
 
 import os
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -344,7 +345,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         course_text = md(views.clean_description(str(node), a.name)) if node else ''
         if views.is_empty(description):
             description = course_text
-        elif not views.is_empty(course_text) and course_text.strip() not in description:
+        elif not views.is_empty(course_text) and _plain(course_text) not in _plain(description):
             description = description.strip() + '\n\n' + course_text  # no detail is lost (review R3)
         texts.append(ActivityText(dir/INSTRUCTIONS, a.id, replace_links(a.name, u.register), a.module,
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
@@ -384,6 +385,13 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         put(u.storage, dir/INSTRUCTIONS, None)  # sections get no file of their own (§6.3)
     _submissions(u, state, course, semester, structure)
     return tuple(links), tuple(texts)
+
+
+def _plain(markdown_text: str) -> str:
+    """Text for the comparison of D146: without Markdown formatting, case and whitespace differences (F6)."""
+    text = re.sub(r"\]\([^)]*\)", "]", markdown_text)
+    text = re.sub(r"[*_`#>\[\]|-]", " ", text)
+    return " ".join(text.casefold().split())
 
 
 def put(storage, path, content) -> None:

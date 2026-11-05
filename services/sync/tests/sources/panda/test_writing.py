@@ -459,3 +459,20 @@ def test_grades_md_and_keeping_rows_p13_no_longer_shows(panda):
     state.manifest['grade_items']['980011'] = {}
     _grade_run(u, state, only)
     assert not (p.course / 'grades.md').exists()
+
+
+def test_course_page_text_is_not_repeated_in_another_rendering(panda):
+    """Review F6 (D146): the course page text is only appended when it is not already in the page text,
+    compared without whitespace and Markdown formatting."""
+    u, _ = panda
+    soup = BeautifulSoup('<li class="section" data-id="970001"><li id="module-9900001"><div class="activity-altcontent">'
+                         '<p>Wichtig:  Abgabe bis<br>Freitag.</p></div></li></li>', 'html.parser')
+    pages = {9900001: ActivityPage('<p><strong>Wichtig:</strong> Abgabe <em>bis</em> Freitag.</p><p>Details</p>',
+                                   assignment_page=True)}
+    p, _ = run(u, State(), structure(), pages=pages, soup=soup)
+    text = (p.activities[9900001] / 'instructions.md').read_text()
+    assert text.count('Freitag') == 1 and 'Details' in text
+    other = BeautifulSoup('<li class="section" data-id="970001"><li id="module-9900001"><div class="activity-altcontent">'
+                          '<p>Anderer Hinweis</p></div></li></li>', 'html.parser')
+    p, _ = run(u, State(), structure(), pages=pages, soup=other)
+    assert 'Anderer Hinweis' in (p.activities[9900001] / 'instructions.md').read_text()
