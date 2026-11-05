@@ -164,7 +164,7 @@ def _bin(tmp_path_factory):
     return {"PATH": f"{directory}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}"}
 
 
-def test_panda_start_ends_with_the_same_code(root, testserver, tmp_path_factory):
+def test_upb_sync_start_ends_with_the_same_code(root, testserver, tmp_path_factory):
     _route(testserver, slow=True)
     process = _start(["upb-sync-start", "--source", "uni-web"], root, testserver, **_bin(tmp_path_factory))
     assert testserver.paused.wait(20)
