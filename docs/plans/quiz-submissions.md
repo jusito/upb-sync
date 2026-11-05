@@ -458,6 +458,9 @@ Dieser Abschluss steht im nächsten Commit auf dem Branch.
   (Kopie nach `submissions/`), wie spezifiziert. Der Root legt sie dem Nutzer nachträglich vor.
 - **Neu D150 (provisorisch):** Kandidatennamen in `submissions/` vergleicht der Lauf nach NFC und Casefolding, wie
   die Geschwisterregel D81/§4.
+- **Neu D151 (provisorisch, Review-Runden 1 und 2):** Dateien in `my-submission/`, die aus keinem Abgabe-Plugin
+  stammen, entfernt ein Lauf, der die Aufgabenseite vollständig liest, vor seinen Downloads aus `data/` und
+  `state/`.
 - **Nutzerentscheidungen:** In diesem Paket wurden keine neuen eingeholt.
 
 ### Review-Runden
@@ -484,5 +487,25 @@ Nach Runde 1, beobachtet auf `a56632c`:
 Die Docker-Abnahme lief auf `cab2b83` und wurde nicht
 wiederholt; die Änderungen der Runde betreffen nur Python-Code und Doku, nicht Dockerfile, Compose oder
 Abhängigkeiten.
+
+**Runde 2** (Codereview auf `0b9d396`): Urteil „freigabefähig“. F1–F3 und F5–F8 sind behoben. F4 übernimmt der
+Root, weil der Nutzer D145 und D150 nachträglich bestätigt. Neue Befunde, alle test zuerst behoben:
+
+| Befund | Inhalt | Behebung | Rot → Grün (beobachtet) |
+|---|---|---|---|
+| F9 (medium) | `select_one('.content > .comment, .comment')` traf einen hervorgehobenen Codekommentar (`span.token.comment`) im Fragetext, der Kommentar der Lehrenden ging verloren | `a74a529`: nur `.content > .comment` | neuer Test mit Codekommentar 1 failed → `test_reviews.py` 22 passed |
+| F10 (low) | die Bereinigung von `my-submission/` lief nach `media.process`; eine eigene Datei mit dem Namen eines alten Anhangs bekam erst ein Kollisionssuffix, beide Namen landeten dauerhaft in `submissions/` | `508a602`: `drop_not_own_files` läuft vor den Downloads; `copy_submissions` löscht nichts mehr | neuer Lauftest 1 failed (Kollisionsname) → grün; `sources/panda` 218 passed |
+| F11 (low) | die neue Löschung in `data/my-submission/` war keine Entscheidung | `2e0e7a9`: D151 (provisorisch, Optionen, Grund: Garantien 4 und 5), Verweis in spec §3.2 und README | Doku |
+
+Zusatz zu F10: ein Test bricht die Bereinigung an jedem Löschen und am Speichern des Stands ab, auch zwischen dem
+Löschen und dem Speichern (3 Kill-Punkte). Danach erreicht ein neuer Prozess mit dem gespeicherten Stand den
+Referenzzustand; vor dem Abbruch entsteht keine Kopie.
+
+Nach Runde 2, beobachtet auf `2e0e7a9`:
+- volle Suite: 3236 passed in 241 s;
+- `rename_to_english.py check` 0 findings, `check-contracts` 0 findings;
+- `uv lock --offline --check` Exit 0, `git diff --check` sauber.
+
+Die Docker-Abnahme von `cab2b83` wurde nicht wiederholt; auch Runde 2 ändert nur Python-Code und Doku.
 
 Weitere Runden: ausstehend.
