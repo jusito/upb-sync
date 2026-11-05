@@ -31,7 +31,7 @@ Quellen. Weitere Läufe: `docker compose run --rm sync` (liefert den Prozesscode
 Codeaktualisierung baut derselbe Befehl mit Cache neu. Der Sync endet nach seinem Lauf, der
 Kodierdienst läuft weiter; `docker compose up` im Vordergrund endet deshalb nicht mehr von
 selbst. Ein Zeitplandienst ist noch nicht umgesetzt.
-Auch `SYNC_DRY_RUN=true` greift mit Login aufs Netz zu. Ein PANDA-Pilot benötigt die
+Jeder Lauf schreibt; einen Probelauf ohne Schreiben gibt es nicht mehr (D158). Ein PANDA-Pilot benötigt die
 vollständige Kursinventur und den globalen Kalender; die Kurs-ID begrenzt Kursinhalte.
 
 Reale Zugangsdaten nur selbst im Editor pflegen. `.env` und Sicherungen sind ignoriert
@@ -58,7 +58,7 @@ folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nic
 ## Betrieb im Detail
 
 `sync` bleibt nicht-root, mit schreibgeschütztem Root-Dateisystem, ohne Capabilities und
-mit `restart: no`. Jeder Sync, auch `--dry-run` und der F-Kindlauf, hält die Ablagesperre
+mit `restart: no`. Jeder Sync, auch der F-Kindlauf, hält die Ablagesperre
 `state/.storage.lock` vom Start bis zum Ende; ein zweiter Sync wartet höchstens 10 min und endet dann
 vor Log und Request mit Prozesscode 4 (`storage_blocked`). Die Sperre wirkt nur, wenn `state/`
 für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt (benanntes Volume oder
@@ -67,20 +67,20 @@ Bind-Mount desselben Hosts, nicht NFS/SMB).
 `encode-videos` läuft aus eigenem Image `upb-sync-encode-videos:local`, dem einzigen mit `ffmpeg`,
 nicht-root mit derselben UID/GID wie der Sync, mit
 schreibgeschütztem Root-Dateisystem, ohne Capabilities, ohne Netz (`network_mode: none`),
-ohne `.env`, Secret und Regeldatei; nur `VIDEO_MAX_MIB`, `VIDEO_PRESET` und `VIDEO_THREADS`
+ohne `.env`, Secret und Regeldatei; nur `VIDEO_PRESET` und `VIDEO_THREADS`
 kommen einzeln ins Environment (siehe Videos).
-Er sieht `data/`, `logs/` und `state/`, nie `submissions/`. Er fragt jede Minute die Warteschlange
+Er sieht `data/`, `logs/` und `state/`. Er fragt jede Minute die Warteschlange
 ab, kodiert streng nacheinander und nimmt die Ablagesperre nur für eine Übernahme; ein Sync
 wartet also höchstens so lange. `restart: unless-stopped` übersteht Daemon-Neustarts und
 respektiert ein bewusstes `docker compose stop`. Ein dauerhaft scheiternder Start (etwa
-ungültige `VIDEO_MAX_MIB`, `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
+ungültige `VIDEO_PRESET` oder `VIDEO_THREADS`) wird mit Backoff bis 1 min neu versucht und erscheint in
 `docker compose ps` als `Restarting`, ohne neue Logdatei je Versuch; der Sync meldet dann
 `encoding_service_missing` bzw. `encoding_service_silent`. Status: `docker compose ps`,
 `docker compose logs encode-videos` und die Zeile `encoding_state` im Sync-Log.
 `docker compose down` stoppt den Dienst; offene Aufträge bleiben in `state/` und werden nach
 dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` (Util-Image
 `upb-sync-util:local`) läuft als root: Er setzt
-Modus und Eigentümer der vier frischen leeren Volume-Wurzeln, niemals rekursiv.
+Modus und Eigentümer der drei frischen leeren Volume-Wurzeln, niemals rekursiv.
 Bestehende passende Wurzeln bleiben unverändert; falsche Rechte werden gemeldet.
 Standard ist UID/GID `1000:1000`; andere Werte über die optionalen `SYNC_UID`/`SYNC_GID` in `.env`.
 Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
@@ -99,15 +99,14 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
-| `/srv/upb-sync/submissions/` | Assignmentordner `<semester>/<kursname>/<aktivität>/` mit Kopien der eigenen Abgabe, nur hinzugefügt (D145); vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
-| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
 erhält sie ebenfalls; `down -v` würde sie löschen. Die Ablage bleibt consumer-unabhängig.
 
-Die erste Zeile jedes Logs nennt die Build-Kennung: `run_start` des Syncs (auch `--dry-run`) und
+Die erste Zeile jedes Logs nennt die Build-Kennung: `run_start` des Syncs und
 `service_start` des Kodierdienstes tragen `version` (Paketversion) und `commit` (Commit des Images,
 beim Build aus `.git/HEAD`, `refs/` und `packed-refs` gelesen, ohne git). Ein Build aus einem
 Git-Worktree oder ohne lesbare Git-Daten zeigt `commit=unknown`; ungespeicherte Änderungen sind nicht
@@ -167,8 +166,8 @@ Eine 200-Antwort oder ein fehlendes `Content-Range` verwirft die Spur.
 
 Vor dem ersten neuen Start die Vorlage `docs/examples/compose.override.yaml` als
 `compose.override.yaml` in den Repository-Root kopieren und die bisherige UID/GID übernehmen; Compose
-lädt die Datei automatisch, Git ignoriert sie. Das Override bindet nur die vier zuvor aus den Volumes
-exportierten Verzeichnisse `.local/export/{data,submissions,logs,state}/` in den Sync ein und `data/`,
+lädt die Datei automatisch, Git ignoriert sie. Das Override bindet nur die drei zuvor aus den Volumes
+exportierten Verzeichnisse `.local/export/{data,logs,state}/` in den Sync ein und `data/`,
 `logs/` und `state/` derselben Hostpfade in `encode-videos`. Die Ziele liegen unter `/srv/upb-sync/`.
 
 **Migration:** Ein eigenes Override braucht den Block `encode-videos` mit denselben drei Bind-Mounts.
@@ -186,8 +185,8 @@ Nach vorhandenem Image ohne Secret/Mounts Hilfe lesen:
 docker run --rm upb-sync:local --help
 ```
 
-Explizite CLI-Argumente ersetzen die Quell-/Kurs-/Dry-run-Auswahl aus `.env`.
-Die RAM-Grenze wird auch dann und im F-Kindprozess vor Requests geprüft.
+Explizite CLI-Argumente ersetzen die Quell-/Kurs-Auswahl aus `.env`.
+`SYNC_UID` und `SYNC_GID` werden auch dann und im F-Kindprozess vor Requests geprüft.
 Nach konkretem Liveauftrag (Beispiel-ID durch die beauftragte Kurs-ID ersetzen):
 
 ```sh
@@ -224,9 +223,8 @@ bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unvers
 
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
 zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
-eine länger als 10 min belegte Ablagesperre (`storage_blocked`) oder einen nicht vollzogenen
-Umstieg auf die englischen Namen (`env_renamed`, `directory_renamed`, siehe unten) oder ein altes
-Mount-Ziel eines Overrides (`old_mount_path`, siehe [Umstieg auf UPB Sync](#umstieg-auf-upb-sync)). `130` bzw. `143`
+eine länger als 10 min belegte Ablagesperre (`storage_blocked`), eine gescheiterte Umstellung
+(`migration_failed`) oder ein altes Mount-Ziel eines Overrides (`old_mount_path`, siehe [Umstieg auf UPB Sync](#umstieg-auf-upb-sync)). `130` bzw. `143`
 heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) abgebrochen (128 +
 Signalnummer, D72). Er schreibt dann `run_aborted` und `run_end` ins Log, räumt Temp-Dateien auf, gibt
 die Ablagesperre frei, wird nicht als Lauf vermerkt und löscht nichts; ein zweites Signal während des
@@ -245,8 +243,10 @@ Fehlercodes und Hilfetexte heißen englisch (D68, D75–D80); die gültigen Name
 bestehendes Deployment gilt die Umstiegsliste in
 [Plan english-contracts §5](docs/plans/english-contracts.md#5-migration-für-den-operator): Lauf
 stoppen, `.env` und eigenes Override anpassen, bauen, nur `initialize-storage` starten, ein benanntes
-Abgabe-Volume mit Inhalt kopieren, erst dann `docker compose up -d`. Ein vergessener Schritt endet vor
-jedem Request mit Exit 4 (`env_renamed` bzw. `directory_renamed`, Plan §4.2). Alte Logs bleiben als
+Abgabe-Volume mit Inhalt kopieren, erst dann `docker compose up -d`. Die Umstiegssperren dafür sind
+entfallen (D157): Die zwei alten Auswahlvariablen und ein alter Abgabeordner in der Wurzel wirken nicht mehr und
+stoppen keinen Lauf; eine vergessene alte Auswahlvariable macht aus einem Pilot still einen Gesamtlauf (wie
+D133). Alte Logs bleiben als
 Dateien liegen, der F-Bericht wertet sie nicht mehr aus. Ein Dienststand mit früheren Fehlercodes gilt
 als fehlend: Der Kodierdienst beginnt mit neuer Epoche, noch nicht gemeldete Verwerfungen erscheinen
 nicht mehr im Sync-Bericht, offene Aufträge bleiben und werden kodiert (D78).
@@ -273,9 +273,9 @@ nie gelesen und nicht migriert. Reihenfolge für ein bestehendes Deployment:
    Kodierdienst des Projekts `panda`; sonst liefen zwei Kodierdienste auf denselben
    Bind-Verzeichnissen. Nachträglich geht auch `docker compose -p panda down`.
 2. `git pull`.
-3. `.env`: `PANDA_SOURCE` → `SYNC_SOURCE`, `PANDA_DRY_RUN` → `SYNC_DRY_RUN`, `PANDA_VIDEO_MAX_MIB` →
-   `VIDEO_MAX_MIB`; `PANDA_COURSE` bleibt. Ein vergessener alter Name wird still ignoriert, es gilt der
-   Standard des neuen Namens (aus einem Pilot würde ein Gesamtlauf, aus `true` ein schreibender Lauf).
+3. `.env`: `PANDA_SOURCE` → `SYNC_SOURCE`; `PANDA_DRY_RUN` und `PANDA_VIDEO_MAX_MIB` entfallen ersatzlos
+   (D158, D159); `PANDA_COURSE` bleibt. Ein vergessener alter Name wird still ignoriert, es gilt der
+   Standard des neuen Namens (aus einem Pilot würde ein Gesamtlauf).
    `COMPOSE_PROJECT_NAME` darf nicht gesetzt sein. Eine alte Zeile
    `COMPOSE_FILE=compose.yaml:compose.bind.yaml` entfernen (`compose.bind.yaml` gibt es nicht mehr).
    **Wer sie genutzt hat, muss in Schritt 4 die Vorlage kopieren.** Ohne Override laufen `sync` und
@@ -310,11 +310,11 @@ nie gelesen und nicht migriert. Reihenfolge für ein bestehendes Deployment:
    aktuellen Compose-Datei; zeigt die Liste es, entscheidet der Nutzer selbst.
 <!-- rl8-old-names:end -->
 
-**Folgen:** Bei Bind-Mounts (Override) bleiben `data/`, `submissions/`, `logs/` und `state/` in den
+**Folgen:** Bei Bind-Mounts (Override) bleiben `data/`, `logs/` und `state/` in den
 Hostverzeichnissen; nichts geht verloren, die Kodierwarteschlange bleibt. Bei benannten Volumes sind
 die neuen Volumes leer; der nächste Sync lädt alles neu, was PANDA, PAUL und Uni-Web noch zeigen.
-Mit dem Aufräumen gehen verloren: eigene Abgaben unter `submissions/` (D13, nach der Bewertung nicht
-mehr abrufbar, D39), schon exportierte Bewertungen, Feedback und Reviews, die PANDA nicht mehr zeigt
+Mit dem Aufräumen gehen verloren: eigene Abgaben, die nach der Bewertung nicht mehr abrufbar sind
+(D39), schon exportierte Bewertungen, Feedback und Reviews, die PANDA nicht mehr zeigt
 (D40), Kurse älterer Semester mit Behalten-bis, die Kodierwarteschlange samt Rohfassungen und alte
 Logs. Der Nutzer hat dieses Risiko akzeptiert (D130). Syncthing und andere Consumer bleiben bei
 Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Stand.
@@ -324,7 +324,7 @@ Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Sta
 Der dauerhafte Dienst `calendar-sync` spiegelt alle Termine der Ablage (PANDA-Fristen und -Termine,
 Semester- und Vorlesungszeiten, An- und Abmeldefristen, PAUL-Stundenplan und -Prüfungen) in genau einen
 Kalender auf einem eigenen CalDAV-Server, z. B. Radicale (D96–D117). Er liest nur `state/state.json` und
-`state/events/`, nie `data/` oder `submissions/`, und sendet nur an den Server aus `DAV_SERVER`
+`state/events/`, nie `data/`, und sendet nur an den Server aus `DAV_SERVER`
 (request-policy §2.7). Der Kalender gehört ganz UPB Sync: Was nicht aus der Ablage stammt, löscht der
 Dienst, aber erst nach einem vollständigen Gesamtlauf des Syncs (Exit 0 ohne Quellen- oder Kursauswahl).
 Beträfe eine Löschung mindestens die Hälfte (und mindestens drei) der eigenen Einträge oder einen ganzen
@@ -452,13 +452,20 @@ sonst werden sie in AAC mit 128 kbit/s umgewandelt.
 YouTube verwendet ausschließlich die gepinnte yt-dlp-Version ohne JS-Runtime,
 Konto oder Cookies und sendet jeden Request durch die Request-Policy.
 
-`encode-videos` kodiert höchstens ein Video zugleich, in einen Arbeitsspeicherbereich (memfd),
+`encode-videos` kodiert höchstens ein Video zugleich, in eine Arbeitsdatei
+`state/encoding-work/ffmpeg-<16 Hex>.mp4` (D159; nie in `data/`, also nie von Syncthing gesehen),
 prüft die Ausgabe als MP4 und übernimmt sie unter der Ablagesperre nur, wenn Auftrag und
 SHA-256 der Rohquelle noch gelten; sonst verwirft er die Ausgabe. Danach löscht er die
-Rohdateien. `VIDEO_MAX_MIB` begrenzt eine Ausgabe (Standard 2048 MiB) und gilt im
-Kodierdienst; dessen Container braucht diese RAM-Menge plus Reserve. Zusätzlich werden die
-Rohquelle, eine temporäre Zieldatei und gegebenenfalls die alte Datei auf der Platte benötigt.
-Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
+Rohdateien und die Arbeitsdatei. Eine Größengrenze gibt es nicht mehr (`VIDEO_MAX_MIB` ist entfallen und
+wirkungslos); begrenzt ist nur der Platz: Vor jedem Start muss `state/` mindestens die Rohdateien des
+Auftrags plus 256 MiB frei haben. Auf der Platte liegen dann Rohquelle, Arbeitsdatei, eine temporäre
+Zieldatei `.tmp-<8 Hex>` neben dem Ziel in `data/` und gegebenenfalls die alte Datei. Ist zu wenig Platz frei
+(auch gemessen, wenn `ffmpeg` scheitert, bevor die Arbeitsdatei weggeht), meldet das Dienstlog
+`error=storage_write_error comparison=state_full` (Stufe `warning`, einmal je Abstandsstufe); der Auftrag wartet
+mit Abstand 1, 2, 4 … 60 min, zählt nicht als Fehlschlag und wird nie verworfen. Dann Platz in `state/`
+schaffen. Arbeitsdateien eines abgebrochenen Laufs (Absturz, `docker kill`, Stromausfall) entfernt der
+Dienst bei seinem Start; andere Einträge in `state/encoding-work/` bleiben und werden als
+`step=encoding_work_foreign` gezählt. Lange Vorlesungen können mehrere Minuten Kodierzeit brauchen.
 
 Zwei Werte in der `.env` steuern die Kodierung, nur im Kodierdienst (D64): `VIDEO_PRESET`
 (`veryslow`, Standard, kleinste Dateien, oder `medium`, deutlich schneller) und `VIDEO_THREADS`
@@ -469,7 +476,7 @@ nach `docker compose up -d` für offene und neue Aufträge; vorhandene Videos we
 Frist (600 s plus Videodauer) überschreiten; erscheint `ffmpeg_timeout` im Dienstlog, `medium` wählen.
 
 Fehler heilen automatisch (D63): Meldet `ffmpeg` selbst einen Fehler (Exit ≠ 0, Timeout,
-`video_too_large`, ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
+ungültige Ausgabe, abgelehnter Aufruf), verwirft der Dienst Auftrag und
 Rohdateien; die alte Fassung bleibt, und der nächste Sync lädt das Original neu und reiht es
 wieder ein, höchstens ein Versuch je Sync. Unterbrechungen (fremdes Signal, Absturz, Neustart)
 versucht er sofort erneut, I/O- und Übernahmefehler mit Abstand bis 60 min; nach drei
@@ -513,9 +520,9 @@ data/<semester>/general/events.json  events.md  timetable.json
 data/<semester>/<kursname>/instructions.md  events.json  events.md  grades.md
 data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
 data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/
-    instructions.md  feedback.md  my-submission/[online-text.md]  review-<k>.md  <dateien>  <aktivität>.mp4
+    instructions.md  feedback.md  my-submission/[online-text.md]  review-<k>.md  review-<k>/<dateien>
+    <dateien>  <aktivität>.mp4
 data/unassigned/<kursname>/
-submissions/<semester>/<kursname>/<aktivität>/   Kopien der eigenen Abgabe, nur hinzugefügt
 ```
 
 Jedes Segment ist auf allen vier Plattformen gültig. Pfade sind relativ zu `data/` höchstens 200
@@ -527,10 +534,20 @@ als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf ein
 zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
 wieder, große Dateien werden in der Regel nicht erneut übertragen.
 
+**Temp-Dateien und `.stignore` (D159, provisorisch):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
+Zielordner, dann umbenannt. Während des Schreibens ist diese Temp-Datei in `data/` sichtbar. Im
+Syncthing-Ordner auf dem Server eine Datei `.stignore` mit der Zeile `(?d).tmp-*` anlegen: Syncthing überträgt
+solche Dateien dann nie und darf sie löschen, wenn sie das Löschen eines Ordners blockieren. Die Ablage legt
+keine `.stignore` an (consumer-unabhängig); eine vom Nutzer angelegte `data/.stignore` liest, ändert und löscht
+kein Dienst. Bleibt nach einem harten Abbruch eine `.tmp-<8 Hex>` liegen, entfernt sie der nächste Sync zu
+Beginn unter der Ablagesperre (`step=temp_cleanup`, `count`), nur reguläre Dateien mit genau diesem Namen
+(`.tmp-` und acht kleine Hex-Zeichen), nie einem Symlink folgend. Eine eigene Datei mit genau so einem Namen
+in `data/` würde dabei mit entfernt.
+
 **Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
 (neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester), schreibt er vor der ersten Umbenennung die
 Inodes der betroffenen Ordner in diese Datei und entfernt sie, sobald `state.json` die neuen Pfade enthält. Sie
-bleibt nur nach einem harten Abbruch (z. B. `SIGKILL`, Stromausfall) liegen. Der nächste schreibende `upb-sync`-Lauf
+bleibt nur nach einem harten Abbruch (z. B. `SIGKILL`, Stromausfall) liegen. Der nächste `upb-sync`-Lauf
 stellt dann vor Zugangsdaten, Anmeldung und Quellauswahl jeden Ordner über seinen Inode wieder her, trägt die
 Pfade nach (`step=placement_recovered`) und entfernt die Datei, auch wenn nur `--source paul` oder `uni-web` läuft
 oder die Anmeldung scheitert. Solange sie besteht, übernimmt `encode-videos` keinen Auftrag und wartet mit
@@ -539,15 +556,15 @@ Exit 4), bleibt die Datei liegen und der Kodierdienst wartet weiter: Dann von Ha
 Platz in `state/` prüfen und den Lauf wiederholen; nur wenn `state.json` und `data/` nachweislich übereinstimmen,
 die Datei bei gestopptem Dienst löschen.
 
-**Umstellung eines vorhandenen Bestands (D85):** Der erste schreibende `upb-sync`-Lauf stellt einen
+**Umstellung eines vorhandenen Bestands (D85):** Der erste `upb-sync`-Lauf stellt einen
 Bestand mit `state.json` Version 1 (Layout mit ID-Suffixen) vor jeder Anmeldung und jedem Request in einem
 Schritt um: nur Umbenennen, kein Neudownload, offene Kodieraufträge bleiben. Vorher sichern:
 
 1. Kodierdienst stoppen und `state/` **zusammen mit** `data/` sichern; die Sicherung ist der einzige
    Rückweg, es gibt keinen automatischen Downgrade.
-2. `docker compose run --rm sync --dry-run` plant nur, loggt `metric=migration_operations` mit der Zahl der
-   Operationen und endet mit Exit 4 `migration_pending`; nichts wird geändert.
-3. `docker compose up -d`: Der Sync stellt um und läuft danach normal weiter. Der Kodierdienst wartet bis
+2. `docker compose up -d`: Der Sync stellt um (Log `step=migration_plan` mit `metric=migration_operations`,
+   dann `step=migration_end`) und läuft danach normal weiter. Eine Vorschau ohne Umstellung gibt es nicht
+   mehr (D158). Der Kodierdienst wartet bis
    dahin mit `step=migration_pending` und stellt seinen Dienststand selbst um (`service_state_migrated`).
 
 Die Umstellung ist nach jedem Abbruch fortsetzbar (Journal `state/migration.json`). Passt etwas nicht zum
@@ -556,87 +573,114 @@ mit Exit 4 `migration_failed` und `count=<Operation>`; das Journal bleibt. Dann 
 klären (fremde Datei verschieben) und erneut starten; der Lauf setzt fort. Wer stattdessen zurück will,
 spielt `state/` und `data/` **gemeinsam** aus derselben Sicherung zurück. Nie nur `state/` auf ein schon
 teilweise umbenanntes `data/` zurückspielen: Der alte State fände seine Ordner nicht mehr, und der nächste
-Lauf legte Ordner und Dateien doppelt an. Abgabeordner unter `submissions/` werden nur gelesen und behalten
-ihre Namen.
+Lauf legte Ordner und Dateien doppelt an. Einen alten Abgabe-Wurzelordner liest die Umstellung nicht (D154).
 
 ### Test-Reviews und eigene Abgaben
 
-**Test-Reviews (D140–D143):** Für jeden Test fragt der Lauf die IDs der eigenen Versuche aus
-`core_course_check_updates` ab, das er ohnehin aufruft, und lädt je Versuch genau einmal
-`mod/quiz/review.php?attempt=<id>&cmid=<cmid>&showall=1` (Regel P12). Das geschieht bei jedem Lauf, weil PANDA
-nach Testende oft mehr zeigt. Die Testseite, Versuchsseiten und jede Umleitung ruft er nie ab. Ein offener
-Versuch oder ein nicht freigegebenes Review ist kein Fehler: Das Log meldet es als `info` mit
-`step=quiz_review` und `comparison=attempt_open`, `review_not_allowed` bzw. `redirect`, und ein vorhandenes
-Review bleibt. Eine unbekannte Seite meldet `review_unknown` (Kurs unvollständig, Exit 1). Je Versuch entsteht
-`review-<k>.md` im Aktivitätsordner. Die Datei enthält Zusammenfassung, Fragen, eigene Antworten (☑/☐), Punkte,
-Feedback und richtige Antworten, soweit PANDA sie zeigt. Bilder und Videos erscheinen nur als Link. `k` richtet
-sich nach der Reihenfolge der Versuche und bleibt danach fest. Jeder Abruf erzeugt in PANDA einen Logeintrag
-„Versuch überprüft“ (`attempt_reviewed`), den Lehrende sehen können: je Versuch und je Lauf einer (D142, provisorisch).
+**Test-Reviews (D140–D143, D155, D156):** Für jeden Test fragt der Lauf die IDs der eigenen Versuche aus
+`core_course_check_updates` ab, das er ohnehin aufruft, und lädt ein Review über
+`mod/quiz/review.php?attempt=<id>&cmid=<cmid>&showall=1` (Regel P12) nur, wenn es sich geändert haben kann (D155):
 
-**Eigene Abgabe (D144):** `my-submission/` enthält nur die eigenen Dateien der Abgabe und den Online-Text als
-`online-text.md`, nie Aufgabenanhänge oder Abgabekommentare. Ein Anhang, den eine ältere Version dort ablegte,
-verschwindet beim nächsten Lauf, der die Aufgabenseite liest (`step=my_submission_cleanup`, D151, provisorisch).
+- ein neuer Versuch oder ein Versuch, für den noch kein Review geladen ist (etwa offen oder nicht freigegeben);
+- eine andere Review-Phase: direkt nach dem Abschluss (die ersten 2 min), später solange der Test offen ist, nach
+  dem Schließtermin. Den Schließtermin liest der Lauf aus den Aktivitätsdaten der Kursseite, sonst aus dem
+  gespeicherten Terminbestand; ohne Termin gibt es die Phase „nach dem Schließen“ nicht (provisorisch). Die Uhr
+  ist die von PANDA (`Date` der Antworten); ohne sie gilt die lokale Uhr mit 5 min Marge. Die Phase sinkt nie,
+  außer ein später liegender Schließtermin ist bekannt (z. B. eine Verlängerung);
+- eine geänderte Bewertungszeile des Tests (Bewertung, Bereich oder Feedback; Rang, Gewichtung, Prozent und
+  Buchstabe zählen nicht);
+- eine fehlende oder geänderte `review-<k>.md` oder Datei in `review-<k>/` (provisorisch). Wer ein Review neu laden
+  will, löscht `review-<k>.md`.
 
-**Kopie nach `submissions/` (D145):** Nach jedem Lauf kopiert der Sync jede bestätigte Datei aus `my-submission/`
-und `online-text.md` in den Abgabeordner der Aktivität. Er überschreibt, verschiebt und löscht dort nie etwas.
-Gibt es den Namen schon, auch nur in anderer Groß- und Kleinschreibung (`LÖSUNG.PDF` belegt `Lösung.pdf`, D150,
-provisorisch):
+Sonst schreibt das Log je Versuch `step=quiz_review` mit `comparison=review_unchanged` (Stufe `info`), und die
+Dateien bleiben bytegleich; die Metriken `reviews_written` und `reviews_unchanged` zählen je Kurs. Jeder P12-Abruf
+erzeugt in PANDA einen Logeintrag „Versuch überprüft“ (`attempt_reviewed`), den Lehrende sehen können; ohne
+Änderung gibt es keinen. Der erste Lauf nach dem Update lädt jedes vorhandene Review einmal (die neuen
+Vergleichswerte fehlen noch). Ein Test, der umbenannt wird, behält in `review-<k>.md` die Überschrift des letzten
+Ladens, bis sich eins der Merkmale oben ändert. Die Testseite, Versuchsseiten und jede Umleitung ruft der Lauf nie
+ab. Ein offener Versuch oder ein nicht freigegebenes Review ist kein Fehler: Das Log meldet es als `info` mit
+`comparison=attempt_open`, `review_not_allowed` bzw. `redirect`, und ein vorhandenes Review bleibt. Eine unbekannte
+Seite meldet `review_unknown` (Kurs unvollständig, Exit 1). `k` richtet sich nach der Reihenfolge der Versuche und
+bleibt danach fest.
 
-- mit gleichem Inhalt: Es passiert nichts.
-- mit anderem Inhalt: Die Kopie heißt `<name> (2)`, `(3)` usw.
+**Dateien eines Reviews (D156):** Bilder und Dateien, die das Review aus PANDA einbindet (`pluginfile.php` der
+Komponente `question` derselben Nutzung und der gezeigten Fragen sowie das Gesamtfeedback `mod_quiz/feedback`),
+lädt der Lauf nach `review-<k>/` neben `review-<k>.md` (Regel P7 mit Herkunft P12) und verlinkt sie relativ. Alles
+andere bleibt ein Link: YouTube, ViMP, Dateien anderer Kurse oder Aktivitäten und Dateien von Fragetypen
+(`qtype_*`, provisorisch). Scheitert ein Download, bleibt der Link kanonisch, der Kurs ist unvollständig und der
+nächste Lauf lädt das Review erneut. Lädt der Lauf ein Review neu, entfernt er Dateien in `review-<k>/`, die es nicht
+mehr nennt, aber nur solche, die er selbst angelegt hat, und nur, wenn alle genannten Dateien vorliegen. Eigene
+Dateien, Unterordner und Symlinks dort bleiben; ein leerer `review-<k>/` entfällt.
 
-Eine dort gelöschte Kopie legt der nächste Lauf neu an. Eine dort geänderte Kopie bleibt, und die Kopie kommt als
-`(2)` dazu. Wer Dateien in `submissions/` bearbeiten will, legt dafür eine eigene Kopie mit anderem Namen an.
-Bricht ein Lauf beim Kopieren ab, bleibt höchstens eine Datei `.tmp-copy-<16 Hex>`; der nächste Lauf entfernt
-sie, sonst nichts.
+**Eigene Abgabe (D144, D154):** `my-submission/` enthält nur die eigenen Dateien der Abgabe und den Online-Text als
+`online-text.md`, nie Aufgabenanhänge oder Abgabekommentare. Es gilt dieselbe Regel wie für jede Datei in `data/`:
+Das Projekt spiegelt, es sichert nicht. Zeigt die vollständig gelesene Aufgabenseite keinen Online-Text mehr,
+entfällt `online-text.md`; nach der Bewertung liest der Lauf die Seite nicht mehr (D39), dann bleibt alles, wie es
+ist. Ein Anhang, den eine ältere Version dort ablegte, verschwindet beim nächsten Lauf, der die Aufgabenseite liest
+(`step=my_submission_cleanup`, D151). Einen Ordner `submissions/` mit Kopien gibt es nicht mehr; einen vorhandenen
+liest und ändert der Sync nicht (Aufräumen siehe unten).
 
-**Rückweg:** `state.json` erhält den Abschnitt `manifest.reviews`; ältere Versionen lesen diese Datei nicht mehr.
+**Rückweg:** `state.json` erhält in `manifest.reviews` die Felder `phase`, `finished`, `close`, `grade` und `sha256`
+und verliert die Abschnitte `submissions` und `submission_courses`; ältere Versionen lesen diese Datei nicht mehr.
 Zurück geht es nur mit einer Sicherung von `state/` und `data/`.
 
-#### Live-Prüfungen L1 und L2 (Operator)
+#### Aufräumen nach dem Update (Operator)
+
+Nur der Nutzer führt das aus; der Sync fasst `submissions/` nie an (D154):
+
+1. `git pull` und `docker compose up -d`. Die neuen Container binden kein `submissions` mehr ein.
+2. Eigenes `compose.override.yaml`: den Eintrag mit Ziel `/srv/upb-sync/submissions` entfernen (die Vorlage
+   `docs/examples/compose.override.yaml` hat ihn nicht mehr). Vergessen ist wirkungslos, aber unnötig.
+3. Ansehen, was es gibt:
+
+   ```sh
+   docker volume ls --filter name=submissions
+   ```
+
+4. Aufräumen, ohne Prüfung und Kopie; die Inhalte sind höchstens Kopien aus `my-submission/`:
+
+   ```sh
+   docker volume rm upb-sync_submissions
+   ```
+
+   Das alte Abgabe-Volume des Projekts vor UPB Sync (D130), falls noch vorhanden, entfernt Schritt 6 in
+   „Umstieg auf UPB Sync“.
+
+   Meldet Docker „volume is in use“, zeigt `docker ps -a --filter volume=upb-sync_submissions` den alten
+   Container; er gehört zum Stand vor dem Update und kann mit `docker rm <id>` weg.
+5. Bind-Mounts: Den Hostordner (in der alten Vorlage `./.local/export/abgaben`) löscht der Nutzer selbst, wenn er
+   ihn nicht mehr braucht. Über ein Volume unter dem alten Abgabenamen entscheidet er wie bisher selbst (siehe
+   „Umstieg auf UPB Sync“).
+
+#### Live-Prüfungen L1′, L2′ und L3 (Operator)
 
 Agenten führen diese Prüfungen nicht aus; sie brauchen echte Zugangsdaten. Kurs-IDs sind Beispiele.
 
 1. **Vorher in PANDA notieren**, im Browser: Zu jedem Test des Kurses die Versuche mit Status, bei einem offenen
    Versuch auch die verbleibende Zeit.
-2. **L1, Kurs mit beendetem Test** (z. B. RWCE 72243):
-
-   > **Sichtbar für Lehrende:** Jeder Lauf lädt jedes Review neu (D142, provisorisch). Das hinterlässt in PANDA je
-   > Versuch und je Lauf einen Logeintrag `attempt_reviewed`, den Lehrende in Logs und Berichten sehen; L1 ist der
-   > erste solche Lauf, jeder spätere Lauf fügt weitere hinzu.
+2. **L1′, Kurs mit beendetem Test** (z. B. RWCE 72243), zwei Läufe hintereinander ohne Änderung am Test:
 
    ```sh
    docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 72243
    docker compose run --rm --no-deps --entrypoint sh sync -c \
-     'grep -hE "\"rule\": \"P12\"|quiz_review|reviews_written|policy_forbidden|redirect_destination_rejected" \
+     'grep -hE "\"rule\": \"P12\"|quiz_review|reviews_written|reviews_unchanged|policy_forbidden|redirect_destination_rejected" \
       /srv/upb-sync/logs/<UTC-Zeitstempel>.log'
    ```
 
    Erwartet:
-   - Je beendetem Versuch liegt `review-<k>.md` im Aktivitätsordner des Tests, mit Zusammenfassung und Fragen.
-   - Im Log steht je Versuch genau eine Zeile mit `"rule": "P12"`. Der Bericht zählt bei `requests` für `P12`
-     ebenso viele Requests.
-   - Keine Zeile enthält `policy_forbidden` oder `redirect_destination_rejected`. Ein Request an `attempt.php`,
-     `summary.php` oder `view.php` des Tests wäre dort abgelehnt und gemeldet.
-   - Ein offener Versuch erscheint als `"step": "quiz_review"` mit `"comparison": "attempt_open"` und erhält
-     kein Review.
-3. **L2, Kurs mit abgegebener, noch nicht bewerteter Aufgabe:** derselbe Lauf für diesen Kurs.
-
-   > **Achtung, nicht umkehrbar:** Mit L2 schreibt der Sync zum ersten Mal Kopien nach `submissions/` (D145,
-   > D150, beide provisorisch). Der Sync löscht und ändert dort nie etwas; einmal angelegte Kopien entfernt nur der
-   > Nutzer selbst. L2 daher erst nach der Bestätigung von D145 und D150 durch den Nutzer ausführen. Das gilt
-   > für jeden PANDA-Lauf dieser Version, also auch für L1 oder einen regulären Lauf, sobald ein Kurs eine
-   > abgegebene Aufgabe hat.
-
-   Erwartet:
-   - `my-submission/` der Aufgabe enthält nur die eigenen Dateien, `online-text.md` bei einer Online-Abgabe,
-     keinen Aufgabenanhang.
-   - Jede dieser Dateien liegt zusätzlich in
-     `/srv/upb-sync/submissions/<semester>/<kursname>/<aktivität>/`, im Log mit
-     `"metric": "submission_copies"`.
-   - Ein zweiter Lauf meldet dort `"value": 0` und ändert nichts.
-4. **Danach in PANDA:** Status und verbleibende Zeit jedes Versuchs sind wie notiert. Ein offener Versuch ist
+   - Erster Lauf nach dem Update: je beendetem Versuch genau eine Zeile mit `"rule": "P12"` und `review-<k>.md` im
+     Aktivitätsordner.
+   - Zweiter Lauf: keine Zeile mit `"rule": "P12"`, je Versuch `"comparison": "review_unchanged"`; der Bericht
+     zählt bei `requests` kein `P12`.
+   - Keine Zeile enthält `policy_forbidden` oder `redirect_destination_rejected`.
+3. **L2′, Kurs mit abgegebener, noch nicht bewerteter Aufgabe:** derselbe Lauf für diesen Kurs. Erwartet:
+   `my-submission/` wie bisher (nur eigene Dateien, `online-text.md` bei Online-Abgabe), kein `submissions/`, keine
+   Zeile `submission_copies`.
+4. **L3, Test mit Bild in einer Frage:** Erwartet: Die Datei liegt in `review-<k>/`, der Link in `review-<k>.md`
+   öffnet sie auf dem Gerät; im Log je Datei eine Zeile mit `"rule": "P7"`.
+5. **Danach in PANDA:** Status und verbleibende Zeit jedes Versuchs sind wie notiert. Ein offener Versuch ist
    weiter offen, kein Versuch ist neu dazugekommen oder abgegeben.
+6. Danach „Aufräumen nach dem Update“.
 
 Ergebnisse privat und unversioniert halten. Eine Abweichung, etwa ein anderer Seitenaufbau, ist als `review_unknown`
 oder `submission_unknown` im Log sichtbar und geht als Befund an den Root.
