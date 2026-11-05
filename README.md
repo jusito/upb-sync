@@ -257,11 +257,20 @@ nie gelesen und nicht migriert. Reihenfolge für ein bestehendes Deployment:
 3. `.env`: `PANDA_SOURCE` → `SYNC_SOURCE`, `PANDA_DRY_RUN` → `SYNC_DRY_RUN`, `PANDA_VIDEO_MAX_MIB` →
    `VIDEO_MAX_MIB`; `PANDA_COURSE` bleibt. Ein vergessener alter Name wird still ignoriert, es gilt der
    Standard des neuen Namens (aus einem Pilot würde ein Gesamtlauf, aus `true` ein schreibender Lauf).
-   `COMPOSE_PROJECT_NAME` darf nicht gesetzt sein; eine alte `COMPOSE_FILE`-Zeile entfernen.
-4. Eigenes `compose.override.yaml` (bisher etwa `compose.bind.yaml` über `COMPOSE_FILE`): Ziele
-   `/srv/panda/` → `/srv/upb-sync/`, z. B. `sed -i 's#/srv/panda/#/srv/upb-sync/#' compose.override.yaml`,
-   oder die Vorlage `docs/examples/compose.override.yaml` neu kopieren. Vergessen → `sync` und
-   `encode-videos` enden mit Exit 4 `old_mount_path` (der Kodierdienst erscheint als `Restarting`).
+   `COMPOSE_PROJECT_NAME` darf nicht gesetzt sein. Eine alte Zeile
+   `COMPOSE_FILE=compose.yaml:compose.bind.yaml` entfernen (`compose.bind.yaml` gibt es nicht mehr).
+   **Wer sie genutzt hat, muss in Schritt 4 die Vorlage kopieren.** Ohne Override laufen `sync` und
+   `encode-videos` still auf den neuen, leeren benannten Volumes statt auf den Hostverzeichnissen.
+4. Hostverzeichnisse weiter einbinden:
+   - Bisher `compose.bind.yaml` über `COMPOSE_FILE`: `cp docs/examples/compose.override.yaml compose.override.yaml`
+     (Ziele schon unter `/srv/upb-sync/`, Quellen wie bisher `.local/export/…`; eigene Änderungen an
+     `compose.bind.yaml` übernehmen).
+   - Bisher eigenes `compose.override.yaml`: Ziele `/srv/panda/` → `/srv/upb-sync/`, z. B.
+     `sed -i 's#/srv/panda/#/srv/upb-sync/#' compose.override.yaml`, oder die Vorlage neu kopieren. Vergessen →
+     `sync` und `encode-videos` enden mit Exit 4 `old_mount_path` (der Kodierdienst erscheint als `Restarting`).
+
+   Prüfen: `docker compose config --format json | grep -c '"type": "bind"'` muss bei Hostverzeichnissen
+   größer als 0 sein; 0 heißt, das Override fehlt.
 5. `docker compose up -d`: baut die drei Images, legt die Volumes `upb-sync_*` an,
    `initialize-storage` richtet sie ein.
 6. Alte Volumes und das alte Image aufräumen (nur der Nutzer, ohne Prüfung und Kopie, D130). Die
