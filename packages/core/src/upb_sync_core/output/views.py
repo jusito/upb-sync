@@ -179,11 +179,12 @@ class ReviewQuestion:
     answer: str
     feedback: str
     right_answer: str
+    comment: str = ''  # manual comment of the teacher (code review round 1, F1)
 
 
 def review_md(name, url, number, summary, questions) -> str:
-    """`review-<k>.md` of a quiz attempt (D143): summary rows, then per question text, answer, feedback and the
-    right answer, as far as the review page shows them."""
+    """`review-<k>.md` of a quiz attempt (D143): summary rows, then per question text, answer, feedback, the
+    right answer and the teacher's comment, as far as the review page shows them."""
     parts = [f'# {name} – Versuch {number}', f'{MODULES["quiz"]} · [{OPEN}]({url})']
     if summary:
         parts.append('## Zusammenfassung\n\n' + '\n'.join(f'- {label}: {value}' for label, value in summary))
@@ -192,7 +193,8 @@ def review_md(name, url, number, summary, questions) -> str:
         body = [f'## {head}']
         if q.text:
             body.append(q.text)
-        for label, value in (('Antwort', q.answer), ('Feedback', q.feedback), ('Richtige Antwort', q.right_answer)):
+        for label, value in (('Antwort', q.answer), ('Feedback', q.feedback), ('Richtige Antwort', q.right_answer),
+                             ('Kommentar', q.comment)):
             if value and not is_empty(value):
                 body.append(f'**{label}:**\n\n{value}')
         parts.append('\n\n'.join(body))

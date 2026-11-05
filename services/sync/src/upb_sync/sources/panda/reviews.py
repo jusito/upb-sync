@@ -26,6 +26,7 @@ _DROP = 'input[type=hidden], .questionflag, script, style, .accesshide, .sr-only
 _CHOICES = ('checkbox', 'radio')
 _TEXT_INPUTS = ('text', 'number', 'email', 'url', 'search', 'tel')
 _MEDIA_PLAYER = re.compile(r'video-js|vjs-.*|mediaplugin.*')
+_COMMENT_PREFIX = re.compile(r'^\s*(Kommentar|Comment)\s*:\s*')
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Question:
     fallback: str  # HTML of `.formulation` without `.qtext`, for answer forms without fields (V2)
     feedback: str  # HTML of `.outcome .feedback` without the right answer
     right_answer: str  # HTML of `.rightanswer`
+    comment: str = ''  # HTML of the manual comment `div.comment` without the link for teachers
 
 
 @dataclass(frozen=True)
@@ -158,7 +160,22 @@ def _question(node) -> Question:
     if 'description' in node.get('class', []):  # an information text has no answer
         formulation, fallback = None, ''
     return Question(field('.qno'), field('.state'), field('.grade'), _inner(qtext), _answer(formulation),
-                    fallback, _inner(feedback), _inner(node.select_one('.outcome .rightanswer')))
+                    fallback, _inner(feedback), _inner(node.select_one('.outcome .rightanswer')),
+                    _comment(node.select_one('.content > .comment, .comment')))
+
+
+def _comment(node) -> str:
+    """The manual comment (question/engine/renderer.php, `commentx` „Kommentar: …“) without its own prefix and
+    without the comment link that only teachers see (code review round 1, F1)."""
+    if node is None:
+        return ''
+    copy = BeautifulSoup(str(node), 'html.parser').find()
+    for link in copy.select('.commentlink'):
+        link.decompose()
+    first = next((c for c in copy.children if not (isinstance(c, str) and not c.strip())), None)
+    if isinstance(first, str):
+        first.replace_with(_COMMENT_PREFIX.sub('', first, count=1))
+    return copy.decode_contents()
 
 
 def _answer(formulation) -> tuple[str, ...]:
@@ -212,6 +229,22 @@ def _code_block(value: str) -> str:
     return f'{fence}\n{value.strip(chr(10))}\n{fence}'
 
 
+def _answer_md(lines: list[str]) -> str:
+    """One line stays as it is; several are list items, so that every option stays on its own line in Markdown
+    (code review round 1, F7); a code block stands alone between them."""
+    if len(lines) == 1:
+        return lines[0]
+    blocks = []
+    for line in lines:
+        if line.startswith('```'):
+            blocks.append(line)
+        elif blocks and not blocks[-1].startswith('```'):
+            blocks[-1] += '\n- ' + line
+        else:
+            blocks.append('- ' + line)
+    return '\n\n'.join(blocks)
+
+
 def render_review(review: Review, name: str, cmid: int, number: int, register) -> str:
     """`review-<k>.md` (§4.2, D143): labels and layout from `views.review_md`, every link after spec §7.1."""
     def md(html):
@@ -220,9 +253,9 @@ def render_review(review: Review, name: str, cmid: int, number: int, register) -
     summary = [(replace_links(label, register), ' '.join(md(value).split())) for label, value in review.summary]
     questions = []
     for q in review.questions:
-        answer = '\n'.join(replace_links(line, register) for line in q.answer) if q.answer else md(q.fallback)
+        answer = _answer_md([replace_links(line, register) for line in q.answer]) if q.answer else md(q.fallback)
         questions.append(views.ReviewQuestion(q.number, replace_links(q.state, register),
                                               replace_links(q.grade, register), md(q.text), answer,
-                                              md(q.feedback), md(q.right_answer)))
+                                              md(q.feedback), md(q.right_answer), md(q.comment)))
     return views.review_md(replace_links(name, register), f'{PANDA}/mod/quiz/view.php?id={cmid}', number,
                            summary, questions)

@@ -158,9 +158,13 @@ def test_review_content_from_fixture(panda, net):
                         "## Frage 2 · Richtig · Erreichte Punkte 4,00 von 4,00",
                         "## Frage 3 · Falsch · Erreichte Punkte 0,00 von 1,00",
                         "## Frage 4 · Bewertung notwendig · Erreichbare Punkte 1,00"]
-    assert "☐ Eigenschaft A\n☑ Eigenschaft B\n☑ Eigenschaft C" in text
+    assert "**Antwort:**\n\n- ☐ Eigenschaft A\n- ☑ Eigenschaft B\n- ☑ Eigenschaft C\n\n" in text  # F7: a list
     assert "`beispielwert42`" in text
     assert "Eine kurze Beispielbegründung." in text  # fallback of an unknown form
+    # review round 1, F1: the manual comment of the teacher, without the comment link for teachers
+    assert text.endswith("**Kommentar:**\n\nGut begründet, siehe "
+                         "[Seite](https://panda.uni-paderborn.de/mod/page/view.php?id=9900001).\n")
+    assert "Kommentieren" not in text and "comment.php" not in text
     assert "**Feedback:**\n\nBeispielfeedback zu C." in text
     assert "[Seite](https://panda.uni-paderborn.de/mod/page/view.php?id=9900001)" in text
     assert "**Richtige Antwort:**\n\nDie richtige Antwort ist: Eigenschaft B" in text
@@ -222,3 +226,19 @@ def test_secret_in_review_page_appears_nowhere(panda, net, place):
     assert secret not in text and not u.register.contains(text)
     assert "skizze.png)" in text
     assert not any(secret in str(line) for line in net.log_lines())
+
+
+def test_answer_lines_render_as_separate_lines_in_markdown():
+    """Code review round 1, F7: several answer lines are list items (code blocks stand alone), one line stays plain."""
+    from upb_sync_core.secret.register import SecretRegister
+
+    html = (
+        '<body id="page-mod-quiz-review"><div class="que a"><div class="info"><span class="qno">1</span></div>'
+        '<div class="formulation"><div class="qtext"><p>F</p></div><input type="checkbox" id="x" checked>'
+        '<label for="x">A</label><input type="checkbox" id="y"><label for="y">B</label><textarea>z = 1</textarea>'
+        '<input type="text" value="w"></div></div><div class="que b"><div class="info"><span class="qno">2</span></div>'
+        '<div class="formulation"><input type="text" value="nur"></div></div></body>')
+    text = render_review(read_review(BeautifulSoup(html, "html.parser")), "T", 1, 1, SecretRegister())
+    first = text.split("## Frage 1")[1].split("## Frage 2")[0]
+    assert "**Antwort:**\n\n- ☑ A\n- ☐ B\n\n```\nz = 1\n```\n\n- `w`\n" in first
+    assert text.split("## Frage 2")[1] == "\n\n**Antwort:**\n\n`nur`\n"
