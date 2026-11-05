@@ -1019,7 +1019,9 @@ Tausch, der zwischen den beiden Umbenennungen der zweiten Phase abbricht. Offen 
 beiden Umbenennungen eines Tauschs und vor dem State-Speichern: Dann liegt unter jedem alten Manifestpfad der
 Ordner des anderen Elements, ohne einen `.tmp-move-*`-Rest. Ohne Inode oder Journal ist das nicht
 unterscheidbar; der nächste Lauf tauscht die Ordner zurück, ordnet sie also vertauscht zu, und die
-Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Ein Journal
+Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Die Dateien
+des jeweils anderen Elements bleiben dabei als nicht verfolgte Reste im falschen Ordner liegen (Runde 3); sie
+verschwinden erst mit einer Löschung nach AP G oder von Hand. Ein Journal
 wie bei der Migration wäre nicht billig. SIGTERM und SIGINT sind nicht betroffen, weil der Lauf dann geordnet
 endet und den State speichert (D72).
 
@@ -1033,4 +1035,14 @@ Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0
 | N1 low: Die F7-Restrisikobeschreibung traf nicht zu. SIGKILL zwischen den beiden Umbenennungen der zweiten Phase eines Tauschs: `_current(B)` lieferte den Manifestpfad, unter dem schon A lag, statt B's eigenem `.tmp-move-m<B>`; `_move` scheiterte dann an `RENAME_NOREPLACE`, der Kurs blieb bei jedem Lauf `path_invalid` | `_current` prüft zuerst den eigenen `.tmp-move-<buchstabe><id>`, nimmt einen Manifestpfad nicht, dessen Halter selbst unter seinem Temporärnamen liegt, und übernimmt dann den Wunschpfad; wiederhergestellte Pfade werden in zwei Durchgängen nachgetragen, damit ein Tausch kein Element in das andere trägt. Restrisiko-Text zu F7 berichtigt (oben) | `test_hard_kill_between_the_two_renames_of_a_swap` failed (`PathInvalid`) → passed | fe47ef5 |
 
 Abnahme nach Runde 2: Suite 2635 passed in 181 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 3 (Codex nach D71, Urteil „freigabefähig“).** N1 als behoben bestätigt. Ein neuer, schon vorher
+bestehender Befund:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N2 medium: Zieht ein Element X in einen später sortierten Ordner und braucht ein anderes Element Y (verschoben oder neu) X' alten Pfad, lief Y's Gruppe zuerst; `_move` warf `PathInvalid`, weil X noch nicht weg war, und der Kurs blieb bei jedem Lauf `path_invalid` (Probe des Reviewers: „Aufgabe“ von „01 Abschnitt“ nach „02 Zwei“, eine vorhandene oder neue „Aufgabe“ an Position 1 in „01 Abschnitt“). Widerspricht §5.4 Schritt 4 und D83 | Ist ein Wunschpfad von einem Element dieses Laufs belegt, das seinen Ordner verlässt, zieht dieses zuerst auf seinen eigenen `.tmp-move-<buchstabe><id>` im Wunschordner; die Eigen-Temporärregel aus N1 übernimmt es in seiner Gruppe. F7-Restrisiko um die liegenbleibenden Dateien ergänzt (oben) | RD5 `test_move_across_folders_frees_the_old_path_for_another_element`: Fälle vorhandenes Y und neues Y 2 failed (`PathInvalid`), Gegenrichtung passed → alle 3 passed | 6603204 |
+
+Abnahme nach Runde 3: Suite 2638 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
