@@ -804,7 +804,10 @@ Keine. F20, F22 und F23 hat der Nutzer am 2026-11-04 beantwortet (D130–D132), 
 - **RL9:** `git diff -M --name-status 5f7baa7...HEAD` → 164 R, 34 M, 25 A, 1 D. Einziges D/A-Paar:
   `src/panda_sync/__init__.py` → `packages/core/src/upb_sync_core/__init__.py`. Die Datei hat eine Zeile, die §9.1
   umbenennt („panda-sync:“ → „UPB Sync:“); über den ganzen Bereich ist die Ähnlichkeit damit 0 %. In 0a9fabe ist sie
-  `R100`, die Zeile ändert erst 4f144c3.
+  `R100`, die Zeile ändert erst 4f144c3. Nach Code-Review Runde 1 (Stand 9b2ace4: 163 R, 40 M, 30 A, 2 D) kommt
+  `tests/test_start_sync.py` → `services/sync/tests/test_start_sync.py` als zweites D/A-Paar hinzu (Ähnlichkeit 42 %):
+  Die neuen RL12/RL13-Tests stehen dort wieder vollständig (RL-R3); Tests werden nicht für die Umbenennungserkennung
+  gekürzt. In 0a9fabe ist die Datei `R`.
 - **RL10 (Compose vorher ↔ nachher):** `docker compose config --format json` von 5f7baa7 und b85891b (je Wegwerfordner
   mit `template.env` als `.env`), normalisiert verglichen. Unterschiede nur: Projektname `panda` → `upb-sync`,
   Volume-, Secret- und Config-Präfix, `image` (drei Images), `build.dockerfile` je Dienst, Einstieg
@@ -901,4 +904,29 @@ D120–D134 (Plan-Kopf); keine neuen.
 
 ### Review-Runden
 
-ausstehend
+**Code-Review Runde 1** (Codex, Urteil „freigabefähig“, 1 medium, 6 low; Befunde
+`.local/agents/reviews/repo-layout-r1.json`). Alle Befunde auf dem Branch behoben:
+
+| Befund | Behebung | Commit | Rot → Grün |
+|---|---|---|---|
+| RL-R1 (medium) README-Umstieg: wer `compose.bind.yaml` über `COMPOSE_FILE` lud, läuft ohne kopiertes Override still auf leeren Volumes | Schritte 3 und 4 sagen das ausdrücklich, je Fall ein Befehl, dazu eine Prüfung (`"type": "bind"` in `docker compose config`) | ce8a195 | Doku |
+| RL-R6 spec §6 nannte `PANDA_*`-Werte des Syncs | „seine `SYNC_*`-Werte, `VIDEO_MAX_MIB` und `PANDA_COURSE`“ | ce8a195 | Doku |
+| RL-R5 RL8: offener Beginn-Marker nahm den Rest aus; Groß-/Kleinschreibung | offener, doppelter oder einzelner End-Marker ist ein Befund, die Zeilen danach bleiben geprüft; Vergleich ohne Groß-/Kleinschreibung | 6e0fa99 | 2 neue Tests rot → grün; zwei Treffer nur durch Kleinschreibung bekamen neutrale Namen (`comparison` in `test_log.py`, Hilfsfunktion in `test_storage_golden.py`) |
+| RL-R7 ContextVars `panda_ytdlp_*` | `upb_sync_ytdlp_active`, `…_transport`, `…_probe`; RL8 prüft das frühere Präfix `panda_ytdlp` | 6e0fa99 | RL8 rot (3 Fundstellen) → grün |
+| RL-R4 Architektur-Erlaubnisse galten für den Dateinamen in jedem Member | Erlaubnisse nennen das Paket (`upb_sync_core/net/transport.py`, `upb_sync/cli.py`, `upb_sync_util/initialize_storage.py`, `upb_sync_core/storage/` …) | bfbd077 | `test_allowances_hold_only_in_their_member` mit Member `upb_sync_other`: 8 failed → passed |
+| RL-R2 Member-Tests importierten Testmodule anderer Members | `helpers.secret_scan` (Scanner, `_variants`, `_views`, `_hit`), `helpers.help_words`, `helpers.paths.EVENT_FIXTURES`; Layouttest prüft die Regel | 3a50c50 | Regeltest rot (4 Fundstellen: `test_parts`, `test_initialize_storage`, `test_panda`, `test_end_to_end`) → grün |
+| RL-R3 Starttests für die Umbenennungserkennung gekürzt | beide RL12-Tests und der RL13-Test wieder wie in 4b/4c; dreifache Leerzeile in `test_cli.py` entfernt; RL9-Folge oben vermerkt | 7384977 | Tests grün beim ersten Lauf (Abdeckung wiederhergestellt, kein Codefehler) |
+
+**Bewertung zu RL-R7, Regel `panda_` + Bezeichner:** nicht eingeführt. Etwa neun `panda_*`-Bezeichner meinen das
+System PANDA (`panda_event`, `panda_cm`, `panda_routes`, `panda_cookie`, `panda_export`, `panda_monate_batch`,
+`panda_fixtures`, `_panda_canonical`, …), und neuer Quellcode für PANDA fügt weitere hinzu (z. B. Plan
+quiz-submissions). Eine allgemeine Regel bräuchte eine wachsende Positivliste; §13.1 erlaubt Ausnahmen nur als
+ausdrückliche Listenänderung. Stattdessen steht das konkrete frühere Präfix `panda_ytdlp` in RL8.
+
+**Zusätzlich (eigener Befund):** `rename_to_english.py check` meldete 43 nicht eingeordnete englische Wörter aus
+diesem Paket (auf 5f7baa7: 0). 9b2ace4 nimmt sie in die geprüfte `[english]`-Liste auf; `check` → 0 findings.
+
+**Prüfungen auf 9b2ace4:** Suite 2501 passed in 176 s (2488 + 13 neue Tests dieser Runde; Basistests weiter 1:1:
+0 fehlend gegenüber 5f7baa7); `uv lock --offline --check` → 0; `check-contracts` → 0 findings; `check` → 0 findings;
+`git diff --check 5f7baa7 HEAD` → 0. Keine Änderung an Dockerfiles, Compose-Dateien oder Image-Inhalt außer dem Namen
+der drei ContextVars im Kern (Laufzeitname, ohne Außenwirkung); keine neue Docker-Abnahme.
