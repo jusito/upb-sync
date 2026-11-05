@@ -5,6 +5,9 @@ description = "UPB Sync calendar service: mirrors the events of the store into o
 requires-python = "==3.14.*"
 dependencies = ["upb-sync-core"]
 
+[project.scripts]
+calendar-sync = "upb_sync_calendar_sync.service:main"
+
 [tool.uv.sources]
 upb-sync-core = { workspace = true }
 

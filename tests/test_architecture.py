@@ -326,3 +326,21 @@ def test_allowances_hold_only_in_their_member(tmp_path, file, insertion, kind):
     destination.parent.mkdir(parents=True)
     destination.write_text(insertion + "\n", encoding="utf-8")
     assert violations(tmp_path / "upb_sync_other") == [f"{file}:1: {kind}"]
+
+
+# Plan calendar-sync §2 (CS16): the calendar service imports neither the sources, media, deadlines nor the IMT loader;
+# the sync never imports the calendar service.
+
+CALENDAR_FORBIDDEN = ("upb_sync", "upb_sync_encode_videos", "upb_sync_util", "upb_sync_core.secret.credentials",
+                      "upb_sync_core.media", "upb_sync_core.net.ytdlp", "upb_sync_core.net.subprocesses")
+
+
+def test_calendar_service_import_rules_cs16():
+    files = sorted(CALENDAR_SYNC.rglob("*.py"))
+    assert len(files) >= 7
+    for file in files:
+        names = imports(file.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in names for m in CALENDAR_FORBIDDEN), file
+    for package in (SYNC, ENCODE_VIDEOS, UTIL, CORE):
+        for file in package.rglob("*.py"):
+            assert not any(n.split(".")[0] == "upb_sync_calendar_sync" for n in imports(file.read_text(encoding="utf-8")))

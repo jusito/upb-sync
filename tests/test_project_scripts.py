@@ -42,7 +42,7 @@ def test_member_directory_without_pyproject_is_reported(tmp_path):
 
 
 def test_console_scripts_of_the_workspace():
-    assert set(SCRIPTS) == {"upb-sync", "encode-videos", "initialize-storage", "validate-env"}
+    assert set(SCRIPTS) == {"upb-sync", "encode-videos", "initialize-storage", "validate-env", "calendar-sync"}
 
 
 @pytest.mark.parametrize("name", sorted(SCRIPTS))

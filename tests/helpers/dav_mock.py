@@ -32,7 +32,7 @@ class Seen:
 @dataclass
 class DavMock:
     user: str = "upb-sync"
-    password: str = "synthetic-dav-pass"
+    secret: str = "synthetic-dav-pass"
     principal: str = "/upb-sync/"
     home: str = "/upb-sync/"
     root_principal: bool = True  # `current-user-principal` on `/` (otherwise only via /.well-known/caldav)
@@ -93,7 +93,7 @@ class DavMock:
             return response
 
     def _handle(self, request, seen) -> httpx.Response:
-        expected = "Basic " + base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
+        expected = "Basic " + base64.b64encode(f"{self.user}:{self.secret}".encode()).decode()
         if self.unauthorized or request.headers.get("authorization") != expected:
             return httpx.Response(401, headers={"WWW-Authenticate": 'Basic realm="dav"'})
         override = self.status_for.get((seen.method, seen.path))

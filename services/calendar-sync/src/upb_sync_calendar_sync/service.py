@@ -6,17 +6,27 @@ of every round, also when it ends early; every write is idempotent, so a kill at
 """
 
 import hashlib
+import os
+import signal
+import sys
+import threading
+import time
+import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
+from upb_sync_core import build_info
 from upb_sync_core.net import rules
 from upb_sync_core.net.client import DavClient, NetError, PolicyRejected, ResponseTooLarge
-from upb_sync_core.output.errors import ErrorCode
-from upb_sync_core.output.log import Log
+from upb_sync_core.net.transport import Transport
+from upb_sync_core.output.errors import ErrorCode, location_of
+from upb_sync_core.output.log import Log, install_error_channels, tame_libraries, untame_libraries
+from upb_sync_core.run import EXIT_ERROR, EXIT_USAGE
 from upb_sync_core.secret.register import SecretRegister
-from upb_sync_core.storage import state as status
+from upb_sync_core.storage import lock, state as status
 from upb_sync_core.storage.storage import Storage
-from upb_sync_calendar_sync import dav, ical, reconcile
+from upb_sync_calendar_sync import config, dav, ical, reconcile
 from upb_sync_calendar_sync.snapshot import Snapshot
 
 REJECTED = (400, 403, 409, 415, 507)
@@ -233,3 +243,204 @@ class Calendar:
                      "deletions_deferred"):
             if m[name]:
                 self.log.event(step="reconcile_end", metric=name, value=m[name])
+
+
+# The service loop (plan §10): a tick every 60 s; a network round on a changed digest, after the backoff of an
+# unfinished round, or at the latest 60 min after the last finished round. Fixed constants, no configuration.
+
+TICK = 60.0
+FULL_ROUND = 3600.0
+LOCK_POLL = 5.0
+MAX_BACKOFF = 3600.0
+DIRECTORIES = ("logs", "state")
+
+
+class Stopped(Exception):
+    """SIGTERM or SIGINT while waiting for a lock."""
+
+
+@dataclass
+class Loop:
+    """Scheduling state of one process; `clock` is monotonic seconds (patched in tests)."""
+
+    calendar: Calendar
+    root: object
+    stop: object  # threading.Event
+    clock: object = None
+    last_digest: str | None = None
+    last_success: float | None = None
+    backoff_until: float | None = None
+    failures: int = 0
+    errors: int = 0
+    error_until: float | None = None
+    unavailable_logged: bool = False
+
+    def now(self) -> float:
+        return self.clock()
+
+    def _wait(self):
+        if self.stop.is_set():
+            raise Stopped
+
+    def _due(self, digest: str, now: float) -> bool:
+        if self.backoff_until is not None:
+            return now >= self.backoff_until
+        return (self.last_success is None or digest != self.last_digest
+                or now - self.last_success >= FULL_ROUND)
+
+    def _backoff(self, now: float, *, at_least: float = 0.0, fixed: float | None = None) -> None:
+        self.failures += 1
+        delay = fixed if fixed is not None else min(MAX_BACKOFF, TICK * 2 ** (self.failures - 1))
+        self.backoff_until = now + max(delay, min(at_least, MAX_BACKOFF))
+
+    def tick(self) -> None:
+        """One tick: snapshot under the storage lock, then at most one network round (two after a 412)."""
+        from upb_sync_calendar_sync import snapshot
+        log = self.calendar.log
+        try:
+            snap = snapshot.read(self.root, wait=self._wait)
+        except (snapshot.Unavailable, snapshot.TooLarge) as reason:
+            if isinstance(reason, snapshot.TooLarge):
+                log.event(level="error", error=ErrorCode.CALENDAR_SNAPSHOT_INVALID)
+            if not self.unavailable_logged:
+                log.event(step="service_waiting", comparison="state_unavailable")
+                self.unavailable_logged = True
+            return
+        self.unavailable_logged = False
+        for key in snap.invalid:
+            log.event(level="error", error=ErrorCode.EVENTS_INVENTORY_INVALID, step="calendar_snapshot")
+        now = self.now()
+        if not self._due(snap.digest, now):
+            return
+        for attempt in range(2):
+            try:
+                result = self.calendar.round(snap)
+            except RoundEnded as ended:
+                level = "warning" if ended.error is ErrorCode.DAV_PRECONDITION_FAILED else "error"
+                log.event(level=level, step="reconcile", error=ended.error)
+                if ended.error is ErrorCode.DAV_AUTH_FAILED:
+                    self._backoff(now, fixed=FULL_ROUND)  # no second login attempt within 60 min (fail2ban, R8)
+                else:
+                    self._backoff(now, at_least=float(ended.retry_after or 0))
+                return
+            if result.again and attempt == 0 and not result.precondition_failed and not self.stop.is_set():
+                continue  # 412: one more round right away (§6.3)
+            break
+        if result.status == "incomplete":
+            self._backoff(now)
+            return
+        self.failures, self.backoff_until = 0, None
+        self.last_digest, self.last_success = snap.digest, now
+        self.errors, self.error_until = 0, None
+
+    def run(self) -> None:
+        log = self.calendar.log
+        while not self.stop.is_set():
+            try:
+                if self.error_until is None or self.now() >= self.error_until:
+                    self.tick()
+            except Stopped:
+                return
+            except Exception as exception:
+                self.errors += 1
+                self.error_until = self.now() + min(MAX_BACKOFF, TICK * 2 ** (self.errors - 1))
+                log.event(level="error", step="service_error", error=ErrorCode.INTERNAL_ERROR,
+                          location=location_of(exception))
+            self.stop.wait(TICK)
+
+
+def _directories_ready(root, message: Log) -> bool:
+    ready = True
+    for name in DIRECTORIES:
+        path = root / name
+        if path.is_symlink() or not path.is_dir():
+            error = ErrorCode.DIRECTORY_MISSING
+        elif not os.access(path, os.W_OK | os.X_OK):
+            error = ErrorCode.DIRECTORY_NOT_WRITABLE
+        else:
+            continue
+        message.event(level="error", step=f"check_{name}", error=error)
+        ready = False
+    if ready:
+        try:
+            lock.check(root, lock.CALENDAR)
+        except OSError:
+            message.event(level="error", step="check_state", error=ErrorCode.PATH_INVALID)
+            ready = False
+    return ready
+
+
+def main(argv: list[str] | None = None, *, transport=None) -> int:
+    """`calendar-sync` without arguments. Exit 4 only before the log (stderr only), 0 after a signal and in the
+    disabled mode; otherwise it does not end."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    register = SecretRegister()
+    message = Log.only_stderr(register, strict=False)
+    stop = threading.Event()
+    old_signals = {s: signal.signal(s, lambda number, frame: stop.set()) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        if argv:
+            message.event(level="error", error=ErrorCode.INVALID_CALL)
+            return EXIT_USAGE
+        try:
+            settings = config.load(os.environ, register)
+        except config.ConfigInvalid as invalid:  # names the variable, never the value
+            message.event(level="error", step="check_env", error=invalid.error, comparison=invalid.variable.lower())
+            return EXIT_USAGE
+        if settings is None:  # D115, D116: disabled; wait idle until a signal, no log, no request
+            message.event(step="calendar_disabled")
+            while not stop.wait(1.0):
+                pass
+            return 0
+        root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
+        if not _directories_ready(root, message):
+            return EXIT_USAGE
+        try:
+            log = Log.open_in(root / "logs", register, strict=False, prefix="calendar-")
+        except OSError:
+            message.event(level="error", error=ErrorCode.INTERNAL_ERROR, location="upb_sync_calendar_sync.service:main")
+            return EXIT_ERROR
+        return _serve(settings, root, register, log, stop, transport)
+    finally:
+        for s, handler in old_signals.items():
+            signal.signal(s, handler)
+
+
+def _serve(settings, root, register, log, stop, transport) -> int:
+    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    service_lock = None
+    client = None
+    try:
+        install_error_channels(log)
+        tame_libraries(log)
+        log.event(step="service_start", version=build_info.version(), commit=build_info.commit())
+        reported = []
+
+        def wait():
+            if stop.is_set():
+                raise Stopped
+            if not reported:
+                reported.append(True)
+                log.event(step="service_waiting")
+        try:
+            service_lock = lock.take(root, lock.CALENDAR, wait_time=None, tick=LOCK_POLL, on_wait=wait)
+        except Stopped:
+            return 0
+        server = settings.server
+        dav_rules = rules.DavRules(server.host, server.port, server.path, ical.mkcalendar_body(dav.DISPLAYNAME))
+        client = DavClient(dav_rules, log, Transport(transport), settings.authorization)
+        calendar = Calendar(Storage(root, register, log), log, register, client, dav_rules, stopping=stop.is_set)
+        Loop(calendar, root, stop, clock=time.monotonic).run()
+        return 0
+    except BaseException as exception:
+        log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
+        return EXIT_ERROR
+    finally:
+        if client is not None:
+            client.close()
+        if service_lock is not None:
+            service_lock.release()
+        log.event(step="service_end")
+        untame_libraries()
+        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        log.close()

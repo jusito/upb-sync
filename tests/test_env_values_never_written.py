@@ -97,3 +97,19 @@ def test_initialize_storage(root):
     code, _, err = _run(root, "from upb_sync_util.initialize_storage import main; sys.exit(main())",
                         args=("--uid", "1000", "--gid", "1000"))
     assert code == 4 and err
+
+
+def test_calendar_service_against_the_dav_mock(root):
+    """The calendar service with every value of the environment set (D114); only DAV_* concern it."""
+    from helpers.dav_mock import DavMock
+    mock = DavMock(user=VALUES["DAV_USER"], secret=VALUES["DAV_PASSWORD"])
+    server = mock.serve()
+    (root / "state" / "state.json").write_text('{"version": 2, "runs": []}', encoding="utf-8")
+    code = ("from helpers.testserver import RedirectingTransport; from upb_sync_calendar_sync import service; "
+            "import os; sys.exit(service.main([], transport=RedirectingTransport(int(os.environ['MOCK_PORT']))))")
+    try:
+        returncode, _, _ = _run(root, code, {"MOCK_PORT": str(server.port)}, stop_after=3)
+    finally:
+        server.stop()
+    assert returncode == 0
+    assert any(r.method == "MKCALENDAR" for r in mock.requests)  # the service reached the mock

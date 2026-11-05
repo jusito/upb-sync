@@ -41,8 +41,8 @@ class World:
         self.mock = mock or DavMock()
         self.start = start
         self.register = SecretRegister()
-        self.authorization = "Basic " + base64.b64encode(f"{self.mock.user}:{self.mock.password}".encode()).decode()
-        self.register.remember(self.mock.password)
+        self.authorization = "Basic " + base64.b64encode(f"{self.mock.user}:{self.mock.secret}".encode()).decode()
+        self.register.remember(self.mock.secret)
         self.register.remember(self.authorization.split()[1])
         self.stderr = io.StringIO()
         self.log = Log.open_in(root / "logs", self.register, strict=True, stderr=self.stderr, prefix="calendar-")
