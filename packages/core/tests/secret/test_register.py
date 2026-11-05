@@ -120,3 +120,32 @@ def test_structure_before_serialization(special):
     assert r.contains_structure({special: 1})
     assert r.contains_structure({"session": 382915640017263})
     assert not r.contains_structure({"a": [1, 2, "frei"], "b": None, "c": True})
+
+
+# JSON escapes of a character outside the BMP (bugs.md "JSON view: escaped surrogate pair hides a non-BMP character")
+NON_BMP = "tok\U0001F600-abcdef"
+
+
+@pytest.mark.parametrize("payload", [
+    r"tok\uD83D" r"\uDE00-abcdef",  # pair upper case, ASCII literal
+    r"tok\uD83D" r"\ude00-abcdef",  # mixed case
+    r"\u0074ok\ud83d" r"\ude00-abcdef",  # one ASCII character escaped as well
+    "".join(f"\\u{ord(z):04x}" for z in "tok") + r"\ud83d" r"\ude00" + "".join(f"\\u{ord(z):04x}" for z in "-abcdef"),
+    "".join(f"\\u{ord(z):04X}" for z in "tok") + r"\uD83D" r"\uDE00" + "".join(f"\\u{ord(z):04X}" for z in "-abcdef"),
+], ids=["upper_pair", "mixed_pair", "one_ascii_escaped", "all_escaped_lower", "all_escaped_upper"])
+def test_json_escaped_surrogate_pair(payload):
+    r = SecretRegister()
+    r.remember(NON_BMP)
+    assert r.contains('{"x": "' + payload + '"}')
+    assert r.contains(payload.encode())
+
+
+@pytest.mark.parametrize("payload", [
+    r"tok\uD83D-abcdef", r"tok\uDE00-abcdef", r"tok\uDE00\uD83D-abcdef", r"tok\uD83D\uD83D-abcdef",
+    r"tok\uD83D\u0041-abcdef", r"tok\uD83D\uDE0-abcdef", r"tok\uD83D\\uDE00-abcdef", r"tok\uD83Z\uDE00-abcdef",
+])
+def test_lone_or_invalid_surrogate_is_no_hit_and_no_crash(payload):
+    r = SecretRegister()
+    r.remember(NON_BMP)
+    assert r.contains(payload) is False
+    assert r.contains(payload.encode()) is False
