@@ -1101,3 +1101,13 @@ Abnahme nach Runde 5: Suite 2648 passed in 185 s; `check` 0, `check-contracts` 0
 
 Abnahme nach Runde 6: Suite 2649 passed in 186 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
+
+**Runde 7 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N6 als behoben bestätigt. Zwei neue Befunde:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N7 low: `recover_placement` lief erst nach erfolgreicher PANDA-Anmeldung; bei scheiternder Anmeldung oder nur `paul`/`uni-web` hielt ein liegengebliebenes Journal den Kodierdienst an | Die Wiederherstellung läuft in der CLI in jedem schreibenden Lauf unter der Ablagesperre direkt nach dem Migrationsschritt, vor Zugangsdaten, Anmeldung und Quellauswahl (`step=placement_recovered`); scheitert sie, endet der Lauf mit Exit 4 und `error=storage_write_error step=placement_recovery` statt mit einem Absturz; README nennt den Handeingriff. Der Aufruf in der PANDA-Quelle entfällt | `test_placement_recovered_before_credentials_and_sources` (`--source panda` ohne Zugangsdaten, `--source paul`) und `test_placement_recovery_failure_is_reported` 3 failed → passed | b60c606, e41bd13 |
+| N8 low: README nannte `state/placement.json` nicht | README: Zweck der Datei, Warten von `encode-videos` mit `placement_pending`, wann sie verschwindet, Vorgehen bei gescheiterter Wiederherstellung; Zeile `state/` der Containerpfad-Tabelle ergänzt | Doku | e41bd13 |
+
+Abnahme nach Runde 7: Suite 2652 passed in 186 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
