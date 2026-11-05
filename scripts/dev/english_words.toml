@@ -1901,5 +1901,6 @@ words = [
     "wfile", "what", "whence", "while", "whole", "widen", "width", "window", "winner", "wins", "with",
     "withheld", "withhold", "without", "word", "words", "workday", "workshop", "writable", "write",
     "writer", "writes", "writing", "written", "wrong", "wronly", "yaml", "year", "yield", "youtube",
-    "ytdlp", "zero", "zip", "zone", "zoneinfo", "zones"
+    "ytdlp", "zero", "zip", "zone", "zoneinfo", "zones",
+    "alphabet", "budget", "characters", "depends", "emoji", "fitting", "idempotent", "ignorecase", "independent", "language", "maketrans", "nfc", "nfd", "portable", "problem", "problems", "random", "randrange", "rng", "room", "samples", "shorten", "shortened", "shortening", "subfolder", "tail", "translate", "trim", "units", "worst"
 ]

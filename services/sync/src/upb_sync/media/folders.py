@@ -23,7 +23,8 @@ ADAPTER_FILES = frozenset(
 _REVIEW = re.compile(r"review__a[0-9]+\.md")
 
 
-def raw_destination(url: str, dir: Path) -> Path:
+def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
+    """Safe name per segment of the source path (§5.1); with `base` (data/) also the length limits of §5.6."""
     path = urlsplit(url).path
     teile = unquote(path).split("/")
     if any(t in (".", "..") or "\\" in t for t in teile):
@@ -37,13 +38,34 @@ def raw_destination(url: str, dir: Path) -> Path:
         names = teile[-1:]
     if not all(names):
         raise PathInvalid
-    return dir.joinpath(*(paths.clean(n) for n in names))
+    names = [paths.safe_name(n, file=i == len(names) - 1) for i, n in enumerate(names)]
+    if base is None:
+        return dir.joinpath(*names)
+    destination = dir
+    for i, name in enumerate(names):
+        parent = paths.units(destination.relative_to(base).as_posix())
+        last = i == len(names) - 1
+        budget = paths.file_budget(parent) if last else paths.folder_budget(parent, levels_below=None)
+        short = paths.shorten(name, budget, file=last)
+        if short is None:
+            raise PathInvalid
+        destination = destination / short
+    return destination
+
+
+def _taken(destination: Path, quellpfad: str, occupied: dict[Path, str]) -> bool:
+    """Taken by another source, also when equal only after NFC and casefold (§5.3)."""
+    if occupied.get(destination, quellpfad) != quellpfad:
+        return True
+    name = paths.fold(destination.name)
+    return any(p != destination and p.parent == destination.parent and paths.fold(p.name) == name and q != quellpfad
+               for p, q in occupied.items())
 
 
 def reserve(destination: Path, quellpfad: str, occupied: dict[Path, str]) -> Path:
-    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or (destination in occupied and occupied[destination] != quellpfad):
+    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or _taken(destination, quellpfad, occupied):
         destination = destination.with_name(paths.collision(destination.name, quellpfad))
-    if destination in occupied and occupied[destination] != quellpfad:
+    if _taken(destination, quellpfad, occupied):
         raise PathInvalid
     occupied[destination] = quellpfad
     return destination
