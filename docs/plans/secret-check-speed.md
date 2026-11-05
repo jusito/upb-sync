@@ -135,7 +135,8 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
   3. percent_plus ohne mitgeführte Spannen der percent-Ansicht: Nur Varianten mit Leerzeichen werden voll gesucht,
      alle anderen deckt die percent-Ansicht im selben Aufruf ab. raw wird explizit voll gesucht.
   4. Memo mit Registerstand je Eintrag statt Leeren in `remember`. Seit Review-Runde 3 ist dieser Stand die
-     Variantenmenge selbst (Identität), nicht mehr der Zähler; siehe SCS-R7.
+     Variantenmenge selbst (Identität), nicht mehr der Zähler; siehe SCS-R7. Seit Runde 4 hält der Eintrag die
+     Menge nur schwach, und `remember()` leert das Memo beim Wachstum; siehe SCS-R9.
   5. Außerhalb des Zuschnitts „nur `register.py` und Tests“:
      - `scripts/dev/time_secret_check.py` (Messskript, vom Root zugelassen);
      - 47 englische Wörter in `scripts/dev/english_words.toml` (35, Review-Runde 1 sechs, Runde 3 sechs weitere), weil `rename_to_english.py check` jedes neue
@@ -247,5 +248,38 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
       - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
     - Der Suite-Lauf von Codex scheiterte in seiner Sandbox an gesperrten lokalen Sockets (PermissionError); das
       liegt an der Umgebung, nicht am Code. Die Suite oben lief lokal.
-  - Runde 4: ausstehend.
+  - **Runde 4** (Codex nach D71): „freigabefähig“. SCS-R7 und R8 sind bestätigt behoben. Ein neuer Befund medium,
+    behoben in 3c86c17:
+    - **SCS-R9 (medium):** Jeder Memo-Eintrag hielt die ganze Variantenmenge. Nach Register-Wachstum hielten
+      unberührte Einträge die alten Mengen am Leben; die Grenzen für Einträge und Bytes zählen diese Tabellen nicht.
+      Probe des Reviewers: 600 abwechselnde `remember`/`contains`-Aufrufe ergeben 600 gehaltene Mengen, rund
+      48,9 MB, gegenüber 131 KB für die aktuelle Menge; das Wachstum ist quadratisch.
+    - **Fix:**
+      - Ein Eintrag hält nur noch eine schwache Referenz auf seine Menge (`weakref.ref`).
+      - Gültig ist ein Eintrag nur, solange `ref() is self._variants` gilt. Eine tote Referenz zeigt nie auf eine
+        spätere Menge.
+      - `remember()` leert beim Veröffentlichen einer neuen Menge unter dem Lock das Memo und setzt die
+        Byte-Zählung zurück.
+      - Gespeichert wird nur, wenn die Menge unter dem Lock noch die aktuelle ist.
+      - Wiederholte Prüfung (R8), Identitätsvergleich (R7) und nicht blockierendes Lock bleiben.
+    - **Abweichung vom vorgeschlagenen Weg:** Der Vorschlag war ein Generations-Token, das zusammen mit der Menge
+      atomar veröffentlicht wird. Umgesetzt ist eine schwache Referenz auf die Menge als Token. Garantien wie
+      vorgeschlagen: kein alter Eintrag zählt, nichts Altes bleibt erhalten. `_variants` bleibt ein einfaches
+      Attribut, das StreamChecker und Tests unverändert nutzen.
+    - **Rot vor dem Fix:** 2 failed.
+      - `test_repeated_growth_keeps_no_old_variant_sets`: 300 alte Mengen lebendig statt 1.
+      - `test_growth_removes_the_memo_entries`: Memo nach Wachstum nicht leer.
+    - **Grün nach dem Fix:** 264 Secret-Tests passed. Alle Proben liefen gegen den Stand von 3c86c17:
+      - Probe des Reviewers `/tmp/upb_secret_r4_extra.py`: eine erreichbare Menge mit 80 Bytes statt 600 Mengen.
+        Eigene Gegenprobe mit 600 Wechseln: 1 Eintrag, 1 erreichbare Menge.
+      - Proben der Runde 3: R7-Probe mit angepasster Zeilennummer neu und alt jeweils True; Wachstum beim
+        Dekodieren True; 48 Wachstumsabläufe nicht schwächer.
+      - `diff_fuzz.py` 6000 Seeds und `edge_probe.py` 65 928 Proben je 0 Abweichungen; `memo_race.py` 300 Runden,
+        0 veraltet, 0 RuntimeErrors; `midcall2.py` 5/5 `variant_finding`.
+      - Messung: 43,8 MB/s Zufallsbytes, `state.save` 1000 Einträge 453 / 43–48 ms; unverändert.
+    - **Abnahme auf 3c86c17** (Baum 81259e2):
+      - Suite 3435 passed;
+      - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
+      - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
+  - Runde 5: ausstehend.
 - **Nutzerentscheidungen:** keine neuen. Grundlage ist die Freigabe „Download performance“ vom 2026-11-04.
