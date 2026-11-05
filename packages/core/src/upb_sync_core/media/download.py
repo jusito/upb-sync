@@ -707,6 +707,7 @@ class Loader:
             and self.intact(destination, old)
         ):
             # F10 (D152): same itag, clen and lmt, target intact → unchanged without any Y3 request.
+            self.storage._log.event(level="info", step="youtube_unchanged", ids=[course])
             return [], [dict(a) for a in old.tracks], True
         try:
             for track in tracks:

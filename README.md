@@ -483,8 +483,13 @@ signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche mit der 
 Extraktion, identity und gleiche Validator-Header die Stücke an eine Version (Annahme, O20).
 Weil die signierte URI je Lauf wechselt, lädt ein Lauf YouTube-Videos neu, wenn sich `itag`, `clen` oder
 `lmt` der Spur-URL geändert haben oder fehlen; bleiben alle drei gleich und ist die Datei intakt, entfällt
-jeder Medienabruf (D152, provisorisch). Bei gleichen Bytes (`source_content_sha256` über alle Spuren)
-entfällt die Kodierung.
+jeder Medienabruf (D152); das Log zeigt dann einmal `youtube_unchanged` (Stufe `info`, nur `ids`). Bei
+gleichen Bytes (`source_content_sha256` über alle Spuren) entfällt die Kodierung.
+
+**Rückweg nach D152:** Ein Build vor D152 lehnt einen `state.json` ab, dessen YouTube-Spuren
+`content_key` tragen. Für einen Rückweg diese Schlüssel aus `files[].tracks[]` und
+`encoding_jobs.*.tracks[]` entfernen oder den State zurücksetzen; der nächste Lauf lädt die Videos dann
+einmal voll.
 
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere

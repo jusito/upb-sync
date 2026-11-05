@@ -403,13 +403,13 @@ def _signed(itag, size, *, lmt="1730000000000000", sig="sigone"):
     return f"https://rr1---sn-test.googlevideo.com/videoplayback?{query}&sig={sig}"
 
 
-def _first_run(l, a, n, *, lmt="1730000000000000"):
+def _first_run(l, a, n, *, lmt="1730000000000000", count=2):
     from upb_sync_core.media.download import sha256
 
     video, sound = b"v" * 300, b"t" * 200
     set(n, lambda req: range_route(video if "itag=137" in req.path else sound, etag=None)(req))
     tracks = [{"url": _signed(137, 300, lmt=lmt), "filesize": 300, "format_id": "137"},
-              {"url": _signed(140, 200, lmt=lmt), "filesize": 200, "format_id": "140"}]
+              {"url": _signed(140, 200, lmt=lmt), "filesize": 200, "format_id": "140"}][:count]
     for t in tracks:
         n.context.remember_link(t["url"], Origin("Y2", call=n.context.current_call.id, video=VIDEO_A))
     destination = a.root / "data/x.mp4"
@@ -462,3 +462,41 @@ def test_damaged_target_or_old_entry_without_key_load_as_before(case):
     before = len(n.server.requests)
     l.load_youtube(_next_call(n, tracks), 1, destination, "youtube/" + VIDEO_A)
     assert len(n.server.requests) > before
+
+
+def _skip_lines(n):
+    return [z for z in n.log_lines() if z.get("step") == "youtube_unchanged"]
+
+
+@pytest.mark.parametrize("case_name", ["two_to_one", "one_to_two", "repeated_marker", "target_missing"])
+def test_no_skip_on_track_count_repeated_marker_or_missing_target(case, case_name):
+    """Code review follow-ups round 1, F2: these cases load as before (head round first)."""
+    l, a, n = case
+    tracks, vs, destination = _first_run(l, a, n, count=1 if case_name == "one_to_two" else 2)
+    if case_name == "one_to_two":
+        tracks = tracks + [{"url": _signed(140, 200), "filesize": 200, "format_id": "140"}]
+    later = _next_call(n, tracks)
+    if case_name == "two_to_one":
+        later = later[:1]
+    if case_name == "repeated_marker":
+        later = [{**t, "url": t["url"] + "&lmt=1730000000000000"} for t in later]
+        for t in later:
+            n.context.remember_link(t["url"], Origin("Y2", call=n.context.current_call.id, video=VIDEO_A))
+    if case_name == "target_missing":
+        destination.unlink()
+    before = len(n.server.requests)
+    _, _, unchanged = l.load_youtube(later, 1, destination, "youtube/" + VIDEO_A)
+    assert [r.header["Range"] for r in n.server.requests[before:]][:len(later)] == ["bytes=0-0"] * len(later)
+    assert not unchanged and not _skip_lines(n)
+
+
+def test_skip_logs_one_info_line_with_ids_only(case):
+    """Code review follow-ups round 1, F3: a skip is observable, without URL or marker values."""
+    l, a, n = case
+    tracks, vs, destination = _first_run(l, a, n)
+    assert not _skip_lines(n)
+    l.load_youtube(_next_call(n, tracks), 1, destination, "youtube/" + VIDEO_A)
+    lines = _skip_lines(n)
+    assert len(lines) == 1
+    assert {k: v for k, v in lines[0].items() if k not in ("time", "run")} == {
+        "level": "info", "step": "youtube_unchanged", "ids": [1]}

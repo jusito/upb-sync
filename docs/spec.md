@@ -345,11 +345,11 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 - **YouTube-Quellinhalt (Nachtrag 2026-11-03, D61):** Wie ViMP trägt ein bestätigtes YouTube-Video
   `source_content_sha256`, gebildet über alle Spuren. Ergibt ein Neuabruf dieselben Rohbytes, entfällt die
   Kodierung; der Medienabruf bleibt, weil die signierte URI in der Identität steht.
-- **YouTube ohne Medienabruf (Nachtrag 2026-11-05, D152, provisorisch; Vertragsänderung):** Jede Spur eines
+- **YouTube ohne Medienabruf (Nachtrag 2026-11-05, D152; Vertragsänderung):** Jede Spur eines
   bestätigten Videos trägt `content_key`, SHA-256 über Quellpfad, `itag`, `clen` und `lmt` der signierten
   Spur-URL (nur der Digest wird gespeichert). Liefert ein späterer `yt-dlp`-Aufruf je Spur dieselbe
   `format_id` und denselben `content_key` und ist die Zieldatei intakt, gilt das Video ohne Y3-Request als
-  unverändert. Fehlt einer der drei Werte, kommt er mehrfach vor oder weicht er ab, gilt der Stückabruf
+  unverändert und loggt einmal `step=youtube_unchanged` (`info`, nur `ids`). Fehlt einer der drei Werte, kommt er mehrfach vor oder weicht er ab, gilt der Stückabruf
   oben unverändert. Annahme: gleiche drei Werte heißen gleiche Bytes (ohne offizielle Doku, F10).
 - Videos werden als H.264 gespeichert, CRF 27, Preset nach `VIDEO_PRESET` (Standard `veryslow`, D64), Audio AAC (D12, D20),
   maximal 1280×720 ohne Hochskalieren, mit erhaltenem Seitenverhältnis und geraden Encodermaßen

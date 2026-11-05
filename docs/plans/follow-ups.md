@@ -55,7 +55,7 @@ nur synthetische Fixtures; Konventionelle Commits über die Hooks.
   `itag`, `clen` und `lmt` in der signierten Spur-URL gleich bleiben (Nutzer 2026-11-03 „vorerst nein“,
   2026-11-04 freigegeben). Heute lädt jeder Lauf jede Spur voll, weil die Quellidentität die signierte
   URI enthält.
-- **Ansatz (Root-Annahme, provisorisch, D152):** Je Spur speichert der Eintrag zusätzlich
+- **Ansatz (D152, zunächst Root-Annahme, Nutzer 2026-11-05 bestätigt):** Je Spur speichert der Eintrag zusätzlich
   `content_key` = SHA-256 über `["youtube-url-v1", source_path, itag, clen, lmt]` (nur ein Digest verlässt
   den Speicher, wie `source_identity`). Haben alle drei Werte genau einmal und nur Ziffern, und ist die
   lokale Datei intakt (SHA-256 wie im Eintrag), gleicher Quellpfad, gleiche Spurzahl und je Spur gleiche
@@ -110,13 +110,17 @@ Diensten außerhalb der Python-Pakete), nicht gelaufen.
 - Punkt 3: `english_words.toml` kennt `clen` und `lmt` als englische Fachwörter (wie schon `itag`).
   `state.json` erlaubt `tracks[].content_key` (Digest); ältere Builds lehnen einen solchen State ab
   (Commit als `!` markiert). Doku: spec §5.2 Nachtrag, README, F10 aus „Offene Fragen“ nach D152.
+- **Rückweg (Review Runde 1, F4):** Ein Build vor D152 lehnt `state.json` mit `content_key` ab
+  (`track schema`). Rückweg: die Schlüssel `content_key` aus `files[].tracks[]` und
+  `encoding_jobs.*.tracks[]` entfernen oder den State zurücksetzen; danach lädt der nächste Lauf jedes
+  YouTube-Video einmal voll. Steht auch im README.
 
 ### Root-Annahmen und Nutzerentscheidungen
 
 - D91 (Nutzer 2026-11-04): umgesetzt. Ausformung ohne Spalte „Aktivität“ und ohne Lesefassung für
   `timetable.json` als einfachste Lesart (F13-Wortlaut ist nicht mehr erhalten, D91 nennt nur `events.md`).
-- D152 (provisorisch — Annahme des Root, nachträglich zu bestätigen): Variante (A), Überspringen vor dem
-  Kopf-Request.
+- D152: Variante (A), Überspringen vor dem Kopf-Request. Zunächst Root-Annahme; entschieden durch den
+  Nutzer 2026-11-05 (Sammelfrage D148/D149/D152, „Accept all (Recommended)“; Teil D152: „YouTube videos are not re-downloaded when YouTube's own size/modification markers are unchanged“).
 
 ### Review-Runden
 
