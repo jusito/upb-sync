@@ -7,7 +7,7 @@ from helpers.paths import ROOT
 TOP_LEVEL = {"README.md", "AGENTS.md", "CLAUDE.md", ".gitignore", ".githooks", ".claude", ".python-version",
              "pyproject.toml", "uv.lock", "compose.yaml", "template.env", ".dockerignore", "docs", "packages",
              "services", "scripts", "tests"}
-SERVICES = ("sync", "encode-videos", "util")
+SERVICES = ("sync", "encode-videos", "util", "calendar-sync")
 
 
 def tracked():

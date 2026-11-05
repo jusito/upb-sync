@@ -5,6 +5,7 @@ requires-python = "==3.14.*"
 [manifest]
 members = [
     "upb-sync",
+    "upb-sync-calendar-sync",
     "upb-sync-core",
     "upb-sync-encode-videos",
     "upb-sync-util",
@@ -213,6 +214,17 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "upb-sync-core", editable = "packages/core" },
 ]
+
+[[package]]
+name = "upb-sync-calendar-sync"
+version = "0.1.0"
+source = { editable = "services/calendar-sync" }
+dependencies = [
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
 
 [[package]]
 name = "upb-sync-core"

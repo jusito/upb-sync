@@ -1,0 +1,46 @@
+# UPB Sync: Kalenderdienst calendar-sync, dauerhaft; spiegelt state/events/ in einen CalDAV-Kalender, nur zum
+# DAV-Host (request-policy §2.7), ohne data/ und submissions/ (D101). Alle DAV_* leer = Kalender aus (D115).
+# Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/calendar-sync/compose.yaml`.
+name: upb-sync
+
+include:
+  - ../util/compose.yaml
+
+services:
+  calendar-sync:
+    build:
+      context: ../..
+      dockerfile: services/calendar-sync/Dockerfile
+      target: runtime
+    image: upb-sync-calendar-sync:local
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: [calendar-sync]
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+      initialize-storage:
+        condition: service_completed_successfully
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    # Nur die drei DAV-Einträge der .env, einzeln (D114); kein env_file, kein Mount der .env, kein IMT_*.
+    environment:
+      DAV_SERVER: "${DAV_SERVER:-}"
+      DAV_USER: "${DAV_USER:-}"
+      DAV_PASSWORD: "${DAV_PASSWORD:-}"
+    volumes:
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
+      - type: volume
+        source: state
+        target: /srv/upb-sync/state
+
+volumes:
+  logs:
+  state:

@@ -8,8 +8,9 @@ import re
 
 from helpers.paths import ROOT
 
-SERVICES = {"sync": "upb-sync", "encode-videos": "upb-sync-encode-videos", "util": "upb-sync-util"}
-WITH_BUILD_INFO = ("sync", "encode-videos")
+SERVICES = {"sync": "upb-sync", "encode-videos": "upb-sync-encode-videos", "util": "upb-sync-util",
+            "calendar-sync": "upb-sync-calendar-sync"}
+WITH_BUILD_INFO = ("sync", "encode-videos", "calendar-sync")
 
 
 def _dockerfile(service):

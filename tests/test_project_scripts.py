@@ -30,7 +30,7 @@ def test_root_is_a_virtual_workspace_over_packages_and_services():
 
 
 def test_every_member_directory_has_a_pyproject():
-    assert len(member_directories(ROOT)) == 4
+    assert len(member_directories(ROOT)) == 5
     assert members_without_pyproject(ROOT) == []
 
 

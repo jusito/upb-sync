@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers.paths import CORE, ENCODE_VIDEOS, ROOT, SYNC, UTIL
+from helpers.paths import CALENDAR_SYNC, CORE, ENCODE_VIDEOS, ROOT, SYNC, UTIL
 
 PACKAGES = sorted([*ROOT.glob("packages/*/src/*"), *ROOT.glob("services/*/src/*")])
 
@@ -151,7 +151,7 @@ def violations(root: Path) -> list[str]:
 
 
 def test_architecture_respected():
-    assert PACKAGES == sorted([CORE, SYNC, ENCODE_VIDEOS, UTIL])
+    assert PACKAGES == sorted([CORE, SYNC, ENCODE_VIDEOS, UTIL, CALENDAR_SYNC])
     assert {p.name: violations(p) for p in PACKAGES} == {p.name: [] for p in PACKAGES}
 
 

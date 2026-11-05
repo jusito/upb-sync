@@ -1,0 +1,13 @@
+[project]
+name = "upb-sync-calendar-sync"
+version = "0.1.0"
+description = "UPB Sync calendar service: mirrors the events of the store into one CalDAV calendar"
+requires-python = "==3.14.*"
+dependencies = ["upb-sync-core"]
+
+[tool.uv.sources]
+upb-sync-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"
