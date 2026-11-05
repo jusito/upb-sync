@@ -136,12 +136,52 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
      alten Stand berechnet, gilt so nicht unter dem neuen.
   5. Außerhalb des Zuschnitts „nur `register.py` und Tests“:
      - `scripts/dev/time_secret_check.py` (Messskript, vom Root zugelassen);
-     - 35 englische Wörter in `scripts/dev/english_words.toml`, weil `rename_to_english.py check` jedes neue
+     - 41 englische Wörter in `scripts/dev/english_words.toml` (35, nach Review-Runde 1 sechs weitere), weil `rename_to_english.py check` jedes neue
        englische Wort ohne Glossar-Eintrag meldet (bisherige Praxis der Code-Pakete). Der Branch
        `feat/follow-ups` hängt dort womöglich auch an; ein Konflikt wäre eine Listenzeile.
   6. Kein Caller geändert, kein Vertrag geändert.
 - **Befund außerhalb des Umfangs:** Ein Secret mit Nicht-BMP-Zeichen, das nur als `\u`-escaped JSON mit Surrogat-Paar
   im Strom steht, findet schon `main` nicht. Unverändert und als Test festgehalten
   (`test_non_bmp_json_surrogate_pair_is_unchanged`); Notiz in `.local/agents/bugs.md`.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - **Runde 1** (Codex nach D71, Auftrag des Root): „freigabefähig“, 5 Befunde low. Der Reviewer hat 20 000
+    Fuzz-Seeds und rund 90 000 Randproben gegen den alten Prüfer laufen lassen: 0 Abweichungen. Behoben in 8f1a346:
+    - **SCS-R1:** Die Fenstersuche setzt voraus, dass das Register während eines Aufrufs nicht wächst. Wächst es
+      zwischen zwei Ansichten (`remember()` aus einem anderen Thread), durchsucht der Aufruf jetzt alle seine Ansichten
+      erneut mit den aktuellen Varianten und bleibt danach bei der Vollsuche. Die Vorbedingung steht im Docstring.
+      - Test `test_growth_between_views_is_caught_at_least_like_before` (4 Kodierungen × 6 Einstiegsstellen): Der
+        schnelle Prüfer gibt nichts frei und meldet `variant_finding` im selben Aufruf.
+      - Der alte Prüfer gibt bei später Einstiegsstelle mindestens so viel frei, weil seine früheren Ansichten noch
+        mit den alten Varianten gesucht haben. „Gleich wie vorher“ gilt daher nur, wenn das Wachstum vor dem Aufruf
+        liegt. Sonst ist das Ergebnis mindestens so streng wie vorher (fail closed); das ist eine Abweichung vom
+        Wortlaut des Befunds.
+    - **SCS-R2:** Die Lücke bei Nicht-BMP-Zeichen in JSON ist breiter: Paar in Großbuchstaben, gemischtes Paar und
+      ein einzelnes escaptes ASCII-Zeichen werden ebenfalls nicht gefunden, alt wie neu, `contains` wie Strom. Das ist
+      selbst nachgeprüft. Die Notiz in `.local/agents/bugs.md` ist erweitert und als eigenes künftiges Paket
+      markiert. Hier keine Änderung.
+    - **SCS-R3:** Payloads über 1/32 von `MEMO_BYTES` (1 MiB) werden geprüft, aber weder gemerkt noch leeren sie das
+      Memo. Memo-Schreiben und `remember()` teilen ein Lock (Test `test_oversized_payload_keeps_the_memo`).
+    - **SCS-R4** (bestand schon vor dem Paket): `remember()` ersetzt die Variantenmenge, statt sie zu verändern. Leser
+      iterieren über ihre eigene Referenz und lesen sie nach dem Registerstand; ein Ergebnis gilt so für einen
+      Variantenstand mindestens so neu wie der gelesene Stand (fail closed). Tests:
+      `test_contains_while_the_register_grows` (deterministisch) und
+      `test_contains_under_concurrent_remember_stress` (30 Runden, 3 Leser, 1 Schreiber, Umschaltintervall 1 µs).
+    - **SCS-R5:** `_VIEWS` besteht aus benannten Einträgen (`_View`: `search`, `sites`, `trigger`). `_search`
+      verzweigt nach der Suchart statt nach Indizes; `_SITES` und `_TRIGGERS` entfallen. Der Orakel-Prüfer in den
+      Tests liest `withhold` und `decode` über die Feldnamen.
+    - **Rot vor dem Fix:** 12 failed (übergroße Payload; `contains` bei wachsendem Register mit
+      `RuntimeError: Set changed size during iteration`; Stresstest mit 262 RuntimeErrors; Wachstum zwischen
+      Ansichten ×9). Die ersten Fassungen der R1-Tests verglichen nur den Endgrund und waren deshalb grün (der Fund
+      kam erst in `finalize`, nach der Freigabe); sie prüfen jetzt auch die freigegebenen Bytes.
+    - **Grün nach dem Fix:**
+      - Mutationsprobe: ohne die erneute Suche fallen 9 Tests.
+      - Die Werkzeuge des Reviewers (`diff_fuzz.py`, `edge_probe.py`) liefen gegen eine Kopie des neuen Moduls in
+        einem eigenen Verzeichnis: 5000 Seeds und 65 928 Randproben, 0 Abweichungen.
+      - Messung nach dem Fix: 46,4 MB/s Zufallsbytes, dichter Text 7,9 MB/s, `state.save` 1000 Einträge 417 / 42–47 ms;
+        also keine Verschlechterung.
+    - **Abnahme auf 8f1a346** (Baum a32f7b3):
+      - Suite 3405 passed;
+      - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
+      - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
+  - Runde 2: ausstehend.
 - **Nutzerentscheidungen:** keine neuen. Grundlage ist die Freigabe „Download performance“ vom 2026-11-04.
