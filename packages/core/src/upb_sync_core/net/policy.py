@@ -422,6 +422,9 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
             cmid = _whole(values.get(param))
             if cmid is None or not context.a1_fulfilled(cmid):
                 no(ErrorCode.A1_MISSING)
+        case R.FromAttempts(attempt=attempt, cmid=cmid):
+            if not context.attempt_known(course, _whole(values.get(cmid)), _whole(values.get(attempt))):
+                no(ErrorCode.ORIGIN_MISSING)
         case R.PreferenceOk():
             if not context.preference_ok:
                 no(ErrorCode.FORUM_PREFERENCE)

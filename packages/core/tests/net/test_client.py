@@ -149,3 +149,21 @@ def test_empty_cookie_value_deletes_without_abort(net):
     with net.client.send("GET", f"{P}/my/courses.php"):
         pass
     assert net.context.aborted is None
+
+
+@pytest.mark.parametrize("location", ["/mod/quiz/attempt.php?attempt=5&cmid=109", "/mod/quiz/view.php?id=109",
+                                      "/course/view.php?id=1", "/login/index.php"])
+def test_p12_redirect_is_never_followed(net, location):
+    """D141, request-policy §2.1 P12: a 3xx ends the review fetch; the client sends no follow-up request,
+    even when the caller asks for one, and checks no target."""
+    net.server.route("GET", "panda.uni-paderborn.de", "/mod/quiz/review.php", status=303,
+                     header={"Location": P + location})
+    with net.client.send("GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", course=1) as reply:
+        assert reply.status == 303 and reply.rule == "P12"
+        before = net.state_now()
+        assert net.client.redirect(reply, course=1).error == ErrorCode.REDIRECT_DESTINATION_REJECTED
+        assert net.client.destination(P + location, kind="refresh", from_=reply, course=1).error == \
+            ErrorCode.REDIRECT_DESTINATION_REJECTED
+        assert net.state_now() == before
+    assert [r.path.split("?")[0] for r in net.server.requests] == ["/mod/quiz/review.php"]
+    assert not any(location.split("?")[0] in str(line) for line in net.log_lines())

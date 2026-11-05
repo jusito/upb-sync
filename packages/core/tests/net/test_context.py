@@ -126,3 +126,29 @@ def test_stop_ytdlp_makes_origin_invalid():
     k.remember_link(medium, Origin(rule="Y2", call=call.id, video=VIDEO_A))
     k.stop_ytdlp(call)
     assert k.origins(medium) == ()
+
+
+def test_attempts_bound_per_course_and_quiz():
+    """§3.4 Q: an attempt ID counts only for the quiz and course of the P11 reply that named it."""
+    k = Context()
+    k.remember_attempts(1, 10, (5, 6))
+    assert k.attempt_known(1, 10, 5) and k.attempt_known(1, 10, 6)
+    assert not k.attempt_known(1, 10, 7)
+    assert not k.attempt_known(2, 10, 5)
+    assert not k.attempt_known(1, 11, 5)
+    k.remember_attempts(1, 10, ())
+    assert not k.attempt_known(1, 10, 5)  # a later reply of the same run replaces the IDs
+
+
+def test_p12_is_no_origin_for_ytdlp():
+    """QS2, D143: a YouTube link whose only origin is a P12 reply starts no yt-dlp call."""
+    from helpers.policy_cases import YT_FROM_P12
+
+    k = Context()
+    base(k)
+    k.remember_link(YT_FROM_P12, Origin(rule="P12", course=1))
+    with pytest.raises(YtDlpRejected):
+        k.start_ytdlp(YT_FROM_P12, 1)
+    assert k.current_call is None
+    k.remember_link(YT_FROM_P12, Origin(rule="P5", course=1))
+    assert k.start_ytdlp(YT_FROM_P12, 1).video == "QrStUvWxYz1"

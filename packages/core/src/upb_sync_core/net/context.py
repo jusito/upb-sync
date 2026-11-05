@@ -71,7 +71,7 @@ class YtDlpRejected(Exception):
 
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
-_PANDA_RULES = frozenset(f"P{i}" for i in range(1, 14))
+_PANDA_RULES = frozenset(f"P{i}" for i in range(1, 14)) - rules.NO_ORIGIN_RULES  # origins for `start_ytdlp`
 
 
 def normalize(url: str) -> str:
@@ -110,6 +110,7 @@ class Context:
         self._cm: dict[int, int] = {}
         self._cm_type: dict[int, str] = {}
         self._a1: set[int] = set()
+        self._attempts: dict[tuple[int, int], frozenset[int]] = {}
         self._preference_ok = False
         self._links: dict[str, set[Origin]] = {}
         self._paul_session: str | None = None
@@ -157,6 +158,13 @@ class Context:
 
     def a1_fulfilled(self, cmid: int) -> bool:
         return cmid in self._a1
+
+    # P12, request-policy.md §3.4 Q: attempt IDs per quiz from a valid P11 reply of this run
+    def remember_attempts(self, course: int, cmid: int, ids) -> None:
+        self._attempts[(course, cmid)] = frozenset(ids)
+
+    def attempt_known(self, course: int | None, cmid: int | None, attempt: int | None) -> bool:
+        return attempt in self._attempts.get((course, cmid), ())
 
     # P6 lock condition, request-policy.md §3.2
     def set_preferences(self, useexperimentalui, displaymode) -> None:
