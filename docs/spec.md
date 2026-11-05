@@ -341,6 +341,9 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 - Jeder Lauf prüft jede Datei in `data/` per SHA-256 gegen `state/` und stellt geänderte
   oder gelöschte Dateien aus der Quelle wieder her; Videos über einen Kodierauftrag, also erst nach
   dessen Übernahme (D58).
+  **Nachtrag 2026-11-05 (D181, provisorisch):** Jede Datei wird je Lauf einmal gelesen und gehasht, im Start-Scan
+  vor dem ersten Netzabruf. Spätere Abgleiche im selben Lauf übernehmen das Ergebnis, solange `lstat` (Gerät,
+  Inode, Größe, `mtime`, `ctime`) gleich ist und `ctime` beim Lesen mindestens 2 s zurücklag; sonst wird neu gelesen.
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
@@ -884,6 +887,14 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Log und State nur Felder der Positivliste annehmen. Restrisiko: ein Secret in Quellmetadaten in einer
   vom Prüfer nicht erkannten Kodierung, das `ffmpeg` in eine erkannte umsetzt; vom Nutzer am 2026-11-03
   bewusst akzeptiert, die Härtung `-map_metadata -1` abgelehnt.
+- **Übernahme einer Teildatei (Nachtrag 2026-11-05, D180, provisorisch):** Eine normale Datei aus `state/parts/`
+  geht ohne zweite Registerprüfung nach `data/`, wenn derselbe Prozess sie beim Download oder bei der
+  Wiederverwendung geprüft hat und das Register seither nicht gewachsen ist. Dann gelangt ein Block der Teildatei erst
+  in die temporäre Datei unter `data/`, wenn Länge und SHA-256 zu den geprüften Bytes passen und das Register noch
+  unverändert ist; vor dem Umbenennen gilt dieselbe Bedingung. Prüfung und Schreiben bzw. Umbenennen laufen je unter
+  der Sperre des Registers, sodass kein neues Secret dazwischen gelernt wird. Bei jeder Abweichung wird die temporäre Datei gelöscht
+  und mit voller Prüfung kopiert. So erreicht kein Byte `data/`, das nicht unter dem beim Schreiben geltenden Register
+  geprüft wurde.
 
 ### 7.2 Health-Check
 
