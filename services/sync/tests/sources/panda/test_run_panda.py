@@ -1387,3 +1387,54 @@ def test_full_run_never_touches_a_leftover_submissions_folder_ud9(panda, net, mo
         assert not any(z.get('metric') == 'submission_copies' for z in net.log_lines())
     finally:
         (old.parent/'gesperrt').chmod(0o755)
+
+
+# Own submission without special protection (plan user-decisions §3.3, D154; UD11)
+
+def test_online_text_goes_when_the_read_page_shows_none_ud11(panda, net):
+    from helpers.panda_routes import FIXTURES
+    u, r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = folder(u, 'activities', ASSIGN)/'my-submission'/'online-text.md'
+    assert text.is_file()
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))  # read, no online text
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert not text.exists()
+
+
+def test_online_text_stays_while_the_page_is_not_read_ud11(panda, net):
+    """A1 gate: after the grade the page is not read; online-text.md stays as it is."""
+    u, r = panda
+    scenario = submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = folder(u, 'activities', ASSIGN)/'my-submission'/'online-text.md'
+    before = (text.read_bytes(), text.stat().st_mtime_ns)
+    scenario.graded.add(ASSIGN)  # graded: A1 is not met, P5 assign is not fetched
+    count = len(net.server.requests)
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert not any(q.path.startswith('/mod/assign/') for q in net.server.requests[count:])
+    assert (text.read_bytes(), text.stat().st_mtime_ns) == before
+
+
+def test_online_text_removal_error_then_next_run_removes_it_ud11(panda, net, monkeypatch):
+    from helpers.panda_routes import FIXTURES
+    from upb_sync_core.storage.storage import Storage
+    u, r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = folder(u, 'activities', ASSIGN)/'my-submission'/'online-text.md'
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))
+    delete = Storage.delete
+
+    def failing(self, path):
+        if path.name == 'online-text.md':
+            raise PermissionError(13, 'denied')
+        return delete(self, path)
+
+    with monkeypatch.context() as m:
+        m.setattr(Storage, 'delete', failing)
+        assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 1
+    assert text.is_file()
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert not text.exists()

@@ -514,10 +514,11 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
                                   a.module in PAGE_DESCRIPTIONS and page is None))
-        if page is not None and page.online_text is not None:  # plan quiz-submissions §5.1; never removed (D40)
-            text = views.online_text_md(replace_links(a.name, u.register), md(page.online_text))
-            if text is not None:
-                drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
+        if page is not None and page.assignment_page:  # plan quiz-submissions §5.1, user-decisions §3.3 (D154)
+            # a generated file like every other (D86): a completely read page without online text removes it
+            text = None if page.online_text is None else views.online_text_md(replace_links(a.name, u.register),
+                                                                               md(page.online_text))
+            drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
         grade = by_cmid.get(a.id)
         if grade and md(grade.feedback).strip():
             drafts.append((dir/FEEDBACK, md(grade.feedback)))
