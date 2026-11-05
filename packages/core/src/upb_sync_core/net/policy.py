@@ -147,6 +147,7 @@ def check(
     course: int | None = None,
     provenance: Provenance | None = None,
     input_url: str | None = None,
+    review: tuple[int, int] | None = None,
     _client=None,
 ) -> Allowed | Rejected:
     y3_attempt = context._y3_redirect is not None
@@ -192,7 +193,7 @@ def check(
     rejections = []
     for r in matching:
         try:
-            values = _check_rule(r, request, context, course, provenance, path, query_raw, y3_redirect)
+            values = _check_rule(r, request, context, course, provenance, path, query_raw, y3_redirect, review)
         except _Storage as a:
             rejections.append((a.severity, r.id, a.error))
             continue
@@ -249,7 +250,7 @@ def _check_path(path: str | None) -> None:
 
 
 def _check_rule(r: R.Rule, request, context: Context, course, provenance, path: str, query_raw: bytes,
-                  y3_redirect=False) -> None:
+                  y3_redirect=False, review=None) -> None:
     # Path details of the rule
     if any(path.startswith(a) or path == a.rstrip("/") for a in r.path_exempt):
         raise _Storage(ErrorCode.POLICY_PATH, _PATH)
@@ -304,7 +305,8 @@ def _check_rule(r: R.Rule, request, context: Context, course, provenance, path: 
             raise _Storage(ErrorCode.BODY_INVALID, _JSON)
 
     for condition in r.conditions:
-        _check_condition(condition, r, request, context, course, provenance, values, payload, y3_redirect)
+        _check_condition(condition, r, request, context, course, provenance, values, payload, y3_redirect,
+                         review, match)
     return values
 
 
@@ -394,7 +396,7 @@ def _whole(val) -> int | None:
 
 
 def _check_condition(b, r: R.Rule, request, context: Context, course, provenance, values: dict, payload,
-                       y3_redirect=False) -> None:
+                       y3_redirect=False, review=None, match=None) -> None:
     def no(error: ErrorCode):
         raise _Storage(error, _CONDITION)
 
@@ -459,6 +461,14 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
                 for h in context.origins(str(request.url))
             ):
                 no(ErrorCode.ORIGIN_MISSING)
+        case R.FromReview():
+            if review is None or course is None or not context.review_link_known(str(request.url), course, *review):
+                no(ErrorCode.ORIGIN_MISSING)
+            if match.group("qubaid") is not None:
+                usage = context.review_usage(course, *review)
+                if usage is None or usage[0] is None or int(match.group("qubaid")) != usage[0] \
+                        or int(match.group("slot")) not in usage[1]:
+                    no(ErrorCode.ORIGIN_MISSING)
         case R.PaulSession(menu=menu, body_field=body_field):
             session = context.paul_session
             if session is None:

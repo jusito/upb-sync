@@ -160,6 +160,13 @@ class FromOrigin:
 
 
 @dataclass(frozen=True)
+class FromReview:
+    """P7 with origin P12 (D156): the URL appears as a link in the P12 reply of the course, `cmid` and `attempt` that
+    the request is bound to, in this run. A `question` path also needs the usage ID and one of the slots that this
+    reply shows in its `div.que` IDs."""
+
+
+@dataclass(frozen=True)
 class FromAttempts:
     """§3.4 Q (D141): `attempt` and `cmid` are a pair that the P11 `core_course_check_updates` reply of this run
     named for this course."""
@@ -193,7 +200,7 @@ class PaulSession:
 
 Condition = (
     OnlyRedirectFrom | RoleStudent | OnceBeforeRole | CourseId | CourseCm | A1Fulfilled
-    | PreferenceOk | FromOrigin | FromAttempts | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
+    | PreferenceOk | FromOrigin | FromReview | FromAttempts | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
 )
 
 
@@ -333,6 +340,11 @@ _P7_COMPONENTS = frozenset((
     "course", "mod_resource", "mod_folder", "mod_page", "mod_label", "mod_assign", "mod_quiz",
     "mod_forum", "mod_workshop", "question", "grade", "assignsubmission_file", "assignsubmission_onlinetext",
 ))
+# P7 with origin P12 (D156): question files of a usage and slot (never the areas `export` or `preview`) and the
+# overall feedback of the quiz; no `qtype_*` files (D156 b)
+REVIEW_FILE_PATH = re.compile(
+    r"/pluginfile\.php/(?P<ctx>[0-9]{1,18})/(?:question/(?!export/)(?P<bereich>[a-z_]{1,40})/(?P<qubaid>[0-9]{1,18})"
+    r"/(?P<slot>[0-9]{1,9})|mod_quiz/feedback/(?P<id>[0-9]{1,18}))/(?P<rest>.+)")
 _PAUL_PATH = "/scripts/mgrqispi.dll"
 _PAUL_GET = dict(APPNAME=Fixed("CampusNet"), ARGUMENTS=PAUL_ARGUMENTS)
 
@@ -379,6 +391,9 @@ RULES: tuple[Rule, ...] = (
           query=schema(forcedownload=optional(Fixed("1"))), path_values={"komponente": _P7_COMPONENTS},
           percent_in_path=True, range=True,
           conditions=(_STUDENT, FromOrigin(None, course_bound=True))),
+    Rule("P7", P, "GET", REVIEW_FILE_PATH, "request-policy.md §2.1 P7 (Herkunft P12, D156)",
+          query=schema(forcedownload=optional(Fixed("1"))), percent_in_path=True, range=True,
+          conditions=(_STUDENT, FromReview())),
     Rule("P8", P, "GET", "/calendar/export.php", "request-policy.md §2.1 P8"),
     Rule("P9", P, "POST", "/calendar/export.php", "request-policy.md §2.1 P9",
           body=schema(**{"sesskey": ANY, "_qf__core_calendar_export_form": Fixed("1"),
@@ -454,8 +469,8 @@ RULES: tuple[Rule, ...] = (
           query=None, range=True, conditions=(YtDlpCall(), FromOrigin(frozenset({"Y1", "Y2"}), ytdlp=True))),
 )
 
-# Rules whose replies are never the origin of a link (request-policy.md §2.1 P12, D143): links in a quiz review
-# lead to no P7, V1 or yt-dlp request.
+# Rules whose replies are never the origin of a link under `FromOrigin` (request-policy.md §2.1 P12, D143, D156):
+# links in a quiz review lead to no general P7, V1 or yt-dlp request; only `FromReview` allows its own files.
 NO_ORIGIN_RULES = frozenset({"P12"})
 
 # Rule IDs whose reply may be the origin of a link: at least one variant is not blocked (i.e. without C6), and not

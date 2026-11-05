@@ -18,7 +18,7 @@ def _send(net, case: Case):
     headers = {**case.headers, "Content-Type": "application/json"} if case.unparsed is not None else case.headers
     return net.client.send(
         case.method, case.url, form=case.form, json=case.json, content=case.unparsed, headers=headers,
-        course=case.course, provenance=case.provenance,
+        course=case.course, provenance=case.provenance, review=case.review,
     )
 
 
