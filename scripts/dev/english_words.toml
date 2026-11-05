@@ -1908,5 +1908,6 @@ words = [
     "checkout",
     "adopts", "argtypes", "cdll", "char", "ctypes", "dirs", "eexist", "einval", "enosys", "example", "fdcwd", "fit", "folded", "follows", "fsencode", "lexists", "libc", "long", "mtimes", "non", "noreplace", "platform", "renameat", "renames", "restype", "stems", "stitle", "strerror", "swap", "uint", "wish",
     "letter",
-    "dates", "generated", "keeping", "longer", "notes", "shown", "subsections", "titles", "weekdays"
+    "dates", "generated", "keeping", "longer", "notes", "shown", "subsections", "titles", "weekdays",
+    "ancestor", "bijective", "chains", "checkpoint", "checkpoints", "converts", "cycles", "deep", "device", "execution", "gone", "grandchild", "helper", "inodes", "journal", "leaf", "migrate", "onto", "operations", "ops", "others", "picture", "plain", "planner", "plans", "removes", "resumes", "rewrites", "setup", "shifted", "staying", "subsection", "validate", "zfill"
 ]

@@ -572,3 +572,41 @@ def test_help_stays_available_with_old_mount_path(old_mount):
 def test_without_old_mount_path_the_run_starts(root, monkeypatch, old_mount):
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
     assert cli.main(['--source', 'uni-web']) == 0
+
+
+# Plan readability §8.1 (RD14): migration before credentials and requests; dry-run only plans
+
+def _tree(root):
+    import hashlib
+    return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None)
+            for p in sorted(root.rglob("*")) if not p.relative_to(root).as_posix().startswith(("logs", "state/.storage.lock"))}
+
+
+def test_dry_run_with_pending_migration_exit_4_nothing_changed(root):
+    from helpers.legacy_storage import build
+    build(root)
+    before = _tree(root)
+    assert cli.main(["--dry-run", "--source", "panda"]) == 4
+    assert _tree(root) == before
+    lines = _log(root)
+    assert any(z.get("error") == "migration_pending" for z in lines)
+    assert next(z for z in lines if z.get("step") == "migration_plan")["metric"] == "migration_operations"
+    assert not any(z.get("method") for z in lines)  # no request
+
+
+def test_writing_run_migrates_before_credentials(root, monkeypatch):
+    from helpers.legacy_storage import build
+    build(root)
+    monkeypatch.setenv("SYNC_CREDENTIALS_FILE", str(root / "fehlt"))
+    assert cli.main(["--source", "panda"]) == 4
+    lines = _log(root)
+    steps = [z.get("step") or z.get("error") for z in lines]
+    assert steps.index("migration_end") < steps.index("credentials_missing")
+    assert json.loads((root / "state/state.json").read_text())["version"] == 2
+    assert not any(z.get("method") for z in lines)
+
+
+def test_unknown_state_version_exit_4(root):
+    (root / "state/state.json").write_text('{"version": 7}')
+    assert cli.main(["--source", "uni-web"]) == 4
+    assert any(z.get("error") == "migration_failed" for z in _log(root))

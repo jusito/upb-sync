@@ -15,7 +15,7 @@ import warnings
 from pathlib import Path
 
 from upb_sync_core import build_info
-from upb_sync_core.storage import lock, state
+from upb_sync_core.storage import lock, migration, state
 from upb_sync_core.storage.storage import Storage
 from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.output.log import Log, untame_libraries, install_error_channels, tame_libraries
@@ -50,7 +50,8 @@ Exit codes:
   1  error, or an area incomplete
   2  complete, but deletions deferred
   4  invalid call, missing secret, directories not prepared, renamed variables or
-     directory (env_renamed, directory_renamed), or storage lock busy for more than 10 min
+     directory (env_renamed, directory_renamed), storage lock busy for more than 10 min,
+     or a storage migration pending (--dry-run) or failed (migration_pending, migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
 
@@ -218,6 +219,11 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
                  comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
                  commit=build_info.commit())
+
+    # Plan readability §8.1: a storage of version 1 is migrated before credentials and requests.
+    stop = migration.run(root, register, log, dry_run=arguments.dry_run)
+    if stop is not None:
+        return stop
 
     credentials = None
     if any(q.needs_credentials for q in sources):

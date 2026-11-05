@@ -11,6 +11,8 @@ from pathlib import Path
 
 STORAGE = ".storage.lock"
 SERVICE = ".encoding-service.lock"
+# Old names, taken only by the migration of a storage of version 1 (plan readability §8.1, §8.4).
+_OLD = (".sperre", ".kodierdienst.sperre")
 
 _clock = time.monotonic
 _sleep = time.sleep
@@ -49,7 +51,7 @@ def take(root: Path, name: str = STORAGE, *, wait_time: float | None = 600, tick
 
     `on_wait` runs once per wait cycle and may end the wait by raising an exception.
     """
-    if name not in (STORAGE, SERVICE):
+    if name not in (STORAGE, SERVICE, *_OLD):
         raise ValueError
     fd = os.open(Path(root) / "state" / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
     try:

@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from upb_sync_core import build_info, run
-from upb_sync_core.storage import lock
+from upb_sync_core.storage import lock, migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import Storage, PathInvalid
 from upb_sync_core.storage.state import SOURCE_CONTENT_PATH, FileEntry, is_data_path, timestamp
@@ -105,6 +105,7 @@ class Service:
         self._heartbeat = None
         self._not_before: dict[str, tuple[str, datetime]] = {}
         self._ended = False
+        self._migration_reported = False
 
     # Life cycle
 
@@ -122,12 +123,28 @@ class Service:
 
         self._service_lock = lock.take(self.root, lock.SERVICE, wait_time=None, tick=LOCK_INTERVAL,
                                          on_wait=wait)
+        self._migrate_service_state(wait)
         self.state_now = Snapshot(self.storage, status.load_service_state(self.storage) or status.newer_service_state())
         self.progress()
         self.state_now.save()
         if heartbeat:
             self._heartbeat = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
             self._heartbeat.start()
+
+    def _migrate_service_state(self, wait) -> None:
+        """The only writer migrates its own service state (plan readability §8.4): with the old lock held, a
+        valid version 1 becomes version 2 (epoch, counter and unreported discards stay); invalid → new epoch."""
+        old = self.root / "state" / migration.OLD_SERVICE_FILE
+        if (self.root / "state" / status.SERVICE_FILE).exists() or not old.exists():
+            return
+        with lock.take(self.root, migration.OLD_SERVICE_LOCK, wait_time=None, tick=LOCK_INTERVAL, on_wait=wait):
+            new = migration.service_state_v2(migration.read_json(old))
+            if new is None:
+                return
+            status.save_service_state(self.storage, new)
+            self.log.event(step="service_state_migrated")
+            self.storage.delete_state(old)
+            self.storage.delete_state(self.root / "state" / migration.OLD_SERVICE_LOCK)
 
     def _heartbeat_loop(self) -> None:
         while not self._end_heartbeat.wait(HEARTBEAT):
@@ -200,6 +217,11 @@ class Service:
     def tick(self) -> float:
         """One pass; returns the pause until the next one (0 after a processed job)."""
         self.progress()
+        if migration.pending(self.root):  # the sync migrates the storage; no takeover, no error count (§8.1)
+            if not self._migration_reported:
+                self._migration_reported = True
+                self.log.event(step="migration_pending")
+            return TICK
         snapshot = status.load(self.storage)
         self._clean(snapshot)
         self._crash(snapshot)

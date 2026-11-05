@@ -1,0 +1,1411 @@
+{
+ "panda": {
+  "data": [
+   "WS2026-27",
+   "WS2026-27/L.999.00003.WS2627__980011",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/01_Aktivität 1__m9900001",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/01_Aktivität 1__m9900001/aktivitaet.json",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/01_Aktivität 1__m9900001/anweisung.md",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/02_Aktivität 2__m9900023",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/02_Aktivität 2__m9900023/aktivitaet.json",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/02_Aktivität 2__m9900023/anweisung.md",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/03_Aktivität 3__m9900003",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/03_Aktivität 3__m9900003/aktivitaet.json",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/04_Aktivität 4__m9900004",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/04_Aktivität 4__m9900004/aktivitaet.json",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/06_Ankündigungen__m9900071",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/06_Ankündigungen__m9900071/aktivitaet.json",
+   "WS2026-27/L.999.00003.WS2627__980011/01_Abschnitt__s10680021/anweisungen.md",
+   "WS2026-27/L.999.00003.WS2627__980011/ankuendigungen",
+   "WS2026-27/L.999.00003.WS2627__980011/ankuendigungen/2026-10-21__d950001.md",
+   "WS2026-27/L.999.00003.WS2627__980011/anweisungen.md",
+   "WS2026-27/L.999.00003.WS2627__980011/kurs.json",
+   "WS2026-27/L.999.00003.WS2627__980011/termine.json",
+   "WS2026-27/allgemein",
+   "WS2026-27/allgemein/termine.json",
+   "unzugeordnet",
+   "unzugeordnet/Langzeitkurs__980013",
+   "unzugeordnet/Langzeitkurs__980013/01_Abschnitt__s10680023",
+   "unzugeordnet/Langzeitkurs__980013/01_Abschnitt__s10680023/01_Aktivität 1__m9900045",
+   "unzugeordnet/Langzeitkurs__980013/01_Abschnitt__s10680023/01_Aktivität 1__m9900045/aktivitaet.json",
+   "unzugeordnet/Langzeitkurs__980013/01_Abschnitt__s10680023/01_Aktivität 1__m9900045/anweisung.md",
+   "unzugeordnet/Langzeitkurs__980013/01_Abschnitt__s10680023/anweisungen.md",
+   "unzugeordnet/Langzeitkurs__980013/anweisungen.md",
+   "unzugeordnet/Langzeitkurs__980013/kurs.json",
+   "unzugeordnet/Langzeitkurs__980013/termine.json"
+  ],
+  "events": {
+   "WS2026-27/L.999.00003.WS2627__980011/termine.json": {
+    "events": [
+     {
+      "herkunft": [
+       "panda-html"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "abgabe",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-html"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "abgabe",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-html"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "abgabe",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-ics",
+       "panda-monatsansicht"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "abgabe",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-ics",
+       "panda-monatsansicht"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "abgabe",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-aufgabenseite"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "cutoff",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-aufgabenseite"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "oeffnet",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     }
+    ],
+    "keys": [
+     "termine",
+     "version"
+    ]
+   },
+   "WS2026-27/allgemein/termine.json": {
+    "events": [
+     {
+      "herkunft": [
+       "panda-ics"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "sonstiges",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "panda-ics"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "sonstiges",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "panda-ics"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "sonstiges",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "panda-monatsansicht"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "sonstiges",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     }
+    ],
+    "keys": [
+     "termine",
+     "version"
+    ]
+   },
+   "unzugeordnet/Langzeitkurs__980013/termine.json": {
+    "events": [
+     {
+      "herkunft": [
+       "panda-ics",
+       "panda-monatsansicht"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "schliesst",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     },
+     {
+      "herkunft": [
+       "panda-ics",
+       "panda-monatsansicht"
+      ],
+      "keys": [
+       "abgerufen",
+       "aktivitaet",
+       "herkunft",
+       "id",
+       "kurs",
+       "quelle",
+       "titel",
+       "typ",
+       "url",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "panda",
+      "typ": "schliesst",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "sicher"
+     }
+    ],
+    "keys": [
+     "termine",
+     "version"
+    ]
+   }
+  },
+  "state": {
+   "kodierdienst.json": null,
+   "state.json": [
+    "abrufe",
+    "abrufe.panda-html:980011",
+    "abrufe.panda-html:980011.abgerufen",
+    "abrufe.panda-html:980013",
+    "abrufe.panda-html:980013.abgerufen",
+    "abrufe.panda-ics",
+    "abrufe.panda-ics.abgerufen",
+    "abrufe.panda-ics.bis",
+    "abrufe.panda-ics.von",
+    "abrufe.panda-monatsansicht",
+    "abrufe.panda-monatsansicht.abgerufen",
+    "abrufe.panda-monatsansicht.bis",
+    "abrufe.panda-monatsansicht.von",
+    "dateien",
+    "health",
+    "kurse",
+    "kurse.980011",
+    "kurse.980011.inprogress",
+    "kurse.980011.pfad",
+    "kurse.980011.rolle",
+    "kurse.980011.semester",
+    "kurse.980011.shortname",
+    "kurse.980013",
+    "kurse.980013.inprogress",
+    "kurse.980013.pfad",
+    "kurse.980013.rolle",
+    "kurse.980013.semester",
+    "kurse.980013.shortname",
+    "laeufe",
+    "teile",
+    "version",
+    "zurueckgestellt"
+   ]
+  },
+  "submissions": [
+   "WS2026-27",
+   "WS2026-27/L.999.00003.WS2627__980011",
+   "WS2026-27/L.999.00003.WS2627__980011/Aktivität 2__m9900023"
+  ]
+ },
+ "paul+uni-web": {
+  "data": [
+   "SS2027",
+   "SS2027/allgemein",
+   "SS2027/allgemein/termine.json",
+   "WS2026-27",
+   "WS2026-27/allgemein",
+   "WS2026-27/allgemein/stundenplan.json",
+   "WS2026-27/allgemein/termine.json"
+  ],
+  "events": {
+   "SS2027/allgemein/termine.json": {
+    "events": [
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "uni-web"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "uni-web",
+      "typ": "semester",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "uni-web"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "uni-web",
+      "typ": "vorlesungszeit",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     }
+    ],
+    "keys": [
+     "termine",
+     "version"
+    ]
+   },
+   "WS2026-27/allgemein/termine.json": {
+    "events": [
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "abmeldung",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "regeln"
+      ],
+      "keys": [
+       "abgerufen",
+       "geltungsbereich",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "regeln",
+      "typ": "anmeldung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "unbekannt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "paul-pruefungen"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "lv_nummer",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "vorbehalt",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "paul",
+      "typ": "pruefung",
+      "zeit.art": "zeitpunkt",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "uni-web"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "uni-web",
+      "typ": "semester",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "uni-web"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "uni-web",
+      "typ": "vorlesungsfrei",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     },
+     {
+      "herkunft": [
+       "uni-web"
+      ],
+      "keys": [
+       "abgerufen",
+       "herkunft",
+       "id",
+       "quelle",
+       "titel",
+       "typ",
+       "verbindlich",
+       "zeit",
+       "zuordnung"
+      ],
+      "quelle": "uni-web",
+      "typ": "vorlesungszeit",
+      "zeit.art": "datum",
+      "zuordnung": "offen"
+     }
+    ],
+    "keys": [
+     "termine",
+     "version"
+    ]
+   }
+  },
+  "state": {
+   "kodierdienst.json": null,
+   "state.json": [
+    "abrufe",
+    "abrufe.paul-ics:2026-10",
+    "abrufe.paul-ics:2026-10.abgerufen",
+    "abrufe.paul-ics:2026-10.bis",
+    "abrufe.paul-ics:2026-10.von",
+    "abrufe.paul-ics:2026-11",
+    "abrufe.paul-ics:2026-11.abgerufen",
+    "abrufe.paul-ics:2026-11.bis",
+    "abrufe.paul-ics:2026-11.von",
+    "abrufe.paul-ics:2026-12",
+    "abrufe.paul-ics:2026-12.abgerufen",
+    "abrufe.paul-ics:2026-12.bis",
+    "abrufe.paul-ics:2026-12.von",
+    "abrufe.paul-ics:2027-01",
+    "abrufe.paul-ics:2027-01.abgerufen",
+    "abrufe.paul-ics:2027-01.bis",
+    "abrufe.paul-ics:2027-01.von",
+    "abrufe.paul-ics:2027-02",
+    "abrufe.paul-ics:2027-02.abgerufen",
+    "abrufe.paul-ics:2027-02.bis",
+    "abrufe.paul-ics:2027-02.von",
+    "abrufe.paul-ics:2027-03",
+    "abrufe.paul-ics:2027-03.abgerufen",
+    "abrufe.paul-ics:2027-03.bis",
+    "abrufe.paul-ics:2027-03.von",
+    "abrufe.paul-pruefungen:SS2027",
+    "abrufe.paul-pruefungen:SS2027.abgerufen",
+    "abrufe.paul-pruefungen:WS2026-27",
+    "abrufe.paul-pruefungen:WS2026-27.abgerufen",
+    "abrufe.regeln",
+    "abrufe.regeln.abgerufen",
+    "abrufe.uni-web",
+    "abrufe.uni-web-fristen",
+    "abrufe.uni-web-fristen.geaendert",
+    "abrufe.uni-web-fristen.sha256",
+    "abrufe.uni-web.abgerufen",
+    "abrufe.uni-web.semestergrenzen",
+    "abrufe.uni-web.semestergrenzen[].beginn",
+    "abrufe.uni-web.semestergrenzen[].ende",
+    "abrufe.uni-web.semestergrenzen[].name",
+    "abrufe.uni-web.vorlesungszeiten",
+    "abrufe.uni-web.vorlesungszeiten.SS2027",
+    "abrufe.uni-web.vorlesungszeiten.SS2027.beginn",
+    "abrufe.uni-web.vorlesungszeiten.SS2027.ende",
+    "abrufe.uni-web.vorlesungszeiten.WS2026-27",
+    "abrufe.uni-web.vorlesungszeiten.WS2026-27.beginn",
+    "abrufe.uni-web.vorlesungszeiten.WS2026-27.ende",
+    "dateien",
+    "health",
+    "kurse",
+    "laeufe",
+    "laeufe[].exit_code",
+    "laeufe[].zeit",
+    "teile",
+    "version",
+    "zurueckgestellt"
+   ]
+  },
+  "submissions": []
+ }
+}

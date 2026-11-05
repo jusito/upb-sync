@@ -69,6 +69,8 @@ class ErrorCode(StrEnum):
     # Storage
     SUBMISSIONS_PROTECTED = "submissions_protected"
     PATH_INVALID = "path_invalid"
+    MIGRATION_PENDING = "migration_pending"
+    MIGRATION_FAILED = "migration_failed"
     # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_invalid"
     MONTH_VIEW_UNKNOWN = "month_view_unknown"

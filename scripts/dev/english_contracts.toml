@@ -333,6 +333,9 @@ os_error = "os_error"
 run_aborted = "run_aborted"
 # Plan repo-layout (D131): new code, no old name
 old_mount_path = "old_mount_path"
+# Plan readability (§8): new codes, no old name
+migration_pending = "migration_pending"
+migration_failed = "migration_failed"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.

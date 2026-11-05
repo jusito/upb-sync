@@ -1144,3 +1144,48 @@ def test_old_mount_path_stops_before_the_log(root_main, monkeypatch, capsys, tmp
     monkeypatch.setattr(encoding_service.Service, "run", lambda self: 0)
     monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
     assert encoding_service.main([]) == 0
+
+
+# Plan readability §8.4 (RD9): the service migrates its own state and waits for a pending storage migration
+
+OLD = {"version": 1, "epoche": "e" * 32, "naechste_nr": 5, "herzschlag": TIME, "versuch": None, "fehlschlaege": {
+    "a" * 16: {"quellinhalt_sha256": "1" * 64, "seit": TIME, "anzahl": 2}},
+    "verworfen": [{"nr": 4, "auftrag": "b" * 16, "kurs": 980011, "cmid": None, "fehler": "ffmpeg_error", "zeit": TIME}],
+    "wiederholungen": {"c" * 16: {"nr": 3, "kurs": 980011, "cmid": 106, "fehler": "encoding_crash", "anzahl": 1,
+                                   "zuletzt": TIME}}}
+
+
+def test_old_service_state_migrated_at_start(creation):
+    old = creation.root / "state/kodierdienst.json"
+    old.write_text(json.dumps(OLD))
+    (creation.root / "state/.kodierdienst.sperre").write_text("")
+    creation.service()
+    new = creation.state_now()
+    assert new["version"] == 2 and new["epoch"] == "e" * 32 and new["next_number"] == 5
+    assert new["discarded"] == [{"number": 4, "job": "b" * 16, "course": 980011, "cmid": None, "error": "ffmpeg_error",
+                                 "time": TIME}]
+    assert new["failures"] == {"a" * 16: {"source_content_sha256": "1" * 64, "since": TIME, "count": 2}}
+    assert new["retries"]["c" * 16]["last"] == TIME
+    assert not old.exists() and not (creation.root / "state/.kodierdienst.sperre").exists()
+    assert len(creation.steps("service_state_migrated")) == 1
+
+
+def test_invalid_old_service_state_starts_a_new_epoch(creation):
+    (creation.root / "state/kodierdienst.json").write_text(json.dumps({**OLD, "epoche": "x"}))
+    creation.service()
+    assert creation.state_now()["epoch"] != "e" * 32 and not creation.steps("service_state_migrated")
+
+
+@pytest.mark.parametrize("pending", ["journal", "state_v1"])
+def test_pending_storage_migration_no_takeover_no_error_count(creation, pending):
+    k = creation.job()
+    if pending == "journal":
+        (creation.root / "state/migration.json").write_text("{}")
+    else:
+        raw = json.loads((creation.root / "state/state.json").read_text())
+        (creation.root / "state/state.json").write_text(json.dumps({**raw, "version": 1}))
+    d = creation.service()
+    assert d.tick() == encoding_service.TICK and d.tick() == encoding_service.TICK
+    assert len(creation.steps("migration_pending")) == 1
+    assert all(z["level"] == "info" and "error" not in z for z in creation.steps("migration_pending"))
+    assert not creation.steps("service_error") and creation.part_files() == [f"{k}.part"]

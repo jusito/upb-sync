@@ -265,6 +265,18 @@ class Storage:
         else:
             os.unlink(path)
 
+    def delete_state(self, path: Path) -> None:
+        """A file or an empty folder below state/ (migration and service state, plan readability §8)."""
+        self._parts(path, (STATE,))
+        path = Path(path)
+        if self.dry_run:
+            self.planned.append(("delete", path))
+            return
+        if path.is_dir() and not path.is_symlink():
+            os.rmdir(path)
+        elif os.path.lexists(path):
+            os.unlink(path)
+
     # submissions/ (D13, D33)
 
     def submission_dir(self, path: Path) -> Path:
