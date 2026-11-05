@@ -133,16 +133,17 @@ class Service:
 
     def _migrate_service_state(self, wait) -> None:
         """The only writer migrates its own service state (plan readability §8.4): with the old lock held, a
-        valid version 1 becomes version 2 (epoch, counter and unreported discards stay); invalid → new epoch."""
+        valid version 1 becomes version 2 (epoch, counter and unreported discards stay); invalid → new epoch.
+        The old file and the old lock file are removed in both cases."""
         old = self.root / "state" / migration.OLD_SERVICE_FILE
         if (self.root / "state" / status.SERVICE_FILE).exists() or not old.exists():
             return
         with lock.take(self.root, migration.OLD_SERVICE_LOCK, wait_time=None, tick=LOCK_INTERVAL, on_wait=wait):
             new = migration.service_state_v2(migration.read_json(old))
-            if new is None:
-                return
-            status.save_service_state(self.storage, new)
-            self.log.event(step="service_state_migrated")
+            if new is not None:
+                status.save_service_state(self.storage, new)
+                self.log.event(step="service_state_migrated")
+            # An invalid old state counts as missing (D78): the service starts a new epoch, the old file goes.
             self.storage.delete_state(old)
             self.storage.delete_state(self.root / "state" / migration.OLD_SERVICE_LOCK)
 

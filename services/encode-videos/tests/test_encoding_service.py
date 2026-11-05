@@ -1174,6 +1174,7 @@ def test_invalid_old_service_state_starts_a_new_epoch(creation):
     (creation.root / "state/kodierdienst.json").write_text(json.dumps({**OLD, "epoche": "x"}))
     creation.service()
     assert creation.state_now()["epoch"] != "e" * 32 and not creation.steps("service_state_migrated")
+    assert not (creation.root / "state/kodierdienst.json").exists()  # review F8: no stale old file stays
 
 
 @pytest.mark.parametrize("pending", ["journal", "state_v1"])
