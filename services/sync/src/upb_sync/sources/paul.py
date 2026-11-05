@@ -107,18 +107,18 @@ def prepare_paul(environment,unparsed,*,now):
         key,d=_file(environment,sem);files[key]=d;bname='paul:exams:'+sem
         try:
             if text is None:raise PaulPageError(unparsed.error.get(bname,ErrorCode.PAUL_EXAMS_UNKNOWN))
-            listing=exams(text);warnings.extend(listing.warnings);cal_events=[]
+            listing=exams(text);warnings.extend(listing.warnings);events=[]
             for p in listing.exams:
                 course=_courses(state.manifest,sem,p.paul_course_number)
                 time=_time(p.begin,p.finish,p.raw_text) if p.begin else Unknown(p.raw_text)
                 try:id=ids.paul_exam_provisional(p.paul_course_number,p.label)
                 except ValueError:raise PaulPageError(ErrorCode.PAUL_EXAMS_UNKNOWN) from None
-                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_EXAMS}),EventType.EXAM,p.lv_title+' – '+p.label,time,True,Attribution.SAFE if course else Attribution.OPEN,now,
+                events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_EXAMS}),EventType.EXAM,p.lv_title+' – '+p.label,time,True,Attribution.SAFE if course else Attribution.OPEN,now,
                     caveats=frozenset({Caveat.ID_PROVISIONAL}),course=course,paul_course_number=p.paul_course_number))
-            files[key]=replace(d,new=tuple(cal_events),coverage={Subsource.PAUL_EXAMS:WHOLE});new_exams[sem]=tuple(cal_events)
+            files[key]=replace(d,new=tuple(events),coverage={Subsource.PAUL_EXAMS:WHOLE});new_exams[sem]=tuple(events)
             full.add(Subsource.PAUL_EXAMS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_EXAMS
             fetches['paul-exams:'+sem]=(Subsource.PAUL_EXAMS,{'fetched':_iso(now)},(key,))
-            metrics['paul_exams_'+sem.replace('-','_').lower()]=len(cal_events)
+            metrics['paul_exams_'+sem.replace('-','_').lower()]=len(events)
         except PaulPageError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
     for month,payload in sorted(unparsed.months.items()):
@@ -127,19 +127,19 @@ def prepare_paul(environment,unparsed,*,now):
         d=files[key];bname='paul:sessions:%04d-%02d'%month
         try:
             if payload is None:raise PaulIcsError(unparsed.error.get(bname,ErrorCode.ICS_INVALID))
-            sessions=read_ics(payload);cal_events=[]
+            sessions=read_ics(payload);events=[]
             for s in sessions:
                 try:id=ids.paul_session(s.uid)
                 except ValueError:raise PaulIcsError(ErrorCode.ICS_INVALID) from None
-                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,s.title,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,location=s.location))
+                events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,s.title,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,location=s.location))
             present={t.id:t for t in d.new}
-            if any(t.id in present and present[t.id]!=t for t in cal_events):raise PaulIcsError(ErrorCode.ICS_INVALID)
-            present.update({t.id:t for t in cal_events});intervals=(*d.coverage.get(Subsource.PAUL_ICS,()),*month_intervals([month]))
+            if any(t.id in present and present[t.id]!=t for t in events):raise PaulIcsError(ErrorCode.ICS_INVALID)
+            present.update({t.id:t for t in events});intervals=(*d.coverage.get(Subsource.PAUL_ICS,()),*month_intervals([month]))
             files[key]=replace(d,new=tuple(present.values()),coverage={Subsource.PAUL_ICS:intervals})
             full.add(Subsource.PAUL_ICS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_ICS
             i=month_intervals([month])[0]
             fetches['paul-ics:%04d-%02d'%month]=(Subsource.PAUL_ICS,{'fetched':_iso(now),'from':_iso(i.from_),'until':_iso(i.until)},(key,))
-            metrics['paul_sessions_%04d_%02d'%month]=len(cal_events)
+            metrics['paul_sessions_%04d_%02d'%month]=len(events)
         except PaulIcsError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
     lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})

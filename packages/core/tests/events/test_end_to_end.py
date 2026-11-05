@@ -12,7 +12,7 @@ from upb_sync_core.run import exit_code
 from upb_sync_core.events.model import Date, Source, Subsource, EventType, from_json
 from upb_sync_core.events.panda import (PandaEventsRaw, PandaDestinations, prepare_panda, write_panda)
 from upb_sync_core.events.store import read, write
-from events.test_model import cal_event
+from events.test_model import event
 from events.test_panda import NOW, course_raw, month, line
 from events.test_store import storage_for
 
@@ -33,7 +33,7 @@ def unparsed(*,events=(),courses=(),ics=b'BEGIN:VCALENDAR\nEND:VCALENDAR',months
     return PandaEventsRaw(ics,now,{(2026,10):m} if months else None,now,tuple(courses))
 
 
-def event(id=9000001,course=980001,cmid=9900001,time=None):
+def moodle_event(id=9000001,course=980001,cmid=9900001,time=None):
     e = month()['weeks'][0]['days'][0]['events'][0].copy()
     e.update(id=id,course={'id':course},url=f'https://panda.uni-paderborn.de/mod/assign/view.php?id={cmid}')
     if time:
@@ -50,7 +50,7 @@ def run(env,raw,targets,*,delete=None,complete=None,state=None):
 
 
 def inventory(env,targets,course=980001):
-    return read(env.storage,f'course-{course}',targets.courses[course]/'events.json').cal_events
+    return read(env.storage,f'course-{course}',targets.courses[course]/'events.json').events
 
 
 def hash_files(tmp_path):
@@ -61,7 +61,7 @@ def hash_files(tmp_path):
 def test_prepare_writes_nothing_e2e_fetches(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    raw = unparsed(events=[event()],courses=[course_raw(line())])
+    raw = unparsed(events=[moodle_event()],courses=[course_raw(line())])
     before = hash_files(tmp_path)
     plan = prepare_panda(env,raw,targets,now=NOW)
     assert hash_files(tmp_path) == before
@@ -80,8 +80,8 @@ def test_prepare_writes_nothing_e2e_fetches(tmp_path):
 def test_deletion_releases_and_old_fetch(tmp_path,release):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(time=Date(date(2026,10,28),date(2026,10,28)))
-    outer = cal_event(id='panda:event:9000002',time=Date(date(2026,9,1),date(2026,9,1)))
+    old = event(time=Date(date(2026,10,28),date(2026,10,28)))
+    outer = event(id='panda:event:9000002',time=Date(date(2026,9,1),date(2026,9,1)))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old,outer])
     p,b,s = run(env,unparsed(),targets,delete=frozenset() if release != 'ja' else None,
                  complete=frozenset() if release=='spaetes_h4' else None)
@@ -106,7 +106,7 @@ def test_invalid_releases_are_rejected(tmp_path):
 def test_incomplete_sources_protect_inventory(tmp_path,ics,months):
     env,stderr = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(subsources=frozenset({Subsource.PANDA_ICS,Subsource.PANDA_MONTH_VIEW}))
+    old = event(subsources=frozenset({Subsource.PANDA_ICS,Subsource.PANDA_MONTH_VIEW}))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old])
     _,b,s = run(env,unparsed(ics=ics,months=months),targets)
     assert exit_code(b) == 1 and inventory(env,targets) == (old,)
@@ -130,14 +130,14 @@ def test_assignment_pages_cm_supersession_through_event(tmp_path):
     targets = destinations(tmp_path)
     run(env,unparsed(courses=[course_raw(line(page='assignment'))]),targets)
     assert inventory(env,targets)[0].id == 'panda:cm:9900001:submission'
-    run(env,unparsed(events=[event()],courses=[course_raw(assignment_pages=frozenset())]),targets)
+    run(env,unparsed(events=[moodle_event()],courses=[course_raw(assignment_pages=frozenset())]),targets)
     assert {t.id for t in inventory(env,targets)} == {'panda:event:9000001'}
 
 
 def test_html_in_kept_event_outside_the_window(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(type=EventType.SUBMISSION,activity=9900001,course=980001,
+    old = event(type=EventType.SUBMISSION,activity=9900001,course=980001,
                  time=Date(date(2026,9,1),date(2026,9,1)))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old])
     run(env,unparsed(courses=[course_raw(line())]),targets)
@@ -154,7 +154,7 @@ def test_html_replaces_only_actually_deleted_old_event(tmp_path,variant):
     targets = destinations(tmp_path)
     old_time = from_utc(datetime(2026,9,28,10,tzinfo=UTC) if variant=='ausserhalb'
                       else datetime(2026,10,28,10,tzinfo=UTC))
-    old = cal_event(type=EventType.SUBMISSION,course=980001,activity=9900001,time=old_time,
+    old = event(type=EventType.SUBMISSION,course=980001,activity=9900001,time=old_time,
                  subsources=frozenset({Subsource.PANDA_ICS,Subsource.PANDA_MONTH_VIEW,
                                     Subsource.PANDA_HTML}))
     path = targets.courses[980001]/'events.json'
@@ -181,7 +181,7 @@ def test_same_plan_decides_html_join_first_with_later_release(tmp_path):
     from upb_sync_core.events.times import from_utc
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(type=EventType.SUBMISSION,course=980001,activity=9900001,
+    old = event(type=EventType.SUBMISSION,course=980001,activity=9900001,
                  time=from_utc(datetime(2026,10,28,10,tzinfo=UTC)),
                  subsources=frozenset({Subsource.PANDA_ICS,Subsource.PANDA_MONTH_VIEW,
                                     Subsource.PANDA_HTML}))
@@ -202,11 +202,11 @@ def run_with_current_and_kept_override(tmp_path):
     from upb_sync_core.events.times import from_utc
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(id='panda:event:9000002',type=EventType.SUBMISSION,course=980001,activity=9900001,
+    old = event(id='panda:event:9000002',type=EventType.SUBMISSION,course=980001,activity=9900001,
                  time=from_utc(datetime(2027,10,27,9,tzinfo=UTC)),
                  subsources=frozenset({Subsource.PANDA_ICS,Subsource.PANDA_MONTH_VIEW}))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old])
-    current = event(time=datetime(2026,10,28,10,tzinfo=UTC))
+    current = moodle_event(time=datetime(2026,10,28,10,tzinfo=UTC))
     ical = b'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:9000001@panda.uni-paderborn.de\nSUMMARY:Aktuell\nDTSTART:20261028T100000Z\nEND:VEVENT\nEND:VCALENDAR'
     raw = replace(unparsed(ics=ical,courses=[course_raw(line(val='Mittwoch, 27. Oktober 2027, 11:00'))]),
                   months={(2026,10):month(current),(2027,10):{'weeks':[]}})
@@ -247,13 +247,13 @@ def test_destination_choice_general_and_foreign_sources(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
     general = tmp_path/'data/WS2026-27/general/events.json'
-    p = cal_event(id='paul:session:42',source=Source.PAUL,subsources=frozenset({Subsource.PAUL_ICS}))
-    r = cal_event(id='rules:WS2026-27:test',source=Source.RULES,subsources=frozenset({Subsource.RULES}),binding=False)
+    p = event(id='paul:session:42',source=Source.PAUL,subsources=frozenset({Subsource.PAUL_ICS}))
+    r = event(id='rules:WS2026-27:test',source=Source.RULES,subsources=frozenset({Subsource.RULES}),binding=False)
     write(env.storage,env.register,'general-WS2026-27',general,[p,r])
-    e = event()
+    e = moodle_event()
     del e['course']
-    run(env,unparsed(events=[e,event(9000002,course=980003)]),targets)
-    ts = read(env.storage,'general-WS2026-27',general).cal_events
+    run(env,unparsed(events=[e,moodle_event(9000002,course=980003)]),targets)
+    ts = read(env.storage,'general-WS2026-27',general).events
     assert {t.id for t in ts} == {p.id,r.id,'panda:event:9000001'}
     assert all('9000002' not in p.read_text() for p in tmp_path.rglob('events.json'))
 
@@ -262,7 +262,7 @@ def test_destination_choice_general_and_foreign_sources(tmp_path):
 def test_data_from_state_restore_also_only_kept(tmp_path,damage):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(time=Date(date(2026,9,1),date(2026,9,1)))
+    old = event(time=Date(date(2026,9,1),date(2026,9,1)))
     path = targets.courses[980001]/'events.json'
     write(env.storage,env.register,'course-980001',path,[old])
     if damage=='geloescht':
@@ -279,7 +279,7 @@ def test_broken_general_blocks_also_foreign_sources(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
     path = tmp_path/'data/WS2026-27/general/events.json'
-    write(env.storage,env.register,'general-WS2026-27',path,[cal_event()])
+    write(env.storage,env.register,'general-WS2026-27',path,[event()])
     state = tmp_path/'state/events/general-WS2026-27.json'
     data = json.loads(state.read_text())
     data['events'].append({'id':'kaputt'})
@@ -294,13 +294,13 @@ def test_broken_general_blocks_also_foreign_sources(tmp_path):
 def test_destination_change_outside_window(tmp_path,release,blocked):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(type=EventType.SUBMISSION,course=980001,activity=9900001,
+    old = event(type=EventType.SUBMISSION,course=980001,activity=9900001,
                  time=Date(date(2026,9,1),date(2026,9,1)))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old])
     if blocked:
         write(env.storage,env.register,'course-980002',targets.courses[980002]/'events.json',[])
         (tmp_path/'state/events/course-980002.json').write_text('kein JSON')
-    run(env,unparsed(events=[event(course=980002)]),targets,delete=None if release else frozenset())
+    run(env,unparsed(events=[moodle_event(course=980002)]),targets,delete=None if release else frozenset())
     assert bool(inventory(env,targets)) == (not release or blocked)
     if not blocked:
         assert inventory(env,targets,980002)[0].id == old.id
@@ -312,7 +312,7 @@ def test_mutual_destination_change_write_abort_and_repair(tmp_path,monkeypatch,e
     targets = destinations(tmp_path)
     for course,id in [(980001,9000001),(980002,9000002)]:
         write(env.storage,env.register,f'course-{course}',targets.courses[course]/'events.json',
-                 [cal_event(id=f'panda:event:{id}',course=course)])
+                 [event(id=f'panda:event:{id}',course=course)])
     original = env.storage.write_json
     count = 0
     def failure(path,payload):
@@ -322,7 +322,7 @@ def test_mutual_destination_change_write_abort_and_repair(tmp_path,monkeypatch,e
             raise OSError('synthetischer Schreibfehler')
         return original(path,payload)
     monkeypatch.setattr(env.storage,'write_json',failure)
-    raw = unparsed(events=[event(9000001,980002),event(9000002,980001,9900002)])
+    raw = unparsed(events=[moodle_event(9000001,980002),moodle_event(9000002,980001,9900002)])
     _,b,_ = run(env,raw,targets)
     assert exit_code(b) == 1
     ids = Counter(t.id for course in targets.courses for t in inventory(env,targets,course))
@@ -338,13 +338,13 @@ def test_dry_run_and_second_run(tmp_path):
     env,_ = environment(tmp_path,dry_run=True)
     targets = destinations(tmp_path)
     state = State()
-    run(env,unparsed(events=[event()]),targets,state=state)
+    run(env,unparsed(events=[moodle_event()]),targets,state=state)
     assert not hash_files(tmp_path) and not state.fetches
     assert {p.name for _,p in env.storage.planned} >= {'events.json','course-980001.json'}
     env.dry_run = env.storage.dry_run = False
-    run(env,unparsed(events=[event()]),targets)
+    run(env,unparsed(events=[moodle_event()]),targets)
     before = inventory(env,targets)[0]
-    run(env,unparsed(events=[event()],now=NOW+timedelta(days=1)),targets)
+    run(env,unparsed(events=[moodle_event()],now=NOW+timedelta(days=1)),targets)
     after = inventory(env,targets)[0]
     assert after == replace(before,fetched=NOW+timedelta(days=1))
 
@@ -356,7 +356,7 @@ def test_zero_inventory_metric_and_month_structure(tmp_path):
     assert exit_code(b) == 0
     assert p.metrics[Subsource.PANDA_ICS] == 0
     assert 'events_panda_ics' in stderr.getvalue()
-    old = cal_event(subsources=frozenset({Subsource.PANDA_MONTH_VIEW}))
+    old = event(subsources=frozenset({Subsource.PANDA_MONTH_VIEW}))
     write(env.storage,env.register,'course-980001',targets.courses[980001]/'events.json',[old])
     raw = replace(unparsed(),months={(2026,10):{}})
     p,b,s = run(env,raw,targets)
@@ -371,7 +371,7 @@ def test_event_in_one_and_300_days_enriched(tmp_path):
     events,ical = [], ['BEGIN:VCALENDAR']
     for i,days in enumerate((1,300),1):
         start = NOW+timedelta(days=days)
-        e = event(9000000+i,cmid=9900000+i,time=start)
+        e = moodle_event(9000000+i,cmid=9900000+i,time=start)
         events.append(e)
         ical += ['BEGIN:VEVENT',f'UID:{9000000+i}@panda.uni-paderborn.de',
                  'SUMMARY:Titel ist kein Typ',start.strftime('DTSTART:%Y%m%dT%H%M%SZ'),'END:VEVENT']
@@ -392,7 +392,7 @@ def test_ics_categories_and_identity_over_destination_change(tmp_path):
     t, = inventory(env,targets)
     assert t.course == 980001 and t.attribution == 'open' and t.type is EventType.OTHER
     raw = unparsed(ics=ical.replace(b'Alter Titel',b'Neuer Titel').replace(b'20261101',b'20261102'),
-              events=[event(course=980002)])
+              events=[moodle_event(course=980002)])
     run(env,raw,targets)
     assert not inventory(env,targets)
     new, = inventory(env,targets,980002)
@@ -403,9 +403,9 @@ def test_excluded_course_stays_byte_identical(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
     path = tmp_path/'data/WS2026-27/C__c980003/events.json'
-    write(env.storage,env.register,'course-980003',path,[cal_event(course=980003)])
+    write(env.storage,env.register,'course-980003',path,[event(course=980003)])
     before = path.read_bytes()
-    run(env,unparsed(events=[event(course=980003)]),targets)
+    run(env,unparsed(events=[moodle_event(course=980003)]),targets)
     assert path.read_bytes() == before
     assert (tmp_path/'state/events/course-980003.json').read_bytes() == before
     assert not inventory(env,targets) and not inventory(env,targets,980002)
@@ -414,7 +414,7 @@ def test_excluded_course_stays_byte_identical(tmp_path):
 def test_invalid_html_blocks_delete_but_not_other_course(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    old = cal_event(id='panda:cm:9900001:submission',type=EventType.SUBMISSION,activity=9900001,
+    old = event(id='panda:cm:9900001:submission',type=EventType.SUBMISSION,activity=9900001,
                  subsources=frozenset({Subsource.PANDA_HTML}))
     for course in targets.courses:
         write(env.storage,env.register,f'course-{course}',targets.courses[course]/'events.json',[replace(old,course=course)])
@@ -437,13 +437,13 @@ def test_inventory_fixtures_inside_outside_and_foreign_sources(tmp_path):
     write(env.storage,env.register,'general-WS2026-27',general,foreign)
     run(env,unparsed(),targets)
     assert {t.id for t in inventory(env,targets)} == {'panda:event:9200001','panda:event:9200002','panda:cm:9900001:submission'}
-    assert read(env.storage,'general-WS2026-27',general).cal_events == foreign
+    assert read(env.storage,'general-WS2026-27',general).events == foreign
 
 
 def test_override_same_time_beats_smallest_event_id(tmp_path):
     env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    a,b = event(),event(9000002,time=datetime(2026,10,19,9,tzinfo=UTC))
+    a,b = moodle_event(),moodle_event(9000002,time=datetime(2026,10,19,9,tzinfo=UTC))
     a['timestart'] = int(datetime(2026,10,19,8,tzinfo=UTC).timestamp())
     _,areas,_ = run(env,unparsed(events=[a,b],courses=[course_raw(line())]),targets)
     assert exit_code(areas) == 0
@@ -463,7 +463,7 @@ def test_november_subsequent_event_and_outage(tmp_path):
     run(env,replace(unparsed(now=nov1),months={(2026,11):{'weeks':[]}}),targets,state=state)
     last = datetime.fromisoformat(state.fetches['panda-month-view']['fetched'])
     assert months_to_read(last,date(2026,10,1),nov8)[0] == (2026,11)
-    created = event(time=datetime(2026,11,2,12,tzinfo=UTC))
+    created = moodle_event(time=datetime(2026,11,2,12,tzinfo=UTC))
     raw = replace(unparsed(events=[created],now=nov8),months={(2026,11):month(created)})
     run(env,raw,targets,state=state)
     assert len(inventory(env,targets)) == 1

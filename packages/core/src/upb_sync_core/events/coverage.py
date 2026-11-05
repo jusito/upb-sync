@@ -34,16 +34,16 @@ class Activities:
 Coverage = tuple[Interval, ...] | _Whole | Activities
 
 
-def covers(coverage: Coverage, cal_event):
+def covers(coverage: Coverage, event):
     if coverage is WHOLE:
         return True
     if isinstance(coverage, Activities):
-        return cal_event.activity in coverage.cmids
-    if isinstance(cal_event.time, Unknown):
+        return event.activity in coverage.cmids
+    if isinstance(event.time, Unknown):
         return False
-    if isinstance(cal_event.time, Date):
-        range_start = datetime.combine(cal_event.time.start, time(), BERLIN).astimezone(UTC)
-        finish = datetime.combine(cal_event.time.finish+timedelta(days=1), time(), BERLIN).astimezone(UTC)
+    if isinstance(event.time, Date):
+        range_start = datetime.combine(event.time.start, time(), BERLIN).astimezone(UTC)
+        finish = datetime.combine(event.time.finish+timedelta(days=1), time(), BERLIN).astimezone(UTC)
         # Adjacent months together cover a multi-day event.
         rest = range_start
         for interval in sorted(coverage, key=lambda i:i.from_):
@@ -53,7 +53,7 @@ def covers(coverage: Coverage, cal_event):
             if rest >= finish:
                 return True
         return False
-    start = cal_event.time.start.astimezone(UTC)
+    start = event.time.start.astimezone(UTC)
     return any(i.from_ <= start < i.until for i in coverage)
 
 

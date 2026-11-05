@@ -73,7 +73,7 @@ class PandaDestinations:
 
 @dataclass(frozen=True)
 class Projection:
-    cal_events: tuple[Event, ...]
+    events: tuple[Event, ...]
     warnings: tuple[ErrorCode, ...] = ()
     complete: bool = True
 
@@ -228,7 +228,7 @@ def _html_time(text):
 
 
 def build_activity_data(unparsed):
-    cal_events, warnings = [], set()
+    events, warnings = [], set()
     complete = unparsed.complete
     for date_value in unparsed.payload:
         label = date_value.label.strip().rstrip(':').casefold()
@@ -246,10 +246,10 @@ def build_activity_data(unparsed):
             if isinstance(time,Unknown):
                 warnings.add(ErrorCode.DATE_UNREADABLE)
         subsource = Subsource.PANDA_ASSIGNMENT_PAGE if date_value.page == Page.ASSIGNMENT else Subsource.PANDA_HTML
-        cal_events.append(_event(ids.panda_cm(date_value.cmid,type),subsource,date_value.activity_name,time,unparsed.fetched,
+        events.append(_event(ids.panda_cm(date_value.cmid,type),subsource,date_value.activity_name,time,unparsed.fetched,
             type=type,course=unparsed.course,activity=date_value.cmid,attribution=Attribution.SAFE,
             url=f'https://panda.uni-paderborn.de/mod/{date_value.module_name}/view.php?id={date_value.cmid}'))
-    return Projection(tuple(cal_events),tuple(sorted(warnings)),complete)
+    return Projection(tuple(events),tuple(sorted(warnings)),complete)
 
 
 def _simultaneous(a,b):
@@ -386,11 +386,11 @@ def prepare_panda(environment, unparsed, destinations, *, now):
         if course.course not in destinations.courses:
             continue
         r = build_activity_data(course)
-        html.extend(r.cal_events)
+        html.extend(r.events)
         warnings.update(r.warnings)
         if r.complete:
             full.update({Subsource.PANDA_HTML,Subsource.PANDA_ASSIGNMENT_PAGE})
-            old = inventories[f'course-{course.course}'].cal_events
+            old = inventories[f'course-{course.course}'].events
             vanished = {t.activity for t in old if t.activity is not None} - course.cmids
             course_coverage[course.course] = {
                 Subsource.PANDA_HTML:WHOLE,
@@ -405,7 +405,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
     connected = join(ics,months,(),())
     warnings.update(connected.warnings)
     delivered = {}
-    for t in connected.cal_events:
+    for t in connected.events:
         if t.course is not None:
             if t.course not in destinations.courses:
                 continue
@@ -422,8 +422,8 @@ def prepare_panda(environment, unparsed, destinations, *, now):
         delivered.setdefault(entry_key,[]).append(t)
     plan_files = {}
     html_per_file = {}
-    for cal_event in html:
-        html_per_file.setdefault(f'course-{cal_event.course}',[]).append(cal_event)
+    for event in html:
+        html_per_file.setdefault(f'course-{event.course}',[]).append(event)
     for entry_key,path in sorted(files.items()):
         coverage = {}
         if Subsource.PANDA_ICS in full:
@@ -445,16 +445,16 @@ def prepare_panda(environment, unparsed, destinations, *, now):
 
 
 def _join_kept_events(plan, delete):
-    destinations = {t.id:s for s,d in plan.files.items() for t in d.inventory.cal_events}
+    destinations = {t.id:s for s,d in plan.files.items() for t in d.inventory.events}
     destinations.update({t.id:s for s,d in plan.files.items() for t in d.html})
     destinations.update({t.id:s for s,d in plan.files.items() for t in d.new})
     delivered = [t for d in plan.files.values() for t in d.new]
     kept = [t for d in plan.files.values() for t in merge(
-        d.inventory.cal_events,d.new,{h:a for h,a in d.coverage.items() if h in delete}).cal_events]
+        d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete}).events]
     connected = join(delivered,(),[t for d in plan.files.values() for t in d.html],kept)
     new = {}
-    for cal_event in connected.cal_events:
-        new.setdefault(destinations[cal_event.id],[]).append(cal_event)
+    for event in connected.events:
+        new.setdefault(destinations[event.id],[]).append(event)
     return {s:replace(d,new=tuple(new.get(s,()))) for s,d in plan.files.items()},connected.warnings
 
 
@@ -464,12 +464,12 @@ def _join_kept_events(plan, delete):
 _METRICS = {Subsource.PANDA_ICS: 'events_panda_ics', Subsource.PANDA_MONTH_VIEW: 'events_panda_month_view',
             Subsource.PANDA_HTML: 'events_panda_html', Subsource.PANDA_ASSIGNMENT_PAGE: 'events_panda_assignment_page'}
 
-def _events_md(environment, state, course, path, cal_events):
+def _events_md(environment, state, course, path, events):
     """`events.md` beside the course's events.json, with the same completeness (plan readability §6.4)."""
     manifest = state.manifest
     fullname = manifest['courses'].get(str(course),{}).get('fullname',str(course))
     names = {int(k):a['name'] for k,a in manifest['activities'].items() if a['course'] == course}
-    text = views.events_md(fullname,cal_events,names)
+    text = views.events_md(fullname,events,names)
     environment.storage.put(path.parent/EVENTS_MD,None if text is None else text.encode())
 
 
@@ -492,36 +492,36 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
             area = replace(area,status=AreaStatus.INCOMPLETE)
         areas.append(area)
     owner = {t.id:s for s,d in files.items() for t in d.new}
-    events = {t.id:t for d in files.values() for t in d.new if t.id.startswith('panda:event:')}
+    moodle_events = {t.id:t for d in files.values() for t in d.new if t.id.startswith('panda:event:')}
     phase_one = {}
     try:
         for entry_key,d in files.items():
             if d.inventory.status == 'locked':
                 continue
             coverage = {h:a for h,a in d.coverage.items() if h in delete}
-            superseded = frozenset(t.id for t in d.inventory.cal_events if t.id.startswith('panda:cm:') and any(
+            superseded = frozenset(t.id for t in d.inventory.events if t.id.startswith('panda:cm:') and any(
                 e.activity == t.activity and e.type == t.type and e.subsources & delete
                 for e in d.new if e.id.startswith('panda:event:')))
             # Globally delivered IDs are kept until all replacement targets have been secured successfully.
-            protected = tuple(t for t in d.inventory.cal_events if t.id in owner and owner[t.id] != entry_key)
+            protected = tuple(t for t in d.inventory.events if t.id in owner and owner[t.id] != entry_key)
             new = (*d.new,*protected)
-            r = merge(d.inventory.cal_events,new,coverage,superseded)
-            write(environment.storage,environment.register,entry_key,d.path,r.cal_events)
-            phase_one[entry_key] = r.cal_events
+            r = merge(d.inventory.events,new,coverage,superseded)
+            write(environment.storage,environment.register,entry_key,d.path,r.events)
+            phase_one[entry_key] = r.events
         # Phase 2 starts only after every unblocked file succeeded in phase 1.
         for entry_key,d in files.items():
             if entry_key not in phase_one:
                 continue
-            superseded = frozenset(t.id for t in phase_one[entry_key] if t.id in events
-                and owner[t.id] != entry_key and events[t.id].subsources & delete
+            superseded = frozenset(t.id for t in phase_one[entry_key] if t.id in moodle_events
+                and owner[t.id] != entry_key and moodle_events[t.id].subsources & delete
                 and files[owner[t.id]].inventory.status != 'locked')
             if superseded:
                 r = merge(phase_one[entry_key],[],{},superseded)
-                write(environment.storage,environment.register,entry_key,d.path,r.cal_events)
-                phase_one[entry_key] = r.cal_events
-        for entry_key,cal_events in phase_one.items():
+                write(environment.storage,environment.register,entry_key,d.path,r.events)
+                phase_one[entry_key] = r.events
+        for entry_key,events in phase_one.items():
             if entry_key.startswith('course-'):
-                _events_md(environment,state,int(entry_key.removeprefix('course-')),files[entry_key].path,cal_events)
+                _events_md(environment,state,int(entry_key.removeprefix('course-')),files[entry_key].path,events)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source='panda',error=ErrorCode.INTERNAL_ERROR,
                              location='upb_sync_core.events.panda:write_panda')

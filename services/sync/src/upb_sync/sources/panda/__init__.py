@@ -24,7 +24,7 @@ from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
-from upb_sync_core.events import panda as cal_events
+from upb_sync_core.events import panda as events
 from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDestinations, Page
 from upb_sync_core.events.semester import semester_of
 from upb_sync_core.events.store import read as read_inventory
@@ -129,13 +129,13 @@ class PandaSource:
         # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
         areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.course is not None))
         unparsed = PandaEventsRaw(ics, now, months, now, tuple(self._unparsed.values()))
-        plan = cal_events.prepare_panda(u, unparsed, PandaDestinations(destinations, short_names, self.boundaries), now=now)
+        plan = events.prepare_panda(u, unparsed, PandaDestinations(destinations, short_names, self.boundaries), now=now)
         if self.course is not None:
             # Discarded foreign course events are still unread in the later full run.
             plan = replace(plan, fetches={k:v for k,v in plan.fetches.items() if k != 'panda-month-view'})
         current = status.load(u.storage) if not u.dry_run else state
         current.courses.update(state.courses)
-        areas.extend(cal_events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
+        areas.extend(events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
         self._activity_texts(u, current, destinations)
         if not u.dry_run:
             status.save(u.storage, current)
@@ -149,11 +149,11 @@ class PandaSource:
         for course_id, texts in self._texts.items():
             if course_id not in destinations:
                 continue
-            inventory = read_inventory(u.storage, f'course-{course_id}', destinations[course_id]/cal_events.EVENTS)
+            inventory = read_inventory(u.storage, f'course-{course_id}', destinations[course_id]/events.EVENTS)
             if inventory.status == 'locked':
                 continue
             try:
-                write_activity_texts(u, state, texts, inventory.cal_events)
+                write_activity_texts(u, state, texts, inventory.events)
             except _EXPECTED as exc:
                 u.log.event(level='error', source='panda', error=_error(exc), ids=[course_id])
 

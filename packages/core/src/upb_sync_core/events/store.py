@@ -12,7 +12,7 @@ from upb_sync_core.events.model import Event, from_json, to_json
 @dataclass(frozen=True)
 class Inventory:
     status: str
-    cal_events: tuple[Event, ...] = ()
+    events: tuple[Event, ...] = ()
 
 
 def state_path(storage, entry_key):
@@ -32,24 +32,24 @@ def read(storage, entry_key, path):
         if not source.exists():
             return Inventory('missing')
         with open(source,encoding='utf-8') as file:
-            cal_events = from_json(json.load(file))
-        return Inventory('valid',cal_events)
+            events = from_json(json.load(file))
+        return Inventory('valid',events)
     except (ValueError,TypeError,OSError,UnicodeError):
         storage._log.event(level='error',error=ErrorCode.EVENTS_INVENTORY_INVALID,
                             location='upb_sync_core.events.store:read')
         return Inventory('locked')
 
 
-def write(storage, register, entry_key, path, cal_events):
+def write(storage, register, entry_key, path, events):
     clean = []
-    for cal_event in cal_events:
-        payload = {f:links.replace_links(getattr(cal_event,f),register)
-                 for f in ('title','location','scope') if getattr(cal_event,f) is not None}
-        if cal_event.url is not None:
-            payload['url'] = links.canonical(cal_event.url,register)
-        if cal_event.time.raw_text is not None:
-            payload['time'] = replace(cal_event.time,raw_text=links.replace_links(cal_event.time.raw_text,register))
-        clean.append(replace(cal_event,**payload))
+    for event in events:
+        payload = {f:links.replace_links(getattr(event,f),register)
+                 for f in ('title','location','scope') if getattr(event,f) is not None}
+        if event.url is not None:
+            payload['url'] = links.canonical(event.url,register)
+        if event.time.raw_text is not None:
+            payload['time'] = replace(event.time,raw_text=links.replace_links(event.time.raw_text,register))
+        clean.append(replace(event,**payload))
     payload = to_json(clean)
     unparsed = json.dumps(payload,ensure_ascii=False,indent=1,sort_keys=True).encode('utf-8')
     if storage._register.contains_structure(payload) or storage._register.contains(unparsed):
