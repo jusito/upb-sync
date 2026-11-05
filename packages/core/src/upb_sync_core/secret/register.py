@@ -19,11 +19,14 @@ import base64
 import html
 import json
 import re
+import threading
+from collections.abc import Callable
+from typing import NamedTuple
 from urllib.parse import quote_from_bytes, unquote_to_bytes
 
 MIN_LENGTH = 4
 MEMO_ENTRIES = 100_000  # bound of the `contains` memo; it is emptied when full
-MEMO_BYTES = 32 * 1024 * 1024  # bound of the remembered payload bytes
+MEMO_BYTES = 32 * 1024 * 1024  # bound of the remembered payload bytes; a payload above 1/32 of it is not remembered
 _PERCENT_CODE = re.compile(rb"%[0-9a-fA-F]{2}")
 
 
@@ -111,21 +114,6 @@ def _open_json(payload: bytes) -> int:
     return len(payload) - match.start() if before % 2 == 0 else 0
 
 
-# Views of the data: (name, to withhold at the chunk end, decoding)
-_VIEWS = (
-    ("raw", lambda d: 0, lambda d: d),
-    ("percent_normalized", _open_percent, lambda d: _PERCENT_CODE.sub(lambda m: m.group(0).upper(), d)),
-    ("percent", _open_percent, unquote_to_bytes),
-    ("percent_plus", _open_percent, lambda d: unquote_to_bytes(d.replace(b"+", b" "))),
-    ("html", _open_html, _html_decoded),
-    ("json", _open_json, _json_decoded),
-)
-
-
-def _views(payload: bytes) -> list[bytes]:
-    return [decode(payload) for _, _, decode in _VIEWS]
-
-
 # Site decoders: the same result as the view's decoding plus the spans of the decoded output that differ from
 # the input bytes. Outside the spans the output is the input, byte for byte and in order.
 
@@ -200,10 +188,37 @@ def _sites_json(done: bytes) -> tuple[bytes, list[tuple[int, int]]]:
     return b"".join(out), spans
 
 
-# Per view: site decoder and the byte that starts every change (raw and percent_plus are searched differently).
-_SITES = (None, _sites_percent_normalized, _sites_percent, None, _sites_html, _sites_json)
-_TRIGGERS = (None, b"%", b"%", None, b"&", b"\\")
 DENSE = 128  # more than one trigger per DENSE bytes: search the whole view, cheaper than many windows
+
+# How StreamChecker searches a view (plan secret-check-speed, A)
+SEARCH_ALL = "all"  # the whole view for every variant (raw: the reference for every unchanged byte)
+SEARCH_SPACED = "spaced"  # the whole view for variants with a space (percent_plus: percent apart from `+` → space)
+SEARCH_WINDOWS = "windows"  # only around bytes the decoding changed, found by `sites`; starts with `trigger`
+
+
+class _View(NamedTuple):
+    name: str
+    withhold: Callable[[bytes], int]  # bytes to withhold at the chunk end
+    decode: Callable[[bytes], bytes]
+    search: str = SEARCH_WINDOWS
+    sites: Callable[[bytes], tuple[bytes, list[tuple[int, int]]]] | None = None
+    trigger: bytes = b""
+
+
+# Views of the data
+_VIEWS = (
+    _View("raw", lambda d: 0, lambda d: d, SEARCH_ALL),
+    _View("percent_normalized", _open_percent, lambda d: _PERCENT_CODE.sub(lambda m: m.group(0).upper(), d),
+          sites=_sites_percent_normalized, trigger=b"%"),
+    _View("percent", _open_percent, unquote_to_bytes, sites=_sites_percent, trigger=b"%"),
+    _View("percent_plus", _open_percent, lambda d: unquote_to_bytes(d.replace(b"+", b" ")), SEARCH_SPACED),
+    _View("html", _open_html, _html_decoded, sites=_sites_html, trigger=b"&"),
+    _View("json", _open_json, _json_decoded, sites=_sites_json, trigger=b"\\"),
+)
+
+
+def _views(payload: bytes) -> list[bytes]:
+    return [view.decode(payload) for view in _VIEWS]
 
 
 class SecretInStream(Exception):
@@ -235,6 +250,11 @@ class StreamChecker:
     not grown since the checker was created and no call has found anything yet. Otherwise, and for dense
     encodings, every view is searched fully as before. Withheld bytes, overlap, results and reasons are
     unchanged.
+
+    Precondition of the windowed search: the variants do not change during a call. If `remember()` runs in
+    another thread during a call, the call searches every view of that call again with the current variants
+    and the checker stays on the full search: it then finds at least what the previous checker finds, wherever
+    the growth lands between its views (fail closed).
     """
 
     def __init__(self, register: "SecretRegister") -> None:
@@ -248,6 +268,7 @@ class StreamChecker:
         self._full = False  # search every view fully from now on
         self._changed = [0] * len(_VIEWS)  # length of the overlap prefix that may differ from the stream
         self._spaced = [v for v in register._variants if b" " in v]
+        self._searched: list[bytes] = []  # views searched by windows in the current call
 
     def _comparison(self) -> str | None:
         if len(self._reasons) == 2:
@@ -255,40 +276,41 @@ class StreamChecker:
         return next(iter(self._reasons), None)
 
     def _view(self, i: int, payload: bytes, end: bool) -> bool:
-        _, withhold, decode = _VIEWS[i]
+        view = _VIEWS[i]
         payload = self._open[i] + payload
-        count = 0 if end else withhold(payload)
+        count = 0 if end else view.withhold(payload)
         if count > MAX_PENDING:
             self._reasons.add("open_encoding_boundary")
             return True
         done, self._open[i] = (payload[: len(payload) - count], payload[len(payload) - count:]) if count else (payload, b"")
         if self._full:
-            haystack = self._rest[i] + decode(done)
+            haystack = self._rest[i] + view.decode(done)
             match = any(v in haystack for v in self._register._variants)
         else:
-            haystack, match = self._search(i, done, decode)
+            haystack, match = self._search(i, view, done)
+            self._searched.append(haystack)
         self._rest[i] = haystack[-self._overlap:] if self._overlap else b""
         if match:
             self._reasons.add("variant_finding")
         return match
 
-    def _search(self, i: int, done: bytes, decode) -> tuple[bytes, bool]:
+    def _search(self, i: int, view: _View, done: bytes) -> tuple[bytes, bool]:
         """Windowed search of one view; also tracks the changed prefix of the next overlap."""
         variants = self._register._variants
         rest = self._rest[i]
         changed_end = 0
-        if i == 0:
-            haystack = rest + done
+        if view.search == SEARCH_ALL:
+            haystack = rest + view.decode(done)
             match = any(v in haystack for v in variants)
-        elif i == 3:
-            haystack = rest + decode(done)
+        elif view.search == SEARCH_SPACED:
+            haystack = rest + view.decode(done)
             match = any(v in haystack for v in self._spaced)
-        elif done.count(_TRIGGERS[i]) * DENSE > len(done) + DENSE:
-            haystack = rest + decode(done)
+        elif done.count(view.trigger) * DENSE > len(done) + DENSE:
+            haystack = rest + view.decode(done)
             match = any(v in haystack for v in variants)
             changed_end = len(haystack)
         else:
-            decoded, spans = _SITES[i](done)
+            decoded, spans = view.sites(done)
             haystack = rest + decoded
             margin, windows = self._overlap, []
             for a, b in [(0, self._changed[i])] + [(a + len(rest), b + len(rest)) for a, b in spans]:
@@ -311,8 +333,17 @@ class StreamChecker:
             return False
         if len(self._register) != self._count:
             self._full = True  # bytes the raw view searched earlier were not searched for the new variants
+        self._searched = []
         # Evaluate all views: keep decoder state and concurrent reasons.
         match = any([self._view(i, chunk, end) for i in range(len(_VIEWS))])
+        if self._searched and len(self._register) != self._count:
+            # the register grew during this call: search its views again under the current variants
+            self._full = True
+            variants = self._register._variants
+            if any(v in haystack for haystack in self._searched for v in variants):
+                self._reasons.add("variant_finding")
+                match = True
+        self._searched = []
         if match:
             self._full = True  # the raw view will not report its earlier findings again
         return match
@@ -348,6 +379,7 @@ class SecretRegister:
         self._count = 0  # grows exactly when `_variants` grows; marks memo entries
         self._memo: dict[bytes, tuple[int, bool]] = {}
         self._memo_bytes = 0
+        self._lock = threading.Lock()  # remember() and memo writes; readers take a reference to `_variants`
 
     def remember(self, val: str | bytes) -> None:
         unparsed = val.encode("utf-8") if isinstance(val, str) else bytes(val)
@@ -356,23 +388,28 @@ class SecretRegister:
         if len(unparsed) < MIN_LENGTH:
             raise SecretTooShort
         new = _variants(unparsed)
-        if not new <= self._variants:
-            self._variants |= new
-            self._count += 1  # after the variants: no memo entry with an old result carries the new count
+        with self._lock:
+            if not new <= self._variants:
+                # a new set, never changed in place: a reader keeps iterating its own reference
+                self._variants = self._variants | new
+                self._count += 1  # after the variants: no memo entry with an old result carries the new count
 
     def contains(self, payload: str | bytes) -> bool:
         if not self._variants:
             return False
         unparsed = payload.encode("utf-8", "surrogatepass") if isinstance(payload, str) else bytes(payload)
         count = self._count
+        variants = self._variants  # read after the count: at least as new as the count
         known = self._memo.get(unparsed)
         if known is not None and known[0] == count:
             return known[1]
-        result = any(v in view for view in _views(unparsed) for v in self._variants)
-        if len(self._memo) >= MEMO_ENTRIES or self._memo_bytes + len(unparsed) > MEMO_BYTES:
-            self._memo.clear()
-            self._memo_bytes = 0
-        if len(unparsed) <= MEMO_BYTES:
+        result = any(v in view for view in _views(unparsed) for v in variants)
+        if len(unparsed) * 32 > MEMO_BYTES:
+            return result
+        with self._lock:
+            if len(self._memo) >= MEMO_ENTRIES or self._memo_bytes + len(unparsed) > MEMO_BYTES:
+                self._memo.clear()
+                self._memo_bytes = 0
             if unparsed not in self._memo:
                 self._memo_bytes += len(unparsed)
             self._memo[unparsed] = (count, result)

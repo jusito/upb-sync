@@ -1,6 +1,8 @@
 """SecretRegister.contains remembers results until the register learns a new variant (plan secret-check-speed, C)."""
 
 import random
+import sys
+import threading
 
 import pytest
 
@@ -111,3 +113,86 @@ def test_same_results_as_without_memo():
         found += result
     assert checked == 3000
     assert 300 < found < 2700
+
+
+def test_oversized_payload_keeps_the_memo(monkeypatch, decodes):
+    """Review round 1, SCS-R3: a payload too large for the memo is checked without emptying the memo."""
+    monkeypatch.setattr(module, "MEMO_BYTES", 1000)
+    r = _register(SECRET)
+    for n in range(5):
+        assert r.contains(f"value {n}") is False
+    assert r.contains("x" * 2000) is False
+    assert r.contains("x" * 2000) is False
+    first = len(decodes)
+    for n in range(5):
+        assert r.contains(f"value {n}") is False
+    assert len(decodes) == first
+    assert sum(len(k) for k in r._memo) == r._memo_bytes
+
+
+class _GrowingView:
+    """A view whose comparisons let the register learn LATER, as a concurrent `remember()` would."""
+
+    def __init__(self, register, view):
+        self.register, self.view = register, view
+
+    def __contains__(self, variant):
+        self.register.remember(LATER)
+        return variant in self.view
+
+
+def test_contains_while_the_register_grows(monkeypatch):
+    """Review round 1, SCS-R4: no "Set changed size during iteration", no stale memo entry afterwards."""
+    r = _register(SECRET)
+    views = module._views
+    monkeypatch.setattr(module, "_views", lambda payload: [_GrowingView(r, v) for v in views(payload)])
+    payload = "x " + LATER + " y"
+    assert r.contains(payload) in (True, False)  # result for the variants of one moment during the call
+    monkeypatch.setattr(module, "_views", views)
+    assert r.contains(payload) is True
+
+
+def test_contains_under_concurrent_remember_stress():
+    """Readers in three threads, one writer: no exception, and a secret is found once remember() returned."""
+    switch = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    errors, stale = [], []
+    try:
+        for round_ in range(30):
+            r = _register(SECRET)
+            values = [f"late-{round_}-{i}-{random.Random(round_ * 100 + i).getrandbits(40):x}" for i in range(15)]
+            payloads = [("pad " * (i * 37 % 400) + v + " tail").encode() for i, v in enumerate(values)]
+            learned = [threading.Event() for _ in values]
+            stop = threading.Event()
+
+            def reader():
+                while not stop.is_set():
+                    for i, p in enumerate(payloads):
+                        known = learned[i].is_set()
+                        try:
+                            found = r.contains(p)
+                        except RuntimeError as e:
+                            errors.append(str(e))
+                            continue
+                        if known and not found:
+                            stale.append(i)
+
+            def writer():
+                for i, v in enumerate(values):
+                    r.remember(v)
+                    learned[i].set()
+
+            readers = [threading.Thread(target=reader) for _ in range(3)]
+            for t in readers:
+                t.start()
+            w = threading.Thread(target=writer)
+            w.start()
+            w.join()
+            stop.set()
+            for t in readers:
+                t.join()
+            stale += [i for i, p in enumerate(payloads) if not r.contains(p)]
+    finally:
+        sys.setswitchinterval(switch)
+    assert errors == []
+    assert stale == []

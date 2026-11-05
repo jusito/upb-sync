@@ -20,7 +20,7 @@ from upb_sync_core.secret.register import MAX_PENDING, SecretInStream, SecretReg
 
 
 class ReferenceStreamChecker:
-    """StreamChecker of main 6529f6d (oracle), unchanged apart from the name."""
+    """StreamChecker of main 6529f6d (oracle), unchanged apart from the name and the named `_VIEWS` fields."""
 
     def __init__(self, register: "SecretRegister") -> None:
         self._register = register
@@ -36,7 +36,7 @@ class ReferenceStreamChecker:
         return next(iter(self._reasons), None)
 
     def _view(self, i: int, payload: bytes, end: bool) -> bool:
-        _, withhold, decode = module._VIEWS[i]
+        withhold, decode = module._VIEWS[i].withhold, module._VIEWS[i].decode
         payload = self._open[i] + payload
         count = 0 if end else withhold(payload)
         if count > MAX_PENDING:
@@ -309,11 +309,11 @@ def test_all_html5_entity_names_start_with_two_ascii_letters():
 def test_site_decoding_equals_view_decoding(i):
     rng = random.Random(100 + i)
     alphabet = b"&#;%xX0123456789aAfFltgampnbsp\\u\"/bnrt+ \xc3\xa4\xff\x80"
-    sites = module._SITES[i]
+    sites = module._VIEWS[i].sites
     for _ in range(20_000):
         payload = bytes(rng.choice(alphabet) for _ in range(rng.randint(0, 40)))
         decoded, spans = sites(payload)
-        assert decoded == module._VIEWS[i][2](payload), payload
+        assert decoded == module._VIEWS[i].decode(payload), payload
         changed = [False] * len(decoded)
         for a, b in spans:
             assert 0 <= a <= b <= len(decoded)
@@ -401,3 +401,46 @@ def test_differential_fuzz(seed):
     assert hits > FUZZ_ROUNDS // 5
     assert grown_hits > 10
     print(f"seed {seed}: {FUZZ_ROUNDS} rounds, {hits} with a hit, {grown} with growth ({grown_hits} hits), 0 mismatches")
+
+
+# The register grows during a call (review round 1, SCS-R1): another thread may call remember() between views.
+
+FIRST_ = "first-secret-abcdef"
+LATE_ = "late-learned-token-123"
+
+
+def _grow_between_views(make, view_index, chunks):
+    """Release the chunks; just before view `view_index` of the first call the register learns LATE_."""
+    register = _register([FIRST_])
+    checker = make(register)
+    original = checker._view
+
+    def view(i, payload, end):
+        if i == view_index and len(register) == 1:
+            register.remember(LATE_)
+        return original(i, payload, end)
+
+    checker._view = view
+    released = b""
+    try:
+        for chunk in chunks:
+            released += checker.release(chunk)
+        released += checker.finalize()
+    except SecretInStream as e:
+        return released, e.comparison
+    return released, None
+
+
+@pytest.mark.parametrize("view_index", range(6))
+@pytest.mark.parametrize("encoded", [LATE_.encode(), "".join(f"%{b:02x}" for b in LATE_.encode()).encode(),
+                                     "".join(f"&#{b};" for b in LATE_.encode()).encode(),
+                                     "".join(f"\\u{b:04x}" for b in LATE_.encode()).encode()],
+                         ids=["raw", "percent", "html", "json"])
+def test_growth_between_views_is_caught_at_least_like_before(view_index, encoded):
+    """Fail closed: the fast checker finds everything the previous one finds, wherever the growth lands."""
+    noise = bytes(b for b in random.Random(1).randbytes(3000) if b not in b"%&\\+")
+    chunks = [b"head " + noise + encoded + b" tail"]
+    before = _grow_between_views(ReferenceStreamChecker, view_index, chunks)
+    after = _grow_between_views(_fast, view_index, chunks)
+    assert after == (b"", "variant_finding")  # caught in the call during which the register grew
+    assert len(before[0]) >= len(after[0])  # the previous checker releases at least as much (here: later views only)
