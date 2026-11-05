@@ -92,6 +92,14 @@ def _add_quiz_review(scenario, routes):
 
     scenario.updates[9900003] = [{"name": "attempts", "itemids": [990001]}]
     routes.get("/mod/quiz/review.php", (FIXTURES / "html/quiz_review.html").read_text(encoding="utf-8"))
+    # and a submitted assignment: my-submission/ with online-text.md and its copies below submissions/ (D145)
+    submitted = (FIXTURES / "html/assign_submitted.html").read_text(encoding="utf-8")
+    dates = ("<div><strong>Geöffnet:</strong> Montag, 19. Oktober 2026, 11:00</div>\n"
+             "<div><strong>Fällig:</strong> Sonntag, 8. November 2026, 23:59</div>")
+    assert dates in submitted  # the dates of the scenario's assignment page keep the events of the snapshot
+    routes.get("/mod/assign/view.php", submitted.replace(dates, (
+        "<div><strong>Öffnet:</strong> Montag, 12. Oktober 2026, 11:00</div>"
+        "<div><strong>Letzte Abgabemöglichkeit:</strong> Montag, 26. Oktober 2026, 11:00</div>")))
 
 
 def _add_news_forum(scenario, routes):

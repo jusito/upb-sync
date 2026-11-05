@@ -13,7 +13,8 @@ from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
-from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, SourceChanged
+from upb_sync_core.media.download import sha256 as file_sha256
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
@@ -391,6 +392,35 @@ def _submissions(u, state, course, semester, structure) -> None:
                      levels_below=None)[a.id]
         storage.submission_dir(course_dir / name)
         m["submissions"][str(a.id)] = {"course": course.id, "path": _rel(root, course_dir / name)}
+
+
+def copy_submissions(u, state, course_id) -> int:
+    """Plan quiz-submissions §5.2 (D145): every confirmed file directly in `my-submission/` of an assignment of the
+    course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder below submissions/,
+    only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the number of new copies."""
+    root = u.storage.root
+    added = 0
+    for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
+        activity = state.manifest["activities"].get(cmid)
+        target = root / entry["path"]
+        if entry["course"] != course_id or activity is None or not target.is_dir() or target.is_symlink():
+            continue
+        u.storage.remove_copy_leftovers(target)
+        own = Path(activity["path"]) / MY_SUBMISSION
+        sources = sorted((root / f.local_path, f.sha256) for f in state.files if Path(f.local_path).parent == own)
+        text = root / own / ONLINE_TEXT
+        if text.is_file() and not text.is_symlink():
+            sources.append((text, file_sha256(text)))
+        for source, digest in sources:
+            if not source.is_file() or source.is_symlink():
+                continue
+            try:
+                if u.storage.add_submission_copy(target, source.name, source, digest) is not None:
+                    added += 1
+            except SourceChanged:  # the file in data/ is not the confirmed one: no copy, retried next run
+                u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
+                            ids=[course_id, int(cmid)])
+    return added
 
 
 def _non_folders(directory) -> set[str]:

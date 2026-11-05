@@ -922,3 +922,34 @@ def test_without_submission_no_my_submission_folder(panda, net):
     activity = folder(u,'activities',ASSIGN)
     assert not (activity/'my-submission').exists()
     assert (activity/'ExerciseSheet_01.docx').is_file()
+
+
+def test_submission_copies_add_only_across_runs(panda, net):
+    """QS11 (D145): after the run every confirmed own file and online-text.md is copied into the submission folder;
+    a second run adds nothing; a copy the user changed stays and the copy comes as `(2)`; a deleted copy comes back;
+    removing the course folder in data/ leaves every copy."""
+    u,r = panda
+    submitted_scenario(r)
+    for i in range(1, 7):
+        net.server.route('GET', HOST, f'/pluginfile.php/9600006/assignsubmission_file/submission_files/990501/'
+                         f'Loesung%20Teil%20{i}.pdf', body=f'Teil {i}'.encode())
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == {p.name: p.read_bytes() for p in own.iterdir()}
+    assert len(list(target.iterdir())) == 8
+    metric = [z for z in net.log_lines() if z.get('metric') == 'submission_copies']
+    assert metric[-1]['value'] == 8 and metric[-1]['ids'] == [980011]
+    stamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert {p.name: p.stat().st_mtime_ns for p in target.iterdir()} == stamps
+    assert [z for z in net.log_lines() if z.get('metric') == 'submission_copies'][-1]['value'] == 0
+    (target/'Loesung Teil 1.pdf').write_bytes(b'vom Nutzer geaendert')
+    (target/'online-text.md').unlink()
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert (target/'Loesung Teil 1.pdf').read_bytes() == b'vom Nutzer geaendert'
+    assert (target/'Loesung Teil 1 (2).pdf').read_bytes() == b'Teil 1'
+    assert (target/'online-text.md').read_bytes() == (own/'online-text.md').read_bytes()
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    u.storage.delete(u.storage.root/load(u.storage).manifest['courses']['980011']['path'])
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == before
