@@ -665,3 +665,370 @@ def test_state_consistency_error_only_makes_its_course_incomplete(panda, net, mo
     assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.INTERNAL_ERROR
     assert next(b for b in result if b.name == 'panda:course:980013').status == AreaStatus.COMPLETE
     assert any(z.get('error') == 'internal_error' and z.get('ids') == [980011] for z in net.log_lines())
+
+
+# Quiz reviews (plan quiz-submissions §4; QS3, QS4, QS6–QS9)
+
+QUIZ = 9900003
+REVIEW_HTML = None
+
+
+def _review_html(cmid=QUIZ, status='Beendet'):
+    from helpers.panda_routes import FIXTURES
+    global REVIEW_HTML
+    REVIEW_HTML = REVIEW_HTML or (FIXTURES/'html/quiz_review.html').read_text(encoding='utf-8')
+    return REVIEW_HTML.replace('cmid-9900003', f'cmid-{cmid}').replace('<td class="cell">Beendet</td>',
+                                                                      f'<td class="cell">{status}</td>')
+
+
+def quiz_scenario(r, attempts, *, replies=None, second_quiz=None):
+    """Scenario with attempt IDs in P11 and a review route; `replies`: attempt → Route or HTML."""
+    from urllib.parse import parse_qs, urlsplit
+    from helpers.testserver import Route
+
+    scenario = PandaScenario(r, four=False)
+    scenario.updates[QUIZ] = [{'name':'attempts','itemids':list(attempts)}]
+    if second_quiz is not None:
+        cmid, ids = second_quiz
+        status = scenario.statuses[980011]
+        status['section'][0]['cmlist'].append(str(cmid))
+        status['cm'].append({'id':str(cmid),'name':'Zweiter Test','module':'quiz','sectionid':status['section'][0]['id'],
+                             'uservisible':True})
+        if ids is not None:
+            scenario.updates[cmid] = [{'name':'attempts','itemids':list(ids)}]
+    scenario.replies = replies if replies is not None else {}
+
+    def review(request):
+        query = parse_qs(urlsplit(request.path).query)
+        attempt, cmid = int(query['attempt'][0]), int(query['cmid'][0])
+        reply = scenario.replies.get(attempt, _review_html(cmid))
+        return reply if isinstance(reply, Route) else r.html(reply)
+
+    r.server.routes[('GET',HOST,'/mod/quiz/review.php')] = review
+    return scenario
+
+
+def review_requests(net):
+    return [q for q in net.server.requests if q.path.startswith('/mod/quiz/')]
+
+
+def reviews_of(u, cmid=QUIZ):
+    return {k: v for k, v in load(u.storage).manifest['reviews'].items() if v['cmid'] == cmid}
+
+
+def test_reviews_numbered_by_attempt_and_kept(panda, net):
+    """QS7, QS8, QS9: three attempts → review-1..3.md; a second run loads every review again and writes only
+    changed bytes; a missing attempt keeps its file and name; a new attempt takes the next free number."""
+    u,r = panda
+    scenario = quiz_scenario(r, [990011, 990012, 990013])
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    quiz = folder(u,'activities',QUIZ)
+    assert sorted(p.name for p in quiz.glob('review-*.md')) == ['review-1.md','review-2.md','review-3.md']
+    assert {k: (v['number'], v['course']) for k, v in reviews_of(u).items()} == {
+        '990011': (1, 980011), '990012': (2, 980011), '990013': (3, 980011)}
+    assert all(u.storage.root/v['path'] == quiz/f"review-{v['number']}.md" for v in reviews_of(u).values())
+    assert [q.path for q in review_requests(net)] == [
+        f'/mod/quiz/review.php?attempt={a}&cmid={QUIZ}&showall=1' for a in (990011, 990012, 990013)]
+    assert (quiz/'review-1.md').read_text().startswith('# Aktivität 3 – Versuch 1\n')
+    stamps = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in quiz.glob('review-*.md')}
+    metric = [z for z in net.log_lines() if z.get('metric') == 'reviews_written']
+    assert metric and metric[-1]['value'] == 3 and metric[-1]['ids'] == [980011]
+    # second run: one P12 per attempt again; equal bytes stay untouched, changed content is overwritten (D142, D40)
+    scenario.replies[990012] = _review_html(status='Beendet (neu bewertet)')
+    before = len(review_requests(net))
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert len(review_requests(net)) == before + 3
+    now = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in quiz.glob('review-*.md')}
+    assert now['review-1.md'] == stamps['review-1.md'] and now['review-3.md'] == stamps['review-3.md']
+    assert b'Beendet (neu bewertet)' in now['review-2.md'][0]
+    # third run: attempt 1 is gone from P11, a new attempt 990014 appears → names stay, the new one is review-4.md
+    scenario.updates[QUIZ] = [{'name':'attempts','itemids':[990012, 990013, 990014]}]
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert (quiz/'review-1.md').read_bytes() == stamps['review-1.md'][0]
+    assert {k: v['number'] for k, v in reviews_of(u).items()} == {'990011':1, '990012':2, '990013':3, '990014':4}
+    assert not any('990011' in q.path for q in review_requests(net)[before + 3:])
+
+
+def test_first_number_is_position_then_next_free(panda, net):
+    """QS7: the number is the position among the run's attempt IDs; an open attempt gets none, later its position;
+    a taken position gives the next free number."""
+    from helpers.testserver import Route
+    u,r = panda
+    open_attempt = Route(status=303, header={'Location': 'https://panda.uni-paderborn.de/mod/quiz/attempt.php?attempt=990022'})
+    scenario = quiz_scenario(r, [990021, 990022], replies={990022: open_attempt})
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    assert {k: v['number'] for k, v in reviews_of(u).items()} == {'990021': 1}
+    (line,) = [z for z in net.log_lines() if z.get('step') == 'quiz_review' and z.get('comparison') == 'attempt_open']
+    assert line['level'] == 'info' and line['ids'] == [QUIZ, 990022] and 'error' not in line
+    scenario.replies.clear()
+    scenario.updates[QUIZ] = [{'name':'attempts','itemids':[990020, 990021, 990022]}]  # an older ID appears
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert {k: v['number'] for k, v in reviews_of(u).items()} == {'990021': 1, '990020': 2, '990022': 3}
+
+
+@pytest.mark.parametrize('reply', ['attempt_open', 'review_not_allowed', 'redirect'])
+def test_redirect_keeps_existing_review_byte_identical_exit_0(panda, net, reply):
+    """QS3, QS9: after a redirect the existing review stays unchanged; exactly one request per attempt, no error."""
+    from helpers.testserver import Route
+    u,r = panda
+    scenario = quiz_scenario(r, [990031])
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    review = folder(u,'activities',QUIZ)/'review-1.md'
+    before = (review.read_bytes(), review.stat().st_mtime_ns)
+    target = {'attempt_open': '/mod/quiz/attempt.php?attempt=990031&cmid=9900003',
+              'review_not_allowed': '/mod/quiz/view.php?id=9900003', 'redirect': '/my/'}[reply]
+    scenario.replies[990031] = Route(status=303, header={'Location': 'https://panda.uni-paderborn.de' + target})
+    count = len(net.server.requests)
+    result = PandaSource(now=NOW).sync(fresh_run(u,net))
+    assert exit_code(result) == 0
+    assert (review.read_bytes(), review.stat().st_mtime_ns) == before
+    assert reviews_of(u)['990031']['number'] == 1
+    sent = [q.path.split('?')[0] for q in net.server.requests[count:]]
+    assert sent.count('/mod/quiz/review.php') == 1
+    assert not any(p in sent for p in ('/mod/quiz/attempt.php', '/mod/quiz/view.php', '/my/'))
+    assert not any(target.split('?')[0] in str(z) for z in net.log_lines())
+
+
+@pytest.mark.parametrize('reply', ['no_features', 'status_500'])
+def test_unknown_review_course_incomplete_reviews_stay(panda, net, reply):
+    """QS6: an unknown reply is `review_unknown`, the course is incomplete (exit 1), existing reviews stay."""
+    from helpers.testserver import Route
+    from helpers.panda_routes import page
+    u,r = panda
+    scenario = quiz_scenario(r, [990041])
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    review = folder(u,'activities',QUIZ)/'review-1.md'
+    before = (review.read_bytes(), review.stat().st_mtime_ns)
+    scenario.replies[990041] = page('quiz', 980011, QUIZ, '<p>x</p>') if reply == 'no_features' else Route(status=500)
+    result = PandaSource(now=NOW).sync(fresh_run(u,net))
+    assert exit_code(result) == 1
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.REVIEW_UNKNOWN
+    assert (review.read_bytes(), review.stat().st_mtime_ns) == before
+    assert reviews_of(u)['990041']['number'] == 1
+
+
+def test_attempts_per_instance_warning_none_and_invalid(panda, net):
+    """QS4: a warning skips only its quiz (`attempts_skipped`); a quiz missing from the reply has no attempts
+    (`attempts_none`); both `info`, the course is complete. An invalid reply: no P12 in the course,
+    `review_unknown`/`attempts_unknown`, course incomplete."""
+    u,r = panda
+    scenario = quiz_scenario(r, [990051], second_quiz=(9900006, [990052]))
+    check = scenario.check_updates
+    scenario.check_updates = None
+    r.functions['core_course_check_updates'] = lambda a: {**check(a), 'warnings': [
+        {'item': 'module', 'itemid': 9900006, 'warningcode': 'nonuservisible', 'message': 'x'}]}
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0
+    assert set(reviews_of(u)) == {'990051'} and not reviews_of(u, 9900006)
+    assert not any('cmid=9900006' in q.path for q in review_requests(net))
+    lines = [z for z in net.log_lines() if z.get('step') == 'quiz_review']
+    assert {(z['level'], z['comparison'], tuple(z['ids'])) for z in lines} == {('info', 'attempts_skipped', (9900006,))}
+    # the quiz is missing from instances and warnings
+    r.functions['core_course_check_updates'] = lambda a: {
+        'instances': [i for i in check(a)['instances'] if i['id'] != 9900006], 'warnings': []}
+    before = len(review_requests(net))
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert not any('cmid=9900006' in q.path for q in review_requests(net)[before:])
+    assert any(z.get('comparison') == 'attempts_none' and z['ids'] == [9900006] and z['level'] == 'info'
+               for z in net.log_lines())
+    # invalid reply: no P12 at all, course incomplete
+    r.functions['core_course_check_updates'] = lambda a: {'instances': 'kaputt', 'warnings': []}
+    before = len(review_requests(net))
+    result = PandaSource(now=NOW).sync(fresh_run(u,net))
+    assert exit_code(result) == 1
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.REVIEW_UNKNOWN
+    assert review_requests(net)[before:] == []
+    assert any(z.get('error') == 'review_unknown' and z.get('comparison') == 'attempts_unknown' for z in net.log_lines())
+    assert set(reviews_of(u)) == {'990051'} and (folder(u,'activities',QUIZ)/'review-1.md').is_file()
+
+
+def test_renamed_quiz_moves_its_reviews_without_extra_requests(panda, net):
+    """QS7: renaming the quiz moves the folder with its reviews; the run sends the same requests as before (one P12
+    per attempt), nothing is loaded again."""
+    u,r = panda
+    scenario = quiz_scenario(r, [990061, 990062])
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    first = [q.path for q in net.server.requests]
+    old = folder(u,'activities',QUIZ)
+    body = {p.name: p.read_text().split('\n', 1)[1] for p in old.glob('review-*.md')}
+    cm = next(c for c in scenario.statuses[980011]['cm'] if c['id'] == str(QUIZ))
+    cm['name'] = 'Umbenannter Test'
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    second = [q.path for q in net.server.requests[len(first):]]
+    new = folder(u,'activities',QUIZ)
+    assert new != old and not old.exists() and new.name.endswith('Umbenannter Test')
+    assert {p.name: p.read_text().split('\n', 1)[1] for p in new.glob('review-*.md')} == body
+    assert (new/'review-1.md').read_text().startswith('# Umbenannter Test – Versuch 1\n')
+    assert all(v['path'].startswith(new.relative_to(u.storage.root).as_posix() + '/') for v in reviews_of(u).values())
+    assert sorted(second) == sorted(first)
+
+
+def test_secret_in_review_text_is_written_nowhere(panda, net):
+    """QS14: a known secret in the visible text of a review stops the course before writing; it is in no file
+    below data/, no log line and not in state/."""
+    import secrets
+    u,r = panda
+    secret = secrets.token_hex(16)
+    u.register.remember(secret)
+    quiz_scenario(r, [990071], replies={990071: _review_html().replace('Geben Sie den Beispielwert ein.', secret)})
+    result = PandaSource(now=NOW).sync(u)
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.SECRET_IN_OUTPUT
+    assert not reviews_of(u)
+    for path in u.storage.root.rglob('*'):
+        if path.is_file():
+            assert secret.encode() not in path.read_bytes(), path
+
+
+# Own submission (plan quiz-submissions §5.1, D144; QS10)
+
+ASSIGN = 9900023
+
+
+def submitted_scenario(r):
+    from helpers.panda_routes import FIXTURES
+    scenario = PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign_submitted.html').read_text(encoding='utf-8'))
+    return scenario
+
+
+def test_online_text_and_own_files_in_my_submission(panda, net):
+    """QS10: online-text.md holds the full online text with its heading; the six files and the embedded image
+    land in my-submission/, the assignment attachment beside it, no comment anywhere."""
+    u,r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    activity = folder(u,'activities',ASSIGN)
+    own = activity/'my-submission'
+    text = (own/'online-text.md').read_text(encoding='utf-8')
+    assert text.startswith('# Online-Text – Aktivität 2\n\n')
+    assert 'nur die verborgene Vollfassung den ganzen Text enthält.' in text
+    assert '[Beispielquelle](https://example.org/quelle)' in text
+    assert '(https://panda.uni-paderborn.de/pluginfile.php/9600006/assignsubmission_onlinetext/submissions_onlinetext/990501/Skizze.png)' in text
+    assert sorted(p.name for p in own.iterdir()) == sorted(
+        [f'Loesung Teil {i}.pdf' for i in range(1, 7)] + ['Skizze.png', 'online-text.md'])
+    assert (activity/'Aufgabenblatt 01.pdf').is_file()
+    assert not any('Kommentar' in p.name or 'Kommentar' in (p.read_text(errors='ignore') if p.suffix == '.md' else '')
+                   for p in u.storage.root.rglob('*') if p.is_file())
+    assert not any('comment' in q.path or 'action=' in q.path for q in net.server.requests)
+
+
+def test_without_submission_no_my_submission_folder(panda, net):
+    """QS10: no submission → no my-submission/ and no online-text.md (the attachment of „Sheet 1“ stays beside)."""
+    from helpers.panda_routes import FIXTURES
+    u,r = panda
+    PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    activity = folder(u,'activities',ASSIGN)
+    assert not (activity/'my-submission').exists()
+    assert (activity/'ExerciseSheet_01.docx').is_file()
+
+
+def test_submission_copies_add_only_across_runs(panda, net):
+    """QS11 (D145): after the run every confirmed own file and online-text.md is copied into the submission folder;
+    a second run adds nothing; a copy the user changed stays and the copy comes as `(2)`; a deleted copy comes back;
+    removing the course folder in data/ leaves every copy."""
+    u,r = panda
+    submitted_scenario(r)
+    for i in range(1, 7):
+        net.server.route('GET', HOST, f'/pluginfile.php/9600006/assignsubmission_file/submission_files/990501/'
+                         f'Loesung%20Teil%20{i}.pdf', body=f'Teil {i}'.encode())
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == {p.name: p.read_bytes() for p in own.iterdir()}
+    assert len(list(target.iterdir())) == 8
+    metric = [z for z in net.log_lines() if z.get('metric') == 'submission_copies']
+    assert metric[-1]['value'] == 8 and metric[-1]['ids'] == [980011]
+    stamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert {p.name: p.stat().st_mtime_ns for p in target.iterdir()} == stamps
+    assert [z for z in net.log_lines() if z.get('metric') == 'submission_copies'][-1]['value'] == 0
+    (target/'Loesung Teil 1.pdf').write_bytes(b'vom Nutzer geaendert')
+    (target/'online-text.md').unlink()
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert (target/'Loesung Teil 1.pdf').read_bytes() == b'vom Nutzer geaendert'
+    assert (target/'Loesung Teil 1 (2).pdf').read_bytes() == b'Teil 1'
+    assert (target/'online-text.md').read_bytes() == (own/'online-text.md').read_bytes()
+    before = {p.name: p.read_bytes() for p in target.iterdir()}
+    u.storage.delete(u.storage.root/load(u.storage).manifest['courses']['980011']['path'])
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == before
+
+
+def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net):
+    """Code review round 1, F3: an unknown review page skips the reviews of that quiz only; the course and the
+    other quiz are written, the course is incomplete with `review_unknown`, the log names [cmid, attempt]."""
+    from helpers.testserver import Route
+    u,r = panda
+    scenario = quiz_scenario(r, [990081, 990082], second_quiz=(9900006, [990083]))
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    first = folder(u,'activities',QUIZ)
+    kept = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in first.glob('review-*.md')}
+    scenario.replies[990081] = Route(status=500)
+    scenario.replies[990083] = _review_html(9900006, status='Beendet (neu)')
+    scenario.statuses[980011]['cm'][0]['name'] = 'Umbenannte Seite'  # proves that the course is written
+    count = len(net.server.requests)
+    result = PandaSource(now=NOW).sync(fresh_run(u,net))
+    assert exit_code(result) == 1
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.REVIEW_UNKNOWN
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in first.glob('review-*.md')} == kept
+    assert b'Beendet (neu)' in (folder(u,'activities',9900006)/'review-1.md').read_bytes()
+    assert folder(u,'activities',9900001).name.endswith('Umbenannte Seite')
+    sent = [q.path for q in net.server.requests[count:] if q.path.startswith('/mod/quiz/')]
+    assert not any('attempt=990082' in q for q in sent)  # no further P12 for the skipped quiz
+    line = next(z for z in net.log_lines() if z.get('error') == 'review_unknown' and z.get('step') == 'quiz_review')
+    assert line['ids'] == [QUIZ, 990081] and line['level'] == 'error'
+
+
+def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_copied(panda, net):
+    """Code review round 1, F2: an attachment that a build before the D144 fix put into my-submission/ is never copied
+    to submissions/; the next run that reads the assignment page removes it from my-submission/ in data/."""
+    from upb_sync_core.storage.state import FileEntry, save
+    import hashlib
+    u,r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    state = load(u.storage)
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    stale = own/'Aufgabenblatt 01.pdf'
+    stale.write_bytes(b'Anhang aus einem alten Lauf')
+    state.files.append(FileEntry('/pluginfile.php/9600006/mod_assign/introattachment/0/Aufgabenblatt%2001.pdf', None,
+                                 27, None, hashlib.sha256(stale.read_bytes()).hexdigest(),
+                                 stale.relative_to(u.storage.root).as_posix()))
+    save(u.storage, state)
+    target = u.storage.root/state.manifest['submissions'][str(ASSIGN)]['path']
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert not stale.exists() and not (target/'Aufgabenblatt 01.pdf').exists()
+    assert (folder(u,'activities',ASSIGN)/'Aufgabenblatt 01.pdf').is_file()  # the attachment beside, as it belongs
+    assert not any('introattachment' in f.source_path and '/my-submission/' in f.local_path for f in load(u.storage).files)
+    assert any(z.get('step') == 'my_submission_cleanup' and z['count'] == 1 for z in net.log_lines())
+
+
+def test_own_file_named_like_an_old_attachment_gets_its_clean_name(panda, net):
+    """Code review round 2, F10: the cleanup of my-submission/ runs before the downloads, so an own file with the
+    name of an old misattributed attachment gets its clean name in the same run, and only that name is copied."""
+    from upb_sync_core.storage.state import FileEntry, save
+    from helpers.panda_routes import FIXTURES
+    import hashlib
+    u,r = panda
+    PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))  # nothing submitted yet
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    state = load(u.storage)
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    own.mkdir()
+    stale = own/'Loesung Teil 1.pdf'
+    stale.write_bytes(b'Anhang aus einem alten Lauf')
+    state.files.append(FileEntry('/pluginfile.php/9600006/mod_assign/introattachment/0/Loesung%20Teil%201.pdf', None,
+                                 27, None, hashlib.sha256(stale.read_bytes()).hexdigest(),
+                                 stale.relative_to(u.storage.root).as_posix()))
+    save(u.storage, state)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign_submitted.html').read_text(encoding='utf-8'))
+    net.server.route('GET', HOST, '/pluginfile.php/9600006/assignsubmission_file/submission_files/990501/'
+                     'Loesung%20Teil%201.pdf', body=b'Teil 1')
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert (own/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'
+    assert not [p.name for p in own.iterdir() if p.name.startswith('Loesung Teil 1~')]
+    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
+    names = sorted(p.name for p in target.iterdir() if p.name.startswith('Loesung Teil 1'))
+    assert names == ['Loesung Teil 1.pdf'] and (target/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'

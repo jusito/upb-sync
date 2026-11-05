@@ -31,6 +31,7 @@ _REDIRECT_STATUS = (301, 302, 303, 307, 308)
 _METHODS = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
 _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RULES if r.final_destination}
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
+_REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
 
 
 class PolicyRejected(Exception):
@@ -216,6 +217,8 @@ class PolicyClient:
         if reply._y3 or reply.rule == "Y3":
             return self._sequence_y3(reply, course=course)
         location = reply.head.get("location")
+        if reply.rule in _REDIRECT_FINAL:  # the redirect is the result (P12, D141): no request, no target check
+            return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
         if reply.status not in _REDIRECT_STATUS or not location:
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
         if reply.status in (307, 308) and reply.method != "GET" and reply.rule not in _WITH_307:
@@ -228,6 +231,8 @@ class PolicyClient:
             raise ValueError("art muss refresh oder js sein")
         if from_._y3 or from_.rule == "Y3":
             return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
+        if from_.rule in _REDIRECT_FINAL:
+            return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, from_.rule)
         return self._sequence(from_, urljoin(from_.url, url), kind, course)
 
     def _y3_diagnosis(self, step):

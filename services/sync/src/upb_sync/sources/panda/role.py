@@ -1,6 +1,6 @@
 """Positive P13 proof; A1 requires an independent all-clear from two sources."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.net.context import Role
@@ -14,6 +14,44 @@ class RoleProof:
     grades: dict
     a1: frozenset[int]
     rows: tuple = ()  # every named P13 row (plan readability §4 grade_items)
+    # §3.4 Q (D141): attempt IDs per quiz from the P11 reply, ascending; quizzes with a warning are skipped
+    attempts: dict = field(default_factory=dict)
+    attempts_skipped: frozenset[int] = frozenset()
+    attempts_valid: bool = True
+
+
+def _is_id(value) -> bool:
+    return type(value) is int and value > 0
+
+
+def _attempts(payload, quizzes, requested):
+    """Attempt IDs per requested quiz and the quizzes with a warning; ValueError for an invalid reply (§3.4 Q):
+    no object, a type error, or an instance that was not requested or comes twice."""
+    if not isinstance(payload, dict) or not isinstance(payload.get('instances'), list) \
+            or not isinstance(payload.get('warnings'), list):
+        raise ValueError
+    attempts, seen = {}, set()
+    for instance in payload['instances']:
+        if not isinstance(instance, dict) or not _is_id(instance.get('id')) or instance['id'] in seen \
+                or instance['id'] not in requested \
+                or not isinstance(instance.get('updates'), list):
+            raise ValueError
+        seen.add(instance['id'])
+        for update in instance['updates']:
+            if not isinstance(update, dict) or not isinstance(update.get('name'), str):
+                raise ValueError
+            if update['name'] == 'attempts' and instance['id'] in quizzes:
+                ids = update.get('itemids', [])
+                if not isinstance(ids, list) or not all(_is_id(i) for i in ids) or len(set(ids)) != len(ids):
+                    raise ValueError
+                attempts[instance['id']] = tuple(sorted(ids))
+    skipped = set()
+    for warning in payload['warnings']:
+        if not isinstance(warning, dict):
+            raise ValueError
+        if warning.get('item') == 'module' and warning.get('itemid') in quizzes:
+            skipped.add(warning['itemid'])
+    return {c: ids for c, ids in attempts.items() if c not in skipped}, frozenset(skipped)
 
 
 def check_role(session, structure):
@@ -23,6 +61,8 @@ def check_role(session, structure):
     cmids = {i for i, type in structure.module.items() if type in ('quiz', 'assign')}
     teaching = structure.editmode
     checked, warnings = {}, True
+    quizzes = {i for i in cmids if structure.module[i] == 'quiz'}
+    attempts, skipped, attempts_valid = {}, frozenset(), True
     if cmids:
         (payload,) = session.ajax([('core_course_check_updates', {
             'courseid': course, 'tocheck': [{'contextlevel': 'module', 'id': i, 'since': 0} for i in sorted(cmids)],
@@ -39,6 +79,12 @@ def check_role(session, structure):
         except (ValueError, KeyError, TypeError, AttributeError):
             warnings = True
             checked = {}
+        try:
+            attempts, skipped = _attempts(payload, quizzes, cmids)
+        except ValueError:
+            attempts, skipped, attempts_valid = {}, frozenset(), False
+        for cmid, ids in attempts.items():
+            session.u.context.remember_attempts(course, cmid, ids)
     grades, rows = {}, ()
     role = Role.TEACHING if teaching else Role.UNCLEAR
     try:
@@ -55,4 +101,4 @@ def check_role(session, structure):
     session.u.context.set_role(course, role)
     a1 = frozenset(i for i, b in grades.items() if role == Role.STUDENT and not warnings and
                    structure.module[i] == 'assign' and b.ungraded and i in checked and 'grades' not in checked[i])
-    return RoleProof(role, grades, a1, rows)
+    return RoleProof(role, grades, a1, rows, attempts, skipped, attempts_valid)

@@ -130,7 +130,10 @@ Exporte bleiben dann (D40).
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
   und eigene Abgabe (`my-submission/`). Die eigene Abgabe kommt nur aus den Plugin-Feldern der Abgabetabelle,
   Dateien und Online-Text (`my-submission/online-text.md`) jeweils aus der Vollfassung, die schon auf derselben
-  Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Danach kommen Bewertung und Feedback-Text nur aus der
+  Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Eine Datei in
+  `my-submission/`, die aus keinem Abgabe-Plugin stammt (ein Aufgabenanhang, den ein Build vor D144 dort ablegte),
+  entfernt der nächste Lauf, der die Aufgabenseite vollständig liest, vor seinen Downloads aus `data/` (Garantien 4
+  und 5; D151, provisorisch); nach `submissions/` kommt sie nie. Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
   keine Feedback-Dateien. **Sicherung (Nachtrag 2026-11-04, D145; Vertragsänderung zu §4):** Jede bestätigte
@@ -140,8 +143,6 @@ Exporte bleiben dann (D40).
   bis zur Kurslöschung nach §5.4, auch wenn PANDA sie nicht mehr zeigt. Eine geänderte
   Quelle überschreibt den Export. Abgabekommentare werden nicht exportiert. Die Kopien unter `submissions/`
   bleiben auch danach (D13, D145).
-- **Fehlercode (Nachtrag 2026-11-04, Paket 5):** Die Umsetzung trägt `review_unknown` in die Gruppe „PANDA“ des
-  Katalogs in §7.3 ein. Bis dahin steht er nur hier, weil der Katalog in §7.3 gleich dem Code sein muss (EC4).
 - **Nebenwirkungen (D44–D46, request-policy.md §3.5):** Workshops werden nicht abgerufen,
   weil der Abruf den Kurs für alle ändern kann; ihre Anleitung und Dateien fehlen.
 
@@ -211,10 +212,12 @@ logs/  state/                               state/state.json mit Manifest
   Nichts unter `submissions/` wird je umbenannt, überschrieben oder gelöscht, auch nicht mit dem Kurs (D13);
   einzige Ausnahme sind eigene Reste `.tmp-copy-*` (D145, unten).
   **Nachtrag 2026-11-04 (D145, Vertragsänderung; provisorisch):** Der Lauf legt dort Ordner und neue Dateien an,
-  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität kommt als Kopie in ihren Abgabeordner
-  (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256, geschieht nichts;
-  hat sie anderen Inhalt, nimmt die Kopie den ersten freien Namen `<stamm> (2)<endung>`, `(3)` …, sonst den
-  Namen selbst. Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
+  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität, die aus einem Abgabe-Plugin stammt
+  (`assignsubmission_file`, `assignsubmission_onlinetext`), und `online-text.md` kommen als Kopie in ihren
+  Abgabeordner (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256,
+  geschieht nichts; hat sie anderen Inhalt oder ist der Name anders belegt, nimmt die Kopie den ersten freien
+  Namen `<stamm> (2)<endung>`, `(3)` …, sonst den Namen selbst. „Gleicher Name“ heißt gleich nach NFC und ohne
+  Unterscheidung von Groß- und Kleinschreibung, wie bei Geschwistern in `data/` (D150, provisorisch). Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
   Namen und Pfadlänge nach D81 und D90. Ohne Eintrag `manifest.submissions.<cmid>` wird nichts kopiert. Löscht
   der Nutzer eine Kopie, legt jeder spätere Lauf sie neu an, solange `my-submission/` sie noch hat; ändert er sie,
   kommt die Kopie als `(2)` dazu. Einzige Löschung unter `submissions/`: eigene Reste `.tmp-copy-*` eines
@@ -858,7 +861,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (128 Codes):
+**Fehlerkatalog** (129 Codes):
 
 | Gruppe | Codes |
 |---|---|
@@ -871,7 +874,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Ablage | `submissions_protected`, `path_invalid`, `migration_pending`, `migration_failed` |
 | Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
 | PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
-| PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown` |
+| PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown`, `review_unknown` |
 | Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
 | Kalender | `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`, `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`, `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred` |

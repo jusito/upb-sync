@@ -1927,5 +1927,9 @@ words = [
     "adopted", "asks", "calendars", "comps", "continues", "converges", "discover", "discovered", "doctype", "etags", "etree", "findtext", "flag", "forget", "fromkeys", "fromstring", "home", "homes", "href", "hrefs", "populate", "preconditions", "principal", "prop", "propfind", "props", "propstat", "responses", "rounds", "saving", "sax", "saxutils", "snap", "stopping", "touched", "transient", "twenty", "unauthenticated", "unauthorized", "unavailable", "undo", "warns", "wellknown", "world", "xml",
     "backoff", "configuration", "due", "getsockname", "grow", "holding", "idle", "off", "unwritable",
     "added", "clone", "hits", "mkdtemp", "networks", "newest", "overrides", "quiet", "radicale", "seeded", "summaries", "trusting", "vlogs",
-    "behind", "built", "left", "cannot", "decimal", "harness", "leaked", "production", "slip", "tags", "throwaway", "unremovable"
+    "behind", "built", "left", "cannot", "decimal", "harness", "leaked", "production", "slip", "tags", "throwaway", "unremovable",
+    "absent", "appears", "cloze", "fence", "formulation", "headings", "popup", "qtext", "questions", "quizzes", "radio",
+    "reviews", "selector", "textarea", "numbered", "online", "stamps", "external", "sheet", "submitted",
+    "adds", "dedent", "enough", "excl", "initial", "injected", "injector", "isalnum", "leftover", "memoryview", "raced",
+    "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed"
 ]

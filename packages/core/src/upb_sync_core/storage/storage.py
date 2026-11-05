@@ -8,16 +8,19 @@ target and reports `error=secret_in_output`.
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
 - `state/`: write atomically only.
-- `submissions/`: only `submission_dir` creates folders; everything else raises
-  `SubmissionsProtected` (D13, D33).
+- `submissions/`: only `submission_dir` creates folders, `add_submission_copy` adds new files without ever
+  replacing one and `remove_copy_leftovers` removes its own interrupted temp files; everything else raises
+  `SubmissionsProtected` (D13, D33, D145).
 - Symlinks in roots and paths are rejected. `--dry-run` collects the
   planned operations instead of executing them.
 """
 
 import ctypes
 import errno
+import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 from collections.abc import Iterable
@@ -26,12 +29,21 @@ from pathlib import Path
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import STREAM_REASONS, SecretInStream, SecretRegister
+from upb_sync_core.storage import paths
 
 DATA, SUBMISSIONS, STATE = "data", "submissions", "state"
+COPY_PREFIX = ".tmp-copy-"
+_COPY_LEFTOVER = re.compile(r"\.tmp-copy-[0-9a-f]{16}")  # exactly the temp names add_submission_copy creates
+_COPY_CHUNK = 1 << 20
+_MAX_COPY_CANDIDATES = 1000
 
 
 class SubmissionsProtected(Exception):
     """Writing, deleting or renaming below submissions/."""
+
+
+class SourceChanged(Exception):
+    """The source of a submission copy no longer has its confirmed SHA-256; nothing was added."""
 
 
 class PathInvalid(Exception):
@@ -296,6 +308,145 @@ class Storage:
             return Path(path)
         self._create_dir(Path(path))
         return Path(path)
+
+
+    def _submission_folder(self, folder: Path) -> tuple[str, ...]:
+        """An existing folder below submissions/, reached without a symlink."""
+        segments = self._parts(folder, (SUBMISSIONS,))
+        if segments[0] != SUBMISSIONS or (self.root / SUBMISSIONS).is_symlink() or Path(folder).is_symlink() \
+                or not Path(folder).is_dir():
+            raise PathInvalid
+        return segments
+
+    def add_submission_copy(self, folder: Path, name: str, source: Path, sha256: str) -> Path | None:
+        """Add a copy of `source` (a file below data/ with the confirmed SHA-256 `sha256`) to the submission folder
+        `folder`, never replacing anything (plan quiz-submissions §5.2, D145).
+
+        Candidates `name`, `<stem> (2)<ext>`, … (D81, shortened after D90): a regular file of the candidate name
+        (also equal after case folding) with the same SHA-256 ends the copy (None); any other path of that name
+        means the next candidate; a free name gets the copy through a temp file `.tmp-copy-<16 hex>` in the folder,
+        fsync and a rename that never replaces. If the name appears in between (EEXIST), it is checked again.
+        Returns the new path. A kill leaves at most the temp file; `remove_copy_leftovers` removes it.
+        """
+        segments = self._submission_folder(folder)
+        folder = Path(folder)
+        self._parts(source, (DATA,))
+        if not isinstance(name, str) or name != paths.safe_name(name, file=True):
+            raise PathInvalid
+        budget = paths.file_budget(paths.units("/".join(segments[1:])))
+        temp = folder / f"{COPY_PREFIX}{secrets.token_hex(8)}"
+        self._check_names(*segments, name, temp.name)
+        written = False
+        try:
+            for n in range(1, _MAX_COPY_CANDIDATES + 1):
+                candidate = paths.shorten(paths.with_counter(name, n, file=True), budget, file=True)
+                if candidate is None:
+                    raise PathInvalid
+                self._check_names(candidate)
+                found = self._copy_candidate(folder, candidate, sha256)
+                if found == "equal":
+                    return None
+                if found == "taken":
+                    continue
+                if self.dry_run:
+                    self.planned.append(("submission-copy", folder / candidate))
+                    return folder / candidate
+                if not written:
+                    written = True
+                    self._write_copy(temp, source, sha256)
+                try:
+                    rename_noreplace(temp, folder / candidate)
+                except PathInvalid:  # the name appeared since the check: never replaced, checked again
+                    if self._copy_candidate(folder, candidate, sha256) == "equal":
+                        return None
+                    continue
+                written = False
+                self._fsync_folder(folder)
+                return folder / candidate
+            raise PathInvalid
+        finally:
+            if written:
+                try:
+                    os.unlink(temp)
+                except FileNotFoundError:
+                    pass
+
+    def _copy_candidate(self, folder: Path, candidate: str, sha256: str) -> str:
+        """`free`, `equal` (a regular file of this name with this SHA-256) or `taken`."""
+        key = paths.fold(candidate)
+        found = [e for e in os.scandir(folder) if paths.fold(e.name) == key]
+        if not found:
+            return "free"
+        if any(e.is_file(follow_symlinks=False) and _file_sha256(e.path) == sha256 for e in found):
+            return "equal"
+        return "taken"
+
+    def _write_copy(self, temp: Path, source: Path, sha256: str) -> None:
+        """Only checked bytes reach the temp file; a source that no longer has `sha256` raises SourceChanged."""
+        checker = self._register.stream_checker()
+        digest = hashlib.sha256()
+        out = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        try:
+            source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                while chunk := os.read(source_fd, _COPY_CHUNK):
+                    digest.update(chunk)
+                    try:
+                        free = checker.release(chunk)
+                    except SecretInStream as exc:
+                        self._secret_found("secret_stream", comparison=exc.comparison)
+                    _write_all(out, free)
+                try:
+                    free = checker.finalize()
+                except SecretInStream as exc:
+                    self._secret_found("secret_stream_completion", comparison=exc.comparison)
+                _write_all(out, free)
+            finally:
+                os.close(source_fd)
+            if digest.hexdigest() != sha256:
+                raise SourceChanged
+            os.fsync(out)
+        finally:
+            os.close(out)
+
+    def _fsync_folder(self, folder: Path) -> None:
+        directory = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    def remove_copy_leftovers(self, folder: Path) -> int:
+        """The only deletion below submissions/: regular files named exactly like the temp files of
+        `add_submission_copy` (`.tmp-copy-<16 hex>`), left by an interrupted copy (D145). Returns their number."""
+        self._submission_folder(folder)
+        leftovers = [Path(e.path) for e in os.scandir(folder)
+                     if _COPY_LEFTOVER.fullmatch(e.name) and e.is_file(follow_symlinks=False)]
+        for path in leftovers:
+            if self.dry_run:
+                self.planned.append(("delete", path))
+            else:
+                os.unlink(path)
+        if leftovers and not self.dry_run:
+            self._fsync_folder(Path(folder))
+        return len(leftovers)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _file_sha256(path) -> str:
+    digest = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        while chunk := os.read(fd, _COPY_CHUNK):
+            digest.update(chunk)
+    finally:
+        os.close(fd)
+    return digest.hexdigest()
 
 
 # RENAME_NOREPLACE through renameat2 from the glibc; None without the symbol.

@@ -296,5 +296,216 @@ Kein State-Eintrag je Kopie: Ob kopiert ist, entscheidet der Inhalt der Platte (
 
 ## Abschluss
 
-Folgt mit der Umsetzung (Paket `quiz-submissions`): Auftrag (Plan-Commit, ab dem umgesetzt wurde), Basis-Commit,
-Review-Runden mit Befunden, Abnahme (Suite, Docker, Live-Anleitung), Nutzerentscheidungen.
+### Auftrag
+
+Umsetzung von Paket 5 `quiz-submissions` durch einen Subagenten im Auftrag des Root (2026-11-05). Grundlage war dieser
+Plan auf dem Stand von Plan-Commit `3005b74` (`docs(quiz-submissions-spec): align with ops-diagnostics on main`).
+Umgesetzt wurden die Schritte 1–7 und die Abnahmeteile von Schritt 8 (Suite, Prüfwerkzeuge, Docker), jeweils test
+zuerst. Die Annahmen D142, D143 und D145 wurden wie spezifiziert umgesetzt. Ausdrückliche Vorgaben des Root:
+
+- kein Request an PANDA, PAUL oder Uni-Seiten;
+- nur synthetische Fixtures;
+- systematische Fehlerinjektion beim Kopieren nach `submissions/`;
+- README mit den Live-Prüfungen L1/L2 als Anleitung für den Operator, ausgeführt werden sie nicht;
+- kein Merge, kein Done-Tag.
+
+### Basis und Commits
+
+- **Basis:** `89eac42` auf `main` (enthält repo-layout, readability und calendar-sync); Tag `pkg/quiz-submissions/start`.
+- **Branch:** `feat/quiz-submissions`, Worktree `.local/agents/worktrees/quiz-submissions`.
+
+| Commit | Schritt | Rot → Grün (beobachtet) |
+|---|---|---|
+| `5169f79` feat(net): allow quiz reviews for attempts from check_updates | 1 (QS1, QS2) | rot: `packages/core/tests/net` 310 failed, 395 errors (`remember_attempts` fehlt) → grün: Netz- und Policy-Tests 853 passed |
+| `741b5b2` feat(panda): collect attempt ids from check_updates | 2 (QS4) | rot: `test_role.py` 8 failed, 12 passed → grün: 20 passed; `sources/panda` 158 passed |
+| `d7715f6` feat(panda): read quiz reviews without following redirects | 3 (QS3, QS5, QS6, QS14) | rot: `test_reviews.py` Sammelfehler (Modul `reviews` fehlt) → grün: 20 passed; mit Fixture-, Vertrags- und Output-Tests 173 passed |
+| `8a2cd61` feat(storage): write numbered review files and record them in the manifest | 4 (QS3, QS6–QS9, QS12) | rot: `test_manifest.py` 23 failed; Lauftests 8 failed, 1 passed → grün: 32 bzw. 10 passed; Sync, Storage, Kalender, Medien, Quellen 1361 passed |
+| `d9b5af5` fix(panda): read the own submission only from the submission plugins | 5 (QS10, D144) | rot: `test_assign.py` 5 failed, 4 passed (Aufgabenanhang landet in `my-submission/`) → grün: 9 passed; Lauftests 2 passed |
+| `1246684` feat(storage): copy own submissions into submissions/ without overwriting | 6 (QS11, QS12) | rot: `test_submission_copy.py` Sammelfehler (`SourceChanged` fehlt); Lauftest rot bei abgeschaltetem Kopierschritt → grün: 13 + 12 + 1 passed; Storage und Sync 930 passed |
+| `cab2b83` docs: describe reviews and submission copies with the live checks L1 and L2 | 7 (QS13) | Logtest grün beim ersten Lauf, weil die Werte schon aus Schritt 3–6 stammen; Vertragstests 64 passed |
+
+Dieser Abschluss steht im nächsten Commit auf dem Branch.
+
+### Abnahme (beobachtet)
+
+- **Suite:** `uv sync --offline --frozen`, dann `PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file
+  pytest -q -p no:cacheprovider` auf `cab2b83`: **3226 passed** in 237 s. Basis `89eac42` zum Vergleich: 3085
+  passed.
+- **Prüfwerkzeuge:** `rename_to_english.py check` 0 findings, `check-contracts` 0 findings,
+  `uv lock --offline --check` Exit 0, `git diff --check` sauber.
+- **Fehlerinjektion beim Kopieren** (`services/sync/tests/sources/panda/test_submission_copies.py`):
+  - Kill-Punkte sind alle schreibenden Dateioperationen des Kopierschritts: `create`, `write`, `fsync`, `rename`,
+    `unlink`.
+  - Ein Kill bricht vor der Operation ab; jede spätere Operation erreicht die Platte nicht mehr. Bei `write` gibt
+    es zusätzlich einen Kill mitten im Schreiben, mit halbem Puffer.
+  - Nach jedem Kill wird der sichtbare Zustand geprüft: Vorhandenes ist unverändert, jede neue sichtbare Datei ist
+    eine vollständige Kopie.
+  - Danach folgt ein sauberer Lauf, dessen Ergebnis exakt dem Referenzlauf ohne Kill gleichen muss: kein Verlust,
+    kein Überschreiben, keine Dublette außer nach der ` (2)`-Regel, kein Rest `.tmp-copy-*`.
+
+  | Szenario | Operationen | Kill-Fälle (davon mitten im Schreiben) | Ergebnis |
+  |---|---|---|---|
+  | leerer Abgabeordner, 2 MiB-Datei, Bild, `online-text.md` | 17 | 22 (5) | alle gleich Referenz |
+  | Nutzerdateien gleichen Namens bzw. nach Casefolding gleich, gleicher Inhalt, Ordner mit Kandidatennamen | 11 | 14 (3) | alle gleich Referenz |
+  | eigener Rest `.tmp-copy-<16 hex>`, Nutzerdatei `.tmp-copy-notes.txt`, Ordner mit Restnamen | 7 | 8 (1) | alle gleich Referenz; nur der eigene Rest wird gelöscht |
+  | zwei Kills nacheinander (erster Lauf an jedem Punkt, dann Wiederholung an jedem Punkt), Szenario 2 | 11 × jeweils alle | > 11 Paare | alle gleich Referenz |
+  | echtes `SIGKILL` eines Kindprozesses: mitten im Schreiben, vor dem Umbenennen, nach dem Umbenennen | – | 3 | Wiederholung gleich Referenz |
+
+  Zusätzlich prüft der Test die Reihenfolge der Operationen: vor jedem `rename` ein `fsync` der Datei, danach ein
+  `fsync` des Ordners. Ob die Matrix wirkt, zeigen Mutationsproben gegen den Code; jede Mutation lässt Tests
+  scheitern:
+
+  | Mutation | Ergebnis |
+  |---|---|
+  | M1: Kopie direkt unter dem Zielnamen, ohne Temp-Datei | 11 failed |
+  | M2: kein Aufräumen der Reste | 7 failed |
+  | M3: `os.replace` statt `RENAME_NOREPLACE` | 7 failed |
+  | M4: kein `fsync` vor dem Umbenennen | 3 failed, erst mit der Reihenfolgeprüfung |
+  | M5: Inhaltsgleichheit nicht geprüft | 12 failed |
+- **Docker-Abnahme (§11):** Wegwerf-Klon in `/tmp` über den Harness `services/calendar-sync/acceptance/acceptance.py`
+  (`Project`): eigenes Compose-Projekt `upbcsaccept<hex>`, Wegwerf-Tags `<projekt>-<dienst>:throwaway` für jeden
+  gebauten Dienst, Wegwerf-Volumes, `network_mode: none` für `sync`, synthetische `.env` ohne echte Zugangsdaten.
+  Je Lauf mit `docker compose build` und danach `--pull never`. Ergebnis, beobachtet:
+  - Basis `89eac42` und `cab2b83` bauen beide (Exit 0).
+  - `SYNC_SOURCE=panda SYNC_DRY_RUN=true docker compose run --rm sync` endet auf leerer Wurzel in beiden Fällen
+    gleich:
+    - Exit 1;
+    - eine Requestzeile (`rule=P1`, `error=net_error`, `net_head comparison=connect_error`), dann
+      `login_failed`;
+    - gleiche Zusammenfassung der Logzeilen nach (level, error, step, comparison, rule);
+    - gleicher Baum unter `data/`, `submissions/` und `state/` (nur die eigene Sperrdatei).
+  - Im Image von `cab2b83`:
+    - `upb_sync.sources.panda.reviews` ist importierbar und `Storage.add_submission_copy` vorhanden
+      (`True quiz_review`);
+    - P12 hat `blocked=None`, `NO_ORIGIN_RULES == ['P12']`.
+  - Aufgeräumt: `down -v --rmi all` des Projekts. Danach 0 Container, Netze und Volumes des Projekts, 0
+    Wegwerf-Images und kein `/tmp`-Ordner des Harness. Keine Produktions-Tags (`upb-sync*:local`,
+    `panda-sync*`) gebaut oder entfernt; kein Compose-Aufruf in `/workspace/panda`.
+
+### Anpassungen an den Code auf `main`
+
+- **Modulnamen:** Der Plan stimmte mit `main` überein. Der Fehler aus D144 lag in
+  `services/sync/src/upb_sync/sources/panda/activities.py`.
+- **Renderer:** Der Renderer von Paket 4 ist `packages/core/src/upb_sync_core/output/views.py` und bekommt
+  `review_md` und `online_text_md`. Die Umwandlung nach Markdown mit Register übernimmt
+  `sources/panda/reviews.py:render_review`.
+- **Manifest:** Das Manifest prüft die Abschnitte streng (`set(manifest) == SECTIONS`). `reviews` kam als
+  `LATER_SECTIONS` dazu: Eine `state.json` ohne diesen Abschnitt liest sich als leer, die State-Version bleibt 2.
+  `paths()` und `carry()` berücksichtigen `reviews`; das Paar (cmid, Nummer) ist eindeutig, der Dateiname muss
+  `review-<number>.md` sein.
+- **Reservierte Namen:** `media/folders.py` hielt `review__a<n>.md` als reservierten Namen. Jetzt sind
+  `review-<n>.md` in jedem Ordner reserviert und `online-text.md` in `my-submission/`. Die Tests dafür liegen bei
+  diesem Modul in `media/test_folders.py`, nicht in `storage/test_paths.py`.
+- **`add_submission_copy`:** Die Signatur ist `add_submission_copy(folder, name, source, sha256) -> Path | None`.
+  Den bestätigten SHA-256 gibt der Aufrufer mit. Weichen die Quellbytes beim Kopieren davon ab, gibt es keine Kopie
+  (`SourceChanged`, im Log `warning` mit `step=submission_copy comparison=source_changed`).
+- **`remove_copy_leftovers`:** Die Methode ist der einzige Löschweg unter `submissions/`. Sie löscht nur reguläre
+  Dateien, deren Name genau dem eigenen Muster `.tmp-copy-<16 hex>` entspricht. Das ist enger als das Muster
+  `.tmp-copy-*` der Spec; eine Nutzerdatei `.tmp-copy-notes.txt` bleibt.
+- **Kopierschritt:** `writing.copy_submissions` läuft in `PandaSource._course` nach `media.process`, also nach der
+  Bestätigung der Downloads, und liest dafür `state.json` neu. Kennzahl `metric=submission_copies` je Kurs mit
+  Aufgaben.
+- **Fehlercode:** `review_unknown` kam schon in Schritt 3 zusammen mit seinem Code in den Katalog von spec §7.3,
+  mit Zählung 129, und in `scripts/dev/english_contracts.toml`. Der Katalogtest EC4 verlangt Code und Katalog im
+  selben Commit. Der Hinweis in spec §3.2 entfiel im selben Commit; Schritt 7 betraf damit nur noch die README.
+- **Testorte:** Die Kopiertests liegen in eigenen Dateien: `packages/core/tests/storage/test_submission_copy.py`
+  und `services/sync/tests/sources/panda/test_submission_copies.py`. Die Lauftests zu Reviews und Abgaben liegen
+  in `test_run_panda.py`.
+- **Golden-Snapshot:** `services/sync/tests/fixtures/golden/storage-readability.json` wurde mit `GOLDEN_WRITE=1`
+  neu geschrieben, mit Review und abgegebener Aufgabe (QS12). Die Termine des Snapshots bleiben gleich: Die
+  Aufgabenseite übernimmt die Daten des Szenarios.
+
+### Abweichungen vom Plan
+
+- **QS2, verbotene Testpfade:** Der Plan erwartet `policy_no_rule` für `attempt.php`, `startattempt.php`,
+  `summary.php` und `processattempt.php`. Der Code meldet wie bisher `policy_forbidden`, weil die Pfade in
+  `FORBIDDEN_PATHS` stehen (request-policy §2.1, „ausdrücklich verboten“). Neu getestet sind auch die Varianten
+  mit `cmid`.
+- **QS2, POST auf `review.php`:** Ein POST ergibt jetzt `policy_method` statt `blocked_d42`.
+- **QS9 und QS11, Kurslöschung:** Die Kurslöschung nach §5.4 (Zeile 6) gibt es auf `main` nicht. Deshalb ist
+  „Reviews und `manifest.reviews` des Kurses weg“ nicht testbar. Die Einträge tragen `course`, eine spätere
+  Löschung kann sie wie die übrigen Abschnitte entfernen. „Kopien bleiben“ ist getestet: `Storage.delete` des
+  Kursordners in `data/` lässt jede Kopie unverändert.
+- **§4.1, ungültige P11-Antwort:** Der Kurs wird ohne Reviews trotzdem geschrieben und ist unvollständig
+  (`review_unknown`). Er wird nicht wie bei einer unbekannten Seite ganz übersprungen; das ist die einfachste
+  Variante ohne Verlust der übrigen Inhalte.
+- **§4.1, unbekannte Review-Seite:** Seit Review-Runde 1 (F3) überspringt sie nur die Reviews ihres Tests
+  (`error=review_unknown`, `ids=[cmid, attempt]`). Der Kurs wird trotzdem geschrieben und endet unvollständig
+  (Exit 1), wie bei einer ungültigen P11-Antwort; vorhandene Reviews des Tests bleiben. Vorher brach die Seite wie
+  jede unbekannte Aktivitätsseite den ganzen Kurs vor dem Schreiben ab.
+- **Logwerte:**
+  - `attempts_none` meldet auch einen Test, der in `instances` steht, aber keinen Bereich `attempts` hat (`info`).
+  - `metric=reviews_written` zählt die in diesem Lauf gelesenen Reviews, nicht die geänderten Dateien.
+- **§4.2, Darstellung (D143):**
+  - Die Werte der Zusammenfassung laufen einzeilig durch `markdown()`, Fettdruck bleibt.
+  - „Antwort“, „Feedback“ und „Richtige Antwort“ stehen als Absatz unter einer fetten Zeile. Das Beispiel im Plan
+    zeigt Feedback und richtige Antwort auf derselben Zeile wie die Beschriftung.
+  - Mehrere Antwortzeilen sind Listenpunkte (`- ☑ …`), ein Codeblock steht für sich (Review-Runde 1, F7).
+  - Der manuelle Kommentar der Lehrenden (`div.comment`) steht als Block „Kommentar“, ohne Moodles eigenes Präfix
+    „Kommentar:“ und ohne den Kommentarlink für Lehrende (Review-Runde 1, F1).
+  - Informationstexte (`description`) haben keine Antwort.
+  - Formularfelder eingebetteter Videoplayer (`video-js`, `vjs-*`, `mediaplugin*`) gelten nicht als Antwort.
+    Gefunden mit dem geschwärzten Sample, das nur lokal gelesen und nicht versioniert wurde.
+  - Ein leeres Textfeld erscheint als „(leer)“.
+- **Schutz im Client (über §3 hinaus):** `PolicyClient.redirect` und `destination` lehnen eine P12-Antwort ab, ohne
+  Request und ohne Prüfung des Ziels (`Rule.redirect_final`). Damit folgt auch ein falscher Aufrufer keiner
+  Umleitung.
+- **QS13:** Der Logtest war nicht zuerst rot (siehe Commit-Tabelle).
+
+### Root-Annahmen und Nutzerentscheidungen
+
+- **Umgesetzte provisorische Annahmen:** D142 (jeder Lauf), D143 (`review-<k>.md`, Medien nur als Link) und D145
+  (Kopie nach `submissions/`), wie spezifiziert. Der Root legt sie dem Nutzer nachträglich vor.
+- **Neu D150 (provisorisch):** Kandidatennamen in `submissions/` vergleicht der Lauf nach NFC und Casefolding, wie
+  die Geschwisterregel D81/§4.
+- **Neu D151 (provisorisch, Review-Runden 1 und 2):** Dateien in `my-submission/`, die aus keinem Abgabe-Plugin
+  stammen, entfernt ein Lauf, der die Aufgabenseite vollständig liest, vor seinen Downloads aus `data/` und
+  `state/`.
+- **Nutzerentscheidungen:** In diesem Paket wurden keine neuen eingeholt.
+
+### Review-Runden
+
+**Runde 1** (Codereview auf `429223a`, Befunde in `.local/agents/reviews/quiz-submissions-r1.json`): Urteil
+„freigabefähig“, 4 × medium, 4 × low. Alle acht Befunde sind auf dem Branch behoben, jeweils test zuerst:
+
+| Befund | Inhalt | Behebung | Rot → Grün (beobachtet) |
+|---|---|---|---|
+| F1 (medium) | manueller Kommentar `div.comment` nicht gelesen | `0f08777`: Block „Kommentar“ je Frage, Fixture `quiz_review.html` mit Kommentar und Kommentarlink | `test_reviews.py` 2 failed, 20 passed → 22 passed |
+| F2 (medium) | `copy_submissions` wählte Quellen nur nach dem Ordner | `4678e6a`: nur Einträge aus `assignsubmission_file`/`assignsubmission_onlinetext` plus `online-text.md`. Ein Lauf, der die Aufgabenseite vollständig liest, entfernt eine Datei aus keinem Abgabe-Plugin aus `my-submission/` in `data/` und aus `state/` (Garantien 4 und 5); kodierte oder von Teilen bzw. Aufträgen genannte Dateien bleiben; Log `step=my_submission_cleanup` | `test_submission_copies.py` 3 failed, 12 passed → 15 passed; Lauftest mit einem alten, falsch zugeordneten Anhang grün, rot bei abgeschaltetem `read` |
+| F3 (medium) | ein `review_unknown` brach den ganzen Kurs ab | `d5ac50d`: nur der Test wird übersprungen, Kurs geschrieben und unvollständig, Log `ids=[cmid, attempt]` | neuer Lauftest 1 failed → `test_run_panda` und `test_reviews` 71 passed |
+| F4 (medium, Prozess) | D145/D150 provisorisch, aber nicht umkehrbar | `a56632c`: Hinweis bei L2 (erste Kopien, nicht umkehrbar, erst nach Bestätigung; gilt für jeden PANDA-Lauf mit abgegebener Aufgabe), bei L1 der Logeintrag `attempt_reviewed` je Versuch und Lauf (D142) | Doku |
+| F5 (low) | README Z. 53: Review-Seiten gesperrt | `a56632c`: P12 und die weiter gesperrten Seiten genannt | Doku |
+| F6 (low) | D150 fehlte in spec §4 und README | `a56632c`: Regel in spec §4 (Abgabeordner) und im README-Text zu D145 | Doku |
+| F7 (low) | Antwortoptionen nur mit einfachem Zeilenumbruch | `0f08777`: Listenpunkte, Codeblock eigenständig, eine Zeile bleibt schlicht | neuer Test rot → grün (siehe F1) |
+| F8 (low) | fremde Instanz ohne Versuchsdaten galt als gültig | `76f63b7`: jede Instanz-ID muss angefragt sein, sonst `attempts_unknown` | `test_role.py` 1 failed, 20 passed → 21 passed |
+
+Nach Runde 1, beobachtet auf `a56632c`:
+- volle Suite: 3233 passed in 239 s;
+- `rename_to_english.py check` 0 findings, `check-contracts` 0 findings;
+- `uv lock --offline --check` Exit 0, `git diff --check` sauber.
+
+Die Docker-Abnahme lief auf `cab2b83` und wurde nicht
+wiederholt; die Änderungen der Runde betreffen nur Python-Code und Doku, nicht Dockerfile, Compose oder
+Abhängigkeiten.
+
+**Runde 2** (Codereview auf `0b9d396`): Urteil „freigabefähig“. F1–F3 und F5–F8 sind behoben. F4 übernimmt der
+Root, weil der Nutzer D145 und D150 nachträglich bestätigt. Neue Befunde, alle test zuerst behoben:
+
+| Befund | Inhalt | Behebung | Rot → Grün (beobachtet) |
+|---|---|---|---|
+| F9 (medium) | `select_one('.content > .comment, .comment')` traf einen hervorgehobenen Codekommentar (`span.token.comment`) im Fragetext, der Kommentar der Lehrenden ging verloren | `a74a529`: nur `.content > .comment` | neuer Test mit Codekommentar 1 failed → `test_reviews.py` 22 passed |
+| F10 (low) | die Bereinigung von `my-submission/` lief nach `media.process`; eine eigene Datei mit dem Namen eines alten Anhangs bekam erst ein Kollisionssuffix, beide Namen landeten dauerhaft in `submissions/` | `508a602`: `drop_not_own_files` läuft vor den Downloads; `copy_submissions` löscht nichts mehr | neuer Lauftest 1 failed (Kollisionsname) → grün; `sources/panda` 218 passed |
+| F11 (low) | die neue Löschung in `data/my-submission/` war keine Entscheidung | `2e0e7a9`: D151 (provisorisch, Optionen, Grund: Garantien 4 und 5), Verweis in spec §3.2 und README | Doku |
+
+Zusatz zu F10: ein Test bricht die Bereinigung an jedem Löschen und am Speichern des Stands ab, auch zwischen dem
+Löschen und dem Speichern (3 Kill-Punkte). Danach erreicht ein neuer Prozess mit dem gespeicherten Stand den
+Referenzzustand; vor dem Abbruch entsteht keine Kopie.
+
+Nach Runde 2, beobachtet auf `2e0e7a9`:
+- volle Suite: 3236 passed in 241 s;
+- `rename_to_english.py check` 0 findings, `check-contracts` 0 findings;
+- `uv lock --offline --check` Exit 0, `git diff --check` sauber.
+
+Die Docker-Abnahme von `cab2b83` wurde nicht wiederholt; auch Runde 2 ändert nur Python-Code und Doku.
+
+Weitere Runden: ausstehend.

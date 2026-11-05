@@ -13,17 +13,20 @@ from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
-from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, SourceChanged
+from upb_sync_core.media.download import sha256 as file_sha256
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
-from upb_sync.sources.panda.activities import media_links
+from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
+from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.session import PANDA
 
 ANNOUNCEMENTS = "announcements"
 INSTRUCTIONS = "instructions.md"
 FEEDBACK = "feedback.md"
 GRADES = "grades.md"
+ONLINE_TEXT = "online-text.md"
 PAGE_DESCRIPTIONS = frozenset({"assign", "page", "url", "vimp"})  # else the course page text (§6.2)
 # Reserved names (§5.3): taken in their parent folder before any element gets a name.
 SEMESTER_RESERVED = frozenset({"general"})
@@ -391,6 +394,73 @@ def _submissions(u, state, course, semester, structure) -> None:
         m["submissions"][str(a.id)] = {"course": course.id, "path": _rel(root, course_dir / name)}
 
 
+# Plugin areas of the own submission (plan quiz-submissions §5.1, D144); other files in my-submission/ are not own
+_OWN_COMPONENTS = frozenset({"assignsubmission_file", "assignsubmission_onlinetext"})
+
+
+def _own_source(source_path: str) -> bool:
+    """`/pluginfile.php/<context>/<component>/…` of a submission plugin."""
+    parts = source_path.split("/")
+    return len(parts) > 4 and parts[1] == "pluginfile.php" and parts[3] in _OWN_COMPONENTS
+
+
+def drop_not_own_files(u, state, course_id, read) -> None:
+    """D151 (code review rounds 1 and 2, F2, F10): in `my-submission/` of every assignment whose page this run read
+    completely (`read`: cmids), a file that comes from no submission plugin (an attachment saved there before the
+    D144 fix) leaves data/ and state/. Runs before the downloads, so that an own file of the same name gets its
+    clean name. An encoded file or one that a part or an encoding job names stays."""
+    targets = {p.get("target") for p in state.parts.values()} | {
+        c["target"] for job in state.encoding_jobs.values() for c in job["copies"]}
+    for cmid in sorted(read):
+        activity = state.manifest["activities"].get(str(cmid))
+        if activity is None or activity["course"] != course_id or activity["module"] != "assign":
+            continue
+        own = Path(activity["path"]) / MY_SUBMISSION
+        drop = [f for f in state.files if Path(f.local_path).parent == own and not _own_source(f.source_path)
+                and not f.encoded and f.local_path not in targets]
+        if not drop:
+            continue
+        for f in drop:
+            u.storage.delete(u.storage.root / f.local_path)
+        if not u.dry_run:
+            state.files = [f for f in state.files if f not in drop]
+            status.save(u.storage, state)
+        u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
+
+
+def copy_submissions(u, state, course_id) -> int:
+    """Plan quiz-submissions §5.2 (D145): every confirmed file of a submission plugin directly in `my-submission/` of
+    an assignment of the course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder
+    below submissions/, only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the
+    number of new copies."""
+    root = u.storage.root
+    added = 0
+    for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
+        activity = state.manifest["activities"].get(cmid)
+        if entry["course"] != course_id or activity is None:
+            continue
+        own = Path(activity["path"]) / MY_SUBMISSION
+        entries = [f for f in state.files if Path(f.local_path).parent == own]
+        target = root / entry["path"]
+        if not target.is_dir() or target.is_symlink():
+            continue
+        u.storage.remove_copy_leftovers(target)
+        sources = sorted((root / f.local_path, f.sha256) for f in entries if _own_source(f.source_path))
+        text = root / own / ONLINE_TEXT
+        if text.is_file() and not text.is_symlink():
+            sources.append((text, file_sha256(text)))
+        for source, digest in sources:
+            if not source.is_file() or source.is_symlink():
+                continue
+            try:
+                if u.storage.add_submission_copy(target, source.name, source, digest) is not None:
+                    added += 1
+            except SourceChanged:  # the file in data/ is not the confirmed one: no copy, retried next run
+                u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
+                            ids=[course_id, int(cmid)])
+    return added
+
+
 def _non_folders(directory) -> set[str]:
     if not directory.is_dir():
         return set()
@@ -436,10 +506,30 @@ class ActivityText:
 _DESCRIPTION = '\n## Beschreibung\n\n'
 
 
-def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
+def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
+    """Number `k` of `review-<k>.md` (plan quiz-submissions §4.3): kept from the manifest; on the first write the
+    position of the ID among the run's attempt IDs of the quiz (ascending, from 1), else the next free number."""
+    entries = manifest["reviews"]
+    used = {e["number"] for e in entries.values() if e["cmid"] == cmid}
+    numbers = {}
+    for position, attempt in enumerate(ids, 1):
+        entry = entries.get(str(attempt))
+        if entry is not None:
+            numbers[attempt] = entry["number"]
+        elif attempt in read:
+            number = position
+            while number in used:
+                number += 1
+            used.add(number)
+            numbers[attempt] = number
+    return numbers
+
+
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
+                 reviews=None):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
-    `grades`: the P13 rows of the course (GradeRow).
+    `grades`: the P13 rows of the course (GradeRow). `reviews`: cmid → QuizReviews or None (plan quiz-submissions §4).
     """
     root = u.storage.root
     drafts = []
@@ -490,6 +580,10 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
                                   a.module in PAGE_DESCRIPTIONS and page is None))
+        if page is not None and page.online_text is not None:  # plan quiz-submissions §5.1; never removed (D40)
+            text = views.online_text_md(replace_links(a.name, u.register), md(page.online_text))
+            if text is not None:
+                drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
         grade = by_cmid.get(a.id)
         if grade and md(grade.feedback).strip():
             drafts.append((dir/FEEDBACK, md(grade.feedback)))
@@ -498,6 +592,17 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
+    review_entries = {}
+    names = {a.id: a.name for a in structure.activities}
+    for cmid, found in (reviews or {}).items():
+        if found is None:
+            continue
+        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
+        for attempt, review in found.reviews.items():
+            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
+            drafts.append((path, render_review(review, names[cmid], cmid, numbers[attempt], u.register)))
+            review_entries[str(attempt)] = {"course": course.id, "cmid": cmid, "number": numbers[attempt],
+                                            "path": _rel(root, path)}
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
@@ -506,7 +611,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
             raise SecretInOutput
-    if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
+    if u.register.contains_structure([entries, review_entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
             u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
     journal = _Journal(u, state, course.id)
@@ -520,6 +625,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
+    state.manifest["reviews"].update(review_entries)
     for path, content in drafts:
         put(u.storage, path, content)
     for dir in destinations.sections.values():

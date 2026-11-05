@@ -160,6 +160,15 @@ class FromOrigin:
 
 
 @dataclass(frozen=True)
+class FromAttempts:
+    """§3.4 Q (D141): `attempt` and `cmid` are a pair that the P11 `core_course_check_updates` reply of this run
+    named for this course."""
+
+    attempt: str
+    cmid: str
+
+
+@dataclass(frozen=True)
 class YtDlpCall:
     """Only within an open yt-dlp call; `/watch?v=` or `videoId` = video of the call."""
 
@@ -184,7 +193,7 @@ class PaulSession:
 
 Condition = (
     OnlyRedirectFrom | RoleStudent | OnceBeforeRole | CourseId | CourseCm | A1Fulfilled
-    | PreferenceOk | FromOrigin | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
+    | PreferenceOk | FromOrigin | FromAttempts | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
 )
 
 
@@ -213,6 +222,7 @@ class Rule:
     equal: tuple[tuple[str, str], ...] = ()
     redirect_307: bool = False
     binds_a4: str | None = None  # Body field whose value becomes the only allowed A4 target
+    redirect_final: bool = False  # a 3xx ends the fetch: the client never follows it (P12, D141)
 
     def matches_host(self, host: str) -> bool:
         return any(host == h or (h.startswith("*.") and matches_placeholder(host, h[2:])) for h in self.hosts)
@@ -379,8 +389,9 @@ RULES: tuple[Rule, ...] = (
           conditions=(OnlyRedirectFrom(frozenset({"P9"})),)),
     Rule("P11", P, "POST", "/lib/ajax/service.php", "request-policy.md §2.1 P11, §1.7",
           query=schema(sesskey=ANY, info=EventType(pattern=r"[a-z_,]{1,4000}")), body=None, body_kind="json", json="p11"),
-    Rule("P12", P, "GET", "/mod/quiz/review.php", "request-policy.md §2.1 P12 (D42)",
-          query=schema(attempt=INT, cmid=INT, showall=Fixed("1")), blocked=ErrorCode.BLOCKED_D42),
+    Rule("P12", P, "GET", "/mod/quiz/review.php", "request-policy.md §2.1 P12, §3.4 Q (D141)",
+          query=schema(attempt=INT, cmid=INT, showall=Fixed("1")), redirect_final=True,
+          conditions=(CourseCm("cmid"), _STUDENT, FromAttempts("attempt", "cmid"))),
     Rule("P13", P, "GET", "/grade/report/user/index.php", "request-policy.md §2.1 P13, §3.4 R",
           query=schema(id=INT), conditions=(CourseId("id"), OnceBeforeRole())),
     # ViMP, request-policy.md §2.2
@@ -443,8 +454,13 @@ RULES: tuple[Rule, ...] = (
           query=None, range=True, conditions=(YtDlpCall(), FromOrigin(frozenset({"Y1", "Y2"}), ytdlp=True))),
 )
 
-# Rule IDs whose reply may be allowed: at least one variant is not blocked (i.e. without P12, C6)
-ALLOWED_REPLY_RULES = frozenset(r.id for r in RULES if r.blocked is None)
+# Rules whose replies are never the origin of a link (request-policy.md §2.1 P12, D143): links in a quiz review
+# lead to no P7, V1 or yt-dlp request.
+NO_ORIGIN_RULES = frozenset({"P12"})
+
+# Rule IDs whose reply may be the origin of a link: at least one variant is not blocked (i.e. without C6), and not
+# in NO_ORIGIN_RULES
+ALLOWED_REPLY_RULES = frozenset(r.id for r in RULES if r.blocked is None) - NO_ORIGIN_RULES
 
 # Explicitly forbidden (request-policy.md §2.1, §2.4); only for the error code
 FORBIDDEN_PATHS = frozenset((

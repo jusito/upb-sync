@@ -15,8 +15,10 @@ from upb_sync_core.net.context import Role
 from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
+from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import course_dirs, paths_for, write_activity_texts, write_course
+from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, drop_not_own_files, paths_for,
+                                            write_activity_texts, write_course)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -188,7 +190,14 @@ class PandaSource:
         self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
         destinations = paths_for(u.storage, course, semester, structure, state.manifest,
                                  self._course_dirs.get(course.id))
-        pages, announcements = {}, []
+        pages, announcements, reviews = {}, [], {}
+        review_error = None
+        attempts_valid = role.attempts_valid or not any(a.module == 'quiz' for a in structure.activities)
+        if not attempts_valid:
+            # §3.4 Q: an invalid P11 reply gives no P12 in this course; existing reviews stay (D40)
+            review_error = ErrorCode.REVIEW_UNKNOWN
+            u.log.event(level='error', source='panda', step=REVIEW_STEP, error=review_error,
+                        comparison='attempts_unknown', ids=[course.id])
         for a in structure.activities:
             if a.module == 'label':
                 continue
@@ -201,19 +210,36 @@ class PandaSource:
                 u.context.set_a1(a.id)
             result = read_activity(s, a, course.id, destinations.activities[a.id])
             pages[a.id] = result
+            if a.module == 'quiz' and attempts_valid:
+                try:
+                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
+                except PandaError as exc:
+                    # an unknown review page skips this quiz only; the course is written but incomplete (F3)
+                    if exc.error != ErrorCode.REVIEW_UNKNOWN:
+                        raise
+                    reviews[a.id], review_error = None, ErrorCode.REVIEW_UNKNOWN
             if result.assignment_page:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state)
+                                                     role.rows, tuple(announcements), state, reviews)
+        if reviews:
+            u.log.event(level='info', source='panda', metric='reviews_written',
+                        value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
         if not u.dry_run:
             status.save(u.storage, state)
+        # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
+        drop_not_own_files(u, state, course.id, frozenset(i for i, page in pages.items() if page.assignment_page))
         result = media.process(links, u)
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
+        if any(a.module == 'assign' for a in structure.activities):  # after the downloads are confirmed (D145)
+            copies = copy_submissions(u, status.load(u.storage) if not u.dry_run else state, course.id)
+            u.log.event(level='info', source='panda', metric='submission_copies', value=copies, ids=[course.id])
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
+        code = code or review_error
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
                             _area(f'panda:announcements:{course.id}')]
 

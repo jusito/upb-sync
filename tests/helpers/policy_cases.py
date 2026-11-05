@@ -35,6 +35,10 @@ P7_URL_FEEDBACK = f"{P}/pluginfile.php/55/assignfeedback_editpdf/stamps/0/stempe
 V1_URL = f"{V}/media/embed?key={secrets.token_hex(16)}&width=720&height=405&autoplay=false"
 V1_URL_FOREIGN = f"{V}/media/embed?key={secrets.token_hex(16)}&fremd=1"
 V3_URL_DIFFERENT = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}&neu=1"
+P12_URL = f"{P}/mod/quiz/review.php"
+P7_URL_FROM_P12 = f"{P}/pluginfile.php/90/question/questiontext/0/bild.png"
+V1_URL_FROM_P12 = f"{V}/media/embed?key={secrets.token_hex(16)}"
+YT_FROM_P12 = f"{YT}/watch?v=QrStUvWxYz1"
 P7_URL_FROM_P3 = f"{P}/pluginfile.php/88/course/overviewfiles/kursbild.png"
 P7_URL_ORIGIN_CHECK = f"{P}/pluginfile.php/89/course/section/0/pruefung.pdf"
 V2_URL = f"{V}/media/playercomm?action=mediaview&context=embeded&id=4711&token={secrets.token_hex(16)}"
@@ -79,6 +83,9 @@ def base(k: Context) -> None:
     k.remember_link(C7_URL, Origin(rule="C5"))
     k.remember_link(YT_LINK, Origin(rule="P5", course=1))
     k.remember_link(YT_EMBED_TEACHING, Origin(rule="P5", course=2))
+    # §3.4 Q: attempt IDs from the P11 check_updates reply of this run, per quiz instance
+    k.remember_attempts(1, 109, (5, 6))
+    k.remember_attempts(4, 401, (7,))
 
 
 def redirect_from(rule: str) -> Provenance:
@@ -439,8 +446,31 @@ CASES: list[Case] = [
          unparsed=b'[{"index":0,"methodname":"core_courseformat_get_state","args":{"courseid":NaN}}]'),
     no("Y2 doppelter Schlüssel videoId", "Y2", F.BODY_INVALID, "POST", f"{YT}/youtubei/v1/player",
          unparsed=f'{{"videoId":"{VIDEO_B}","videoId":"{VIDEO_A}"}}'.encode(), preparation=ytdlp),
-    # P12, C6 blocked
-    no("P12 gesperrt", "P12", F.BLOCKED_D42, "GET", f"{P}/mod/quiz/review.php?attempt=5&cmid=109&showall=1", course=1),
+    # P12 (D141, §3.4 Q): only attempt IDs of this quiz from P11 of the same run
+    ok("P12 Versuch aus P11", "P12", "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1", course=1),
+    ok("P12 zweiter Versuch aus P11", "P12", "GET", f"{P12_URL}?attempt=6&cmid=109&showall=1", course=1),
+    no("P12 Versuch nicht aus P11", "P12", F.ORIGIN_MISSING, "GET", f"{P12_URL}?attempt=8&cmid=109&showall=1", course=1),
+    no("P12 Versuch eines anderen Tests", "P12", F.ORIGIN_MISSING, "GET", f"{P12_URL}?attempt=7&cmid=109&showall=1", course=1),
+    no("P12 andere cmid im Kurs", "P12", F.ORIGIN_MISSING, "GET", f"{P12_URL}?attempt=5&cmid=105&showall=1", course=1),
+    no("P12 cmid ohne Zuordnung", "P12", F.COURSE_ATTRIBUTION, "GET", f"{P12_URL}?attempt=5&cmid=999&showall=1", course=1),
+    no("P12 anderer Kurs", "P12", F.COURSE_ATTRIBUTION, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1", course=2),
+    no("P12 ohne kurs", "P12", F.COURSE_ATTRIBUTION, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1"),
+    no("P12 vor der Rolle", "P12", F.ROLE_MISSING, "GET", f"{P12_URL}?attempt=7&cmid=401&showall=1", course=4),
+    no("P12 ohne showall", "P12", F.PARAMETER_MISSING, "GET", f"{P12_URL}?attempt=5&cmid=109", course=1),
+    no("P12 showall=0", "P12", F.PARAMETER_VALUE, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=0", course=1),
+    no("P12 mit page", "P12", F.PARAMETER_UNKNOWN, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1&page=1", course=1),
+    no("P12 mit sesskey", "P12", F.SESSKEY_INADMISSIBLE, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1&sesskey={SESSKEY}", course=1),
+    no("P12 mit savingflags", "P12", F.PARAMETER_UNKNOWN, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1&savingflags=1", course=1),
+    no("P12 mit lang", "P12", F.LANG_INADMISSIBLE, "GET", f"{P12_URL}?attempt=5&cmid=109&showall=1&lang=en", course=1),
+    no("P12 doppeltes attempt", "P12", F.PARAMETER_DUPLICATE, "GET", f"{P12_URL}?attempt=5&attempt=6&cmid=109&showall=1", course=1),
+    no("P12 POST", "P12", F.POLICY_METHOD, "POST", f"{P12_URL}?attempt=5&cmid=109&showall=1", course=1),
+    no("P12 POST mit Flags", "P12", F.POLICY_METHOD, "POST", f"{P12_URL}?attempt=5&cmid=109",
+         form={"savingflags": "1", "sesskey": SESSKEY}, course=1),
+    no("P12 nicht als Herkunft für P7", "P7", F.ORIGIN_MISSING, "GET", P7_URL_FROM_P12, course=1,
+         preparation=lambda k: k.remember_link(P7_URL_FROM_P12, Origin(rule="P12", course=1))),
+    no("P12 nicht als Herkunft für V1", "V1", F.ORIGIN_MISSING, "GET", V1_URL_FROM_P12, course=1,
+         preparation=lambda k: k.remember_link(V1_URL_FROM_P12, Origin(rule="P12", course=1))),
+    # C6 blocked
     no("C6 gesperrt", "C6", F.BLOCKED_O6, "GET", paul("COURSEDETAILS", "000434")),
     # P13, S6
     ok("P13 nur id", "P13", "GET", f"{P}/grade/report/user/index.php?id=1", course=1),
@@ -461,13 +491,16 @@ CASES: list[Case] = [
             ("GET", "/mod/quiz/attempt.php?attempt=5"),
             ("POST", "/mod/quiz/processattempt.php"),
             ("GET", "/mod/quiz/summary.php?attempt=5"),
+            ("GET", "/mod/quiz/attempt.php?attempt=5&cmid=109&page=0"),
+            ("GET", "/mod/quiz/summary.php?attempt=5&cmid=109"),
+            ("GET", "/mod/quiz/processattempt.php?attempt=5&cmid=109"),
             ("POST", "/question/toggleflag.php"),
             ("POST", "/comment/comment_ajax.php"),
             ("GET", "/login/logout.php"),
             ("GET", "/mod/folder/download_folder.php?id=102"),
         )
     ],
-    no("POST review.php", "P12", F.BLOCKED_D42, "POST", f"{P}/mod/quiz/review.php?attempt=5&cmid=109"),
+    no("POST review.php", "P12", F.POLICY_METHOD, "POST", f"{P}/mod/quiz/review.php?attempt=5&cmid=109", course=1),
     # V1–V3
     ok("V1 aus P5-vimp", "V1", "GET", V1_URL, course=1),
     ok("V2 aus V1", "V2", "GET", V2_URL, course=1),
@@ -555,7 +588,7 @@ CASES: list[Case] = [
     no("Y3 anderer Pfad", None, F.POLICY_NO_RULE, "GET", GV_URL.replace("/videoplayback", "/initplayback"), preparation=ytdlp_with_medium()),
 ]
 
-BLOCKED_IDS = {"P12", "C6"}
+BLOCKED_IDS = {"C6"}
 
 
 def build_request(case: Case):

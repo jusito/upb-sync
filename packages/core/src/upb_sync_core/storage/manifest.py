@@ -1,12 +1,17 @@
 """Manifest in `state/state.json` (plan readability §4, D82): source ID → path, plus the former adapter files.
 
+`reviews` (plan quiz-submissions §4.3): attempt ID → course, cmid, number `k` and path of `review-<k>.md`.
+
 Keys are Moodle IDs as decimal strings. Paths are relative to the root, below `data/` or `submissions/`,
 without `.`, `..` or empty parts; no path occurs twice. `title` and `name` are the source values.
 """
 
 import re
 
-SECTIONS = ("courses", "sections", "activities", "announcements", "grade_items", "submissions", "submission_courses")
+SECTIONS = ("courses", "sections", "activities", "announcements", "grade_items", "submissions", "submission_courses",
+            "reviews")
+# Sections added after state version 2 was introduced: a state.json without them reads them as empty.
+LATER_SECTIONS = ("reviews",)
 GRADE_COLUMNS = frozenset({"grade", "range", "percentage", "lettergrade", "rank", "weight", "contributiontocoursetotal"})
 _ID = re.compile(r"[1-9][0-9]{0,17}")
 _GRADE_KEY = re.compile(r"(item|category|cm)-[1-9][0-9]{0,17}")
@@ -15,6 +20,14 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 def empty() -> dict:
     return {name: {} for name in SECTIONS}
+
+
+def complete(manifest) -> dict:
+    """The manifest with every section of `LATER_SECTIONS` that it lacks, as empty (state version stays 2)."""
+    if isinstance(manifest, dict):
+        for name in LATER_SECTIONS:
+            manifest.setdefault(name, {})
+    return manifest
 
 
 def is_path(value, root: str = "data") -> bool:
@@ -81,13 +94,20 @@ def check(manifest) -> None:
         _entry(entry, {"course": _id, "path": lambda v: is_path(v, "submissions")})
     for path in manifest["submission_courses"].values():
         _check(is_path(path, "submissions"), "manifest submission course")
+    numbers = set()
+    for entry in manifest["reviews"].values():  # plan quiz-submissions §4.3, D143
+        _entry(entry, {"course": _id, "cmid": _id, "number": _id,
+                       "path": lambda v: data(v) and isinstance(entry.get("number"), int)
+                       and v.rpartition("/")[2] == f"review-{entry['number']}.md"})
+        _check((entry["cmid"], entry["number"]) not in numbers, "manifest review number twice")
+        numbers.add((entry["cmid"], entry["number"]))
     found = paths(manifest)
     _check(len(found) == len(set(found)), "manifest path twice")
 
 
 def paths(manifest) -> list[str]:
     """Every path of the manifest (data/ and submissions/)."""
-    found = [e["path"] for name in ("courses", "sections", "activities", "announcements", "submissions")
+    found = [e["path"] for name in ("courses", "sections", "activities", "announcements", "submissions", "reviews")
              for e in manifest[name].values()]
     return found + list(manifest["submission_courses"].values())
 
@@ -102,7 +122,7 @@ def _below(path: str, old: str, new: str) -> str:
 
 def carry(state, old: str, new: str) -> None:
     """After a rename in data/: every path at or below `old` follows (manifest, files, parts, copies)."""
-    for name in ("courses", "sections", "activities", "announcements"):
+    for name in ("courses", "sections", "activities", "announcements", "reviews"):
         for entry in state.manifest[name].values():
             entry["path"] = _below(entry["path"], old, new)
     for entry in state.files:
