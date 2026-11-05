@@ -181,10 +181,31 @@ class FileEntry:
             raise ValueError("sha256")
 
 
+SCOPES = ("full", "partial")
+
+
 @dataclass
 class Run:
+    """One regular run; `scope` (plan calendar-sync §7, D117) is `full` without source and course selection,
+    otherwise `partial`. Entries written before the field have none and count as `partial` (`run_scope`)."""
+
     time: str
     exit_code: int
+    scope: str | None = None
+
+    def __post_init__(self):
+        if self.scope is not None and self.scope not in SCOPES:
+            raise ValueError("run scope")
+
+
+def _run(unparsed: dict) -> Run:
+    if "scope" in unparsed and unparsed["scope"] not in SCOPES:
+        raise ValueError("run scope")
+    return Run(**unparsed)
+
+
+def run_scope(run: Run) -> str:
+    return run.scope or "partial"
 
 
 @dataclass
@@ -224,7 +245,7 @@ def load(storage: Storage) -> State:
         fetches=dict(unparsed.get("fetches", {})),
         health=dict(unparsed.get("health", {})),
         deferred=list(unparsed.get("deferred", [])),
-        runs=[Run(**l) for l in unparsed.get("runs", [])],
+        runs=[_run(l) for l in unparsed.get("runs", [])],
         encoding_jobs=dict(unparsed.get("encoding_jobs", {})),
         encoding_reports=dict(unparsed.get("encoding_reports", {})),
         manifest=manifest,
@@ -242,13 +263,16 @@ def save(storage: Storage, state: State) -> None:
     for entry in payload["files"]:
         if entry["source_content_sha256"] is None:
             del entry["source_content_sha256"]
+    for run in payload["runs"]:
+        if run["scope"] is None:
+            del run["scope"]
     storage.write_json(storage.root / STATE / FILE, payload)
 
 
-def record_run(storage: Storage, *, exit_code: int, time: str | None = None) -> None:
+def record_run(storage: Storage, *, exit_code: int, scope: str, time: str | None = None) -> None:
     state = load(storage)
     time = time or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    state.runs = [*state.runs, Run(time=time, exit_code=exit_code)][-MAX_RUNS:]
+    state.runs = [*state.runs, Run(time=time, exit_code=exit_code, scope=scope)][-MAX_RUNS:]
     save(storage, state)
 
 

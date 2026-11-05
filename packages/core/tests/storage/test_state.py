@@ -34,12 +34,41 @@ def test_empty_state(environment):
 
 def test_run_record_and_load(environment):
     root, _, storage = environment
-    state.record_run(storage, exit_code=1, time="2026-10-27T10:00:00Z")
-    state.record_run(storage, exit_code=0, time="2026-10-28T10:00:00Z")
+    state.record_run(storage, exit_code=1, scope="full", time="2026-10-27T10:00:00Z")
+    state.record_run(storage, exit_code=0, scope="partial", time="2026-10-28T10:00:00Z")
     s = state.load(storage)
     assert [(l.time, l.exit_code) for l in s.runs] == [("2026-10-27T10:00:00Z", 1), ("2026-10-28T10:00:00Z", 0)]
     unparsed = json.loads((root / "state" / "state.json").read_text(encoding="utf-8"))
     assert set(unparsed) == STATE_KEYS
+
+
+def test_run_scope_recorded_and_missing_scope_is_partial_cs7(environment):
+    """Plan calendar-sync §7 (D117): every run records its scope; an entry without scope counts as partial."""
+    root, _, storage = environment
+    path = root / "state" / "state.json"
+    path.write_text(json.dumps({"version": 2, "runs": [{"time": "2026-10-26T10:00:00Z", "exit_code": 0}]}),
+                    encoding="utf-8")
+    state.record_run(storage, exit_code=0, scope="full", time="2026-10-27T10:00:00Z")
+    state.record_run(storage, exit_code=0, scope="partial", time="2026-10-28T10:00:00Z")
+    runs = state.load(storage).runs
+    assert [(r.time, r.exit_code, r.scope) for r in runs] == [
+        ("2026-10-26T10:00:00Z", 0, None), ("2026-10-27T10:00:00Z", 0, "full"), ("2026-10-28T10:00:00Z", 0, "partial")]
+    assert [state.run_scope(r) for r in runs] == ["partial", "full", "partial"]
+    unparsed = json.loads(path.read_text(encoding="utf-8"))["runs"]
+    assert unparsed[0] == {"time": "2026-10-26T10:00:00Z", "exit_code": 0}  # an old entry stays without scope
+    assert unparsed[1] == {"time": "2026-10-27T10:00:00Z", "exit_code": 0, "scope": "full"}
+
+
+@pytest.mark.parametrize("scope", ["", "Full", "all", 1, None])
+def test_invalid_scope_rejected_cs7(environment, scope):
+    root, _, storage = environment
+    path = root / "state" / "state.json"
+    path.write_text(json.dumps({"version": 2, "runs": [{"time": "2026-10-26T10:00:00Z", "exit_code": 0,
+                                                         "scope": scope}]}), encoding="utf-8")
+    with pytest.raises((ValueError, TypeError)):
+        state.load(storage)
+    with pytest.raises((ValueError, TypeError)):
+        state.Run(time="2026-10-26T10:00:00Z", exit_code=0, scope=scope or "x")
 
 
 def test_file_entry_without_query(environment):

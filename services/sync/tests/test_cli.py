@@ -654,3 +654,24 @@ def test_placement_recovery_failure_is_reported(root):
     lines = _log(root)
     assert any(z.get("error") == "storage_write_error" and z.get("step") == "placement_recovery" for z in lines)
     assert not any(z.get("error") == "internal_error" for z in lines)
+
+
+# Plan calendar-sync §7 (CS7, D117): the run records its scope; full only without source and course selection.
+
+@pytest.mark.parametrize('arguments, scope', [
+    ([], 'full'), (['--dry-run'], None), (['--source', 'uni-web'], 'partial'), (['--source', 'panda'], 'partial'),
+    (['--source', 'panda', '--course', '980011'], 'partial'),
+])
+def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
+    class Stub(_Source):
+        def __init__(self, course=None):
+            super().__init__(lambda u: [Area(self.name, AreaStatus.COMPLETE)])
+
+    class Panda(Stub):
+        name = 'panda'
+
+    monkeypatch.setattr(cli, 'SOURCES', {'panda': Panda, 'uni-web': Stub})
+    assert cli.main(arguments) == 0
+    path = root / 'state' / 'state.json'
+    runs = json.loads(path.read_text(encoding='utf-8'))['runs'] if path.exists() else []
+    assert [r['scope'] for r in runs] == ([scope] if scope else [])
