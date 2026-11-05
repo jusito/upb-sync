@@ -1,0 +1,180 @@
+"""CS5 (plan calendar-sync §5; D99, D104): event → VEVENT resource."""
+
+import hashlib
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from upb_sync_core.events.model import (Attribution, Caveat, Date, Event, EventType, Source, Subsource, TimePoint,
+                                        Unknown)
+from upb_sync_core.events.times import BERLIN
+from upb_sync_core.secret.register import SecretRegister
+from upb_sync_calendar_sync import ical
+
+NOW = datetime(2026, 11, 5, 9, 30, tzinfo=UTC)
+FETCHED = datetime(2026, 11, 1, tzinfo=UTC)
+NAMES = ical.Names(
+    courses={"72243": {"path": "data/WS2026-27/Real World Crypto", "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
+    activities={"3516727": {"url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727"}})
+
+
+def event(**kw):
+    values = dict(id="panda:event:1", source=Source.PANDA, subsources=frozenset({Subsource.PANDA_ICS}),
+                  type=EventType.SUBMISSION, title="Exercise 01",
+                  time=TimePoint(datetime(2026, 11, 20, 23, 59, tzinfo=BERLIN)), binding=True,
+                  attribution=Attribution.SAFE, fetched=FETCHED)
+    values.update(kw)
+    return Event(**values)
+
+
+def lines(payload: bytes) -> list[str]:
+    text = payload.decode("utf-8")
+    assert text.endswith("\r\n") and "\n" not in text.replace("\r\n", "")
+    return text.replace("\r\n ", "").split("\r\n")[:-1]
+
+
+def vevent(payload: bytes) -> dict:
+    found = lines(payload)
+    start, end = found.index("BEGIN:VEVENT"), found.index("END:VEVENT")
+    result = {}
+    for line in found[start + 1:end]:
+        name, _, value = line.partition(":")
+        result[name] = value
+    return result
+
+
+def body(key="course-72243", **kw):
+    return ical.body(key, event(**kw), NAMES, SecretRegister(), NOW)
+
+
+def test_calendar_frame_one_vevent_with_vtimezone_without_method():
+    found = lines(body())
+    assert found[:4] == ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//upb-sync//calendar-sync//EN", "CALSCALE:GREGORIAN"]
+    assert found[-1] == "END:VCALENDAR" and found.count("BEGIN:VEVENT") == 1 and found.count("BEGIN:VTIMEZONE") == 1
+    assert not any(l.startswith("METHOD") for l in found)
+
+
+def test_uid_and_name_stable_and_distinct_per_inventory():
+    name = hashlib.sha256("upb-sync-calendar-v1\0course-72243\0panda:event:1".encode()).hexdigest()[:32]
+    assert ical.item_name("course-72243", "panda:event:1") == name
+    assert vevent(body())["UID"] == f"{name}@upb-sync"
+    assert ical.item_name("general-WS2026-27", "panda:event:1") != name
+    assert ical.item_name("course-72243", "panda:event:2") != name
+    assert ical.item("course-72243", event(), NAMES, SecretRegister(), NOW).name == name + ".ics"
+
+
+def test_time_point_with_tzid_and_end_only_after_start():
+    v = vevent(body(time=TimePoint(datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN), datetime(2026, 11, 20, 12, 0, tzinfo=BERLIN))))
+    assert v["DTSTART;TZID=Europe/Berlin"] == "20261120T100000" and v["DTEND;TZID=Europe/Berlin"] == "20261120T120000"
+    v = vevent(body())
+    assert v["DTSTART;TZID=Europe/Berlin"] == "20261120T235900" and not any(k.startswith("DTEND") for k in v)
+    same = datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN)
+    assert not any(k.startswith("DTEND") for k in vevent(body(time=TimePoint(same, same))))
+    assert "TRANSP" not in v
+
+
+def test_date_all_day_with_exclusive_end_and_transparent():
+    v = vevent(body(time=Date(date(2026, 10, 12), date(2027, 2, 5))))
+    assert v["DTSTART;VALUE=DATE"] == "20261012" and v["DTEND;VALUE=DATE"] == "20270206" and v["TRANSP"] == "TRANSPARENT"
+    v = vevent(body(time=Date(date(2026, 12, 31), date(2026, 12, 31))))
+    assert v["DTEND;VALUE=DATE"] == "20270101"
+
+
+def test_ambiguous_local_time_is_the_earlier_offset_with_a_hint():
+    first = datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN, fold=0)  # +02:00, the first occurrence
+    v = vevent(body(time=TimePoint(first, ambiguous=True)))
+    assert v["DTSTART;TZID=Europe/Berlin"] == "20261025T023000"
+    assert "Hinweis: Uhrzeit in der Zeitumstellung mehrdeutig" in v["DESCRIPTION"]
+    second = datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN, fold=1)  # +01:00: the local form would mean the first
+    assert vevent(body(time=TimePoint(second)))["DTSTART"] == "20261025T013000Z"
+
+
+def test_vtimezone_rule_equals_zoneinfo_for_every_hour_2000_to_2040():
+    hour = datetime(2000, 1, 1, tzinfo=UTC)
+    end = datetime(2041, 1, 1, tzinfo=UTC)
+    while hour < end:
+        local = hour.astimezone(BERLIN)
+        naive = local.replace(tzinfo=None)
+        expected = local.utcoffset()
+        if local.fold == 0:  # the doubled hour's second occurrence is written in UTC (test above)
+            assert ical.rule_offset(naive) == expected, hour
+        assert ical._date_time(hour).endswith("Z") == (local.fold == 1 and ical.rule_offset(naive) != expected), hour
+        hour += timedelta(hours=1)
+
+
+def test_before_1996_in_utc():
+    old = datetime(1990, 10, 10, 12, 0, tzinfo=BERLIN)  # zoneinfo: DST ended on the last Sunday in September
+    assert old.utcoffset() == timedelta(hours=1) and ical.rule_offset(old.replace(tzinfo=None)) == timedelta(hours=2)
+    assert vevent(body(time=TimePoint(old)))["DTSTART"] == "19901010T110000Z"
+
+
+def test_unknown_skipped():
+    assert body(time=Unknown("irgendwann")) is None
+    assert ical.item("course-72243", event(time=Unknown("irgendwann")), NAMES, SecretRegister(), NOW) is None
+
+
+def test_summary_categories_location_url_description_status():
+    v = vevent(body(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR, Caveat.ID_PROVISIONAL}), location="Raum E2.122",
+                    activity=3516727, course=72243))
+    assert v["SUMMARY"] == "Real World Crypto: Exercise 01"
+    assert v["CATEGORIES"] == "Real World Crypto" and v["LOCATION"] == "Raum E2.122"
+    assert v["URL"] == "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727"
+    assert v["DESCRIPTION"] == ("Art: Abgabe\\nKurs: Real World Crypto\\nQuelle: PANDA\\nVorbehalt: Stichtag unklar\\n"
+                                "Vorbehalt: ID vorläufig\\nLink: https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727")
+    assert "STATUS" not in v
+    v = vevent(body("general-WS2026-27", id="rules:WS2026-27:r1:x", source=Source.RULES,
+                    subsources=frozenset({Subsource.RULES}), type=EventType.REGISTRATION, binding=False))
+    assert v["SUMMARY"] == "Exercise 01" and v["CATEGORIES"] == "Allgemein" and v["STATUS"] == "TENTATIVE"
+    assert "Quelle: Regel (unverbindlich)" in v["DESCRIPTION"] and "URL" not in v
+    v = vevent(body("timetable-WS2026-27", id="paul:session:abc", source=Source.PAUL,
+                    subsources=frozenset({Subsource.PAUL_ICS}), type=EventType.COURSE_EVENT))
+    assert v["CATEGORIES"] == "Stundenplan" and "Quelle: PAUL" in v["DESCRIPTION"]
+    v = vevent(body("course-999"))
+    assert v["SUMMARY"] == "Exercise 01" and v["CATEGORIES"] == "Kurs 999"
+
+
+def test_url_fallback_to_the_course_and_only_canonical():
+    assert vevent(body(course=72243))["URL"] == "https://panda.uni-paderborn.de/course/view.php?id=72243"
+    assert "URL" not in vevent(body(url="https://panda.uni-paderborn.de/course/view.php?id=1&sesskey=abc"))
+    assert vevent(body(url="https://example.org/info"))["URL"] == "https://example.org/info"
+
+
+@pytest.mark.parametrize("value, escaped", [
+    ("a,b;c\\d", "a\\,b\\;c\\\\d"), ("Zeile1\nZeile2", "Zeile1\\nZeile2"), ("x\r\ny", "x\\ny"),
+])
+def test_text_escaping(value, escaped):
+    assert vevent(body(title=value))["SUMMARY"] == "Real World Crypto: " + escaped
+
+
+def test_folding_at_75_octets_without_splitting_utf8():
+    payload = body(title="ü" * 200 + "a" * 30)
+    for line in payload.split(b"\r\n"):
+        assert len(line) <= 75
+        line.decode("utf-8")  # no line ends inside a character
+    assert vevent(payload)["SUMMARY"] == "Real World Crypto: " + "ü" * 200 + "a" * 30
+
+
+def test_deterministic_up_to_dtstamp_and_hash_ignores_it():
+    a = ical.body("course-72243", event(), NAMES, SecretRegister(), NOW)
+    b = ical.body("course-72243", event(), NAMES, SecretRegister(), NOW + timedelta(days=3))
+    assert a != b and ical.content_sha256(a) == ical.content_sha256(b)
+    assert [l for l in lines(a) if not l.startswith(("DTSTAMP", "LAST-MODIFIED"))] == \
+        [l for l in lines(b) if not l.startswith(("DTSTAMP", "LAST-MODIFIED"))]
+    assert ical.content_sha256(body(title="other")) != ical.content_sha256(a)
+
+
+def test_body_over_64_kib_skipped():
+    assert body(title="x" * (70 * 1024)) is None
+
+
+def test_synthetic_secret_in_the_title_never_becomes_an_item():
+    register = SecretRegister()
+    register.remember("synthetic-secret-value")
+    with pytest.raises(ical.SecretInBody):
+        ical.item("course-72243", event(title="see synthetic-secret-value"), NAMES, register, NOW)
+
+
+def test_mkcalendar_body_names_vevent_and_the_timezone():
+    k2 = ical.mkcalendar_body("UPB Sync").decode()
+    assert "<D:displayname>UPB Sync</D:displayname>" in k2 and '<C:comp name="VEVENT"/>' in k2
+    assert "TZID:Europe/Berlin" in k2 and "<C:calendar-timezone>" in k2

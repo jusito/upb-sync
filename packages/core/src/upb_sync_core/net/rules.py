@@ -457,3 +457,69 @@ FORBIDDEN_PATH_PREFIXES = ("/grade/report/grader/",)
 FORBIDDEN_PRGNAMES = frozenset((
     "REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "EXTERNALPAGES", "LOGOUT",
 ))
+
+
+# request-policy.md §2.7: the DAV rule set K1–K5 of the calendar service (D108). It is disjoint from the rule
+# set above: `RULES` knows no K rule and `host_known` no DAV host, so the sync never reaches the DAV host; the
+# calendar client checks only against `DavRules`, built at runtime from DAV_SERVER, so it reaches nothing else.
+
+DAV_RULES = ("K1", "K2", "K3", "K4", "K5")
+DAV_METHODS = {"K1": "PROPFIND", "K2": "MKCALENDAR", "K3": "PROPFIND", "K4": "PUT", "K5": "DELETE"}
+DAV_HEADERS = frozenset(("host", "authorization", "depth", "content-type", "content-length", "if-match",
+                         "if-none-match", "accept", "accept-encoding", "user-agent"))
+DAV_MAX_PUT = 64 * 1024
+WELL_KNOWN_CALDAV = "/.well-known/caldav"
+DAV_ITEM = re.compile(r"[0-9a-f]{32}\.ics")
+_DAV_ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
+K1_BODY = (
+    '<?xml version="1.0" encoding="utf-8"?>\n<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+    '<D:prop><D:current-user-principal/><C:calendar-home-set/><D:resourcetype/><C:supported-calendar-component-set/>'
+    '<D:displayname/></D:prop></D:propfind>\n').encode()
+K3_BODY = (
+    '<?xml version="1.0" encoding="utf-8"?>\n<D:propfind xmlns:D="DAV:">'
+    '<D:prop><D:getetag/><D:resourcetype/><D:getcontenttype/></D:prop></D:propfind>\n').encode()
+
+
+def dav_etag_valid(etag: str | None) -> bool:
+    """Plan calendar-sync §6.4: `"…"` or `W/"…"` from visible ASCII, at most 256 characters."""
+    return isinstance(etag, str) and len(etag) <= 256 and _DAV_ETAG.fullmatch(etag) is not None
+
+
+@dataclass
+class DavRules:
+    """The facts K1–K5 depend on (request-policy §2.7). Origin, start path and the K2 body are fixed at start;
+    principal, home, calendar and the listing are learned from responses of the same origin by the service."""
+
+    host: str
+    port: int
+    start: str
+    k2_body: bytes
+    k1_paths: set = field(default_factory=set)
+    calendar: str | None = None
+    mkcalendar_allowed: bool = False
+    listing: dict = field(default_factory=dict)  # path → (etag or None, is_collection) of the last K3
+
+    def __post_init__(self):
+        self.begin_discovery()
+
+    def begin_discovery(self) -> None:
+        """A new discovery forgets everything learned (plan §4 item 6)."""
+        self.k1_paths = {self.start, WELL_KNOWN_CALDAV}
+        self.calendar = None
+        self.mkcalendar_allowed = False
+        self.listing = {}
+
+    def learn_k1(self, path: str) -> None:
+        """Principal or home from a K1 response, or a same-origin K1 redirect target."""
+        self.k1_paths.add(path)
+
+    def learn_calendar(self, path: str) -> None:
+        self.calendar = path
+        self.k1_paths.add(path)
+
+    def calendar_missing(self) -> None:
+        """K1 on exactly the calendar path gave 404 in this discovery: K2 may create it."""
+        self.mkcalendar_allowed = True
+
+    def learn_listing(self, children: dict) -> None:
+        self.listing = dict(children)

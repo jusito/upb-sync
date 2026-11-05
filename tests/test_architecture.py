@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers.paths import CORE, ENCODE_VIDEOS, ROOT, SYNC, UTIL
+from helpers.paths import CALENDAR_SYNC, CORE, ENCODE_VIDEOS, ROOT, SYNC, UTIL
 
 PACKAGES = sorted([*ROOT.glob("packages/*/src/*"), *ROOT.glob("services/*/src/*")])
 
@@ -31,7 +31,7 @@ WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedi
 # Allowances name the member package (code review RL-R4): the same file name in another member gets none.
 ALLOWED_NET = {"upb_sync_core/net/transport.py"}
 ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py"}
-ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py"}
+ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py", "upb_sync_util/validate_env.py"}
 YTDLP = "upb_sync_core/net/ytdlp.py"
 
 
@@ -151,7 +151,7 @@ def violations(root: Path) -> list[str]:
 
 
 def test_architecture_respected():
-    assert PACKAGES == sorted([CORE, SYNC, ENCODE_VIDEOS, UTIL])
+    assert PACKAGES == sorted([CORE, SYNC, ENCODE_VIDEOS, UTIL, CALENDAR_SYNC])
     assert {p.name: violations(p) for p in PACKAGES} == {p.name: [] for p in PACKAGES}
 
 
@@ -268,7 +268,10 @@ def test_only_the_encoding_service_imports_encoder_settings():
     readers = [file.relative_to(ROOT).as_posix() for file in files
                for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
                if isinstance(node, ast.Constant) and node.value in ("VIDEO_PRESET", "VIDEO_THREADS")]
-    assert set(readers) == {"services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py"}
+    # env_checks.py holds the shared check of every variable for validate-env (plan calendar-sync §3b); the sync
+    # asks it only for its own names (test_start_sync.py), so it still reads no encoder setting.
+    assert set(readers) == {"services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py",
+                            "packages/core/src/upb_sync_core/env_checks.py"}
 
 
 # Plan repo-layout §5.3 (RL2): the core imports no service package; service packages do not import each other.
@@ -323,3 +326,21 @@ def test_allowances_hold_only_in_their_member(tmp_path, file, insertion, kind):
     destination.parent.mkdir(parents=True)
     destination.write_text(insertion + "\n", encoding="utf-8")
     assert violations(tmp_path / "upb_sync_other") == [f"{file}:1: {kind}"]
+
+
+# Plan calendar-sync §2 (CS16): the calendar service imports neither the sources, media, deadlines nor the IMT loader;
+# the sync never imports the calendar service.
+
+CALENDAR_FORBIDDEN = ("upb_sync", "upb_sync_encode_videos", "upb_sync_util", "upb_sync_core.secret.credentials",
+                      "upb_sync_core.media", "upb_sync_core.net.ytdlp", "upb_sync_core.net.subprocesses")
+
+
+def test_calendar_service_import_rules_cs16():
+    files = sorted(CALENDAR_SYNC.rglob("*.py"))
+    assert len(files) >= 7
+    for file in files:
+        names = imports(file.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in names for m in CALENDAR_FORBIDDEN), file
+    for package in (SYNC, ENCODE_VIDEOS, UTIL, CORE):
+        for file in package.rglob("*.py"):
+            assert not any(n.split(".")[0] == "upb_sync_calendar_sync" for n in imports(file.read_text(encoding="utf-8")))

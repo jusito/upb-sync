@@ -25,10 +25,11 @@ from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.net.rules import host_known
 
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,39}")
-_RULE = re.compile(r"[PVACWY][0-9]{1,2}")
+_RULE = re.compile(r"[PVACWYK][0-9]{1,2}")
 _LOCATION = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,99}:[A-Za-z_<>][A-Za-z0-9_<>]{0,99}")
 _RUN = re.compile(r"[0-9a-f]{16}")
-_METHODS = frozenset(("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS", "CONNECT", "TRACE"))
+_METHODS = frozenset(("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS", "CONNECT", "TRACE", "PROPFIND",
+                      "MKCALENDAR"))
 _SEVERITIES = frozenset(("info", "warning", "error"))
 _SOURCES = frozenset(("panda", "paul", "uni-web"))
 _ERROR = frozenset(f.value for f in ErrorCode)
@@ -51,7 +52,8 @@ CHECKER = {
     "step": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
     "rule": lambda w: isinstance(w, str) and _RULE.fullmatch(w) is not None,
     "method": lambda w: w in _METHODS,
-    "host": lambda w: isinstance(w, str) and host_known(w),
+    # the calendar service names its DAV host only by the fixed value `dav` (plan calendar-sync §11, D114)
+    "host": lambda w: isinstance(w, str) and (host_known(w) or w == "dav"),
     "ids": lambda w: isinstance(w, list) and len(w) <= 50 and all(_integer(i) for i in w),
     "status": lambda w: _integer(w, 100, 599),
     "duration_ms": _integer,

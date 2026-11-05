@@ -10,4 +10,4 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/*/tests", "services/*/tests"]
 addopts = "-p no:cacheprovider --import-mode=importlib -p helpers.plugin"
-pythonpath = ["tests", "packages/core/tests", "services/sync/tests", "services/encode-videos/tests", "services/util/tests"]
+pythonpath = ["tests", "packages/core/tests", "services/sync/tests", "services/encode-videos/tests", "services/util/tests", "services/calendar-sync/tests"]

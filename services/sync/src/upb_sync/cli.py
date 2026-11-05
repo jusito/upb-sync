@@ -44,6 +44,7 @@ EPILOG = """\
 Environment:
   SYNC_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
+  SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
 
 Exit codes:
@@ -272,6 +273,8 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     code = exit_code(areas, error=context.aborted is not None)
     _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
     if not arguments.dry_run:
-        state.record_run(storage, exit_code=code)
+        # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
+        scope = "partial" if arguments.source or arguments.course is not None else "full"
+        state.record_run(storage, exit_code=code, scope=scope)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))
     return code

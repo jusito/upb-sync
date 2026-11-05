@@ -5,6 +5,7 @@ requires-python = "==3.14.*"
 [manifest]
 members = [
     "upb-sync",
+    "upb-sync-calendar-sync",
     "upb-sync-core",
     "upb-sync-encode-videos",
     "upb-sync-util",
@@ -215,6 +216,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "upb-sync-calendar-sync"
+version = "0.1.0"
+source = { editable = "services/calendar-sync" }
+dependencies = [
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
+
+[[package]]
 name = "upb-sync-core"
 version = "0.1.0"
 source = { editable = "packages/core" }
@@ -246,6 +258,12 @@ requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
 name = "upb-sync-util"
 version = "0.1.0"
 source = { editable = "services/util" }
+dependencies = [
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
 
 [[package]]
 name = "yt-dlp"

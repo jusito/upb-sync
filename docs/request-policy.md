@@ -195,13 +195,13 @@ DNS-Namen. Der Host darf kein Host aus §2.1–§2.6 sein und nicht auf `uni-pad
 `youtube.com`, `youtu.be` oder `googlevideo.com` enden; sonst startet der Dienst nicht (Exit 4). Zertifikate
 werden immer geprüft (CA des Images), ohne Proxy oder TLS-Einstellungen aus der Umgebung; kein `http`, keine
 eigene CA (Nutzer: „Nur https (Empfohlen)“, D109). `<home>` ist das
-`calendar-home-set` aus K1, `<kal>` = `<home>panda/`. Alle Ziele liegen auf demselben Ursprung; ein `href` auf
+`calendar-home-set` aus K1, `<kal>` = `<home>upb-sync/` (Name nach D128, D147). Alle Ziele liegen auf demselben Ursprung; ein `href` auf
 einen anderen Ursprung wird nie angefragt.
 
 | ID | Methode | Pfad | Bedingung |
 |---|---|---|---|
 | K1 | PROPFIND, `Depth: 0` | Startpfad aus `DAV_SERVER`, `/.well-known/caldav`, Principal und `<home>` aus K1-Antworten, `<kal>` | fester Body: `current-user-principal`, `calendar-home-set`, `resourcetype`, `supported-calendar-component-set`, `displayname`. Umleitung nach §1.6 (Ausnahme K1), höchstens 5 |
-| K2 | MKCALENDAR | nur `<kal>` | nur, wenn K1 auf genau `<kal>` in derselben Discovery 404 ergab; fester Body: `displayname` `panda`, `supported-calendar-component-set` VEVENT, `calendar-timezone` Europe/Berlin |
+| K2 | MKCALENDAR | nur `<kal>` | nur, wenn K1 auf genau `<kal>` in derselben Discovery 404 ergab; fester Body: `displayname` `UPB Sync` (D147), `supported-calendar-component-set` VEVENT, `calendar-timezone` Europe/Berlin |
 | K3 | PROPFIND, `Depth: 1` | nur `<kal>` | fester Body: `getetag`, `resourcetype`, `getcontenttype` |
 | K4 | PUT | `<kal><32 kleine hex>.ics` | `Content-Type: text/calendar; charset=utf-8`; genau eine Bedingung: `If-None-Match: *` oder `If-Match` mit dem ETag dieser Ressource aus dem letzten K3; Body ≤ 64 KiB, ein `VCALENDAR` ohne `METHOD` |
 | K5 | DELETE | direktes Kind von `<kal>` aus dem letzten K3, nie `<kal>` selbst, keine Collection | `If-Match` mit dem ETag aus diesem K3 |

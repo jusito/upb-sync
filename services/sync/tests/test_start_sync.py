@@ -115,3 +115,18 @@ def test_old_mount_path_through_the_start_adapter(tmp_path, args, code):
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == code
     assert ('error=old_mount_path' in result.stderr) == (code == 4) and str(old) not in result.stderr
+
+
+def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
+    """Plan calendar-sync §3b (CS20): the start adapter checks its values with the shared functions."""
+    from upb_sync_core import env_checks
+    start = load()
+    asked = []
+    for name in ('VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN'):
+        monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
+    assert start.arguments([], {}) == []
+    assert asked == ['VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN']
+    monkeypatch.setitem(env_checks.CHECKS, 'SYNC_DRY_RUN', lambda env: 'rule')
+    with pytest.raises(ValueError):
+        start.arguments([], {})
+    assert not {'IMT_USER', 'IMT_PASS', 'DAV_SERVER', 'VIDEO_PRESET'} & set(asked)

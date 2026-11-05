@@ -138,6 +138,18 @@ class ErrorCode(StrEnum):
     DIRECTORY_RENAMED = "directory_renamed"
     # Plan repo-layout §9.3 (D131)
     OLD_MOUNT_PATH = "old_mount_path"
+    # Calendar (plan calendar-sync §11, D107)
+    DAV_CONFIG_INVALID = "dav_config_invalid"
+    DAV_AUTH_FAILED = "dav_auth_failed"
+    DAV_DISCOVERY_FAILED = "dav_discovery_failed"
+    DAV_CALENDAR_INVALID = "dav_calendar_invalid"
+    DAV_CALENDAR_CREATE_FAILED = "dav_calendar_create_failed"
+    DAV_STATUS = "dav_status"
+    DAV_PRECONDITION_FAILED = "dav_precondition_failed"
+    DAV_ITEM_REJECTED = "dav_item_rejected"
+    DAV_RESPONSE_INVALID = "dav_response_invalid"
+    CALENDAR_SNAPSHOT_INVALID = "calendar_snapshot_invalid"
+    CALENDAR_DELETION_DEFERRED = "calendar_deletion_deferred"
 
 
 UNKNOWN = "unknown:unknown"

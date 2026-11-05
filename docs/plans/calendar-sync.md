@@ -819,3 +819,196 @@ Offen:
   (D57).
 - Entschieden: Fehlende `DAV_*` schalten den Kalender ab, teilweise gesetzte oder ungültige stoppen das Projekt
   (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
+
+## Abschluss
+
+### Auftrag und Basis
+
+- **Auftrag:** Umsetzung dieses Plans durch einen Subagenten (Auftrag des Root 2026-11-05, Handoff freigegeben):
+  Schritte 1–10 test zuerst mit Rot/Grün je Schritt, Docker-Gate nach Schritt 1, Abnahme §16 gegen einen lokalen
+  Wegwerf-Radicale (Nutzer: „Radicale local, live by you (Recommended)“), nur HTTPS mit Wegwerf-CA, keine echten
+  Zugangsdaten, kein Uni-Verkehr; ohne Review-Gate, ohne Merge und ohne `pkg/calendar-sync/done`. Umgesetzt ab
+  Plan-Commit 03036e9 (`docs(calendar-sync-spec): specify the CalDAV calendar consumer`), Entscheidungen D96–D117.
+- **Basis:** `main` fde5702 (repo-layout und readability gemerged); leichter Tag `pkg/calendar-sync/start` auf
+  fde5702, Branch `feat/calendar-sync`, Worktree `.local/agents/worktrees/calendar-sync`.
+
+### Zuordnung der Planpfade und Namen (repo-layout §5.3, §8, §9, §12.2; readability §3, §4)
+
+| Plan | Umsetzung |
+|---|---|
+| `src/panda_sync/calendar/{config,snapshot,ical,dav,reconcile,service}.py` | Member `services/calendar-sync/` (`upb-sync-calendar-sync`, Import `upb_sync_calendar_sync`), eigenes Image `upb-sync-calendar-sync:local`, Dienstdatei `services/calendar-sync/compose.yaml` |
+| `src/panda_sync/env_checks.py` | `packages/core/src/upb_sync_core/env_checks.py` |
+| `scripts/runtime/validate_env.py` | `services/util/src/upb_sync_util/validate_env.py`, Konsolenskript `validate-env` im Util-Image (Member bekommt die Abhängigkeit Kern) |
+| `secret/credentials.py`, `net/{rules,policy,client}.py`, `storage/{lock,state}.py`, `output/{errors,log}.py` | `packages/core/src/upb_sync_core/…` |
+| `cli.py`, `scripts/runtime/start_sync.py` | `services/sync/src/upb_sync/cli.py`, `services/sync/scripts/start_sync.py` |
+| `compose.yaml`, `compose.bind.yaml` | `services/{util,sync,encode-videos,calendar-sync}/compose.yaml`, Root-`compose.yaml` (`include:`), `docs/examples/compose.override.yaml` |
+| `tests/calendar/test_{config,ical,reconcile,dav,service,service_process,channels}.py` | `services/calendar-sync/tests/…`; Runde von CS6 in `test_round.py`; Hilfen `calendar_fixtures.py` |
+| `tests/secret/test_credentials.py` (CS17), `tests/test_env_checks.py`, `tests/net/test_policy_dav.py`, `tests/storage/test_state.py` (CS14) | `packages/core/tests/secret/test_env_credentials.py`, `packages/core/tests/test_env_checks.py`, `packages/core/tests/net/test_policy_dav.py`, `packages/core/tests/storage/test_state.py` und `test_calendar_state.py` |
+| `tests/test_validate_env.py`, `tests/test_start_sync.py`, `tests/test_cli.py` | `services/util/tests/…`, `services/sync/tests/…` |
+| `tests/helpers/dav_mock.py`, `test_compose_contract.py`, `test_architecture.py`, `test_env_values_never_written.py` | `tests/…` |
+| `PANDA_SOURCE`, `PANDA_DRY_RUN`, `PANDA_VIDEO_MAX_MIB`, `PANDA_CREDENTIALS_FORMAT`, `/srv/panda`, `panda-start` | `SYNC_SOURCE`, `SYNC_DRY_RUN`, `VIDEO_MAX_MIB`, `SYNC_CREDENTIALS_FORMAT` (Wert `env`), `/srv/upb-sync`, `upb-sync-start`; `PANDA_COURSE` und die zwei Namen aus D77 bleiben |
+| `<home>panda/`, `displayname panda`, `panda-calendar-v1`, `@panda-sync`, `DAV_USER=panda-sync` | `<home>upb-sync/`, `UPB Sync`, `upb-sync-calendar-v1`, `@upb-sync`, Vorschlag `upb-sync` (D147, provisorisch) |
+
+Lesestand nach readability (D101 geprüft): `events/store.write` schreibt jeden Bestand zuerst nach
+`state/events/<key>.json` (`{"version": 2, "events": …}`, Schlüssel `course-<id>`, `general-<sem>`,
+`timetable-<sem>`), dann bytegleich nach `data/`; `state.json` hat Version 2 mit `manifest.courses.<id>.{path,url}`
+und `manifest.activities.<id>.url`; Ablagesperre `state/.storage.lock`, Migration über `state/migration.json`. Der
+Schnappschuss liest genau diese Teile mit dem strengen Leser (`events.model.from_json`, neu `state.parse`, aus
+`state.load` herausgelöst) und erfüllt D101 unverändert.
+
+### Commits
+
+| Commit | Schritt |
+|---|---|
+| 7874616 | 1 `feat(compose)!: pass credentials as per-service environment and validate the env first` |
+| f562705 | 1 Nachtrag `test(env): name the course check test without an old variable name` (RL8 zählt nur versionierte Dateien; vor dem Commit grün, danach rot) |
+| 22823c2 | 2 `feat(state): record the scope of every sync run` |
+| f639039 | 3 `feat(net): add the DAV rule set K1–K5 as a separate policy` |
+| bdd6a40 | 4 `feat(calendar): map events to VEVENT resources` |
+| 0a86b7b | 5 `feat(calendar): plan the reconciliation with deletion guards` |
+| edd6b15 | 6 `feat(storage): add the calendar service lock and state` |
+| 17d2362 | 7 `feat(calendar): discover and reconcile the CalDAV calendar` |
+| 76de8f9 | 8 `feat(calendar): run calendar-sync as a background service` |
+| 3c45d37 | 9 `feat(compose): add the calendar-sync service` |
+| 6ed8cce | Befund der Radicale-Abnahme `fix(calendar): write one reconcile_end line for a round without change` |
+| c828592 | 11 `test(calendar): add the throwaway Docker acceptance with Radicale` |
+| 785ee5e | 10 `docs: describe the calendar setup` |
+| d105923 | Abschluss (vor Review-Runde 1) |
+| 56b8a28 | Review-Runde 1 `fix(calendar): address code review round 1` (F1–F4) |
+| 480a71d | Review-Runde 1, Abnahme-Skript `test(calendar): start check C of the Radicale acceptance without containers of check B` |
+| dieser Commit | Abschluss mit Review-Runde 1 |
+
+### Rot/Grün je Schritt (beobachtet)
+
+Rot: die neuen bzw. geänderten Tests im Wegwerf-Worktree des Vorgänger-Commits, dessen Quellen vor den
+editierbaren Installationen im `PYTHONPATH`.
+
+| Schritt | Rot | Grün |
+|---|---|---|
+| Basis fde5702 | — | Suite 2652 passed; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0 |
+| 1 | Sammelfehler `test_env_credentials`, `test_env_checks`, `test_validate_env` (Module fehlen); 18 failed / 168 passed in `test_compose_contract` (10), `test_env_values_never_written` (2), CS20-Spione in `test_start_sync` und `test_encoder_settings`, `test_cli` (2) | Suite 2762 passed |
+| 2 | 5 failed / 200 passed (`test_state` 1, `test_cli` 4) | Suite 2773 passed; EC15-Schnappschuss nur `+ runs[].scope` |
+| 3 | Sammelfehler `test_policy_dav` (`DavClient` fehlt) | 77 passed; Suite 2850 passed |
+| 4 | `ModuleNotFoundError upb_sync_calendar_sync` (`test_ical`, `test_config`) | 34 passed; Suite 2884 passed |
+| 5 | `ModuleNotFoundError …reconcile` | 68 passed (davon 40 Seeds × 100 Zufallslagen); Suite 2952 passed. Mutationsproben je Wächter: KH0 aus 45 failed, KH1a aus 41, KH2-Schwelle 42, Bestätigung immer 25, KH3 „Bestand weg“ aus 2, KH3 „Soll leer“ aus 37 |
+| 6 | 22 failed (Funktionen und `lock.CALENDAR` fehlen) | 22 passed; Suite 2974 passed |
+| 7 | Sammelfehler `test_dav`, `test_round` (`dav` fehlt) | 144 Kalendertests passed; Suite 3016 passed |
+| 8 | 40 failed / 64 passed (`test_service`, `test_service_process`, `test_channels`, CS19-Kalender); der In-Prozess-Test mit SIGTERM ist dort abgewählt, weil er ohne Handler pytest beendet; CS16 besteht schon (Wächter) | 3059 passed + nachgezogener Zähler in `test_project_scripts` |
+| 9 | 4 failed / 15 passed (`test_compose_contract`) | Suite 3062 passed |
+| Befund 6ed8cce | 1 failed (`test_round_without_change_writes_exactly_one_reconcile_end_line…`) | Suite 3063 passed |
+| 10 | — (Doku) | Referenzsuche: `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD` in README (4/1/2) und Vorlage (je 1); Suite 3063 passed |
+
+Fehlerinjektion (Auftrag: Kill-Punkte statt Einzelfixes): `test_round.py` schneidet eine gemischte Runde (Anlegen,
+Ändern, fremdes und veraltetes Löschen, neuer Bestand) an jeder Request-Grenze ab, vor und nach der Wirkung beim
+Server; ein neuer Prozess läuft vom gespeicherten Dienststand weiter und erreicht in höchstens drei Runden genau die
+Soll-Menge (kein Duplikat, kein verlorenes Soll, nichts Fremdes, jeder Schreibzugriff mit genau einer Bedingung).
+Dazu ein Abbruch in `os.replace` beim Speichern des Dienststands und der Planer-Sweep über 4000 Zufallslagen.
+
+### Abnahme
+
+- **Suite** (`PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider`) auf
+  785ee5e: 3063 passed in 234 s. `scripts/dev/rename_to_english.py check` 0 findings, `check-contracts` 0 findings,
+  `uv lock --offline --check` 0, `git diff --check` sauber.
+- **Docker-Gate Schritt 1** (`acceptance.py env-gate`) auf 7874616 und erneut auf 785ee5e: je 54 passed, 0 failed.
+  Erwartung je Fall = Ergebnis von `load_operator_env` (fde5702) auf der Vorlagen-Grammatik, vor dessen Entfernen
+  für alle neun Fälle geprüft (gleich). Ergebnis je Zeichen in `sync` (`IMT_PASS`) und im Empfänger von
+  `DAV_PASSWORD` (Schritt 1: `validate-env`, denn `calendar-sync` gab es noch nicht; danach in `calendar-sync`,
+  Prüfung G unten), jeweils `read_only`:
+
+  | Fall | `$$` | `\"` | `\\` | `#` | `'` | Leerzeichen | `=` | `ü` | alle zusammen |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `IMT_PASS` in `sync` | gleich | gleich | gleich | gleich | gleich | gleich | gleich | gleich | gleich |
+  | `DAV_PASSWORD` | gleich | gleich | gleich | gleich | gleich | gleich | gleich | gleich | gleich |
+
+  Punkt 5: `config --quiet` 0, `up -d` 0, `validate-env` Exit 0 mit `OK DAV_*: calendar disabled`, `sync` gestartet
+  (Exit 1: `uni-web` ohne Netz), `encode-videos` läuft. Punkt 6: 0 Dienste mit `env_file`, `.env`-Mount oder
+  `secrets`. Punkt 7: leeres `IMT_PASS` und `DAV_SERVER=http://…` je `up` Exit 1, `validate-env` Exit 4, Zeile nennt
+  die Variable, 0 abhängige Dienste gestartet, 0 Treffer des synthetischen Werts.
+- **Radicale-Abnahme** (`acceptance.py radicale`) auf 785ee5e: 27 passed, 0 failed (erster Lauf auf 3c45d37: 25/1,
+  Befund oben). Radicale 3.9.0 aus PyPI in einem Wegwerf-Image, nur `ssl = True`, Zertifikat für
+  `dav.upb-sync.test` von einer zur Laufzeit erzeugten Wegwerf-CA; die CA nur im Trust-Store (`certifi`, den httpx
+  mit `trust_env=False` nutzt) eines Wegwerf-Images von `calendar-sync`; internes Compose-Netz nur für diese beiden;
+  `sync` mit `network_mode: none`; synthetischer Nutzer und Passwort mit `$ " \ # ' = ü` und Leerzeichen.
+  - A `docker compose config --quiet` → 0.
+  - B ohne `DAV_*`: genau eine Zeile `calendar_disabled`, nach 2 min Startzähler 0, kein Log, `stop` → Exit 0.
+  - C nur `DAV_USER`: `validate-env` Exit 4, Zeilen für `DAV_SERVER` und `DAV_PASSWORD`, kein Dienst gestartet.
+  - D `DAV_SERVER=http://…`: `validate-env` Exit 4 nennt die Variable; mit `--no-deps` `Restarting` (7 Neustarts,
+    Exit 4), keine Logdatei.
+  - E Image ohne Wegwerf-CA: `net_error`, kein Kalender angelegt (TLS-Prüfung greift, kein Abschalten).
+  - F mit CA: `calendar_created`, `reconcile_end complete`; 5 von 5 Terminen mit Zeitpunkt als Ressource (der
+    `unknown` entfällt); Kalender „UPB Sync“ nur VEVENT; `SUMMARY` mit Kursname, ganztägig mit `VALUE=DATE`,
+    `TZID=Europe/Berlin` auch für die mehrdeutige Ortszeit; Dienststand mit 5 Einträgen, 0 ohne ETag (Radicale
+    liefert starke ETags, V2); ein von Hand angelegter Fremdtermin ist nach der nächsten Runde weg, eigene bleiben;
+    zweiter Start ohne Änderung: nur `K1` und `K3`, genau eine `reconcile_end`-Zeile.
+  - G Container read-only, `1000:1000`, nur `/srv/upb-sync/logs` und `/srv/upb-sync/state`; synthetisches
+    `DAV_PASSWORD`, `DAV_USER`, Basic-Wert und Host in Logs und Dienststand: 7 Dateien, 0 Treffer (roh, Base64,
+    hex, URL); `DAV_PASSWORD` in `calendar-sync` „gleich“ und `read_only`.
+- **Geholt:** Radicale 3.9.0 per `pip` im Wegwerf-Build (PyPI; vorher `pip index versions radicale`); Basisimages
+  nur per Digest aufgelöst (`python:3.14-slim-trixie`, `ghcr.io/astral-sh/uv:0.13.6`, `docker/dockerfile:1`), Pakete
+  der Projekt-Images über den uv-Cache-Mount. Aufgeräumt nach jedem Lauf: 0 Container, Volumes, Netze und Images
+  mit Präfix `upbcsaccept`, keine `/tmp/upb-cs-accept-*`; Nutzer-Images und -Volumes nicht berührt.
+
+### Abweichungen vom Plan
+
+- **Policy getrennt statt Parameter:** `policy.check_dav` und `DavClient` sind eigene Funktionen bzw. Klassen neben
+  `policy.check` und `PolicyClient`; beide teilen nur Transport und Antwortleser. Die Regelsätze sind so per
+  Konstruktion disjunkt (CS9). Der `DavClient` lehnt zusätzlich jeden Pfad ab, den der URL-Parser verändern würde.
+- **Dienstordner ab Schritt 4:** RL7 verlangt für jeden versionierten Dienstordner `Dockerfile`, Ignore-Datei und
+  `compose.yaml`; sie entstanden mit dem Member in Schritt 4, eingebunden wurde die Dienstdatei erst in Schritt 9.
+- **`validate-env` ohne `user:`:** läuft als Image-Nutzer `upb-sync` (1000). Mit `user: "${SYNC_UID…}"` würde ein
+  ungültiges `SYNC_UID` den Container schon vor der Meldung scheitern lassen.
+- **Gate-Empfänger für `DAV_PASSWORD` in Schritt 1:** `validate-env` (gleicher Ausdruck `${DAV_PASSWORD:-}`);
+  in `calendar-sync` selbst geprüft in der Radicale-Abnahme (G).
+- **Dienststand:** `items` und `deferred` nach Ressourcenname `<32 hex>.ics` statt 32 Hex; `deferred` kann fremde
+  Namen enthalten (KH3 bei leerer Soll-Menge stellt auch Fremdes zurück), geprüft als Pfadsegment ≤ 255 Zeichen.
+- **Runde:** jede Runde prüft die gemerkte Kalender-URL mit K1 (so ergeben sich die „2 Requests“ der stündlichen
+  Runde) und entdeckt bei 404 neu; KH0/KH1a, Status `deferred` und Form von `reconcile_end` nach D149.
+- **`IMT_USER`** mit Mindestlänge in `validate-env` (D148).
+- **Tests:** CalDAV-Mock als Handler für `httpx.MockTransport` (im Prozess) und hinter einem lokalen HTTP-Server
+  (Prozesstests über `RedirectingTransport`); dafür nimmt `service.main` optional einen Transport (Test-Naht, der
+  Konsoleneinstieg ruft `main()` ohne). CS6-Rundenteil in `test_round.py`, CS14 in `test_calendar_state.py`.
+- **Plan selbst** (Namen in §3–§13) unverändert; die Zuordnung oben gilt. spec §5.5 und request-policy §2.7 nennen
+  `<home>upb-sync/` und `UPB Sync` (D147).
+
+### Provisorische Annahmen des Root (Blocker-Regel 2026-11-04)
+
+- D147 Namen mit Projektbedeutung im Kalender (Empfehlung repo-layout §12.2 umgesetzt).
+- D148 `IMT_USER` mit Mindestlänge in `validate-env`.
+- D149 Ausformung der Kalenderrunde (KH0/KH1a ohne Eintrag im Dienststand, Status und Backoff, K1 je Runde,
+  `reconcile_end`).
+
+### Nutzerentscheidungen
+
+Keine neuen. Live L1–L4 gegen den eigenen Radicale bleiben Operatoraufgabe (README „Kalender (CalDAV)“), O21 bleibt
+bis dahin offen; lokal mit Radicale 3.9.0 bestätigt: `current-user-principal` auf `/`, `calendar-home-set`,
+MKCALENDAR 201, PROPFIND `Depth: 1` mit `getetag`, starke ETags auf PUT, Basic über TLS.
+
+### Review-Runden
+
+**Runde 1** (Claude-Ersatzreviewer, Skill `lucas-review`, nach D71/D62, weil Codex bis 2026-11-05 15:30 gesperrt war; Urteil „freigabefähig“; Befunde `.local/agents/reviews/calendar-sync-r1.json`), alle behoben in
+56b8a28, Tests jeweils zuerst (rot auf d105923: 13 failed / 52 passed in `test_acceptance_harness.py`,
+`test_dav.py`, `test_round.py`):
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| F1 | medium | `env-gate` überschrieb Wegwerf-Images nur für vier Dienste; `compose build`, `up -d` und `down --rmi all` bauten und löschten damit den Produktionstag `upb-sync-calendar-sync:local` | `throwaway_overrides` leitet je Dienst mit `build:` (aus `docker compose config`) einen Wegwerf-Tag ab, auch für künftige Dienste; `check_throwaway` bricht vor jedem Build ab, wenn ein gebauter Dienst noch einen Produktionstag hätte. Tests: alle Dienste mit `build:`, Zusatz-Images des Modus `radicale`, Abbruch, neuer Dienst (6 Tests). Folge des Befunds: Die Läufe auf 785ee5e bauten und entfernten `upb-sync-calendar-sync:local`; diesen Tag gab es vor dem Paket nicht (Liste bei Arbeitsbeginn ohne `upb-sync*`), Nutzer-Images waren nicht betroffen |
+| F2 | low | MKCALENDAR nach einem 404 hinter einer Umleitung der Kalender-URL möglich | K1 auf `<home>upb-sync/` muss ohne Umleitung antworten, sonst `dav_discovery_failed`; erst ein 404 auf genau dieser URL erlaubt K2. Test mit Umleitung auf einen 404-Pfad: kein MKCALENDAR |
+| F3 | low | `isdigit()` vor `int()` in `retry_after` und der Statuszeile | nur ASCII-Ziffern (`[0-9]{1,10}` bzw. `[1-5][0-9]{2}`). Tests mit `²`, `١٢`, `٢٠٠`, `2000` |
+| F4 | low | Fremde Namen außerhalb der Pfadregel wurden zum DELETE geplant, von der Policy abgelehnt und lösten ab drei KH4 in jeder Runde aus | `policy.dav_path_valid` (Pfadregel §1.3 allein); solche fremden Ressourcen plant die Runde nicht, sie zählen nicht für KH4; je Runde eine Warnzeile `step=foreign_unremovable` mit `count`. Test: drei solche Namen und ein löschbarer, zwei Runden `complete`, nur der löschbare gelöscht, je Runde eine Warnung mit `count=3` |
+
+Grün: Suite 3085 passed (56b8a28; danach nur Testname und Wortliste geändert), `check` 0, `check-contracts` 0,
+`uv lock --offline --check` 0. Abnahme erneut: `env-gate` auf 56b8a28 54 passed, 0 failed; `radicale` auf 56b8a28
+26 passed, 1 failed: Prüfung C sah den beendeten Container `initialize-storage` aus Prüfung B; das Skript entfernt
+seitdem alle Container von B (480a71d), danach `radicale` auf 480a71d 27 passed, 0 failed. Alle Builds der Läufe
+heißen `upbcsaccept<id>-<dienst>:throwaway`; Liste der Images `upb-sync*`/`panda-sync*` vor und nach den Läufen
+gleich (`panda-sync:local`, drei `panda-sync:ap-*`), keine Volumes `panda_*`/`upb-sync_*` berührt, danach 0
+Container, Volumes, Netze und Images `upbcsaccept*`.
+
+**Runde 2** (Claude-Ersatzreviewer, Skill `lucas-review`, nach D71/D62, weil Codex bis 2026-11-05 15:30 gesperrt
+war; Urteil „freigabefähig“): F1–F4 bestätigt behoben. Der Reviewer wiederholte beide Abnahmemodi: `env-gate`
+54 passed, 0 failed; `radicale` 27 passed, 0 failed; Liste der Nutzer-Images vor und nach den Läufen unverändert.
+Ein Befund:
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| F5 | low | Diese Datei nannte als Reviewer von Runde 1 „Codex“; es war der Claude-Ersatzreviewer nach D71/D62 | Angabe bei Runde 1 berichtigt, Runde 2 mit derselben Angabe (nur Doku) |

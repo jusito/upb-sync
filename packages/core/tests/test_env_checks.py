@@ -1,0 +1,155 @@
+"""CS1, CS20 (plan calendar-sync §3, §3b; D96, D102, D115, D116): one named check per variable.
+
+A check returns None or a fixed rule text; never the value.
+"""
+
+import pytest
+
+from upb_sync_core import env_checks
+from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
+
+VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN', 'VIDEO_MAX_MIB',
+             'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'PANDA_QUELLE', 'PANDA_KURS',
+             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
+VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
+         'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'SYNC_UID': '1000', 'SYNC_GID': '1000', 'PANDA_QUELLE': '', 'PANDA_KURS': '',
+         'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
+
+
+def test_one_named_check_per_variable():
+    assert list(CHECKS) == VARIABLES
+    assert all(callable(c) for c in CHECKS.values())
+    assert failures(VALID, VARIABLES) == []
+
+
+@pytest.mark.parametrize('name, good, bad', [
+    ('IMT_USER', ['abcd', 'synthetic user ü'], ['', 'abc', 'syn\nthetic', 'syn\rthetic', 'syn\x00x', 'syn x']),
+    ('IMT_PASS', ['abcd', 'a$b"c\\d #e\'f g=hü'], ['', 'abc', 'syn\tthetic', 'syn\x85x', 'syn x', 'x\x7fyz']),
+    ('SYNC_SOURCE', ['', 'panda', 'paul', 'uni-web'], ['PANDA', 'all', 'panda ']),
+    ('SYNC_DRY_RUN', ['true', 'false'], ['', 'yes', 'True', '1']),
+    ('VIDEO_MAX_MIB', ['1', '2048'], ['', '0', '-1', '1.5', 'nan', '02048']),
+    ('VIDEO_PRESET', ['', 'veryslow', 'medium'], ['fast', 'VERYSLOW']),
+    ('VIDEO_THREADS', ['', 'auto', '1'], ['2', 'AUTO', '0']),
+    ('SYNC_UID', ['1', '1000', '4294967294'], ['', '0', '-1', '4294967295', 'abc']),
+    ('SYNC_GID', ['1', '1000', '4294967294'], ['', '0', '4294967295']),
+    ('PANDA_QUELLE', [''], ['panda']),
+    ('PANDA_KURS', [''], ['980011']),
+])
+def test_single_variable_rules(name, good, bad):
+    for value in good:
+        assert CHECKS[name]({**VALID, name: value}) is None, (name, value)
+    for value in bad:
+        rule = CHECKS[name]({**VALID, name: value})
+        assert isinstance(rule, str) and rule, (name, value)
+        assert value not in rule or len(value) < 2, (name, value)
+
+
+def test_defaults_of_the_compose_expressions_apply_when_missing():
+    for name in ('SYNC_DRY_RUN', 'VIDEO_MAX_MIB', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
+                 'SYNC_SOURCE', 'PANDA_COURSE', 'PANDA_QUELLE', 'PANDA_KURS'):
+        assert CHECKS[name]({}) is None, name
+    assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
+
+
+def test_panda_course_needs_a_positive_number_and_source_panda():
+    assert CHECKS['PANDA_COURSE']({'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'panda'}) is None
+    for env in ({'PANDA_COURSE': '980011'}, {'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'paul'},
+                {'PANDA_COURSE': '0', 'SYNC_SOURCE': 'panda'}, {'PANDA_COURSE': 'x', 'SYNC_SOURCE': 'panda'}):
+        assert CHECKS['PANDA_COURSE'](env), env
+
+
+DAV_EMPTY = {'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
+
+
+@pytest.mark.parametrize('env', [{}, DAV_EMPTY, {'DAV_SERVER': ''}])
+def test_all_three_dav_empty_or_missing_is_disabled_and_passes(env):
+    assert calendar_disabled(env)
+    assert failures(env, ['DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']) == []
+
+
+@pytest.mark.parametrize('set_, missing', [
+    ({'DAV_USER': 'upb-sync'}, ['DAV_SERVER', 'DAV_PASSWORD']),
+    ({'DAV_SERVER': 'https://dav.example.org/'}, ['DAV_USER', 'DAV_PASSWORD']),
+    ({'DAV_PASSWORD': 'synthetic-dav'}, ['DAV_SERVER', 'DAV_USER']),
+    ({'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}, ['DAV_SERVER']),
+    ({'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync'}, ['DAV_PASSWORD']),
+])
+def test_partly_set_dav_is_an_error_per_missing_variable(set_, missing):
+    env = {**DAV_EMPTY, **set_}
+    assert not calendar_disabled(env)
+    assert [name for name, _ in failures(env, ['DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD'])] == missing
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('https://dav.example.org', DavServer('dav.example.org', 443, '/')),
+    ('https://dav.example.org/', DavServer('dav.example.org', 443, '/')),
+    ('https://DAV.Example.org:8443/radicale', DavServer('dav.example.org', 8443, '/radicale/')),
+    ('https://dav.example.org/a/b/', DavServer('dav.example.org', 443, '/a/b/')),
+    ('https://radicale:5232/', DavServer('radicale', 5232, '/')),
+    ('https://dav.example.org:65535/', DavServer('dav.example.org', 65535, '/')),
+])
+def test_dav_server_valid_forms(value, expected):
+    assert parse_dav_server(value) == expected
+    assert CHECKS['DAV_SERVER']({**VALID, 'DAV_SERVER': value}) is None
+
+
+@pytest.mark.parametrize('value', [
+    'http://dav.example.org/', 'ftp://dav.example.org/', 'dav.example.org', 'https://',
+    'https://192.0.2.10/', 'https://[2001:db8::1]/', 'https://localhost/', 'https://dav.localhost/',
+    'https://user:pw@dav.example.org/', 'https://user@dav.example.org/', 'https://dav.example.org/?a=1',
+    'https://dav.example.org/#x', 'https://dav.example.org:0/', 'https://dav.example.org:65536/',
+    'https://dav.example.org:0443/', 'https://dav.example.org/a/../b/', 'https://dav.example.org//a/',
+    'https://dav.example.org/a/./b/', 'https://dav.example.org/a%2f/', 'https://dav_x.example.org/',
+    'https://-dav.example.org/', 'https://dav.example.org /', 'https://1.2.3.4/', 'https://dav.123/',
+    'https://dav.example.org/a b/',
+])
+def test_dav_server_invalid_forms(value):
+    with pytest.raises(ValueError) as error:
+        parse_dav_server(value)
+    assert value not in str(error.value)
+    rule = CHECKS['DAV_SERVER']({**VALID, 'DAV_SERVER': value})
+    assert rule and (value not in rule or value == 'https://')  # the rule text itself names the scheme
+
+
+@pytest.mark.parametrize('host', ['panda.uni-paderborn.de', 'paul.uni-paderborn.de', 'www.uni-paderborn.de',
+                                  'videos.uni-paderborn.de', 'paul-dsf.uni-paderborn.de', 'dav.uni-paderborn.de',
+                                  'uni-paderborn.de', 'dav.upb.de', 'upb.de', 'www.youtube.com', 'youtube.com',
+                                  'youtu.be', 'rr1.googlevideo.com', 'x.youtu.be'])
+def test_dav_server_never_a_policy_host(host):
+    rule = CHECKS['DAV_SERVER']({**VALID, 'DAV_SERVER': f'https://{host}/'})
+    assert rule == 'must not name a host of PANDA, PAUL, the university web or YouTube'
+    assert host not in rule
+    assert CHECKS['DAV_SERVER']({**VALID, 'DAV_SERVER': 'https://notupb.de/'}) is None
+
+
+@pytest.mark.parametrize('value', ['a', 'upb-sync', 'user.name@example_1', 'x' * 128])
+def test_dav_user_valid(value):
+    assert CHECKS['DAV_USER']({**VALID, 'DAV_USER': value}) is None
+
+
+@pytest.mark.parametrize('value', ['x' * 129, 'user name', 'user/name', 'ü', 'user\n', 'a:b'])
+def test_dav_user_invalid(value):
+    rule = CHECKS['DAV_USER']({**VALID, 'DAV_USER': value})
+    assert rule and value not in rule
+
+
+@pytest.mark.parametrize('value', ['abc', 'syn\nthetic', 'syn\rthetic', 'syn\x00thetic', 'syn thetic'])
+def test_dav_password_invalid(value):
+    assert CHECKS['DAV_PASSWORD']({**VALID, 'DAV_PASSWORD': value})
+
+
+def test_dav_password_special_characters_pass():
+    assert CHECKS['DAV_PASSWORD']({**VALID, 'DAV_PASSWORD': 'a$b"c\\d #e\'f g=hü'}) is None
+
+
+def test_rule_texts_are_fixed_and_english():
+    rules = set()
+    env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x', 'SYNC_DRY_RUN': 'x',
+               'VIDEO_MAX_MIB': 'x', 'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
+               'PANDA_QUELLE': 'x', 'PANDA_KURS': 'x', 'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
+    for name, rule in failures(env_bad, VARIABLES):
+        rules.add(rule)
+        assert rule.isascii() and 'x' not in rule.split(), (name, rule)
+    assert len(failures(env_bad, VARIABLES)) == len(VARIABLES)
+    assert env_checks.has_control('\x1b') and not env_checks.has_control('ü')

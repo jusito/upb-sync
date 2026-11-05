@@ -411,7 +411,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 
 Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen nach Paket 4.
 
-- **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>panda/` auf dem DAV-Server aus
+- **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>upb-sync/` (Name nach D128, D147) auf dem DAV-Server aus
   `DAV_SERVER`. Er enthält je Termin aller gültigen Bestände `course-<id>`, `general-<sem>` und `timetable-<sem>`
   eine Ressource mit einem `VEVENT`. Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
   Jede andere Ressource darin wird gelöscht, nur nach den Regeln unten. Andere Collections des Kontos bleiben
@@ -444,11 +444,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Sperre wird vor jedem DAV-Request freigegeben; ein Sync wartet also nie auf den DAV-Server. Der Dienst schreibt
   nur `state/calendar-sync.json` (Allowlist, eigene Sperre `state/.calendar-sync.lock`), nie `state.json`, `data/`
   oder `submissions/`.
-- **Fehlercodes (D107):** Die Umsetzung trägt in §7.3 eine Gruppe „Kalender“ mit elf neuen Codes ein:
-  `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`,
-  `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`,
-  `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred`. Bis dahin stehen sie nur hier,
-  weil der Katalog in §7.3 gleich dem Code sein muss (EC4).
+- **Fehlercodes (D107):** elf Codes der Gruppe „Kalender“ in §7.3.
 
 ## 6. Betrieb
 
@@ -862,7 +858,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (117 Codes):
+**Fehlerkatalog** (128 Codes):
 
 | Gruppe | Codes |
 |---|---|
@@ -878,6 +874,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown` |
 | Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
+| Kalender | `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`, `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`, `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred` |
 
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),

@@ -1,14 +1,15 @@
-"""Credentials from the secret file `uni_credentials` (plan A-3).
+"""Credentials of the one IMT account for PANDA and PAUL.
 
-One IMT account for PANDA and PAUL. UTF-8, lines `user=…` and
-`password=…`; empty lines and `#` comments are allowed. Both values go
-into the SecretRegister immediately. `repr` and `str` show no values.
+Two formats: `file` (plan A-3), a UTF-8 file with lines `user=…` and `password=…` (empty lines and `#` comments
+allowed), and `env` (D114), the variables `IMT_USER` and `IMT_PASS`. Both values go into the SecretRegister
+immediately. `repr` and `str` show no values.
 """
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
+from upb_sync_core import env_checks
 from upb_sync_core.secret.register import SecretRegister, SecretTooShort
 
 DEFAULT_PATH = "/run/secrets/uni_credentials"
@@ -30,9 +31,9 @@ class Credentials:
     __str__ = __repr__
 
 
-def load(path: str | Path, register: SecretRegister, *, format: str = "file") -> Credentials:
-    if format == "operator-env":
-        return load_operator_env(path, register)
+def load(path: str | Path, register: SecretRegister, *, format: str = "file", environ=None) -> Credentials:
+    if format == "env":
+        return load_env_credentials(os.environ if environ is None else environ, register)
     if format != "file":
         raise CredentialsMissing
     try:
@@ -67,41 +68,18 @@ def _register(values, register):
     return Credentials(user=values["user"], user_password=values["password"])
 
 
+def load_env_credentials(environ, register: SecretRegister) -> Credentials:
+    """`SYNC_CREDENTIALS_FORMAT=env` (D113, D114): `IMT_USER` and `IMT_PASS` as Compose passed them in.
 
-def load_operator_env(path: str | Path, register: SecretRegister) -> Credentials:
-    """Only two strictly quoted IMT lines; no general dotenv parsing."""
+    Quotes and escapes of the `.env` were resolved by Compose; this loader interprets nothing. Empty values and
+    control characters are invalid. Both values go into the register and are then removed from `environ`
+    (against accidental inheritance; `/proc/<pid>/environ` keeps them, accepted in D114).
+    """
+    values = {"user": environ.get("IMT_USER", ""), "password": environ.get("IMT_PASS", "")}
     try:
-        with open(path, "rb") as file:
-            unparsed = file.read(64 * 1024 + 1)
-        if len(unparsed) > 64 * 1024:
+        if any(rule is not None for rule in (env_checks.imt_user(environ), env_checks.imt_pass(environ))):
             raise CredentialsMissing
-        text = unparsed.decode("utf-8")
-    except (OSError, UnicodeDecodeError):
-        raise CredentialsMissing from None
-    values = {}
-    for line in text.split("\n"):
-        candidate = re.match(r"(?:export[ \t]+)?(IMT_USER|IMT_PASS)(?:[ \t]*=|[ \t]|$)", line.lstrip())
-        if candidate is None:
-            continue
-        name = candidate[1]
-        if name in values or not line.startswith(name+'='):
-            raise CredentialsMissing
-        val = line[len(name)+1:]
-        if len(val) < 2 or val[0] != '"' or val[-1] != '"':
-            raise CredentialsMissing
-        inner, output, i = val[1:-1], [], 0
-        while i < len(inner):
-            chars = inner[i]
-            if chars in ('\\', '$'):
-                i += 1
-                if i == len(inner) or inner[i] not in (('\\', '"') if chars == '\\' else ('$',)):
-                    raise CredentialsMissing
-                chars = inner[i]
-            elif chars == '"' or chars in '\r\n\v\f\x85\u2028\u2029':
-                raise CredentialsMissing
-            output.append(chars)
-            i += 1
-        values[name] = ''.join(output)
-    if set(values) != {'IMT_USER', 'IMT_PASS'}:
-        raise CredentialsMissing
-    return _register({'user': values['IMT_USER'], 'password': values['IMT_PASS']}, register)
+        return _register(values, register)
+    finally:
+        for name in ("IMT_USER", "IMT_PASS"):
+            environ.pop(name, None)

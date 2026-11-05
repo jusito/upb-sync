@@ -9,7 +9,6 @@ reloads a discarded original.
 
 import copy
 import os
-import re
 import signal
 import sys
 import threading
@@ -18,7 +17,7 @@ import warnings
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from upb_sync_core import build_info, run
+from upb_sync_core import build_info, env_checks, run
 from upb_sync_core.storage import lock, migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import Storage, PathInvalid
@@ -568,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
-    if argv or re.fullmatch(r"[1-9][0-9]*", os.environ.get("VIDEO_MAX_MIB", "2048")) is None:
+    if argv or env_checks.failures(os.environ, ("VIDEO_MAX_MIB",)):
         message.event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
     if run.old_mount_present():  # old override mount target (D131): stop before lock and log

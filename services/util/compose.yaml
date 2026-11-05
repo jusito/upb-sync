@@ -1,8 +1,44 @@
-# UPB Sync: richtet die Ablage-Wurzeln ein (One-shot, root, ohne Netz); Image upb-sync-util.
+# UPB Sync: prüft die .env (validate-env) und richtet die Ablage-Wurzeln ein (One-shot, ohne Netz); Image upb-sync-util.
 # Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/util/compose.yaml`.
 name: upb-sync
 
 services:
+  # Prüft jede Variable der .env einzeln vor jedem Start; ohne Netz, Volumes und Secrets (D115, D116).
+  # Jede Variable mit demselben Ausdruck wie im nutzenden Dienst (plan calendar-sync §3a).
+  validate-env:
+    build:
+      context: ../..
+      dockerfile: services/util/Dockerfile
+      target: runtime
+    image: upb-sync-util:local
+    pull_policy: build
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    entrypoint: [validate-env]
+    environment:
+      IMT_USER: "${IMT_USER:-}"
+      IMT_PASS: "${IMT_PASS:-}"
+      SYNC_SOURCE: "${SYNC_SOURCE:-}"
+      PANDA_COURSE: "${PANDA_COURSE:-}"
+      SYNC_DRY_RUN: "${SYNC_DRY_RUN:-false}"
+      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
+      VIDEO_PRESET: "${VIDEO_PRESET:-veryslow}"
+      VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
+      SYNC_UID: "${SYNC_UID:-1000}"
+      SYNC_GID: "${SYNC_GID:-1000}"
+      # nur erkennen, nie verwenden (D77): validate-env meldet sie wie upb-sync-start
+      PANDA_QUELLE: "${PANDA_QUELLE:-}"
+      PANDA_KURS: "${PANDA_KURS:-}"
+      DAV_SERVER: "${DAV_SERVER:-}"
+      DAV_USER: "${DAV_USER:-}"
+      DAV_PASSWORD: "${DAV_PASSWORD:-}"
+
   initialize-storage:
     build:
       context: ../..
@@ -22,6 +58,9 @@ services:
     cap_add:
       - CHOWN
     entrypoint: [initialize-storage]
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
     command: [--uid, "${SYNC_UID:-1000}", --gid, "${SYNC_GID:-1000}"]
     volumes:
       - type: volume

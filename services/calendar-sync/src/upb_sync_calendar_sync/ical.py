@@ -1,0 +1,212 @@
+"""Event → one VCALENDAR with one VEVENT (plan calendar-sync §5; D99, D104; RFC 5545, RFC 4791 §4.1).
+
+Serialized by hand, deterministic up to DTSTAMP and LAST-MODIFIED. Text comes only from fields the sync
+wrote under its register and with the link rule (`title`, `location`, `url`, manifest names and URLs) and from
+fixed German labels (D89); never from `raw_text`, `related` or source IDs.
+"""
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+
+from upb_sync_core.events.model import Date, Event, EventType, Source, TimePoint, Unknown
+from upb_sync_core.events.times import BERLIN
+from upb_sync_core.output import links
+from upb_sync_core.secret.register import SecretRegister
+
+DOMAIN = "upb-sync-calendar-v1"  # D104 hash domain, project name after D128 (D147)
+UID_SUFFIX = "@upb-sync"
+PRODID = "-//upb-sync//calendar-sync//EN"
+MAX_BODY = 64 * 1024
+TZID = "Europe/Berlin"
+# EU rule since 1996: DAYLIGHT from the last Sunday in March 02:00 (+0100 → +0200), STANDARD from the last
+# Sunday in October 03:00 (+0200 → +0100).
+VTIMEZONE = (
+    "BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\n"
+    "BEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\n"
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\n"
+    "BEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\n"
+    "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\n"
+    "END:VTIMEZONE\r\n"
+)
+TYPES = {
+    EventType.SUBMISSION: "Abgabe", EventType.OPENS: "Öffnet", EventType.CLOSES: "Schließt",
+    EventType.CUTOFF: "Letzte Abgabemöglichkeit", EventType.START: "Beginn", EventType.EXAM: "Prüfung",
+    EventType.COURSE_EVENT: "Veranstaltung", EventType.REGISTRATION: "Anmeldung",
+    EventType.DEREGISTRATION: "Abmeldung", EventType.LECTURE_PERIOD: "Vorlesungszeit",
+    EventType.SEMESTER: "Semester", EventType.OTHER: "Sonstiges", EventType.GRADING_OPENS: "Bewertung öffnet",
+    EventType.GRADING_CLOSES: "Bewertung schließt", EventType.LECTURE_FREE: "Vorlesungsfrei",
+}
+SOURCES = {Source.PANDA: "PANDA", Source.PAUL: "PAUL", Source.UNI_WEB: "Uni-Web", Source.RULES: "Regel (unverbindlich)"}
+CAVEATS = {"cutoff-date-unclear": "Stichtag unklar", "id-provisional": "ID vorläufig"}
+_COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
+_STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str  # resource name `<32 hex>.ics`
+    key: str
+    body: bytes
+    sha256: str
+
+
+def item_name(key: str, event_id: str) -> str:
+    """32 lowercase hex digits; unique per calendar because IDs are only unique per inventory (D104)."""
+    return hashlib.sha256(f"{DOMAIN}\0{key}\0{event_id}".encode("utf-8")).hexdigest()[:32]
+
+
+def content_sha256(body: bytes) -> str:
+    """SHA-256 of the body without DTSTAMP and LAST-MODIFIED (plan §6.4)."""
+    return hashlib.sha256(_STAMP.sub(b"", body)).hexdigest()
+
+
+def escape(text: str) -> str:
+    """RFC 5545 §3.3.11 TEXT; CR and LF become `\\n`."""
+    text = text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+    return text.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+
+
+def fold(line: str) -> str:
+    """At most 75 octets per line, never inside a UTF-8 character (RFC 5545 §3.1)."""
+    out, current, size = [], "", 0
+    for char in line:
+        width = len(char.encode("utf-8"))
+        if size + width > 75:
+            out.append(current)
+            current, size = " ", 1
+        current += char
+        size += width
+    out.append(current)
+    return "\r\n".join(out) + "\r\n"
+
+
+def _last_sunday(year: int, month: int) -> date:
+    day = date(year, month + 1, 1) - timedelta(days=1) if month < 12 else date(year, 12, 31)
+    return day - timedelta(days=(day.weekday() + 1) % 7)
+
+
+def rule_offset(local: datetime) -> timedelta:
+    """Offset the fixed VTIMEZONE gives a naive local time; a doubled hour means the first occurrence."""
+    year = local.year
+    begin = datetime.combine(_last_sunday(year, 3), datetime.min.time()).replace(hour=3)
+    end = datetime.combine(_last_sunday(year, 10), datetime.min.time()).replace(hour=3)
+    return timedelta(hours=2) if begin <= local < end else timedelta(hours=1)
+
+
+def _date_time(dt: datetime) -> str:
+    """Local time with TZID when the fixed VTIMEZONE means the same instant, otherwise UTC (before 1996, or the
+    second occurrence of a doubled hour)."""
+    local = dt.astimezone(BERLIN).replace(tzinfo=None, fold=0)
+    if local - rule_offset(local) == dt.astimezone(UTC).replace(tzinfo=None):
+        return f";TZID={TZID}:{local:%Y%m%dT%H%M%S}"
+    return f":{dt.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+
+
+@dataclass(frozen=True)
+class Names:
+    """Names and links from the manifest (state.json `manifest`); only the parts the calendar uses."""
+
+    courses: dict  # id → {"path", "url"}
+    activities: dict  # id → {"url"}
+
+    def course_name(self, course_id) -> str | None:
+        entry = self.courses.get(str(course_id)) if course_id is not None else None
+        return entry["path"].rsplit("/", 1)[-1] if entry else None
+
+
+def _url(event: Event, names: Names, register: SecretRegister) -> str | None:
+    candidates = [event.url]
+    if event.activity is not None:
+        candidates.append((names.activities.get(str(event.activity)) or {}).get("url"))
+    if event.course is not None:
+        candidates.append((names.courses.get(str(event.course)) or {}).get("url"))
+    for url in candidates:
+        if url:
+            return url if links.canonical(url, register) == url else None
+    return None
+
+
+def _course_id(key: str, event: Event) -> int | None:
+    m = _COURSE_KEY.fullmatch(key)
+    return int(m.group(1)) if m else event.course
+
+
+def body(key: str, event: Event, names: Names, register: SecretRegister, now: datetime) -> bytes | None:
+    """The resource body, or None when the event has no point in time (`unknown`) or exceeds 64 KiB."""
+    if isinstance(event.time, Unknown):
+        return None
+    name = item_name(key, event.id)
+    course = _course_id(key, event)
+    course_name = names.course_name(course)
+    summary = f"{course_name}: {event.title}" if _COURSE_KEY.fullmatch(key) and course_name else event.title
+    if key.startswith("general-"):
+        category = "Allgemein"
+    elif key.startswith("timetable-"):
+        category = "Stundenplan"
+    else:
+        category = course_name or f"Kurs {course}"
+    url = _url(event, names, register)
+    stamp = f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+    lines = ["BEGIN:VEVENT", f"UID:{name}{UID_SUFFIX}", f"DTSTAMP:{stamp}", f"LAST-MODIFIED:{stamp}"]
+    time = event.time
+    if isinstance(time, TimePoint):
+        lines.append(f"DTSTART{_date_time(time.start)}")
+        if time.finish is not None and time.finish.astimezone(UTC) > time.start.astimezone(UTC):
+            lines.append(f"DTEND{_date_time(time.finish)}")
+    else:
+        assert isinstance(time, Date)
+        lines.append(f"DTSTART;VALUE=DATE:{time.start:%Y%m%d}")
+        lines.append(f"DTEND;VALUE=DATE:{time.finish + timedelta(days=1):%Y%m%d}")
+    lines.append(f"SUMMARY:{escape(summary)}")
+    lines.append(f"CATEGORIES:{escape(category)}")
+    if event.location:
+        lines.append(f"LOCATION:{escape(event.location)}")
+    if url:
+        lines.append(f"URL:{url}")
+    description = [f"Art: {TYPES[event.type]}"]
+    if course_name:
+        description.append(f"Kurs: {course_name}")
+    description.append(f"Quelle: {SOURCES[event.source]}")
+    description += [f"Vorbehalt: {CAVEATS[c]}" for c in sorted(event.caveats)]
+    if isinstance(time, TimePoint) and time.ambiguous:
+        description.append("Hinweis: Uhrzeit in der Zeitumstellung mehrdeutig")
+    if url:
+        description.append(f"Link: {url}")
+    lines.append(f"DESCRIPTION:{escape(chr(10).join(description))}")
+    if not event.binding:
+        lines.append("STATUS:TENTATIVE")
+    if isinstance(time, Date):
+        lines.append("TRANSP:TRANSPARENT")
+    lines.append("END:VEVENT")
+    text = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + fold(f"PRODID:{PRODID}") + "CALSCALE:GREGORIAN\r\n" + VTIMEZONE
+            + "".join(fold(line) for line in lines) + "END:VCALENDAR\r\n")
+    payload = text.encode("utf-8")
+    return payload if len(payload) <= MAX_BODY else None
+
+
+class SecretInBody(Exception):
+    """The body contains a registered secret: no PUT (`secret_in_output`, plan §5)."""
+
+
+def item(key: str, event: Event, names: Names, register: SecretRegister, now: datetime) -> Item | None:
+    """None: skipped (`items_skipped`); SecretInBody: never sent."""
+    payload = body(key, event, names, register, now)
+    if payload is None:
+        return None
+    if register.contains(payload):
+        raise SecretInBody
+    return Item(item_name(key, event.id) + ".ics", key, payload, content_sha256(payload))
+
+
+def mkcalendar_body(displayname: str) -> bytes:
+    """Fixed K2 body (plan §4 item 4): display name, VEVENT only, the Europe/Berlin VTIMEZONE."""
+    timezone = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:" + PRODID + "\r\n" + VTIMEZONE + "END:VCALENDAR\r\n"
+    timezone = timezone.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop>'
+            f'<D:displayname>{displayname}</D:displayname>'
+            '<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>'
+            f'<C:calendar-timezone>{timezone}</C:calendar-timezone>'
+            '</D:prop></D:set></C:mkcalendar>\n').encode("utf-8")
