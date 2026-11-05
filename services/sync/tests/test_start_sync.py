@@ -70,24 +70,47 @@ def test_empty_old_variables_are_allowed_ec5(monkeypatch):
     assert called == [('upb-sync', ['upb-sync'])]
 
 
+def test_new_environment_names_select_with_the_same_defaults():
+    """Plan repo-layout RL12 (D129, D133)."""
+    start = load()
+    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'SYNC_DRY_RUN': 'true', 'VIDEO_MAX_MIB': '512'}
+    assert start.arguments([], env) == ['--source', 'panda', '--course', '980011', '--dry-run']
+    assert start.arguments([], {'SYNC_DRY_RUN': 'false'}) == []
+    for env in ({'SYNC_SOURCE': 'bad'}, {'SYNC_DRY_RUN': 'yes'}, {'VIDEO_MAX_MIB': '0'}):
+        with pytest.raises(ValueError):
+            start.arguments([], env)
 
-def test_old_environment_names_change_nothing():
+
+def test_old_environment_names_change_nothing(monkeypatch):
     """Plan repo-layout RL12 (D133): neither read nor recognized; the default of the new name applies, no exit 4."""
     start = load()
     old = {'PANDA_SOURCE': 'bad', 'PANDA_DRY_RUN': 'true', 'PANDA_VIDEO_MAX_MIB': '0'}  # rl8: old-env-name
-    assert start.arguments([], old) == [] and start.renamed_environment(old) == []
+    assert start.arguments([], old) == []
+    for name, val in old.items():
+        monkeypatch.setenv(name, val)
+    called = []
+    monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
+    start.main([])
+    assert called == [('upb-sync', ['upb-sync'])]
 
 
 @pytest.mark.parametrize('args, code', [(['--source', 'panda', '--course', '1'], 4), (['--help'], 0)])
 def test_old_mount_path_through_the_start_adapter(tmp_path, args, code):
     """Plan repo-layout §9.3 (RL13): upb-sync-start execs the CLI, which stops with old_mount_path; --help stays."""
-    import os, subprocess, sys
-    old, driver = tmp_path / 'old-mount', tmp_path / 'upb-sync'
+    import os
+    import subprocess
+    import sys
+
+    old = tmp_path / 'old-mount'
     old.mkdir()
-    driver.write_text(f"#!{sys.executable}\nimport sys, pathlib, upb_sync_core.run as run\nrun.OLD_MOUNT_PATH = "
-                      f"pathlib.Path({str(old)!r})\nfrom upb_sync.cli import main\nsys.exit(main())\n")
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    driver = bin_dir / 'upb-sync'
+    driver.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\nimport upb_sync_core.run as run\n"
+                      f"run.OLD_MOUNT_PATH = Path({str(old)!r})\nfrom upb_sync.cli import main\nsys.exit(main())\n")
     driver.chmod(0o755)
-    env = {**os.environ, 'PATH': f"{tmp_path}{os.pathsep}{os.environ['PATH']}", 'SYNC_ROOT': str(tmp_path)}
+    env = {**os.environ, 'PATH': f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+           'SYNC_ROOT': str(tmp_path)}
     result = subprocess.run([sys.executable, str(SYNC_SCRIPTS / 'start_sync.py'), *args], env=env,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == code

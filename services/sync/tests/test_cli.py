@@ -409,8 +409,6 @@ def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
 OLD_SUBMISSIONS = "abgaben"
 
 
-
-
 def test_help_is_english_ec6():
     """Plan english-contracts EC6 (D80)."""
     result = _cli("--help")
