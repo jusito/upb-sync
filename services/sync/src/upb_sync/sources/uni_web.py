@@ -28,7 +28,7 @@ NET_ERROR=(NetError,ResponseTooLarge,ReplyWithheld,PolicyRejected,UnicodeError)
 
 @dataclass(frozen=True)
 class UniWebRaw:
-    cal_events: str | None
+    events: str | None
     deadlines: str | None
 
 
@@ -102,18 +102,18 @@ def _rule_events(u,files,boundaries,lectures,now,new_exams):
             k,d=_file(u,sem);files[k]=d
         d=files[key]
         if d.inventory.status=='locked':continue
-        exams=new_exams.get(sem,tuple(t for t in d.inventory.cal_events if t.subsources=={Subsource.PAUL_EXAMS}))
+        exams=new_exams.get(sem,tuple(t for t in d.inventory.events if t.subsources=={Subsource.PAUL_EXAMS}))
         exam_data=tuple((t.id.removeprefix('paul:exam:'),t.time.start.date() if isinstance(t.time,TimePoint) else t.time.start) for t in exams if not isinstance(t.time,Unknown))
         references={'semester.begin':boundary.begin,'semester.end':boundary.finish}
         if sem in lectures:references['lecture-period.begin']=date.fromisoformat(lectures[sem]['begin'])
         try:
             raw=calculate(file,sem,references=references,exams=exam_data)
-            cal_events=[]
+            events=[]
             for r in raw:
                 time=_time(datetime.combine(r.begin,r.time_start),datetime.combine(r.finish,r.time_end)) if r.time_start else Date(r.begin,r.finish)
-                cal_events.append(Event(ids.rule(sem,r.rule_id,r.exam),Source.RULES,frozenset({Subsource.RULES}),EventType(r.type),r.title,time,False,Attribution.OPEN,now,
+                events.append(Event(ids.rule(sem,r.rule_id,r.exam),Source.RULES,frozenset({Subsource.RULES}),EventType(r.type),r.title,time,False,Attribution.OPEN,now,
                     caveats=frozenset({Caveat(r.caveats)}) if r.caveats else frozenset(),scope=r.scope))
-            result[key]=tuple(cal_events);coverage.add(key)
+            result[key]=tuple(events);coverage.add(key)
             areas.append(Area('rules:'+sem,AreaStatus.COMPLETE))
         except (ReferenceMissing,ValueError):
             warnings.append(ErrorCode.RULE_REFERENCE_MISSING);areas.append(Area('rules:'+sem,AreaStatus.INCOMPLETE,ErrorCode.RULE_REFERENCE_MISSING))
@@ -122,8 +122,8 @@ def _rule_events(u,files,boundaries,lectures,now,new_exams):
 
 def _plan_rules(u,files,boundaries,lectures,now,exams):
     new,covered,areas,warnings,file=_rule_events(u,files,boundaries,lectures,now,exams)
-    for key,cal_events in new.items():
-        d=files[key];files[key]=replace(d,new=(*d.new,*cal_events),coverage={**d.coverage,Subsource.RULES:WHOLE})
+    for key,events in new.items():
+        d=files[key];files[key]=replace(d,new=(*d.new,*events),coverage={**d.coverage,Subsource.RULES:WHOLE})
     return covered,areas,warnings,file
 
 
@@ -131,8 +131,8 @@ def prepare_uni_web(environment,unparsed,*,now):
     state=state_module.load(environment.storage);files={};areas=[];warnings=[];full=set();fetches={};metrics={};bq={}
     boundaries=_boundaries(state);lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})
     try:
-        if unparsed.cal_events is None:raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
-        lines=read_events(unparsed.cal_events);boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
+        if unparsed.events is None:raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
+        lines=read_events(unparsed.events);boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
         lectures={name(z.kind,z.year):{'begin':z.begin.isoformat(),'end':z.finish.isoformat()} for z in lines if z.label=='lecture-period'}
         for z in lines:
             sem=name(z.kind,z.year);key='general-'+sem
@@ -177,8 +177,8 @@ def _write(environment,plan,state,*,complete,delete):
     try:
         for key,d in plan.files.items():
             if d.inventory.status=='locked':continue
-            together=merge(d.inventory.cal_events,d.new,{h:a for h,a in d.coverage.items() if h in delete})
-            write(environment.storage,environment.register,key,d.path,together.cal_events)
+            together=merge(d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete})
+            write(environment.storage,environment.register,key,d.path,together.events)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source=plan.name,error=ErrorCode.INTERNAL_ERROR,location='upb_sync.sources.uni_web:_write')
         return [*areas,Area(plan.name+':write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]

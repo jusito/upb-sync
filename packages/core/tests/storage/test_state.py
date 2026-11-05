@@ -383,3 +383,18 @@ def test_written_keys_are_the_english_schema(environment):
         "course", "cmid", "copies", "since"}
     state.save(storage, state.load(storage))
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("key, ok", [("4" * 64, True), (None, True), ("x", False), (7, False)])
+def test_track_content_key_is_a_digest(environment, key, ok):
+    """F10 (D152): a track may carry `content_key`, only as a SHA-256 digest."""
+    _, _, storage = environment
+    track = {"format_id": "137", "size": 3, "etag": None, "last_modified": None, "source_identity": "3" * 64,
+             "content_key": key}
+    if not ok:
+        with pytest.raises(ValueError):
+            state.FileEntry('youtube/AbCdEfGhIj0', None, 3, None, '0'*64, 'data/v.mp4', True, [track])
+        return
+    e = state.FileEntry('youtube/AbCdEfGhIj0', None, 3, None, '0'*64, 'data/v.mp4', True, [track])
+    state.save(storage, state.State(files=[e]))
+    assert state.load(storage).files[0] == e

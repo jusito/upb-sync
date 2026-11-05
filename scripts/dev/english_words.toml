@@ -1693,6 +1693,7 @@ words = [
     "admitted", "image", "takes",
     "classify", "dot", "keyword", "rpartition", "sets", "unmapped", "where",
     "across", "bounded", "moodle", "whitespace",
+    "clen", "lmt",
     "intentional", "skipped",
     "assert", "driver", "ending", "getsignal", "ign", "ignored", "marked", "paused", "regular", "signum", "slow", "stopped", "touch",
     "fired", "installing", "passes",

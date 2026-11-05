@@ -41,10 +41,10 @@ def unknown(raw_text):
     return Unknown(raw_text)
 
 
-def sort_key(cal_event):
+def sort_key(event):
     from upb_sync_core.events.model import Date, Unknown
-    when = cal_event.time
+    when = event.time
     if isinstance(when, Unknown):
-        return (1, datetime.max.replace(tzinfo=UTC), cal_event.id)
+        return (1, datetime.max.replace(tzinfo=UTC), event.id)
     start = datetime.combine(when.start, time(), BERLIN) if isinstance(when, Date) else when.start
-    return (0, start.astimezone(UTC), cal_event.id)
+    return (0, start.astimezone(UTC), event.id)

@@ -124,3 +124,20 @@ def test_removed_links_lines_and_labels():
     text = markdown(html, SecretRegister())
     assert 'PAUL-Anmeldung öffnen' in text and '[Link entfernt]' not in text
     assert '- bleibt' in text and '- \n' not in text and text.count('\n- ') <= 1
+
+
+def test_general_events_md_like_course_without_activity():
+    """D91: events.md of general/ like §6.4, title with the semester, no activity column; no events → no file."""
+    fetched = datetime(2026, 10, 27, tzinfo=UTC)
+    rows = [Event('uni-web:WS2026-27:lecture-period', Source.UNI_WEB, frozenset({Subsource.UNI_WEB}),
+                  EventType.LECTURE_PERIOD, 'Vorlesungszeit | WS', Date(date(2026, 10, 12), date(2027, 2, 5)), True,
+                  Attribution.OPEN, fetched),
+            Event('rules:WS2026-27:lv-phase-1', Source.RULES, frozenset({Subsource.RULES}), EventType.REGISTRATION,
+                  'Anmeldung', TimePoint(datetime(2026, 11, 10, 23, 59, tzinfo=BERLIN)), False, Attribution.OPEN,
+                  fetched, scope='general')]
+    text = views.general_events_md('WS2026-27', rows)
+    assert text.splitlines() == [
+        '# Termine – Allgemein WS2026-27', '', '| Wann | Was | Art |', '|---|---|---|',
+        '| 12.10.2026–05.02.2027 | Vorlesungszeit \\| WS | Vorlesungszeit |',
+        '| Di, 10.11.2026, 23:59 (unverbindlich) | Anmeldung | Anmeldung |']
+    assert views.general_events_md('WS2026-27', []) is None

@@ -391,15 +391,15 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     assert pilot_progress is None
     progress = load(u.storage).fetches['panda-month-view']
     foreign = folder(u,'courses',980013)/'events.json'
-    cal_events = json.loads(foreign.read_text())['events']
-    assert any(t['id'] == 'panda:event:93008881' for t in cal_events)
+    events = json.loads(foreign.read_text())['events']
+    assert any(t['id'] == 'panda:event:93008881' for t in events)
     # A fresh full run is the independent inventory/source ID check.
     control = tmp_path/'kontrolle'
     for name in ('data','state','submissions'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
     assert exit_code(PandaSource(now=now).sync(fresh)) == 0
     control_events = json.loads((folder(fresh,'courses',980013)/'events.json').read_text())['events']
-    assert cal_events == control_events
+    assert events == control_events
     assert load(fresh.storage).fetches['panda-month-view'] == progress
     # A later pilot must not change an existing global progress either.
     assert exit_code(PandaSource(course=980011, now=datetime(2026,11,20,10,tzinfo=UTC)).sync(fresh_run(u,net))) == 0
