@@ -2361,39 +2361,8 @@ TargetReadOnly = "DestinationReadOnly"
 target_read_only = "destination_read_only"
 test_error_closing_redirect_also_closes_target = "test_error_closing_redirect_also_closes_destination"
 
-[keep]
-# Stay German: the name is serialized as a data key (external contract).
-# `proposal` is the English name for the later key migration.
-dateien = { proposal = "files", reason = "state.json: State field, serialized via dataclasses.asdict" }
-teile = { proposal = "parts", reason = "state.json: State field, serialized via dataclasses.asdict" }
-kurse = { proposal = "courses", reason = "state.json: State field, serialized via dataclasses.asdict" }
-abrufe = { proposal = "fetches", reason = "state.json: State field, serialized via dataclasses.asdict" }
-zurueckgestellt = { proposal = "deferred", reason = "state.json: State field, serialized via dataclasses.asdict" }
-laeufe = { proposal = "runs", reason = "state.json: State field, serialized via dataclasses.asdict" }
-quellpfad = { proposal = "source_path", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-groesse = { proposal = "size", reason = "state.json: DateiEintrag field, asdict and replace(**version dict)" }
-lokaler_pfad = { proposal = "local_path", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-kodiert = { proposal = "encoded", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-spuren = { proposal = "tracks", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-quellidentitaet = { proposal = "source_identity", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-quellinhalt_sha256 = { proposal = "source_content_sha256", reason = "state.json: DateiEintrag field, asdict and DateiEintrag(**json)" }
-zeit = { proposal = "time", reason = "state.json Lauf field (asdict) and termine.json Termin field (dataclasses.fields)" }
-quelle = { proposal = "source", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-herkunft = { proposal = "origin", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-typ = { proposal = "type", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-titel = { proposal = "title", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-verbindlich = { proposal = "binding", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-zuordnung = { proposal = "attribution", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-abgerufen = { proposal = "fetched", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-vorbehalt = { proposal = "caveat", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-geltungsbereich = { proposal = "scope", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-ort = { proposal = "location", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-kurs = { proposal = "course", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-lv_nummer = { proposal = "lv_number", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-aktivitaet = { proposal = "activity", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-bezug = { proposal = "reference", reason = "termine.json: Termin field, serialized via dataclasses.fields" }
-kodierung = { proposal = "encoding", reason = "state.json: State field, serialized via dataclasses.asdict" }
-kodiermeldungen = { proposal = "encoding_reports", reason = "state.json: State field, serialized via dataclasses.asdict" }
+# [keep] (serialized German data keys) is empty since package readability: state.json, events.json and the
+# rule file use English keys (plan readability §3); old names stay only in the migration code.
 
 # Explicit literal rewrites (old file path as key) where a string is a code reference
 # that no generic rule covers.

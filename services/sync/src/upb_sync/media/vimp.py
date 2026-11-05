@@ -47,8 +47,8 @@ def _register(url, register):
 def prepare(link, environment):
     if link.cmid is None:
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_cmid")
-    environment.log.event(step="vimp_embed", ids=[link.kurs, link.cmid])
-    with environment.client.send("GET", link.url, kurs=link.kurs) as a:
+    environment.log.event(step="vimp_embed", ids=[link.course, link.cmid])
+    with environment.client.send("GET", link.url, course=link.course) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_embed_status")
         text = a.content(2 * 1024 * 1024).decode("utf-8", "replace")
@@ -103,10 +103,10 @@ def prepare(link, environment):
         defective = True
     if defective:  # no chained parser exception with reply text/source values
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step=step)
-    environment.context.remember_link(v2, Origin("V1", link.kurs))
-    environment.context.remember_link(v3, Origin("V1", link.kurs))
-    environment.log.event(step="vimp_playercomm_fetch", ids=[link.kurs, link.cmid])
-    with environment.client.send("GET", v2, kurs=link.kurs) as a:
+    environment.context.remember_link(v2, Origin("V1", link.course))
+    environment.context.remember_link(v3, Origin("V1", link.course))
+    environment.log.event(step="vimp_playercomm_fetch", ids=[link.course, link.cmid])
+    with environment.client.send("GET", v2, course=link.course) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_playercomm_status")
     return v3, duration

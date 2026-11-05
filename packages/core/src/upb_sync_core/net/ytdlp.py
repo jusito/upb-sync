@@ -125,7 +125,7 @@ class PolicyRH(RequestHandler):
                     old.close()
                 if not isinstance(reply, Reply):
                     reply = None
-                    raise RequestError("redirect_abgelehnt")
+                    raise RequestError("redirect_rejected")
             self.y2 |= reply.rule == "Y2"
             k = {k: v for k, v in reply.head.items() if k.lower() not in ("content-encoding", "content-length")}
             response = Response(io.BytesIO(reply.content(8 * 1024 * 1024)), reply.url, k, status=reply.status)
@@ -139,7 +139,7 @@ class PolicyRH(RequestHandler):
                 reply.close()
             _TRANSPORT.reset(token)
         if error:
-            raise RequestError("policy_oder_netz") from None
+            raise RequestError("policy_or_net") from None
 
 
 # No free parameters: extraction only, never downloader/postprocessor/JS/plugins.

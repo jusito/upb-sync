@@ -64,7 +64,7 @@ def read_paul(environment,state,*,now):
                 if listings[sem] is not None:
                     chosen=[o for o in semester_choice(listings[sem]) if o.chosen]
                     if len(chosen)!=1 or name(chosen[0].kind,chosen[0].year)!=sem:
-                        listings[sem]=None;error['paul:pruefungen:'+sem]=ErrorCode.PAUL_EXAMS_UNKNOWN
+                        listings[sem]=None;error['paul:exams:'+sem]=ErrorCode.PAUL_EXAMS_UNKNOWN
             except (*NET_ERROR,PaulPageError):listings[sem]=None
         if current not in listings:listings[current]=None
     except (*NET_ERROR,PaulPageError):listings[current]=None
@@ -75,7 +75,7 @@ def read_paul(environment,state,*,now):
         form=export_form(text);warnings.extend(form.warnings)
     except (*NET_ERROR,PaulPageError):form=None
     for month in destination_months:
-        key='paul:sitzungen:%04d-%02d'%month
+        key='paul:sessions:%04d-%02d'%month
         if form is None or month not in form.months:
             months[month]=None;error[key]=ErrorCode.PAUL_MONTH_MISSING if form else ErrorCode.PAUL_PAGE_UNKNOWN
             continue
@@ -106,54 +106,54 @@ def _courses(environment,sem,lv):
 
 def prepare_paul(environment,unparsed,*,now):
     state=state_module.load(environment.storage);boundaries=_boundaries(state)
-    dateien={};areas=[];warnings=list(unparsed.warnings);full=set();abrufe={};metrics={};bq={};new_exams={}
+    files={};areas=[];warnings=list(unparsed.warnings);full=set();fetches={};metrics={};bq={};new_exams={}
     if not any(g.begin<=now.astimezone(BERLIN).date()<=g.finish for g in boundaries):warnings.append(ErrorCode.SEMESTER_BOUNDARIES_FALLBACK)
     for sem,text in sorted(unparsed.exams.items()):
-        key,d=_file(environment,sem);dateien[key]=d;bname='paul:pruefungen:'+sem
+        key,d=_file(environment,sem);files[key]=d;bname='paul:exams:'+sem
         try:
             if text is None:raise PaulPageError(unparsed.error.get(bname,ErrorCode.PAUL_EXAMS_UNKNOWN))
             listing=exams(text);warnings.extend(listing.warnings);cal_events=[]
             for p in listing.exams:
-                kurs=_courses(environment,sem,p.lv_nummer)
-                zeit=_time(p.begin,p.finish,p.raw_text) if p.begin else Unknown(p.raw_text)
-                try:id=ids.paul_exam_provisional(p.lv_nummer,p.label)
+                course=_courses(environment,sem,p.paul_course_number)
+                time=_time(p.begin,p.finish,p.raw_text) if p.begin else Unknown(p.raw_text)
+                try:id=ids.paul_exam_provisional(p.paul_course_number,p.label)
                 except ValueError:raise PaulPageError(ErrorCode.PAUL_EXAMS_UNKNOWN) from None
-                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_EXAMS}),EventType.EXAM,p.lv_title+' – '+p.label,zeit,True,Attribution.SAFE if kurs else Attribution.OPEN,now,
-                    vorbehalt=frozenset({Caveat.ID_PROVISIONAL}),kurs=kurs,lv_nummer=p.lv_nummer))
-            dateien[key]=replace(d,new=tuple(cal_events),coverage={Subsource.PAUL_EXAMS:WHOLE});new_exams[sem]=tuple(cal_events)
+                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_EXAMS}),EventType.EXAM,p.lv_title+' – '+p.label,time,True,Attribution.SAFE if course else Attribution.OPEN,now,
+                    caveats=frozenset({Caveat.ID_PROVISIONAL}),course=course,paul_course_number=p.paul_course_number))
+            files[key]=replace(d,new=tuple(cal_events),coverage={Subsource.PAUL_EXAMS:WHOLE});new_exams[sem]=tuple(cal_events)
             full.add(Subsource.PAUL_EXAMS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_EXAMS
-            abrufe['paul-pruefungen:'+sem]=(Subsource.PAUL_EXAMS,{'abgerufen':_iso(now)},(key,))
+            fetches['paul-exams:'+sem]=(Subsource.PAUL_EXAMS,{'fetched':_iso(now)},(key,))
             metrics['paul_exams_'+sem.replace('-','_').lower()]=len(cal_events)
         except PaulPageError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
     for month,payload in sorted(unparsed.months.items()):
-        sem=semester_of(date(*month,1),boundaries);key='stundenplan-'+sem
-        if key not in dateien:k,d=_file(environment,sem,True);dateien[k]=d
-        d=dateien[key];bname='paul:sitzungen:%04d-%02d'%month
+        sem=semester_of(date(*month,1),boundaries);key='timetable-'+sem
+        if key not in files:k,d=_file(environment,sem,True);files[k]=d
+        d=files[key];bname='paul:sessions:%04d-%02d'%month
         try:
             if payload is None:raise PaulIcsError(unparsed.error.get(bname,ErrorCode.ICS_INVALID))
             sessions=read_ics(payload);cal_events=[]
             for s in sessions:
                 try:id=ids.paul_session(s.uid)
                 except ValueError:raise PaulIcsError(ErrorCode.ICS_INVALID) from None
-                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,s.titel,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,ort=s.ort))
+                cal_events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,s.title,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,location=s.location))
             present={t.id:t for t in d.new}
             if any(t.id in present and present[t.id]!=t for t in cal_events):raise PaulIcsError(ErrorCode.ICS_INVALID)
             present.update({t.id:t for t in cal_events});intervals=(*d.coverage.get(Subsource.PAUL_ICS,()),*month_intervals([month]))
-            dateien[key]=replace(d,new=tuple(present.values()),coverage={Subsource.PAUL_ICS:intervals})
+            files[key]=replace(d,new=tuple(present.values()),coverage={Subsource.PAUL_ICS:intervals})
             full.add(Subsource.PAUL_ICS);areas.append(Area(bname,AreaStatus.COMPLETE));bq[bname]=Subsource.PAUL_ICS
             i=month_intervals([month])[0]
-            abrufe['paul-ics:%04d-%02d'%month]=(Subsource.PAUL_ICS,dict(abgerufen=_iso(now),von=_iso(i.from_),bis=_iso(i.until)),(key,))
+            fetches['paul-ics:%04d-%02d'%month]=(Subsource.PAUL_ICS,{'fetched':_iso(now),'from':_iso(i.from_),'until':_iso(i.until)},(key,))
             metrics['paul_sessions_%04d_%02d'%month]=len(cal_events)
         except PaulIcsError as exc:
             warnings.append(exc.error);areas.append(Area(bname,AreaStatus.INCOMPLETE,exc.error))
-    lectures=state.abrufe.get('uni-web',{}).get('vorlesungszeiten',{})
-    covered,rb,rw,_=_plan_rules(environment,dateien,boundaries,lectures,now,new_exams)
+    lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})
+    covered,rb,rw,_=_plan_rules(environment,files,boundaries,lectures,now,new_exams)
     areas.extend(rb);warnings.extend(rw)
     if covered:
-        full.add(Subsource.RULES);abrufe['regeln']=(Subsource.RULES,{'abgerufen':_iso(now)},tuple(covered))
+        full.add(Subsource.RULES);fetches['rules']=(Subsource.RULES,{'fetched':_iso(now)},tuple(covered))
     for b in rb:bq[b.name]=Subsource.RULES
-    return _plan('paul',dateien,full,areas,abrufe,metrics,warnings,bq)
+    return _plan('paul',files,full,areas,fetches,metrics,warnings,bq)
 
 
 def write_paul(environment,plan,state,*,complete,delete=frozenset()):

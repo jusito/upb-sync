@@ -27,13 +27,13 @@ from sources.panda.test_writing import structure
 @pytest.mark.parametrize('symlink', [True, False])
 def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     u,_=panda
-    kurs=CourseEntry(980011,'Alt.WS2627','Kurs',0,True)
+    course=CourseEntry(980011,'Alt.WS2627','Kurs',0,True)
     s=structure()
     state=State()
     soup=BeautifulSoup('', 'html.parser')
     pages={9900001:ActivityPage('<p>Aufgabentext</p>')}
-    before=paths_for(u.storage,kurs,'WS2026-27',s)
-    write_course(u,kurs,'WS2026-27',s,before,soup,pages,{},(),state)
+    before=paths_for(u.storage,course,'WS2026-27',s)
+    write_course(u,course,'WS2026-27',s,before,soup,pages,{},(),state)
     old=before.activities[9900001]/'anweisung.md'
     content,mtime=old.read_bytes(),old.stat().st_mtime_ns
     extern=u.storage.root.parent/(u.storage.root.name+'-extern.md')
@@ -41,7 +41,7 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     if symlink:
         old.unlink()
         old.symlink_to(extern)
-    new=replace(kurs,shortname='Neu.WS2627')
+    new=replace(course,shortname='Neu.WS2627')
     destinations=paths_for(u.storage,new,'WS2026-27',s)
     reads=[]
     original=Path.read_bytes
@@ -61,7 +61,7 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
         write_course(u,new,'WS2026-27',s,destinations,soup,pages,{},(),state)
         destination=destinations.activities[9900001]/'anweisung.md'
         assert destination.read_bytes()==content and destination.stat().st_mtime_ns==mtime
-        assert not before.kurs.exists()
+        assert not before.course.exists()
 
 
 def _forum(scenario):
@@ -114,7 +114,7 @@ def test_r3_p4_descriptions_all_activities_without_detail_loss(panda, net, monke
     links=[l for _,_,ls in calls for l in ls if l.url==file]
     assert len(links)==1 and links[0].dir.name.endswith('__m9900003')
     assert u.context.origins(file)[0].rule=='P4'
-    with u.client.send('GET',file,kurs=980011):
+    with u.client.send('GET',file,course=980011):
         pass
     assignment=next((u.storage.root/'data').rglob('*__m9900023/anweisung.md'))
     old=(assignment.read_bytes(),assignment.stat().st_mtime_ns)
@@ -158,7 +158,7 @@ def _active_service(u):
     from datetime import UTC, datetime
     from upb_sync_core.storage import state as status
     state_now=status.load_service_state(u.storage) or status.newer_service_state()
-    state_now['herzschlag']=status.timestamp(datetime.now(UTC))
+    state_now['heartbeat']=status.timestamp(datetime.now(UTC))
     status.save_service_state(u.storage,state_now)
 
 
@@ -192,11 +192,11 @@ def test_r4_youtube_redirect_with_productive_e_exported_video(panda, net, clips,
     net.server.route('GET',HOST,'/mod/url/view.php',status=303,header={'Location':YT_LINK})
     youtube_replay(net,clips)
     _active_service(u)
-    quelle=PandaSource(now=NOW)
-    assert exit_code(quelle.sync(u))==0
-    (destination,)=quelle.pending_files[980013]
+    source=PandaSource(now=NOW)
+    assert exit_code(source.sync(u))==0
+    (destination,)=source.pending_files[980013]
     assert not destination.exists() and any(a.host.endswith('googlevideo.com') for a in net.server.requests)
-    assert _service(u,monkeypatch,encodes=[],fails=False).dateien=={destination}
+    assert _service(u,monkeypatch,encodes=[],fails=False).files=={destination}
     (video,)=list((u.storage.root/'data').rglob('*.mp4'))
     assert video==destination and video.stat().st_size>0
 
@@ -237,25 +237,25 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
     for n in range(3):
         phase[0]=n
         if n==1:
-            scenario.kurse[980013]['shortname']='Langzeitkurs umbenannt'
+            scenario.courses[980013]['shortname']='Langzeitkurs umbenannt'
         run=u if n==0 else fresh_run(u,net)
         result=PandaSource(now=NOW).sync(run)
         # A discarded job shows up as a report in the following PANDA run (D63).
         assert exit_code(result)==(1 if n==1 and first_encoding_missing else 0)
         state=load(run.storage)
-        assert all(part.is_file() for a in state.kodierung.values()
-                   for part in (run.storage.root/'state/teile'/f'{e}.teil' for e in a['eingaben']))
-        queues.append(sorted(a['kurs'] for a in state.kodierung.values()))
+        assert all(part.is_file() for a in state.encoding_jobs.values()
+                   for part in (run.storage.root/'state/parts'/f'{e}.part' for e in a['inputs']))
+        queues.append(sorted(a['course'] for a in state.encoding_jobs.values()))
         if n>=1:
             current=next((run.storage.root/'data').rglob('*__980013'))
             assert current!=previous and not previous.exists()
-            assert all(not (run.storage.root/e.lokaler_pfad).is_relative_to(previous) for e in state.dateien)
-            assert all(not (run.storage.root/t['ziel']).is_relative_to(previous) for t in state.teile.values())
+            assert all(not (run.storage.root/e.local_path).is_relative_to(previous) for e in state.files)
+            assert all(not (run.storage.root/t['target']).is_relative_to(previous) for t in state.parts.values())
             assert all(not p.is_relative_to(previous) for p in run._media_run.occupied)
         _service(run,monkeypatch,encodes=encodes,fails=first_encoding_missing and n==0)
         state=load(run.storage)
-        assert not state.kodierung and not state.teile and not list((run.storage.root/'state/teile').glob('*.teil'))
-        assert all((run.storage.root/e.lokaler_pfad).exists() for e in state.dateien)
+        assert not state.encoding_jobs and not state.parts and not list((run.storage.root/'state/parts').glob('*.part'))
+        assert all((run.storage.root/e.local_path).exists() for e in state.files)
         if n==0:
             previous=next((run.storage.root/'data').rglob('*__980013'))
             if not first_encoding_missing:
@@ -298,25 +298,25 @@ def test_r5_youtube_tracks_after_encoding_error_and_course_move(panda, net, clip
     unchanged=None
     for n in range(3):
         if n==1:
-            scenario.kurse[980013]['shortname']='YouTube-Kurs umbenannt'
+            scenario.courses[980013]['shortname']='YouTube-Kurs umbenannt'
         run=u if n==0 else fresh_run(u,net)
         assert exit_code(PandaSource(now=NOW).sync(run))==(1 if n==1 else 0)
         state=load(run.storage)
         if n==0:
             old=next((run.storage.root/'data').rglob('*__980013'))
-            assert len(state.teile)==2 and len(state.kodierung)==1
-            assert all(t['vollstaendig'] for t in state.teile.values())
+            assert len(state.parts)==2 and len(state.encoding_jobs)==1
+            assert all(t['complete'] for t in state.parts.values())
         else:
             assert not old.exists()
-            assert all(not (run.storage.root/t['ziel']).is_relative_to(old) for t in state.teile.values())
+            assert all(not (run.storage.root/t['target']).is_relative_to(old) for t in state.parts.values())
         _service(run,monkeypatch,encodes=encodes,fails=n==0)
         state=load(run.storage)
-        assert not state.teile and not list((run.storage.root/'state/teile').glob('*.teil'))
+        assert not state.parts and not list((run.storage.root/'state/parts').glob('*.part'))
         if n>=1:
-            assert all(not (run.storage.root/e.lokaler_pfad).is_relative_to(old) for e in state.dateien)
-            (entry,)=state.dateien
-            assert entry.kodiert and len(entry.spuren)==2
-            video=run.storage.root/entry.lokaler_pfad
+            assert all(not (run.storage.root/e.local_path).is_relative_to(old) for e in state.files)
+            (entry,)=state.files
+            assert entry.encoded and len(entry.tracks)==2
+            video=run.storage.root/entry.local_path
             assert video.is_file()
             if n==1:
                 unchanged=(video.read_bytes(),video.stat().st_mtime_ns)

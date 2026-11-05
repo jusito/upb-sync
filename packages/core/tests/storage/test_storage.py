@@ -40,10 +40,10 @@ def storage(root, register, log):
 
 def _tree(path):
     h = hashlib.sha256()
-    for root, dir, dateien in sorted(os.walk(path)):
+    for root, dir, files in sorted(os.walk(path)):
         dir.sort()
         h.update(os.path.relpath(root, path).encode())
-        for d in sorted(dateien):
+        for d in sorted(files):
             h.update(d.encode())
             h.update((os.path.join(root, d) and open(os.path.join(root, d), "rb").read()))
     return h.hexdigest()
@@ -92,9 +92,9 @@ def test_secret_over_chunk_boundary(storage, root, register):
     secret = secrets.token_hex(16).encode()
     register.remember(secret)
     destination = root / "data" / "k" / "datei.bin"
-    teile = [b"x" * 100 + secret[:7], secret[7:] + b"y" * 100]
+    parts = [b"x" * 100 + secret[:7], secret[7:] + b"y" * 100]
     with pytest.raises(SecretInOutput):
-        storage.write_stream(destination, iter(teile))
+        storage.write_stream(destination, iter(parts))
     assert not destination.exists()
     assert _no_temp(root)
 
@@ -217,7 +217,7 @@ def test_dry_run_writes_nothing(root, register, log):
     storage.submission_dir("WS2026-27", "K", 7, "A", 1)
     (root / "data" / "alt").mkdir()
     storage.delete(root / "data" / "alt")
-    assert [o for o, _ in storage.planned] == ["schreibe", "schreibe", "platziere", "abgabeordner", "loesche"]
+    assert [o for o, _ in storage.planned] == ["write", "write", "place", "submission-dir", "delete"]
     assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
     assert list((root / "submissions").iterdir()) == []
 
@@ -227,21 +227,21 @@ def test_write_json_checks_values_before_the_serialization(storage, root, regist
     register.remember(secret)
     destination = root / "data" / "k" / "kurs.json"
     with pytest.raises(SecretInOutput):
-        storage.write_json(destination, {"titel": secret})
+        storage.write_json(destination, {"title": secret})
     with pytest.raises(SecretInOutput):
-        storage.write(destination, json.dumps({"titel": secret}))
+        storage.write(destination, json.dumps({"title": secret}))
     assert not destination.exists()
-    storage.write_json(destination, {"titel": "frei", "ids": [1, 2]})
-    assert json.loads(destination.read_text(encoding="utf-8")) == {"titel": "frei", "ids": [1, 2]}
+    storage.write_json(destination, {"title": "frei", "ids": [1, 2]})
+    assert json.loads(destination.read_text(encoding="utf-8")) == {"title": "frei", "ids": [1, 2]}
 
 
 def test_stream_with_html_entities_over_chunk_boundary(storage, root, register):
     secret = secrets.token_urlsafe(18)  # 24 bytes, encoded 216 bytes
     register.remember(secret)
-    kodiert = "".join(f"&#{ord(z):07d};" for z in secret).encode()
+    encoded = "".join(f"&#{ord(z):07d};" for z in secret).encode()
     destination = root / "data" / "k" / "seite.html"
     with pytest.raises(SecretInOutput):
-        storage.write_stream(destination, iter([b"<p>" + kodiert[:100], kodiert[100:] + b"</p>"]))
+        storage.write_stream(destination, iter([b"<p>" + encoded[:100], encoded[100:] + b"</p>"]))
     assert not destination.exists()
     assert _no_temp(root)
 
@@ -249,12 +249,12 @@ def test_stream_with_html_entities_over_chunk_boundary(storage, root, register):
 def test_temp_file_contains_before_the_next_chunk_no_secret(storage, root, register):
     secret = secrets.token_urlsafe(18)
     register.remember(secret)
-    kodiert = "".join(f"&#{ord(z)};" for z in secret)[:-1]  # last entity without semicolon: still open
+    encoded = "".join(f"&#{ord(z)};" for z in secret)[:-1]  # last entity without semicolon: still open
     dir = root / "data" / "k"
     seen = []
 
     def stream():
-        yield b"<p>" + b"f" * 70000 + kodiert.encode()  # > write buffer: released data is on disk immediately
+        yield b"<p>" + b"f" * 70000 + encoded.encode()  # > write buffer: released data is on disk immediately
         for temp in dir.glob(".tmp-*"):
             seen.append(temp.read_bytes())
         yield b"x</p>"
@@ -270,13 +270,13 @@ def test_temp_file_contains_before_the_next_chunk_no_secret(storage, root, regis
 def test_stream_with_full_percent_encoded_secret_over_chunk_boundary(storage, root, register):
     secret = secrets.token_urlsafe(12)
     register.remember(secret)
-    kodiert = "".join(f"%{b:02x}" for b in secret.encode()).encode()
-    teile = [b"x" * 50 + kodiert[:20], kodiert[20:] + b"y" * 50]
+    encoded = "".join(f"%{b:02x}" for b in secret.encode()).encode()
+    parts = [b"x" * 50 + encoded[:20], encoded[20:] + b"y" * 50]
     with pytest.raises(SecretInOutput):
-        storage.write_stream(root / "data" / "k" / "datei.bin", iter(teile))
+        storage.write_stream(root / "data" / "k" / "datei.bin", iter(parts))
 
 
-@pytest.mark.parametrize("mode", ["strom", "teil", "resume"])
+@pytest.mark.parametrize("mode", ["strom", "part", "resume"])
 @pytest.mark.parametrize(("kind", "comparison"), [
     ("muster", "variant_finding"),
     ("grenze", "open_encoding_boundary"),
@@ -289,7 +289,7 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
     boundary = b"&#x" + b"0" * (MAX_PENDING - 3)
     payload = {"muster": secret, "grenze": boundary + b"0", "beide": boundary + secret}[kind]
     assert register.contains(payload) is (kind != "grenze")
-    destination = root / ("data/privater-dateiname.bin" if mode == "strom" else "state/teile/privater-dateiname.teil")
+    destination = root / ("data/privater-dateiname.bin" if mode == "strom" else "state/parts/privater-dateiname.part")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if mode == "strom":
         storage.write(destination, b"alt")
@@ -302,7 +302,7 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
             storage.write_part(destination, [] if mode == "resume" else [payload], append=mode == "resume")
     assert info.value.comparison == comparison
     assert info.value.args == ()
-    assert info.value.step == {"strom": "secret_stream", "teil": "secret_part_stream", "resume": "secret_part_resume"}[mode]
+    assert info.value.step == {"strom": "secret_stream", "part": "secret_part_stream", "resume": "secret_part_resume"}[mode]
     line = json.loads(next((root / "logs").iterdir()).read_text().splitlines()[-1])
     assert line["comparison"] == comparison
     assert line["error"] == "secret_in_output"
@@ -315,7 +315,7 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
         assert not destination.exists()
 
 
-@pytest.mark.parametrize("mode", ["strom", "abschluss", "teil", "teilabschluss", "resume"])
+@pytest.mark.parametrize("mode", ["strom", "abschluss", "part", "teilabschluss", "resume"])
 def test_legacy_stream_exception_without_diagnosis_stays_safe(storage, root, register, log, monkeypatch, mode):
     class LegacyChecker:
         def release(self, chunk):
@@ -327,8 +327,8 @@ def test_legacy_stream_exception_without_diagnosis_stays_safe(storage, root, reg
             raise SecretInStream
 
     monkeypatch.setattr(register, "stream_checker", LegacyChecker)
-    part = mode in ("teil", "teilabschluss", "resume")
-    destination = root / ("state/teile/x.teil" if part else "data/alt.bin")
+    part = mode in ("part", "teilabschluss", "resume")
+    destination = root / ("state/parts/x.part" if part else "data/alt.bin")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(b"alt")
     with pytest.raises(SecretInOutput) as info:

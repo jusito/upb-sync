@@ -33,8 +33,8 @@ def environment(net, tmp_path, monkeypatch):
     referenced = []
 
     def spy(self, path):
-        jobs = load(self).kodierung if (self.root / "state/state.json").exists() else {}
-        if path.stem in {e for a in jobs.values() for e in a["eingaben"]}:
+        jobs = load(self).encoding_jobs if (self.root / "state/state.json").exists() else {}
+        if path.stem in {e for a in jobs.values() for e in a["inputs"]}:
             referenced.append(path.stem)
         return original(self, path)
 
@@ -57,16 +57,16 @@ def run(u):
 
 
 def job(u):
-    (k, a), = load(u.storage).kodierung.items()
+    (k, a), = load(u.storage).encoding_jobs.items()
     return k, a
 
 
 def part(u, k):
-    return u.storage.root / "state/teile" / f"{k}.teil"
+    return u.storage.root / "state/parts" / f"{k}.part"
 
 
 def part_files(u):
-    return sorted(p.stem for p in (u.storage.root / "state/teile").glob("*.teil"))
+    return sorted(p.stem for p in (u.storage.root / "state/parts").glob("*.part"))
 
 
 def body_counter(monkeypatch):
@@ -108,7 +108,7 @@ def test_same_content_job_stays_including_since(net, environment, with_job, monk
     assert sum(was_read) == len(unparsed)  # loaded again ...
     assert job(environment) == (k, a)  # ... but job, ID and seit stay
     assert part_files(environment) == [K0] and part(environment, k).stat().st_mtime_ns == mtime
-    assert set(load(environment.storage).teile) == {K0}
+    assert set(load(environment.storage).parts) == {K0}
 
 
 def test_other_content_a_commit_new_id_old_raw_file_afterwards_away(net, environment, with_job, monkeypatch):
@@ -117,14 +117,14 @@ def test_other_content_a_commit_new_id_old_raw_file_afterwards_away(net, environ
     original = status.save
 
     def spy(storage, s):
-        commits.append((set(s.kodierung), set(s.teile), part(environment, K0).exists()))
+        commits.append((set(s.encoding_jobs), set(s.parts), part(environment, K0).exists()))
         return original(storage, s)
 
     monkeypatch.setattr(status, "save", spy)
     route(net, b"zweite fassung " * 100, etag='"v2"')
     assert run(environment).complete
     new_k, new_a = job(environment)
-    assert new_k == K1 and new_a["quellinhalt_sha256"] != a["quellinhalt_sha256"]
+    assert new_k == K1 and new_a["source_content_sha256"] != a["source_content_sha256"]
     switch = [c for c in commits if K1 in c[0]]
     assert switch[0] == ({K1}, {K1}, True)  # old job and old parts gone in the same commit
     assert part_files(environment) == [K1]
@@ -141,7 +141,7 @@ def test_missing_input_refetch_and_switch(net, environment, with_job, monkeypatc
     r = run(environment)
     assert r.complete and sum(was_read) == len(unparsed)
     new_k, new_a = job(environment)
-    assert new_k == K1 and new_a["quellinhalt_sha256"] == a["quellinhalt_sha256"]
+    assert new_k == K1 and new_a["source_content_sha256"] == a["source_content_sha256"]
     assert part_files(environment) == [K1]
 
 
@@ -152,12 +152,12 @@ def test_open_job_with_matching_cache_no_fetch_only_reading(net, environment, wi
     original_open, original_os_open = builtins.open, os.open
 
     def spy_open(file, mode="r", *args, **kwargs):
-        if str(file).endswith(".teil") and any(z in mode for z in "wax+"):
+        if str(file).endswith(".part") and any(z in mode for z in "wax+"):
             writing.append(("open", mode))
         return original_open(file, mode, *args, **kwargs)
 
     def spy_os_open(path, flags, *args, **kwargs):
-        if str(path).endswith(".teil") and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC):
+        if str(path).endswith(".part") and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC):
             writing.append(("os.open", flags))
         return original_os_open(path, flags, *args, **kwargs)
 
@@ -180,14 +180,14 @@ def test_secret_on_cache_check_job_and_parts_in_a_commit_then_delete(net, enviro
     original = status.save
 
     def spy(storage, s):
-        commits.append((dict(s.kodierung), set(s.teile), part(environment, k).exists()))
+        commits.append((dict(s.encoding_jobs), set(s.parts), part(environment, k).exists()))
         return original(storage, s)
 
     monkeypatch.setattr(status, "save", spy)
     r = run(environment)
     assert not r.complete and r.error == (ErrorCode.SECRET_IN_OUTPUT,) and not r.pending
     assert commits == [({}, set(), True)]
-    assert load(environment.storage).kodierung == {} and part_files(environment) == []
+    assert load(environment.storage).encoding_jobs == {} and part_files(environment) == []
     assert any(z.get("error") == "secret_in_output" and z.get("step") == "secret_part_resume"
                for z in net.log_lines())
 
@@ -197,7 +197,7 @@ def test_two_unreferenced_match_stay_error(net, environment):
     ident = _source_identity(P7_URL)
     s = load(environment.storage)
     for k in ("a" * 16, "b" * 16):
-        s.teile[k] = {"quellidentitaet": ident, "quellpfad": urlsplit(P7_URL).path, "ziel": REL}
+        s.parts[k] = {"source_identity": ident, "source_path": urlsplit(P7_URL).path, "target": REL}
     save(environment.storage, s)
     l = Loader(net.client, environment.storage, load(environment.storage))
     with pytest.raises(MediaError) as error:
@@ -205,10 +205,10 @@ def test_two_unreferenced_match_stay_error(net, environment):
     assert error.value.error == ErrorCode.DOWNLOAD_INCOMPLETE
     # A referenced key does not count as a match.
     s = load(environment.storage)
-    s.kodierung["a" * 16] = {
-        "eingaben": ["a" * 16], "quellinhalt_sha256": "1" * 64, "quellpfad": urlsplit(P7_URL).path,
-        "version": {"etag": None, "groesse": 1, "last_modified": None}, "quellidentitaet": ident, "spuren": [],
-        "audio": None, "dauer": None, "kurs": 1, "cmid": None, "kopien": [], "seit": "2026-11-03T09:00:00.000000Z"}
+    s.encoding_jobs["a" * 16] = {
+        "inputs": ["a" * 16], "source_content_sha256": "1" * 64, "source_path": urlsplit(P7_URL).path,
+        "version": {"etag": None, "size": 1, "last_modified": None}, "source_identity": ident, "tracks": [],
+        "audio": None, "duration": None, "course": 1, "cmid": None, "copies": [], "since": "2026-11-03T09:00:00.000000Z"}
     save(environment.storage, s)
     l = Loader(net.client, environment.storage, load(environment.storage))
     r = l.load(P7_URL, 1, environment.storage.root / REL)

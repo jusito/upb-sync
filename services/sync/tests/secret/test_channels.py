@@ -82,15 +82,15 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     assert scanner.match == []
     assert any(".tmp-" in p for p in scanner.seen), "Scan während des Laufs hat keine Temp-Datei gesehen"
 
-    kurs = root / "data" / "WS2026-27" / "Kurs__1"
-    md = (kurs / "anweisungen.md").read_text(encoding="utf-8")
+    course = root / "data" / "WS2026-27" / "Kurs__1"
+    md = (course / "anweisungen.md").read_text(encoding="utf-8")
     assert f"[Kurs](https://{PANDA}/course/view.php?id=1)" in md
     assert md.count("[Link entfernt]") == 5  # ViMP, PAUL and three external links with a secret
     assert "[Frei](https://example.org/frei)" in md
     for file in ("seite_roh.html", f"{paul_session}.ics", "download.bin", "abbruch.bin", f"{sesskey}.txt",
                   "daten.json", "daten2.json"):
-        assert not (kurs / file).exists()
-    assert not any(n.startswith(".tmp-") for n in os.listdir(kurs))
+        assert not (course / file).exists()
+    assert not any(n.startswith(".tmp-") for n in os.listdir(course))
 
     (log_file,) = (root / "logs").iterdir()
     lines = [json.loads(z) for z in log_file.read_text(encoding="utf-8").splitlines()]
@@ -100,4 +100,4 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     assert any(z.get("step") == "ffmpeg" and z.get("value") == 0 for z in lines)
     assert {z.get("rule") for z in lines} >= {"P1", "P2", "P3", "P4", "P7", "P11"}
     state = json.loads((root / "state" / "state.json").read_text(encoding="utf-8"))
-    assert state["laeufe"][-1]["exit_code"] == 1
+    assert state["runs"][-1]["exit_code"] == 1

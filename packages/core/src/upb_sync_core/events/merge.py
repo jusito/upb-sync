@@ -21,14 +21,14 @@ def merge(inventory, new, coverage, superseded=frozenset()):
     delivered = {}
     for cal_event in new:
         if cal_event.id in delivered:
-            raise ValueError('Doppelte ID')
+            raise ValueError('duplicate ID')
         delivered[cal_event.id] = cal_event
     deleted, kept = set(), set()
     result = dict(delivered)
     for id, cal_event in old.items():
         if id in delivered:
             continue
-        if id in superseded or all(h in coverage and covers(coverage[h],cal_event) for h in cal_event.herkunft):
+        if id in superseded or all(h in coverage and covers(coverage[h],cal_event) for h in cal_event.subsources):
             deleted.add(id)
         else:
             result[id] = cal_event

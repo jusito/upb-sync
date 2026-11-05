@@ -16,7 +16,7 @@ class Transport:
 
     def send(self, checked_request: CheckedRequest) -> httpx.Response:
         if type(checked_request) is not CheckedRequest:
-            raise TypeError("Transport nimmt nur GepruefterRequest an")
+            raise TypeError("transport accepts only a CheckedRequest")
         return self._base.handle_request(checked_request.request())
 
     def close(self) -> None:

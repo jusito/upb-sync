@@ -5,12 +5,12 @@ from upb_sync_core.events import ids
 
 def test_ids_all_sources():
     assert ids.panda_event(9000001) == 'panda:event:9000001'
-    assert ids.panda_cm(9900001, 'abgabe') == 'panda:cm:9900001:abgabe'
-    assert ids.paul_session('999000000000001') == 'paul:sitzung:999000000000001'
-    assert ids.paul_exam('42') == 'paul:pruefung:42'
-    assert ids.paul_exam_provisional('L.999.00001', 'Klausur') == 'paul:pruefung:L.999.00001:Klausur'
-    assert ids.uni_web('WS2026-27', 'vorlesungszeit') == 'uni-web:WS2026-27:vorlesungszeit'
-    assert ids.rule('WS2026-27', 'abmeldung', 'L.999.00001:Klausur') == 'regeln:WS2026-27:abmeldung:L.999.00001:Klausur'
+    assert ids.panda_cm(9900001, 'submission') == 'panda:cm:9900001:submission'
+    assert ids.paul_session('999000000000001') == 'paul:session:999000000000001'
+    assert ids.paul_exam('42') == 'paul:exam:42'
+    assert ids.paul_exam_provisional('L.999.00001', 'Klausur') == 'paul:exam:L.999.00001:Klausur'
+    assert ids.uni_web('WS2026-27', 'lecture-period') == 'uni-web:WS2026-27:lecture-period'
+    assert ids.rule('WS2026-27', 'abmeldung', 'L.999.00001:Klausur') == 'rules:WS2026-27:abmeldung:L.999.00001:Klausur'
 
 
 @pytest.mark.parametrize('fn,args', [(ids.panda_event,(True,)),(ids.panda_event,(-1,)),
@@ -22,8 +22,8 @@ def test_invalid_free_texts(fn,args):
         fn(*args)
 
 
-@pytest.mark.parametrize('id,quelle', [('panda:event:1','paul'),('panda:event:1:2','panda'),
-    ('panda:cm:1:erfunden','panda'),('paul:sitzung:','paul'),('regeln:SS2027:a:b:c:d','regeln')])
-def test_check_patterns(id,quelle):
+@pytest.mark.parametrize('id,source', [('panda:event:1','paul'),('panda:event:1:2','panda'),
+    ('panda:cm:1:erfunden','panda'),('paul:session:','paul'),('rules:SS2027:a:b:c:d','rules')])
+def test_check_patterns(id,source):
     with pytest.raises(ValueError):
-        ids.check(id,quelle)
+        ids.check(id,source)

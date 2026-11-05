@@ -54,9 +54,9 @@ def test_course_list_abort_no_silent_completeness(panda, net, monkeypatch):
     u,r=panda
     scenario=PandaScenario(r,four=False)
     original=r.functions['core_course_get_enrolled_courses_by_timeline_classification']
-    r.functions['core_course_get_enrolled_courses_by_timeline_classification']=lambda a: original(a) if not a['offset'] else {'error':True,'exception':{'errorcode':'unbekannt'}}
+    r.functions['core_course_get_enrolled_courses_by_timeline_classification']=lambda a: original(a) if not a['offset'] else {'error':True,'exception':{'errorcode':'unknown'}}
     fake_media(monkeypatch,net)
     result=PandaSource(now=NOW).sync(u)
-    assert next(b for b in result if b.name=='panda:kursliste').error.value=='course_list_incomplete'
+    assert next(b for b in result if b.name=='panda:course-list').error.value=='course_list_incomplete'
     assert exit_code(result)==1
     assert len(list((u.storage.root/'data').rglob('kurs.json')))==2

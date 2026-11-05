@@ -14,7 +14,7 @@ def test_assign_own_files_and_payload(panda, net, group):
     s = Session(u)
     s.login()
     u.context.assign_cm(9900001, 980011, 'assign')
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     u.context.set_a1(9900001)
     html = '<div class="intro"><p>Aufgabentext</p></div><div class="submissionstatustable"><table><tr><th>Abgabestatus</th><td>Abgegeben</td></tr></table><div class="fileuploadsubmission"><a href="/pluginfile.php/960001/assignsubmission_file/submission_files/0/loesung.pdf">Eigene Datei</a></div></div><div class="activity-dates"><div><strong>Öffnet:</strong> Montag, 19. Oktober 2026, 11:00</div><div><strong>Letzte Abgabemöglichkeit:</strong> Montag, 26. Oktober 2026, 11:00</div></div>'
     if group:
@@ -24,7 +24,7 @@ def test_assign_own_files_and_payload(panda, net, group):
     assert len(result.links) == 1
     assert result.links[0].dir.name == 'eigene_abgabe'
     assert {d.label for d in result.payload} == {'Öffnet:', 'Letzte Abgabemöglichkeit:'}
-    assert all(d.page == 'aufgabe' and d.cmid == 9900001 for d in result.payload)
+    assert all(d.page == 'assignment' and d.cmid == 9900001 for d in result.payload)
     assert result.assignment_page
     assert all('action=' not in a.path and 'comment_ajax' not in a.path for a in net.server.requests)
 
@@ -34,7 +34,7 @@ def test_unknown_submission_structure_no_partial_release(panda):
     s = Session(u)
     s.login()
     u.context.assign_cm(9900001, 980011, 'assign')
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     u.context.set_a1(9900001)
     r.get('/mod/assign/view.php', page('assign', 980011, 9900001, '<div class="intro">Aufgabe</div>'))
     with pytest.raises(PandaError) as e:

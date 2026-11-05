@@ -39,354 +39,356 @@
    "WS2026-27/L.999.00003.WS2627__980011/termine.json": {
     "events": [
      {
-      "herkunft": [
-       "panda-html"
-      ],
+      "attribution": "safe",
       "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
        "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
       ],
-      "quelle": "panda",
-      "typ": "abgabe",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "source": "panda",
+      "subsources": [
+       "panda-assignment-page"
+      ],
+      "time.kind": "time-point",
+      "type": "cutoff"
      },
      {
-      "herkunft": [
-       "panda-html"
-      ],
+      "attribution": "safe",
       "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
        "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
       ],
-      "quelle": "panda",
-      "typ": "abgabe",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "source": "panda",
+      "subsources": [
+       "panda-assignment-page"
+      ],
+      "time.kind": "time-point",
+      "type": "opens"
      },
      {
-      "herkunft": [
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-html"
       ],
-      "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
-       "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "abgabe",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "time.kind": "time-point",
+      "type": "submission"
      },
      {
-      "herkunft": [
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-html"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
+       "panda-html"
+      ],
+      "time.kind": "time-point",
+      "type": "submission"
+     },
+     {
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-ics",
-       "panda-monatsansicht"
+       "panda-month-view"
       ],
-      "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
-       "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "abgabe",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "time.kind": "time-point",
+      "type": "submission"
      },
      {
-      "herkunft": [
+      "attribution": "safe",
+      "keys": [
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-ics",
-       "panda-monatsansicht"
+       "panda-month-view"
       ],
-      "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
-       "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "abgabe",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
-     },
-     {
-      "herkunft": [
-       "panda-aufgabenseite"
-      ],
-      "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
-       "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "cutoff",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
-     },
-     {
-      "herkunft": [
-       "panda-aufgabenseite"
-      ],
-      "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
-       "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "oeffnet",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "time.kind": "time-point",
+      "type": "submission"
      }
     ],
     "keys": [
-     "termine",
+     "events",
      "version"
     ]
    },
    "WS2026-27/allgemein/termine.json": {
     "events": [
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-ics"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "sonstiges",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "time.kind": "time-point",
+      "type": "other"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-ics"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "sonstiges",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "time.kind": "time-point",
+      "type": "other"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "panda",
+      "subsources": [
        "panda-ics"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "panda",
-      "typ": "sonstiges",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "time.kind": "time-point",
+      "type": "other"
      },
      {
-      "herkunft": [
-       "panda-monatsansicht"
-      ],
+      "attribution": "safe",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "panda",
-      "typ": "sonstiges",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "source": "panda",
+      "subsources": [
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "other"
      }
     ],
     "keys": [
-     "termine",
+     "events",
      "version"
     ]
    },
    "unzugeordnet/Langzeitkurs__980013/termine.json": {
     "events": [
      {
-      "herkunft": [
-       "panda-ics",
-       "panda-monatsansicht"
-      ],
+      "attribution": "safe",
       "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
        "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
       ],
-      "quelle": "panda",
-      "typ": "schliesst",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "closes"
      },
      {
-      "herkunft": [
-       "panda-ics",
-       "panda-monatsansicht"
-      ],
+      "attribution": "safe",
       "keys": [
-       "abgerufen",
-       "aktivitaet",
-       "herkunft",
+       "activity",
+       "attribution",
+       "binding",
+       "course",
+       "fetched",
        "id",
-       "kurs",
-       "quelle",
-       "titel",
-       "typ",
-       "url",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type",
+       "url"
       ],
-      "quelle": "panda",
-      "typ": "schliesst",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "sicher"
+      "source": "panda",
+      "subsources": [
+       "panda-ics",
+       "panda-month-view"
+      ],
+      "time.kind": "time-point",
+      "type": "closes"
      }
     ],
     "keys": [
-     "termine",
+     "events",
      "version"
     ]
    }
   },
   "state": {
-   "kodierdienst.json": null,
+   "encoding-service.json": null,
    "state.json": [
-    "abrufe",
-    "abrufe.panda-html:980011",
-    "abrufe.panda-html:980011.abgerufen",
-    "abrufe.panda-html:980013",
-    "abrufe.panda-html:980013.abgerufen",
-    "abrufe.panda-ics",
-    "abrufe.panda-ics.abgerufen",
-    "abrufe.panda-ics.bis",
-    "abrufe.panda-ics.von",
-    "abrufe.panda-monatsansicht",
-    "abrufe.panda-monatsansicht.abgerufen",
-    "abrufe.panda-monatsansicht.bis",
-    "abrufe.panda-monatsansicht.von",
-    "dateien",
+    "courses",
+    "courses.980011",
+    "courses.980011.inprogress",
+    "courses.980011.path",
+    "courses.980011.role",
+    "courses.980011.semester",
+    "courses.980011.shortname",
+    "courses.980013",
+    "courses.980013.inprogress",
+    "courses.980013.path",
+    "courses.980013.role",
+    "courses.980013.semester",
+    "courses.980013.shortname",
+    "deferred",
+    "encoding_jobs",
+    "encoding_reports",
+    "fetches",
+    "fetches.panda-html:980011",
+    "fetches.panda-html:980011.fetched",
+    "fetches.panda-html:980013",
+    "fetches.panda-html:980013.fetched",
+    "fetches.panda-ics",
+    "fetches.panda-ics.fetched",
+    "fetches.panda-ics.from",
+    "fetches.panda-ics.until",
+    "fetches.panda-month-view",
+    "fetches.panda-month-view.fetched",
+    "fetches.panda-month-view.from",
+    "fetches.panda-month-view.until",
+    "files",
     "health",
-    "kurse",
-    "kurse.980011",
-    "kurse.980011.inprogress",
-    "kurse.980011.pfad",
-    "kurse.980011.rolle",
-    "kurse.980011.semester",
-    "kurse.980011.shortname",
-    "kurse.980013",
-    "kurse.980013.inprogress",
-    "kurse.980013.pfad",
-    "kurse.980013.rolle",
-    "kurse.980013.semester",
-    "kurse.980013.shortname",
-    "laeufe",
-    "teile",
-    "version",
-    "zurueckgestellt"
+    "parts",
+    "runs",
+    "version"
    ]
   },
   "submissions": [
@@ -409,1001 +411,1003 @@
    "SS2027/allgemein/termine.json": {
     "events": [
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
        "uni-web"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "uni-web",
-      "typ": "semester",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "time.kind": "date",
+      "type": "lecture-period"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
        "uni-web"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "uni-web",
-      "typ": "vorlesungszeit",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "time.kind": "date",
+      "type": "semester"
      }
     ],
     "keys": [
-     "termine",
+     "events",
      "version"
     ]
    },
    "WS2026-27/allgemein/termine.json": {
     "events": [
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "time-point",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "abmeldung",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "paul_course_number",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "paul",
+      "subsources": [
+       "paul-exams"
+      ],
+      "time.kind": "unknown",
+      "type": "exam"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "regeln"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "geltungsbereich",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "regeln",
-      "typ": "anmeldung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "caveats",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "date",
+      "type": "deregistration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "unbekannt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
-       "paul-pruefungen"
-      ],
+      "attribution": "open",
       "keys": [
-       "abgerufen",
-       "herkunft",
+       "attribution",
+       "binding",
+       "fetched",
        "id",
-       "lv_nummer",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "vorbehalt",
-       "zeit",
-       "zuordnung"
+       "scope",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
       ],
-      "quelle": "paul",
-      "typ": "pruefung",
-      "zeit.art": "zeitpunkt",
-      "zuordnung": "offen"
+      "source": "rules",
+      "subsources": [
+       "rules"
+      ],
+      "time.kind": "time-point",
+      "type": "registration"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
        "uni-web"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "uni-web",
-      "typ": "semester",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "time.kind": "date",
+      "type": "lecture-free"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
        "uni-web"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "uni-web",
-      "typ": "vorlesungsfrei",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "time.kind": "date",
+      "type": "lecture-period"
      },
      {
-      "herkunft": [
+      "attribution": "open",
+      "keys": [
+       "attribution",
+       "binding",
+       "fetched",
+       "id",
+       "source",
+       "subsources",
+       "time",
+       "title",
+       "type"
+      ],
+      "source": "uni-web",
+      "subsources": [
        "uni-web"
       ],
-      "keys": [
-       "abgerufen",
-       "herkunft",
-       "id",
-       "quelle",
-       "titel",
-       "typ",
-       "verbindlich",
-       "zeit",
-       "zuordnung"
-      ],
-      "quelle": "uni-web",
-      "typ": "vorlesungszeit",
-      "zeit.art": "datum",
-      "zuordnung": "offen"
+      "time.kind": "date",
+      "type": "semester"
      }
     ],
     "keys": [
-     "termine",
+     "events",
      "version"
     ]
    }
   },
   "state": {
-   "kodierdienst.json": null,
+   "encoding-service.json": null,
    "state.json": [
-    "abrufe",
-    "abrufe.paul-ics:2026-10",
-    "abrufe.paul-ics:2026-10.abgerufen",
-    "abrufe.paul-ics:2026-10.bis",
-    "abrufe.paul-ics:2026-10.von",
-    "abrufe.paul-ics:2026-11",
-    "abrufe.paul-ics:2026-11.abgerufen",
-    "abrufe.paul-ics:2026-11.bis",
-    "abrufe.paul-ics:2026-11.von",
-    "abrufe.paul-ics:2026-12",
-    "abrufe.paul-ics:2026-12.abgerufen",
-    "abrufe.paul-ics:2026-12.bis",
-    "abrufe.paul-ics:2026-12.von",
-    "abrufe.paul-ics:2027-01",
-    "abrufe.paul-ics:2027-01.abgerufen",
-    "abrufe.paul-ics:2027-01.bis",
-    "abrufe.paul-ics:2027-01.von",
-    "abrufe.paul-ics:2027-02",
-    "abrufe.paul-ics:2027-02.abgerufen",
-    "abrufe.paul-ics:2027-02.bis",
-    "abrufe.paul-ics:2027-02.von",
-    "abrufe.paul-ics:2027-03",
-    "abrufe.paul-ics:2027-03.abgerufen",
-    "abrufe.paul-ics:2027-03.bis",
-    "abrufe.paul-ics:2027-03.von",
-    "abrufe.paul-pruefungen:SS2027",
-    "abrufe.paul-pruefungen:SS2027.abgerufen",
-    "abrufe.paul-pruefungen:WS2026-27",
-    "abrufe.paul-pruefungen:WS2026-27.abgerufen",
-    "abrufe.regeln",
-    "abrufe.regeln.abgerufen",
-    "abrufe.uni-web",
-    "abrufe.uni-web-fristen",
-    "abrufe.uni-web-fristen.geaendert",
-    "abrufe.uni-web-fristen.sha256",
-    "abrufe.uni-web.abgerufen",
-    "abrufe.uni-web.semestergrenzen",
-    "abrufe.uni-web.semestergrenzen[].beginn",
-    "abrufe.uni-web.semestergrenzen[].ende",
-    "abrufe.uni-web.semestergrenzen[].name",
-    "abrufe.uni-web.vorlesungszeiten",
-    "abrufe.uni-web.vorlesungszeiten.SS2027",
-    "abrufe.uni-web.vorlesungszeiten.SS2027.beginn",
-    "abrufe.uni-web.vorlesungszeiten.SS2027.ende",
-    "abrufe.uni-web.vorlesungszeiten.WS2026-27",
-    "abrufe.uni-web.vorlesungszeiten.WS2026-27.beginn",
-    "abrufe.uni-web.vorlesungszeiten.WS2026-27.ende",
-    "dateien",
+    "courses",
+    "deferred",
+    "encoding_jobs",
+    "encoding_reports",
+    "fetches",
+    "fetches.paul-exams:SS2027",
+    "fetches.paul-exams:SS2027.fetched",
+    "fetches.paul-exams:WS2026-27",
+    "fetches.paul-exams:WS2026-27.fetched",
+    "fetches.paul-ics:2026-10",
+    "fetches.paul-ics:2026-10.fetched",
+    "fetches.paul-ics:2026-10.from",
+    "fetches.paul-ics:2026-10.until",
+    "fetches.paul-ics:2026-11",
+    "fetches.paul-ics:2026-11.fetched",
+    "fetches.paul-ics:2026-11.from",
+    "fetches.paul-ics:2026-11.until",
+    "fetches.paul-ics:2026-12",
+    "fetches.paul-ics:2026-12.fetched",
+    "fetches.paul-ics:2026-12.from",
+    "fetches.paul-ics:2026-12.until",
+    "fetches.paul-ics:2027-01",
+    "fetches.paul-ics:2027-01.fetched",
+    "fetches.paul-ics:2027-01.from",
+    "fetches.paul-ics:2027-01.until",
+    "fetches.paul-ics:2027-02",
+    "fetches.paul-ics:2027-02.fetched",
+    "fetches.paul-ics:2027-02.from",
+    "fetches.paul-ics:2027-02.until",
+    "fetches.paul-ics:2027-03",
+    "fetches.paul-ics:2027-03.fetched",
+    "fetches.paul-ics:2027-03.from",
+    "fetches.paul-ics:2027-03.until",
+    "fetches.rules",
+    "fetches.rules.fetched",
+    "fetches.uni-web",
+    "fetches.uni-web-deadlines",
+    "fetches.uni-web-deadlines.changed",
+    "fetches.uni-web-deadlines.sha256",
+    "fetches.uni-web.fetched",
+    "fetches.uni-web.lecture_periods",
+    "fetches.uni-web.lecture_periods.SS2027",
+    "fetches.uni-web.lecture_periods.SS2027.begin",
+    "fetches.uni-web.lecture_periods.SS2027.end",
+    "fetches.uni-web.lecture_periods.WS2026-27",
+    "fetches.uni-web.lecture_periods.WS2026-27.begin",
+    "fetches.uni-web.lecture_periods.WS2026-27.end",
+    "fetches.uni-web.semester_boundaries",
+    "fetches.uni-web.semester_boundaries[].begin",
+    "fetches.uni-web.semester_boundaries[].end",
+    "fetches.uni-web.semester_boundaries[].name",
+    "files",
     "health",
-    "kurse",
-    "laeufe",
-    "laeufe[].exit_code",
-    "laeufe[].zeit",
-    "teile",
-    "version",
-    "zurueckgestellt"
+    "parts",
+    "runs",
+    "runs[].exit_code",
+    "runs[].time",
+    "version"
    ]
   },
   "submissions": []

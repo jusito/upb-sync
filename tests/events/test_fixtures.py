@@ -13,7 +13,7 @@ def test_fixtures_are_complete_and_synthetic():
     assert all(x["error"] is False and "weeks" in x["data"] for x in batch)
     rows = json.loads((FIXTURES / "aktivitaetsdaten.json").read_text())["daten"]
     assert len(rows) >= 18
-    assert {x["seite"] for x in rows} == {"kurs", "aufgabe"}
+    assert {x["seite"] for x in rows} == {"course", "assignment"}
     assert (FIXTURES / "sommerzeit.ics").is_file()
     assert (FIXTURES / "ganztags.ics").is_file()
     assert (FIXTURES / "bestand_ungueltig.json").is_file()

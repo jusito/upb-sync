@@ -86,15 +86,15 @@ def test_vimp_end_to_end_cookie_limits_and_state_without_key(net, tmp_path, clip
         r = process([MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / "data/kurs", 106)], u)
         assert r.complete, r.error
         e = encode_jobs(u.storage)
-        assert e.discarded == [] and len(e.dateien) == 1
+        assert e.discarded == [] and len(e.files) == 1
     assert scanner.match == []
     requests = [a for a in net.server.requests if a.host == "videos.uni-paderborn.de"]
     assert [urlsplit(a.path).path for a in requests] == ["/media/embed", "/media/playercomm", urlsplit(v3).path]
     assert "Cookie" not in requests[0].header
     assert all(a.header["Cookie"] == f"ViMP={cookie}" for a in requests[1:])
     state = json.loads((tmp_path / "state/state.json").read_text())
-    assert state["dateien"][0]["quellpfad"] == "vimp/m106"
-    assert state["dateien"][0]["kodiert"] is True
+    assert state["files"][0]["source_path"] == "vimp/m106"
+    assert state["files"][0]["encoded"] is True
 
 
 def test_v3_without_v1_origin_delta0(net, tmp_path):

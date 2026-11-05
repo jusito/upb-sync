@@ -49,19 +49,19 @@ def _fingerprint(request: httpx.Request) -> bytes:
 class CheckedRequest:
     """Sealed, checked request. Only `policy.check` creates it."""
 
-    __slots__ = ("_request", "_imprint", "rule", "kurs")
+    __slots__ = ("_request", "_imprint", "rule", "course")
 
-    def __init__(self, seal, request, rule: str | None = None, kurs: int | None = None):
+    def __init__(self, seal, request, rule: str | None = None, course: int | None = None):
         if seal is not _SEAL or not isinstance(request, httpx.Request):
-            raise TypeError("GepruefterRequest entsteht nur in policy.pruefe")
+            raise TypeError("CheckedRequest is created only by the policy check")
         self._request = request
         self._imprint = _fingerprint(request)
         self.rule = rule
-        self.kurs = kurs
+        self.course = course
 
     def request(self) -> httpx.Request:
         if _fingerprint(self._request) != self._imprint:
-            raise TypeError("Request nach der Prüfung verändert")
+            raise TypeError("request changed after the check")
         return self._request
 
     @property
@@ -104,7 +104,7 @@ def _without_duplicate_key(pairs):
     object = {}
     for entry_key, val in pairs:
         if entry_key in object:
-            raise ValueError("doppelter Schlüssel")
+            raise ValueError("duplicate key")
         object[entry_key] = val
     return object
 
@@ -133,8 +133,8 @@ def _prgname(request: httpx.Request, path: str | None, query_raw: bytes) -> str 
     if request.url.host != R.HOST_PAUL or path != "/scripts/mgrqispi.dll":
         return None
     try:
-        quelle = request.content if request.method == "POST" else query_raw
-        values = [w for n, w in _parameter(quelle, 0) if n == "PRGNAME"]
+        source = request.content if request.method == "POST" else query_raw
+        values = [w for n, w in _parameter(source, 0) if n == "PRGNAME"]
     except (_Storage, httpx.RequestNotRead):
         return None
     return values[0] if len(values) == 1 else None
@@ -144,7 +144,7 @@ def check(
     request: httpx.Request,
     context: Context,
     *,
-    kurs: int | None = None,
+    course: int | None = None,
     provenance: Provenance | None = None,
     input_url: str | None = None,
     _client=None,
@@ -155,7 +155,7 @@ def check(
     except httpx.RequestNotRead:  # Stream: bytes cannot be checked before sending
         context._y3_redirect = None
         return Rejected(None, ErrorCode.BODY_INVALID)
-    y3_redirect = context._consume_y3_redirect(_client, request, kurs, provenance)
+    y3_redirect = context._consume_y3_redirect(_client, request, course, provenance)
     url = request.url
     host = url.host
     path_raw, _, query_raw = url.raw_path.partition(b"?")
@@ -192,12 +192,12 @@ def check(
     rejections = []
     for r in matching:
         try:
-            values = _check_rule(r, request, context, kurs, provenance, path, query_raw, y3_redirect)
+            values = _check_rule(r, request, context, course, provenance, path, query_raw, y3_redirect)
         except _Storage as a:
             rejections.append((a.severity, r.id, a.error))
             continue
         a4_destination = f"https://{R.HOST_PAUL_DSF}{values[r.binds_a4]}" if r.binds_a4 else None
-        return Allowed(r, CheckedRequest(_SEAL, request, r.id, kurs), a4_destination)
+        return Allowed(r, CheckedRequest(_SEAL, request, r.id, course), a4_destination)
     severity = max(s for s, _, _ in rejections)
     _, rule_id, error = next(a for a in rejections if a[0] == severity)
     return Rejected(rule_id, error)
@@ -248,7 +248,7 @@ def _check_path(path: str | None) -> None:
             raise _Storage(ErrorCode.POLICY_PATH)
 
 
-def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: str, query_raw: bytes,
+def _check_rule(r: R.Rule, request, context: Context, course, provenance, path: str, query_raw: bytes,
                   y3_redirect=False) -> None:
     # Path details of the rule
     if any(path.startswith(a) or path == a.rstrip("/") for a in r.path_exempt):
@@ -298,13 +298,13 @@ def _check_rule(r: R.Rule, request, context: Context, kurs, provenance, path: st
 
     # JSON (§1.7 Batches, Y2)
     if r.json == "p11":
-        _check_batch(payload, values.get("info"), context, kurs)
+        _check_batch(payload, values.get("info"), context, course)
     elif r.json == "y2":
         if not isinstance(payload, dict) or any(s in k.lower() for k in _json_key(payload) for s in _Y_REGISTRATION):
             raise _Storage(ErrorCode.BODY_INVALID, _JSON)
 
     for condition in r.conditions:
-        _check_condition(condition, r, request, context, kurs, provenance, values, payload, y3_redirect)
+        _check_condition(condition, r, request, context, course, provenance, values, payload, y3_redirect)
     return values
 
 
@@ -338,11 +338,11 @@ def _check_schema(schema, pairs, names_pattern: str | None) -> None:
         if param.required and name not in present:
             raise _Storage(ErrorCode.PARAMETER_MISSING, _SCHEMA)
     for name, val in pairs:
-        if name in schema and not schema[name].typ.matches("" if val is None else val):
+        if name in schema and not schema[name].type.matches("" if val is None else val):
             raise _Storage(ErrorCode.PARAMETER_VALUE, _SCHEMA)
 
 
-def _check_batch(payload, info, context: Context, kurs) -> None:
+def _check_batch(payload, info, context: Context, course) -> None:
     """Policy §1.7: each element on its own; one inadmissible element → send nothing."""
     invalid = _Storage(ErrorCode.BATCH_INVALID, _JSON)
     if not isinstance(payload, list) or not 0 < len(payload) <= _MAX_BATCH:
@@ -383,9 +383,9 @@ def _check_batch(payload, info, context: Context, kurs) -> None:
             if course_id != R.SITEID and context.role(course_id) is not Role.STUDENT:
                 raise _Storage(ErrorCode.ROLE_MISSING, _CONDITION)
         if function.course_from_call:
-            if kurs is None:
+            if course is None:
                 raise _Storage(ErrorCode.COURSE_ATTRIBUTION, _CONDITION)
-            if context.role(kurs) is not Role.STUDENT:
+            if context.role(course) is not Role.STUDENT:
                 raise _Storage(ErrorCode.ROLE_MISSING, _CONDITION)
 
 
@@ -393,7 +393,7 @@ def _whole(val) -> int | None:
     return int(val) if isinstance(val, str) and val.isdigit() else None
 
 
-def _check_condition(b, r: R.Rule, request, context: Context, kurs, provenance, values: dict, payload,
+def _check_condition(b, r: R.Rule, request, context: Context, course, provenance, values: dict, payload,
                        y3_redirect=False) -> None:
     def no(error: ErrorCode):
         raise _Storage(error, _CONDITION)
@@ -403,20 +403,20 @@ def _check_condition(b, r: R.Rule, request, context: Context, kurs, provenance, 
             if provenance is None or provenance.rule not in sources:
                 no(ErrorCode.ONLY_AS_REDIRECT)
         case R.CourseId(param=param):
-            if kurs is None or _whole(values.get(param)) != kurs:
+            if course is None or _whole(values.get(param)) != course:
                 no(ErrorCode.COURSE_ATTRIBUTION)
         case R.CourseCm(param=param):
             cmid = _whole(values.get(param))
-            if kurs is None or cmid is None or context.course_of_cm(cmid) != kurs:
+            if course is None or cmid is None or context.course_of_cm(cmid) != course:
                 no(ErrorCode.COURSE_ATTRIBUTION)
         case R.RoleStudent():
-            if kurs is None:
+            if course is None:
                 no(ErrorCode.COURSE_ATTRIBUTION)
-            if context.role(kurs) is not Role.STUDENT:
+            if context.role(course) is not Role.STUDENT:
                 no(ErrorCode.ROLE_MISSING)
         case R.OnceBeforeRole():
-            role = context.role(kurs)
-            if not (role is Role.STUDENT or (role is None and context.count_sent(r.id, kurs) == 0)):
+            role = context.role(course)
+            if not (role is Role.STUDENT or (role is None and context.count_sent(r.id, course) == 0)):
                 no(ErrorCode.ROLE_MISSING)
         case R.A1Fulfilled(param=param):
             cmid = _whole(values.get(param))
@@ -451,7 +451,7 @@ def _check_condition(b, r: R.Rule, request, context: Context, kurs, provenance, 
             call = context.current_call
             if not any(
                 h.rule in (R.ALLOWED_REPLY_RULES if sources is None else sources)
-                and (not course_bound or (kurs is not None and h.kurs == kurs))
+                and (not course_bound or (course is not None and h.course == course))
                 and (not ytdlp or (call is not None and h.call == call.id and h.video == call.video))
                 for h in context.origins(str(request.url))
             ):
@@ -463,10 +463,10 @@ def _check_condition(b, r: R.Rule, request, context: Context, kurs, provenance, 
             if body_field is not None and values.get(body_field) != session:
                 no(ErrorCode.PAUL_SESSION)
             if menu is not None:
-                teile = (values.get("ARGUMENTS") or "").split(",")
-                if len(teile) < 2 or teile[0] != f"-N{session}" or teile[1] != f"-N{menu}":
+                parts = (values.get("ARGUMENTS") or "").split(",")
+                if len(parts) < 2 or parts[0] != f"-N{session}" or parts[1] != f"-N{menu}":
                     no(ErrorCode.PAUL_SESSION)
-                extra_ok = all(t == "" or _PAUL_EXTRA.fullmatch(t) for t in teile[2:])
+                extra_ok = all(t == "" or _PAUL_EXTRA.fullmatch(t) for t in parts[2:])
                 from_paul = (provenance is not None and provenance.rule.startswith("C")) or any(
                     (h.rule or "").startswith("C") for h in context.origins(str(request.url)))
                 if not extra_ok and not from_paul:

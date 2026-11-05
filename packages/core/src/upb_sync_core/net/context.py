@@ -21,9 +21,9 @@ from upb_sync_core.net import rules
 
 
 class Role(StrEnum):
-    STUDENT = "studierend"
-    TEACHING = "lehrend"
-    UNCLEAR = "unklar"
+    STUDENT = "student"
+    TEACHING = "teaching"
+    UNCLEAR = "unclear"
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ class Origin:
     """The reply in which a link appeared."""
 
     rule: str | None = None
-    kurs: int | None = None
+    course: int | None = None
     call: int | None = None
     video: str | None = None
 
@@ -50,7 +50,7 @@ class Provenance:
 class Call:
     id: int
     video: str
-    kurs: int
+    course: int
     start_url: str
 
 
@@ -60,7 +60,7 @@ class _Y3Redirect:
 
     client: object
     call: Call
-    quelle: object
+    source: object
     destination: str
     provenance: Provenance
     headers: tuple[tuple[str, str], ...]
@@ -82,19 +82,19 @@ def normalize(url: str) -> str:
 def video_id(url: str) -> str | None:
     """Video ID of a single-video link (`watch?v=`, `/embed/<id>`, `youtu.be/<id>`)."""
     try:
-        teile = urlsplit(url)
+        parts = urlsplit(url)
     except ValueError:
         return None
-    host = (teile.hostname or "").lower()
-    if teile.scheme != "https" or host not in rules.HOSTS_YOUTUBE:
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or host not in rules.HOSTS_YOUTUBE:
         return None
     if host == "youtu.be":
-        candidate = teile.path.removeprefix("/")
-    elif teile.path == "/watch":
-        values = parse_qs(teile.query).get("v", [])
+        candidate = parts.path.removeprefix("/")
+    elif parts.path == "/watch":
+        values = parse_qs(parts.query).get("v", [])
         candidate = values[0] if len(values) == 1 else ""
-    elif teile.path.startswith("/embed/"):
-        candidate = teile.path.removeprefix("/embed/")
+    elif parts.path.startswith("/embed/"):
+        candidate = parts.path.removeprefix("/embed/")
     else:
         return None
     return candidate if _VIDEO_ID.fullmatch(candidate) else None
@@ -121,28 +121,28 @@ class Context:
         self._y3_replies = WeakKeyDictionary()
         self._y3_redirect: _Y3Redirect | None = None
 
-    def _consume_y3_redirect(self, client, request, kurs, provenance) -> bool:
+    def _consume_y3_redirect(self, client, request, course, provenance) -> bool:
         proof, self._y3_redirect = self._y3_redirect, None
         return bool(proof is not None and proof.client is client
                     and proof.call == self._call and provenance == proof.provenance
-                    and not proof.quelle.closed
-                    and (kurs is None or kurs == proof.call.kurs)
+                    and not proof.source.closed
+                    and (course is None or course == proof.call.course)
                     and request.method == "GET" and not request.content
                     and str(request.url) == proof.destination
                     and tuple((n, v) for n, v in request.headers.items() if n != "host") == proof.headers)
 
     # Role and course binding
-    def set_role(self, kurs: int, role: Role) -> None:
-        self._roles[kurs] = Role(role)
+    def set_role(self, course: int, role: Role) -> None:
+        self._roles[course] = Role(role)
 
-    def role(self, kurs: int | None) -> Role | None:
-        return self._roles.get(kurs) if kurs is not None else None
+    def role(self, course: int | None) -> Role | None:
+        return self._roles.get(course) if course is not None else None
 
-    def assign_cm(self, cmid: int, kurs: int, typ: str | None = None) -> None:
+    def assign_cm(self, cmid: int, course: int, type: str | None = None) -> None:
         """Adapter fact from `core_courseformat_get_state`: module, course and technical type (`module`)."""
-        self._cm[cmid] = kurs
-        if typ is not None:
-            self._cm_type[cmid] = typ
+        self._cm[cmid] = course
+        if type is not None:
+            self._cm_type[cmid] = type
         else:
             self._cm_type.pop(cmid, None)
 
@@ -169,8 +169,8 @@ class Context:
         return self._preference_ok
 
     # Origin of links
-    def remember_link(self, url: str, herkunft: Origin) -> None:
-        self._links.setdefault(normalize(url), set()).add(herkunft)
+    def remember_link(self, url: str, subsources: Origin) -> None:
+        self._links.setdefault(normalize(url), set()).add(subsources)
 
     def origins(self, url: str) -> tuple[Origin, ...]:
         try:
@@ -181,7 +181,7 @@ class Context:
     # PAUL
     def set_paul_session(self, number: str) -> None:
         if not re.fullmatch(r"[0-9]{15}", number):
-            raise ValueError("Sitzungsnummer muss 15 Ziffern haben")
+            raise ValueError("session number needs 15 digits")
         self._paul_session = number
 
     @property
@@ -197,15 +197,15 @@ class Context:
         return self._a4_destination
 
     # yt-dlp
-    def start_ytdlp(self, start_url: str, kurs: int) -> Call:
+    def start_ytdlp(self, start_url: str, course: int) -> Call:
         if self._call is not None or self._abort is not None:
             raise YtDlpRejected
         video = video_id(start_url)
-        if video is None or self.role(kurs) is not Role.STUDENT:
+        if video is None or self.role(course) is not Role.STUDENT:
             raise YtDlpRejected
-        if not any(h.kurs == kurs and h.rule in _PANDA_RULES for h in self.origins(start_url)):
+        if not any(h.course == course and h.rule in _PANDA_RULES for h in self.origins(start_url)):
             raise YtDlpRejected
-        self._call = Call(next(self._call_ids), video, kurs, f"https://www.youtube.com/watch?v={video}")
+        self._call = Call(next(self._call_ids), video, course, f"https://www.youtube.com/watch?v={video}")
         return self._call
 
     def stop_ytdlp(self, call: Call) -> None:
@@ -234,10 +234,10 @@ class Context:
         return self._abort
 
     # Sent requests (login counter, P13 per course)
-    def record(self, rule_id: str, kurs: int | None) -> None:
+    def record(self, rule_id: str, course: int | None) -> None:
         self._sent[(rule_id, None)] += 1
-        if kurs is not None:
-            self._sent[(rule_id, kurs)] += 1
+        if course is not None:
+            self._sent[(rule_id, course)] += 1
 
-    def count_sent(self, rule_id: str, kurs: int | None = None) -> int:
-        return self._sent[(rule_id, kurs)]
+    def count_sent(self, rule_id: str, course: int | None = None) -> int:
+        return self._sent[(rule_id, course)]

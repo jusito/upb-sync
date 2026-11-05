@@ -86,12 +86,12 @@ def _timeout(timeout) -> dict:
 
 class PolicyClient:
     def __init__(self, context: Context, log: Log, register: SecretRegister, transport: Transport,
-                 *, quelle: str | None = None) -> None:
+                 *, source: str | None = None) -> None:
         self._context = context
         self._log = log
         self._register = register
         self._transport = transport
-        self._source = quelle
+        self._source = source
         self._cookies: dict[str, dict[str, str]] = {}
         self._y3_client = object()
 
@@ -104,7 +104,7 @@ class PolicyClient:
         )
 
     def send(self, method: str, url: str, *, query=None, form=None, json=None, content=None,
-               headers=None, range=None, kurs=None, provenance: Provenance | None = None, timeout=None) -> Reply:
+               headers=None, range=None, course=None, provenance: Provenance | None = None, timeout=None) -> Reply:
         method = method.upper()
         head = dict(headers or {})
         host = None
@@ -131,7 +131,7 @@ class PolicyClient:
 
         call = self._context.current_call
         redirect = self._context._y3_redirect
-        result = policy.check(request, self._context, kurs=kurs, provenance=provenance, input_url=url,
+        result = policy.check(request, self._context, course=course, provenance=provenance, input_url=url,
                                 _client=self._y3_client)
         if isinstance(result, policy.Rejected):
             self._log_event(method=method, host=host, level="warning", rule=result.rule,
@@ -139,7 +139,7 @@ class PolicyClient:
             raise PolicyRejected(result.error, result.rule)
 
         rule = result.rule
-        self._context.record(rule.id, kurs)  # before sending: counts even on timeout (N-18)
+        self._context.record(rule.id, course)  # before sending: counts even on timeout (N-18)
         if result.a4_destination is not None:
             self._context.bind_a4(result.a4_destination)
         begin = time.monotonic()
@@ -150,11 +150,11 @@ class PolicyClient:
             kind = "timeout"
             klass = net_class(exc)
         except httpx.TransportError as exc:
-            kind = "netz"
+            kind = "net"
             klass = net_class(exc)
         duration_ms = int((time.monotonic() - begin) * 1000)
         if kind is not None:  # outside the except block: no __context__ with a URL
-            self._net_diagnosis("net_head", klass, kurs)
+            self._net_diagnosis("net_head", klass, course)
             self._log_event(method=method, host=host, level="error", rule=rule.id, duration_ms=duration_ms,
                                 error=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
             raise NetError(kind)
@@ -171,20 +171,20 @@ class PolicyClient:
         reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
                        chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
                        destination_read_only=rule.destination_read_only,
-                       diagnosis=lambda klass: self._net_diagnosis("net_body", klass, kurs),
+                       diagnosis=lambda klass: self._net_diagnosis("net_body", klass, course),
                        _y3=rule.id == "Y3",
                        _on_close=self._close_y3_proof if rule.id == "Y3" else None)
         if (rule.id == "Y3" and call is not None and call == self._context.current_call
-                and (kurs is None or kurs == call.kurs) and (provenance is None or redirect is not None)):
+                and (course is None or course == call.course) and (provenance is None or redirect is not None)):
             headers = tuple((n, v) for n, v in request.headers.items() if n in ("range", "accept-encoding"))
             self._context._y3_replies[reply] = _Y3ReplyProof(
                 self._y3_client, call, _y3_binding(reply), headers)
         return reply
 
-    def _net_diagnosis(self, step, klass, kurs):
+    def _net_diagnosis(self, step, klass, course):
         # No request fields: the request was already logged exactly once.
         self._log.event(source=self._source, step=step, comparison=klass,
-                           ids=[kurs] if type(kurs) is int and kurs >= 0 else [])
+                           ids=[course] if type(course) is int and course >= 0 else [])
 
     def _take_over_cookies(self, host: str, response: httpx.Response) -> bool:
         """Registers and stores cookies; False if a value is too short to be recognized (nothing stored)."""
@@ -212,32 +212,32 @@ class PolicyClient:
 
     # Redirects, policy §1.6
 
-    def redirect(self, reply: Reply, *, kurs=None):
+    def redirect(self, reply: Reply, *, course=None):
         if reply._y3 or reply.rule == "Y3":
-            return self._sequence_y3(reply, kurs=kurs)
-        ort = reply.head.get("location")
-        if reply.status not in _REDIRECT_STATUS or not ort:
+            return self._sequence_y3(reply, course=course)
+        location = reply.head.get("location")
+        if reply.status not in _REDIRECT_STATUS or not location:
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
         if reply.status in (307, 308) and reply.method != "GET" and reply.rule not in _WITH_307:
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
-        return self._sequence(reply, urljoin(reply.url, ort), "location", kurs)
+        return self._sequence(reply, urljoin(reply.url, location), "location", course)
 
-    def destination(self, url: str, *, kind: str, from_: Reply, kurs=None):
+    def destination(self, url: str, *, kind: str, from_: Reply, course=None):
         """PAUL `refresh` headers and JS redirects: a new, fully checked GET."""
         if kind not in ("refresh", "js"):
             raise ValueError("art muss refresh oder js sein")
         if from_._y3 or from_.rule == "Y3":
             return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
-        return self._sequence(from_, urljoin(from_.url, url), kind, kurs)
+        return self._sequence(from_, urljoin(from_.url, url), kind, course)
 
     def _y3_diagnosis(self, step):
         call = self._context.current_call
-        self._log.event(source=self._source, step=step, ids=[call.kurs] if call else [])
+        self._log.event(source=self._source, step=step, ids=[call.course] if call else [])
 
     def _close_y3_proof(self, reply):
         self._context._y3_replies.pop(reply, None)
         n = self._context._y3_redirect
-        if n is not None and n.quelle is reply:
+        if n is not None and n.source is reply:
             self._context._y3_redirect = None
 
     def _y3_rejected(self, error, step):
@@ -245,13 +245,13 @@ class PolicyClient:
         self._rejected(error, "Y3")
         return DestinationRejected(error, step)
 
-    def _sequence_y3(self, from_, *, kurs):
+    def _sequence_y3(self, from_, *, course):
         proof = self._context._y3_replies.get(from_)
         if proof is not None and proof.client is self._y3_client:
             self._context._y3_replies.pop(from_)
         if (proof is None or proof.client is not self._y3_client or from_.closed
                 or proof.call != self._context.current_call
-                or (kurs is not None and kurs != proof.call.kurs)
+                or (course is not None and course != proof.call.course)
                 or proof.binding != _y3_binding(from_)):
             return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
         _, url, _, _, _, previous_hop, status, location = proof.binding
@@ -273,7 +273,7 @@ class PolicyClient:
             self._y3_client, proof.call, from_, destination, provenance, proof.headers)
         rejected = False
         try:
-            reply = self.send("GET", unparsed, kurs=proof.call.kurs,
+            reply = self.send("GET", unparsed, course=proof.call.course,
                                   headers={n.title(): v for n, v in proof.headers}, provenance=provenance)
         except PolicyRejected:
             rejected = True
@@ -285,7 +285,7 @@ class PolicyClient:
         self._y3_diagnosis("youtube_redirect")
         return reply
 
-    def _sequence(self, from_: Reply, destination: str, kind: str, kurs):
+    def _sequence(self, from_: Reply, destination: str, kind: str, course):
         hop = from_.hop + 1
         if hop > MAX_HOPS:
             return self._rejected(ErrorCode.REDIRECT_LIMIT, from_.rule)
@@ -296,7 +296,7 @@ class PolicyClient:
             self._log_event(method="GET", host=None, rule=from_.rule, step="destination_read_only")
             return DestinationReadOnly(destination)
         try:
-            return self.send("GET", destination, kurs=kurs,
+            return self.send("GET", destination, course=course,
                                provenance=Provenance(rule=from_.rule, kind=kind, chain=from_.chain, hop=hop))
         except PolicyRejected:
             return DestinationRejected(ErrorCode.REDIRECT_DESTINATION_REJECTED)

@@ -67,7 +67,7 @@ def _log(root):
 
 def _runs(root):
     path = root / "state/state.json"
-    return json.loads(path.read_text())["laeufe"] if path.exists() else None
+    return json.loads(path.read_text())["runs"] if path.exists() else None
 
 
 def _assert_clean(root):

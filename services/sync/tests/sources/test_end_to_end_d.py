@@ -26,7 +26,7 @@ sys.exit(main())
 """.replace('_net zsperre','_net_block')
 
 
-def cli_run(tmp_path,testserver,quelle,dry=False,credentials=None):
+def cli_run(tmp_path,testserver,source,dry=False,credentials=None):
     root=tmp_path/'ablage'
     for n in ('data','state','config','submissions','logs'):(root/n).mkdir(parents=True,exist_ok=True)
     (root/'config/deadline-rules.yaml').write_bytes(DEADLINE_RULES.read_bytes())
@@ -34,15 +34,15 @@ def cli_run(tmp_path,testserver,quelle,dry=False,credentials=None):
     credentials=credentials or (secrets.token_urlsafe(24),secrets.token_urlsafe(24))
     file=tmp_path/'uni_credentials';file.write_text(credentials_text(credentials[0], credentials[1]))
     env={**os.environ,'SYNC_ROOT':str(root),'SYNC_CREDENTIALS_FILE':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(TESTS)}
-    args=['--source',quelle] if quelle else []
+    args=['--source',source] if source else []
     if dry:args.append('--dry-run')
     r=subprocess.run([sys.executable,'-c',CODE,*args],capture_output=True,env=env,timeout=30)
     return r,root,credentials
 
-@pytest.mark.parametrize('quelle',['uni-web','paul'])
+@pytest.mark.parametrize('source',['uni-web','paul'])
 @pytest.mark.parametrize('dry',[False,True])
-def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,quelle,dry):
-    r,root,credentials=cli_run(tmp_path,testserver,quelle,dry)
+def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source,dry):
+    r,root,credentials=cli_run(tmp_path,testserver,source,dry)
     assert r.returncode==0 and not r.stdout
     register=SecretRegister()
     for v in (*credentials,paul_mock.session,paul_mock.token,paul_mock.returnurl,paul_mock.code,paul_mock.session_state,paul_mock.cookie,paul_mock.filetransfer):register.remember(v)
@@ -53,16 +53,16 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,quelle,d
     if dry:assert not list((root/'data').rglob('*.json')) and not list((root/'state').rglob('*.json'))
     else:
         assert list((root/'data').rglob('*.json'))
-        assert all('url' not in t for f in (root/'data').rglob('*.json') for t in json.loads(f.read_text())['termine'])
+        assert all('url' not in t for f in (root/'data').rglob('*.json') for t in json.loads(f.read_text())['events'])
     from urllib.parse import urlsplit,parse_qs
-    if quelle=='uni-web':assert [urlsplit(a.path).path for a in testserver.requests]==['/zv/3-3/studienorganisation/termine/','/studium/paul-info/fristen-und-termine']
+    if source=='uni-web':assert [urlsplit(a.path).path for a in testserver.requests]==['/zv/3-3/studienorganisation/termine/','/studium/paul-info/fristen-und-termine']
     else:
         assert len(testserver.requests)==22  # 7 login + 2 lists + C4 + 6*(C5,C7).
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
     logs=[json.loads(z) for p in (root/'logs').iterdir() for z in p.read_text().splitlines()]
     request_rules=[z['rule'] for z in logs if 'status' in z]
-    assert request_rules==(['W1','W2'] if quelle=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6)
+    assert request_rules==(['W1','W2'] if source=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6)
     assert not any(z.get('error') in ('policy_forbidden','policy_no_rule','internal_error') for z in logs)
 
 
@@ -78,13 +78,13 @@ def test_login_abort_prevents_subsequent_w1(tmp_path,testserver,paul_mock):
 
 
 
-@pytest.mark.parametrize('quelle', ['uni-web','paul'])
-def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver,paul_mock,quelle):
+@pytest.mark.parametrize('source', ['uni-web','paul'])
+def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver,paul_mock,source):
     from upb_sync_core.output.pilot_report import evaluate
-    r,root,_ = cli_run(tmp_path,testserver,quelle)
+    r,root,_ = cli_run(tmp_path,testserver,source)
     assert r.returncode == 0
     (log,) = (root/'logs').iterdir()
-    report = evaluate(log,quelle=quelle)
+    report = evaluate(log,source=source)
     assert report['complete'] is True
     assert sum(report['requests'].values()) == len(testserver.requests)
     original = [json.loads(z) for z in log.read_text().splitlines()]
@@ -92,17 +92,17 @@ def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver
     diagnosis.update(step='net_head', comparison='connect_error', ids=[])
     with_diagnosis = tmp_path/'diagnose.log'
     with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], diagnosis, original[-1]])+'\n')
-    assert evaluate(with_diagnosis, quelle=quelle) == report
+    assert evaluate(with_diagnosis, source=source) == report
     for extra in ({'method':'GET'}, {'rule':'W1'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
         with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*original[:-1], {**diagnosis, **extra}, original[-1]])+'\n')
-        assert not evaluate(with_diagnosis, quelle=quelle)['complete']
+        assert not evaluate(with_diagnosis, source=source)['complete']
     for fraction in ('method','host','rule','source','status','duration_ms','requests','fremdregel','doppelt','abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         lines = json.loads(json.dumps(original))
         requests = [z for z in lines if 'duration_ms' in z and 'method' in z]
         if fraction in ('method','host','rule','source','status','duration_ms'):
             for z in requests: del z[fraction]
         elif fraction == 'requests': lines = [z for z in lines if 'method' not in z]
-        elif fraction == 'fremdregel': requests[0]['rule'] = 'A3' if quelle == 'uni-web' else 'W1'
+        elif fraction == 'fremdregel': requests[0]['rule'] = 'A3' if source == 'uni-web' else 'W1'
         elif fraction == 'doppelt': lines.insert(1,dict(requests[0]))
         elif fraction == 'abschluss_fehlt': lines = [z for z in lines if z.get('step') != 'net_completion']
         elif fraction == 'abschluss_doppelt':
@@ -113,17 +113,17 @@ def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver
                 if z.get('step') == 'net_completion': z['value' if fraction == 'abschluss_zaehler' else 'count'] += 1
         copy_item = tmp_path/(fraction+'.log')
         copy_item.write_text('\n'.join(json.dumps(z) for z in lines)+'\n')
-        assert evaluate(copy_item,quelle=quelle)['complete'] is False, fraction
+        assert evaluate(copy_item,source=source)['complete'] is False, fraction
 
 
-@pytest.mark.parametrize('quelle,prefixes', [('paul', ('paul_exams_', 'paul_sessions_')), ('uni-web', ('uniweb_rows',))])
-def test_metric_names_ec12(tmp_path, testserver, paul_mock, quelle, prefixes):
+@pytest.mark.parametrize('source,prefixes', [('paul', ('paul_exams_', 'paul_sessions_')), ('uni-web', ('uniweb_rows',))])
+def test_metric_names_ec12(tmp_path, testserver, paul_mock, source, prefixes):
     """Plan english-contracts EC12: metric names from §3.6; Subsource values stay (state, package 4)."""
     from upb_sync_core.events.model import Subsource
-    r, root, _ = cli_run(tmp_path, testserver, quelle)
+    r, root, _ = cli_run(tmp_path, testserver, source)
     assert r.returncode == 0
     metrics = {z['metric'] for p in (root/'logs').iterdir() for z in map(json.loads, p.read_text().splitlines())
                if 'metric' in z}
     assert all(any(m.startswith(p) for m in metrics) for p in prefixes)
     assert not any(m.startswith(('paul_pruefungen', 'paul_sitzungen', 'uniweb_zeilen')) for m in metrics)
-    assert (Subsource.PANDA_MONTH_VIEW, Subsource.PAUL_EXAMS) == ('panda-monatsansicht', 'paul-pruefungen')
+    assert (Subsource.PANDA_MONTH_VIEW, Subsource.PAUL_EXAMS) == ('panda-month-view', 'paul-exams')

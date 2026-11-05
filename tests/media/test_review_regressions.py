@@ -35,14 +35,14 @@ def test_distinct_video_filenames_survive(net, tmp_path, clips, kind):
     print(
         "COLLISION",
         kind,
-        "verworfen=",
+        "discarded=",
         encoded.discarded,
         "files=",
-        len(encoded.dateien),
+        len(encoded.files),
         "state_sources=",
-        [e.quellpfad for e in persisted.dateien],
+        [e.source_path for e in persisted.files],
     )
-    assert encoded.discarded == [] and len(encoded.dateien) == 2
+    assert encoded.discarded == [] and len(encoded.files) == 2
 
 
 def test_resume_is_bound_to_source(net, tmp_path):
@@ -85,7 +85,7 @@ def test_complete_source_reuse_is_bound_to_source(net, tmp_path):
     print(
         "COMPLETE_CACHE",
         "source_changed=",
-        r.quellpfad == urlsplit(new).path,
+        r.source_path == urlsplit(new).path,
         "reused_old_bytes=",
         r.part.read_bytes() == b"a" * 200000,
     )
@@ -102,7 +102,7 @@ def test_source_switch_through_public_api(net, tmp_path):
     bind(net, new, b"b" * 200000)
     result = process([MediaLink(Kind.FILE, new, 1, tmp_path / "data/kurs")], replace(env))
     assert result.complete
-    data = next(iter(result.dateien)).read_bytes()
+    data = next(iter(result.files)).read_bytes()
     print(
         "PUBLIC_API_MIX",
         "complete=",
@@ -120,7 +120,7 @@ def test_all_output_audio_tracks_are_aac(net, tmp_path, clips):
     from test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
-    source = tmp_path / "state/teile/mixed.teil"
+    source = tmp_path / "state/parts/mixed.part"
     source.parent.mkdir(parents=True)
     subprocess.run(
         [
@@ -167,7 +167,7 @@ def test_download_preserves_adapter_metadata_namespace(net, tmp_path):
     save(
         a,
         State(
-            dateien=[
+            files=[
                 FileEntry("panda/aktivitaet/101", None, None, None, sha256(target), "data/kurs/aktivitaet.json")
             ]
         ),
@@ -183,7 +183,7 @@ def test_download_preserves_adapter_metadata_namespace(net, tmp_path):
         "original_preserved=",
         target.read_bytes() == b'{"cmid":101}',
         "source_entry_count=",
-        len(load(a).dateien),
+        len(load(a).files),
     )
     assert result.complete and target.read_bytes() == b'{"cmid":101}'
 
@@ -204,7 +204,7 @@ def test_source_binding_over_persisted_loader_runs(net, tmp_path, complete, chan
             loader.load(old, 1, target)
     persisted = load(a)
     key = loader.entry_key(target)
-    assert persisted.teile[key].get("quellidentitaet")
+    assert persisted.parts[key].get("source_identity")
     bind(net, new, (b"b" if change else b"a") * 200000)
     loader = Loader(net.client, a, load(a))
     r = loader.load(new, 1, target)
@@ -230,7 +230,7 @@ def test_source_binding_over_persisted_media_runs(net, tmp_path, complete, chang
     bind(net, new, (b"b" if change else b"a") * 200000)
     result = process([MediaLink(Kind.FILE, new, 1, tmp_path / "data/kurs")], replace(env))
     assert result.complete
-    assert next(iter(result.dateien)).read_bytes() == (b"b" if change else b"a") * 200000
+    assert next(iter(result.files)).read_bytes() == (b"b" if change else b"a") * 200000
 
 
 def test_query_values_stay_only_in_digest(net, tmp_path):
@@ -244,10 +244,10 @@ def test_query_values_stay_only_in_digest(net, tmp_path):
     u = urlsplit(url)
     net.server.routes[("GET", u.hostname, u.path)] = range_route(b"video")
     loader = Loader(net.client, a, State())
-    loader.load(url, 1, tmp_path / "data/video.mp4", quellpfad="vimp/m106")
+    loader.load(url, 1, tmp_path / "data/video.mp4", source_path="vimp/m106")
     payload = (tmp_path / "state/state.json").read_text()
     assert secret not in payload and "token" not in payload and "/getMedium/" not in payload
-    assert "quellidentitaet" in payload
+    assert "source_identity" in payload
 
 
 @pytest.mark.parametrize("kind", [Kind.FILE, Kind.VIDEO])
@@ -264,27 +264,27 @@ def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
         bind(net, url, clips[clip].read_bytes(), **{"Content-Type": "video/mp4"})
         links.append(MediaLink(kind, url, 1, tmp_path / "data/kurs"))
     assert process(links, env).complete
-    teile = load(a).teile
-    assert len(teile) == 2 and len({t["ziel"] for t in teile.values()}) == 2
-    for key, part in teile.items():
-        assert key == env._media_run.loader.entry_key(tmp_path / part["ziel"])
-        assert (tmp_path / "state/teile" / f"{key}.teil").exists()
+    parts = load(a).parts
+    assert len(parts) == 2 and len({t["target"] for t in parts.values()}) == 2
+    for key, part in parts.items():
+        assert key == env._media_run.loader.entry_key(tmp_path / part["target"])
+        assert (tmp_path / "state/parts" / f"{key}.part").exists()
     first = encode_jobs(a)
-    assert first.discarded == [] and len(first.dateien) == 2
-    before = {p: p.read_bytes() for p in first.dateien}
+    assert first.discarded == [] and len(first.files) == 2
+    before = {p: p.read_bytes() for p in first.files}
     state = load(a)
-    assert {e.lokaler_pfad for e in state.dateien} == {str(p.relative_to(tmp_path)) for p in first.dateien}
-    for e in state.dateien:
-        assert inspect(tmp_path / e.lokaler_pfad).audio == e.quellpfad.endswith("lecture.avi")
+    assert {e.local_path for e in state.files} == {str(p.relative_to(tmp_path)) for p in first.files}
+    for e in state.files:
+        assert inspect(tmp_path / e.local_path).audio == e.source_path.endswith("lecture.avi")
 
     def forbidden(*args, **kwargs):
         raise AssertionError("Unveränderte Videos erneut geladen")
 
     monkeypatch.setattr(a, "write_part", forbidden)
     second = process(reversed(links), replace(env))
-    assert second.complete and second.dateien == first.dateien
-    assert load(a).kodierung == {}
-    assert {p: p.read_bytes() for p in second.dateien} == before
+    assert second.complete and second.files == first.files
+    assert load(a).encoding_jobs == {}
+    assert {p: p.read_bytes() for p in second.files} == before
 
 
 @pytest.mark.parametrize(
@@ -312,18 +312,18 @@ def test_adapter_namespace_is_reserved_before_download(net, tmp_path, name, pres
     if present:
         a.write(destination, b"adapter-metadaten")
         before = FileEntry("panda/adapter/101", None, 17, None, sha256(destination), str(destination.relative_to(tmp_path)))
-        save(a, State(dateien=[before]))
+        save(a, State(files=[before]))
     env = Environment(net.client, net.context, a, net.log, net.register, False)
     url = P + "/pluginfile.php/55/mod_resource/content/0/" + name
     bind(net, url, b"download")
     r = process([MediaLink(Kind.FILE, url, 1, destination.parent)], env)
-    assert r.complete and len(r.dateien) == 1
-    download = next(iter(r.dateien))
+    assert r.complete and len(r.files) == 1
+    download = next(iter(r.files))
     assert download != destination and download.read_bytes() == b"download"
     assert "~" in download.name and download.suffix == destination.suffix
     if present:
         assert destination.read_bytes() == b"adapter-metadaten"
-        afterwards = next(e for e in load(a).dateien if e.lokaler_pfad == before.lokaler_pfad)
+        afterwards = next(e for e in load(a).files if e.local_path == before.local_path)
         assert asdict(afterwards) == asdict(before)
     else:
         assert not destination.exists()
@@ -336,7 +336,7 @@ def test_normal_filename_in_adapter_dir_stays_unchanged(net, tmp_path):
     bind(net, url, b"download")
     destination = tmp_path / "data/kurs/notizen.json"
     r = process([MediaLink(Kind.FILE, url, 1, destination.parent)], env)
-    assert r.complete and r.dateien == {destination} and destination.read_bytes() == b"download"
+    assert r.complete and r.files == {destination} and destination.read_bytes() == b"download"
 
 
 @pytest.mark.parametrize("codecs", [("aac", "mp3"), ("mp3", "aac"), ("aac", "aac")])
@@ -346,7 +346,7 @@ def test_all_mapped_audio_tracks_are_provably_aac(net, tmp_path, clips, codecs):
     from test_video import encode_video  # service path: encode_stream, then storage
 
     a = Storage(tmp_path, net.register, net.log)
-    source = tmp_path / "state/teile/multi.teil"
+    source = tmp_path / "state/parts/multi.part"
     source.parent.mkdir(parents=True)
     subprocess.run(
         [
@@ -421,7 +421,7 @@ def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path,
     )
     if confirmed:
         a.write(destination, b"kodiert")
-        loader.enter(ds[0], destination, kodiert=True, spuren=versions)
+        loader.enter(ds[0], destination, encoded=True, tracks=versions)
     net.context.stop_ytdlp(call)
     call = net.context.start_ytdlp(YT_LINK, 1)
     net.context.remember_link(new, Origin("Y2", call=call.id, video=call.video))
@@ -456,16 +456,16 @@ def test_existing_adapter_state_protects_also_not_fixed_names(net, tmp_path):
     destination = tmp_path / "data/kurs/adapter-export.txt"
     a.write(destination, b"metadaten")
     old = FileEntry("panda/adapter/101", None, 9, None, sha256(destination), str(destination.relative_to(tmp_path)))
-    save(a, State(dateien=[old]))
+    save(a, State(files=[old]))
     env = Environment(net.client, net.context, a, net.log, net.register, False)
     url = P + "/pluginfile.php/55/mod_resource/content/0/adapter-export.txt"
     bind(net, url, b"download")
     r = process([MediaLink(Kind.FILE, url, 1, destination.parent)], env)
-    assert r.complete and destination not in r.dateien and destination.read_bytes() == b"metadaten"
-    assert asdict(next(e for e in load(a).dateien if e.lokaler_pfad == old.lokaler_pfad)) == asdict(old)
+    assert r.complete and destination not in r.files and destination.read_bytes() == b"metadaten"
+    assert asdict(next(e for e in load(a).files if e.local_path == old.local_path)) == asdict(old)
 
 
-@pytest.mark.parametrize("classification", ["art", "mime"])
+@pytest.mark.parametrize("classification", ["kind", "mime"])
 @pytest.mark.parametrize("failed_attempt", [False, True])
 def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     net, tmp_path, clips, monkeypatch, classification, failed_attempt
@@ -483,9 +483,9 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     link = MediaLink(Kind.FILE, url, 1, tmp_path / "data/kurs")
     first = process([link], env)
     target = tmp_path / "data/kurs/lecture.mp4"
-    assert first.complete and first.dateien == {target} and target.read_bytes() == original
-    assert not load(a).dateien[0].kodiert and not inspect(target).faststart
-    if classification == "art":
+    assert first.complete and first.files == {target} and target.read_bytes() == original
+    assert not load(a).files[0].encoded and not inspect(target).faststart
+    if classification == "kind":
         link = replace(link, kind=Kind.VIDEO)
     else:
         bind(net, url, original, **{"Content-Type": "video/mp4"})
@@ -500,12 +500,12 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     monkeypatch.setattr(Reply, "stream", count)
     second_env = replace(env)
     second = process([link], second_env)
-    assert second.complete and not second.dateien and second.pending == {target}
-    assert target.read_bytes() == original and not load(a).dateien[0].kodiert and bodies == []
+    assert second.complete and not second.files and second.pending == {target}
+    assert target.read_bytes() == original and not load(a).files[0].encoded and bodies == []
     # A second run before the takeover confirms the open job without body and without copy.
-    (job,) = load(a).kodierung
+    (job,) = load(a).encoding_jobs
     repeated = process([link], replace(env))
-    assert repeated.pending == {target} and bodies == [] and list(load(a).kodierung) == [job]
+    assert repeated.pending == {target} and bodies == [] and list(load(a).encoding_jobs) == [job]
     if failed_attempt:
         # D63: encoding error → job and raw copy discarded; the raw inventory stays, the next run re-queues.
         from upb_sync_core.output.errors import ErrorCode
@@ -519,13 +519,13 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
         with monkeypatch.context() as m:
             m.setattr(encoding_service, "encode_stream", fails)
             assert encode_jobs(a).discarded == ["ffmpeg_error"]
-        assert target.read_bytes() == original and not load(a).dateien[0].kodiert
-        assert not load(a).teile and not load(a).kodierung
+        assert target.read_bytes() == original and not load(a).files[0].encoded
+        assert not load(a).parts and not load(a).encoding_jobs
         repeated = process([link], replace(env))
         assert repeated.complete and repeated.pending == {target} and bodies == []
     encoded = encode_jobs(a)
-    assert encoded.discarded == [] and encoded.dateien == {target}
-    assert load(a).dateien[0].kodiert
+    assert encoded.discarded == [] and encoded.files == {target}
+    assert load(a).files[0].encoded
     assert inspect(target).faststart and b"crf=27.0" in target.read_bytes()
     assert b"subme=10" in target.read_bytes() and b"me=umh" in target.read_bytes()
     # Already correctly encoded: in the next run neither a source copy nor a job.
@@ -536,5 +536,5 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
 
     monkeypatch.setattr(a, "write_part", forbidden)
     third = process([link], replace(env))
-    assert third.complete and third.dateien == {target} and not third.pending
-    assert load(a).kodierung == {} and target.read_bytes() == afterwards
+    assert third.complete and third.files == {target} and not third.pending
+    assert load(a).encoding_jobs == {} and target.read_bytes() == afterwards

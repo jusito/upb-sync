@@ -2,7 +2,7 @@
 
 Fixture runs for PANDA (test server), PAUL and Uni-Web into empty roots. The snapshot holds the sorted
 paths under data/ and under the submissions root (root name normalized), the keys and fixed values of
-every termine.json and the key paths of state.json and kodierdienst.json. Timestamps, hashes and other
+every termine.json and the key paths of state.json and encoding-service.json. Timestamps, hashes and other
 values are left out. `GOLDEN_WRITE=1` rewrites the snapshot; that is only allowed before the renaming.
 """
 
@@ -24,7 +24,7 @@ from sources.test_end_to_end_d import cli_run
 SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-dbfee4f.json"
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
 SUBMISSION_ROOTS = ("submissions",)
-FIXED_EVENT_VALUES = ("zuordnung", "typ", "quelle", "herkunft")
+FIXED_EVENT_VALUES = ("attribution", "type", "source", "subsources")
 _VARIABLE_KEY = re.compile(r"[0-9a-f]{16,}|.*\.(teil|part)$")
 
 
@@ -45,10 +45,10 @@ def _key_paths(node, prefix=""):
 def _events(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     events = []
-    for event in data.get("termine", []):
+    for event in data.get("events", []):
         fixed = {k: (sorted(event[k]) if isinstance(event[k], list) else event[k])
                  for k in FIXED_EVENT_VALUES if k in event}
-        events.append({"keys": sorted(event), "zeit.art": event["zeit"]["art"], **fixed})
+        events.append({"keys": sorted(event), "time.kind": event["time"]["kind"], **fixed})
     return {"keys": sorted(data), "events": sorted(events, key=json.dumps)}
 
 
@@ -56,7 +56,7 @@ def _layout(root):
     submissions = next((root / n for n in SUBMISSION_ROOTS if (root / n).is_dir()), None)
     state_files = {name: (sorted(_key_paths(json.loads((root / "state" / name).read_text(encoding="utf-8"))))
                           if (root / "state" / name).exists() else None)
-                   for name in ("state.json", "kodierdienst.json")}
+                   for name in ("state.json", "encoding-service.json")}
     return {
         "data": sorted(p.relative_to(root / "data").as_posix() for p in (root / "data").rglob("*")),
         "submissions": sorted(p.relative_to(submissions).as_posix() for p in submissions.rglob("*"))
@@ -112,5 +112,5 @@ def test_storage_layout_event_values_and_state_keys_stay(net, testserver, paul_m
                             encoding="utf-8")
     assert snapshot == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     assert any(p.startswith("ankuendigungen") or "/ankuendigungen" in p for p in panda["data"])
-    assert any(e["zeit.art"] == "unbekannt" for f in paul_uniweb["events"].values() for e in f["events"]) or \
-        any(e["zeit.art"] == "unbekannt" for f in panda["events"].values() for e in f["events"])
+    assert any(e["time.kind"] == "unknown" for f in paul_uniweb["events"].values() for e in f["events"]) or \
+        any(e["time.kind"] == "unknown" for f in panda["events"].values() for e in f["events"])

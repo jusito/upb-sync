@@ -113,8 +113,8 @@ def head(reply, *, allow_html: bool = False):
         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE) from None
     if area and length is not None and length != area[1] - area[0] + 1:
         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-    groesse = area[2] if area else length
-    return {"etag": k.get("etag"), "groesse": groesse, "last_modified": k.get("last-modified")}, area
+    size = area[2] if area else length
+    return {"etag": k.get("etag"), "size": size, "last_modified": k.get("last-modified")}, area
 
 
 def _source_identity(url: str, *binding: str) -> str:
@@ -123,19 +123,19 @@ def _source_identity(url: str, *binding: str) -> str:
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
-def _vimp_resource(url: str, kurs: int, quellpfad: str | None):
+def _vimp_resource(url: str, course: int, source_path: str | None):
     u = urlsplit(normalize(url))
-    if (type(kurs) is not int or kurs <= 0 or quellpfad is None
-            or re.fullmatch(r"vimp/m[1-9][0-9]*", quellpfad) is None
+    if (type(course) is not int or course <= 0 or source_path is None
+            or re.fullmatch(r"vimp/m[1-9][0-9]*", source_path) is None
             or u.scheme != "https" or u.netloc != HOST_VIMP
             or re.fullmatch(r"/getMedium/[A-Za-z0-9._~%-]{1,200}\.mp4", u.path) is None):
         return None
     return u
 
 
-def _vimp_identity(url: str, kurs: int, quellpfad: str | None) -> str | None:
+def _vimp_identity(url: str, course: int, source_path: str | None) -> str | None:
     """Narrow content assumption: only the unique auth token value does not determine content."""
-    u = _vimp_resource(url, kurs, quellpfad)
+    u = _vimp_resource(url, course, source_path)
     if u is None:
         return None
     fields = u.query.split("&")
@@ -155,7 +155,7 @@ def _vimp_identity(url: str, kurs: int, quellpfad: str | None) -> str | None:
         return None
     fields[token] = "token="
     cleaned = u._replace(query="&".join(fields)).geturl()
-    canonical = json.dumps(["vimp-inhalt-v1", kurs, quellpfad, cleaned],
+    canonical = json.dumps(["vimp-inhalt-v1", course, source_path, cleaned],
                           ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
@@ -164,9 +164,9 @@ def same_version(a, b) -> bool:
     if strong(a.etag) and strong(b["etag"]):
         return a.etag == b["etag"]
     return (
-        a.groesse is not None
+        a.size is not None
         and a.last_modified is not None
-        and a.groesse == b["groesse"]
+        and a.size == b["size"]
         and a.last_modified == b["last_modified"]
     )
 
@@ -175,15 +175,15 @@ def same_version(a, b) -> bool:
 class Download:
     part: Path | None
     entry_key: str
-    quellpfad: str
+    source_path: str
     version: dict
     unchanged: bool = False
     video: bool = False
     integrity_defective: bool = False
-    quellidentitaet: str | None = None
+    source_identity: str | None = None
     destination: Path | None = None
     vimp: bool = False
-    quellinhalt_sha256: str | None = None
+    source_content_sha256: str | None = None
     job: str | None = None  # Cache hit: open encoding job for this target (plan Medien-zweistufig §4.4)
     _encoding_proof: FileEntry | None = field(default=None, init=False, repr=False)
 
@@ -196,12 +196,12 @@ class Loader:
         # B/C may have written further to the same state between download and encoding.
         current = load(self.storage) if (self.storage.root / "state/state.json").exists() else self.state
         if part_key is not None:
-            if part_key in self.state.teile:
-                current.teile[part_key] = self.state.teile[part_key]
+            if part_key in self.state.parts:
+                current.parts[part_key] = self.state.parts[part_key]
             else:
-                current.teile.pop(part_key, None)
+                current.parts.pop(part_key, None)
         if file is not None:
-            current.dateien = [e for e in current.dateien if e.lokaler_pfad != file.lokaler_pfad] + [file]
+            current.files = [e for e in current.files if e.local_path != file.local_path] + [file]
         save(self.storage, current)
         self.state = current
 
@@ -212,33 +212,33 @@ class Loader:
 
     def referenced(self) -> set[str]:
         """Part keys referenced by a stored encoding job; they stay untouched (§4.4)."""
-        return {e for a in self.state.kodierung.values() for e in a["eingaben"]}
+        return {e for a in self.state.encoding_jobs.values() for e in a["inputs"]}
 
     def open_job(self, destination: Path, *, copies: bool = False):
         """Open job with this main target; with `kopien` also one that holds the target as a copy."""
         rel = str(destination.relative_to(self.storage.root))
-        for k, a in self.state.kodierung.items():
-            if (self.state.teile.get(a["eingaben"][0]) or {}).get("ziel") == rel:
+        for k, a in self.state.encoding_jobs.items():
+            if (self.state.parts.get(a["inputs"][0]) or {}).get("target") == rel:
                 return k, a
         if copies:
-            for k, a in self.state.kodierung.items():
-                if any(copy_item["ziel"] == rel for copy_item in a["kopien"]):
+            for k, a in self.state.encoding_jobs.items():
+                if any(copy_item["target"] == rel for copy_item in a["copies"]):
                     return k, a
         return None
 
-    def job_match(self, destination: Path, quellpfad: str, identities, version) -> tuple[str, str] | None:
+    def job_match(self, destination: Path, source_path: str, identities, version) -> tuple[str, str] | None:
         """Open job whose complete input matches identity, version and SHA-256: no fetch."""
         open = self.open_job(destination)
-        if open is None or len(open[1]["eingaben"]) != 1 or open[1]["quellpfad"] != quellpfad:
+        if open is None or len(open[1]["inputs"]) != 1 or open[1]["source_path"] != source_path:
             return None
         k, a = open
-        e = a["eingaben"][0]
-        t = self.state.teile.get(e) or {}
-        part = self.storage.root / "state" / "teile" / f"{e}.teil"
+        e = a["inputs"][0]
+        t = self.state.parts.get(e) or {}
+        part = self.storage.root / "state" / "parts" / f"{e}.part"
         try:
-            valid = (t.get("vollstaendig") is True and t.get("quellpfad") == quellpfad
-                       and t.get("quellidentitaet") in identities and t.get("version") == version
-                       and not part.is_symlink() and part.is_file() and part.stat().st_size == t.get("laenge")
+            valid = (t.get("complete") is True and t.get("source_path") == source_path
+                       and t.get("source_identity") in identities and t.get("version") == version
+                       and not part.is_symlink() and part.is_file() and part.stat().st_size == t.get("length")
                        and sha256(part) == t.get("sha256"))
         except OSError:
             valid = False
@@ -256,26 +256,26 @@ class Loader:
         """Before `confirm` makes it visible: a hit deletes the part and its state entry (D73)."""
         if moodle_page(part):
             self.storage.delete_part(part)
-            self.state.teile.pop(key, None)
+            self.state.parts.pop(key, None)
             self._save(part_key=key)
             raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="moodle_page")
 
     def entry(self, destination: Path):
         rel = str(destination.relative_to(self.storage.root))
-        return next((e for e in self.state.dateien if e.lokaler_pfad == rel), None)
+        return next((e for e in self.state.files if e.local_path == rel), None)
 
     def intact(self, destination: Path, entry) -> bool:
         self.storage._parts(destination, ("data",))
         return bool(entry and destination.is_file() and sha256(destination) == entry.sha256)
 
-    def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, quellpfad=None, second=None):
+    def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, source_path=None, second=None):
         # After a folder change by B, the old resource-bound part may live on.
         rel = str(destination.relative_to(self.storage.root))
         identities = (identity,) if legacy is None else (identity, legacy)
         occupied = self.referenced()  # Raw files of open jobs are neither a cache nor a write target
-        matching = [k for k,v in self.state.teile.items()
-                   if k not in occupied and v.get("ziel") == rel and v.get("quellidentitaet") in identities
-                   and (quellpfad is None or v.get("quellpfad") == quellpfad)]
+        matching = [k for k,v in self.state.parts.items()
+                   if k not in occupied and v.get("target") == rel and v.get("source_identity") in identities
+                   and (source_path is None or v.get("source_path") == source_path)]
         if len(matching) > 1:
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         if matching:
@@ -287,46 +287,46 @@ class Loader:
         if not free:
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         key = free[0]
-        if key in self.state.teile and (
-            self.state.teile[key].get("ziel") != rel
-            or (quellpfad is not None and self.state.teile[key].get("quellpfad") != quellpfad)
+        if key in self.state.parts and (
+            self.state.parts[key].get("target") != rel
+            or (source_path is not None and self.state.parts[key].get("source_path") != source_path)
         ):
             # After a move, the old default key may belong to another target.
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         return key
 
-    def _part_state(self, destination: Path, identity: str, *, legacy=None, quellpfad=None):
-        key = self._part_key(destination, identity, self.entry_key(destination), legacy=legacy, quellpfad=quellpfad,
+    def _part_state(self, destination: Path, identity: str, *, legacy=None, source_path=None):
+        key = self._part_key(destination, identity, self.entry_key(destination), legacy=legacy, source_path=source_path,
                             second=self.entry_key(destination, second=True))
-        part = self.storage.root / "state" / "teile" / f"{key}.teil"
-        teile = self.storage._parts(part, ("state",))
-        self.storage._check_names(*teile)
-        before = self.state.teile.get(key, {})
+        part = self.storage.root / "state" / "parts" / f"{key}.part"
+        parts = self.storage._parts(part, ("state",))
+        self.storage._check_names(*parts)
+        before = self.state.parts.get(key, {})
         identities = (identity,) if legacy is None else (identity, legacy)
-        if (before.get("quellidentitaet") not in identities
-                or (quellpfad is not None and before.get("quellpfad") != quellpfad)):
+        if (before.get("source_identity") not in identities
+                or (source_path is not None and before.get("source_path") != source_path)):
             before = {}
         start = (
-            part.stat().st_size if part.exists() and not before.get("vollstaendig") and strong(before.get("etag")) else 0
+            part.stat().st_size if part.exists() and not before.get("complete") and strong(before.get("etag")) else 0
         )
         return key, part, before, start
 
     def load(
         self,
         url: str,
-        kurs: int,
+        course: int,
         destination: Path,
         *,
-        quellpfad: str | None = None,
+        source_path: str | None = None,
         resumption: bool = True,
         destination_choose=None,
     ) -> Download:
         uri_identity = _source_identity(url)
-        is_vimp = _vimp_resource(url, kurs, quellpfad) is not None
-        vimp = _vimp_identity(url, kurs, quellpfad)
+        is_vimp = _vimp_resource(url, course, source_path) is not None
+        vimp = _vimp_identity(url, course, source_path)
         identity = vimp or uri_identity
         legacy = uri_identity if vimp is not None else None
-        binding = {"legacy": legacy, "quellpfad": quellpfad} if is_vimp else {}
+        binding = {"legacy": legacy, "source_path": source_path} if is_vimp else {}
         key, part, before, start = self._part_state(destination, identity, **binding)
         if not resumption or is_vimp:
             start = 0
@@ -334,10 +334,10 @@ class Loader:
         intact = self.intact(destination, old)
         if old and not intact:
             self.storage._log.event(step="integrity_deviation")
-        html_source = extension(quellpfad or urlsplit(url).path) in HTML_EXTENSIONS
+        html_source = extension(source_path or urlsplit(url).path) in HTML_EXTENSIONS
         for attempt in range(2):
             with self.client.send(
-                "GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=(start, None)
+                "GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=(start, None)
             ) as reply:
                 if is_vimp and reply.rule != "V3":
                     raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="rule")
@@ -349,7 +349,7 @@ class Loader:
                     if start and attempt == 0 and exc.error == ErrorCode.DOWNLOAD_INCOMPLETE:
                         start = 0
                         self.storage.delete_part(part)
-                        self.state.teile.pop(key, None)
+                        self.state.parts.pop(key, None)
                         continue
                     raise
                 if start and reply.status == 200:
@@ -359,11 +359,11 @@ class Loader:
                     or version["etag"] != before.get("etag")
                     or not strong(version["etag"])
                     or area[0] != start
-                    or area[2] != before.get("gesamt")
+                    or area[2] != before.get("total")
                 ):
                     start = 0
                     self.storage.delete_part(part)
-                    self.state.teile.pop(key, None)
+                    self.state.parts.pop(key, None)
                     if attempt == 0:
                         continue
                     raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
@@ -377,7 +377,7 @@ class Loader:
                         if start:
                             # The type change has also changed the local part key.
                             reply.close()
-                            return self.load(url, kurs, final_destination, quellpfad=quellpfad, resumption=resumption)
+                            return self.load(url, course, final_destination, source_path=source_path, resumption=resumption)
                         destination = final_destination
                         key, part, before, _ = self._part_state(destination, identity, **binding)
                         old = self.entry(destination)
@@ -385,48 +385,48 @@ class Loader:
                 r = Download(
                     part,
                     key,
-                    quellpfad or urlsplit(url).path,
+                    source_path or urlsplit(url).path,
                     version,
                     video=is_video,
                     integrity_defective=bool(old and not intact),
-                    quellidentitaet=identity,
+                    source_identity=identity,
                     destination=destination,
                     vimp=is_vimp and reply.rule == "V3",
                 )
                 if (
                     intact
-                    and old.quellpfad == r.quellpfad
-                    and (old.quellidentitaet == identity
-                         or (legacy is not None and old.quellidentitaet == legacy))
+                    and old.source_path == r.source_path
+                    and (old.source_identity == identity
+                         or (legacy is not None and old.source_identity == legacy))
                     and same_version(old, version)
                 ):
-                    if (legacy is not None and old.quellidentitaet == legacy and old.kodiert
+                    if (legacy is not None and old.source_identity == legacy and old.encoded
                             and not self.storage.dry_run):
-                        self._save(file=replace(old, quellidentitaet=identity))
+                        self._save(file=replace(old, source_identity=identity))
                     r.unchanged = True
                     return r
                 if self.storage.dry_run:
                     self.storage.planned.append(("download", destination))
                     return r
                 identities = (identity,) if legacy is None else (identity, legacy)
-                match = self.job_match(destination, r.quellpfad, identities, version)
+                match = self.job_match(destination, r.source_path, identities, version)
                 if match is not None:
                     # Open job with a matching raw file: no body; the caller checks read-only.
                     r.job, r.entry_key = match
-                    r.part = self.storage.root / "state" / "teile" / f"{r.entry_key}.teil"
+                    r.part = self.storage.root / "state" / "parts" / f"{r.entry_key}.part"
                     return r
                 # Reuse a complete, unreferenced video source (e.g. from a run before D58).
                 if (
-                    before.get("vollstaendig")
+                    before.get("complete")
                     and part.exists()
                     and (not is_vimp or (
-                        before.get("laenge") == part.stat().st_size
-                        and before.get("gesamt") == version["groesse"]
-                        and (version["groesse"] is None or part.stat().st_size == version["groesse"])
+                        before.get("length") == part.stat().st_size
+                        and before.get("total") == version["size"]
+                        and (version["size"] is None or part.stat().st_size == version["size"])
                     ))
                     and (
                         strong(version["etag"])
-                        or (version["groesse"] is not None and version["last_modified"] is not None)
+                        or (version["size"] is not None and version["last_modified"] is not None)
                     )
                     and before.get("version") == version
                     and sha256(part) == before.get("sha256")
@@ -434,8 +434,8 @@ class Loader:
                     self._check_cache(part)
                     if html_p7:
                         self._reject_moodle_page(part, key)
-                    if legacy is not None and before.get("quellidentitaet") == legacy:
-                        self.state.teile[key] = {**before, "quellidentitaet": identity}
+                    if legacy is not None and before.get("source_identity") == legacy:
+                        self.state.parts[key] = {**before, "source_identity": identity}
                         self._save(part_key=key)
                     self._check_vimp_inventory(r, old)
                     return r
@@ -443,32 +443,32 @@ class Loader:
                     self.storage.delete_part(part)
                 try:
                     length = self.storage.write_part(part, reply.stream(), append=bool(start))
-                    if version["groesse"] is not None and length != version["groesse"]:
+                    if version["size"] is not None and length != version["size"]:
                         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-                    self.state.teile[key] = {
-                        "quellidentitaet": identity,
-                        "quellpfad": r.quellpfad,
-                        "ziel": str(destination.relative_to(self.storage.root)),
+                    self.state.parts[key] = {
+                        "source_identity": identity,
+                        "source_path": r.source_path,
+                        "target": str(destination.relative_to(self.storage.root)),
                         "etag": version["etag"],
-                        "gesamt": version["groesse"],
-                        "laenge": length,
-                        "vollstaendig": True,
+                        "total": version["size"],
+                        "length": length,
+                        "complete": True,
                         "version": version,
                         "sha256": sha256(part),
                     }
                 except BaseException:
                     if part.exists() and strong(version["etag"]):
-                        self.state.teile[key] = {
-                            "quellidentitaet": identity,
-                            "quellpfad": r.quellpfad,
-                            "ziel": str(destination.relative_to(self.storage.root)),
+                        self.state.parts[key] = {
+                            "source_identity": identity,
+                            "source_path": r.source_path,
+                            "target": str(destination.relative_to(self.storage.root)),
                             "etag": version["etag"],
-                            "gesamt": version["groesse"],
-                            "laenge": part.stat().st_size,
+                            "total": version["size"],
+                            "length": part.stat().st_size,
                         }
                     else:
                         self.storage.delete_part(part)
-                        self.state.teile.pop(key, None)
+                        self.state.parts.pop(key, None)
                     self._save(part_key=key)
                     raise
                 if html_p7:
@@ -482,34 +482,34 @@ class Loader:
         """Require the same complete, job-bound input before encoder and replace."""
         if not r.vimp:
             return None
-        before = self.state.teile.get(r.entry_key, {})
-        if (r.part is None or r.destination is None or r.quellinhalt_sha256 is None
-                or r.part != self.storage.root / "state/teile" / f"{r.entry_key}.teil"
-                or before.get("vollstaendig") is not True
-                or before.get("quellidentitaet") != r.quellidentitaet
-                or before.get("quellpfad") != r.quellpfad
-                or before.get("ziel") != str(r.destination.relative_to(self.storage.root))
+        before = self.state.parts.get(r.entry_key, {})
+        if (r.part is None or r.destination is None or r.source_content_sha256 is None
+                or r.part != self.storage.root / "state/parts" / f"{r.entry_key}.part"
+                or before.get("complete") is not True
+                or before.get("source_identity") != r.source_identity
+                or before.get("source_path") != r.source_path
+                or before.get("target") != str(r.destination.relative_to(self.storage.root))
                 or before.get("version") != r.version
-                or before.get("gesamt") != r.version["groesse"]
-                or before.get("sha256") != r.quellinhalt_sha256):
+                or before.get("total") != r.version["size"]
+                or before.get("sha256") != r.source_content_sha256):
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-        teile = self.storage._parts(r.part, ("state",))
-        self.storage._check_names(*teile)
-        if (r.part.stat().st_size != before.get("laenge")
-                or (r.version["groesse"] is not None and r.part.stat().st_size != r.version["groesse"])
-                or sha256(r.part) != r.quellinhalt_sha256):
+        parts = self.storage._parts(r.part, ("state",))
+        self.storage._check_names(*parts)
+        if (r.part.stat().st_size != before.get("length")
+                or (r.version["size"] is not None and r.part.stat().st_size != r.version["size"])
+                or sha256(r.part) != r.source_content_sha256):
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-        return r.quellinhalt_sha256
+        return r.source_content_sha256
 
     def _check_vimp_inventory(self, r: Download, old):
         if not r.vimp:
             return
-        r.quellinhalt_sha256 = self.state.teile[r.entry_key]["sha256"]
+        r.source_content_sha256 = self.state.parts[r.entry_key]["sha256"]
         self.check_source_content(r)
-        if (old and old.kodiert is True and old.quellpfad == r.quellpfad
-                and old.quellinhalt_sha256 == r.quellinhalt_sha256 and self.intact(r.destination, old)):
+        if (old and old.encoded is True and old.source_path == r.source_path
+                and old.source_content_sha256 == r.source_content_sha256 and self.intact(r.destination, old)):
             # Checked again after reading the source; never "confirm" old encoded bytes again.
-            self._save(file=replace(old, **r.version, quellidentitaet=r.quellidentitaet))
+            self._save(file=replace(old, **r.version, source_identity=r.source_identity))
             self.remove(r)
             r.unchanged = True
 
@@ -517,9 +517,9 @@ class Loader:
         """A confirmed, still raw local inventory is the source for the required encoding."""
         if not self.storage.dry_run:
             raw_hash = self.entry(destination).sha256 if r.vimp else None
-            if r.entry_key in self.state.teile:
+            if r.entry_key in self.state.parts:
                 # Before overwriting, no older cache proof may describe the new bytes.
-                self.state.teile.pop(r.entry_key)
+                self.state.parts.pop(r.entry_key)
                 self._save(part_key=r.entry_key)
             try:
                 length = self.storage.write_part(r.part, read(destination))
@@ -529,68 +529,68 @@ class Loader:
             except BaseException:
                 self.storage.delete_part(r.part)
                 raise
-            self.state.teile[r.entry_key] = {
-                "quellidentitaet": r.quellidentitaet,
-                "quellpfad": r.quellpfad,
-                "ziel": str(destination.relative_to(self.storage.root)),
+            self.state.parts[r.entry_key] = {
+                "source_identity": r.source_identity,
+                "source_path": r.source_path,
+                "target": str(destination.relative_to(self.storage.root)),
                 "etag": r.version["etag"],
-                "gesamt": r.version["groesse"],
-                "laenge": length,
-                "vollstaendig": True,
+                "total": r.version["size"],
+                "length": length,
+                "complete": True,
                 "version": r.version,
                 "sha256": copy_hash,
             }
             self._save(part_key=r.entry_key)
             if r.vimp:
-                r.quellinhalt_sha256 = self.state.teile[r.entry_key]["sha256"]
+                r.source_content_sha256 = self.state.parts[r.entry_key]["sha256"]
         r.unchanged = False
 
-    def confirm(self, r: Download, destination: Path, *, kodiert: bool = False, spuren=None):
+    def confirm(self, r: Download, destination: Path, *, encoded: bool = False, tracks=None):
         if r.unchanged:
             return
         if self.storage.dry_run:
-            self.storage.planned.append(("schreibe", destination))
+            self.storage.planned.append(("write", destination))
             return
-        if not kodiert:
+        if not encoded:
             # Do not replace identical bytes without a validator again.
             if not destination.exists() or sha256(destination) != sha256(r.part):
                 self.storage.write_stream(
                     destination, read(r.part), before_replace=lambda temp: self.check_entry(r, destination, temp)
                 )
-        self.enter(r, destination, kodiert=kodiert, spuren=spuren)
+        self.enter(r, destination, encoded=encoded, tracks=tracks)
         self.remove(r)
 
-    def check_entry(self, r: Download, destination: Path, temp: Path, *, kodiert=False, spuren=None):
-        source_hash = self.check_source_content(r) if kodiert else None
+    def check_entry(self, r: Download, destination: Path, temp: Path, *, encoded=False, tracks=None):
+        source_hash = self.check_source_content(r) if encoded else None
         e = FileEntry(
-            r.quellpfad,
+            r.source_path,
             **r.version,
             sha256=sha256(temp),
-            lokaler_pfad=str(destination.relative_to(self.storage.root)),
-            kodiert=kodiert,
-            spuren=spuren or [],
-            quellidentitaet=r.quellidentitaet,
-            quellinhalt_sha256=source_hash,
+            local_path=str(destination.relative_to(self.storage.root)),
+            encoded=encoded,
+            tracks=tracks or [],
+            source_identity=r.source_identity,
+            source_content_sha256=source_hash,
         )
         if self.storage._register.contains_structure(asdict(e)):
             self.storage._secret_found("secret_file_entry")
-        if r.vimp and kodiert:
+        if r.vimp and encoded:
             r._encoding_proof = e
 
-    def enter(self, r: Download, destination: Path, *, kodiert=False, spuren=None):
-        e = r._encoding_proof if r.vimp and kodiert else None
+    def enter(self, r: Download, destination: Path, *, encoded=False, tracks=None):
+        e = r._encoding_proof if r.vimp and encoded else None
         if e is not None:
-            if e.lokaler_pfad != str(destination.relative_to(self.storage.root)):
+            if e.local_path != str(destination.relative_to(self.storage.root)):
                 raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         else:
             e = FileEntry(
-                r.quellpfad,
+                r.source_path,
                 **r.version,
                 sha256=sha256(destination),
-                lokaler_pfad=str(destination.relative_to(self.storage.root)),
-                kodiert=kodiert,
-                spuren=spuren or [],
-                quellidentitaet=r.quellidentitaet,
+                local_path=str(destination.relative_to(self.storage.root)),
+                encoded=encoded,
+                tracks=tracks or [],
+                source_identity=r.source_identity,
             )
         self._save(file=e)
         if r.integrity_defective:
@@ -599,16 +599,16 @@ class Loader:
     def remove(self, r: Download):
         if r.part is not None:
             self.storage.delete_part(r.part)
-        self.state.teile.pop(r.entry_key, None)
+        self.state.parts.pop(r.entry_key, None)
         self._save(part_key=r.entry_key)
 
-    def _youtube_reply(self, url, kurs, *, range=None):
-        a = self.client.send("GET", url, kurs=kurs, headers={"Accept-Encoding": "identity"}, range=range)
+    def _youtube_reply(self, url, course, *, range=None):
+        a = self.client.send("GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=range)
         try:
             while a.status in (301, 302, 303, 307, 308):
                 old, a = a, None
                 try:
-                    result = self.client.redirect(old, kurs=kurs)
+                    result = self.client.redirect(old, course=course)
                     if isinstance(result, Reply):
                         a = result
                 finally:
@@ -622,9 +622,9 @@ class Loader:
                 a.close()
             raise
 
-    def _check_piece(self, a, start: int, finish: int, total: int, bezug: dict | None = None) -> dict:
+    def _check_piece(self, a, start: int, finish: int, total: int, related: dict | None = None) -> dict:
         """206, exact `Content-Range` with `gesamt`, identity and the same validators as the head (§10)."""
-        first = bezug is None
+        first = related is None
         if a.status != 206:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range_status" if a.status == 200
                                else "youtube_first_status" if first else "youtube_next_status")
@@ -642,7 +642,7 @@ class Loader:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_total_size")
         if area[:2] != (start, finish):
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_range")
-        if not first and (v["etag"], v["last_modified"]) != (bezug["etag"], bezug["last_modified"]):
+        if not first and (v["etag"], v["last_modified"]) != (related["etag"], related["last_modified"]):
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_validator")
         return v
 
@@ -657,17 +657,17 @@ class Loader:
         if count != expected:
             raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_body_too_short")
 
-    def _pieces(self, url: str, kurs: int, v: dict, terminal: str):
+    def _pieces(self, url: str, course: int, v: dict, terminal: str):
         """Range pieces of at most 10 MiB, strictly one after another; never two open Y3 replies."""
         start = 0
-        while start < v["groesse"]:
-            finish = min(start + PIECE, v["groesse"]) - 1
-            a = self._youtube_reply(url, kurs, range=(start, finish))
+        while start < v["size"]:
+            finish = min(start + PIECE, v["size"]) - 1
+            a = self._youtube_reply(url, course, range=(start, finish))
             try:
                 if normalize(a._request_uri) != terminal:
-                    self.storage._log.event(step="youtube_redirect_resource", ids=[kurs])
+                    self.storage._log.event(step="youtube_redirect_resource", ids=[course])
                     raise MediaError(ErrorCode.YOUTUBE_VERSION, step="youtube_redirect_resource")
-                self._check_piece(a, start, finish, v["groesse"], v)
+                self._check_piece(a, start, finish, v["size"], v)
                 yield from self._exact_body(a, finish - start + 1)
             except BaseException:
                 _close(a)  # the first error stays authoritative
@@ -675,7 +675,7 @@ class Loader:
             _close(a, report=True)
             start = finish + 1
 
-    def load_youtube(self, spuren: list[dict], kurs: int, destination: Path, quellpfad: str):
+    def load_youtube(self, tracks: list[dict], course: int, destination: Path, source_path: str):
         """Y3 (plan Medien-zweistufig §10): head round `bytes=0-0` per track, then pieces ≤ 10 MiB.
 
         Without a strong `ETag`, the signed track URI of the call, the same redirect target, exact ranges
@@ -684,16 +684,16 @@ class Loader:
         versions, destinations = [], []
         step = "youtube_first_head"
         try:
-            for track in spuren:
-                groesse = track.get("filesize")
-                if not isinstance(groesse, int) or groesse <= 0:
+            for track in tracks:
+                size = track.get("filesize")
+                if not isinstance(size, int) or size <= 0:
                     raise MediaError(ErrorCode.YOUTUBE_NO_FORMAT)
-                a = self._youtube_reply(track["url"], kurs, range=(0, 0))
+                a = self._youtube_reply(track["url"], course, range=(0, 0))
                 try:
-                    v = self._check_piece(a, 0, 0, groesse)
+                    v = self._check_piece(a, 0, 0, size)
                     for _ in self._exact_body(a, 1):
                         pass
-                    binding = [quellpfad, str(track["format_id"])]
+                    binding = [source_path, str(track["format_id"])]
                     if a._request_hop:
                         binding.append(normalize(a._request_uri))
                     destinations.append(normalize(a._request_uri))
@@ -704,7 +704,7 @@ class Loader:
                 versions.append(
                     {
                         "format_id": str(track["format_id"]),
-                        "quellidentitaet": _source_identity(track["url"], *binding),
+                        "source_identity": _source_identity(track["url"], *binding),
                         **v,
                     }
                 )
@@ -714,8 +714,8 @@ class Loader:
             def equal(a, b):
                 if (
                     a.get("format_id") != b["format_id"]
-                    or a.get("groesse") != b["groesse"]
-                    or a.get("quellidentitaet") != b["quellidentitaet"]
+                    or a.get("size") != b["size"]
+                    or a.get("source_identity") != b["source_identity"]
                 ):
                     return False
                 if strong(a.get("etag")) and strong(b["etag"]):
@@ -723,42 +723,42 @@ class Loader:
                 return (
                     a.get("last_modified") is not None
                     and a["last_modified"] == b["last_modified"]
-                    and a.get("groesse") == b["groesse"]
+                    and a.get("size") == b["size"]
                 )
 
             if (
                 intact
-                and old.quellpfad == quellpfad
-                and len(old.spuren) == len(versions)
-                and all(equal(a, b) for a, b in zip(old.spuren, versions))
+                and old.source_path == source_path
+                and len(old.tracks) == len(versions)
+                and all(equal(a, b) for a, b in zip(old.tracks, versions))
             ):
                 return [], versions, True
             if self.storage.dry_run:
                 self.storage.planned.append(("download", destination))
                 return [], versions, False
             downloads = []
-            for nr, (track, v, terminal) in enumerate(zip(spuren, versions, destinations)):
+            for nr, (track, v, terminal) in enumerate(zip(tracks, versions, destinations)):
                 step = "youtube_part_state"
-                track_destination = destination.with_name(destination.name + f".spur{nr}")
-                key = self._part_key(destination, v["quellidentitaet"], self.entry_key(track_destination),
+                track_destination = destination.with_name(destination.name + f".track{nr}")
+                key = self._part_key(destination, v["source_identity"], self.entry_key(track_destination),
                                     second=self.entry_key(track_destination, second=True))
-                part = self.storage.root / "state" / "teile" / f"{key}.teil"
-                teile = self.storage._parts(part, ("state",))
-                self.storage._check_names(*teile)
+                part = self.storage.root / "state" / "parts" / f"{key}.part"
+                parts = self.storage._parts(part, ("state",))
+                self.storage._check_names(*parts)
                 r = Download(
                     part,
                     key,
-                    quellpfad,
-                    {k: v[k] for k in ("etag", "groesse", "last_modified")},
+                    source_path,
+                    {k: v[k] for k in ("etag", "size", "last_modified")},
                     video=True,
                     integrity_defective=bool(old and not intact),
-                    quellidentitaet=v["quellidentitaet"],
+                    source_identity=v["source_identity"],
                     destination=destination,
                 )
-                before = self.state.teile.get(key, {})
+                before = self.state.parts.get(key, {})
                 if (
-                    before.get("vollstaendig")
-                    and before.get("quellidentitaet") == v["quellidentitaet"]
+                    before.get("complete")
+                    and before.get("source_identity") == v["source_identity"]
                     and part.exists()
                     and before.get("format_id") == v["format_id"]
                     and before.get("version") == r.version
@@ -770,18 +770,18 @@ class Loader:
                     continue
                 self.storage.delete_part(part)
                 try:
-                    self.storage.write_part(part, self._pieces(track["url"], kurs, v, terminal))
+                    self.storage.write_part(part, self._pieces(track["url"], course, v, terminal))
                 except BaseException:
                     self.storage.delete_part(part)
                     raise
                 downloads.append(r)
-                self.state.teile[key] = {
-                    "quellidentitaet": v["quellidentitaet"],
-                    "quellpfad": quellpfad,
-                    "ziel": str(destination.relative_to(self.storage.root)),
+                self.state.parts[key] = {
+                    "source_identity": v["source_identity"],
+                    "source_path": source_path,
+                    "target": str(destination.relative_to(self.storage.root)),
                     "format_id": v["format_id"],
-                    "vollstaendig": True,
-                    "laenge": part.stat().st_size,
+                    "complete": True,
+                    "length": part.stat().st_size,
                     "version": r.version,
                     "sha256": sha256(part),
                 }

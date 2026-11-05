@@ -25,7 +25,7 @@ def fresh_run(u, net):
 
 
 class _Calls(list):
-    kurse = None  # evaluated courses of the last encoding state
+    courses = None  # evaluated courses of the last encoding state
 
 
 def fake_media(monkeypatch, net, *, error_course=None):
@@ -36,11 +36,11 @@ def fake_media(monkeypatch, net, *, error_course=None):
         calls.append(('verarbeite',len(net.server.requests),links))
         return MediaResult(True,frozenset({u.storage.root/'data/download.pdf'}),())
 
-    def encoding_state(u, kurse, *, pilot=False):
+    def encoding_state(u, courses, *, pilot=False):
         calls.append(('kodierstand',len(net.server.requests),()))
-        calls.kurse = tuple(sorted(kurse))
-        return Area('panda:kodierung', AreaStatus.INCOMPLETE if error_course in kurse else AreaStatus.COMPLETE,
-                       ErrorCode.FFMPEG_ERROR if error_course in kurse else None)
+        calls.courses = tuple(sorted(courses))
+        return Area('panda:encoding', AreaStatus.INCOMPLETE if error_course in courses else AreaStatus.COMPLETE,
+                       ErrorCode.FFMPEG_ERROR if error_course in courses else None)
 
     monkeypatch.setattr('upb_sync.media.sync.process',process)
     monkeypatch.setattr('upb_sync_core.media.encoding.encoding_state',encoding_state)
@@ -51,21 +51,21 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     u,r = panda
     scenario = PandaScenario(r,subtopics=True)
     calls = fake_media(monkeypatch,net)
-    quelle = PandaSource(now=NOW)
-    result = quelle.sync(u)
+    source = PandaSource(now=NOW)
+    result = source.sync(u)
     assert exit_code(result) == 1
-    assert next(b for b in result if b.name=='panda:kurs:980090').error == ErrorCode.ROLE_UNCLEAR
+    assert next(b for b in result if b.name=='panda:course:980090').error == ErrorCode.ROLE_UNCLEAR
     assert not any('980012' in b.name for b in result)
     assert sum(p.name=='kurs.json' for p in (u.storage.root/'data').rglob('*')) == 2
     assert len(list((u.storage.root/'data').rglob('*__s*'))) >= 22
     state = load(u.storage)
-    assert state.kurse['980012']['rolle'] == 'lehrend'
-    assert state.kurse['980090']['rolle'] == 'unklar'
-    assert state.kurse['980013']['inprogress']
+    assert state.courses['980012']['role'] == 'teaching'
+    assert state.courses['980090']['role'] == 'unclear'
+    assert state.courses['980013']['inprogress']
     assert calls[-1][0] == 'kodierstand' and sum(c[0]=='kodierstand' for c in calls)==1
     assert calls[-1][1] == len(net.server.requests)
-    assert calls.kurse == (980011, 980013)  # evaluated courses, without teaching and unclear ones
-    assert {'data/download.pdf'} <= {str(p.relative_to(u.storage.root)) for p in quelle.confirmed_files[980011]}
+    assert calls.courses == (980011, 980013)  # evaluated courses, without teaching and unclear ones
+    assert {'data/download.pdf'} <= {str(p.relative_to(u.storage.root)) for p in source.confirmed_files[980011]}
     assert not any(a.path.startswith(('/mod/quiz/','/mod/workshop/')) or 'lang=' in a.path for a in net.server.requests)
     assert all(a['args']['classification']!='all' for a in ajax_calls(net.server) if 'classification' in a['args'])
     assert not any(z.get('error') in ('role_missing','a1_missing','origin_missing') for z in net.log_lines())
@@ -82,8 +82,8 @@ def test_simple_run_productive_ce_and_integrity(panda, net):
     scenario = PandaScenario(r,four=False)
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result)==0
-    kurse = list((u.storage.root/'data').rglob('kurs.json'))
-    assert len(kurse)==2
+    courses = list((u.storage.root/'data').rglob('kurs.json'))
+    assert len(courses)==2
     assert list((u.storage.root/'data').rglob('termine.json'))
     request_logs = [z for z in net.log_lines() if z.get('method') and z.get('status')]
     assert all(z['rule'] in {f'P{i}' for i in range(1,14)} for z in request_logs)
@@ -96,8 +96,8 @@ def test_encoding_error_only_in_report_area(panda, net, monkeypatch):
     PandaScenario(r,four=False)
     fake_media(monkeypatch,net,error_course=980011)
     result = PandaSource(now=NOW).sync(u)
-    assert next(b for b in result if b.name=='panda:kurs:980011').status == AreaStatus.COMPLETE
-    assert next(b for b in result if b.name=='panda:kodierung').error == ErrorCode.FFMPEG_ERROR
+    assert next(b for b in result if b.name=='panda:course:980011').status == AreaStatus.COMPLETE
+    assert next(b for b in result if b.name=='panda:encoding').error == ErrorCode.FFMPEG_ERROR
     assert exit_code(result) == 1
 
 
@@ -119,7 +119,7 @@ def test_failed_page_course_unchanged(panda, net, monkeypatch, fraction):
     elif fraction=='fremder_kurs':
         r.get('/mod/page/view.php',page('page',980099,9900001,'<div class="box generalbox">x</div>'))
     else:
-        r.get('/course/view.php',page('kurs',980011,'', '<li id="module-9999999"></li>'))
+        r.get('/course/view.php',page('course',980011,'', '<li id="module-9999999"></li>'))
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result)==1
     assert before == {p.relative_to(old):(p.read_bytes(),p.stat().st_mtime_ns) for p in old.rglob('*') if p.is_file()}
@@ -133,8 +133,8 @@ def test_edit_switch_after_role_skips(panda, net, monkeypatch):
     fake_media(monkeypatch,net)
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result)==0
-    assert not any(b.name=='panda:kurs:980011' for b in result)
-    assert load(u.storage).kurse['980011']['rolle']=='lehrend'
+    assert not any(b.name=='panda:course:980011' for b in result)
+    assert load(u.storage).courses['980011']['role']=='teaching'
     assert not list((u.storage.root/'data').rglob('*__980011'))
     (z,) = [z for z in net.log_lines() if z.get('step')=='course_skipped']
     assert (z['level'], z['comparison'], z['ids']) == ('info', 'role_teaching', [980011]) and 'error' not in z
@@ -222,7 +222,7 @@ def test_ics_teacher_course_also_without_month_metadata_nowhere_export(panda, ne
     assert 'Lehrendenereignis' not in output
 
 
-@pytest.mark.parametrize("fraction", ["unbekannt", "incomplete"])
+@pytest.mark.parametrize("fraction", ["unknown", "incomplete"])
 def test_pilot_without_complete_matching_census_no_course_requests(panda, net, fraction):
     u, r = panda
     s = PandaScenario(r, four=False)
@@ -230,7 +230,7 @@ def test_pilot_without_complete_matching_census_no_course_requests(panda, net, f
         original = r.functions['core_course_get_enrolled_courses_by_timeline_classification']
         r.functions['core_course_get_enrolled_courses_by_timeline_classification'] = lambda a: (
             {'courses': None} if a['classification'] == 'inprogress' else original(a))
-    result = PandaSource(kurs=980099 if fraction == 'unbekannt' else 980011, now=NOW).sync(u)
+    result = PandaSource(course=980099 if fraction == 'unknown' else 980011, now=NOW).sync(u)
     assert exit_code(result) == 1
     assert not any(a['methodname'] != 'core_course_get_enrolled_courses_by_timeline_classification'
                    for a in ajax_calls(net.server))
@@ -252,33 +252,33 @@ def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(pan
     assert exit_code(PandaSource(now=NOW).sync(u)) == 0
     foreign = next((u.storage.root/'data').rglob('*__980013'))
     before = {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in foreign.rglob('*') if p.is_file()}
-    role = dict(load(u.storage).kurse['980013'])
+    role = dict(load(u.storage).courses['980013'])
     route = r.server.routes[('GET', HOST, '/calendar/export_execute.php')]
-    def event(uid, titel, category):
-        return (f'BEGIN:VEVENT\r\nUID:{uid}@panda.uni-paderborn.de\r\nSUMMARY:{titel}\r\n'
+    def event(uid, title, category):
+        return (f'BEGIN:VEVENT\r\nUID:{uid}@panda.uni-paderborn.de\r\nSUMMARY:{title}\r\n'
                 f'CATEGORIES:{category}\r\nDTSTART:20261108T100000Z\r\nDTEND:20261108T110000Z\r\nEND:VEVENT\r\n').encode()
     route.body = route.body.replace(b'END:VCALENDAR',
-        event(93009990, 'Ausgewaehlt', s.kurse[980011]['shortname']) +
+        event(93009990, 'Ausgewaehlt', s.courses[980011]['shortname']) +
         event(93009991, 'FremderKurs', 'Langzeitkurs') +
         event(93009992, 'AllgemeinesEvent', 'site') + b'END:VCALENDAR')
     start = len(net.server.requests)
-    quelle = PandaSource(kurs=980011, now=NOW)
-    assert exit_code(quelle.sync(fresh_run(u, net))) == 0
+    source = PandaSource(course=980011, now=NOW)
+    assert exit_code(source.sync(fresh_run(u, net))) == 0
     requests = net.server.requests[start:]
     for a in requests:
         if a.path.startswith(('/course/', '/grade/')):
             assert parse_qs(urlsplit(a.path).query)['id'] == ['980011']
     assert all(a['args'].get('courseid', 980011) in (1, 980011) for req in requests if req.path.startswith('/lib/ajax/') for a in json.loads(req.body))
-    assert load(u.storage).kurse['980013'] == role
+    assert load(u.storage).courses['980013'] == role
     assert before == {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in before}
-    assert set(quelle.confirmed_files) <= {980011}
+    assert set(source.confirmed_files) <= {980011}
     texts = '\n'.join(p.read_text() for p in (u.storage.root/'data').rglob('termine.json'))
     assert 'Ausgewaehlt' in texts and 'AllgemeinesEvent' in texts and 'FremderKurs' not in texts
     assert any(a.path.startswith('/calendar/export') for a in requests)
     v = _inventory(u.storage.root)
     dry = fresh_run(u, net)
     dry.dry_run = dry.storage.dry_run = True
-    assert exit_code(PandaSource(kurs=980011, now=NOW).sync(dry)) == 0
+    assert exit_code(PandaSource(course=980011, now=NOW).sync(dry)) == 0
     assert _inventory(u.storage.root) == v
 
 
@@ -302,12 +302,12 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     monkeypatch.setenv('SYNC_RUN_ID', 'fedcba9876543210')
     monkeypatch.setattr(cli, 'load_credentials', lambda path, register, **kw: u.credentials)
     monkeypatch.setattr(cli, 'Transport', lambda: Transport(net.redirected))
-    monkeypatch.setitem(cli.SOURCES, 'panda', lambda kurs: PandaSource(kurs=kurs, now=NOW))
+    monkeypatch.setitem(cli.SOURCES, 'panda', lambda course: PandaSource(course=course, now=NOW))
     assert cli.main(['--source', 'panda', '--course', '980011']) == 0
     logs = [p for p in (u.storage.root/'logs').iterdir()
             if p.stat().st_size and json.loads(p.read_text().splitlines()[0])['run'] == 'fedcba9876543210']
     assert len(logs) == 1
-    report = evaluate(logs[0], quelle='panda', kurs=980011, run='fedcba9876543210')
+    report = evaluate(logs[0], source='panda', course=980011, run='fedcba9876543210')
     assert report['complete'] is True
     assert report['requests']['P2'] == 1
     assert report['rejected'] == 0
@@ -320,11 +320,11 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     diagnosis.update(step='net_body', comparison='read_error', ids=[980011])
     with_diagnosis = u.storage.root/'diagnose.log'
     with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*lines[:-1], diagnosis, lines[-1]])+'\n')
-    extended = evaluate(with_diagnosis, quelle='panda', kurs=980011)
+    extended = evaluate(with_diagnosis, source='panda', course=980011)
     assert extended == report
     for extra in ({'method':'GET'}, {'rule':'P7'}, {'status':200}, {'body':'SyntheticPrivateValue'}):
         with_diagnosis.write_text('\n'.join(json.dumps(z) for z in [*lines[:-1], {**diagnosis, **extra}, lines[-1]])+'\n')
-        assert not evaluate(with_diagnosis, quelle='panda', kurs=980011)['complete']
+        assert not evaluate(with_diagnosis, source='panda', course=980011)['complete']
     for fraction in ('method','host','rule','source','status','duration_ms','requests','fremdregel','doppelt',
                   'abschluss_fehlt','abschluss_doppelt','abschluss_zaehler','abschluss_ablehnungen'):
         copy_item = json.loads(json.dumps(lines))
@@ -341,7 +341,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
             next(z for z in copy_item if z.get('step') == 'net_completion')['value' if fraction == 'abschluss_zaehler' else 'count'] += 1
         path = u.storage.root/(fraction+'.log')
         path.write_text('\n'.join(json.dumps(z) for z in copy_item)+'\n')
-        assert evaluate(path,quelle='panda',kurs=980011)['complete'] is False, fraction
+        assert evaluate(path,source='panda',course=980011)['complete'] is False, fraction
     if url_redirect:
         assert any(z.get('step') == 'destination_read_only' for z in lines)
         assert report['requests']['P5'] == sum(z.get('rule') == 'P5' and 'duration_ms' in z for z in lines)
@@ -370,29 +370,29 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     r.functions['core_calendar_get_calendar_monthly_view'] = lambda a: {
         'year': a['year'], 'month': a['month'], 'weeks': [{'days': [{'events': [event]}]}]
         if (a['year'],a['month']) == (2026,10) else []}
-    assert exit_code(PandaSource(kurs=980011, now=now).sync(u)) == 0
-    pilot_progress = load(u.storage).abrufe.get('panda-monatsansicht')
+    assert exit_code(PandaSource(course=980011, now=now).sync(u)) == 0
+    pilot_progress = load(u.storage).fetches.get('panda-month-view')
     start = len(net.server.requests)
     assert exit_code(PandaSource(now=now).sync(fresh_run(u, net))) == 0
     calls = [a for req in net.server.requests[start:] if req.path.startswith('/lib/ajax/')
                for a in json.loads(req.body) if a['methodname'] == 'core_calendar_get_calendar_monthly_view']
     assert (2026,10) in {(a['args']['year'],a['args']['month']) for a in calls}
     assert pilot_progress is None
-    progress = load(u.storage).abrufe['panda-monatsansicht']
+    progress = load(u.storage).fetches['panda-month-view']
     foreign = next((u.storage.root/'data').rglob('*__980013'))/'termine.json'
-    cal_events = json.loads(foreign.read_text())['termine']
+    cal_events = json.loads(foreign.read_text())['events']
     assert any(t['id'] == 'panda:event:93008881' for t in cal_events)
     # A fresh full run is the independent inventory/source ID check.
     control = tmp_path/'kontrolle'
     for name in ('data','state','submissions'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
     assert exit_code(PandaSource(now=now).sync(fresh)) == 0
-    control_events = json.loads((next((control/'data').rglob('*__980013'))/'termine.json').read_text())['termine']
+    control_events = json.loads((next((control/'data').rglob('*__980013'))/'termine.json').read_text())['events']
     assert cal_events == control_events
-    assert load(fresh.storage).abrufe['panda-monatsansicht'] == progress
+    assert load(fresh.storage).fetches['panda-month-view'] == progress
     # A later pilot must not change an existing global progress either.
-    assert exit_code(PandaSource(kurs=980011, now=datetime(2026,11,20,10,tzinfo=UTC)).sync(fresh_run(u,net))) == 0
-    assert load(u.storage).abrufe['panda-monatsansicht'] == progress
+    assert exit_code(PandaSource(course=980011, now=datetime(2026,11,20,10,tzinfo=UTC)).sync(fresh_run(u,net))) == 0
+    assert load(u.storage).fetches['panda-month-view'] == progress
 
 
 # encoding state, report area panda:kodierung and reported marker (plan Medien-zweistufig §4.3a, §7.3; M5, M6)
@@ -405,24 +405,24 @@ from upb_sync_core.media import encoding
 SINCE = '2026-11-03T09:00:00.000000Z'
 
 
-def _job_in_state(u, k, kurs, *, cmid=None, copies=()):
+def _job_in_state(u, k, course, *, cmid=None, copies=()):
     s = load(u.storage)
-    s.kodierung[k] = {'eingaben':[k], 'quellinhalt_sha256':'1'*64, 'quellpfad':f'vimp/m{cmid or 1}',
-                      'version':{'etag':None,'groesse':1,'last_modified':None}, 'quellidentitaet':None,
-                      'spuren':[], 'audio':None, 'dauer':None, 'kurs':kurs, 'cmid':cmid,
-                      'kopien':[dict(k) for k in copies], 'seit':SINCE}
+    s.encoding_jobs[k] = {'inputs':[k], 'source_content_sha256':'1'*64, 'source_path':f'vimp/m{cmid or 1}',
+                      'version':{'etag':None,'size':1,'last_modified':None}, 'source_identity':None,
+                      'tracks':[], 'audio':None, 'duration':None, 'course':course, 'cmid':cmid,
+                      'copies':[dict(k) for k in copies], 'since':SINCE}
     status.save(u.storage, s)
 
 
 def _service_state(u, *, heartbeat=0, epoch='e'*32, discarded=(), retries=None):
     d = status.newer_service_state()
-    d['epoche'] = epoch
-    d['herzschlag'] = None if heartbeat is None else status.timestamp(datetime.now(UTC)-timedelta(minutes=heartbeat))
-    d['verworfen'] = [{'nr':nr, 'auftrag':f'{nr:016x}', 'kurs':kurs, 'cmid':cmid, 'fehler':error, 'zeit':SINCE}
-                      for nr, kurs, cmid, error in discarded]
-    d['wiederholungen'] = {f'{nr:016x}':{'nr':nr, 'kurs':kurs, 'cmid':cmid, 'fehler':error, 'anzahl':count,
-                                         'zuletzt':SINCE} for nr, kurs, cmid, error, count in (retries or ())}
-    d['naechste_nr'] = 1 + max([m[0] for m in discarded] + [m[0] for m in (retries or ())] + [0])
+    d['epoch'] = epoch
+    d['heartbeat'] = None if heartbeat is None else status.timestamp(datetime.now(UTC)-timedelta(minutes=heartbeat))
+    d['discarded'] = [{'number':nr, 'job':f'{nr:016x}', 'course':course, 'cmid':cmid, 'error':error, 'time':SINCE}
+                      for nr, course, cmid, error in discarded]
+    d['retries'] = {f'{nr:016x}':{'number':nr, 'course':course, 'cmid':cmid, 'error':error, 'count':count,
+                                         'last':SINCE} for nr, course, cmid, error, count in (retries or ())}
+    d['next_number'] = 1 + max([m[0] for m in discarded] + [m[0] for m in (retries or ())] + [0])
     status.save_service_state(u.storage, d)
 
 
@@ -441,19 +441,19 @@ def test_state_line_open_jobs_on_active_service_complete(ku, net):
     _job_in_state(ku, 'b'*16, 980013)
     _service_state(ku, heartbeat=1)
     b = encoding.encoding_state(ku, {980011, 980013})
-    assert b == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert b == Area('panda:encoding', AreaStatus.COMPLETE)
     (z,) = _lines(net, 'encoding_state')
     assert (z['metric'], z['value'], z['count'], z['comparison']) == ('jobs', 2, 0, 'service_active')
     assert z['source'] == 'panda'
 
 
-@pytest.mark.parametrize('heart,expected', [('fehlt', 'encoding_service_missing'), ('ungueltig', 'encoding_service_missing'),
+@pytest.mark.parametrize('heart,expected', [('missing', 'encoding_service_missing'), ('ungueltig', 'encoding_service_missing'),
                                            (16, 'encoding_service_silent')])
 def test_open_without_active_service_exit_1(ku, net, heart, expected):
     _job_in_state(ku, 'a'*16, 980011)
     if heart == 'ungueltig':
-        (ku.storage.root/'state/kodierdienst.json').write_text('{"version": 1}')
-    elif heart != 'fehlt':
+        (ku.storage.root/'state/encoding-service.json').write_text('{"version": 1}')
+    elif heart != 'missing':
         _service_state(ku, heartbeat=heart)
     b = encoding.encoding_state(ku, {980011})
     assert b.status == AreaStatus.INCOMPLETE and b.error == ErrorCode(expected)
@@ -474,7 +474,7 @@ def test_heartbeat_older_15_min_silent_with_patched_clock(ku, monkeypatch):
 
 
 def test_no_open_jobs_complete_without_service(ku, net):
-    assert encoding.encoding_state(ku, {980011}) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert encoding.encoding_state(ku, {980011}) == Area('panda:encoding', AreaStatus.COMPLETE)
     assert _lines(net, 'encoding_state')[0]['comparison'] == 'service_missing'
 
 
@@ -489,9 +489,9 @@ def test_discarded_message_once_reported_marker_set(ku, net):
         ('error', 'job_discarded', [980013], 'ffmpeg_error'),
         ('warning', 'job_retry', [980011, 6], 'encoding_crash')]
     assert _lines(net, 'encoding_state')[0]['count'] == 2
-    assert load(ku.storage).kodiermeldungen == {'980011':{'epoche':'e'*32,'nr':3}, '980013':{'epoche':'e'*32,'nr':2}}
+    assert load(ku.storage).encoding_reports == {'980011':{'epoch':'e'*32,'number':3}, '980013':{'epoch':'e'*32,'number':2}}
     # Next run without a new report: complete, exit 0.
-    assert encoding.encoding_state(ku, {980011, 980013}) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    assert encoding.encoding_state(ku, {980011, 980013}) == Area('panda:encoding', AreaStatus.COMPLETE)
     assert len(_lines(net, 'encoding_report')) == 3
 
 
@@ -515,16 +515,16 @@ def test_discard_after_evaluation_comes_in_next_run(ku, net):
 def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):
     _job_in_state(ku, 'a'*16, 980013)  # foreign open job, service missing
     _service_state(ku, heartbeat=None, discarded=[(1, 980013, None, 'ffmpeg_error')])
-    (ku.storage.root/'state/kodierdienst.json').unlink()
-    assert encoding.encoding_state(ku, {980011}, pilot=True) == Area('panda:kodierung', AreaStatus.COMPLETE)
+    (ku.storage.root/'state/encoding-service.json').unlink()
+    assert encoding.encoding_state(ku, {980011}, pilot=True) == Area('panda:encoding', AreaStatus.COMPLETE)
     assert _lines(net, 'encoding_state')[0]['value'] == 0
     _service_state(ku, heartbeat=0, discarded=[(1, 980013, None, 'ffmpeg_error')])
     assert encoding.encoding_state(ku, {980011}, pilot=True).status == AreaStatus.COMPLETE
-    assert load(ku.storage).kodiermeldungen == {}
+    assert load(ku.storage).encoding_reports == {}
     # The next run with course 980013 reports the discard.
     assert encoding.encoding_state(ku, {980011, 980013}).error == ErrorCode.FFMPEG_ERROR
     # A copy in the pilot course counts as an own job.
-    _job_in_state(ku, 'c'*16, 980013, copies=[{'ziel':'data/k.mp4','kurs':980011,'cmid':None}])
+    _job_in_state(ku, 'c'*16, 980013, copies=[{'target':'data/k.mp4','course':980011,'cmid':None}])
     encoding.encoding_state(ku, {980011}, pilot=True)
     assert _lines(net, 'encoding_state')[-1]['value'] == 1
 
@@ -534,7 +534,7 @@ def test_new_epoch_reports_all_reports_the_course_new(ku, net):
     encoding.encoding_state(ku, {980011})
     _service_state(ku, epoch='f'*32, discarded=[(1, 980011, None, 'ffmpeg_error')])
     assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
-    assert load(ku.storage).kodiermeldungen['980011'] == {'epoche':'f'*32, 'nr':1}
+    assert load(ku.storage).encoding_reports['980011'] == {'epoch':'f'*32, 'number':1}
 
 
 def test_dry_run_reports_marker_byte_identical(ku, net):
@@ -553,9 +553,9 @@ def test_panda_run_with_open_job_without_service(panda, net):
     PandaScenario(r, four=False)
     _job_in_state(u, 'a'*16, 980011)
     result = PandaSource(now=NOW).sync(u)
-    enc = next(b for b in result if b.name == 'panda:kodierung')
+    enc = next(b for b in result if b.name == 'panda:encoding')
     assert enc.error == ErrorCode.ENCODING_SERVICE_MISSING and exit_code(result) == 1
-    assert all(b.status == AreaStatus.COMPLETE for b in result if b.name != 'panda:kodierung')
+    assert all(b.status == AreaStatus.COMPLETE for b in result if b.name != 'panda:encoding')
     assert len(_lines(net, 'encoding_state')) == 1
     _service_state(u, heartbeat=0)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
@@ -579,11 +579,11 @@ def test_folder_index_html_is_kept_od14(panda, net):
     r.server.routes[('GET',HOST,'/pluginfile.php/9600005/mod_folder/content/0/index.html')] = lambda request: Route(
         200, {'Content-Type':'text/html; charset=utf-8','ETag':'"t2"'}, body)
     result = PandaSource(now=NOW).sync(u)
-    assert next(b for b in result if b.name=='panda:kurs:980011').status == AreaStatus.COMPLETE
+    assert next(b for b in result if b.name=='panda:course:980011').status == AreaStatus.COMPLETE
     assert exit_code(result) == 0
     (file,) = (u.storage.root/'data').rglob('index.html')
     assert file.read_bytes() == body
-    assert any(e.lokaler_pfad == str(file.relative_to(u.storage.root)) for e in load(u.storage).dateien)
+    assert any(e.local_path == str(file.relative_to(u.storage.root)) for e in load(u.storage).files)
     assert not [z for z in net.log_lines() if z["level"] != "info"]
 
 
@@ -591,7 +591,7 @@ def test_only_teaching_course_skipped_is_exit_0_od16(panda, net, monkeypatch):
     """Plan ops-diagnostics OD16 (D54): a course with the teaching role alone gives exit 0."""
     u,r = panda
     scenario = PandaScenario(r)
-    scenario.kurse.pop(980090)
+    scenario.courses.pop(980090)
     fake_media(monkeypatch,net)
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result) == 0

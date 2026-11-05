@@ -42,10 +42,10 @@ def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips,
 
     destination = tmp_path / "data/kurs/video.mp4"
     # Old run: source fully loaded, encoding failed, cache remains.
-    Loader(net.client, a, load(a)).load(page(), 1, destination, quellpfad="vimp/m106", resumption=False)
+    Loader(net.client, a, load(a)).load(page(), 1, destination, source_path="vimp/m106", resumption=False)
     unparsed = json.loads((tmp_path / "state/state.json").read_text())
-    assert "kodierung" not in unparsed and len(unparsed["teile"]) == 1 and next(iter(unparsed["teile"].values()))["vollstaendig"]
-    assert not (tmp_path / "state/kodierdienst.json").exists()
+    assert unparsed["encoding_jobs"] == {} and len(unparsed["parts"]) == 1 and next(iter(unparsed["parts"].values()))["complete"]
+    assert not (tmp_path / "state/encoding-service.json").exists()
 
     was_read = []
     stream = Reply.stream
@@ -63,8 +63,8 @@ def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips,
     assert r.complete and r.pending == {destination}
     assert was_read == []  # no ViMP body
     s = load(a)
-    (k,) = s.kodierung
-    assert s.kodierung[k]["eingaben"] == list(unparsed["teile"])
-    assert encode_jobs(a).dateien == {destination}
-    (e,) = load(a).dateien
-    assert e.kodiert and e.quellinhalt_sha256 == unparsed["teile"][k]["sha256"]
+    (k,) = s.encoding_jobs
+    assert s.encoding_jobs[k]["inputs"] == list(unparsed["parts"])
+    assert encode_jobs(a).files == {destination}
+    (e,) = load(a).files
+    assert e.encoded and e.source_content_sha256 == unparsed["parts"][k]["sha256"]

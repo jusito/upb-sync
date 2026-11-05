@@ -61,23 +61,23 @@ class Storage:
         if not path.is_absolute():
             raise PathInvalid
         try:
-            teile = path.relative_to(self.root).parts
+            parts = path.relative_to(self.root).parts
         except ValueError:
             raise PathInvalid from None
-        if len(teile) < 2 or any(t in ("", ".", "..") for t in teile):
+        if len(parts) < 2 or any(t in ("", ".", "..") for t in parts):
             raise PathInvalid
-        if teile[0] == SUBMISSIONS and SUBMISSIONS not in allowed:
+        if parts[0] == SUBMISSIONS and SUBMISSIONS not in allowed:
             raise SubmissionsProtected
-        if teile[0] not in allowed:
+        if parts[0] not in allowed:
             raise PathInvalid
         current = self.root
-        for part in teile:
+        for part in parts:
             current = current / part
             if current.is_symlink():
                 raise PathInvalid
             if not current.exists():
                 break
-        return teile
+        return parts
 
     def _check_names(self, *names: str) -> None:
         if any(self._register.contains(n) for n in names):
@@ -110,11 +110,11 @@ class Storage:
         self.write_stream(path, [unparsed])
 
     def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> None:
-        teile = self._parts(path, (DATA, STATE))
+        parts = self._parts(path, (DATA, STATE))
         temp_name = f".tmp-{secrets.token_hex(4)}"
-        self._check_names(*teile, temp_name)
+        self._check_names(*parts, temp_name)
         if self.dry_run:
-            self.planned.append(("schreibe", Path(path)))
+            self.planned.append(("write", Path(path)))
             return
         destination = Path(path)
         self._create_dir(destination.parent)
@@ -150,12 +150,12 @@ class Storage:
 
     def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
         """Persist only released bytes; on resume rebuild the whole checker state."""
-        teile = self._parts(path, (STATE,))
-        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+        parts = self._parts(path, (STATE,))
+        if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
-        self._check_names(*teile)
+        self._check_names(*parts)
         if self.dry_run:
-            self.planned.append(("teil", Path(path)))
+            self.planned.append(("part", Path(path)))
             return 0
         self._create_dir(path.parent)
         checker = self._register.stream_checker()
@@ -163,8 +163,8 @@ class Storage:
         step = "secret_part_resume"
         try:
             if append and path.exists():
-                with open(path, "rb") as quelle:
-                    while chunk := quelle.read(65536):
+                with open(path, "rb") as source:
+                    while chunk := source.read(65536):
                         pending += len(chunk) - len(checker.release(chunk))
             with open(path, "ab" if append else "wb") as file:
                 step = "secret_part_stream"
@@ -190,22 +190,22 @@ class Storage:
         Plan Medien-zweistufig §4.4: raw files of open encoding jobs are never opened for writing;
         the caller decides about the job and deletion.
         """
-        teile = self._parts(path, (STATE,))
-        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+        parts = self._parts(path, (STATE,))
+        if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
-        self._check_names(*teile)
+        self._check_names(*parts)
         checker = self._register.stream_checker()
         try:
-            with open(path, "rb") as quelle:
-                while chunk := quelle.read(65536):
+            with open(path, "rb") as source:
+                while chunk := source.read(65536):
                     checker.release(chunk)
             checker.finalize()
         except SecretInStream as exc:
             self._secret_found("secret_part_resume", comparison=exc.comparison)
 
     def delete_part(self, path: Path) -> None:
-        teile = self._parts(path, (STATE,))
-        if len(teile) != 3 or teile[1] != "teile" or not teile[2].endswith(".teil"):
+        parts = self._parts(path, (STATE,))
+        if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
         if not self.dry_run:
             path.unlink(missing_ok=True)
@@ -224,16 +224,16 @@ class Storage:
         return match[0] if match else None
 
     def place(self, destination: Path, id_suffix: str) -> Path:
-        teile = self._parts(destination, (DATA,))
-        if not teile[-1].endswith(id_suffix):
+        parts = self._parts(destination, (DATA,))
+        if not parts[-1].endswith(id_suffix):
             raise PathInvalid
-        self._check_names(*teile)
+        self._check_names(*parts)
         destination = Path(destination)
         present = self.find(id_suffix, self.root / DATA)
         if present == destination:
             return destination
         if self.dry_run:
-            self.planned.append(("platziere", destination))
+            self.planned.append(("place", destination))
             return destination
         if destination.exists():
             raise PathInvalid
@@ -251,7 +251,7 @@ class Storage:
         if not path.exists():
             return
         if self.dry_run:
-            self.planned.append(("loesche", path))
+            self.planned.append(("delete", path))
             return
         if path.is_dir():
             shutil.rmtree(path)
@@ -260,7 +260,7 @@ class Storage:
 
     # submissions/ (D13, D33)
 
-    def submission_dir(self, semester: str, course_short: str, course_id: int, aktivitaet: str, cmid: int) -> Path:
+    def submission_dir(self, semester: str, course_short: str, course_id: int, activity: str, cmid: int) -> Path:
         """Creates `submissions/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
         submissions = self.root / SUBMISSIONS
         if submissions.is_symlink() or not submissions.is_dir():
@@ -269,10 +269,10 @@ class Storage:
         for sem in sorted(submissions.iterdir()):
             if sem.is_symlink() or not sem.is_dir():
                 continue
-            for kurs in sorted(sem.iterdir()):
-                if kurs.is_symlink() or not kurs.is_dir() or not kurs.name.endswith(course_suffix):
+            for course in sorted(sem.iterdir()):
+                if course.is_symlink() or not course.is_dir() or not course.name.endswith(course_suffix):
                     continue
-                for act in sorted(kurs.iterdir()):
+                for act in sorted(course.iterdir()):
                     if not act.is_symlink() and act.is_dir() and act.name.endswith(act_suffix):
                         return act
         sem_dir = submissions / paths.clean(semester)
@@ -283,10 +283,10 @@ class Storage:
             None,
         ) if sem_dir.is_dir() else None
         course_dir = course_dir or sem_dir / paths.segment(course_short, "", course_id)
-        act_dir = course_dir / paths.segment(aktivitaet, "m", cmid)
+        act_dir = course_dir / paths.segment(activity, "m", cmid)
         self._check_names(sem_dir.name, course_dir.name, act_dir.name)
         if self.dry_run:
-            self.planned.append(("abgabeordner", act_dir))
+            self.planned.append(("submission-dir", act_dir))
             return act_dir
         self._create_dir(act_dir)
         return act_dir

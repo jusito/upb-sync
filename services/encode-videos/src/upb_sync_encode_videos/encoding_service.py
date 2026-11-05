@@ -50,7 +50,7 @@ def spacing(count: int) -> int:
 
 
 def _ids(entry) -> list[int]:
-    return [i for i in (entry["kurs"], entry["cmid"]) if i is not None]
+    return [i for i in (entry["course"], entry["cmid"]) if i is not None]
 
 
 class Ended(Exception):
@@ -58,7 +58,7 @@ class Ended(Exception):
 
 
 class _Failure(Exception):
-    """Job-related failure; `kind` is `unterbrechung` (without spacing) or `io` (with spacing)."""
+    """Job-related failure; `kind` is `interruption` (without spacing) or `io` (with spacing)."""
 
     def __init__(self, error: ErrorCode, kind: str, *, comparison: str | None = None, takeover: bool = False):
         self.error = error
@@ -84,7 +84,7 @@ class Snapshot:
         self._lock.release()
 
     def save(self) -> None:
-        """The only write path for `state/kodierdienst.json`: snapshot and write under the same lock."""
+        """The only write path for `state/encoding-service.json`: snapshot and write under the same lock."""
         with self._lock:
             status.save_service_state(self._storage, copy.deepcopy(self.payload))
 
@@ -126,7 +126,7 @@ class Service:
         self.progress()
         self.state_now.save()
         if heartbeat:
-            self._heartbeat = threading.Thread(target=self._heartbeat_loop, name="herzschlag", daemon=True)
+            self._heartbeat = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
             self._heartbeat.start()
 
     def _heartbeat_loop(self) -> None:
@@ -179,7 +179,7 @@ class Service:
         if self.stop.is_set():
             raise Ended
         with self.state_now as d:
-            d["herzschlag"] = timestamp(self.time_of_day())
+            d["heartbeat"] = timestamp(self.time_of_day())
 
     def wait(self, seconds: float) -> None:
         if self._wait is not None:
@@ -210,30 +210,30 @@ class Service:
         return 0
 
     def _clean(self, snapshot) -> None:
-        jobs = snapshot.kodierung
+        jobs = snapshot.encoding_jobs
         displaced = 0
         with self.state_now as d:
             changed = False
-            for k, f in list(d["fehlschlaege"].items()):
+            for k, f in list(d["failures"].items()):
                 a = jobs.get(k)
-                if a is None or a["quellinhalt_sha256"] != f["quellinhalt_sha256"] or a["seit"] != f["seit"]:
-                    del d["fehlschlaege"][k]
+                if a is None or a["source_content_sha256"] != f["source_content_sha256"] or a["since"] != f["since"]:
+                    del d["failures"][k]
                     changed = True
-            for k in list(d["wiederholungen"]):
+            for k in list(d["retries"]):
                 if k not in jobs:
-                    del d["wiederholungen"][k]
+                    del d["retries"][k]
                     changed = True
 
             def reported(m):
-                marker = snapshot.kodiermeldungen.get(str(m["kurs"]))
-                return marker is not None and marker["epoche"] == d["epoche"] and marker["nr"] >= m["nr"]
+                marker = snapshot.encoding_reports.get(str(m["course"]))
+                return marker is not None and marker["epoch"] == d["epoch"] and marker["number"] >= m["number"]
 
-            kept = [m for m in d["verworfen"] if not reported(m)]
+            kept = [m for m in d["discarded"] if not reported(m)]
             if len(kept) > MAX_DISCARDED:
                 displaced = len(kept) - MAX_DISCARDED
                 kept = kept[displaced:]
-            if len(kept) != len(d["verworfen"]):
-                d["verworfen"] = kept
+            if len(kept) != len(d["discarded"]):
+                d["discarded"] = kept
                 changed = True
         for k in list(self._not_before):
             if k not in jobs:
@@ -245,51 +245,51 @@ class Service:
             self.state_now.save()
 
     def _crash(self, snapshot) -> None:
-        """An open attempt without `abbruch` comes from a crash: interruption `kodierung_absturz`."""
+        """An open attempt without `interrupted` comes from a crash: interruption `kodierung_absturz`."""
         with self.state_now as d:
-            attempt = d["versuch"]
+            attempt = d["attempt"]
         if attempt is None:
             return
-        a = snapshot.kodierung.get(attempt["auftrag"])
-        if attempt["abbruch"] is None and a is not None and a["quellinhalt_sha256"] == attempt["quellinhalt_sha256"]:
-            self._failure(attempt["auftrag"], a, _Failure(ErrorCode.ENCODING_CRASH, "unterbrechung"))
+        a = snapshot.encoding_jobs.get(attempt["job"])
+        if attempt["interrupted"] is None and a is not None and a["source_content_sha256"] == attempt["source_content_sha256"]:
+            self._failure(attempt["job"], a, _Failure(ErrorCode.ENCODING_CRASH, "interruption"))
             return
         with self.state_now as d:
-            d["versuch"] = None
+            d["attempt"] = None
         self.state_now.save()
 
     def _choose(self, snapshot):
         now = self.time_of_day()
         candidates = []
-        for k, a in snapshot.kodierung.items():
+        for k, a in snapshot.encoding_jobs.items():
             blocked = self._not_before.get(k)
-            if blocked is not None and blocked[0] == a["seit"] and now < blocked[1]:
+            if blocked is not None and blocked[0] == a["since"] and now < blocked[1]:
                 continue
-            if all((snapshot.teile.get(e) or {}).get("vollstaendig") is True for e in a["eingaben"]):
-                candidates.append((a["seit"], k))
+            if all((snapshot.parts.get(e) or {}).get("complete") is True for e in a["inputs"]):
+                candidates.append((a["since"], k))
         if not candidates:
             return None
         _, k = min(candidates)
-        return k, snapshot.kodierung[k]
+        return k, snapshot.encoding_jobs[k]
 
     # Checks
 
     def _inputs(self, job, s) -> list[Path]:
-        """Size and SHA-256 of each raw file against `teile` and the source content of the job."""
+        """Size and SHA-256 of each raw file against `parts` and the source content of the job."""
         paths, hashes = [], []
-        for k in job["eingaben"]:
-            part = s.teile.get(k) or {}
-            path = self.root / "state" / "teile" / f"{k}.teil"
+        for k in job["inputs"]:
+            part = s.parts.get(k) or {}
+            path = self.root / "state" / "parts" / f"{k}.part"
             try:
-                valid = (part.get("vollstaendig") is True and not path.is_symlink() and path.is_file()
-                           and path.stat().st_size == part.get("laenge") and sha256(path) == part.get("sha256"))
+                valid = (part.get("complete") is True and not path.is_symlink() and path.is_file()
+                           and path.stat().st_size == part.get("length") and sha256(path) == part.get("sha256"))
             except OSError:
                 valid = False
             if not valid:
                 raise _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io")
             paths.append(path)
             hashes.append(part["sha256"])
-        if source_content(job["quellpfad"], hashes) != job["quellinhalt_sha256"]:
+        if source_content(job["source_path"], hashes) != job["source_content_sha256"]:
             raise _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io")
         return paths
 
@@ -300,14 +300,14 @@ class Service:
         except _Failure:
             return False
 
-    def _check_occupancy(self, s, rel: str, quellpfad: str, takeover: bool) -> None:
-        present = next((e for e in s.dateien if e.lokaler_pfad == rel), None)
-        if present is not None and present.quellpfad != quellpfad:
+    def _check_occupancy(self, s, rel: str, source_path: str, takeover: bool) -> None:
+        present = next((e for e in s.files if e.local_path == rel), None)
+        if present is not None and present.source_path != source_path:
             raise _Failure(ErrorCode.PATH_INVALID, "io", comparison="destination_occupied", takeover=takeover)
 
     def _destination(self, job, s, *, takeover: bool) -> Path:
-        """The main target is the current `teile[eingaben[0]].ziel`, which B carries along on folder moves."""
-        rel = (s.teile.get(job["eingaben"][0]) or {}).get("ziel")
+        """The main target is the current `parts[inputs[0]].target`, which B carries along on folder moves."""
+        rel = (s.parts.get(job["inputs"][0]) or {}).get("target")
         try:
             if not is_data_path(rel):
                 raise PathInvalid
@@ -315,7 +315,7 @@ class Service:
             self.storage._parts(destination, ("data",))
         except PathInvalid:
             raise _Failure(ErrorCode.PATH_INVALID, "io", takeover=takeover) from None
-        self._check_occupancy(s, rel, job["quellpfad"], takeover)
+        self._check_occupancy(s, rel, job["source_path"], takeover)
         return destination
 
     # Processing
@@ -328,15 +328,15 @@ class Service:
             self._failure(k, job, f)
             return
         with self.state_now as d:
-            d["versuch"] = {"auftrag": k, "quellinhalt_sha256": job["quellinhalt_sha256"],
-                            "beginn": timestamp(self.time_of_day()), "abbruch": None}
+            d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
+                            "started": timestamp(self.time_of_day()), "interrupted": None}
         self.state_now.save()
         self.log.event(step="job_start", ids=_ids(job))
         try:
             try:
                 with encode_stream(inputs[0], self.root, self.register, self.log,
                                    audio_input=inputs[1] if len(inputs) == 2 else None,
-                                   audio=job["audio"], duration=job["dauer"],
+                                   audio=job["audio"], duration=job["duration"],
                                    progress=self.progress, preset=self.settings.preset,
                                    threads=self.settings.threads) as stream:
                     taken_over = self._take_over(k, job, stream)
@@ -346,7 +346,7 @@ class Service:
                 self._failure(k, job, f)
             except FfmpegError as exc:
                 if exc.signal:
-                    self._failure(k, job, _Failure(exc.error, "unterbrechung", comparison="signal"))
+                    self._failure(k, job, _Failure(exc.error, "interruption", comparison="signal"))
                 elif not self._unchanged(job, snapshot):
                     self._failure(k, job, _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io"))
                 else:
@@ -355,13 +355,13 @@ class Service:
                 self._discard(k, job, ErrorCode.SUBPROCESS_REJECTED)
         except Ended:
             with self.state_now as d:
-                if d["versuch"] is not None:
-                    d["versuch"]["abbruch"] = timestamp(self.time_of_day())
+                if d["attempt"] is not None:
+                    d["attempt"]["interrupted"] = timestamp(self.time_of_day())
             self.state_now.save()
             raise
         except Exception:
             with self.state_now as d:
-                d["versuch"] = None
+                d["attempt"] = None
             self.state_now.save()
             raise
 
@@ -380,26 +380,26 @@ class Service:
     def _takeover(self, k: str, job: dict, stream) -> bool:
         """Under the storage lock (plan §5): check, write, one state commit, then delete raw files."""
         current = status.load(self.storage)
-        a = current.kodierung.get(k)
-        if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
-                or a["eingaben"] != job["eingaben"]):
+        a = current.encoding_jobs.get(k)
+        if (a is None or a["source_content_sha256"] != job["source_content_sha256"]
+                or a["inputs"] != job["inputs"]):
             self.log.event(step="job_discarded", comparison="job_changed", ids=_ids(job))
             with self.state_now as d:
-                d["versuch"] = None
+                d["attempt"] = None
             self.state_now.save()
             return False
         self._inputs(a, current)
         destination = self._destination(a, current, takeover=True)
-        source_hash = a["quellinhalt_sha256"] if SOURCE_CONTENT_PATH.fullmatch(a["quellpfad"]) else None
+        source_hash = a["source_content_sha256"] if SOURCE_CONTENT_PATH.fullmatch(a["source_path"]) else None
         entries = []
 
         def entry(path):
             def build(temp):
                 entries.append(FileEntry(
-                    a["quellpfad"], **a["version"], sha256=sha256(temp),
-                    lokaler_pfad=str(path.relative_to(self.root)), kodiert=True,
-                    spuren=copy.deepcopy(a["spuren"]), quellidentitaet=a["quellidentitaet"],
-                    quellinhalt_sha256=source_hash))
+                    a["source_path"], **a["version"], sha256=sha256(temp),
+                    local_path=str(path.relative_to(self.root)), encoded=True,
+                    tracks=copy.deepcopy(a["tracks"]), source_identity=a["source_identity"],
+                    source_content_sha256=source_hash))
             return build
 
         try:
@@ -408,24 +408,24 @@ class Service:
             raise _Failure(ErrorCode.STORAGE_WRITE_ERROR, "io", takeover=True) from None
         except PathInvalid:
             raise _Failure(ErrorCode.PATH_INVALID, "io", takeover=True) from None
-        for copy_item in a["kopien"]:
+        for copy_item in a["copies"]:
             previously = len(entries)
             try:
-                if not is_data_path(copy_item["ziel"]):
+                if not is_data_path(copy_item["target"]):
                     raise PathInvalid
-                self._check_occupancy(current, copy_item["ziel"], a["quellpfad"], True)
-                destination_copy = self.root / copy_item["ziel"]
+                self._check_occupancy(current, copy_item["target"], a["source_path"], True)
+                destination_copy = self.root / copy_item["target"]
                 self.storage.write_stream(destination_copy, read(destination), before_replace=entry(destination_copy))
             except (OSError, PathInvalid, _Failure) as exc:
                 # The main takeover counts; the next sync catches up on the copy via `_copy`.
                 del entries[previously:]
                 code = ErrorCode.STORAGE_WRITE_ERROR if isinstance(exc, OSError) else ErrorCode.PATH_INVALID
                 self.log.event(level="warning", step="job_taken_over", error=code, ids=_ids(copy_item))
-        new = {e.lokaler_pfad for e in entries}
-        current.dateien = [e for e in current.dateien if e.lokaler_pfad not in new] + entries
-        del current.kodierung[k]
-        for e in a["eingaben"]:
-            current.teile.pop(e, None)
+        new = {e.local_path for e in entries}
+        current.files = [e for e in current.files if e.local_path not in new] + entries
+        del current.encoding_jobs[k]
+        for e in a["inputs"]:
+            current.parts.pop(e, None)
         try:
             status.save(self.storage, current)
         except OSError:
@@ -434,14 +434,14 @@ class Service:
         return True
 
     def _delete_raw_files(self, job) -> None:
-        for e in job["eingaben"]:
-            self.storage.delete_part(self.root / "state" / "teile" / f"{e}.teil")
+        for e in job["inputs"]:
+            self.storage.delete_part(self.root / "state" / "parts" / f"{e}.part")
 
     def _success(self, k: str, job: dict) -> None:
         with self.state_now as d:
-            d["versuch"] = None
-            d["fehlschlaege"].pop(k, None)
-            d["wiederholungen"].pop(k, None)
+            d["attempt"] = None
+            d["failures"].pop(k, None)
+            d["retries"].pop(k, None)
         self.state_now.save()
         self._not_before.pop(k, None)
         self.log.event(step="job_taken_over", ids=_ids(job))
@@ -449,27 +449,27 @@ class Service:
     def _failure(self, k: str, job: dict, f: _Failure) -> None:
         """Counts consecutive failures of the same job with the same source content and `seit`."""
         with self.state_now as d:
-            old = d["fehlschlaege"].get(k)
-            equal = (old is not None and old["quellinhalt_sha256"] == job["quellinhalt_sha256"]
-                      and old["seit"] == job["seit"])
-            count = old["anzahl"] + 1 if equal else 1
+            old = d["failures"].get(k)
+            equal = (old is not None and old["source_content_sha256"] == job["source_content_sha256"]
+                      and old["since"] == job["since"])
+            count = old["count"] + 1 if equal else 1
         if count >= MAX_FAILURES:
             self._discard(k, job, f.error)
             return
         now = self.time_of_day()
         with self.state_now as d:
-            d["fehlschlaege"][k] = {"quellinhalt_sha256": job["quellinhalt_sha256"], "seit": job["seit"],
-                                    "anzahl": count}
-            before = d["wiederholungen"].get(k)
-            nr = d["naechste_nr"]
-            d["naechste_nr"] = nr + 1
-            d["wiederholungen"][k] = {"nr": nr, "kurs": job["kurs"], "cmid": job["cmid"],
-                                      "fehler": ErrorCode(f.error).value,
-                                      "anzahl": before["anzahl"] + 1 if before else 1, "zuletzt": timestamp(now)}
-            d["versuch"] = None
+            d["failures"][k] = {"source_content_sha256": job["source_content_sha256"], "since": job["since"],
+                                    "count": count}
+            before = d["retries"].get(k)
+            nr = d["next_number"]
+            d["next_number"] = nr + 1
+            d["retries"][k] = {"number": nr, "course": job["course"], "cmid": job["cmid"],
+                                      "error": ErrorCode(f.error).value,
+                                      "count": before["count"] + 1 if before else 1, "last": timestamp(now)}
+            d["attempt"] = None
         self.state_now.save()
         if f.kind == "io":
-            self._not_before[k] = (job["seit"], now + timedelta(seconds=spacing(count)))
+            self._not_before[k] = (job["since"], now + timedelta(seconds=spacing(count)))
         self.log.event(level="warning", step="job_retry", error=f.error, comparison=f.comparison,
                           count=count, ids=_ids(job))
 
@@ -477,27 +477,27 @@ class Service:
         """D63 under the storage lock: state commit, then report, then delete raw files (N-7)."""
         with self._storage_lock():
             current = status.load(self.storage)
-            a = current.kodierung.get(k)
-            if (a is None or a["quellinhalt_sha256"] != job["quellinhalt_sha256"]
-                    or a["seit"] != job["seit"]):
+            a = current.encoding_jobs.get(k)
+            if (a is None or a["source_content_sha256"] != job["source_content_sha256"]
+                    or a["since"] != job["since"]):
                 with self.state_now as d:
-                    d["versuch"] = None
-                    d["fehlschlaege"].pop(k, None)
+                    d["attempt"] = None
+                    d["failures"].pop(k, None)
                 self.state_now.save()
                 self.log.event(step="job_discarded", comparison="job_changed", ids=_ids(job))
                 return
-            del current.kodierung[k]
-            for e in a["eingaben"]:
-                current.teile.pop(e, None)
+            del current.encoding_jobs[k]
+            for e in a["inputs"]:
+                current.parts.pop(e, None)
             status.save(self.storage, current)
             with self.state_now as d:
-                nr = d["naechste_nr"]
-                d["naechste_nr"] = nr + 1
-                d["verworfen"].append({"nr": nr, "auftrag": k, "kurs": job["kurs"], "cmid": job["cmid"],
-                                       "fehler": ErrorCode(error).value, "zeit": timestamp(self.time_of_day())})
-                d["wiederholungen"].pop(k, None)
-                d["fehlschlaege"].pop(k, None)
-                d["versuch"] = None
+                nr = d["next_number"]
+                d["next_number"] = nr + 1
+                d["discarded"].append({"number": nr, "job": k, "course": job["course"], "cmid": job["cmid"],
+                                       "error": ErrorCode(error).value, "time": timestamp(self.time_of_day())})
+                d["retries"].pop(k, None)
+                d["failures"].pop(k, None)
+                d["attempt"] = None
             self.state_now.save()
             self._delete_raw_files(a)
         self._not_before.pop(k, None)

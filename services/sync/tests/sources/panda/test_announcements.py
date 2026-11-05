@@ -13,7 +13,7 @@ def prepare(panda, ux='0', mode='1'):
     u, r = panda
     r.functions['core_user_get_user_preferences'] = lambda a: {'preferences': [{'name':a['name'], 'value':ux if a['name']=='forum_useexperimentalui' else mode}], 'warnings': []}
     u.context.assign_cm(9900001, 980011, 'forum')
-    u.context.set_role(980011, 'studierend')
+    u.context.set_role(980011, 'student')
     s = Session(u)
     s.login()
     return s
@@ -73,14 +73,14 @@ def test_not_news_only_metadata_and_preference_once_per_run(panda, net):
 def test_failed_preference_never_as_precheck_reuse(panda, net):
     u,r=panda
     s=prepare(panda)
-    r.functions['core_user_get_user_preferences']={'preferences':[],'warnings':[{'warningcode':'unbekannt'}]}
+    r.functions['core_user_get_user_preferences']={'preferences':[],'warnings':[{'warningcode':'unknown'}]}
     for _ in range(2):
         with pytest.raises(PandaError):
             read_forum(s,980011,9900001,u.storage.root/'data/kurs')
     assert not any(a.path.startswith('/mod/forum/') for a in net.server.requests)
 
 
-@pytest.mark.parametrize('prefs', [[{}], ['unbekannt'], [{'name':'forum_useexperimentalui','value':[]}], [{'name':'forum_displaymode','value':{}}]])
+@pytest.mark.parametrize('prefs', [[{}], ['unknown'], [{'name':'forum_useexperimentalui','value':[]}], [{'name':'forum_displaymode','value':{}}]])
 def test_unknown_preference_structure_stops_before_forum(panda, net, prefs):
     u,r=panda
     s=prepare(panda)

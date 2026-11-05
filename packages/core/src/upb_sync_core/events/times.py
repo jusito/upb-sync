@@ -9,20 +9,20 @@ BERLIN = ZoneInfo('Europe/Berlin')
 def from_utc(dt):
     from upb_sync_core.events.model import TimePoint
     if not isinstance(dt, datetime) or dt.utcoffset() is None or dt.utcoffset().total_seconds() != 0:
-        raise ValueError('UTC erwartet')
+        raise ValueError('UTC expected')
     return TimePoint(dt.astimezone(BERLIN))
 
 
 def from_unix(seconds):
     if type(seconds) not in (int, float):
-        raise ValueError('Unix-Zeit')
+        raise ValueError('Unix time')
     return from_utc(datetime.fromtimestamp(seconds, UTC))
 
 
 def from_local_time(naive, raw_text):
     from upb_sync_core.events.model import TimePoint, Unknown
     if not isinstance(naive, datetime) or naive.tzinfo is not None:
-        raise ValueError('Naive Ortszeit erwartet')
+        raise ValueError('naive local time expected')
     candidates = [naive.replace(tzinfo=BERLIN, fold=f) for f in (0, 1)]
     valid = [dt for dt in candidates if dt.astimezone(UTC).astimezone(BERLIN).replace(tzinfo=None) == naive]
     if not valid:
@@ -43,8 +43,8 @@ def unknown(raw_text):
 
 def sort_key(cal_event):
     from upb_sync_core.events.model import Date, Unknown
-    zeit = cal_event.zeit
-    if isinstance(zeit, Unknown):
+    when = cal_event.time
+    if isinstance(when, Unknown):
         return (1, datetime.max.replace(tzinfo=UTC), cal_event.id)
-    start = datetime.combine(zeit.start, time(), BERLIN) if isinstance(zeit, Date) else zeit.start
+    start = datetime.combine(when.start, time(), BERLIN) if isinstance(when, Date) else when.start
     return (0, start.astimezone(UTC), cal_event.id)

@@ -1,124 +1,124 @@
 # Fristen-Seite Panels 4/5, lokaler Beleg vom 2026-10-27.
 # WiWi/ZfS-Abweichungen und implizite Anmeldungen sind nicht modelliert.
-version: 1
-geprueft: '2026-10-27'
-regeln:
-- thema: lv-anmeldung
-  geltungsbereich: allgemein
-  typ: anmeldung
+version: 2
+checked: '2026-10-27'
+rules:
+- topic: course-registration
+  scope: general
+  type: registration
   id: lv-phase-1
-  titel: LV-An- und -Abmeldung, Phase 1
-  beginn:
-    tag_monat:
+  title: LV-An- und -Abmeldung, Phase 1
+  begin:
+    day_month:
       WS: 15.08.
       SS: 15.02.
-    werktag: naechster
-  uhrzeiten: &id001
+    workday: next
+  times: &id001
     WS:
-      beginn: 08:00
-      ende: '23:59'
-      beleg: Fristen-Seite Panel 4, 2026-10-27
+      begin: 08:00
+      end: '23:59'
+      evidence: Fristen-Seite Panel 4, 2026-10-27
     SS:
-      beginn: 08:00
-      ende: '23:59'
-      beleg: Fristen-Seite Panel 4, 2026-10-27
-  ende:
-    tag_monat:
+      begin: 08:00
+      end: '23:59'
+      evidence: Fristen-Seite Panel 4, 2026-10-27
+  end:
+    day_month:
       WS: 15.09.
       SS: 15.03.
-- thema: lv-anmeldung
-  geltungsbereich: allgemein
-  typ: anmeldung
+- topic: course-registration
+  scope: general
+  type: registration
   id: lv-phase-2
-  titel: LV-An- und -Abmeldung, Phase 2
-  beginn:
-    tag_monat:
+  title: LV-An- und -Abmeldung, Phase 2
+  begin:
+    day_month:
       WS: 01.10.
       SS: 01.04.
-    werktag: naechster
-  uhrzeiten: *id001
-  ende:
-    tag_monat:
+    workday: next
+  times: *id001
+  end:
+    day_month:
       WS: 31.10.
       SS: 30.04.
-- thema: lv-abmeldung
-  geltungsbereich: allgemein
-  typ: abmeldung
+- topic: course-deregistration
+  scope: general
+  type: deregistration
   id: lv-abmeldung
-  titel: LV-Abmeldung nach den Anmeldephasen
-  beginn:
-    tag_monat:
+  title: LV-Abmeldung nach den Anmeldephasen
+  begin:
+    day_month:
       WS: 31.12.
       SS: 30.06.
-- thema: lv-abmeldung
-  geltungsbereich: fakultaet-kw
-  typ: abmeldung
+- topic: course-deregistration
+  scope: faculty-kw
+  type: deregistration
   id: lv-abmeldung-kw
-  titel: LV-Abmeldung KW bis Semesterende
-  beginn:
-    bezug: semester.ende
-- thema: pruefung-anmeldung
-  geltungsbereich: allgemein
-  typ: anmeldung
+  title: LV-Abmeldung KW bis Semesterende
+  begin:
+    reference: semester.end
+- topic: exam-registration
+  scope: general
+  type: registration
   id: pruefung-phase-1
-  titel: Prüfungsanmeldung, Phase 1
-  beginn:
-    bezug: lv-phase-2.beginn
-    tage: 21
-  uhrzeiten:
+  title: Prüfungsanmeldung, Phase 1
+  begin:
+    reference: lv-phase-2.begin
+    days: 21
+  times:
     WS2026-27:
-      beginn: 00:01
-      ende: '23:59'
-      beleg: Fristen-Seite Panel 5, Beispiel WS 2026/27, 2026-10-27
-  ende:
-    bezug: pruefung-phase-1.beginn
-    tage: 35
-- thema: pruefung-anmeldung
-  geltungsbereich: fakultaet-kw
-  typ: anmeldung
+      begin: 00:01
+      end: '23:59'
+      evidence: Fristen-Seite Panel 5, Beispiel WS 2026/27, 2026-10-27
+  end:
+    reference: pruefung-phase-1.begin
+    days: 35
+- topic: exam-registration
+  scope: faculty-kw
+  type: registration
   id: pruefung-phase-1-kw
-  titel: Prüfungsanmeldung KW, Phase 1
-  beginn:
-    bezug: pruefung-phase-1.beginn
-  uhrzeiten:
+  title: Prüfungsanmeldung KW, Phase 1
+  begin:
+    reference: pruefung-phase-1.begin
+  times:
     WS2026-27:
-      beginn: 08:00
-      ende: '23:59'
-      beleg: Fristen-Seite Panel 5, KW-Beispiel WS 2026/27, 2026-10-27
-  ende:
+      begin: 08:00
+      end: '23:59'
+      evidence: Fristen-Seite Panel 5, KW-Beispiel WS 2026/27, 2026-10-27
+  end:
     WS:
-      nter_wochentag:
-        monat: 1
-        wochentag: 2
+      nth_weekday:
+        month: 1
+        weekday: 2
         n: 2
     SS:
-      nter_wochentag:
-        monat: 6
-        wochentag: 2
+      nth_weekday:
+        month: 6
+        weekday: 2
         n: -1
-- thema: pruefung-anmeldung
-  geltungsbereich: lehreinheiten
-  typ: anmeldung
+- topic: exam-registration
+  scope: teaching-units
+  type: registration
   id: pruefung-phase-2
-  titel: Prüfungsanmeldung, Phase 2 (einzelne Lehreinheiten)
-  beginn:
-    bezug: lv-phase-1.beginn@folgesemester
-    tage: 14
-  uhrzeiten:
+  title: Prüfungsanmeldung, Phase 2 (einzelne Lehreinheiten)
+  begin:
+    reference: lv-phase-1.begin@next-semester
+    days: 14
+  times:
     WS2026-27:
-      beginn: 00:01
-      ende: '23:59'
-      beleg: Fristen-Seite Panel 5, Beispiel WS 2026/27, 2026-10-27
-  ende:
-    wochentag_folgewoche:
-      bezug: pruefung-phase-2.beginn
-      wochentag: 4
-- thema: pruefung-abmeldung
-  geltungsbereich: allgemein
-  typ: abmeldung
+      begin: 00:01
+      end: '23:59'
+      evidence: Fristen-Seite Panel 5, Beispiel WS 2026/27, 2026-10-27
+  end:
+    weekday_next_week:
+      reference: pruefung-phase-2.begin
+      weekday: 4
+- topic: exam-deregistration
+  scope: general
+  type: deregistration
   id: pruefung-abmeldung
-  titel: Prüfungsabmeldung
-  beginn:
-    bezug: pruefungstermin
-    tage: -2
-  vorbehalt: stichtag-unklar
+  title: Prüfungsabmeldung
+  begin:
+    reference: exam-date
+    days: -2
+  caveat: cutoff-date-unclear

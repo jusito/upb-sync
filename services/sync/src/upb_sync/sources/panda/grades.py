@@ -78,7 +78,7 @@ def read_grade_rows(soup, module):
         own = match[2] if kind == 'category' else None
         categories = [m[1] for c in row.get('class', []) if (m := _CATEGORY_CLASS.fullmatch(c)) and m[1] != own]
         title = name_cell.select_one('.rowtitle')
-        typ = name_cell.select_one('.text-uppercase')
+        label = name_cell.select_one('.text-uppercase')
         cmid = _cmid(name_cell, module)
         if cmid is not None:
             if cmid in cmids:
@@ -91,7 +91,7 @@ def read_grade_rows(soup, module):
             not set(grade.get('class', [])) & {'dimmed_text', 'hidden', 'gradingerror'}
         result.append(GradeRow(
             f'{kind}-{match[2]}', kind, f'category-{categories[-1]}' if categories else None, len(result) + 1,
-            typ.get_text(' ', strip=True) if typ else None, _text(title if title is not None else name_cell), cmid,
+            label.get_text(' ', strip=True) if label else None, _text(title if title is not None else name_cell), cmid,
             values, feedback.decode_contents() if feedback else "", ungraded))
     return tuple(result)
 

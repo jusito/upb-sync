@@ -49,68 +49,68 @@ def media_bytes(monkeypatch):
 
 
 @pytest.fixture
-def kodiert(net, environment, clips, fake_ffmpeg):
+def encoded(net, environment, clips, fake_ffmpeg):
     signed(net, clips, 1)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
     destination = environment.storage.root / f"data/kurs/youtube__{VID}.mp4"
-    assert encode_jobs(environment.storage).dateien == {destination}
-    (e,) = load(environment.storage).dateien
+    assert encode_jobs(environment.storage).files == {destination}
+    (e,) = load(environment.storage).files
     hashes = [hashlib.sha256(clips[n].read_bytes()).hexdigest() for n in ("video", "audio")]
-    assert e.quellinhalt_sha256 == source_content(f"youtube/{VID}", hashes)
+    assert e.source_content_sha256 == source_content(f"youtube/{VID}", hashes)
     return link, destination, e
 
 
-def test_new_signed_uri_same_bytes_no_job(net, environment, clips, kodiert, monkeypatch):
-    link, destination, old = kodiert
+def test_new_signed_uri_same_bytes_no_job(net, environment, clips, encoded, monkeypatch):
+    link, destination, old = encoded
     before = destination.read_bytes(), destination.stat().st_mtime_ns
     signed(net, clips, 2)
     was_read = media_bytes(monkeypatch)
     r = process([link], replace(environment))
-    assert r.complete and r.dateien == {destination} and not r.pending
+    assert r.complete and r.files == {destination} and not r.pending
     assert sum(was_read) == 2 + clips["video"].stat().st_size + clips["audio"].stat().st_size  # bodies loaded
     s = load(environment.storage)
-    assert s.kodierung == {} and s.teile == {} and not list((environment.storage.root / "state/teile").iterdir())
+    assert s.encoding_jobs == {} and s.parts == {} and not list((environment.storage.root / "state/parts").iterdir())
     assert (destination.read_bytes(), destination.stat().st_mtime_ns) == before
-    (new,) = s.dateien
-    assert new.quellinhalt_sha256 == old.quellinhalt_sha256 and new.sha256 == old.sha256
-    assert [x["quellidentitaet"] for x in new.spuren] != [x["quellidentitaet"] for x in old.spuren]
+    (new,) = s.files
+    assert new.source_content_sha256 == old.source_content_sha256 and new.sha256 == old.sha256
+    assert [x["source_identity"] for x in new.tracks] != [x["source_identity"] for x in old.tracks]
 
 
-def test_changed_bytes_yield_job(net, environment, clips, kodiert, tmp_path):
-    link, destination, old = kodiert
+def test_changed_bytes_yield_job(net, environment, clips, encoded, tmp_path):
+    link, destination, old = encoded
     different = tmp_path / "anders"
     different.mkdir()
     for n in ("video", "audio"):
         (different / f"{n}.mp4").write_bytes(clips[n].read_bytes() + b"\0")
     signed(net, {**clips, "video": different / "video.mp4", "audio": different / "audio.mp4"}, 2)
     r = process([link], replace(environment))
-    assert r.complete and r.pending == {destination} and not r.dateien
-    (job,) = load(environment.storage).kodierung.values()
-    assert job["quellinhalt_sha256"] != old.quellinhalt_sha256
+    assert r.complete and r.pending == {destination} and not r.files
+    (job,) = load(environment.storage).encoding_jobs.values()
+    assert job["source_content_sha256"] != old.source_content_sha256
 
 
 def test_open_job_same_content_stays(net, environment, clips):
     signed(net, clips, 1)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    before = load(environment.storage).kodierung
-    teile = sorted((environment.storage.root / "state/teile").iterdir())
+    before = load(environment.storage).encoding_jobs
+    parts = sorted((environment.storage.root / "state/parts").iterdir())
     signed(net, clips, 2)
     r = process([link], replace(environment))
     assert r.complete and len(r.pending) == 1
-    assert load(environment.storage).kodierung == before
-    assert sorted((environment.storage.root / "state/teile").iterdir()) == teile
+    assert load(environment.storage).encoding_jobs == before
+    assert sorted((environment.storage.root / "state/parts").iterdir()) == parts
 
 
-@pytest.mark.parametrize("quellpfad,allowed", [(f"youtube/{VID}", True), ("vimp/m106", True),
+@pytest.mark.parametrize("source_path,allowed", [(f"youtube/{VID}", True), ("vimp/m106", True),
                                                ("/pluginfile.php/55/mod_resource/content/0/Blatt 1.mp4", False)])
-def test_source_content_allowed_for_youtube_rejected_for_direct_videos(environment, quellpfad, allowed):
-    e = FileEntry(quellpfad, None, 3, None, "0" * 64, "data/v.mp4", kodiert=True)
-    e.quellinhalt_sha256 = "1" * 64
+def test_source_content_allowed_for_youtube_rejected_for_direct_videos(environment, source_path, allowed):
+    e = FileEntry(source_path, None, 3, None, "0" * 64, "data/v.mp4", encoded=True)
+    e.source_content_sha256 = "1" * 64
     if allowed:
-        status.save(environment.storage, status.State(dateien=[e]))
-        assert load(environment.storage).dateien == [e]
+        status.save(environment.storage, status.State(files=[e]))
+        assert load(environment.storage).files == [e]
     else:
         with pytest.raises(ValueError):
-            status.save(environment.storage, status.State(dateien=[e]))
+            status.save(environment.storage, status.State(files=[e]))

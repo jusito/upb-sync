@@ -22,8 +22,8 @@ def _variants(secret: str) -> set[bytes]:
         v |= {j, j.replace(b"/", b"\\/")}
     for k in range(3):
         for enc in (base64.b64encode, base64.urlsafe_b64encode):
-            kodiert = enc(b"\0" * k + unparsed)
-            v.add(kodiert[(8 * k + 5) // 6:(8 * (k + len(unparsed))) // 6])
+            encoded = enc(b"\0" * k + unparsed)
+            v.add(encoded[(8 * k + 5) // 6:(8 * (k + len(unparsed))) // 6])
     return {x for x in v if len(x) >= 4}
 
 
@@ -46,13 +46,13 @@ class Scanner:
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def scan(self) -> None:
-        for base, dir, dateien in os.walk(self.root):
-            for name in dir + dateien:
+        for base, dir, files in os.walk(self.root):
+            for name in dir + files:
                 path = os.path.join(base, name)
                 self.seen.add(os.path.relpath(path, self.root))
                 if _hit(name.encode(), self.variants):
                     self.match.append(f"Name: {os.path.relpath(path, self.root)}")
-            for name in dateien:
+            for name in files:
                 try:
                     with open(os.path.join(base, name), "rb") as file:
                         content = file.read()

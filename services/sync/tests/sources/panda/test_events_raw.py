@@ -34,14 +34,14 @@ def test_four_assignment_states_and_two_stage_c_gate(panda, net, monkeypatch):
             r.get('/mod/assign/view.php',page('assign',980011,9900023,'<div>Unbekannt</div>'))
         PandaSource(now=NOW).sync(u if phase==0 else fresh_run(u,net))
     assert steps == ['vorbereiten','schreiben']*4
-    kurse = [next(k for k in unparsed.kurse if k.kurs==980011) for unparsed in raw_data]
+    courses = [next(k for k in unparsed.courses if k.course==980011) for unparsed in raw_data]
     assert all(unparsed.ics.startswith(b'BEGIN:VCALENDAR') and unparsed.months for unparsed in raw_data)
-    assert all(k.cmids==frozenset({9900001,9900023,9900003,9900004,9900061}) for k in kurse)
-    assert kurse[0].assignment_pages==frozenset({9900023})
-    assert {d.label for d in kurse[0].payload if d.page=='aufgabe'}=={'Öffnet:','Letzte Abgabemöglichkeit:'}
-    assert kurse[1].assignment_pages==frozenset() and not any(d.page=='aufgabe' for d in kurse[1].payload)
-    assert kurse[2].assignment_pages==frozenset({9900023}) and not any(d.page=='aufgabe' for d in kurse[2].payload)
-    assert kurse[3].assignment_pages==frozenset() and not kurse[3].complete
+    assert all(k.cmids==frozenset({9900001,9900023,9900003,9900004,9900061}) for k in courses)
+    assert courses[0].assignment_pages==frozenset({9900023})
+    assert {d.label for d in courses[0].payload if d.page=='assignment'}=={'Öffnet:','Letzte Abgabemöglichkeit:'}
+    assert courses[1].assignment_pages==frozenset() and not any(d.page=='assignment' for d in courses[1].payload)
+    assert courses[2].assignment_pages==frozenset({9900023}) and not any(d.page=='assignment' for d in courses[2].payload)
+    assert courses[3].assignment_pages==frozenset() and not courses[3].complete
 
 
 def test_unrecognized_course_page_no_html_completeness(panda, net, monkeypatch):
@@ -53,11 +53,11 @@ def test_unrecognized_course_page_no_html_completeness(panda, net, monkeypatch):
     original=c.prepare_panda
 
     def before(u,unparsed,destinations,*,now):
-        seen.extend(unparsed.kurse)
-        assert 980011 not in destinations.kurse
+        seen.extend(unparsed.courses)
+        assert 980011 not in destinations.courses
         return original(u,unparsed,destinations,now=now)
 
     monkeypatch.setattr(c,'prepare_panda',before)
-    r.get('/course/view.php',page('kurs',980011,content='<p>Leer</p>'))
+    r.get('/course/view.php',page('course',980011,content='<p>Leer</p>'))
     PandaSource(now=NOW).sync(u)
-    assert not next(k for k in seen if k.kurs==980011).complete
+    assert not next(k for k in seen if k.course==980011).complete

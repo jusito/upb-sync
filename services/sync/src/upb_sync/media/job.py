@@ -17,7 +17,7 @@ class Kind(StrEnum):
 class MediaLink:
     kind: Kind
     url: str
-    kurs: int
+    course: int
     dir: Path
     cmid: int | None = None
 
@@ -25,6 +25,6 @@ class MediaLink:
 @dataclass(frozen=True)
 class MediaResult:
     complete: bool
-    dateien: frozenset[Path]  # confirmed by this run
+    files: frozenset[Path]  # confirmed by this run
     error: tuple[ErrorCode, ...]
     pending: frozenset[Path] = frozenset()  # Targets and copies with an open encoding job (plan Medien-zweistufig §7.2)

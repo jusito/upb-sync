@@ -23,17 +23,17 @@ def boxes(f, start, finish):
         if finish - pos < 8:
             raise ValueError
         f.seek(pos)
-        groesse, kind = struct.unpack(">I4s", f.read(8))
+        size, kind = struct.unpack(">I4s", f.read(8))
         head = 8
-        if groesse == 1:
-            groesse = struct.unpack(">Q", f.read(8))[0]
+        if size == 1:
+            size = struct.unpack(">Q", f.read(8))[0]
             head = 16
-        elif groesse == 0:
-            groesse = finish - pos
-        if groesse < head or pos + groesse > finish:
+        elif size == 0:
+            size = finish - pos
+        if size < head or pos + size > finish:
             raise ValueError
-        yield kind, pos + head, pos + groesse, pos
-        pos += groesse
+        yield kind, pos + head, pos + size, pos
+        pos += size
 
 
 def _aac_esds(payload):
@@ -77,9 +77,9 @@ def _moov(payload):
             raise ValueError
         for kind, a, b, _ in boxes(f, start, finish):
             if kind == b"trak":
-                typ = handler(a, b)
-                evidence = [] if typ == b"soun" else None
-                if typ not in (b"soun", b"vide", b"hint", b"meta", b"text", b"sbtl", b"subt", b"clcp"):
+                type = handler(a, b)
+                evidence = [] if type == b"soun" else None
+                if type not in (b"soun", b"vide", b"hint", b"meta", b"text", b"sbtl", b"subt", b"clcp"):
                     unclear_track = True
                 through(a, b, depth + 1, evidence)
                 if evidence is not None:
@@ -115,14 +115,14 @@ def _moov(payload):
     return video, audio, audio and all(sound_evidence) and not unclear_track, duration
 
 
-def inspect(quelle) -> Mp4Info:
-    if isinstance(quelle, (str, Path)):
+def inspect(source) -> Mp4Info:
+    if isinstance(source, (str, Path)):
         try:
-            with open(quelle, "rb") as f:
+            with open(source, "rb") as f:
                 return inspect(f)
         except OSError:
             return Mp4Info()
-    f = quelle
+    f = source
     before = f.tell()
     try:
         f.seek(0, 2)

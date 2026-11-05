@@ -4,21 +4,21 @@ import re
 import unicodedata
 
 _SEMESTER = r'(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})'
-_TYPES = ('abgabe', 'oeffnet', 'schliesst', 'cutoff', 'start', 'pruefung',
-          'veranstaltung', 'anmeldung', 'abmeldung', 'vorlesungszeit', 'semester',
-          'sonstiges', 'beurteilung-oeffnet', 'beurteilung-schliesst', 'vorlesungsfrei')
+_TYPES = ('submission', 'opens', 'closes', 'cutoff', 'start', 'exam',
+          'course-event', 'registration', 'deregistration', 'lecture-period', 'semester',
+          'other', 'grading-opens', 'grading-closes', 'lecture-free')
 
 
 def _text(val):
     if not isinstance(val, str) or not val.strip() or ':' in val \
             or any(unicodedata.category(c).startswith('C') for c in val):
-        raise ValueError('ID-Freitext')
+        raise ValueError('ID free text')
     return val
 
 
 def _number(val):
     if type(val) is not int or not 0 < val < 10**18:
-        raise ValueError('ID-Zahl')
+        raise ValueError('ID number')
     return str(val)
 
 
@@ -32,22 +32,22 @@ def panda_event(eventid):
     return 'panda:event:' + _number(eventid)
 
 
-def panda_cm(cmid, typ):
-    if typ not in _TYPES:
-        raise ValueError('Termintyp')
-    return f'panda:cm:{_number(cmid)}:{typ}'
+def panda_cm(cmid, type):
+    if type not in _TYPES:
+        raise ValueError('event type')
+    return f'panda:cm:{_number(cmid)}:{type}'
 
 
 def paul_session(uid):
-    return 'paul:sitzung:' + _text(uid)
+    return 'paul:session:' + _text(uid)
 
 
 def paul_exam(exam_id):
-    return 'paul:pruefung:' + _text(exam_id)
+    return 'paul:exam:' + _text(exam_id)
 
 
-def paul_exam_provisional(lv_nummer, label):
-    return f'paul:pruefung:{_text(lv_nummer)}:{_text(label)}'
+def paul_exam_provisional(paul_course_number, label):
+    return f'paul:exam:{_text(paul_course_number)}:{_text(label)}'
 
 
 def uni_web(semester, line):
@@ -55,36 +55,36 @@ def uni_web(semester, line):
 
 
 def rule(semester, rule_id, exam=None):
-    result = f'regeln:{_semester(semester)}:{_text(rule_id)}'
+    result = f'rules:{_semester(semester)}:{_text(rule_id)}'
     if exam is not None:
         if not isinstance(exam, str) or len(exam.split(':')) > 2:
-            raise ValueError('Prüfungs-ID')
+            raise ValueError('exam ID')
         result += ':' + ':'.join(_text(x) for x in exam.split(':'))
     return result
 
 
-def check(id, quelle):
+def check(id, source):
     if not isinstance(id, str):
         raise ValueError('ID')
-    teile = id.split(':')
+    parts = id.split(':')
     try:
-        if teile[0] != quelle:
-            raise ValueError('Quelle')
-        if quelle == 'panda' and len(teile) == 3 and teile[1] == 'event':
-            expectation = panda_event(int(teile[2]))
-        elif quelle == 'panda' and len(teile) == 4 and teile[1] == 'cm':
-            expectation = panda_cm(int(teile[2]), teile[3])
-        elif quelle == 'paul' and len(teile) == 3 and teile[1] == 'sitzung':
-            expectation = paul_session(teile[2])
-        elif quelle == 'paul' and teile[1] == 'pruefung' and len(teile) in (3, 4):
-            expectation = paul_exam(teile[2]) if len(teile) == 3 else paul_exam_provisional(*teile[2:])
-        elif quelle == 'uni-web' and len(teile) == 3:
-            expectation = uni_web(*teile[1:])
-        elif quelle == 'regeln' and 3 <= len(teile) <= 5:
-            expectation = rule(teile[1], teile[2], ':'.join(teile[3:]) if len(teile) > 3 else None)
+        if parts[0] != source:
+            raise ValueError('source')
+        if source == 'panda' and len(parts) == 3 and parts[1] == 'event':
+            expectation = panda_event(int(parts[2]))
+        elif source == 'panda' and len(parts) == 4 and parts[1] == 'cm':
+            expectation = panda_cm(int(parts[2]), parts[3])
+        elif source == 'paul' and len(parts) == 3 and parts[1] == 'session':
+            expectation = paul_session(parts[2])
+        elif source == 'paul' and parts[1] == 'exam' and len(parts) in (3, 4):
+            expectation = paul_exam(parts[2]) if len(parts) == 3 else paul_exam_provisional(*parts[2:])
+        elif source == 'uni-web' and len(parts) == 3:
+            expectation = uni_web(*parts[1:])
+        elif source == 'rules' and 3 <= len(parts) <= 5:
+            expectation = rule(parts[1], parts[2], ':'.join(parts[3:]) if len(parts) > 3 else None)
         else:
-            raise ValueError('ID-Muster')
+            raise ValueError('ID pattern')
         if expectation != id:
-            raise ValueError('ID-Form')
+            raise ValueError('ID form')
     except (IndexError, TypeError) as exc:
-        raise ValueError('ID-Muster') from exc
+        raise ValueError('ID pattern') from exc

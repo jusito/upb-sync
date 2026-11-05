@@ -12,18 +12,18 @@ class PandaError(Exception):
         self.error = error
 
 
-def read(unparsed, typ, *, kurs=None, cmid=None):
+def read(unparsed, type, *, course=None, cmid=None):
     soup = BeautifulSoup(unparsed, "html.parser")
     body = soup.body
     if body and body.get("id") == "page-login-index":
         raise PandaError(ErrorCode.SESSION_LOST)
-    ids = {"kurs": {"page-course-view-topics", "page-course-view-section", "page-course-view-weeks"},
+    ids = {"course": {"page-course-view-topics", "page-course-view-section", "page-course-view-weeks"},
            "grade": {"page-grade-report-user-index"}, "courses": {"page-my-index", "page-my-courses"}}
-    allowed = ids.get(typ, {f"page-mod-{typ}-view"})
+    allowed = ids.get(type, {f"page-mod-{type}-view"})
     if body is None or body.get("id") not in allowed or not soup.select_one("#region-main"):
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     classes = body.get("class", [])
-    if kurs is not None and f"course-{kurs}" not in classes:
+    if course is not None and f"course-{course}" not in classes:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     if cmid is not None and f"cmid-{cmid}" not in classes:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)

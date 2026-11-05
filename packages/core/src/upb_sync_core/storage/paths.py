@@ -48,10 +48,10 @@ def segment(name: str, prefix: str, source_id: int, *, nn: int | None = None) ->
     return head + (body or UNNAMED[: max(space, 0)]) + suffix
 
 
-def collision(name: str, quellpfad: str) -> str:
+def collision(name: str, source_path: str) -> str:
     """Name collision inside an activity: `~<8 hex>` from the SHA-256 of the source path."""
     stem, extension = os.path.splitext(name)
-    return f"{stem}~{hashlib.sha256(quellpfad.encode('utf-8')).hexdigest()[:8]}{extension}"
+    return f"{stem}~{hashlib.sha256(source_path.encode('utf-8')).hexdigest()[:8]}{extension}"
 
 
 # Plan readability §5: platform-safe names without IDs (D81, D83, D90, D93)

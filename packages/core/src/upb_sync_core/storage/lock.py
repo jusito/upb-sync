@@ -1,4 +1,4 @@
-"""Storage lock `state/.sperre` and service lock `state/.kodierdienst.sperre` (plan Medien-zweistufig §5).
+"""Storage lock `state/.storage.lock` and service lock `state/.encoding-service.lock` (plan Medien-zweistufig §5).
 
 `flock` exclusive per open file description; descriptors with `O_CLOEXEC` so that `ffmpeg` inherits none.
 Order is always service lock → storage lock. Works only on the same local file system (V3).
@@ -9,8 +9,8 @@ import os
 import time
 from pathlib import Path
 
-STORAGE = ".sperre"
-SERVICE = ".kodierdienst.sperre"
+STORAGE = ".storage.lock"
+SERVICE = ".encoding-service.lock"
 
 _clock = time.monotonic
 _sleep = time.sleep

@@ -18,9 +18,9 @@ def normalize(text):
 
 def semester_head(text):
     m=re.fullmatch(r'(?:Vorschau )?(Wintersemester|Sommersemester|WS|SS) ([0-9]{4})(?:/([0-9]{2}))?',normalize(text))
-    if not m:raise ValueError('Semesterkopf')
+    if not m:raise ValueError('semester header')
     kind='WS' if m[1] in ('Wintersemester','WS') else 'SS';year=int(m[2])
-    if (kind=='WS' and (m[3] is None or int(m[3])!=(year+1)%100)) or (kind=='SS' and m[3] is not None):raise ValueError('Semesterjahr')
+    if (kind=='WS' and (m[3] is None or int(m[3])!=(year+1)%100)) or (kind=='SS' and m[3] is not None):raise ValueError('semester year')
     return kind,year
 
 
@@ -29,7 +29,7 @@ class SemesterLine:
     kind: str
     year: int
     label: str
-    titel: str
+    title: str
     begin: date
     finish: date
 
@@ -37,30 +37,30 @@ class SemesterLine:
 def read_events(text):
     try:
         soup=BeautifulSoup(text,'html.parser');tables=soup.select('table.contenttable')
-        if not tables:raise ValueError('Tabelle')
+        if not tables:raise ValueError('table')
         result=[];semester=None
-        labels={'Semester':'semester','Vorlesungszeit':'vorlesungszeit','Vorlesungsfreie Zeit (Weihnachten)':'vorlesungsfrei-weihnachten'}
+        labels={'Semester':'semester','Vorlesungszeit':'lecture-period','Vorlesungsfreie Zeit (Weihnachten)':'lecture-free-christmas'}
         for t in tables:
             for tr in t.select('tr'):
                 cells=tr.find_all(['td','th'],recursive=False)
                 if not cells:continue
-                titel=normalize(cells[0].get_text(' ',strip=True))
+                title=normalize(cells[0].get_text(' ',strip=True))
                 if cells[0].find('strong'):
-                    semester=semester_head(titel);continue
+                    semester=semester_head(title);continue
                 if len(cells)!=2:
-                    if len(cells)==1 and titel.startswith('*Festgelegt'):continue
-                    raise ValueError('Zeilenstruktur')
-                if semester is None:raise ValueError('Semesterkopf fehlt')
+                    if len(cells)==1 and title.startswith('*Festgelegt'):continue
+                    raise ValueError('line structure')
+                if semester is None:raise ValueError('semester header missing')
                 m=re.fullmatch(r'([0-9]{2}\.[0-9]{2}\.[0-9]{4})\s*[–-]\s*([0-9]{2}\.[0-9]{2}\.[0-9]{4})',normalize(cells[1].get_text(' ',strip=True)))
-                if not m:raise ValueError('Datumsbereich')
+                if not m:raise ValueError('date range')
                 begin,finish=(datetime.strptime(x,'%d.%m.%Y').date() for x in m.groups())
-                if finish<begin:raise ValueError('Datumsfolge')
-                clean=titel.rstrip('*').strip();label=labels.get(clean,'sonstiges-'+re.sub(r'[^a-z0-9äöüß]+','-',clean.casefold()).strip('-'))
+                if finish<begin:raise ValueError('date order')
+                clean=title.rstrip('*').strip();label=labels.get(clean,'other-'+re.sub(r'[^a-z0-9äöüß]+','-',clean.casefold()).strip('-'))
                 result.append(SemesterLine(*semester,label,clean,begin,finish))
         for sem in {(z.kind,z.year) for z in result}:
             sem_lines=[z for z in result if (z.kind,z.year)==sem]
-            if sum(z.label=='semester' for z in sem_lines)!=1 or len({z.label for z in sem_lines})!=len(sem_lines):raise ValueError('Semesterzeile')
-        if not result:raise ValueError('Leere Tabelle')
+            if sum(z.label=='semester' for z in sem_lines)!=1 or len({z.label for z in sem_lines})!=len(sem_lines):raise ValueError('semester line')
+        if not result:raise ValueError('empty table')
         return tuple(result)
     except (ValueError,TypeError,AttributeError):
         raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN) from None
@@ -68,8 +68,8 @@ def read_events(text):
 
 def deadlines_hash(text):
     soup=BeautifulSoup(text,'html.parser');texts=[]
-    for titel in ('An- und Abmeldephasen für Module und Lehrveranstaltungen','An- und Abmeldephasen für Prüfungen'):
-        buttons=[b for b in soup.select('button.accordion-button') if normalize(b.get_text(' ',strip=True))==titel]
+    for title in ('An- und Abmeldephasen für Module und Lehrveranstaltungen','An- und Abmeldephasen für Prüfungen'):
+        buttons=[b for b in soup.select('button.accordion-button') if normalize(b.get_text(' ',strip=True))==title]
         if len(buttons)!=1:raise UniWebError(ErrorCode.DEADLINES_PAGE_UNKNOWN)
         b=buttons[0];destination=b.get('data-bs-target','')
         if not destination.startswith('#'):destination='#'+b.get('aria-controls','')

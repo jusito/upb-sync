@@ -103,7 +103,7 @@ def main(argv=None):
         return finish.code
     try:
         if a.report is not None:
-            report = evaluate(a.report, quelle=a.source, kurs=a.course)
+            report = evaluate(a.report, source=a.source, course=a.course)
             code = 0 if report['complete'] else 1
         else:
             root = Path(os.environ.get("SYNC_ROOT", ".")).absolute()
@@ -115,7 +115,7 @@ def main(argv=None):
             except OSError:
                 # Missing evidence must not replace an error/signal status already received.
                 new = set()
-            report = evaluate(next(iter(new)) if len(new)==1 else None, quelle=a.source, kurs=a.course, run=run)
+            report = evaluate(next(iter(new)) if len(new)==1 else None, source=a.source, course=a.course, run=run)
             if report.get('exit_code') != code:
                 report['complete'] = False
                 report['errors'] = sorted(set(report['errors']) | {ErrorCode.REPORT_INCOMPLETE.value})

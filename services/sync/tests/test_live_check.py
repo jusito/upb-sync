@@ -18,7 +18,7 @@ _spec.loader.exec_module(live_check)
 def test_report_starts_neither_net_nor_secret(tmp_path, monkeypatch, capsys):
     def forbidden(*a, **kw): raise AssertionError('Bericht darf keinen Prozess starten')
     monkeypatch.setattr(subprocess, 'Popen', forbidden)
-    assert live_check.main(['--source', 'panda', '--course', '980011', '--report', str(tmp_path/'fehlt')]) == 1
+    assert live_check.main(['--source', 'panda', '--course', '980011', '--report', str(tmp_path/'missing')]) == 1
     assert json.loads(capsys.readouterr().out)['complete'] is False
 
 
@@ -49,8 +49,8 @@ if os.environ.get('FAKE_BELEG'):
     log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
               version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+n, AreaStatus.COMPLETE) for n in (
-        'kursliste','kurs:980011','bewertungen:980011','ankuendigungen:980011',
-        'termine-ics','termine-monatsansicht','termine-html:980011','kodierung')]
+        'course-list','course:980011','grades:980011','announcements:980011',
+        'events-ics','events-month-view','events-html:980011','encoding')]
     log_areas(log, 'panda', areas)
     log.event(source='panda', step='encoding_state', metric='jobs', value=0, count=0,
                  comparison='service_active')
@@ -180,7 +180,7 @@ module_name = runpy.run_path(sys.argv[1])
 assert module_name['main'](['--source','panda','--course','980011','--report',sys.argv[2]]) == 1
 """
     result = subprocess.run([str(Path(os.sys.executable)), '-c', code,
-        str(SYNC_SCRIPTS/'live_check.py'), str(tmp_path/'fehlt')],
+        str(SYNC_SCRIPTS/'live_check.py'), str(tmp_path/'missing')],
         capture_output=True, text=True, timeout=10)
     assert result.returncode == 0
     assert result.stderr == ''

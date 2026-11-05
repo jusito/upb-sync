@@ -16,7 +16,7 @@ def test_structure_error(a,b):
 
 def test_unknown_label_stays_other():
     z=read_events((F/'termine.html').read_text().replace('Vorlesungszeit*','Sonderzeit'))
-    assert sum(x.label=='sonstiges-sonderzeit' for x in z)==2
+    assert sum(x.label=='other-sonderzeit' for x in z)==2
 
 
 def test_hash_only_panels_4_5_and_normalized_text():

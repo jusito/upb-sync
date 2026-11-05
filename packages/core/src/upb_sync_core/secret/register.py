@@ -109,10 +109,10 @@ def _open_json(payload: bytes) -> int:
 
 # Views of the data: (name, to withhold at the chunk end, decoding)
 _VIEWS = (
-    ("roh", lambda d: 0, lambda d: d),
-    ("prozent_normalisiert", _open_percent, lambda d: _PERCENT_CODE.sub(lambda m: m.group(0).upper(), d)),
-    ("prozent", _open_percent, unquote_to_bytes),
-    ("prozent_plus", _open_percent, lambda d: unquote_to_bytes(d.replace(b"+", b" "))),
+    ("raw", lambda d: 0, lambda d: d),
+    ("percent_normalized", _open_percent, lambda d: _PERCENT_CODE.sub(lambda m: m.group(0).upper(), d)),
+    ("percent", _open_percent, unquote_to_bytes),
+    ("percent_plus", _open_percent, lambda d: unquote_to_bytes(d.replace(b"+", b" "))),
     ("html", _open_html, _html_decoded),
     ("json", _open_json, _json_decoded),
 )

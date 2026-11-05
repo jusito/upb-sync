@@ -15,15 +15,15 @@ from upb_sync.sources.panda.session import PANDA
 
 @dataclass(frozen=True)
 class CoursePaths:
-    kurs: Path
+    course: Path
     topics: dict[int, Path]
     activities: dict[int, Path]
     moves: tuple
 
 
-def paths_for(storage, kurs, semester, structure):
-    destination = storage.root/'data'/paths.clean(semester)/paths.segment(kurs.shortname, '', kurs.id)
-    moves = [(destination, paths.id_suffix('', kurs.id))]
+def paths_for(storage, course, semester, structure):
+    destination = storage.root/'data'/paths.clean(semester)/paths.segment(course.shortname, '', course.id)
+    moves = [(destination, paths.id_suffix('', course.id))]
     topics, activities = {}, {}
     for a in structure.topics:
         parent = topics[a.parents] if a.parents is not None else destination
@@ -48,39 +48,39 @@ def _move(storage, destination, suffix, state):
     storage.place(destination, suffix)
     if old is None or old == destination or storage.dry_run:
         return
-    for file in state.dateien:
-        path = storage.root/file.lokaler_pfad
+    for file in state.files:
+        path = storage.root/file.local_path
         if path.is_relative_to(old):
-            file.lokaler_pfad = str((destination/path.relative_to(old)).relative_to(storage.root))
-    for part in state.teile.values():
-        if part.get('ziel'):
-            path = storage.root/part['ziel']
+            file.local_path = str((destination/path.relative_to(old)).relative_to(storage.root))
+    for part in state.parts.values():
+        if part.get('target'):
+            path = storage.root/part['target']
             if path.is_relative_to(old):
-                part['ziel'] = str((destination/path.relative_to(old)).relative_to(storage.root))
-    # Main targets of open encoding jobs follow via `teile`; copies exist only in the job.
-    for job in state.kodierung.values():
-        for copy_item in job.get('kopien', []):
-            path = storage.root/copy_item['ziel']
+                part['target'] = str((destination/path.relative_to(old)).relative_to(storage.root))
+    # Main targets of open encoding jobs follow via `parts`; copies exist only in the job.
+    for job in state.encoding_jobs.values():
+        for copy_item in job.get('copies', []):
+            path = storage.root/copy_item['target']
             if path.is_relative_to(old):
-                copy_item['ziel'] = str((destination/path.relative_to(old)).relative_to(storage.root))
+                copy_item['target'] = str((destination/path.relative_to(old)).relative_to(storage.root))
 
 
-def write_course(u, kurs, semester, structure, destinations, course_page, pages, grades, announcements, state):
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
     drafts = []
     links = []
 
     def text(path, html):
         drafts.append((path, markdown(html, u.register).encode()))
 
-    drafts.append((destinations.kurs/'kurs.json', _json({
-        'id': kurs.id, 'shortname': replace_links(kurs.shortname, u.register), 'fullname': replace_links(kurs.fullname, u.register),
-        'semester': semester, 'rolle': 'studierend', 'url': PANDA+f'/course/view.php?id={kurs.id}'})))
-    text(destinations.kurs/'anweisungen.md', '<h1>'+escape(kurs.fullname)+'</h1>')
+    drafts.append((destinations.course/'kurs.json', _json({
+        'id': course.id, 'shortname': replace_links(course.shortname, u.register), 'fullname': replace_links(course.fullname, u.register),
+        'semester': semester, 'role': 'student', 'url': PANDA+f'/course/view.php?id={course.id}'})))
+    text(destinations.course/'anweisungen.md', '<h1>'+escape(course.fullname)+'</h1>')
     for a in structure.topics:
         element = course_page.select_one(f'li.section[data-id="{a.id}"], li.section[data-sectionid="{a.id}"]')
         summary = element.select_one('.summarytext, .summary') if element else None
         html = '<h1>'+escape(a.title)+'</h1>'+str(summary or '')
-        links.extend(media_links(str(summary or ''), u, rule='P4', kurs=kurs.id,
+        links.extend(media_links(str(summary or ''), u, rule='P4', course=course.id,
                                 dir=destinations.topics[a.id]))
         for cm in structure.activities:
             if cm.topic == a.id:
@@ -90,7 +90,7 @@ def write_course(u, kurs, semester, structure, destinations, course_page, pages,
                         html += '<h2>'+escape(cm.name)+'</h2>'
                     html += str(node)
                     dir = destinations.topics[a.id] if cm.module == 'label' else destinations.activities[cm.id]
-                    links.extend(media_links(str(node), u, rule='P4', kurs=kurs.id, dir=dir, cmid=cm.id))
+                    links.extend(media_links(str(node), u, rule='P4', course=course.id, dir=dir, cmid=cm.id))
         text(destinations.topics[a.id]/'anweisungen.md', html)
     for a in structure.activities:
         if a.module == 'label':
@@ -114,7 +114,7 @@ def write_course(u, kurs, semester, structure, destinations, course_page, pages,
             if markdown(grade.feedback,u.register).strip():
                 text(dir/'feedback.md', grade.feedback)
     for a in announcements:
-        text(destinations.kurs/'ankuendigungen'/(a.stem+'.md'), a.html)
+        text(destinations.course/'ankuendigungen'/(a.stem+'.md'), a.html)
         links.extend(a.links)
     # Check all text outputs before the first folder move, also in dry-run.
     for path, content in drafts:
@@ -129,5 +129,5 @@ def write_course(u, kurs, semester, structure, destinations, course_page, pages,
             u.storage.write(path, content)
     for a in structure.activities:
         if a.module == 'assign':
-            u.storage.submission_dir(semester, kurs.shortname, kurs.id, a.name, a.id)
+            u.storage.submission_dir(semester, course.shortname, course.id, a.name, a.id)
     return tuple(links)

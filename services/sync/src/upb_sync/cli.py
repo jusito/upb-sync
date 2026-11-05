@@ -212,7 +212,7 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
 
 def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area]) -> int:
     if arguments.course is not None:
-        sources = [SOURCES["panda"](kurs=arguments.course)]
+        sources = [SOURCES["panda"](course=arguments.course)]
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
@@ -232,21 +232,21 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     storage = Storage(root, register, log, dry_run=arguments.dry_run)
     transport = Transport()
     try:
-        for quelle in sources:
-            client = PolicyClient(context, log, register, transport, quelle=quelle.name)
+        for source in sources:
+            client = PolicyClient(context, log, register, transport, source=source.name)
             environment = Environment(client, context, storage, log, register, arguments.dry_run, credentials)
             try:
-                new_items = quelle.sync(environment)
+                new_items = source.sync(environment)
             except Exception as exception:
-                log.event(level="error", source=quelle.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
-                new_items = [Area(quelle.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
+                log.event(level="error", source=source.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
+                new_items = [Area(source.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
             areas.extend(new_items)
-            log_areas(log, quelle.name, new_items)
-            for kurs, dateien in getattr(quelle, "confirmed_files", {}).items():
-                log.event(source=quelle.name, metric="confirmed_files", ids=[kurs], value=len(dateien))
-            for kurs, dateien in getattr(quelle, "pending_files", {}).items():
-                log.event(source=quelle.name, metric="encoding_pending", ids=[kurs], value=len(dateien))
-            log.net_completion(quelle.name)
+            log_areas(log, source.name, new_items)
+            for course, files in getattr(source, "confirmed_files", {}).items():
+                log.event(source=source.name, metric="confirmed_files", ids=[course], value=len(files))
+            for course, files in getattr(source, "pending_files", {}).items():
+                log.event(source=source.name, metric="encoding_pending", ids=[course], value=len(files))
+            log.net_completion(source.name)
     finally:
         transport.close()
 

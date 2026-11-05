@@ -142,12 +142,12 @@ class Log:
         if discarded:
             self._write({"level": "warning", "error": ErrorCode.LOG_FIELD_INADMISSIBLE.value})
 
-    def net_completion(self, quelle: str) -> None:
+    def net_completion(self, source: str) -> None:
         """Fixed counter-evidence for the emitted request lines, before the CLI run completion."""
         with self._lock:
-            sent = self._net[(quelle, 'sent')]
-            rejected = self._net[(quelle, 'rejected')]
-        self.event(step='net_completion', source=quelle, metric='requests',
+            sent = self._net[(source, 'sent')]
+            rejected = self._net[(source, 'rejected')]
+        self.event(step='net_completion', source=source, metric='requests',
                       value=sent, count=rejected)
 
     def _write(self, fields: dict) -> None:
@@ -169,9 +169,9 @@ class Log:
     @staticmethod
     def _compact(line: dict) -> str:
         severity = {"info": "INFO", "warning": "WARN", "error": "ERROR"}[line.get("level", "info")]
-        teile = [f"{k}={json.dumps(line[k], ensure_ascii=False) if k == 'ids' else line[k]}"
+        parts = [f"{k}={json.dumps(line[k], ensure_ascii=False) if k == 'ids' else line[k]}"
                  for k in ORDER if k in line and k not in ("time", "run", "level")]
-        return f"[upb-sync][{severity}] " + " ".join(teile)
+        return f"[upb-sync][{severity}] " + " ".join(parts)
 
     def close(self) -> None:
         with self._lock:
@@ -237,7 +237,7 @@ def untame_libraries() -> None:
 # Error channels (plan §2.3): only class or category and location.
 
 
-def _excepthook(typ, val, tb) -> None:
+def _excepthook(type, val, tb) -> None:
     if _ACTIVE is not None and val is not None:
         _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(val))
 

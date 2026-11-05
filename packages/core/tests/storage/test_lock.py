@@ -47,7 +47,7 @@ def _free(path) -> bool:
 
 
 def test_storage_lock_exclusive_and_release(root):
-    path = root / "state" / ".sperre"
+    path = root / "state" / ".storage.lock"
     with lock.take(root) as s:
         assert path.is_file() and not _free(path)
         assert os.get_inheritable(s.fd) is False
@@ -64,7 +64,7 @@ def test_occupied_waits_each_second_until_ten_minutes(root, time_of_day):
     assert set(time_of_day.sleeps) == {1.0} and len(time_of_day.sleeps) == 600
     assert len(seen) == 600
     # After the abort the waiter holds no descriptor anymore.
-    assert _free(root / "state" / ".sperre")
+    assert _free(root / "state" / ".storage.lock")
 
 
 def test_waiting_gets_lock_after_release(root, time_of_day):
@@ -93,13 +93,13 @@ def test_service_waits_without_time_limit_in_own_tick(root, time_of_day):
     assert set(time_of_day.sleeps) == {5}
     # Service lock and storage lock are separate files.
     with lock.take(root, lock.SERVICE), lock.take(root):
-        assert (root / "state" / ".kodierdienst.sperre").is_file()
+        assert (root / "state" / ".encoding-service.lock").is_file()
 
 
 def test_symlink_as_lock_file_rejected(root, tmp_path):
     foreign = tmp_path / "fremd"
     foreign.write_bytes(b"")
-    (root / "state" / ".sperre").symlink_to(foreign)
+    (root / "state" / ".storage.lock").symlink_to(foreign)
     with pytest.raises(OSError):
         lock.take(root)
 

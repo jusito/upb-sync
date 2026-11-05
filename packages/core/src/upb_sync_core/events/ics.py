@@ -28,22 +28,22 @@ class Component:
     def one(self, name, *, required=True):
         values = [x for x in self.properties if x.name == name]
         if len(values) > 1 or (required and not values):
-            raise IcsInvalid('Eigenschaft fehlt oder doppelt')
+            raise IcsInvalid('property missing or duplicate')
         return values[0] if values else None
 
 
 def _parts(text, separator):
     # Parameter values may carry colons and semicolons inside quotes.
-    teile, range_start, quote = [], 0, False
+    parts, range_start, quote = [], 0, False
     for i, chars in enumerate(text):
         if chars == '"':
             quote = not quote
         elif chars == separator and not quote:
-            teile.append(text[range_start:i])
+            parts.append(text[range_start:i])
             range_start = i + 1
     if quote:
-        raise IcsInvalid('Parameterzitat')
-    return [*teile, text[range_start:]]
+        raise IcsInvalid('parameter quote')
+    return [*parts, text[range_start:]]
 
 
 def _head_value(line):
@@ -53,7 +53,7 @@ def _head_value(line):
             quote = not quote
         elif chars == ':' and not quote:
             return line[:i], line[i+1:]
-    raise IcsInvalid('Inhaltszeile')
+    raise IcsInvalid('content line')
 
 
 def read(payload: bytes) -> Component:
@@ -65,11 +65,11 @@ def read(payload: bytes) -> Component:
             if not line:
                 continue
             head, val = _head_value(line)
-            teile = _parts(head, ';')
-            name, parameter = teile[0].upper(), {}
+            parts = _parts(head, ';')
+            name, parameter = parts[0].upper(), {}
             if not re.fullmatch(r'[A-Z0-9-]+', name):
-                raise IcsInvalid('Eigenschaftsname')
-            for part in teile[1:]:
+                raise IcsInvalid('property name')
+            for part in parts[1:]:
                 key, value = part.split('=', 1)
                 key = key.upper()
                 if key in parameter or not re.fullmatch(r'[A-Z0-9-]+', key) or not value:
@@ -77,11 +77,11 @@ def read(payload: bytes) -> Component:
                 parameter[key] = value.strip('"')
             if name == 'BEGIN':
                 if parameter or calendar is not None or not re.fullmatch(r'[A-Z0-9-]+', val):
-                    raise IcsInvalid('Komponentenbeginn')
+                    raise IcsInvalid('component begin')
                 stack.append((val, [], []))
             elif name == 'END':
                 if parameter or not stack or stack[-1][0] != val:
-                    raise IcsInvalid('Komponentenende')
+                    raise IcsInvalid('component end')
                 kind, properties, children = stack.pop()
                 component = Component(kind, tuple(properties), tuple(children))
                 if stack:
@@ -90,10 +90,10 @@ def read(payload: bytes) -> Component:
                     calendar = component
             else:
                 if not stack or '\\' in re.sub(r'\\[nN,;\\]', '', val):
-                    raise IcsInvalid('Eigenschaft')
+                    raise IcsInvalid('property')
                 stack[-1][1].append(Property(name, parameter, val))
         if stack or calendar is None or calendar.name != 'VCALENDAR':
-            raise IcsInvalid('Kalenderstruktur')
+            raise IcsInvalid('calendar structure')
         return calendar
     except (UnicodeError, TypeError, AttributeError, ValueError) as exc:
-        raise IcsInvalid('ICS ungültig') from exc
+        raise IcsInvalid('ICS invalid') from exc

@@ -23,33 +23,33 @@ class _Run:
     def __init__(self, u):
         self.loader = Loader(u.client, u.storage, load(u.storage))
         # Complete local integrity scan before the first network fetch.
-        for entry in self.loader.state.dateien:
-            self.loader.intact(u.storage.root / entry.lokaler_pfad, entry)
+        for entry in self.loader.state.files:
+            self.loader.intact(u.storage.root / entry.local_path, entry)
         self.youtube = {}  # Video ID → confirmed target (Path) or open job (job ID)
         self._index(u)
 
     def _index(self, u):
         self.occupied = {}
         self.destinations = {}
-        for entry in self.loader.state.dateien:
-            destination = u.storage.root / entry.lokaler_pfad
+        for entry in self.loader.state.files:
+            destination = u.storage.root / entry.local_path
             u.storage._parts(destination, ("data",))
-            self.occupied[destination] = entry.quellpfad
-            if entry.quellpfad.startswith("/pluginfile.php/"):
-                self.destinations[(destination.parent, entry.quellpfad)] = destination
-        for part in self.loader.state.teile.values():
-            if part.get("ziel") and part.get("quellpfad"):
-                destination = u.storage.root / part["ziel"]
+            self.occupied[destination] = entry.source_path
+            if entry.source_path.startswith("/pluginfile.php/"):
+                self.destinations[(destination.parent, entry.source_path)] = destination
+        for part in self.loader.state.parts.values():
+            if part.get("target") and part.get("source_path"):
+                destination = u.storage.root / part["target"]
                 u.storage._parts(destination, ("data",))
-                self.occupied.setdefault(destination, part["quellpfad"])
-                if part["quellpfad"].startswith("/pluginfile.php/"):
-                    self.destinations[(destination.parent, part["quellpfad"])] = destination
+                self.occupied.setdefault(destination, part["source_path"])
+                if part["source_path"].startswith("/pluginfile.php/"):
+                    self.destinations[(destination.parent, part["source_path"])] = destination
         # Copy targets of open jobs are known only in the queue.
-        for job in self.loader.state.kodierung.values():
-            for copy_item in job["kopien"]:
-                destination = u.storage.root / copy_item["ziel"]
+        for job in self.loader.state.encoding_jobs.values():
+            for copy_item in job["copies"]:
+                destination = u.storage.root / copy_item["target"]
                 u.storage._parts(destination, ("data",))
-                self.occupied.setdefault(destination, job["quellpfad"])
+                self.occupied.setdefault(destination, job["source_path"])
 
 
 def _run(u):
@@ -105,44 +105,44 @@ _EXPECTED = (
 )
 
 
-def _ids(kurs, cmid):
-    return [i for i in (kurs, cmid) if type(i) is int and i >= 0]
+def _ids(course, cmid):
+    return [i for i in (course, cmid) if type(i) is int and i >= 0]
 
 
-def _log_error(u, exc, step, kurs, cmid, file_class):
+def _log_error(u, exc, step, course, cmid, file_class):
     error = _error(exc)
     comparison = errno_class(exc) if error == ErrorCode.OS_ERROR else getattr(exc, "comparison", None)
     u.log.event(level="error", error=error,
-                   step=getattr(exc, "step", None) or step, ids=_ids(kurs, cmid), comparison=comparison,
+                   step=getattr(exc, "step", None) or step, ids=_ids(course, cmid), comparison=comparison,
                    location=location_of(exc) if error == ErrorCode.INTERNAL_ERROR else None,
                    file_class=file_class)
 
 
-def _copy(run, u, quelle, destination):
+def _copy(run, u, source, destination):
     if u.dry_run:
-        u.storage.planned.append(("kopiere", destination))
+        u.storage.planned.append(("copy", destination))
         return
-    entry = run.loader.entry(quelle)
+    entry = run.loader.entry(source)
     r = Download(
         None,
         "",
-        entry.quellpfad,
-        {k: getattr(entry, k) for k in ("etag", "groesse", "last_modified")},
-        quellidentitaet=entry.quellidentitaet,
+        entry.source_path,
+        {k: getattr(entry, k) for k in ("etag", "size", "last_modified")},
+        source_identity=entry.source_identity,
     )
     u.storage.write_stream(
         destination,
-        read(quelle),
-        before_replace=lambda temp: run.loader.check_entry(r, destination, temp, kodiert=True, spuren=entry.spuren),
+        read(source),
+        before_replace=lambda temp: run.loader.check_entry(r, destination, temp, encoded=True, tracks=entry.tracks),
     )
-    run.loader.enter(r, destination, kodiert=True, spuren=entry.spuren)
+    run.loader.enter(r, destination, encoded=True, tracks=entry.tracks)
 
 
 def process(links, environment) -> MediaResult:
     u = environment
     run = _run(u)
     loader = run.loader
-    dateien = set()
+    files = set()
     pending = set()
     error = []
     seen = set()
@@ -152,7 +152,7 @@ def process(links, environment) -> MediaResult:
         seen.add(link)
         step = "media_preparation"
         file_class = None  # known only with a target (plan ops-diagnostics §4.3)
-        u.log.event(step="media_start", comparison=link.kind.value, ids=_ids(link.kurs, link.cmid))
+        u.log.event(step="media_start", comparison=link.kind.value, ids=_ids(link.course, link.cmid))
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
@@ -160,68 +160,68 @@ def process(links, environment) -> MediaResult:
                 file_class = "video"
                 u.storage._parts(destination, ("data",))
                 # Local duplicates also need role and PANDA origin in the current course.
-                call = u.context.start_ytdlp(link.url, link.kurs)
+                call = u.context.start_ytdlp(link.url, link.course)
                 try:
                     if vid in run.youtube:
                         before = run.youtube[vid]
                         if isinstance(before, str):
                             # Open source: another target without duplicates in `kopien` (plan §7.1).
-                            if encoding.add_copy(loader, before, destination, link.kurs, link.cmid):
+                            if encoding.add_copy(loader, before, destination, link.course, link.cmid):
                                 pending.add(destination)
                             else:
-                                dateien.add(destination)
+                                files.add(destination)
                         else:
                             _copy(run, u, before, destination)
-                            dateien.add(destination)
+                            files.add(destination)
                         continue
-                    info, spuren = extract(link, u, call)
+                    info, tracks = extract(link, u, call)
                     step = "media_download"
-                    downloads, versions, unchanged = loader.load_youtube(spuren, link.kurs, destination, f"youtube/{vid}")
+                    downloads, versions, unchanged = loader.load_youtube(tracks, link.course, destination, f"youtube/{vid}")
                 finally:
                     u.context.stop_ytdlp(call)
                 if unchanged:
-                    dateien.add(destination)
+                    files.add(destination)
                     run.youtube[vid] = destination
                 elif u.dry_run:
-                    u.storage.planned.append(("kodiere", destination))
+                    u.storage.planned.append(("encode", destination))
                 elif encoding.confirm_byte_identical(loader, downloads, destination, versions):
-                    dateien.add(destination)
+                    files.add(destination)
                     run.youtube[vid] = destination
                 else:
-                    audio = next((s.get("acodec", "") for s in reversed(spuren) if s.get("acodec") != "none"), "")
+                    audio = next((s.get("acodec", "") for s in reversed(tracks) if s.get("acodec") != "none"), "")
                     run.youtube[vid] = encoding.enqueue(
-                        loader, downloads, destination, kurs=link.kurs, cmid=link.cmid,
+                        loader, downloads, destination, course=link.course, cmid=link.cmid,
                         audio="copy" if audio.startswith("mp4a") else "aac", duration=info.get("duration"),
-                        spuren=versions)
+                        tracks=versions)
                     pending.add(destination)
                 continue
             duration = None
             choose_destination = None
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
-                quellpfad = f"vimp/m{link.cmid}"
-                destination = reserve(link.dir / "video.mp4", quellpfad, run.occupied)
+                source_path = f"vimp/m{link.cmid}"
+                destination = reserve(link.dir / "video.mp4", source_path, run.occupied)
                 file_class = "video"
             else:
                 url = link.url
                 original = raw_destination(url, link.dir)
-                quellpfad = urlsplit(url).path
-                known = run.destinations.get((original.parent, quellpfad))
+                source_path = urlsplit(url).path
+                known = run.destinations.get((original.parent, source_path))
 
                 def choose_destination(is_video):
                     candidate = original.with_suffix(".mp4") if is_video or link.kind == Kind.VIDEO else original
                     if known is not None and known.suffix == candidate.suffix:
                         candidate = known
-                    final_destination = reserve(candidate, quellpfad, run.occupied)
-                    run.destinations[(original.parent, quellpfad)] = final_destination
+                    final_destination = reserve(candidate, source_path, run.occupied)
+                    run.destinations[(original.parent, source_path)] = final_destination
                     return final_destination
 
                 destination = choose_destination(True) if link.kind == Kind.VIDEO else known or original
-                file_class = classify(quellpfad)
+                file_class = classify(source_path)
             u.storage._parts(destination, ("data",))
             step = "media_download"
             r = loader.load(
-                url, link.kurs, destination, quellpfad=quellpfad, resumption=link.kind != Kind.VIMP, destination_choose=choose_destination
+                url, link.course, destination, source_path=source_path, resumption=link.kind != Kind.VIMP, destination_choose=choose_destination
             )
             destination = r.destination
             video = r.video or link.kind in (Kind.VIDEO, Kind.VIMP)
@@ -230,9 +230,9 @@ def process(links, environment) -> MediaResult:
                 encoding.check_job(loader, r.job)
                 pending.add(destination)
                 continue
-            if r.unchanged and video and not loader.entry(destination).kodiert:
+            if r.unchanged and video and not loader.entry(destination).encoded:
                 # Confirmed, still raw inventory (classification change): it stays until the takeover.
-                match = None if u.dry_run else loader.job_match(destination, r.quellpfad, (r.quellidentitaet,),
+                match = None if u.dry_run else loader.job_match(destination, r.source_path, (r.source_identity,),
                                                                        r.version)
                 if match is not None:
                     encoding.check_job(loader, match[0])
@@ -240,19 +240,19 @@ def process(links, environment) -> MediaResult:
                     continue
                 loader._prepare_reencoding(r, destination)
             if r.unchanged:
-                dateien.add(destination)
+                files.add(destination)
             elif video:
                 if u.dry_run:
-                    u.storage.planned.append(("kodiere", destination))
+                    u.storage.planned.append(("encode", destination))
                 else:
-                    encoding.enqueue(loader, [r], destination, kurs=link.kurs, cmid=link.cmid, duration=duration)
+                    encoding.enqueue(loader, [r], destination, course=link.course, cmid=link.cmid, duration=duration)
                     pending.add(destination)
             else:
                 step = "media_confirmation"
                 loader.confirm(r, destination)
-                dateien.add(destination)
+                files.add(destination)
         except _EXPECTED as exc:
             code = _error(exc)
             error.append(code)
-            _log_error(u, exc, step, link.kurs, link.cmid, file_class)
-    return MediaResult(not error, frozenset(dateien), tuple(error), frozenset(pending))
+            _log_error(u, exc, step, link.course, link.cmid, file_class)
+    return MediaResult(not error, frozenset(files), tuple(error), frozenset(pending))

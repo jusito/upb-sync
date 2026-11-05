@@ -26,16 +26,16 @@ _REVIEW = re.compile(r"review__a[0-9]+\.md")
 def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
     """Safe name per segment of the source path (§5.1); with `base` (data/) also the length limits of §5.6."""
     path = urlsplit(url).path
-    teile = unquote(path).split("/")
-    if any(t in (".", "..") or "\\" in t for t in teile):
+    parts = unquote(path).split("/")
+    if any(t in (".", "..") or "\\" in t for t in parts):
         raise PathInvalid
-    if "mod_folder" in teile:
-        i = teile.index("mod_folder")
-        if teile[i + 1 : i + 2] != ["content"] or len(teile) < i + 4:
+    if "mod_folder" in parts:
+        i = parts.index("mod_folder")
+        if parts[i + 1 : i + 2] != ["content"] or len(parts) < i + 4:
             raise PathInvalid
-        names = teile[i + 3 :]
+        names = parts[i + 3 :]
     else:
-        names = teile[-1:]
+        names = parts[-1:]
     if not all(names):
         raise PathInvalid
     names = [paths.safe_name(n, file=i == len(names) - 1) for i, n in enumerate(names)]
@@ -53,21 +53,21 @@ def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
     return destination
 
 
-def _taken(destination: Path, quellpfad: str, occupied: dict[Path, str]) -> bool:
+def _taken(destination: Path, source_path: str, occupied: dict[Path, str]) -> bool:
     """Taken by another source, also when equal only after NFC and casefold (§5.3)."""
-    if occupied.get(destination, quellpfad) != quellpfad:
+    if occupied.get(destination, source_path) != source_path:
         return True
     name = paths.fold(destination.name)
-    return any(p != destination and p.parent == destination.parent and paths.fold(p.name) == name and q != quellpfad
+    return any(p != destination and p.parent == destination.parent and paths.fold(p.name) == name and q != source_path
                for p, q in occupied.items())
 
 
-def reserve(destination: Path, quellpfad: str, occupied: dict[Path, str]) -> Path:
-    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or _taken(destination, quellpfad, occupied):
-        destination = destination.with_name(paths.collision(destination.name, quellpfad))
-    if _taken(destination, quellpfad, occupied):
+def reserve(destination: Path, source_path: str, occupied: dict[Path, str]) -> Path:
+    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or _taken(destination, source_path, occupied):
+        destination = destination.with_name(paths.collision(destination.name, source_path))
+    if _taken(destination, source_path, occupied):
         raise PathInvalid
-    occupied[destination] = quellpfad
+    occupied[destination] = source_path
     return destination
 
 

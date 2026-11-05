@@ -8,7 +8,7 @@ from upb_sync_core.events.ids import _semester
 
 def name(kind, year):
     if type(year) is not int or not 1000 <= year <= 9998 or kind not in ('WS','SS'):
-        raise ValueError('Semestername')
+        raise ValueError('semester name')
     return f'WS{year}-{(year+1)%100:02d}' if kind == 'WS' else f'SS{year}'
 
 
@@ -21,25 +21,25 @@ class SemesterBoundary:
     def __post_init__(self):
         _semester(self.name)
         if type(self.begin) is not date or type(self.finish) is not date or self.finish < self.begin:
-            raise ValueError('Semestergrenze')
+            raise ValueError('semester boundary')
 
     def to_json(self):
-        return {'name':self.name,'beginn':self.begin.isoformat(),'ende':self.finish.isoformat()}
+        return {'name':self.name,'begin':self.begin.isoformat(),'end':self.finish.isoformat()}
 
     @classmethod
     def from_json(cls, unparsed):
-        if not isinstance(unparsed,dict) or set(unparsed) != {'name','beginn','ende'}:
-            raise ValueError('Semester-JSON')
+        if not isinstance(unparsed,dict) or set(unparsed) != {'name','begin','end'}:
+            raise ValueError('semester JSON')
         try:
-            return cls(unparsed['name'],date.fromisoformat(unparsed['beginn']),date.fromisoformat(unparsed['ende']))
+            return cls(unparsed['name'],date.fromisoformat(unparsed['begin']),date.fromisoformat(unparsed['end']))
         except TypeError as exc:
-            raise ValueError('Semester-JSON') from exc
+            raise ValueError('semester JSON') from exc
 
 
 def semester_of(date_value, boundaries=()):
     match = [g.name for g in boundaries if g.begin <= date_value <= g.finish]
     if len(match) > 1:
-        raise ValueError('Überlappende Semestergrenzen')
+        raise ValueError('overlapping semester boundaries')
     if match:
         return match[0]
     if 4 <= date_value.month <= 9:

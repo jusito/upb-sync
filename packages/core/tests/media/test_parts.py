@@ -6,7 +6,7 @@ from upb_sync_core.output.log import Log
 
 
 @pytest.mark.parametrize(
-    "kodierung",
+    "encoding_jobs",
     [
         lambda s: s,
         lambda s: s.hex().encode(),
@@ -15,14 +15,14 @@ from upb_sync_core.output.log import Log
         lambda s: b"".join(b"\\u%04x" % x for x in s),
     ],
 )
-def test_resume_checks_complete_decoder_state(tmp_path, kodierung):
+def test_resume_checks_complete_decoder_state(tmp_path, encoding_jobs):
     r = SecretRegister()
     secret = b"Resumesecret!"
     r.remember(secret)
     log = Log.open_in(tmp_path / "logs", r, strict=True, stderr=io.StringIO())
     a = Storage(tmp_path, r, log)
-    part = tmp_path / "state/teile/x.teil"
-    payload = kodierung(secret)
+    part = tmp_path / "state/parts/x.part"
+    payload = encoding_jobs(secret)
     boundary = len(payload) // 2
     from helpers.secret_scan import Scanner, _variants
 

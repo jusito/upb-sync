@@ -20,7 +20,7 @@ def prepare(u):
 def unparsed():return UniWebRaw((F/'uniweb/termine.html').read_text(),(F/'uniweb/fristen.html').read_text())
 def snapshot(u):return {str(p.relative_to(u.storage.root)):hashlib.sha256(p.read_bytes()).hexdigest() for d in ('data','state') for p in (u.storage.root/d).rglob('*') if p.is_file()}
 def cal_events(u,sem='WS2026-27'):
-    return read(u.storage,'allgemein-'+sem,u.storage.root/'data'/sem/'allgemein/termine.json').cal_events
+    return read(u.storage,'general-'+sem,u.storage.root/'data'/sem/'allgemein/termine.json').cal_events
 
 def run(u,raw=None,now=NOW,delete=False):
     p=prepare_uni_web(u,raw or unparsed(),now=now);s=State()
@@ -36,26 +36,26 @@ def test_prepare_pure_and_state_payload_file_equal(d_environment):
     assert {str(p):p.read_bytes() for p in u.storage.root.rglob('*') if p.is_file()}==all_before
     s=State();assert exit_code(write_uni_web(u,p,s,complete=p.complete))==0
     for sem in ('WS2026-27','SS2027'):
-        assert (u.storage.root/f'data/{sem}/allgemein/termine.json').read_bytes()==(u.storage.root/f'state/termine/allgemein-{sem}.json').read_bytes()
-    t=cal_events(u);assert any(x.id=='uni-web:WS2026-27:vorlesungszeit' for x in t)
-    phase=next(x for x in t if x.id=='regeln:WS2026-27:lv-phase-2')
-    assert phase.zeit.start.isoformat()=='2026-10-01T08:00:00+02:00' and phase.zeit.finish.isoformat()=='2026-10-31T23:59:00+01:00'
-    assert all(not x.verbindlich and x.geltungsbereich for x in t if x.quelle==Source.RULES)
-    assert len(s.abrufe['uni-web']['semestergrenzen'])==2
+        assert (u.storage.root/f'data/{sem}/allgemein/termine.json').read_bytes()==(u.storage.root/f'state/events/general-{sem}.json').read_bytes()
+    t=cal_events(u);assert any(x.id=='uni-web:WS2026-27:lecture-period' for x in t)
+    phase=next(x for x in t if x.id=='rules:WS2026-27:lv-phase-2')
+    assert phase.time.start.isoformat()=='2026-10-01T08:00:00+02:00' and phase.time.finish.isoformat()=='2026-10-31T23:59:00+01:00'
+    assert all(not x.binding and x.scope for x in t if x.source==Source.RULES)
+    assert len(s.fetches['uni-web']['semester_boundaries'])==2
 
-@pytest.mark.parametrize('error',['fehlt','ungueltig','bezug'])
+@pytest.mark.parametrize('error',['missing','ungueltig','reference'])
 def test_rule_error_no_partial_replace(d_environment,error):
-    u=d_environment;prepare(u);run(u);old=[x for x in cal_events(u) if x.quelle==Source.RULES]
+    u=d_environment;prepare(u);run(u);old=[x for x in cal_events(u) if x.source==Source.RULES]
     p=u.storage.root/'config/deadline-rules.yaml'
-    if error=='fehlt':p.unlink()
+    if error=='missing':p.unlink()
     elif error=='ungueltig':p.write_text('version: 9')
     else:
         import yaml
-        d=yaml.safe_load(p.read_text());d['regeln'][0]['beginn']={'bezug':'vorlesungszeit.beginn'};p.write_text(yaml.safe_dump(d))
-    raw=replace(unparsed(),cal_events=None) if error=='bezug' else unparsed()
+        d=yaml.safe_load(p.read_text());d['rules'][0]['begin']={'reference':'lecture-period.begin'};p.write_text(yaml.safe_dump(d))
+    raw=replace(unparsed(),cal_events=None) if error=='reference' else unparsed()
     plan,b,_=run(u,raw,delete=True)
     assert exit_code(b)==1
-    assert [x for x in cal_events(u) if x.quelle==Source.RULES]==old
+    assert [x for x in cal_events(u) if x.source==Source.RULES]==old
 
 
 def test_w2_warning_until_checked_and_incomplete_panels(d_environment):
@@ -86,22 +86,22 @@ def test_only_current_semester_without_preview(d_environment):
         if 'Wintersemester' in row.get_text():active=False
         if active:row.decompose()
     p,b,_=run(u,replace(unparsed(),cal_events=str(soup)))
-    assert exit_code(b)==0 and all('SS2027' not in k for k in p.dateien)
+    assert exit_code(b)==0 and all('SS2027' not in k for k in p.files)
 
 
 def test_rule_delete_needs_release(d_environment):
     import yaml
     u=d_environment;prepare(u);run(u)
-    path=u.storage.root/'config/deadline-rules.yaml';d=yaml.safe_load(path.read_text());d['regeln']=[r for r in d['regeln'] if r['id']!='lv-abmeldung'];path.write_text(yaml.safe_dump(d))
-    run(u);assert any(t.id=='regeln:WS2026-27:lv-abmeldung' for t in cal_events(u))
-    run(u,delete=True);assert not any(t.id=='regeln:WS2026-27:lv-abmeldung' for t in cal_events(u))
+    path=u.storage.root/'config/deadline-rules.yaml';d=yaml.safe_load(path.read_text());d['rules']=[r for r in d['rules'] if r['id']!='lv-abmeldung'];path.write_text(yaml.safe_dump(d))
+    run(u);assert any(t.id=='rules:WS2026-27:lv-abmeldung' for t in cal_events(u))
+    run(u,delete=True);assert not any(t.id=='rules:WS2026-27:lv-abmeldung' for t in cal_events(u))
 
 
 def test_unknown_uniweb_label_as_other(d_environment):
     u=d_environment;prepare(u)
     p,b,_=run(u,replace(unparsed(),cal_events=unparsed().cal_events.replace('Vorlesungszeit*','Sonderzeit')))
     assert 'event_label_unknown' in p.warnings
-    assert any(t.typ=='sonstiges' and t.titel=='Sonderzeit' for t in cal_events(u))
+    assert any(t.type=='other' and t.title=='Sonderzeit' for t in cal_events(u))
 
 
 
@@ -110,6 +110,6 @@ def test_kw_summer_deadline_2028_stays_nonbinding(d_environment):
     # Synthetic semester frame; only the general calendar-week rule is checked.
     t='<table class="contenttable"><tr><td><strong>Sommersemester 2028</strong></td><td></td></tr><tr><td>Semester</td><td>01.04.2028 - 30.09.2028</td></tr></table>'
     _,b,_=run(u,replace(unparsed(),cal_events=t),now=datetime(2028,4,28,10,tzinfo=UTC))
-    r=next(x for x in cal_events(u,'SS2028') if x.id=='regeln:SS2028:pruefung-phase-1-kw')
-    assert exit_code(b)==0 and r.zeit.finish.isoformat()=='2028-06-28'
-    assert r.quelle==Source.RULES and r.verbindlich is False and r.geltungsbereich=='fakultaet-kw'
+    r=next(x for x in cal_events(u,'SS2028') if x.id=='rules:SS2028:pruefung-phase-1-kw')
+    assert exit_code(b)==0 and r.time.finish.isoformat()=='2028-06-28'
+    assert r.source==Source.RULES and r.binding is False and r.scope=='faculty-kw'

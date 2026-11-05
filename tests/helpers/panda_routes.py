@@ -12,10 +12,10 @@ HOST = "panda.uni-paderborn.de"
 PANDA = "https://" + HOST
 
 
-def page(typ, kurs=None, cmid=None, content=""):
-    bodyid = {"kurs": "course-view-topics", "grade": "grade-report-user-index",
-              "login": "login-index", "courses": "my-index"}.get(typ, f"mod-{typ}-view")
-    classes = f"course-{kurs}" if kurs else ""
+def page(type, course=None, cmid=None, content=""):
+    bodyid = {"course": "course-view-topics", "grade": "grade-report-user-index",
+              "login": "login-index", "courses": "my-index"}.get(type, f"mod-{type}-view")
+    classes = f"course-{course}" if course else ""
     if cmid:
         classes += f" cmid-{cmid}"
     return f'<body id="page-{bodyid}" class="{classes}"><main id="region-main">{content}</main></body>'
@@ -78,12 +78,12 @@ class PandaScenario:
     def __init__(self, routes, *, four=True, subtopics=False):
         self.r = routes
         timeline = json.loads((FIXTURES/'ajax/timeline.json').read_text())['courses'][0]
-        self.kurse = {980011: timeline,
+        self.courses = {980011: timeline,
                       980013: {'id':980013,'shortname':'Langzeitkurs','fullname':'Zweiter Kurs','startdate':0}}
         if four:
-            self.kurse.update({980012:{'id':980012,'shortname':'Tutor','fullname':'Tutor','startdate':0},
+            self.courses.update({980012:{'id':980012,'shortname':'Tutor','fullname':'Tutor','startdate':0},
                                980090:{'id':980090,'shortname':'Unklar','fullname':'Unklar','startdate':0}})
-        self.roles = {980012:'lehrend',980090:'unklar'}
+        self.roles = {980012:'teaching',980090:'unclear'}
         self.statuses = {}
         self.graded = set()
         self.grade_value = '10'
@@ -91,7 +91,7 @@ class PandaScenario:
         self.course_page_editmode = set()
         self.news = {}
         self.updates = {}
-        for kid in self.kurse:
+        for kid in self.courses:
             cms = [('page',9900001),('assign',9900023),('quiz',9900003),('workshop',9900004),('label',9900061)] if kid == 980011 else [('page',9900045)]
             if kid not in (980011,980013):
                 cms = []
@@ -101,7 +101,7 @@ class PandaScenario:
                 'cm':[{'id':str(cmid),'name':f'Aktivität {n}','module':mod,'sectionid':str(sid),'uservisible':True} for n,(mod,cmid) in enumerate(cms,1)]}
         if subtopics:
             self.statuses[980011] = json.loads((FIXTURES/'ajax/state_unterabschnitte.json').read_text())
-        routes.functions['core_course_get_enrolled_courses_by_timeline_classification'] = lambda a: {'courses':list(self.kurse.values()) if a['offset']==0 else [],'nextoffset':50}
+        routes.functions['core_course_get_enrolled_courses_by_timeline_classification'] = lambda a: {'courses':list(self.courses.values()) if a['offset']==0 else [],'nextoffset':50}
         routes.functions['core_courseformat_get_state'] = lambda a: json.dumps(self.statuses[a['courseid']])
         routes.functions['core_course_check_updates'] = self.check_updates
         routes.functions['core_user_get_user_preferences'] = lambda a: {'preferences':[{'name':a['name'],'value':'0' if a['name']=='forum_useexperimentalui' else '1'}],'warnings':[]}
@@ -117,9 +117,9 @@ class PandaScenario:
     def grade(self, request):
         kid = int(parse_qs(urlsplit(request.path).query)['id'][0])
         role = self.roles.get(kid)
-        if role == 'lehrend':
+        if role == 'teaching':
             html = '<div class="zero-state"></div>'
-        elif role == 'unklar':
+        elif role == 'unclear':
             html = '<p>Zugriff unbekannt</p>'
         else:
             html = '<table class="user-grade">'+''.join(
@@ -146,7 +146,7 @@ class PandaScenario:
                     html += '<div class="activity-dates"><div><strong>Fällig:</strong> Montag, 19. Oktober 2026, 11:00</div></div>'
                 html += '</li>'
             html += '</li>'
-        return self.r.html(page('kurs',kid,content=html))
+        return self.r.html(page('course',kid,content=html))
 
     def activity(self, request):
         mod = urlsplit(request.path).path.split('/')[2]

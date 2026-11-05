@@ -95,11 +95,11 @@ def test_session_lost_redirect_not_followed(panda, net):
     u, r = panda
     s = Session(u)
     s.login()
-    u.context.set_role(980001, "studierend")
+    u.context.set_role(980001, "student")
     net.server.route("GET", HOST, "/course/view.php", status=303, header={"Location": PANDA+"/login/index.php"})
     before = len(net.server.requests)
     with pytest.raises(PandaError) as e:
-        s.page("/course/view.php?id=980001", "kurs", kurs=980001)
+        s.page("/course/view.php?id=980001", "course", course=980001)
     assert e.value.error == ErrorCode.SESSION_LOST
     assert len(net.server.requests) == before+1
 

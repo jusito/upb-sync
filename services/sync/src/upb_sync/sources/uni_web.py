@@ -42,10 +42,10 @@ class FilePlan:
 @dataclass(frozen=True)
 class SourcesPlan:
     name: str
-    dateien: dict
+    files: dict
     complete: frozenset
     areas: tuple
-    abrufe: dict
+    fetches: dict
     metrics: dict
     warnings: tuple
     area_sources: dict
@@ -58,7 +58,7 @@ def _iso(dt):return dt.astimezone(UTC).isoformat().replace('+00:00','Z')
 
 
 def _boundaries(state):
-    try:return tuple(SemesterBoundary.from_json(x) for x in state.abrufe.get('uni-web',{}).get('semestergrenzen',()))
+    try:return tuple(SemesterBoundary.from_json(x) for x in state.fetches.get('uni-web',{}).get('semester_boundaries',()))
     except (ValueError,TypeError):return ()
 
 
@@ -69,7 +69,7 @@ def _fallback_boundary(sem):
 
 
 def _file(u,sem,timetable=False):
-    entry_key=('stundenplan-' if timetable else 'allgemein-')+sem
+    entry_key=('timetable-' if timetable else 'general-')+sem
     path=u.storage.root/'data'/sem/'allgemein'/('stundenplan.json' if timetable else 'termine.json')
     return entry_key,FilePlan(path,read(u.storage,entry_key,path),(),{})
 
@@ -87,103 +87,103 @@ def _rule_semester(boundaries,today):
     return (g,*(later[:1]))
 
 
-def _rule_events(u,dateien,boundaries,lectures,now,new_exams):
+def _rule_events(u,files,boundaries,lectures,now,new_exams):
     areas=[];warnings=[];coverage=set()
     try:file=load(u.storage.root/'config/deadline-rules.yaml')
     except FileNotFoundError:
-        return {},(),(Area('regeln',AreaStatus.INCOMPLETE,ErrorCode.RULES_MISSING),),(ErrorCode.RULES_MISSING,),None
+        return {},(),(Area('rules',AreaStatus.INCOMPLETE,ErrorCode.RULES_MISSING),),(ErrorCode.RULES_MISSING,),None
     except (OSError,RulesInvalid):
-        return {},(),(Area('regeln',AreaStatus.INCOMPLETE,ErrorCode.RULES_INVALID),),(ErrorCode.RULES_INVALID,),None
+        return {},(),(Area('rules',AreaStatus.INCOMPLETE,ErrorCode.RULES_INVALID),),(ErrorCode.RULES_INVALID,),None
     result={}
     for boundary in _rule_semester(boundaries,now.astimezone(BERLIN).date()):
-        sem=boundary.name;key='allgemein-'+sem
-        if key not in dateien:
-            k,d=_file(u,sem);dateien[k]=d
-        d=dateien[key]
-        if d.inventory.status=='gesperrt':continue
-        exams=new_exams.get(sem,tuple(t for t in d.inventory.cal_events if t.herkunft=={Subsource.PAUL_EXAMS}))
-        exam_data=tuple((t.id.removeprefix('paul:pruefung:'),t.zeit.start.date() if isinstance(t.zeit,TimePoint) else t.zeit.start) for t in exams if not isinstance(t.zeit,Unknown))
-        references={'semester.beginn':boundary.begin,'semester.ende':boundary.finish}
-        if sem in lectures:references['vorlesungszeit.beginn']=date.fromisoformat(lectures[sem]['beginn'])
+        sem=boundary.name;key='general-'+sem
+        if key not in files:
+            k,d=_file(u,sem);files[k]=d
+        d=files[key]
+        if d.inventory.status=='locked':continue
+        exams=new_exams.get(sem,tuple(t for t in d.inventory.cal_events if t.subsources=={Subsource.PAUL_EXAMS}))
+        exam_data=tuple((t.id.removeprefix('paul:exam:'),t.time.start.date() if isinstance(t.time,TimePoint) else t.time.start) for t in exams if not isinstance(t.time,Unknown))
+        references={'semester.begin':boundary.begin,'semester.end':boundary.finish}
+        if sem in lectures:references['lecture-period.begin']=date.fromisoformat(lectures[sem]['begin'])
         try:
             raw=calculate(file,sem,references=references,exams=exam_data)
             cal_events=[]
             for r in raw:
-                zeit=_time(datetime.combine(r.begin,r.time_start),datetime.combine(r.finish,r.time_end)) if r.time_start else Date(r.begin,r.finish)
-                cal_events.append(Event(ids.rule(sem,r.rule_id,r.exam),Source.RULES,frozenset({Subsource.RULES}),EventType(r.typ),r.titel,zeit,False,Attribution.OPEN,now,
-                    vorbehalt=frozenset({Caveat(r.vorbehalt)}) if r.vorbehalt else frozenset(),geltungsbereich=r.geltungsbereich))
+                time=_time(datetime.combine(r.begin,r.time_start),datetime.combine(r.finish,r.time_end)) if r.time_start else Date(r.begin,r.finish)
+                cal_events.append(Event(ids.rule(sem,r.rule_id,r.exam),Source.RULES,frozenset({Subsource.RULES}),EventType(r.type),r.title,time,False,Attribution.OPEN,now,
+                    caveats=frozenset({Caveat(r.caveats)}) if r.caveats else frozenset(),scope=r.scope))
             result[key]=tuple(cal_events);coverage.add(key)
-            areas.append(Area('regeln:'+sem,AreaStatus.COMPLETE))
+            areas.append(Area('rules:'+sem,AreaStatus.COMPLETE))
         except (ReferenceMissing,ValueError):
-            warnings.append(ErrorCode.RULE_REFERENCE_MISSING);areas.append(Area('regeln:'+sem,AreaStatus.INCOMPLETE,ErrorCode.RULE_REFERENCE_MISSING))
+            warnings.append(ErrorCode.RULE_REFERENCE_MISSING);areas.append(Area('rules:'+sem,AreaStatus.INCOMPLETE,ErrorCode.RULE_REFERENCE_MISSING))
     return result,coverage,tuple(areas),tuple(warnings),file
 
 
-def _plan_rules(u,dateien,boundaries,lectures,now,exams):
-    new,covered,areas,warnings,file=_rule_events(u,dateien,boundaries,lectures,now,exams)
+def _plan_rules(u,files,boundaries,lectures,now,exams):
+    new,covered,areas,warnings,file=_rule_events(u,files,boundaries,lectures,now,exams)
     for key,cal_events in new.items():
-        d=dateien[key];dateien[key]=replace(d,new=(*d.new,*cal_events),coverage={**d.coverage,Subsource.RULES:WHOLE})
+        d=files[key];files[key]=replace(d,new=(*d.new,*cal_events),coverage={**d.coverage,Subsource.RULES:WHOLE})
     return covered,areas,warnings,file
 
 
 def prepare_uni_web(environment,unparsed,*,now):
-    state=state_module.load(environment.storage);dateien={};areas=[];warnings=[];full=set();abrufe={};metrics={};bq={}
-    boundaries=_boundaries(state);lectures=state.abrufe.get('uni-web',{}).get('vorlesungszeiten',{})
+    state=state_module.load(environment.storage);files={};areas=[];warnings=[];full=set();fetches={};metrics={};bq={}
+    boundaries=_boundaries(state);lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})
     try:
         if unparsed.cal_events is None:raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
         lines=read_events(unparsed.cal_events);boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
-        lectures={name(z.kind,z.year):{'beginn':z.begin.isoformat(),'ende':z.finish.isoformat()} for z in lines if z.label=='vorlesungszeit'}
+        lectures={name(z.kind,z.year):{'begin':z.begin.isoformat(),'end':z.finish.isoformat()} for z in lines if z.label=='lecture-period'}
         for z in lines:
-            sem=name(z.kind,z.year);key='allgemein-'+sem
-            if key not in dateien:k,d=_file(environment,sem);dateien[k]=d
-            d=dateien[key]
-            typ={'semester':EventType.SEMESTER,'vorlesungszeit':EventType.LECTURE_PERIOD,'vorlesungsfrei-weihnachten':EventType.LECTURE_FREE}.get(z.label,EventType.OTHER)
-            if typ==EventType.OTHER:warnings.append(ErrorCode.EVENT_LABEL_UNKNOWN)
-            t=Event(ids.uni_web(sem,z.label),Source.UNI_WEB,frozenset({Subsource.UNI_WEB}),typ,z.titel,Date(z.begin,z.finish),True,Attribution.OPEN,now)
-            dateien[key]=replace(d,new=(*d.new,t),coverage={Subsource.UNI_WEB:WHOLE})
-        full.add(Subsource.UNI_WEB);areas.append(Area('uni-web:tabelle',AreaStatus.COMPLETE));bq['uni-web:tabelle']=Subsource.UNI_WEB
-        abrufe['uni-web']=(Subsource.UNI_WEB,dict(abgerufen=_iso(now),semestergrenzen=[g.to_json() for g in boundaries],vorlesungszeiten=lectures),tuple(dateien))
+            sem=name(z.kind,z.year);key='general-'+sem
+            if key not in files:k,d=_file(environment,sem);files[k]=d
+            d=files[key]
+            type={'semester':EventType.SEMESTER,'lecture-period':EventType.LECTURE_PERIOD,'lecture-free-christmas':EventType.LECTURE_FREE}.get(z.label,EventType.OTHER)
+            if type==EventType.OTHER:warnings.append(ErrorCode.EVENT_LABEL_UNKNOWN)
+            t=Event(ids.uni_web(sem,z.label),Source.UNI_WEB,frozenset({Subsource.UNI_WEB}),type,z.title,Date(z.begin,z.finish),True,Attribution.OPEN,now)
+            files[key]=replace(d,new=(*d.new,t),coverage={Subsource.UNI_WEB:WHOLE})
+        full.add(Subsource.UNI_WEB);areas.append(Area('uni-web:table',AreaStatus.COMPLETE));bq['uni-web:table']=Subsource.UNI_WEB
+        fetches['uni-web']=(Subsource.UNI_WEB,dict(fetched=_iso(now),semester_boundaries=[g.to_json() for g in boundaries],lecture_periods=lectures),tuple(files))
         metrics['uniweb_rows']=len(lines)
     except UniWebError as exc:
-        warnings.append(exc.error);areas.append(Area('uni-web:tabelle',AreaStatus.INCOMPLETE,exc.error))
-    covered,rb,rw,file=_plan_rules(environment,dateien,boundaries,lectures,now,{})
+        warnings.append(exc.error);areas.append(Area('uni-web:table',AreaStatus.INCOMPLETE,exc.error))
+    covered,rb,rw,file=_plan_rules(environment,files,boundaries,lectures,now,{})
     areas.extend(rb);warnings.extend(rw)
     if covered:
-        full.add(Subsource.RULES);abrufe['regeln']=(Subsource.RULES,{'abgerufen':_iso(now)},tuple(covered))
+        full.add(Subsource.RULES);fetches['rules']=(Subsource.RULES,{'fetched':_iso(now)},tuple(covered))
     for b in rb:bq[b.name]=Subsource.RULES
     try:
         if unparsed.deadlines is None:raise UniWebError(ErrorCode.DEADLINES_PAGE_UNKNOWN)
-        sha=deadlines_hash(unparsed.deadlines);old=state.abrufe.get('uni-web-fristen',{})
-        changed=old.get('geaendert',now.astimezone(BERLIN).date().isoformat()) if old.get('sha256')==sha else now.astimezone(BERLIN).date().isoformat()
+        sha=deadlines_hash(unparsed.deadlines);old=state.fetches.get('uni-web-deadlines',{})
+        changed=old.get('changed',now.astimezone(BERLIN).date().isoformat()) if old.get('sha256')==sha else now.astimezone(BERLIN).date().isoformat()
         if file and date.fromisoformat(changed)>file.checked:warnings.append(ErrorCode.RULES_CHECK)
-        abrufe['uni-web-fristen']=(Subsource.UNI_WEB,dict(sha256=sha,geaendert=changed),())
-        full.add(Subsource.UNI_WEB);areas.append(Area('uni-web:fristen',AreaStatus.COMPLETE));bq['uni-web:fristen']=Subsource.UNI_WEB
+        fetches['uni-web-deadlines']=(Subsource.UNI_WEB,dict(sha256=sha,changed=changed),())
+        full.add(Subsource.UNI_WEB);areas.append(Area('uni-web:deadlines',AreaStatus.COMPLETE));bq['uni-web:deadlines']=Subsource.UNI_WEB
     except UniWebError as exc:
-        warnings.append(exc.error);areas.append(Area('uni-web:fristen',AreaStatus.INCOMPLETE,exc.error))
-    return _plan('uni-web',dateien,full,areas,abrufe,metrics,warnings,bq)
+        warnings.append(exc.error);areas.append(Area('uni-web:deadlines',AreaStatus.INCOMPLETE,exc.error))
+    return _plan('uni-web',files,full,areas,fetches,metrics,warnings,bq)
 
 
-def _plan(name,dateien,full,areas,abrufe,metrics,warnings,bq):
-    for key,d in dateien.items():
-        if d.inventory.status=='gesperrt':areas.append(Area(name+':termine-bestand:'+key,AreaStatus.INCOMPLETE,ErrorCode.EVENTS_INVENTORY_INVALID))
-    return SourcesPlan(name,dateien,frozenset(full),tuple(areas),abrufe,metrics,tuple(sorted(set(warnings))),bq)
+def _plan(name,files,full,areas,fetches,metrics,warnings,bq):
+    for key,d in files.items():
+        if d.inventory.status=='locked':areas.append(Area(name+':events-inventory:'+key,AreaStatus.INCOMPLETE,ErrorCode.EVENTS_INVENTORY_INVALID))
+    return SourcesPlan(name,files,frozenset(full),tuple(areas),fetches,metrics,tuple(sorted(set(warnings))),bq)
 
 
 def _write(environment,plan,state,*,complete,delete):
-    if not complete<=plan.complete or not delete<=complete:raise ValueError('Lösch-/Vollständigkeitsfreigabe')
+    if not complete<=plan.complete or not delete<=complete:raise ValueError('deletion/completeness release')
     areas=[replace(b,status=AreaStatus.INCOMPLETE) if b.status==AreaStatus.COMPLETE and plan.area_sources.get(b.name) not in complete and b.name in plan.area_sources else b for b in plan.areas]
     for error in plan.warnings:environment.log.event(level='warning',source=plan.name,error=error,location='upb_sync.sources.uni_web:_write')
     try:
-        for key,d in plan.dateien.items():
-            if d.inventory.status=='gesperrt':continue
+        for key,d in plan.files.items():
+            if d.inventory.status=='locked':continue
             together=merge(d.inventory.cal_events,d.new,{h:a for h,a in d.coverage.items() if h in delete})
             write(environment.storage,environment.register,key,d.path,together.cal_events)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source=plan.name,error=ErrorCode.INTERNAL_ERROR,location='upb_sync.sources.uni_web:_write')
-        return [*areas,Area(plan.name+':schreiben',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
+        return [*areas,Area(plan.name+':write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
     if not environment.storage.dry_run:
-        for key,(subsource,payload,dateien) in plan.abrufe.items():
-            if subsource in complete and all(plan.dateien[k].inventory.status!='gesperrt' for k in dateien):state.abrufe[key]=dict(payload)
+        for key,(subsource,payload,files) in plan.fetches.items():
+            if subsource in complete and all(plan.files[k].inventory.status!='locked' for k in files):state.fetches[key]=dict(payload)
     for key,val in plan.metrics.items():environment.log.event(level='info',source=plan.name,metric=key,value=val)
     return areas
 

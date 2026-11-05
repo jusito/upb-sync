@@ -20,12 +20,12 @@ class CourseEntry:
 
 @dataclass(frozen=True)
 class CourseList:
-    kurse: tuple[CourseEntry, ...]
+    courses: tuple[CourseEntry, ...]
     complete: bool
 
 
 def read_courses(session):
-    kurse, running = {}, set()
+    courses, running = {}, set()
     complete = True
     for classification in ("allincludinghidden", "inprogress"):
         offset = 0
@@ -41,12 +41,12 @@ def read_courses(session):
                             not isinstance(raw["shortname"], str) or not isinstance(raw["fullname"], str) or \
                             type(raw.get("startdate", 0)) is not int:
                         raise ValueError
-                    kurs = CourseEntry(raw["id"], raw["shortname"], raw["fullname"], raw.get("startdate", 0))
-                    if kurs.id in kurse and kurse[kurs.id] != kurs:
+                    course = CourseEntry(raw["id"], raw["shortname"], raw["fullname"], raw.get("startdate", 0))
+                    if course.id in courses and courses[course.id] != course:
                         raise ValueError
-                    kurse[kurs.id] = kurs
+                    courses[course.id] = course
                     if classification == "inprogress":
-                        running.add(kurs.id)
+                        running.add(course.id)
                 if type(data["nextoffset"]) is not int or data["nextoffset"] <= offset:
                     raise ValueError
                 offset = data["nextoffset"]
@@ -58,4 +58,4 @@ def read_courses(session):
             complete = False
         except (*NET_ERROR, ValueError, TypeError, KeyError):
             complete = False
-    return CourseList(tuple(replace(k, inprogress=k.id in running) for k in kurse.values()), complete)
+    return CourseList(tuple(replace(k, inprogress=k.id in running) for k in courses.values()), complete)

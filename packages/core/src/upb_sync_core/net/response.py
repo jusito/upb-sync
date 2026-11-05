@@ -22,7 +22,7 @@ _NET_CLASSES = (
 
 
 def net_class(exc):
-    return next((name for typ, name in _NET_CLASSES if isinstance(exc, typ)), "transport_error")
+    return next((name for type, name in _NET_CLASSES if isinstance(exc, type)), "transport_error")
 
 
 class NetError(Exception):
@@ -57,7 +57,7 @@ def _read(iterator_factory, diagnosis=None) -> Iterator[bytes]:
             kind = "timeout"
             klass = net_class(exc)
         except httpx.TransportError as exc:
-            kind = "netz"
+            kind = "net"
             klass = net_class(exc)
         if kind is not None:
             break
@@ -103,21 +103,21 @@ class Reply:
 
     def content(self, max_bytes: int) -> bytes:
         """For small pages: the whole content, at most `max_bytes`."""
-        teile, length = [], 0
+        parts, length = [], 0
         for part in self.stream():
             length += len(part)
             if length > max_bytes:
                 self.close()
                 raise ResponseTooLarge
-            teile.append(part)
-        return b"".join(teile)
+            parts.append(part)
+        return b"".join(parts)
 
     def close(self) -> None:
         kind = None
         try:
             self._response.close()
         except httpx.TransportError as exc:
-            kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "netz"
+            kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "net"
             klass = net_class(exc)
         finally:
             if self._on_close is not None:

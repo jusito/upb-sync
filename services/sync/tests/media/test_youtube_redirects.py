@@ -56,7 +56,7 @@ def test_first_and_follow_up_ranges_follow_original_source_without_extra_probes(
     ds, vs, equal = load(l,a,payload)
     assert not equal and ds[0].part.read_bytes() == payload
     assert len(n.server.requests) == (6 if multiple else 4)  # head round plus pieces, each with redirect and destination
-    assert vs[0]['quellidentitaet'] != _source_identity(SOURCE,PATH,'137')
+    assert vs[0]['source_identity'] != _source_identity(SOURCE,PATH,'137')
     for nr in range(0,len(n.server.requests),2):
         x,y = n.server.requests[nr:nr+2]
         assert x.header['Range'] == y.header['Range']
@@ -73,16 +73,16 @@ def test_without_etag_pieces_bound_to_redirect_destination_of_head(case):
     assert ds[0].part.read_bytes() == payload
     assert [r.header['Range'] for r in n.server.requests] == [
         'bytes=0-0','bytes=0-0','bytes=0-10485759','bytes=0-10485759','bytes=10485760-10485764','bytes=10485760-10485764']
-    assert vs[0]['quellidentitaet'] == _source_identity(SOURCE,PATH,'137',TARGET)
+    assert vs[0]['source_identity'] == _source_identity(SOURCE,PATH,'137',TARGET)
     assert vs[0]['etag'] is None
 
 
-@pytest.mark.parametrize('fraction', ['terminal','etag','range','gesamt','encoding'])
+@pytest.mark.parametrize('fraction', ['terminal','etag','range','total','encoding'])
 def test_follow_up_range_may_no_resource_or_version_mix(case, fraction):
     l,a,n,_ = case
     payload = b'x'*(10*1024*1024+5)
     nr = 0
-    def quelle(req):
+    def source(req):
         nonlocal nr
         nr += 1
         return Route(302,{'Location':TARGET+('&new=1' if fraction=='terminal' and nr==3 else '')},b'')
@@ -92,17 +92,17 @@ def test_follow_up_range_may_no_resource_or_version_mix(case, fraction):
         if nr == 3:  # head, first piece, follow-up piece
             if fraction == 'etag': r.header['ETag'] = '"new"'
             if fraction == 'range': r.header['Content-Range'] = 'bytes 10485759-10485763/10485765'
-            if fraction == 'gesamt': r.header['Content-Range'] = 'bytes 10485760-10485764/10485766'
+            if fraction == 'total': r.header['Content-Range'] = 'bytes 10485760-10485764/10485766'
             if fraction == 'encoding': r.header['Content-Encoding'] = 'gzip'
         return r
-    route(n,SOURCE,quelle); route(n,TARGET,terminal)
+    route(n,SOURCE,source); route(n,TARGET,terminal)
     a.write(a.root/'data/video.mp4',b'alter bestand')
     with pytest.raises(MediaError) as info: load(l,a,payload)
     assert info.value.error.value == 'youtube_version'
     assert info.value.step == {'terminal':'youtube_redirect_resource','etag':'youtube_validator',
-        'range':'youtube_range','gesamt':'youtube_total_size','encoding':'youtube_encoding'}[fraction]
+        'range':'youtube_range','total':'youtube_total_size','encoding':'youtube_encoding'}[fraction]
     assert info.value.__context__ is None and info.value.__cause__ is None
-    assert not list((a.root/'state').rglob('*.teil'))
+    assert not list((a.root/'state').rglob('*.part'))
     assert (a.root/'data/video.mp4').read_bytes() == b'alter bestand'
 
 
@@ -115,15 +115,15 @@ def test_direct_digest_and_cache_against_changed_terminal(case,old_redirect):
         route(n,SOURCE,lambda req:Route(302,{'Location':TARGET},b''))
         route(n,TARGET,range_route(payload))
     ds,vs,_ = load(l,a,payload)
-    if not old_redirect: assert vs[0]['quellidentitaet'] == _source_identity(SOURCE,PATH,'137')
+    if not old_redirect: assert vs[0]['source_identity'] == _source_identity(SOURCE,PATH,'137')
     destination = a.root/'data/video.mp4'
     a.write(destination,b'kodiert')
-    l.state.dateien=[FileEntry(PATH,**ds[0].version,sha256=sha256(destination),lokaler_pfad='data/video.mp4',
-                                  kodiert=True,spuren=vs,quellidentitaet=ds[0].quellidentitaet)]
+    l.state.files=[FileEntry(PATH,**ds[0].version,sha256=sha256(destination),local_path='data/video.mp4',
+                                  encoded=True,tracks=vs,source_identity=ds[0].source_identity)]
     route(n,SOURCE,lambda req: Route(302,{'Location':TARGET+'&new=1'},b''))
     route(n,TARGET,range_route(payload))
     ds2,vs2,equal = load(l,a,payload)
-    assert not equal and ds2 and vs2[0]['quellidentitaet'] != vs[0]['quellidentitaet']
+    assert not equal and ds2 and vs2[0]['source_identity'] != vs[0]['source_identity']
 
 
 def test_unchanged_redirectcache_needs_no_body(case,monkeypatch):
@@ -133,8 +133,8 @@ def test_unchanged_redirectcache_needs_no_body(case,monkeypatch):
     route(n,TARGET,range_route(payload))
     ds,vs,_=load(l,a,payload)
     destination=a.root/'data/video.mp4';a.write(destination,b'kodiert')
-    l.state.dateien=[FileEntry(PATH,**ds[0].version,sha256=sha256(destination),lokaler_pfad='data/video.mp4',
-                                  kodiert=True,spuren=vs,quellidentitaet=ds[0].quellidentitaet)]
+    l.state.files=[FileEntry(PATH,**ds[0].version,sha256=sha256(destination),local_path='data/video.mp4',
+                                  encoded=True,tracks=vs,source_identity=ds[0].source_identity)]
     original=n.client.send
     def send(*args,**kw):
         r=original(*args,**kw)
@@ -161,7 +161,7 @@ def test_source_identity_uses_actual_request_instead_of_mutable_metadata(case,mo
         return r
     monkeypatch.setattr(n.client,'send',send)
     _,vs,_=load(l,a,b'x'*10)
-    assert vs[0]['quellidentitaet']==_source_identity(SOURCE,PATH,'137',TARGET)
+    assert vs[0]['source_identity']==_source_identity(SOURCE,PATH,'137',TARGET)
 
 
 @pytest.mark.parametrize('location', [None,'https://evil.example/private-synthetic-name', 'https://[private-synthetic-name'])
@@ -180,11 +180,11 @@ def test_rejected_redirects_without_sensitive_channel_or_exception_chain(case, l
 def test_loader_respects_chain_limit_and_closes_all_replies(case,hops):
     from urllib.parse import parse_qs
     l,a,n,_ = case
-    def quelle(req):
+    def source(req):
         nr = int(parse_qs(urlsplit(req.path).query).get('hop',['0'])[0])
         if nr < hops: return Route(302,{'Location':f'/videoplayback?hop={nr+1}'},b'')
         return range_route(b'x'*10)(req)
-    route(n,SOURCE,quelle)
+    route(n,SOURCE,source)
     if hops == 5:
         assert load(l,a,b'x'*10)[0][0].part.read_bytes() == b'x'*10
     else:
@@ -211,7 +211,7 @@ def test_body_size_after_redirect_stays_strict(case,monkeypatch,length):
     monkeypatch.setattr(n.client._transport,'send',reply)
     with pytest.raises(MediaError) as info: load(l,a,b'x'*10)
     assert info.value.step == ('youtube_body_too_short' if length==9 else 'youtube_body_too_long')
-    assert nr==4 and not list((a.root/'state').rglob('*.teil'))
+    assert nr==4 and not list((a.root/'state').rglob('*.part'))
 
 
 def test_net_error_in_destination_hop_closes_reply_without_exception_text(case,monkeypatch):
@@ -295,16 +295,16 @@ def test_all_track_replies_despite_close_error_close(case,monkeypatch,mode,both_
                      'Content-Length':'1' if head else '10'},stream=stream)
     monkeypatch.setattr(n.client._transport,'send',send)
     destination=a.root/'data/video.mp4';a.write(destination,b'alter bestand')
-    spuren=[{'url':url,'filesize':10,'format_id':fmt} for url,fmt in ((SOURCE,'137'),(source2,'140'))]
+    tracks=[{'url':url,'filesize':10,'format_id':fmt} for url,fmt in ((SOURCE,'137'),(source2,'140'))]
     if mode=='dry_run':a.dry_run=True
     if mode=='cache':
-        version={'etag':'"v1"','groesse':10,'last_modified':None}
-        vs=[{'format_id':fmt,'quellidentitaet':_source_identity(url,PATH,fmt,target),**version}
+        version={'etag':'"v1"','size':10,'last_modified':None}
+        vs=[{'format_id':fmt,'source_identity':_source_identity(url,PATH,fmt,target),**version}
             for url,fmt,target in ((SOURCE,'137',TARGET),(source2,'140',target2))]
-        l.state.dateien=[FileEntry(PATH,**version,sha256=sha256(destination),lokaler_pfad='data/video.mp4',
-                                     kodiert=True,spuren=vs,quellidentitaet=vs[0]['quellidentitaet'])]
-    with pytest.raises(NetError) as info:l.load_youtube(spuren,1,destination,PATH)
-    assert info.value.kind=='netz'  # first cleaned error stays authoritative
+        l.state.files=[FileEntry(PATH,**version,sha256=sha256(destination),local_path='data/video.mp4',
+                                     encoded=True,tracks=vs,source_identity=vs[0]['source_identity'])]
+    with pytest.raises(NetError) as info:l.load_youtube(tracks,1,destination,PATH)
+    assert info.value.kind=='net'  # first cleaned error stays authoritative
     assert info.value.__cause__ is None and info.value.__context__ is None
     assert len(streams)==len(replies)==2  # redirect and head of the first track; no further one opens afterwards
     assert all(r.closed for r in replies) and all(s.closed for s in streams)
@@ -346,21 +346,21 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     monkeypatch.setenv('SYNC_RUN_ID','fedcba9876543210')
     monkeypatch.setattr(cli,'load_credentials',credentials)
     monkeypatch.setattr(cli,'Transport',lambda: Transport(net.redirected))
-    monkeypatch.setitem(cli.SOURCES,'panda',lambda kurs:PandaSource(kurs=kurs,now=datetime(2026,10,28,10,tzinfo=UTC)))
+    monkeypatch.setitem(cli.SOURCES,'panda',lambda course:PandaSource(course=course,now=datetime(2026,10,28,10,tzinfo=UTC)))
     from upb_sync_core.storage import state as status
     from upb_sync_core.storage.storage import Storage
     from upb_sync_core.secret.register import SecretRegister
     state_now=status.newer_service_state()  # running encoding service (plan Medien-zweistufig §7.3)
-    state_now['herzschlag']=status.timestamp(datetime.now(UTC))
+    state_now['heartbeat']=status.timestamp(datetime.now(UTC))
     status.save_service_state(Storage(tmp_path,SecretRegister(),net.log),state_now)
     assert cli.main(['--source','panda','--course','980011']) == 0
     (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
               json.loads(p.read_text().splitlines()[0])['run']=='fedcba9876543210']
-    report=evaluate(log,quelle='panda',kurs=980011)
+    report=evaluate(log,source='panda',course=980011)
     assert report['complete'] and report['requests']['Y3']==8  # per track head and one piece, each via redirect
     assert sum(report['requests'].values())==len(net.server.requests)
     assert report['ffmpeg']['succeeded']==0  # encoding happens only in the encoding service (D58)
-    assert len(status.load(Storage(tmp_path,SecretRegister(),net.log)).kodierung)==1
+    assert len(status.load(Storage(tmp_path,SecretRegister(),net.log)).encoding_jobs)==1
     assert private not in log.read_text()+capsys.readouterr().err
     assert all(private not in p.read_text() for p in (tmp_path/'state').rglob('*.json'))
     lines=[json.loads(z) for z in log.read_text().splitlines()]
@@ -370,4 +370,4 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
             copy_item.remove(next(z for z in copy_item if z.get('rule')=='Y3' and 'duration_ms' in z))
         else: next(z for z in copy_item if z.get('step')=='youtube_redirect')['method']='GET'
         path=tmp_path/(fraction+'.log');path.write_text('\n'.join(json.dumps(z) for z in copy_item)+'\n')
-        assert not evaluate(path,quelle='panda',kurs=980011)['complete']
+        assert not evaluate(path,source='panda',course=980011)['complete']

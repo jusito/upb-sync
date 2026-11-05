@@ -12,12 +12,12 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "panda"
 
 def test_fixtures_manifest_and_hygiene():
     manifest = json.loads((FIXTURES / "herkunft.json").read_text())
-    dateien = sorted(p for p in FIXTURES.rglob("*") if p.is_file() and p.name != "herkunft.json")
-    assert len(dateien) >= 10
-    assert set(manifest) == {p.relative_to(FIXTURES).as_posix() for p in dateien}
-    assert sum(p.stat().st_size for p in dateien) <= 1024 * 1024
+    files = sorted(p for p in FIXTURES.rglob("*") if p.is_file() and p.name != "herkunft.json")
+    assert len(files) >= 10
+    assert set(manifest) == {p.relative_to(FIXTURES).as_posix() for p in files}
+    assert sum(p.stat().st_size for p in files) <= 1024 * 1024
     hook = runpy.run_path(str(FIXTURES.parents[2] / '.githooks/pre-commit'))
-    for path in dateien:
+    for path in files:
         assert path.stat().st_size <= 64 * 1024
         assert manifest[path.relative_to(FIXTURES).as_posix()]["quelle"]
         text = path.read_text()

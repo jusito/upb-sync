@@ -76,7 +76,7 @@ class ChannelAdapter:
             r.content(1 << 20)
 
         # Response with secrets and links; Markdown links canonical, raw page rejected
-        with c.send("GET", f"{P}/course/view.php?id=1", kurs=1) as r:
+        with c.send("GET", f"{P}/course/view.php?id=1", course=1) as r:
             page = r.content(1 << 20).decode()
         learn(page)
         special = next(json.loads(z[6:])["geheim"] for z in page.splitlines() if z.startswith("JSON: "))
@@ -84,18 +84,18 @@ class ChannelAdapter:
 
         def state_with_secret():
             s = state.load(a)
-            s.kurse["1"] = {"semester": special}
+            s.courses["1"] = {"semester": special}
             state.save(a, s)
-        kurs = a.place(a.root / "data" / "WS2026-27" / "Kurs__1", "__1")
+        course = a.place(a.root / "data" / "WS2026-27" / "Kurs__1", "__1")
         links = "\n".join(z for z in page.splitlines() if z.startswith("Link:"))
-        a.write(kurs / "anweisungen.md", replace_links(links, reg))
+        a.write(course / "anweisungen.md", replace_links(links, reg))
         incomplete = 0
         for attempt in (
-            lambda: a.write(kurs / "seite_roh.html", page),
-            lambda: a.place(kurs / f"01_Abschnitt {sesskey}__s5", "__s5"),
-            lambda: a.write(kurs / f"{sesskey}.txt", b"x"),
-            lambda: a.write(kurs / "daten.json", json.dumps({"x": special})),
-            lambda: a.write_json(kurs / "daten2.json", {"x": special}),
+            lambda: a.write(course / "seite_roh.html", page),
+            lambda: a.place(course / f"01_Abschnitt {sesskey}__s5", "__s5"),
+            lambda: a.write(course / f"{sesskey}.txt", b"x"),
+            lambda: a.write(course / "daten.json", json.dumps({"x": special})),
+            lambda: a.write_json(course / "daten2.json", {"x": special}),
             state_with_secret,
         ):
             try:
@@ -104,23 +104,23 @@ class ChannelAdapter:
                 incomplete += 1
 
         # Content-Disposition with PAUL session and byte stream with a secret across the chunk boundary
-        k.remember_link(P7, Origin(rule="P4", kurs=1))
-        with c.send("GET", P7, kurs=1) as r:
+        k.remember_link(P7, Origin(rule="P4", course=1))
+        with c.send("GET", P7, course=1) as r:
             name = re.search(r'filename="([^"]+)"', r.head["content-disposition"]).group(1)
             try:
-                a.write_stream(kurs / name, r.stream())
+                a.write_stream(course / name, r.stream())
             except SecretInOutput:
                 incomplete += 1
-        with c.send("GET", P7, kurs=1) as r:
+        with c.send("GET", P7, course=1) as r:
             try:
-                a.write_stream(kurs / "download.bin", r.stream())
+                a.write_stream(course / "download.bin", r.stream())
             except SecretInOutput:
                 incomplete += 1
 
         # Subprocess: fake ffmpeg writes the secret to stdout and stderr
-        a.write(kurs / "ein.mp4", b"\x00" * 16)
+        a.write(course / "ein.mp4", b"\x00" * 16)
         roots = (a.root / "data",)
-        with execute(call("ffmpeg", str(kurs / "ein.mp4"), reg, roots), log, reg, roots) as stream_ffmpeg:
+        with execute(call("ffmpeg", str(course / "ein.mp4"), reg, roots), log, reg, roots) as stream_ffmpeg:
             list(stream_ffmpeg)
 
         # Abort in the middle of write_stream (slow, so that the scan sees the temp file)
@@ -132,7 +132,7 @@ class ChannelAdapter:
             raise RuntimeError("abbruch " + sesskey)
 
         try:
-            a.write_stream(kurs / "abbruch.bin", stream())
+            a.write_stream(course / "abbruch.bin", stream())
         except RuntimeError as exception:
             log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
 
