@@ -1,4 +1,5 @@
-"""Storage lock `state/.storage.lock` and service lock `state/.encoding-service.lock` (plan Medien-zweistufig §5).
+"""Storage lock `state/.storage.lock` and the service locks `state/.encoding-service.lock` (plan Medien-zweistufig
+§5) and `state/.calendar-sync.lock` (plan calendar-sync §8).
 
 `flock` exclusive per open file description; descriptors with `O_CLOEXEC` so that `ffmpeg` inherits none.
 Order is always service lock → storage lock. Works only on the same local file system (V3).
@@ -11,6 +12,7 @@ from pathlib import Path
 
 STORAGE = ".storage.lock"
 SERVICE = ".encoding-service.lock"
+CALENDAR = ".calendar-sync.lock"
 # Old names, taken only by the migration of a storage of version 1 (plan readability §8.1, §8.4).
 _OLD = (".sperre", ".kodierdienst.sperre")
 
@@ -40,7 +42,7 @@ class Lock:
 
 def check(root: Path, name: str) -> None:
     """Create and open the lock file without locking; `OSError` if it is not usable."""
-    if name not in (STORAGE, SERVICE):
+    if name not in (STORAGE, SERVICE, CALENDAR):
         raise ValueError
     os.close(os.open(Path(root) / "state" / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600))
 
@@ -51,7 +53,7 @@ def take(root: Path, name: str = STORAGE, *, wait_time: float | None = 600, tick
 
     `on_wait` runs once per wait cycle and may end the wait by raising an exception.
     """
-    if name not in (STORAGE, SERVICE, *_OLD):
+    if name not in (STORAGE, SERVICE, CALENDAR, *_OLD):
         raise ValueError
     fd = os.open(Path(root) / "state" / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
     try:

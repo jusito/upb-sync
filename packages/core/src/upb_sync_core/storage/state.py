@@ -328,3 +328,64 @@ def load_service_state(storage: Storage) -> dict | None:
 def save_service_state(storage: Storage, payload: dict) -> None:
     check_service_state(payload)
     storage.write_json(storage.root / STATE / SERVICE_FILE, payload)
+
+
+# Calendar service state state/calendar-sync.json: written only by the calendar service under its service lock
+# (plan calendar-sync §8). Allowlist; an unknown field or an invalid value counts as missing (§6.4).
+
+CALENDAR_FILE = "calendar-sync.json"
+CALENDAR_VERSION = 1
+_CALENDAR_FIELDS = frozenset({"version", "calendar_sha256", "items", "deferred", "last_round"})
+_ITEM_NAME = re.compile(r"[0-9a-f]{32}\.ics")
+_RESOURCE_NAME = re.compile(r"[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,255}")
+_EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+_ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
+
+
+def _is_etag(w) -> bool:
+    return w is None or (isinstance(w, str) and len(w) <= 256 and _ETAG.fullmatch(w) is not None)
+
+
+def new_calendar_state(calendar_sha256: str) -> dict:
+    return {"version": CALENDAR_VERSION, "calendar_sha256": calendar_sha256, "items": {}, "deferred": {},
+            "last_round": None}
+
+
+def check_calendar_state(d) -> None:
+    _check(isinstance(d, dict) and set(d) == _CALENDAR_FIELDS and d["version"] == CALENDAR_VERSION
+           and _is_sha(d["calendar_sha256"]), "calendar state")
+    _check(isinstance(d["items"], dict) and all(
+        isinstance(n, str) and _ITEM_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"key", "sha256", "etag"}
+        and isinstance(e["key"], str) and _EVENTS_KEY.fullmatch(e["key"]) and _is_sha(e["sha256"])
+        and _is_etag(e["etag"]) for n, e in d["items"].items()), "calendar state items")
+    _check(isinstance(d["deferred"], dict) and all(
+        isinstance(n, str) and _RESOURCE_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"since", "rule"}
+        and _is_time(e["since"]) and e["rule"] in ("kh2", "kh3") for n, e in d["deferred"].items()),
+        "calendar state deferred")
+    r = d["last_round"]
+    _check(r is None or (isinstance(r, dict) and set(r) == {"time", "status", "digest"} and _is_time(r["time"])
+                         and r["status"] in ("complete", "incomplete", "deferred") and _is_sha(r["digest"])),
+           "calendar state last round")
+
+
+def load_calendar_state(storage: Storage) -> dict | None:
+    """Missing or invalid → None (the service starts as with a lost state)."""
+    try:
+        with open(storage.root / STATE / CALENDAR_FILE, encoding="utf-8") as file:
+            payload = json.load(file)
+        check_calendar_state(payload)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return payload
+
+
+def save_calendar_state(storage: Storage, payload: dict) -> None:
+    check_calendar_state(payload)
+    storage.write_json(storage.root / STATE / CALENDAR_FILE, payload)
+
+
+def calendar_state_for(payload: dict | None, calendar_sha256: str) -> dict:
+    """Another calendar URL than remembered discards items, deferrals and the last round (plan §4 item 6)."""
+    if payload is None or payload["calendar_sha256"] != calendar_sha256:
+        return new_calendar_state(calendar_sha256)
+    return payload
