@@ -211,3 +211,16 @@ def test_new_fields_discarded_in_operation(tmp_path, register, stderr, fields):
     first, second = _lines(next(tmp_path.iterdir()))
     assert not set(fields) & first.keys() and first["step"] == "service_start"
     assert second["error"] == "log_field_inadmissible"
+
+
+def test_quiz_submission_values_fit_the_allowlist():
+    """Plan quiz-submissions §6 (QS13): the new step, comparison and metric values pass the field checker."""
+    from upb_sync_core.output.log import CHECKER
+
+    for value in ("attempt_open", "review_not_allowed", "redirect", "attempts_skipped", "attempts_none",
+                  "attempts_unknown", "source_changed"):
+        assert CHECKER["comparison"](value), value
+    for value in ("quiz_review", "submission_copy"):
+        assert CHECKER["step"](value), value
+    for value in ("reviews_written", "submission_copies"):
+        assert CHECKER["metric"](value), value

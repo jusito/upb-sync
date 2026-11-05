@@ -97,7 +97,7 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
-| `/srv/upb-sync/submissions/` | Assignmentordner `<semester>/<kursname>/<aktivität>/`; vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
+| `/srv/upb-sync/submissions/` | Assignmentordner `<semester>/<kursname>/<aktivität>/` mit Kopien der eigenen Abgabe, nur hinzugefügt (D145); vorhandener Inhalt gehört dem Nutzer | benanntes Volume `upb-sync_submissions` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
 | `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
@@ -504,9 +504,9 @@ data/<semester>/general/events.json  timetable.json
 data/<semester>/<kursname>/instructions.md  events.json  events.md  grades.md
 data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
 data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/
-    instructions.md  feedback.md  my-submission/  <dateien>  <aktivität>.mp4
+    instructions.md  feedback.md  my-submission/[online-text.md]  review-<k>.md  <dateien>  <aktivität>.mp4
 data/unassigned/<kursname>/
-submissions/<semester>/<kursname>/<aktivität>/
+submissions/<semester>/<kursname>/<aktivität>/   Kopien der eigenen Abgabe, nur hinzugefügt
 ```
 
 Jedes Segment ist auf allen vier Plattformen gültig. Pfade sind relativ zu `data/` höchstens 200
@@ -549,6 +549,74 @@ spielt `state/` und `data/` **gemeinsam** aus derselben Sicherung zurück. Nie n
 teilweise umbenanntes `data/` zurückspielen: Der alte State fände seine Ordner nicht mehr, und der nächste
 Lauf legte Ordner und Dateien doppelt an. Abgabeordner unter `submissions/` werden nur gelesen und behalten
 ihre Namen.
+
+### Test-Reviews und eigene Abgaben
+
+**Test-Reviews (D140–D143):** Für jeden Test fragt der Lauf die IDs der eigenen Versuche aus
+`core_course_check_updates` ab, das er ohnehin aufruft, und lädt je Versuch genau einmal
+`mod/quiz/review.php?attempt=<id>&cmid=<cmid>&showall=1` (Regel P12). Das geschieht bei jedem Lauf, weil PANDA
+nach Testende oft mehr zeigt. Die Testseite, Versuchsseiten und jede Umleitung ruft er nie ab. Ein offener
+Versuch oder ein nicht freigegebenes Review ist kein Fehler: Das Log meldet es als `info` mit
+`step=quiz_review` und `comparison=attempt_open`, `review_not_allowed` bzw. `redirect`, und ein vorhandenes
+Review bleibt. Eine unbekannte Seite meldet `review_unknown` (Kurs unvollständig, Exit 1). Je Versuch entsteht
+`review-<k>.md` im Aktivitätsordner. Die Datei enthält Zusammenfassung, Fragen, eigene Antworten (☑/☐), Punkte,
+Feedback und richtige Antworten, soweit PANDA sie zeigt. Bilder und Videos erscheinen nur als Link. `k` richtet
+sich nach der Reihenfolge der Versuche und bleibt danach fest. Jeder Abruf erzeugt in PANDA einen Logeintrag
+„Versuch überprüft“, den Lehrende sehen können.
+
+**Eigene Abgabe (D144):** `my-submission/` enthält nur die eigenen Dateien der Abgabe und den Online-Text als
+`online-text.md`, nie Aufgabenanhänge oder Abgabekommentare.
+
+**Kopie nach `submissions/` (D145):** Nach jedem Lauf kopiert der Sync jede bestätigte Datei aus `my-submission/`
+und `online-text.md` in den Abgabeordner der Aktivität. Er überschreibt, verschiebt und löscht dort nie etwas.
+Gibt es den Namen schon:
+
+- mit gleichem Inhalt: Es passiert nichts.
+- mit anderem Inhalt: Die Kopie heißt `<name> (2)`, `(3)` usw.
+
+Eine dort gelöschte Kopie legt der nächste Lauf neu an. Eine dort geänderte Kopie bleibt, und die Kopie kommt als
+`(2)` dazu. Wer Dateien in `submissions/` bearbeiten will, legt dafür eine eigene Kopie mit anderem Namen an.
+Bricht ein Lauf beim Kopieren ab, bleibt höchstens eine Datei `.tmp-copy-<16 Hex>`; der nächste Lauf entfernt
+sie, sonst nichts.
+
+**Rückweg:** `state.json` erhält den Abschnitt `manifest.reviews`; ältere Versionen lesen diese Datei nicht mehr.
+Zurück geht es nur mit einer Sicherung von `state/` und `data/`.
+
+#### Live-Prüfungen L1 und L2 (Operator)
+
+Agenten führen diese Prüfungen nicht aus; sie brauchen echte Zugangsdaten. Kurs-IDs sind Beispiele.
+
+1. **Vorher in PANDA notieren**, im Browser: Zu jedem Test des Kurses die Versuche mit Status, bei einem offenen
+   Versuch auch die verbleibende Zeit.
+2. **L1, Kurs mit beendetem Test** (z. B. RWCE 72243):
+
+   ```sh
+   docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 72243
+   docker compose run --rm --no-deps --entrypoint sh sync -c \
+     'grep -hE "\"rule\": \"P12\"|quiz_review|reviews_written|policy_forbidden|redirect_destination_rejected" \
+      /srv/upb-sync/logs/<UTC-Zeitstempel>.log'
+   ```
+
+   Erwartet:
+   - Je beendetem Versuch liegt `review-<k>.md` im Aktivitätsordner des Tests, mit Zusammenfassung und Fragen.
+   - Im Log steht je Versuch genau eine Zeile mit `"rule": "P12"`. Der Bericht zählt bei `requests` für `P12`
+     ebenso viele Requests.
+   - Keine Zeile enthält `policy_forbidden` oder `redirect_destination_rejected`. Ein Request an `attempt.php`,
+     `summary.php` oder `view.php` des Tests wäre dort abgelehnt und gemeldet.
+   - Ein offener Versuch erscheint als `"step": "quiz_review"` mit `"comparison": "attempt_open"` und erhält
+     kein Review.
+3. **L2, Kurs mit abgegebener, noch nicht bewerteter Aufgabe:** derselbe Lauf für diesen Kurs. Erwartet:
+   - `my-submission/` der Aufgabe enthält nur die eigenen Dateien, `online-text.md` bei einer Online-Abgabe,
+     keinen Aufgabenanhang.
+   - Jede dieser Dateien liegt zusätzlich in
+     `/srv/upb-sync/submissions/<semester>/<kursname>/<aktivität>/`, im Log mit
+     `"metric": "submission_copies"`.
+   - Ein zweiter Lauf meldet dort `"value": 0` und ändert nichts.
+4. **Danach in PANDA:** Status und verbleibende Zeit jedes Versuchs sind wie notiert. Ein offener Versuch ist
+   weiter offen, kein Versuch ist neu dazugekommen oder abgegeben.
+
+Ergebnisse privat und unversioniert halten. Eine Abweichung, etwa ein anderer Seitenaufbau, ist als `review_unknown`
+oder `submission_unknown` im Log sichtbar und geht als Befund an den Root.
 
 ## PAUL, Uni-Web und Fristen
 
