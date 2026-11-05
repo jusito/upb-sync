@@ -67,7 +67,16 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
   - 7fa44d2 `test`: alter Prüfer als Orakel, Fuzz, gezielte Fälle (rot).
   - 9570abf `perf`: schneller Prüfer (A).
   - dbf2b72 `chore`: Namen nach Glossar.
-  - Dazu dieser Abschluss.
+  - Dazu dieser Abschluss (817a7d2).
+- **Integration von `main`:**
+  - Auftrag des Root: `main` war auf 7b627a7 (follow-ups) weitergerückt.
+  - Merge `main` → Branch (7240963, `--no-ff`) ohne Konflikt. In `scripts/dev/english_words.toml` stehen beide
+    Ergänzungen: `"clen", "lmt"` von follow-ups in der Mitte der Liste, die 35 Wörter dieses Pakets am Ende.
+  - Prüfungen auf 7240963 (Baum 978ed05):
+    - `uv sync --offline --frozen` ok;
+    - Suite 3378 passed;
+    - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
+    - `uv lock --offline --check` ok.
 - **Rot/Grün:**
   - C: `test_contains_memo.py` gegen das Register von `main` ergab 4 failed (Memo-Treffer, Strukturprüfung, gleiches
     Secret erneut, Größenbegrenzung) und 2 Wächter passed (Invalidierung, Property-Test). Nach 159f3bb grün.
