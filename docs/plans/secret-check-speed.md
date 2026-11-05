@@ -77,6 +77,8 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
     - Suite 3378 passed;
     - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
     - `uv lock --offline --check` ok.
+  - Zweite Integration (Auftrag des Root): Merge `main` 6ef1512 (user-decisions-spec, nur Doku) → 12748fc ohne Konflikt,
+    Baum f1b0866; Suite 3405 passed, `check`/`check-contracts` je 0 Befunde, `uv sync`/`uv lock --check` ok.
 - **Rot/Grün:**
   - C: `test_contains_memo.py` gegen das Register von `main` ergab 4 failed (Memo-Treffer, Strukturprüfung, gleiches
     Secret erneut, Größenbegrenzung) und 2 Wächter passed (Invalidierung, Property-Test). Nach 159f3bb grün.
