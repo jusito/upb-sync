@@ -18,7 +18,7 @@ from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
 from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, drop_not_own_files, paths_for,
-                                            write_activity_texts, write_course)
+                                            review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -225,8 +225,9 @@ class PandaSource:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state, reviews)
+                                                     role.rows, tuple(announcements), state)
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
@@ -236,7 +237,8 @@ class PandaSource:
             status.save(u.storage, state)
         # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
         drop_not_own_files(u, state, course.id, frozenset(i for i, page in pages.items() if page.assignment_page))
-        result = media.process(links, u)
+        result = media.process((*links, *review_links), u)
+        write_reviews(u, drafts, result.files)  # after the downloads: links to the files of this run (D156)
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
         if any(a.module == 'assign' for a in structure.activities):  # after the downloads are confirmed (D145)

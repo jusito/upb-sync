@@ -1934,5 +1934,5 @@ words = [
     "adds", "dedent", "enough", "excl", "initial", "injected", "injector", "isalnum", "leftover", "memoryview", "raced",
     "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed",
     # user-decisions
-    "column", "delays", "email", "finished", "give", "isreg", "lowers", "margin", "note", "overall", "parsedate", "phases", "precision", "rises", "skew", "stored", "that", "this"
+    "bases", "column", "delays", "draft", "drops", "eacces", "email", "enotempty", "finished", "fits", "ftruncate", "give", "importorskip", "isreg", "land", "lowers", "margin", "matrix", "nodes", "note", "opener", "overall", "parsedate", "phases", "precision", "remembers", "rises", "skew", "slot", "stored", "that", "this", "truncate", "usages"
 ]

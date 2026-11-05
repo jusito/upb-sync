@@ -332,6 +332,7 @@ class Loader:
         source_path: str | None = None,
         resumption: bool = True,
         destination_choose=None,
+        review: tuple[int, int] | None = None,
     ) -> Download:
         uri_identity = _source_identity(url)
         is_vimp = _vimp_resource(url, course, source_path) is not None
@@ -349,7 +350,7 @@ class Loader:
         html_source = extension(source_path or urlsplit(url).path) in HTML_EXTENSIONS
         for attempt in range(2):
             with self.client.send(
-                "GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=(start, None)
+                "GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=(start, None), review=review
             ) as reply:
                 if is_vimp and reply.rule != "V3":
                     raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="rule")
@@ -389,7 +390,8 @@ class Loader:
                         if start:
                             # The type change has also changed the local part key.
                             reply.close()
-                            return self.load(url, course, final_destination, source_path=source_path, resumption=resumption)
+                            return self.load(url, course, final_destination, source_path=source_path,
+                                             resumption=resumption, review=review)
                         destination = final_destination
                         key, part, before, _ = self._part_state(destination, identity, **binding)
                         old = self.entry(destination)

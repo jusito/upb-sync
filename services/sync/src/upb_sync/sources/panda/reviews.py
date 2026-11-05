@@ -2,8 +2,10 @@
 when the review may have changed, a redirect is the result.
 
 The review page is read only after positive proof (body, course, cmid, summary table, questions). A 3xx reply ends
-the fetch: the target is classified by its path and never requested. Links in the review stay links (no P7,
-ViMP or yt-dlp origin, D143); `markdown()` drops forms and inputs, so answers become text before that.
+the fetch: the target is classified by its path and never requested. PANDA files of the review (`question` files of
+its usage and shown slots, `mod_quiz/feedback`) are loaded into `review-<k>/` (D156, P7 with origin P12); every
+other link stays a link (no general P7, ViMP or yt-dlp origin, D143); `markdown()` drops forms and inputs, so
+answers become text before that.
 """
 
 import hashlib
@@ -11,12 +13,14 @@ import json
 import os
 import re
 import stat
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from upb_sync_core.media.download import sha256 as file_sha256
+from upb_sync_core.net.rules import REVIEW_FILE_PATH
 from upb_sync_core.output import views
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.links import replace_links
@@ -34,6 +38,8 @@ _CHOICES = ('checkbox', 'radio')
 _TEXT_INPUTS = ('text', 'number', 'email', 'url', 'search', 'tel')
 _MEDIA_PLAYER = re.compile(r'video-js|vjs-.*|mediaplugin.*')
 _COMMENT_PREFIX = re.compile(r'^\s*(Kommentar|Comment)\s*:\s*')
+_QUESTION_ID = re.compile(r'question-([0-9]{1,18})-([0-9]{1,9})')
+_FILE_NODES = 'img[src], a[href], source[src], video[src]'
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,7 @@ class Question:
 class Review:
     summary: tuple[tuple[str, str], ...]  # rows of `table.quizreviewsummary`: (label, HTML of the value)
     questions: tuple[Question, ...]
+    files: tuple[str, ...] = ()  # PANDA files of this review that P7 may load with origin P12 (D156)
 
 
 @dataclass(frozen=True)
@@ -76,20 +83,13 @@ def grade_digest(rows, cmid) -> str | None:
 
 
 def _sha256(path: Path) -> str | None:
-    """SHA-256 of a regular file reached without a symlink, else None."""
+    """SHA-256 of a regular file (a symlink or folder is no file), else None."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        return file_sha256(path)
     except OSError:
         return None
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return None
-        digest = hashlib.sha256()
-        while chunk := os.read(fd, 1 << 20):
-            digest.update(chunk)
-        return digest.hexdigest()
-    finally:
-        os.close(fd)
 
 
 def review_files(state, entry) -> list:
@@ -180,7 +180,40 @@ def _fetch(session, course, cmid, attempt):
         raise PandaError(ErrorCode.REVIEW_UNKNOWN)
     if not soup.select('div.que'):
         raise PandaError(ErrorCode.REVIEW_UNKNOWN)
-    return read_review(soup), time, has_date
+    usage, slots, files = page_files(soup, url)
+    u.context.remember_review(course, cmid, attempt, usage, slots)
+    for file in files:
+        u.context.remember_review_link(file, course, cmid, attempt)
+    return replace(read_review(soup), files=files), time, has_date
+
+
+def page_files(soup, base) -> tuple[int | None, frozenset[int], tuple[str, ...]]:
+    """The usage ID (None: none or several), the shown slots and the files of a review page (plan user-decisions
+    §5.1, §5.2, F1): links in the questions and the summary to `pluginfile.php` after the P7 line with origin P12,
+    `question` files only of that usage and a shown slot, the query empty or `forcedownload=1`."""
+    found = {(int(m[1]), int(m[2])) for node in soup.select('div.que')
+             if (m := _QUESTION_ID.fullmatch(node.get('id') or ''))}
+    usages = {usage for usage, _ in found}
+    usage = usages.pop() if len(usages) == 1 else None
+    slots = frozenset(slot for _, slot in found) if usage is not None else frozenset()
+    files = []
+    for area in soup.select('div.que, table.quizreviewsummary'):
+        for node in area.select(_FILE_NODES):
+            url = urljoin(base, node.get('href') or node.get('src'))
+            try:
+                parts = urlsplit(url)
+            except ValueError:
+                continue
+            match = REVIEW_FILE_PATH.fullmatch(parts.path)
+            if parts.scheme != 'https' or parts.netloc != 'panda.uni-paderborn.de' or match is None \
+                    or parts.query not in ('', 'forcedownload=1') or parts.fragment:
+                continue
+            if match['qubaid'] is not None and (usage is None or int(match['qubaid']) != usage
+                                                or int(match['slot']) not in slots):
+                continue
+            if url not in files:
+                files.append(url)
+    return usage, slots, tuple(files)
 
 
 def _target_class(reply) -> str:
@@ -322,10 +355,11 @@ def _answer_md(lines: list[str]) -> str:
     return '\n\n'.join(blocks)
 
 
-def render_review(review: Review, name: str, cmid: int, number: int, register) -> str:
-    """`review-<k>.md` (§4.2, D143): labels and layout from `views.review_md`, every link after spec §7.1."""
+def render_review(review: Review, name: str, cmid: int, number: int, register, local=None) -> str:
+    """`review-<k>.md` (§4.2, D143): labels and layout from `views.review_md`, every link after spec §7.1; `local`:
+    canonical URL of a file → relative link into `review-<k>/` (D156)."""
     def md(html):
-        return markdown(html, register).strip()
+        return markdown(html, register, local).strip()
 
     summary = [(replace_links(label, register), ' '.join(md(value).split())) for label, value in review.summary]
     questions = []

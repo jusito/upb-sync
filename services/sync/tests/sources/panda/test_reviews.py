@@ -260,3 +260,41 @@ def test_code_comment_in_the_question_text_is_not_the_teacher_comment():
     text = render_review(review, "T", 1, 1, SecretRegister())
     assert text.endswith("**Kommentar:**\n\nLehrendenkommentar\n")
     assert "# Hinweis im Code" in text.split("**Kommentar:**")[0]
+
+
+# Files of a review (plan user-decisions §5.1, §5.2, D156; UD6)
+
+MEDIA = (FIXTURES / "html/quiz_review_media.html").read_text(encoding="utf-8")
+PF = "https://panda.uni-paderborn.de/pluginfile.php/9600009"
+
+
+def test_page_files_only_of_the_usage_and_shown_slots():
+    from upb_sync.sources.panda.reviews import page_files
+
+    usage, slots, files = page_files(BeautifulSoup(MEDIA, "html.parser"), PANDA + "/mod/quiz/review.php?attempt=1")
+    assert usage == 990100 and slots == {1, 2, 3, 4, 5}
+    assert files == (f"{PF}/mod_quiz/feedback/77/Gesamtfeedback.pdf",
+                     f"{PF}/question/questiontext/990100/1/990301/skizze.png",
+                     f"{PF}/question/answerfeedback/990100/2/990402/Loesung%20Teil%201.pdf?forcedownload=1",
+                     f"{PF}/question/questiontext/990100/3/990303/skizze.png")
+
+
+def test_page_files_with_two_usages_keeps_only_the_overall_feedback():
+    from upb_sync.sources.panda.reviews import page_files
+
+    html = MEDIA.replace('id="question-990100-5"', 'id="question-990101-5"')
+    usage, slots, files = page_files(BeautifulSoup(html, "html.parser"), PANDA)
+    assert usage is None and slots == frozenset()
+    assert files == (f"{PF}/mod_quiz/feedback/77/Gesamtfeedback.pdf",)
+
+
+def test_fetch_remembers_files_bound_to_the_attempt(panda, net):
+    s, u, r = _session(panda)
+    r.get("/mod/quiz/review.php", MEDIA)
+    review = fetch_review(s, COURSE, CMID, ATTEMPT)
+    assert len(review.files) == 4
+    assert u.context.review_usage(COURSE, CMID, ATTEMPT) == (990100, frozenset({1, 2, 3, 4, 5}))
+    assert all(u.context.review_link_known(f, COURSE, CMID, ATTEMPT) for f in review.files)
+    assert not u.context.review_link_known(review.files[0], COURSE, CMID, ATTEMPT + 1)
+    assert all(u.context.origins(f) == () for f in review.files)  # no general origin (D143)
+    assert not any(q.path.startswith("/pluginfile.php") for q in net.server.requests)

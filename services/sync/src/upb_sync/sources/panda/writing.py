@@ -9,6 +9,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
@@ -19,6 +20,7 @@ from upb_sync_core.media.download import sha256 as file_sha256
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
+from upb_sync.media.job import Kind, MediaLink
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.session import PANDA
@@ -526,11 +528,11 @@ def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
     return numbers
 
 
-def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
-                 reviews=None):
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
-    `grades`: the P13 rows of the course (GradeRow). `reviews`: cmid → QuizReviews or None (plan quiz-submissions §4).
+    `grades`: the P13 rows of the course (GradeRow). Quiz reviews: `review_drafts` before, `write_reviews` after the
+    downloads (plan user-decisions §5.2).
     """
     root = u.storage.root
     drafts = []
@@ -593,19 +595,6 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
-    review_entries = {}
-    names = {a.id: a.name for a in structure.activities}
-    for cmid, found in (reviews or {}).items():
-        if found is None:
-            continue
-        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
-        for attempt, review in found.reviews.items():
-            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
-            text = render_review(review, names[cmid], cmid, numbers[attempt], u.register)
-            drafts.append((path, text))
-            review_entries[str(attempt)] = {"course": course.id, "cmid": cmid, "number": numbers[attempt],
-                                            "path": _rel(root, path), **found.loaded.get(attempt, {}),
-                                            "sha256": hashlib.sha256(text.encode()).hexdigest()}
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
@@ -614,7 +603,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
             raise SecretInOutput
-    if u.register.contains_structure([entries, review_entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
+    if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
             u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
     journal = _Journal(u, state, course.id)
@@ -628,13 +617,108 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
-    state.manifest["reviews"].update(review_entries)
     for path, content in drafts:
         put(u.storage, path, content)
     for dir in destinations.sections.values():
         put(u.storage, dir/INSTRUCTIONS, None)  # sections get no file of their own (§6.3)
     _submissions(u, state, course, semester, structure)
     return tuple(links), tuple(texts)
+
+
+# Quiz reviews and their files (plan quiz-submissions §4, user-decisions §5, D155, D156)
+
+@dataclass(frozen=True)
+class ReviewDraft:
+    """A review read in this run: `review-<k>.md` at `path` with its files in `review-<k>/`."""
+    course: int
+    cmid: int
+    attempt: int
+    number: int
+    path: Path
+    name: str
+    review: object
+    fields: dict  # phase, finished, close, grade (D155)
+
+    @property
+    def folder(self) -> Path:
+        return self.path.with_suffix("")
+
+
+def review_drafts(u, state, course, structure, destinations, reviews):
+    """Numbers, paths and media links of the reviews read in this run; every text, path and value is checked for
+    secrets before the first folder move (as in `write_course`). Returns (drafts, links)."""
+    names = {a.id: a.name for a in structure.activities}
+    drafts, links = [], []
+    for cmid, found in (reviews or {}).items():
+        if found is None:
+            continue
+        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
+        for attempt, review in found.reviews.items():
+            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
+            draft = ReviewDraft(course.id, cmid, attempt, numbers[attempt], path, names[cmid], review,
+                                found.loaded.get(attempt, {}))
+            u.storage._parts(path, ("data",))
+            text = render_review(review, draft.name, cmid, draft.number, u.register)
+            if u.register.contains(str(path)) or u.register.contains(text.encode()) \
+                    or u.register.contains_structure(draft.fields):
+                raise SecretInOutput
+            drafts.append(draft)
+            links.extend(MediaLink(Kind.FILE, url, course.id, draft.folder, cmid, None, attempt) for url in review.files)
+    return drafts, tuple(links)
+
+
+def _review_file(state, root, draft, url):
+    """The state entry of a review file in `review-<k>/`, by its source path."""
+    source_path = urlsplit(url).path
+    folder = _rel(root, draft.folder)
+    return next((f for f in state.files if f.source_path == source_path and f.local_path.rpartition("/")[0] == folder),
+                None)
+
+
+def write_reviews(u, drafts, confirmed) -> None:
+    """After the downloads of the course: `review-<k>.md` with relative links to the files confirmed or intact in
+    this run (`confirmed`: paths), else canonical links; then the manifest entry. Files with a state entry that the
+    new review no longer names go, only when every named file is confirmed (§5.3, guarantee 5): the file first
+    (`delete_file`, regular files only), then its state entry.
+
+    The entry gets the SHA-256 of the written file only after that cleanup: until then (a failed download, an error or
+    a kill in between) it counts as changed, so the next run loads the review again and finishes the work (D155)."""
+    if not drafts:
+        return
+    root = u.storage.root
+    state = status.load(u.storage)
+    for draft in drafts:
+        local, named, complete = {}, set(), True
+        for url in draft.review.files:
+            entry = _review_file(state, root, draft, url)
+            if entry is not None and root / entry.local_path in confirmed:
+                named.add(entry.local_path)
+                local[PANDA + urlsplit(url).path] = quote(f"{draft.folder.name}/{entry.local_path.rpartition('/')[2]}")
+            else:
+                complete = False
+        text = render_review(draft.review, draft.name, draft.cmid, draft.number, u.register, local)
+        put(u.storage, draft.path, text)
+        entry = {"course": draft.course, "cmid": draft.cmid, "number": draft.number, "path": _rel(root, draft.path),
+                 **draft.fields}
+        state.manifest["reviews"][str(draft.attempt)] = entry
+        status.save(u.storage, state)
+        if complete:
+            _drop_review_files(u, state, draft, named)
+            entry["sha256"] = hashlib.sha256(text.encode()).hexdigest()
+            status.save(u.storage, state)
+
+
+def _drop_review_files(u, state, draft, named) -> None:
+    root = u.storage.root
+    folder = _rel(root, draft.folder)
+    for f in [f for f in state.files if f.local_path.rpartition("/")[0] == folder and f.local_path not in named]:
+        if not u.storage.delete_file(root / f.local_path):
+            u.log.event(level="warning", source="panda", step="review_files", comparison="not_regular",
+                        ids=[draft.cmid, draft.attempt])
+        if not u.dry_run:
+            state.files = [e for e in state.files if e is not f]
+            status.save(u.storage, state)
+    u.storage.remove_empty_folder(draft.folder)
 
 
 def _plain(markdown_text: str) -> str:

@@ -282,7 +282,8 @@ def process(links, environment) -> MediaResult:
             u.storage._parts(destination, ("data",))
             step = "media_download"
             r = loader.load(
-                url, link.course, destination, source_path=source_path, resumption=link.kind != Kind.VIMP, destination_choose=choose_destination
+                url, link.course, destination, source_path=source_path, resumption=link.kind != Kind.VIMP, destination_choose=choose_destination,
+                review=(link.cmid, link.attempt) if link.attempt is not None else None,
             )
             destination = r.destination
             video = r.video or link.kind in (Kind.VIDEO, Kind.VIMP)

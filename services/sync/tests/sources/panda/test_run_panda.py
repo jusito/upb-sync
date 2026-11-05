@@ -870,7 +870,12 @@ def test_renamed_quiz_moves_its_reviews_without_extra_requests(panda, net):
     assert {p.name: p.read_text().split('\n', 1)[1] for p in new.glob('review-*.md')} == body
     assert (new/'review-1.md').read_text().startswith('# Aktivität 3 – Versuch 1\n')
     assert all(v['path'].startswith(new.relative_to(u.storage.root).as_posix() + '/') for v in reviews_of(u).values())
-    assert sorted(second) == sorted(q for q in first if not q.startswith('/mod/quiz/'))
+    assert sorted(second) == sorted(q for q in first if not q.startswith(('/mod/quiz/', '/pluginfile.php/9600009/')))
+    # UD8: review-<k>/ moves with the folder, its state entries follow, nothing is loaded again
+    assert sorted(p.name for p in (new/'review-1').iterdir()) == ['skizze.png'] and not old.exists()
+    state = load(u.storage)
+    assert {f.local_path for f in state.files if '/review-' in f.local_path} == {
+        (new/f'review-{n}'/'skizze.png').relative_to(u.storage.root).as_posix() for n in (1, 2)}
 
 
 def test_secret_in_review_text_is_written_nowhere(panda, net):
@@ -1263,3 +1268,125 @@ def test_open_attempt_is_asked_every_run(panda, net):
         assert run(u, net, clock, fresh=fresh) == 0
         assert len(p12(net, count)) == 1
     assert not reviews_of(u)
+
+
+# Files of a review in review-<k>/ (plan user-decisions §5.2, D156; UD6, UD15)
+
+MEDIA_FILES = {
+    '/pluginfile.php/9600009/mod_quiz/feedback/77/Gesamtfeedback.pdf': b'%PDF gesamt',
+    '/pluginfile.php/9600009/question/questiontext/990100/1/990301/skizze.png': b'PNG eins',
+    '/pluginfile.php/9600009/question/answerfeedback/990100/2/990402/Loesung%20Teil%201.pdf': b'%PDF loesung',
+    '/pluginfile.php/9600009/question/questiontext/990100/3/990303/skizze.png': b'PNG zwei',
+}
+
+
+def media_scenario(r, net, attempts=(990201,), files=None):
+    from helpers.panda_routes import FIXTURES
+    html = (FIXTURES/'html/quiz_review_media.html').read_text(encoding='utf-8')
+    scenario = quiz_scenario(r, list(attempts), replies={a: html for a in attempts})
+    for path, body in (files or MEDIA_FILES).items():
+        net.server.route('GET', HOST, path, body=body, header={'Content-Type': 'application/octet-stream'})
+    return scenario
+
+
+def test_review_files_land_in_review_folder_with_relative_links(panda, net):
+    from datetime import timedelta
+    u, r = panda
+    media_scenario(r, net)
+    assert run(u, net, Clock(net, FINISHED + timedelta(days=1)), fresh=False) == 0
+    quiz = folder(u, 'activities', QUIZ)
+    files = {p.name: p.read_bytes() for p in (quiz/'review-1').iterdir()}
+    twin = next(n for n in files if n.startswith('skizze~'))
+    assert files == {'Gesamtfeedback.pdf': b'%PDF gesamt', 'skizze.png': b'PNG eins',
+                     'Loesung Teil 1.pdf': b'%PDF loesung', twin: b'PNG zwei'}
+    text = (quiz/'review-1.md').read_text()
+    for link in ('review-1/Gesamtfeedback.pdf', 'review-1/skizze.png', 'review-1/Loesung%20Teil%201.pdf',
+                 f'review-1/{twin}'):
+        assert f']({link})' in text, link
+    assert '](https://panda.uni-paderborn.de/pluginfile.php/9600001/mod_resource/content/0/folie.png)' in text
+    assert '](https://panda.uni-paderborn.de/pluginfile.php/9600009/question/questiontext/990999/3/990303/fremd.png)' in text
+    assert '](https://panda.uni-paderborn.de/pluginfile.php/9600009/qtype_ddimageortext/bgimage/990303/ziel.png)' in text
+    assert '[Video](https://www.youtube.com/embed/QrStUvWxYz1)' in text
+    sent = [q.path for q in net.server.requests if q.path.startswith('/pluginfile.php')]
+    assert sorted(p.split('?')[0] for p in sent) == sorted(MEDIA_FILES)
+    assert not any(q.host.endswith('youtube.com') or q.host.startswith('videos.') for q in net.server.requests)
+    state = load(u.storage)
+    assert {f.local_path.rpartition('/')[2] for f in state.files if '/review-1/' in f.local_path} == set(files)
+    assert not any(z.get('error') for z in net.log_lines())
+
+
+def test_failed_review_file_stays_a_canonical_link_and_the_course_is_incomplete(panda, net):
+    from datetime import timedelta
+    u, r = panda
+    files = dict(MEDIA_FILES)
+    media_scenario(r, net, files=files)
+    net.server.route('GET', HOST, '/pluginfile.php/9600009/question/questiontext/990100/1/990301/skizze.png', status=500)
+    result = PandaSource(now=NOW, clock=Clock(net, FINISHED + timedelta(days=1))).sync(u)
+    assert exit_code(result) == 1
+    assert next(b for b in result if b.name == 'panda:course:980011').status == AreaStatus.INCOMPLETE
+    quiz = folder(u, 'activities', QUIZ)
+    text = (quiz/'review-1.md').read_text()
+    assert '](https://panda.uni-paderborn.de/pluginfile.php/9600009/question/questiontext/990100/1/990301/skizze.png)' in text
+    assert '](review-1/Gesamtfeedback.pdf)' in text
+    assert b'PNG eins' not in {p.read_bytes() for p in (quiz/'review-1').iterdir()}
+
+
+@pytest.mark.parametrize('place', ['file_name', 'query', 'content', 'grade_row'])
+def test_secret_in_review_files_or_grade_row_is_written_nowhere(panda, net, place):
+    """UD15: a synthetic secret in the name, the query or the content of a review file, or in the P13 row, is in no
+    output (data/, logs, state/); a file with a secret is not kept."""
+    from datetime import timedelta
+    import secrets
+    from helpers.panda_routes import FIXTURES
+    u, r = panda
+    secret = secrets.token_hex(16)
+    u.register.remember(secret)
+    html = (FIXTURES/'html/quiz_review_media.html').read_text(encoding='utf-8')
+    files = dict(MEDIA_FILES)
+    scenario = media_scenario(r, net, files=files)
+    overall = '/pluginfile.php/9600009/mod_quiz/feedback/77/Gesamtfeedback.pdf'
+    if place == 'file_name':
+        scenario.replies[990201] = html.replace('Gesamtfeedback.pdf', f'{secret}.pdf')
+        net.server.route('GET', HOST, overall.replace('Gesamtfeedback', secret), body=b'x')
+    elif place == 'query':
+        scenario.replies[990201] = html.replace('Gesamtfeedback.pdf', f'Gesamtfeedback.pdf?forcedownload=1&amp;t={secret}')
+    elif place == 'content':
+        net.server.route('GET', HOST, overall, body=b'Inhalt ' + secret.encode(),
+                         header={'Content-Type': 'application/octet-stream'})
+    else:
+        scenario.graded.add(QUIZ)
+        scenario.feedback[QUIZ] = f'Feedback {secret}'
+    PandaSource(now=NOW, clock=Clock(net, FINISHED + timedelta(days=1))).sync(u)
+    for path in u.storage.root.rglob('*'):
+        if path.is_file():
+            assert secret.encode() not in path.read_bytes(), path
+            assert secret not in path.name
+    assert not any(secret in str(z) for z in net.log_lines())
+    if place in ('file_name', 'content'):
+        assert not any(p.name in (f'{secret}.pdf', 'Gesamtfeedback.pdf')
+                       for p in (folder(u, 'activities', QUIZ)/'review-1').iterdir())
+    if place == 'query':
+        assert not any('t=' in q.path for q in net.server.requests if q.path.startswith('/pluginfile.php'))
+
+
+@pytest.mark.parametrize('local', ['deleted', 'changed'])
+def test_review_file_deleted_or_changed_loads_once(panda, net, local):
+    """UD4, assumption iii: a file with a state entry in review-<k>/ that is missing or changed loads the review once;
+    the file comes back, the next run is unchanged."""
+    from datetime import timedelta
+    u, r = panda
+    media_scenario(r, net)
+    clock = Clock(net, FINISHED + timedelta(days=1))
+    assert run(u, net, clock, fresh=False) == 0
+    image = folder(u, 'activities', QUIZ)/'review-1'/'skizze.png'
+    if local == 'deleted':
+        image.unlink()
+    else:
+        image.write_bytes(b'vom Nutzer')
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == [f'/mod/quiz/review.php?attempt=990201&cmid={QUIZ}&showall=1']
+    assert image.read_bytes() == b'PNG eins'
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []

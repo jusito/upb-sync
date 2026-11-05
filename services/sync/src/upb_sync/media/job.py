@@ -21,6 +21,7 @@ class MediaLink:
     dir: Path
     cmid: int | None = None
     owner: str | None = None  # name of the video file: activity, section title or announcement stem (§5.2)
+    attempt: int | None = None  # a file of the quiz review of (cmid, attempt): P7 with origin P12 (D156)
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -276,6 +277,38 @@ class Storage:
             shutil.rmtree(path)
         else:
             os.unlink(path)
+
+    def delete_file(self, path: Path) -> bool:
+        """Only a regular file below data/ (plan user-decisions §5.3, F7): a folder, a symlink or anything else stays
+        and the result is False; a missing path is True. Never `rmtree`, never through a symlink."""
+        self._parts(path, (DATA,))
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            return True
+        if not stat.S_ISREG(mode):
+            return False
+        if self.dry_run:
+            self.planned.append(("delete", Path(path)))
+            return True
+        os.unlink(path)
+        return True
+
+    def remove_empty_folder(self, path: Path) -> bool:
+        """`rmdir` of a folder below data/ only when it is empty and no symlink; True when it is gone."""
+        self._parts(path, (DATA,))
+        path = Path(path)
+        if path.is_symlink() or not path.is_dir():
+            return not os.path.lexists(path)
+        if self.dry_run:
+            return False
+        try:
+            os.rmdir(path)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                return False
+            raise
+        return True
 
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""

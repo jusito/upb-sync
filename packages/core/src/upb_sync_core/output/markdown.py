@@ -11,13 +11,16 @@ from upb_sync_core.output import links
 _ONLY_REMOVED = re.compile(r'\s*(-\s*)?(' + re.escape(links.REMOVED) + r'\s*)+|\s*-\s*')
 
 
-def markdown(html, register):
+def markdown(html, register, local=None):
+    """`local`: canonical URL → relative link to a local copy beside the output (e.g. the files of a quiz review,
+    plan user-decisions §5.2); every other URL is canonical after spec §7.1."""
     soup = BeautifulSoup(html, "html.parser")
     for node in soup.select('script, style, svg, form, button, input, nav'):
         node.decompose()
 
     def destination(url):
-        return links.canonical(urljoin(links.PANDA, url), register)
+        url = links.canonical(urljoin(links.PANDA, url), register)
+        return (local or {}).get(url, url)
 
     def render(node):
         if isinstance(node, NavigableString):

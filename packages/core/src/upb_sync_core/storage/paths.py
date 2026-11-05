@@ -25,7 +25,7 @@ FILE_LIMIT = 200  # UTF-16 units of a file path relative to data/ or submissions
 FOLDER_LIMIT = 160
 SEGMENT_LIMIT = 64  # folder segment
 LEVEL_RESERVE = 17  # per PANDA folder level that can still follow
-SUBMISSION_RESERVE = len("/my-submission")
+SUBMISSION_RESERVE = len("/my-submission")  # also `/review-<k>` up to k = 999999 (plan user-decisions §5.2)
 MIN_FOLDER = 16
 UNNAMED = "unnamed"
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,16}$")

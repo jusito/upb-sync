@@ -205,3 +205,15 @@ def test_shortening_depends_only_on_full_name_and_parent():
 )
 def test_course_name(fullname, shortname, expected):
     assert paths.course_name(fullname, shortname) == expected
+
+
+def test_review_folder_fits_the_reserve_at_k_999999():
+    """UD6 (plan user-decisions §5.2): `review-<k>/` up to k = 999999 uses the reserve of `my-submission/`; in the worst
+    path of readability §5.6 the folder stays ≤ 160 and a file in it ≤ 200 units."""
+    parent = paths.units("unassigned")
+    activity = parent + 1 + 64 + 1 + 36 + 1 + 16 + 1 + 16
+    folder = activity + paths.units("/review-999999")
+    assert paths.units("/review-999999") == paths.SUBMISSION_RESERVE and folder <= 160
+    name = paths.shorten("Ein sehr langer Dateiname einer Abbildung in einer Frage " * 4 + ".png",
+                         paths.file_budget(folder), file=True)
+    assert name.endswith(".png") and folder + 1 + paths.units(name) <= 200
