@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""Throwaway Docker acceptance of plan calendar-sync (step 1 gate §3a and the Radicale acceptance §16).
+
+Usage (from any directory, never inside the operator's checkout as working directory of Compose):
+
+    python3 -I services/calendar-sync/acceptance/acceptance.py env-gate  [--repo .] [--commit HEAD]
+    python3 -I services/calendar-sync/acceptance/acceptance.py radicale  [--repo .] [--commit HEAD]
+
+Each run clones the commit with `git clone --no-hardlinks` into a fresh /tmp directory, uses its own Compose
+project name, throwaway image tags and volumes, and removes all of them at the end (also on failure). Inputs are
+synthetic and generated at runtime; the operator's .env, override and volumes are never read. The sync runs with
+`network_mode: none`. Output names only "equal"/"different", exit codes and counts, never a value.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+# Raw synthetic values, one special character per case (plan §3a gate item 1). The expected bytes are the raw
+# value: the former loader load_operator_env decoded `encode(raw)` to exactly `raw` for each case (oracle, checked
+# on fde5702 before its removal; see the Abschluss of docs/plans/calendar-sync.md).
+CASES = {
+    "dollar": "syn$th", "double-quote": 'syn"th', "backslash": "syn\\th", "hash": "syn #th",
+    "single-quote": "syn'th", "space": "syn th", "equals": "syn=th", "umlaut": "synüth",
+    "all": 'a$b"c\\d #e\'f g=hü$$\\\\""',
+}
+PROBE = (
+    "import hashlib, os, sys\n"
+    "same = hashlib.sha256(os.environ[sys.argv[1]].encode()).hexdigest() == sys.argv[2]\n"
+    "root = [l.split()[3].split(',')[0] for l in open('/proc/self/mounts') if l.split()[1] == '/']\n"
+    "print('equal' if same else 'different', 'read_only' if root == ['ro'] else 'writable')\n"
+)
+
+
+def encode(raw: str) -> str:
+    """The .env grammar of template.env: double quotes, `\\\\`, `\\"` and `$$`."""
+    return '"' + raw.replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + '"'
+
+
+class Project:
+    def __init__(self, repo: Path, commit: str, services_override: dict):
+        self.id = secrets.token_hex(4)
+        self.name = f"upbcsaccept{self.id}"
+        self.dir = Path(tempfile.mkdtemp(prefix=f"upb-cs-accept-{self.id}-"))
+        self.clone = self.dir / "repo"
+        sha = subprocess.run(["git", "-C", str(repo), "rev-parse", commit], check=True, capture_output=True,
+                             text=True).stdout.strip()
+        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(self.clone)], check=True)
+        subprocess.run(["git", "-C", str(self.clone), "checkout", "-q", "--detach", sha], check=True)
+        self.commit = sha
+        self.override = self.dir / "acceptance.override.yaml"
+        self.override.write_text(json.dumps({"services": services_override}), encoding="utf-8")
+        self.env = self.dir / "acceptance.env"
+
+    def image(self, service: str) -> str:
+        return f"{self.name}-{service}:throwaway"
+
+    def compose(self, *args, check=False, capture=True, timeout=1800, input_text=None):
+        command = ["docker", "compose", "-p", self.name, "--project-directory", str(self.clone),
+                   "-f", str(self.clone / "compose.yaml"), "-f", str(self.override), "--env-file", str(self.env), *args]
+        return subprocess.run(command, check=check, capture_output=capture, text=True, timeout=timeout,
+                              input=input_text, stdin=None if input_text is not None else subprocess.DEVNULL)
+
+    def write_env(self, lines: list[str]):
+        self.env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def cleanup(self):
+        self.compose("down", "-v", "--remove-orphans", "--rmi", "all", "--timeout", "5")
+        label = f"label=com.docker.compose.project={self.name}"
+        for kind in ("container", "network", "volume"):  # whatever `down` left of this project only
+            listed = subprocess.run(["docker", kind, "ls", "-q", *(["-a"] if kind == "container" else []),
+                                     "--filter", label], capture_output=True, text=True).stdout.split()
+            if listed:
+                subprocess.run(["docker", kind, "rm", "-f", *listed],
+                               capture_output=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def base_env(**overrides) -> list[str]:
+    values = {"IMT_USER": encode("synthetic-user-" + secrets.token_hex(3)),
+              "IMT_PASS": encode("synthetic-pass-" + secrets.token_hex(6)),
+              "SYNC_SOURCE": "uni-web", "PANDA_COURSE": "", "SYNC_DRY_RUN": "false", "VIDEO_MAX_MIB": "2048",
+              "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000", "SYNC_GID": "1000"}
+    values.update(overrides)
+    return [f"{k}={v}" for k, v in values.items() if v is not None]
+
+
+def report(label: str, ok: bool, detail: str = "") -> bool:
+    print(f"{'PASS' if ok else 'FAIL'} {label}" + (f" ({detail})" if detail else ""), flush=True)
+    return ok
+
+
+def env_gate(repo: Path, commit: str) -> int:
+    """Plan calendar-sync §3a, Docker acceptance items 1–7."""
+    p = None
+    try:
+        p = Project(repo, commit, {})
+        override = {s: {"image": p.image(s.replace("initialize-storage", "util").replace("validate-env", "util"))}
+                    for s in ("validate-env", "initialize-storage", "sync", "encode-videos")}
+        override["sync"]["network_mode"] = "none"  # no request can leave the sync container
+        p.override.write_text(json.dumps({"services": override}), encoding="utf-8")
+        print(f"project {p.name}, commit {p.commit}, directory {p.dir}", flush=True)
+        results = []
+        p.write_env(base_env())
+        build = p.compose("build", capture=False)
+        results.append(report("build", build.returncode == 0, f"exit {build.returncode}"))
+        if build.returncode:
+            return 1
+        # Items 1–4: byte-exact transfer per special character, in the sync and in a service receiving DAV_PASSWORD
+        for case, raw in CASES.items():
+            raw = raw + "-" + secrets.token_hex(3)
+            expected = hashlib.sha256(raw.encode()).hexdigest()
+            p.write_env(base_env(IMT_PASS=encode(raw), DAV_SERVER="https://dav.upb-sync.test/", DAV_USER="upb-sync",
+                                 DAV_PASSWORD=encode(raw)))
+            for service, variable in (("sync", "IMT_PASS"), ("validate-env", "DAV_PASSWORD")):
+                run = p.compose("run", "--rm", "--no-deps", "--entrypoint", "python", service, "-c", PROBE,
+                                variable, expected)
+                lines = run.stdout.strip().splitlines()  # a rebuild check may print build lines before
+                words = lines[-1].split() if lines else []
+                results.append(report(f"item 3 {case} {service} {variable}", run.returncode == 0 and
+                                      words[:1] == ["equal"], " ".join(words[:1]) + f", exit {run.returncode}"))
+                results.append(report(f"item 4 {case} {service} read_only", words[1:2] == ["read_only"],
+                                      " ".join(words[1:2])))
+        # Item 6: no service with env_file, a mount of the .env or secrets (structured, values never printed)
+        p.write_env(base_env())
+        config = p.compose("config", "--format", "json")
+        model = json.loads(config.stdout) if config.returncode == 0 else {}
+        bad = [name for name, s in model.get("services", {}).items()
+               if "env_file" in s or "secrets" in s
+               or any(".env" in str(v.get("source", "")) for v in s.get("volumes", []))]
+        results.append(report("item 6 no env_file, .env mount or secrets",
+                              config.returncode == 0 and not bad and not model.get("secrets"),
+                              f"{len(bad)} services with findings"))
+        # Item 5: .env without any DAV_* line
+        quiet = p.compose("config", "--quiet")
+        results.append(report("item 5 config --quiet without DAV_*", quiet.returncode == 0, f"exit {quiet.returncode}"))
+        up = p.compose("up", "-d")
+        results.append(report("item 5 up -d without DAV_*", up.returncode == 0, f"exit {up.returncode}"))
+        time.sleep(5)
+        logs = p.compose("logs", "--no-log-prefix", "validate-env").stdout
+        results.append(report("item 5 validate-env reports the calendar disabled",
+                              "[validate-env] OK DAV_*: calendar disabled" in logs))
+        states = container_states(p)
+        results.append(report("item 5 validate-env exit 0", states.get("validate-env") == ("exited", 0),
+                              str(states.get("validate-env"))))
+        results.append(report("item 5 sync started", states.get("sync", ("", None))[0] in ("running", "exited"),
+                              str(states.get("sync"))))
+        results.append(report("item 5 encode-videos running", states.get("encode-videos", ("",))[0] == "running",
+                              str(states.get("encode-videos"))))
+        p.compose("down", "-v", "--timeout", "5")
+        # Item 7: invalid values stop the project in validate-env; no dependent service starts; no value in output
+        host, password = "dav-" + secrets.token_hex(4), "synthetic-dav-" + secrets.token_hex(4)
+        for label, overrides, variable, values in (
+                ("empty IMT_PASS", {"IMT_PASS": '""'}, "IMT_PASS", []),
+                ("DAV_SERVER with http", {"DAV_SERVER": f"http://{host}.upb-sync.test/", "DAV_USER": "upb-sync",
+                                          "DAV_PASSWORD": encode(password)}, "DAV_SERVER", [host, password])):
+            p.write_env(base_env(**overrides))
+            up = p.compose("up", "-d")
+            time.sleep(3)
+            logs = p.compose("logs", "--no-log-prefix", "validate-env").stdout
+            states = container_states(p)
+            hits = sum((up.stdout + up.stderr + logs).count(v) for v in values)
+            results.append(report(f"item 7 {label}: up fails", up.returncode != 0, f"exit {up.returncode}"))
+            results.append(report(f"item 7 {label}: validate-env exit 4", states.get("validate-env") == ("exited", 4),
+                                  str(states.get("validate-env"))))
+            results.append(report(f"item 7 {label}: line names {variable}",
+                                  f"[validate-env] ERROR {variable}:" in logs))
+            started = [s for s, (state, _) in states.items() if s != "validate-env" and state != "created"]
+            results.append(report(f"item 7 {label}: no dependent service started", not started,
+                                  f"{len(started)} started"))
+            results.append(report(f"item 7 {label}: value not in output", hits == 0, f"{hits} hits"))
+            p.compose("down", "-v", "--timeout", "5")
+        failed = results.count(False)
+        print(f"env-gate: {len(results) - failed} passed, {failed} failed", flush=True)
+        return 0 if failed == 0 else 1
+    finally:
+        if p is not None:
+            p.cleanup()
+
+
+def container_states(p: Project) -> dict:
+    ps = p.compose("ps", "-a", "--format", "json")
+    states = {}
+    for line in ps.stdout.splitlines():
+        if line.strip():
+            c = json.loads(line)
+            states[c["Service"]] = (c["State"], c.get("ExitCode"))
+    return states
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=("env-gate", "radicale"))
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--commit", default="HEAD")
+    a = parser.parse_args()
+    if a.command == "env-gate":
+        return env_gate(a.repo.resolve(), a.commit)
+    return radicale(a.repo.resolve(), a.commit)
+
+
+
+# Radicale acceptance (plan calendar-sync §16): a throwaway Radicale with HTTPS only, a CA trusted only by the
+# acceptance image of calendar-sync, on an internal network that only these two containers share.
+
+RADICALE_VERSION = "3.9.0"
+DAV_ALIAS = "dav.upb-sync.test"
+SEED = (
+    "import json, os, sys\n"
+    "payload = json.load(sys.stdin)\n"
+    "for rel, content in payload.items():\n"
+    "    path = os.path.join('/srv/upb-sync/state', rel)\n"
+    "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+    "    with open(path, 'w', encoding='utf-8') as f:\n"
+    "        json.dump(content, f)\n"
+)
+READER = (
+    "import json, os\n"
+    "keep = ('level', 'step', 'rule', 'method', 'host', 'status', 'error', 'comparison', 'metric', 'value', 'count')\n"
+    "out = {}\n"
+    "for name in sorted(os.listdir('/srv/upb-sync/logs')):\n"
+    "    lines = [json.loads(z) for z in open('/srv/upb-sync/logs/' + name, encoding='utf-8')]\n"
+    "    out[name] = [{k: z[k] for k in keep if k in z} for z in lines]\n"
+    "print(json.dumps(out))\n"
+)
+SCAN = (
+    "import base64, os, sys, urllib.parse\n"
+    "values = [os.environ['DAV_PASSWORD'], os.environ['DAV_USER'], sys.argv[1]]\n"
+    "basic = base64.b64encode((values[1] + ':' + values[0]).encode()).decode()\n"
+    "forms = []\n"
+    "for v in values + [basic]:\n"
+    "    b = v.encode()\n"
+    "    forms += [b, base64.b64encode(b), b.hex().encode(), urllib.parse.quote(v, safe='').encode()]\n"
+    "hits = 0\n"
+    "files = 0\n"
+    "for base in ('/srv/upb-sync/logs', '/srv/upb-sync/state'):\n"
+    "    for d, _, names in os.walk(base):\n"
+    "        for n in names:\n"
+    "            if '/events' in d or n == 'state.json':\n"
+    "                continue\n"
+    "            data = open(os.path.join(d, n), 'rb').read()\n"
+    "            files += 1\n"
+    "            hits += sum(data.count(f) for f in forms if len(f) >= 4)\n"
+    "print(files, hits)\n"
+)
+
+
+def seed_payload() -> dict:
+    fetched = "2026-11-01T00:00:00Z"
+
+    def event(n, title, time, **extra):
+        return {"id": f"panda:event:{n}", "source": "panda", "subsources": ["panda-ics"], "type": "submission",
+                "title": title, "time": time, "binding": True, "attribution": "safe", "fetched": fetched, **extra}
+    manifest = {"courses": {"72243": {"path": "data/WS2026-27/Krypto Grundlagen", "semester": "WS2026-27",
+                                      "shortname": "L.1", "fullname": "Krypto Grundlagen",
+                                      "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
+                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}, "submissions": {},
+                "submission_courses": {}}
+    course = [
+        event(1, "Übung 1, Abgabe", {"kind": "time-point", "start": "2026-11-20T23:59:00+01:00"}),
+        event(2, "Vorlesung", {"kind": "time-point", "start": "2026-11-23T10:00:00+01:00",
+                               "end": "2026-11-23T11:30:00+01:00"}, type="course-event"),
+        event(3, "Projektwoche", {"kind": "date", "start": "2026-12-07", "end": "2026-12-11"}, type="other"),
+        event(4, "Zeitumstellung", {"kind": "time-point", "start": "2026-10-25T02:30:00+02:00", "ambiguous": True}),
+        event(5, "Irgendwann", {"kind": "unknown", "raw_text": "nach Absprache"}),
+    ]
+    general = [{"id": "uni-web:WS2026-27:lecture-period", "source": "uni-web", "subsources": ["uni-web"],
+                "type": "lecture-period", "title": "Vorlesungszeit", "binding": True, "attribution": "safe",
+                "fetched": fetched, "time": {"kind": "date", "start": "2026-10-12", "end": "2027-02-05"}}]
+    return {"state.json": {"version": 2, "runs": [{"time": "2026-11-05T08:00:00Z", "exit_code": 0, "scope": "full"}],
+                           "manifest": manifest},
+            "events/course-72243.json": {"version": 2, "events": course},
+            "events/general-WS2026-27.json": {"version": 2, "events": general}}
+
+
+EXPECTED_ITEMS = 5  # six events, one without a point in time
+
+
+def make_certificates(directory: Path) -> None:
+    directory.mkdir()
+    run = lambda *a: subprocess.run(["openssl", *a], cwd=directory, check=True, capture_output=True)
+    run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=upb-sync acceptance CA",
+        "-keyout", "ca.key", "-out", "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    run("req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={DAV_ALIAS}", "-keyout", "server.key", "-out", "server.csr")
+    (directory / "san.ext").write_text(f"subjectAltName=DNS:{DAV_ALIAS}\nextendedKeyUsage=serverAuth\n")
+    run("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2",
+        "-extfile", "san.ext", "-out", "server.pem")
+    os.chmod(directory / "server.key", 0o644)  # read by the unprivileged Radicale user inside its image only
+
+
+def build_radicale(p: Project, user: str, secret: str) -> str:
+    context = p.dir / "radicale"
+    context.mkdir()
+    for name in ("server.pem", "server.key"):
+        shutil.copy(p.dir / "certs" / name, context / name)
+    (context / "users").write_text(f"{user}:{secret}\n", encoding="utf-8")
+    (context / "config").write_text(
+        "[server]\nhosts = 0.0.0.0:5232\nssl = True\ncertificate = /etc/radicale/server.pem\n"
+        "key = /etc/radicale/server.key\n[auth]\ntype = htpasswd\nhtpasswd_filename = /etc/radicale/users\n"
+        "htpasswd_encryption = plain\n[rights]\ntype = owner_only\n[storage]\n"
+        "filesystem_folder = /var/lib/radicale/collections\n[logging]\nlevel = warning\n", encoding="utf-8")
+    python = "python:3.14-slim-trixie@sha256:82abc9f53600280b0757126f83c5a7d47088592d2acb6b4c0b9e97f76865508c"
+    (context / "Dockerfile").write_text(
+        f"FROM {python}\nRUN pip install --no-cache-dir radicale=={RADICALE_VERSION}\n"
+        "RUN useradd --uid 2000 --no-create-home radicale && mkdir -p /var/lib/radicale && chown radicale /var/lib/radicale\n"
+        "COPY config users server.pem server.key /etc/radicale/\nRUN chmod 0644 /etc/radicale/*\n"
+        "USER radicale\nENTRYPOINT [\"python\", \"-m\", \"radicale\", \"--config\", \"/etc/radicale/config\"]\n")
+    tag = p.image("radicale")
+    subprocess.run(["docker", "build", "-q", "-t", tag, str(context)], check=True, capture_output=True)
+    return tag
+
+
+def build_trusting(p: Project) -> str:
+    """The calendar-sync image plus the throwaway CA in its trust store (certifi, which httpx uses); never released."""
+    context = p.dir / "trusting"
+    context.mkdir()
+    shutil.copy(p.dir / "certs" / "ca.pem", context / "ca.pem")
+    (context / "Dockerfile").write_text(
+        f"FROM {p.image('calendar-sync')}\nUSER root\nCOPY ca.pem /tmp/acceptance-ca.pem\n"
+        "RUN cat /tmp/acceptance-ca.pem >> \"$(/opt/venv/bin/python -c 'import certifi; print(certifi.where())')\" "
+        "&& rm /tmp/acceptance-ca.pem\nUSER upb-sync\n")
+    tag = p.image("calendar-sync-trusting")
+    subprocess.run(["docker", "build", "-q", "-t", tag, str(context)], check=True, capture_output=True)
+    return tag
+
+
+def radicale(repo: Path, commit: str) -> int:
+    p = None
+    extra_images = []
+    try:
+        p = Project(repo, commit, {})
+        user = "upb-sync-" + secrets.token_hex(3)
+        raw_secret = 'Syn$"th\\et #ic\'s =ü-' + secrets.token_hex(4)
+        print(f"project {p.name}, commit {p.commit}, directory {p.dir}", flush=True)
+        results = []
+        base = {s: {"image": p.image({"validate-env": "util", "initialize-storage": "util"}.get(s, s))}
+                for s in ("validate-env", "initialize-storage", "sync", "encode-videos", "calendar-sync")}
+        base["sync"]["network_mode"] = "none"
+
+        def override(calendar_image=None, with_radicale=False):
+            services = json.loads(json.dumps(base))
+            networks = {}
+            if calendar_image:
+                services["calendar-sync"].update(image=calendar_image, pull_policy="missing", networks=["davnet"])
+            if with_radicale:
+                services["radicale"] = {"image": p.image("radicale"), "pull_policy": "never", "restart": "no",
+                                        "networks": {"davnet": {"aliases": [DAV_ALIAS]}}}
+                networks = {"davnet": {"internal": True}}
+            p.override.write_text(json.dumps({"services": services, **({"networks": networks} if networks else {})}),
+                                  encoding="utf-8")
+
+        def env(**dav):
+            p.write_env(base_env(**dav))
+
+        def reader():
+            out = p.compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "calendar-sync", "-c", READER)
+            return json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else {}
+
+        def inspect(service):
+            ps = p.compose("ps", "-a", "-q", service).stdout.split()
+            if not ps:
+                return {}
+            return json.loads(subprocess.run(["docker", "inspect", ps[0]], capture_output=True, text=True).stdout)[0]
+
+        dav_ok = {"DAV_SERVER": f"https://{DAV_ALIAS}:5232/", "DAV_USER": user, "DAV_PASSWORD": encode(raw_secret)}
+        override()
+        env(DAV_SERVER="", DAV_USER="", DAV_PASSWORD='""')
+        build = p.compose("build", "validate-env", "calendar-sync", capture=False)
+        results.append(report("build util and calendar-sync images", build.returncode == 0, f"exit {build.returncode}"))
+        if build.returncode:
+            return 1
+        make_certificates(p.dir / "certs")
+        extra_images += [build_radicale(p, user, raw_secret), build_trusting(p)]
+        results.append(report(f"build throwaway Radicale {RADICALE_VERSION} (HTTPS only) and trusting image", True))
+
+        # A: docker compose config --quiet
+        quiet = p.compose("config", "--quiet")
+        results.append(report("A config --quiet", quiet.returncode == 0, f"exit {quiet.returncode}"))
+
+        # B: without DAV_*: idle, no log file, no restart; stop → exit 0
+        up = p.compose("up", "-d", "calendar-sync")
+        time.sleep(5)
+        logs = p.compose("logs", "--no-log-prefix", "calendar-sync").stdout.strip().splitlines()
+        first = inspect("calendar-sync")
+        results.append(report("B up -d without DAV_*", up.returncode == 0, f"exit {up.returncode}"))
+        results.append(report("B one stderr line calendar_disabled", logs == ["[upb-sync][INFO] step=calendar_disabled"],
+                              f"{len(logs)} lines"))
+        time.sleep(120)
+        second = inspect("calendar-sync")
+        results.append(report("B no restart within 2 min", first.get("RestartCount") == second.get("RestartCount") == 0
+                              and second["State"]["Running"], f"restarts {second.get('RestartCount')}"))
+        results.append(report("B no log file", reader() == {}))
+        stop = p.compose("stop", "calendar-sync")
+        code = inspect("calendar-sync")["State"]["ExitCode"]
+        results.append(report("B stop → exit 0", stop.returncode == 0 and code == 0, f"exit {code}"))
+        p.compose("rm", "-f", "calendar-sync")
+
+        # C: only DAV_USER → validate-env exit 4 names the missing variables, nothing starts
+        env(DAV_USER=user)
+        up = p.compose("up", "-d", "calendar-sync")
+        vlogs = p.compose("logs", "--no-log-prefix", "validate-env").stdout
+        states = container_states(p)
+        results.append(report("C only DAV_USER: up fails, validate-env exit 4", up.returncode != 0
+                              and states.get("validate-env") == ("exited", 4), str(states.get("validate-env"))))
+        results.append(report("C names DAV_SERVER and DAV_PASSWORD",
+                              "ERROR DAV_SERVER:" in vlogs and "ERROR DAV_PASSWORD:" in vlogs))
+        results.append(report("C no dependent service started", states.get("calendar-sync", ("created",))[0] == "created"
+                              and states.get("initialize-storage", ("created",))[0] == "created", str(states)))
+        p.compose("rm", "-f", "-s")
+
+        # D: invalid DAV_SERVER → validate-env exit 4; with --no-deps the service restarts without a log file
+        env(**dav_ok)
+        p.compose("up", "-d", "initialize-storage")  # prepares the volumes (needs a valid .env)
+        p.compose("rm", "-f", "-s")
+        env(DAV_SERVER="http://" + DAV_ALIAS + "/", DAV_USER=user, DAV_PASSWORD=encode(raw_secret))
+        up = p.compose("up", "-d", "calendar-sync")
+        vlogs = p.compose("logs", "--no-log-prefix", "validate-env").stdout
+        results.append(report("D invalid DAV_SERVER: validate-env exit 4 names it", up.returncode != 0
+                              and "ERROR DAV_SERVER:" in vlogs and raw_secret not in vlogs))
+        p.compose("rm", "-f", "-s")
+        p.compose("up", "-d", "--no-deps", "calendar-sync")
+        time.sleep(15)
+        info = inspect("calendar-sync")
+        results.append(report("D --no-deps: Restarting with exit 4", info.get("RestartCount", 0) >= 1
+                              and info["State"]["ExitCode"] == 4,
+                              f"restarts {info.get('RestartCount')}, status {info['State']['Status']}, "
+                              f"exit {info['State']['ExitCode']}"))
+        p.compose("rm", "-f", "-s", "calendar-sync")
+        results.append(report("D no log file", reader() == {}))
+
+        # Seed a synthetic store into the state volume (initialize-storage prepared it for UID 1000)
+        env(**dav_ok)
+        seeded = p.compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "calendar-sync", "-c", SEED,
+                           input_text=json.dumps(seed_payload()))
+        results.append(report("seed synthetic store", seeded.returncode == 0, f"exit {seeded.returncode}"))
+
+        # E: the image without the throwaway CA rejects the certificate: net_error, nothing written
+        override(calendar_image=p.image("calendar-sync"), with_radicale=True)
+        p.compose("up", "-d", "radicale")
+        time.sleep(3)
+        p.compose("up", "-d", "--no-deps", "calendar-sync")
+        found = wait_logs(reader, lambda lines: any(z.get("error") == "net_error" for z in lines))
+        listing = p.compose("exec", "-T", "radicale", "ls", "-R", "/var/lib/radicale/collections").stdout
+        results.append(report("E untrusted certificate: net_error, no calendar written", found and user not in listing))
+        p.compose("rm", "-f", "-s", "calendar-sync")
+
+        # F: with the CA in the acceptance image: calendar created, items visible, foreign item deleted
+        override(calendar_image=p.image("calendar-sync-trusting"), with_radicale=True)
+        p.compose("up", "-d", "--no-deps", "calendar-sync")
+        done = wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" and "comparison" in z for z in lines),
+                         newest_only=True)
+        lines = newest(reader())
+        collection = f"/var/lib/radicale/collections/collection-root/{user}/upb-sync"
+        items = p.compose("exec", "-T", "radicale", "sh", "-c", f"ls {collection} | grep -c '\\.ics$'").stdout.strip()
+        props = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {collection}/.Radicale.props").stdout
+        summaries = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {collection}/*.ics").stdout
+        results.append(report("F calendar_created and reconcile_end complete", done and any(
+            z.get("step") == "calendar_created" for z in lines) and any(
+            z.get("step") == "reconcile_end" and z.get("comparison") == "complete" for z in lines)))
+        results.append(report("F every event with a point in time is one resource", items == str(EXPECTED_ITEMS),
+                              f"{items} of {EXPECTED_ITEMS}"))
+        results.append(report("F calendar is a VEVENT calendar named UPB Sync",
+                              '"UPB Sync"' in props and "VEVENT" in props))
+        results.append(report("F SUMMARY with course name, all-day date, TZID local time",
+                              "SUMMARY:Krypto Grundlagen: Übung 1\\, Abgabe" in summaries
+                              and "DTSTART;VALUE=DATE:20261207" in summaries
+                              and "DTSTART;TZID=Europe/Berlin:20261120T235900" in summaries
+                              and "DTSTART;TZID=Europe/Berlin:20261025T023000" in summaries))
+        etags = p.compose("exec", "-T", "calendar-sync", "python", "-c",
+                          "import json; d = json.load(open('/srv/upb-sync/state/calendar-sync.json')); "
+                          "print(len(d['items']), sum(e['etag'] is None for e in d['items'].values()))").stdout.split()
+        results.append(report("F service state remembers every item (V2: ETags from PUT)", etags[:1] == [str(EXPECTED_ITEMS)],
+                              f"{etags[0] if etags else '?'} items, {etags[1] if len(etags) > 1 else '?'} without ETag"))
+        foreign = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//acceptance//EN\r\nBEGIN:VEVENT\r\nUID:foreign@acceptance\r\n"
+                   "DTSTAMP:20261105T100000Z\r\nDTSTART:20261201T100000Z\r\nSUMMARY:Fremd\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        put = ("import base64, ssl, sys, urllib.request\n"
+               "ctx = ssl.create_default_context(cafile='/etc/radicale/server.pem')\n"
+               "ctx.check_hostname = False\nctx.verify_mode = ssl.CERT_NONE\n"  # test tool inside the server only
+               "user, secret = open('/etc/radicale/users').read().strip().split(':', 1)\n"
+               "auth = base64.b64encode((user + ':' + secret).encode()).decode()\n"
+               "r = urllib.request.Request('https://127.0.0.1:5232/' + user + '/upb-sync/foreign.ics', method='PUT',"
+               " data=sys.stdin.buffer.read(), headers={'Authorization': 'Basic ' + auth,"
+               " 'Content-Type': 'text/calendar; charset=utf-8'})\n"
+               "print(urllib.request.urlopen(r, context=ctx).status)\n")
+        added = p.compose("exec", "-T", "radicale", "python", "-c", put, input_text=foreign)
+        results.append(report("F foreign item added by hand", added.stdout.strip() in ("201", "204"), added.stdout.strip()))
+        p.compose("restart", "calendar-sync")
+        done = wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" and z.get("metric") == "items_deleted"
+                                                   for z in lines), newest_only=True)
+        after = p.compose("exec", "-T", "radicale", "sh", "-c", f"ls {collection}").stdout.split()
+        results.append(report("F foreign item deleted after the next round, own items kept",
+                              done and "foreign.ics" not in after and len([n for n in after if n.endswith(".ics")])
+                              == EXPECTED_ITEMS))
+        time.sleep(2)
+        p.compose("restart", "calendar-sync")
+        wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" for z in lines), newest_only=True)
+        lines = newest(reader())
+        requests = sorted({z["rule"] for z in lines if "rule" in z})
+        ends = [z for z in lines if z.get("step") == "reconcile_end"]
+        results.append(report("F second start without change: only K1 and K3, one reconcile_end",
+                              requests == ["K1", "K3"] and len(ends) == 1, f"rules {requests}, {len(ends)} end lines"))
+
+        # G: read-only, non-root, only logs and state; no DAV_PASSWORD or DAV_USER in logs or service state
+        info = inspect("calendar-sync")
+        mounts = sorted(m["Destination"] for m in info["Mounts"])
+        results.append(report("G read-only, user 1000:1000, mounts only logs and state",
+                              info["HostConfig"]["ReadonlyRootfs"] and info["Config"]["User"] == "1000:1000"
+                              and mounts == ["/srv/upb-sync/logs", "/srv/upb-sync/state"], ", ".join(mounts)))
+        hits = p.compose("exec", "-T", "calendar-sync", "python", "-c", SCAN, DAV_ALIAS).stdout.split()
+        results.append(report("G synthetic DAV_PASSWORD, DAV_USER, Basic value and host in logs/state",
+                              len(hits) == 2 and hits[1] == "0", f"{hits[0] if hits else '?'} files, "
+                                                                 f"{hits[1] if len(hits) == 2 else '?'} hits"))
+        expected = hashlib.sha256(raw_secret.encode()).hexdigest()
+        gate = p.compose("run", "--rm", "--no-deps", "--entrypoint", "python", "calendar-sync", "-c", PROBE,
+                         "DAV_PASSWORD", expected)
+        words = (gate.stdout.strip().splitlines() or [""])[-1].split()
+        results.append(report("G gate item 3/4 in calendar-sync: DAV_PASSWORD with $ \" \\ # ' space = ü",
+                              words == ["equal", "read_only"], " ".join(words)))
+        failed = results.count(False)
+        print(f"radicale: {len(results) - failed} passed, {failed} failed", flush=True)
+        return 0 if failed == 0 else 1
+    finally:
+        if p is not None:
+            p.cleanup()
+            for tag in extra_images:
+                subprocess.run(["docker", "image", "rm", "-f", tag], capture_output=True)
+
+
+def newest(logs: dict) -> list:
+    names = sorted(n for n in logs if n.startswith("calendar-"))
+    return logs[names[-1]] if names else []
+
+
+def wait_logs(reader, condition, timeout=90, newest_only=False) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        logs = reader()
+        candidates = [newest(logs)] if newest_only else list(logs.values())
+        if any(condition(lines) for lines in candidates):
+            return True
+        time.sleep(3)
+    return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())
