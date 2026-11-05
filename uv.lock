@@ -246,6 +246,12 @@ requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
 name = "upb-sync-util"
 version = "0.1.0"
 source = { editable = "services/util" }
+dependencies = [
+    { name = "upb-sync-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "upb-sync-core", editable = "packages/core" }]
 
 [[package]]
 name = "yt-dlp"

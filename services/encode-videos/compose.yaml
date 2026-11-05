@@ -24,6 +24,8 @@ services:
     entrypoint: [encode-videos]
     network_mode: none
     depends_on:
+      validate-env:
+        condition: service_completed_successfully
       initialize-storage:
         condition: service_completed_successfully
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"

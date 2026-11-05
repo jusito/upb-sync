@@ -8,8 +8,8 @@ import yaml
 
 from helpers.paths import ROOT
 
-SERVICE_FILES={'initialize-storage':'services/util/compose.yaml','sync':'services/sync/compose.yaml',
-               'encode-videos':'services/encode-videos/compose.yaml'}
+SERVICE_FILES={'validate-env':'services/util/compose.yaml','initialize-storage':'services/util/compose.yaml',
+               'sync':'services/sync/compose.yaml','encode-videos':'services/encode-videos/compose.yaml'}
 OVERRIDE='docs/examples/compose.override.yaml'
 
 
@@ -51,7 +51,7 @@ def test_every_service_file_names_the_project_and_declares_what_it_uses():
 
 
 def test_every_service_builds_its_own_image_from_the_repository_root():
-    images={'initialize-storage':('upb-sync-util:local','util'),'sync':('upb-sync:local','sync'),
+    images={'validate-env':('upb-sync-util:local','util'),'initialize-storage':('upb-sync-util:local','util'),'sync':('upb-sync:local','sync'),
             'encode-videos':('upb-sync-encode-videos:local','encode-videos')}
     for service,(image,directory) in images.items():
         definition=_load(SERVICE_FILES[service])['services'][service]
@@ -81,10 +81,9 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['cap_drop']==['ALL'] and sync['read_only'] is True
     assert sync['restart']=='no' and sync['entrypoint']==['upb-sync-start']
     assert sync['pull_policy']==init['pull_policy']=='build'
-    assert 'env_file' not in sync and c['secrets']['uni_credentials']['file']=='../../.env'
+    assert 'env_file' not in sync and 'secrets' not in sync and c['secrets']=={}
     assert all(m['type']=='volume' for m in sync['volumes'])
     assert {m['target'] for m in sync['volumes']}=={'/srv/upb-sync/'+n for n in ('data','submissions','logs','state')}
-    assert not {'IMT_USER','IMT_PASS'} & sync['environment'].keys()
     assert sync['configs'][0]['target']=='/srv/upb-sync/config/deadline-rules.yaml'
 
 
@@ -114,7 +113,8 @@ def test_encoding_service_without_net_secrets_and_submissions():
                                     'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
                                     'VIDEO_THREADS':'${VIDEO_THREADS:-auto}'}
     assert not {'secrets','configs','env_file','ports'} & service.keys()
-    assert service['depends_on']=={'initialize-storage':{'condition':'service_completed_successfully'}}
+    assert service['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
+                                   'initialize-storage':{'condition':'service_completed_successfully'}}
     assert all(m['type']=='volume' for m in service['volumes'])
     assert [(m['source'],m['target']) for m in service['volumes']]==[
         (n,'/srv/upb-sync/'+n) for n in ('data','logs','state')]
@@ -127,8 +127,8 @@ def test_contract_names_and_transition_lock_ec5():
     env=sync['environment']
     assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
     assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
-    assert env['SYNC_CREDENTIALS_FORMAT']=='operator-env'
-    assert sync['secrets']==['uni_credentials'] and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
+    assert env['SYNC_CREDENTIALS_FORMAT']=='env'
+    assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
     assert set(c['volumes'])=={'data','submissions','logs','state'}
     bind=_load(OVERRIDE)
@@ -138,10 +138,11 @@ def test_contract_names_and_transition_lock_ec5():
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
     """Plan ops-diagnostics OD6: the sync never gets the encoder settings; the template names both with their default.
-    VIDEO_MAX_MIB (renamed by D129) is no encoder setting: the sync checks it as before."""
+    VIDEO_MAX_MIB (renamed by D129) is no encoder setting: the sync checks it as before. validate-env checks every
+    variable (plan calendar-sync §3b)."""
     c=_project()
     for name,service in c['services'].items():
-        if name!='encode-videos':
+        if name not in ('encode-videos','validate-env'):
             assert not any(k.startswith('VIDEO_') and k!='VIDEO_MAX_MIB' for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
     assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
@@ -156,7 +157,7 @@ def test_new_environment_names_only_rl12():
     sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
     assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and sync['SYNC_DRY_RUN']=='${SYNC_DRY_RUN:-false}'
     assert sync['VIDEO_MAX_MIB']==service['VIDEO_MAX_MIB']=='${VIDEO_MAX_MIB:-2048}'
-    assert sync['SYNC_CREDENTIALS_FORMAT']=='operator-env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    assert sync['SYNC_CREDENTIALS_FORMAT']=='env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
     for name,definition in c['services'].items():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
@@ -171,5 +172,71 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
         text=(ROOT/rel).read_text()
         assert '/srv/panda' not in text, rel  # rl8: old-mount-path
     for service,definition in [*_project()['services'].items(),*_load(OVERRIDE)['services'].items()]:
+        if service=='validate-env':
+            assert 'volumes' not in definition and 'configs' not in definition
+            continue
         targets=[m['target'] for m in definition.get('volumes',[])]+[c['target'] for c in definition.get('configs',[])]
         assert targets and all(t.startswith('/srv/upb-sync/') for t in targets), service
+
+
+# Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
+
+DEFAULTS={'SYNC_DRY_RUN':'false','VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
+          'SYNC_UID':'1000','SYNC_GID':'1000'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_DRY_RUN','VIDEO_MAX_MIB','VIDEO_PRESET',
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','PANDA_QUELLE','PANDA_KURS','DAV_SERVER','DAV_USER','DAV_PASSWORD')
+
+
+def _expression(name):
+    return '${%s:-%s}'%(name,DEFAULTS.get(name,''))
+
+
+def test_no_env_file_no_env_mount_no_secrets_cs18():
+    c=_project()
+    assert c['secrets']=={}
+    for rel in {'compose.yaml',*SERVICE_FILES.values()}:
+        assert 'secrets' not in _load(rel), rel
+    for name,service in c['services'].items():
+        assert not {'env_file','secrets'}&service.keys(), name
+        for mount in service.get('volumes',[]):
+            assert mount['type']=='volume' and '.env' not in str(mount['source']), name
+        assert not any('.env' in str(x) for x in service.get('configs',[])), name
+
+
+def test_every_expression_keeps_its_default_or_is_empty_cs18():
+    c=_project()
+    for name,service in c['services'].items():
+        for variable,value in (service.get('environment') or {}).items():
+            if variable=='SYNC_CREDENTIALS_FORMAT':
+                assert value=='env'
+                continue
+            assert value==_expression(variable), (name,variable)
+
+
+def test_credentials_only_where_they_are_used_cs18():
+    c=_project()
+    env={n:set(s.get('environment') or {}) for n,s in c['services'].items()}
+    assert {'IMT_USER','IMT_PASS'}<=env['sync'] and not any(v.startswith('DAV_') for v in env['sync'])
+    for name in ('encode-videos','initialize-storage'):
+        assert not any(v.startswith(('DAV_','IMT_')) for v in env[name]), name
+    assert c['services']['sync']['environment']['SYNC_CREDENTIALS_FORMAT']=='env'
+
+
+def test_validate_env_checks_every_variable_with_the_expression_of_its_user_cs18():
+    c=_project()
+    validate=c['services']['validate-env']
+    assert validate['network_mode']=='none' and validate['read_only'] is True and validate['restart']=='no'
+    assert validate['entrypoint']==['validate-env'] and validate['image']=='upb-sync-util:local'
+    assert not {'volumes','secrets','configs','env_file','depends_on','command'}&validate.keys()
+    assert list(validate['environment'])==list(CHECKED)
+    for name,service in c['services'].items():
+        for variable,value in (service.get('environment') or {}).items():
+            if variable!='SYNC_CREDENTIALS_FORMAT':
+                assert validate['environment'][variable]==value, (name,variable)
+
+
+def test_every_service_waits_for_validate_env_cs18():
+    c=_project()
+    for name,service in c['services'].items():
+        if name!='validate-env':
+            assert service['depends_on']['validate-env']=={'condition':'service_completed_successfully'}, name

@@ -43,7 +43,7 @@ def _blocked_getaddrinfo(host, *args, **kwargs):
 @pytest.fixture(autouse=True)
 def no_operator_exports(monkeypatch):
     for name in list(os.environ):
-        if name.startswith(('PANDA_', 'IMT_', 'UNI_ZUGANG_', 'SYNC_', 'VIDEO_')):
+        if name.startswith(('PANDA_', 'IMT_', 'UNI_ZUGANG_', 'SYNC_', 'VIDEO_', 'DAV_')):
             monkeypatch.delenv(name)
 
 

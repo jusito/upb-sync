@@ -235,26 +235,28 @@ def test_explicit_run_id_in_log(root, monkeypatch):
     assert {z['run'] for z in _log(root)} == {'fedcba9876543210'}
 
 
-def test_operator_env_mode_loads_exact_values(root, monkeypatch, tmp_path):
-    file=tmp_path/'operator.env'
-    file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-$$-pass"\n')
-    monkeypatch.setenv('SYNC_CREDENTIALS_FILE',str(file))
-    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT','operator-env')
+def test_env_mode_loads_exact_values_and_removes_them_cs17(root, monkeypatch):
+    """Plan calendar-sync §3a (CS17, D114): Compose resolved the .env; the CLI reads the values as they arrive."""
+    monkeypatch.setenv('IMT_USER','synthetic-user')
+    monkeypatch.setenv('IMT_PASS','synthetic-$-"pass\\ #\'=ü')
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT','env')
     class Source:
         name='panda'
         needs_credentials=True
         def sync(self,u):
             assert u.credentials.user=='synthetic-user'
-            assert u.credentials.user_password=='synthetic-$-pass'
+            assert u.credentials.user_password=='synthetic-$-"pass\\ #\'=ü'
+            assert 'IMT_USER' not in os.environ and 'IMT_PASS' not in os.environ
             return [Area('panda',AreaStatus.COMPLETE)]
     monkeypatch.setitem(cli.SOURCES,'panda',Source)
     assert cli.main(['--source','panda'])==0
 
 
-def test_operator_env_invalid_before_transport(root, monkeypatch, tmp_path):
-    file=tmp_path/'operator.env';file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="${HOME}"\n')
-    monkeypatch.setenv('SYNC_CREDENTIALS_FILE',str(file))
-    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT','operator-env')
+@pytest.mark.parametrize('format, password', [('env', 'synthetic\npass'), ('env', ''), ('operator-env', 'synthetic-pass')])
+def test_env_invalid_or_old_format_before_transport_cs17(root, monkeypatch, format, password):
+    monkeypatch.setenv('IMT_USER','synthetic-user')
+    monkeypatch.setenv('IMT_PASS',password)
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT',format)
     def forbidden(*a,**kw):raise AssertionError('Request trotz ungültiger Operator-Eingabe')
     monkeypatch.setattr('upb_sync_core.net.transport.Transport.send',forbidden)
     assert cli.main(['--source','panda'])==4
@@ -509,11 +511,10 @@ def test_signal_during_the_final_cleanup_keeps_the_exit_code(root, monkeypatch):
 
 def test_new_environment_names_for_root_run_id_and_credentials(root, monkeypatch, tmp_path):
     """Plan repo-layout RL12 (D133): SYNC_ROOT, SYNC_RUN_ID, SYNC_CREDENTIALS_FILE and SYNC_CREDENTIALS_FORMAT."""
-    file = tmp_path / 'operator.env'
-    file.write_text('IMT_USER="synthetic-user"\nIMT_PASS="synthetic-pass"\n')
     monkeypatch.setenv('SYNC_RUN_ID', 'fedcba9876543210')
-    monkeypatch.setenv('SYNC_CREDENTIALS_FILE', str(file))
-    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT', 'operator-env')
+    monkeypatch.setenv('IMT_USER', 'synthetic-user')
+    monkeypatch.setenv('IMT_PASS', 'synthetic-pass')
+    monkeypatch.setenv('SYNC_CREDENTIALS_FORMAT', 'env')
 
     class Source:
         name = 'panda'

@@ -5,8 +5,7 @@ Only the encoding service reads them; the sync never does (plan ops-diagnostics 
 
 from dataclasses import dataclass
 
-PRESETS = ("veryslow", "medium")
-THREADS = ("auto", "1")
+from upb_sync_core import env_checks
 
 
 @dataclass(frozen=True)
@@ -25,11 +24,8 @@ class InvalidSetting(Exception):
 
 def read(environ) -> EncoderSettings:
     """Exact lowercase values; missing or empty gives the default."""
+    for name in ("VIDEO_PRESET", "VIDEO_THREADS"):  # the checks of validate-env (plan calendar-sync §3b)
+        if env_checks.failures(environ, (name,)):
+            raise InvalidSetting(name.lower())
     default = EncoderSettings()
-    preset = environ.get("VIDEO_PRESET") or default.preset
-    threads = environ.get("VIDEO_THREADS") or default.threads
-    if preset not in PRESETS:
-        raise InvalidSetting("video_preset")
-    if threads not in THREADS:
-        raise InvalidSetting("video_threads")
-    return EncoderSettings(preset, threads)
+    return EncoderSettings(environ.get("VIDEO_PRESET") or default.preset, environ.get("VIDEO_THREADS") or default.threads)

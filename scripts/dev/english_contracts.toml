@@ -414,13 +414,13 @@ reason = "transition lock test (EC9)"
 [[keep]]
 file = "tests/test_compose_contract.py"
 name = "PANDA_QUELLE"
-count = 2
+count = 3
 reason = "transition lock test (EC5)"
 
 [[keep]]
 file = "tests/test_compose_contract.py"
 name = "PANDA_KURS"
-count = 2
+count = 3
 reason = "transition lock test (EC5)"
 
 [[keep]]
@@ -482,3 +482,63 @@ file = "services/sync/tests/test_live_check.py"
 name = "--bericht"
 count = 1
 reason = "old option on purpose: invalid call (EC6)"
+
+[[keep]]
+file = "packages/core/src/upb_sync_core/env_checks.py"
+name = "PANDA_KURS"
+count = 2
+reason = "transition lock check in validate-env (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "packages/core/src/upb_sync_core/env_checks.py"
+name = "PANDA_QUELLE"
+count = 2
+reason = "transition lock check in validate-env (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "packages/core/tests/test_env_checks.py"
+name = "PANDA_KURS"
+count = 5
+reason = "transition lock test (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "packages/core/tests/test_env_checks.py"
+name = "PANDA_QUELLE"
+count = 5
+reason = "transition lock test (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "services/util/compose.yaml"
+name = "PANDA_KURS"
+count = 2
+reason = "passed to validate-env only for the transition lock (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "services/util/compose.yaml"
+name = "PANDA_QUELLE"
+count = 2
+reason = "passed to validate-env only for the transition lock (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "services/util/tests/test_validate_env.py"
+name = "PANDA_KURS"
+count = 1
+reason = "transition lock test (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "services/util/tests/test_validate_env.py"
+name = "PANDA_QUELLE"
+count = 1
+reason = "transition lock test (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "tests/test_env_values_never_written.py"
+name = "PANDA_KURS"
+count = 1
+reason = "transition lock test (plan calendar-sync §3b, D77)"
+
+[[keep]]
+file = "tests/test_env_values_never_written.py"
+name = "PANDA_QUELLE"
+count = 1
+reason = "transition lock test (plan calendar-sync §3b, D77)"

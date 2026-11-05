@@ -1,0 +1,77 @@
+"""CS20 (plan calendar-sync §3b; D115, D116): `validate-env` runs every check, names variables, never values."""
+
+import pytest
+
+from upb_sync_core import env_checks
+from upb_sync_util import validate_env
+
+VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
+         'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'SYNC_UID': '1000', 'SYNC_GID': '1000', 'PANDA_QUELLE': '', 'PANDA_KURS': '',
+         'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
+
+
+def run(capsys, env, argv=()):
+    code = validate_env.main(list(argv), dict(env))
+    captured = capsys.readouterr()
+    assert captured.out == ''
+    return code, captured.err.splitlines()
+
+
+def test_all_valid_calendar_disabled(capsys):
+    code, lines = run(capsys, VALID)
+    assert code == 0
+    assert lines == [f'[validate-env] OK {n}' for n in env_checks.CHECKS if n not in env_checks.DAV] + [
+        '[validate-env] OK DAV_*: calendar disabled']
+
+
+def test_all_valid_with_calendar(capsys):
+    env = {**VALID, 'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync',
+           'DAV_PASSWORD': 'synthetic-dav-pass'}
+    code, lines = run(capsys, env)
+    assert code == 0 and lines == [f'[validate-env] OK {n}' for n in env_checks.CHECKS]
+
+
+def test_every_check_runs_after_the_first_error_with_summary_and_without_values(capsys):
+    env = {**VALID, 'IMT_PASS': '', 'SYNC_SOURCE': 'synthetic-wrong-source', 'DAV_SERVER': 'http://synthetic-host.example/',
+           'DAV_USER': 'synthetic-dav-user', 'DAV_PASSWORD': 'synthetic-dav-secret'}
+    code, lines = run(capsys, env)
+    assert code == 4
+    errors = [l for l in lines if ' ERROR ' in l]
+    assert [l.split()[2].rstrip(':') for l in errors] == ['IMT_PASS', 'SYNC_SOURCE', 'DAV_SERVER'] * 2
+    assert lines.index('[validate-env] 3 error(s):') == len(lines) - 4
+    assert sum(' OK ' in l for l in lines) == len(env_checks.CHECKS) - 3
+    for value in ('synthetic-wrong-source', 'synthetic-host', 'synthetic-dav-user', 'synthetic-dav-secret'):
+        assert not any(value in l for l in lines)
+
+
+@pytest.mark.parametrize('set_, missing', [
+    ({'DAV_USER': 'upb-sync'}, ['DAV_SERVER', 'DAV_PASSWORD']),
+    ({'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}, ['DAV_SERVER']),
+])
+def test_partly_set_dav_stops_with_one_line_per_missing_variable(capsys, set_, missing):
+    code, lines = run(capsys, {**VALID, **set_})
+    assert code == 4
+    first = [l for l in lines if ' ERROR ' in l][:len(missing)]
+    assert first == [f'[validate-env] ERROR {n}: must be set when another DAV_* variable is set' for n in missing]
+    assert 'calendar disabled' not in '\n'.join(lines)
+
+
+def test_defaults_of_the_compose_expressions_pass(capsys):
+    """A variable with a Compose default arrives as the default when the .env leaves it empty (§3a)."""
+    env = {**VALID, 'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow',
+           'VIDEO_THREADS': 'auto', 'SYNC_UID': '1000', 'SYNC_GID': '1000'}
+    assert run(capsys, env)[0] == 0
+
+
+def test_arguments_are_refused(capsys):
+    code, lines = run(capsys, VALID, ['--synthetic-argument'])
+    assert code == 4 and lines == ['[validate-env] ERROR call: validate-env takes no arguments']
+
+
+def test_reads_os_environ_by_default(monkeypatch, capsys):
+    for name, value in VALID.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv('IMT_USER', '')
+    assert validate_env.main([]) == 4
+    assert '[validate-env] ERROR IMT_USER: must not be empty' in capsys.readouterr().err

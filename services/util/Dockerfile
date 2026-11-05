@@ -24,10 +24,11 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv sync --frozen --no-dev --no-install-workspace --package upb-sync-util;
 
-# Util-Member als Wheel in /opt/venv; die Quellen bleiben in dieser Stage
+# Util-Member mit dem Kern als Wheels in /opt/venv; die Quellen bleiben in dieser Stage
 FROM dependencies AS builder
 COPY pyproject.toml uv.lock /app/
 COPY packages/core/pyproject.toml /app/packages/core/
+COPY packages/core/src/ /app/packages/core/src/
 COPY services/util/pyproject.toml /app/services/util/
 COPY services/util/src/ /app/services/util/src/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -35,7 +36,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv sync --frozen --no-dev --no-editable --package upb-sync-util;
 
-# Kleine One-shot-Jobs ohne Netz (D121, D127); je Dienst fester Befehl über `entrypoint:` in Compose, ohne Build-Kennung
+# Kleine One-shot-Jobs ohne Netz (D121, D127): initialize-storage, validate-env; je Dienst fester Befehl über `entrypoint:` in Compose, ohne Build-Kennung
 FROM ${PYTHON_IMAGE} AS runtime
 RUN set -eux; \
     groupadd --gid 1000 upb-sync; \

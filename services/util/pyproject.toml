@@ -1,12 +1,16 @@
 [project]
 name = "upb-sync-util"
 version = "0.1.0"
-description = "UPB Sync util image: small one-shot jobs without network, such as initialize-storage"
+description = "UPB Sync util image: small one-shot jobs without network, such as initialize-storage and validate-env"
 requires-python = "==3.14.*"
-dependencies = []
+dependencies = ["upb-sync-core"]
 
 [project.scripts]
 initialize-storage = "upb_sync_util.initialize_storage:main"
+validate-env = "upb_sync_util.validate_env:main"
+
+[tool.uv.sources]
+upb-sync-core = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14"]

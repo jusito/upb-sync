@@ -2,33 +2,25 @@
 """Validate the Compose selection, then hand over to the unchanged domain CLI."""
 
 import os
-import re
 import sys
 
+from upb_sync_core import env_checks
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import SecretRegister
 
 
 def arguments(argv, env):
-    store = env.get('VIDEO_MAX_MIB', '2048')
-    if re.fullmatch(r'[1-9][0-9]*', store) is None:
+    """The same checks as `validate-env` (plan calendar-sync §3b) as a second line; ValueError without value."""
+    if env_checks.failures(env, ('VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID')):
         raise ValueError
-    int(store)
-    for name in ('SYNC_UID', 'SYNC_GID'):
-        val = env.get(name, '1000')
-        if re.fullmatch(r'[1-9][0-9]*', val) is None or int(val) > 4294967294:
-            raise ValueError
     if argv:
         return list(argv)
+    if env_checks.failures(env, ('SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN')):
+        raise ValueError
     source, course = env.get('SYNC_SOURCE', ''), env.get('PANDA_COURSE', '')
-    dry = env.get('SYNC_DRY_RUN', 'false')
-    if source not in ('', 'panda', 'paul', 'uni-web') or dry not in ('true', 'false'):
-        raise ValueError
-    if course and (source != 'panda' or re.fullmatch(r'[1-9][0-9]*', course) is None):
-        raise ValueError
     return (['--source', source] if source else []) + (['--course', course] if course else []) + (
-        ['--dry-run'] if dry == 'true' else [])
+        ['--dry-run'] if env.get('SYNC_DRY_RUN', 'false') == 'true' else [])
 
 
 # Old variable names from before the English contracts: recognized, never used (plan english-contracts

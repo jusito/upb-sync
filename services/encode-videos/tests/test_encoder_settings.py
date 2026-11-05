@@ -26,3 +26,17 @@ def test_invalid_value_names_only_the_setting(name, value):
         encoder_settings.read({name: value})
     assert error.value.name == name.lower()
     assert error.value.args == (name.lower(),)  # never the value
+
+
+def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
+    """Plan calendar-sync §3b (CS20): the encoding service checks its values with the shared functions."""
+    from upb_sync_core import env_checks
+    from upb_sync_encode_videos import encoding_service
+    asked = []
+    for name in ("VIDEO_MAX_MIB", "VIDEO_PRESET", "VIDEO_THREADS"):
+        monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
+    assert encoder_settings.read({"VIDEO_PRESET": "anything"}) == encoder_settings.EncoderSettings("anything")
+    assert asked == ["VIDEO_PRESET", "VIDEO_THREADS"]
+    monkeypatch.setitem(env_checks.CHECKS, "VIDEO_MAX_MIB", lambda env: "rule")
+    monkeypatch.setenv("VIDEO_MAX_MIB", "2048")
+    assert encoding_service.main([]) == 4

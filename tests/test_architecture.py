@@ -31,7 +31,7 @@ WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedi
 # Allowances name the member package (code review RL-R4): the same file name in another member gets none.
 ALLOWED_NET = {"upb_sync_core/net/transport.py"}
 ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py"}
-ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py"}
+ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py", "upb_sync_util/validate_env.py"}
 YTDLP = "upb_sync_core/net/ytdlp.py"
 
 
@@ -268,7 +268,10 @@ def test_only_the_encoding_service_imports_encoder_settings():
     readers = [file.relative_to(ROOT).as_posix() for file in files
                for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
                if isinstance(node, ast.Constant) and node.value in ("VIDEO_PRESET", "VIDEO_THREADS")]
-    assert set(readers) == {"services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py"}
+    # env_checks.py holds the shared check of every variable for validate-env (plan calendar-sync §3b); the sync
+    # asks it only for its own names (test_start_sync.py), so it still reads no encoder setting.
+    assert set(readers) == {"services/encode-videos/src/upb_sync_encode_videos/encoder_settings.py",
+                            "packages/core/src/upb_sync_core/env_checks.py"}
 
 
 # Plan repo-layout §5.3 (RL2): the core imports no service package; service packages do not import each other.

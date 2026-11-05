@@ -162,3 +162,25 @@ def test_no_free_output_in_the_interface(environment, output):
     r, log, p = environment
     with pytest.raises(TypeError):
         u.FfmpegCall(input=str(p / "ein"), output=output)
+
+
+def test_ffmpeg_gets_only_path_never_credentials_cs17(environment, monkeypatch):
+    """Plan calendar-sync CS17 (D114): credentials stand in the environment; ffmpeg must not inherit them."""
+    r, log, p = environment
+    for name in ("IMT_USER", "IMT_PASS", "DAV_PASSWORD", "SYNC_SOURCE"):
+        monkeypatch.setenv(name, "synthetic-inherited-value")
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def spy(*a, **kw):
+        seen.append(kw["env"])
+        raise Stop
+
+    monkeypatch.setattr(u.subprocess, "Popen", spy)
+    a = u.call("ffmpeg", str(p / "ein"), r, (p,))
+    with pytest.raises(Stop):
+        with u.ffmpeg_stream(a, log, r, (p,)):
+            pass
+    assert seen == [{"PATH": u.os.environ["PATH"]}]

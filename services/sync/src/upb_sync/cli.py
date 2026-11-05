@@ -44,6 +44,7 @@ EPILOG = """\
 Environment:
   SYNC_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
+  SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
 
 Exit codes:
