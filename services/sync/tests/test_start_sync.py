@@ -44,32 +44,6 @@ def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
     assert 'invalid_call' in captured.err
 
 
-@pytest.mark.parametrize('names', [('PANDA_QUELLE',), ('PANDA_KURS',), ('PANDA_QUELLE', 'PANDA_KURS')])
-@pytest.mark.parametrize('args', [[], ['--source', 'paul']])
-def test_renamed_environment_stops_before_exec_ec5(monkeypatch, capsys, names, args):
-    """Plan english-contracts §4.2 (D77): old names are recognized, never used; no value is printed."""
-    start = load()
-    for name in names:
-        monkeypatch.setenv(name, 'synthetic-old-value')
-    def forbidden(*a): raise AssertionError('CLI trotz alter Variable')
-    monkeypatch.setattr(start.os, 'execvp', forbidden)
-    assert start.main(args) == 4
-    err = capsys.readouterr().err
-    assert err.splitlines() == [f'[upb-sync][ERROR] step=check_env error=env_renamed comparison={n.lower()}'
-                                for n in names]
-    assert 'synthetic-old-value' not in err
-
-
-def test_empty_old_variables_are_allowed_ec5(monkeypatch):
-    start = load()
-    monkeypatch.setenv('PANDA_QUELLE', '')
-    monkeypatch.setenv('PANDA_KURS', '')
-    called = []
-    monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
-    start.main([])
-    assert called == [('upb-sync', ['upb-sync'])]
-
-
 def test_new_environment_names_select_with_the_same_defaults():
     """Plan repo-layout RL12 (D129, D133)."""
     start = load()
@@ -130,3 +104,15 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     with pytest.raises(ValueError):
         start.arguments([], {})
     assert not {'IMT_USER', 'IMT_PASS', 'DAV_SERVER', 'VIDEO_PRESET'} & set(asked)
+
+
+def test_old_variables_change_nothing_ud14(monkeypatch, capsys):
+    """D157: the two selection variables from before the English names have no effect any more (like D133)."""
+    start = load()
+    monkeypatch.setenv('PANDA_QUELLE', 'panda')
+    monkeypatch.setenv('PANDA_KURS', '980011')
+    called = []
+    monkeypatch.setattr(start.os, 'execvp', lambda *a: called.append(a))
+    start.main([])
+    assert called == [('upb-sync', ['upb-sync'])] and capsys.readouterr().err == ''
+    assert not hasattr(start, 'RENAMED_ENV')

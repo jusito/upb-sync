@@ -23,22 +23,7 @@ def arguments(argv, env):
         ['--dry-run'] if env.get('SYNC_DRY_RUN', 'false') == 'true' else [])
 
 
-# Old variable names from before the English contracts: recognized, never used (plan english-contracts
-# §4.2, D77). A forgotten PANDA_QUELLE would otherwise turn a pilot into a run over all sources.
-RENAMED_ENV = ('PANDA_QUELLE', 'PANDA_KURS')
-
-
-def renamed_environment(env):
-    return [name for name in RENAMED_ENV if env.get(name)]
-
-
 def main(argv=None):
-    renamed = renamed_environment(os.environ)
-    if renamed:
-        message = Log.only_stderr(SecretRegister(), strict=False)
-        for name in renamed:
-            message.event(level='error', step='check_env', error=ErrorCode.ENV_RENAMED, comparison=name.lower())
-        return 4
     try:
         args = arguments(sys.argv[1:] if argv is None else argv, os.environ)
     except ValueError:

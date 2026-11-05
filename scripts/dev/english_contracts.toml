@@ -325,9 +325,6 @@ redirect_limit = "redirect_limit"
 paul_version = "paul_version"
 youtube_version = "youtube_version"
 ffmpeg_timeout = "ffmpeg_timeout"
-# New in this package (plan §4.2).
-env_renamed = "env_renamed"
-directory_renamed = "directory_renamed"
 # Plan ops-diagnostics (Paket 3, D72, D74): new codes, no old name
 os_error = "os_error"
 run_aborted = "run_aborted"
@@ -414,66 +411,6 @@ count = 1
 reason = "old metric prefix on purpose: absence check (EC12)"
 
 [[keep]]
-file = "services/sync/src/upb_sync/cli.py"
-name = "abgaben"
-count = 1
-reason = "transition lock: old root directory (plan §4.2, D77)"
-
-[[keep]]
-file = "services/sync/tests/test_cli.py"
-name = "abgaben"
-count = 1
-reason = "transition lock test (EC9)"
-
-[[keep]]
-file = "tests/test_compose_contract.py"
-name = "PANDA_QUELLE"
-count = 3
-reason = "transition lock test (EC5)"
-
-[[keep]]
-file = "tests/test_compose_contract.py"
-name = "PANDA_KURS"
-count = 3
-reason = "transition lock test (EC5)"
-
-[[keep]]
-file = "services/sync/tests/test_start_sync.py"
-name = "PANDA_QUELLE"
-count = 3
-reason = "transition lock test (EC5)"
-
-[[keep]]
-file = "services/sync/tests/test_start_sync.py"
-name = "PANDA_KURS"
-count = 3
-reason = "transition lock test (EC5)"
-
-[[keep]]
-file = "services/sync/scripts/start_sync.py"
-name = "PANDA_QUELLE"
-count = 1
-reason = "transition lock (plan §4.2, D77)"
-
-[[keep]]
-file = "services/sync/scripts/start_sync.py"
-name = "PANDA_KURS"
-count = 1
-reason = "transition lock (plan §4.2, D77)"
-
-[[keep]]
-file = "services/sync/compose.yaml"
-name = "PANDA_QUELLE"
-count = 2
-reason = "passed through only for the transition lock (plan §4.2, D77)"
-
-[[keep]]
-file = "services/sync/compose.yaml"
-name = "PANDA_KURS"
-count = 2
-reason = "passed through only for the transition lock (plan §4.2, D77)"
-
-[[keep]]
 file = "services/sync/tests/test_cli.py"
 name = "--quelle"
 count = 1
@@ -498,61 +435,49 @@ count = 1
 reason = "old option on purpose: invalid call (EC6)"
 
 [[keep]]
-file = "packages/core/src/upb_sync_core/env_checks.py"
-name = "PANDA_KURS"
-count = 2
-reason = "transition lock check in validate-env (plan calendar-sync §3b, D77)"
-
-[[keep]]
-file = "packages/core/src/upb_sync_core/env_checks.py"
+file = "packages/core/tests/test_env_checks.py"
 name = "PANDA_QUELLE"
-count = 2
-reason = "transition lock check in validate-env (plan calendar-sync §3b, D77)"
+count = 1
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
 file = "packages/core/tests/test_env_checks.py"
 name = "PANDA_KURS"
-count = 5
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+count = 1
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
-file = "packages/core/tests/test_env_checks.py"
+file = "services/sync/tests/test_start_sync.py"
 name = "PANDA_QUELLE"
-count = 5
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+count = 1
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
-file = "services/util/compose.yaml"
-name = "PANDA_KURS"
-count = 2
-reason = "passed to validate-env only for the transition lock (plan calendar-sync §3b, D77)"
-
-[[keep]]
-file = "services/util/compose.yaml"
-name = "PANDA_QUELLE"
-count = 2
-reason = "passed to validate-env only for the transition lock (plan calendar-sync §3b, D77)"
-
-[[keep]]
-file = "services/util/tests/test_validate_env.py"
+file = "services/sync/tests/test_start_sync.py"
 name = "PANDA_KURS"
 count = 1
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
 file = "services/util/tests/test_validate_env.py"
 name = "PANDA_QUELLE"
-count = 1
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+count = 2
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
-file = "tests/test_env_values_never_written.py"
+file = "services/util/tests/test_validate_env.py"
 name = "PANDA_KURS"
-count = 1
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+count = 2
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
 
 [[keep]]
-file = "tests/test_env_values_never_written.py"
+file = "tests/test_compose_contract.py"
 name = "PANDA_QUELLE"
 count = 1
-reason = "transition lock test (plan calendar-sync §3b, D77)"
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"
+
+[[keep]]
+file = "tests/test_compose_contract.py"
+name = "PANDA_KURS"
+count = 1
+reason = "absence test: the old variable has no effect (D157, plan user-decisions UD14)"

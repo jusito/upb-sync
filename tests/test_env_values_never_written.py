@@ -30,7 +30,7 @@ FINDINGS = [VALUES["IMT_USER"], VALUES["IMT_PASS"], f"dav-{TOKEN}.example.org", 
             VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN]
 ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "", "SYNC_DRY_RUN": "false",
                "VIDEO_MAX_MIB": "2048", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
-               "SYNC_UID": "1000", "SYNC_GID": "1000", "PANDA_QUELLE": "", "PANDA_KURS": ""}
+               "SYNC_UID": "1000", "SYNC_GID": "1000"}
 VARIANTS = set().union(*(_variants(v) for v in FINDINGS))
 
 
@@ -73,7 +73,6 @@ def test_start_adapter_and_sync_against_the_mock_then_the_report(root, testserve
             "start = importlib.util.module_from_spec(spec); spec.loader.exec_module(start); "
             "original = transport.Transport.__init__; port = int(os.environ['TESTSERVER_PORT']); "
             "transport.Transport.__init__ = lambda self, base=None: original(self, RedirectingTransport(port)); "
-            "assert not start.renamed_environment(os.environ); "
             "sys.exit(cli.main(start.arguments([], os.environ)))")
     returncode, _, _ = _run(root, code, {"SYNC_CREDENTIALS_FORMAT": "env", "TESTSERVER_PORT": str(testserver.port)})
     assert returncode == 1

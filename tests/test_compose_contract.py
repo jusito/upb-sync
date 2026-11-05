@@ -123,13 +123,12 @@ def test_encoding_service_without_net_and_secrets():
         (n,'/srv/upb-sync/'+n) for n in ('data','logs','state')]
 
 
-def test_contract_names_and_transition_lock_ec5():
-    """Plan english-contracts EC5: new names, plus the two old variables only for the lock (D77)."""
+def test_contract_names_ec5():
+    """Plan english-contracts EC5: the new names (the transition lock of D77 is gone, D157)."""
     c=_project()
     sync=c['services']['sync']
     env=sync['environment']
     assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
-    assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
     assert env['SYNC_CREDENTIALS_FORMAT']=='env'
     assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
@@ -184,7 +183,7 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 DEFAULTS={'SYNC_DRY_RUN':'false','VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_DRY_RUN','VIDEO_MAX_MIB','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','PANDA_QUELLE','PANDA_KURS','DAV_SERVER','DAV_USER','DAV_PASSWORD')
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
 def _expression(name):
@@ -279,3 +278,9 @@ def test_no_submissions_anywhere_ud9():
                    for m in service.get('volumes', [])), name
     sync=_load(OVERRIDE)['services']['sync']
     assert [m['target'] for m in sync['volumes']]==['/srv/upb-sync/'+n for n in ('data','logs','state')]
+
+
+def test_without_the_old_selection_variables_ud14():
+    """D157: no service passes the two old selection variables through."""
+    for service in _project()['services'].values():
+        assert not {'PANDA_QUELLE','PANDA_KURS'} & set(service.get('environment') or {})

@@ -32,9 +32,6 @@ services:
       VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
       SYNC_UID: "${SYNC_UID:-1000}"
       SYNC_GID: "${SYNC_GID:-1000}"
-      # nur erkennen, nie verwenden (D77): validate-env meldet sie wie upb-sync-start
-      PANDA_QUELLE: "${PANDA_QUELLE:-}"
-      PANDA_KURS: "${PANDA_KURS:-}"
       DAV_SERVER: "${DAV_SERVER:-}"
       DAV_USER: "${DAV_USER:-}"
       DAV_PASSWORD: "${DAV_PASSWORD:-}"

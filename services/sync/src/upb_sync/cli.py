@@ -37,7 +37,6 @@ from upb_sync.sources.uni_web import UniWebSource
 SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
 WRITABLE = ("data", "logs", "state")
 READABLE = ("config",)
-OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
 SIGNALS = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 EPILOG = """\
@@ -51,8 +50,7 @@ Exit codes:
   0  all areas complete
   1  error, or an area incomplete
   2  complete, but deletions deferred
-  4  invalid call, missing secret, directories not prepared, renamed variables or
-     directory (env_renamed, directory_renamed), storage lock busy for more than 10 min,
+  4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
      or a storage migration pending (--dry-run) or failed (migration_pending, migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
@@ -193,11 +191,6 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     """Check write/read permissions before any request: exit 4, not an internal error."""
     message = Log.only_stderr(register, strict=False)
     ready = True
-    old = root / OLD_SUBMISSIONS
-    if old.is_symlink() or old.exists():  # plan english-contracts §4.2 (D77): old override target or root
-        message.event(level="error", step="check_submissions", error=ErrorCode.DIRECTORY_RENAMED,
-                      comparison=OLD_SUBMISSIONS)
-        ready = False
     for name in (*WRITABLE, *READABLE):
         path = root / name
         if path.is_symlink() or not path.is_dir():

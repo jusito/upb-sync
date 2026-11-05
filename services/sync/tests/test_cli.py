@@ -392,25 +392,6 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     assert not any(z.get("step") in ("encoding_state", "encoding_report") for z in _log(root))
 
 
-@pytest.mark.parametrize("kind", ["dir", "file", "symlink"])
-def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
-    """Plan english-contracts §4.2 (D77): an entry with the old name under the root -> exit 4, no log."""
-    old = root / OLD_SUBMISSIONS
-    if kind == "dir":
-        old.mkdir()
-    elif kind == "file":
-        old.write_text("x")
-    else:
-        old.symlink_to(root / "submissions")
-    assert cli.main(["--source", "uni-web"]) == 4
-    error = capsys.readouterr().err
-    assert "step=check_submissions error=directory_renamed comparison=abgaben" in error
-    assert not list((root / "logs").iterdir())
-
-
-OLD_SUBMISSIONS = "abgaben"
-
-
 def test_help_is_english_ec6():
     """Plan english-contracts EC6 (D80)."""
     result = _cli("--help")
@@ -714,3 +695,20 @@ def test_root_with_or_without_submissions_runs_alike_ud9(root, monkeypatch, pres
     finally:
         if present:
             (root / "submissions" / "WS2026-27" / "Kurs" / "gesperrt").chmod(0o755)
+
+
+@pytest.mark.parametrize("kind", ["dir", "file", "symlink"])
+def test_old_submission_root_name_is_ignored_ud14(root, monkeypatch, kind):
+    """D157: an entry with the old submission root name under the root no longer stops the run; it stays untouched."""
+    old = root / "abg" "aben"
+    if kind == "dir":
+        old.mkdir()
+        (old / "x.pdf").write_bytes(b"x")
+    elif kind == "file":
+        old.write_text("x")
+    else:
+        old.symlink_to(root / "data")
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert os.path.lexists(old) and (kind != "dir" or (old / "x.pdf").read_bytes() == b"x")
+    assert not hasattr(cli, "OLD_SUBMISSIONS") and not any(z.get("error") for z in _log(root))

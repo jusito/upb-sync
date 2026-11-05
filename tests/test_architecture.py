@@ -352,7 +352,7 @@ def test_calendar_service_import_rules_cs16():
 # the D154 explanations.
 _SUBMISSIONS_ALLOWED = re.compile(
     r"assignsubmission|usersubmissions|submissionstatus|submissions (open|close)|quiz-submissions|RETIRED_SECTIONS|D154"
-    r"|OLD_SUBMISSIONS|check_submissions")
+    r"")
 
 
 def test_no_submissions_root_in_code_compose_or_templates_ud12():

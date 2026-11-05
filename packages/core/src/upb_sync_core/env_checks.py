@@ -91,13 +91,6 @@ def _id(name):
     return check
 
 
-def _renamed(name, new):
-    def check(env):  # D77: recognized, never used; ends with D88
-        return f"is no longer read; use {new}" if env.get(name) else None
-    check.__name__ = name.lower()
-    return check
-
-
 @dataclass(frozen=True)
 class DavServer:
     """`DAV_SERVER` after the rules of plan calendar-sync §3: origin and start path with a final `/`."""
@@ -201,8 +194,6 @@ CHECKS: dict[str, Check] = {
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),
     "SYNC_GID": _id("SYNC_GID"),
-    "PANDA_QUELLE": _renamed("PANDA_QUELLE", "SYNC_SOURCE"),
-    "PANDA_KURS": _renamed("PANDA_KURS", "PANDA_COURSE"),
     "DAV_SERVER": dav_server,
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,

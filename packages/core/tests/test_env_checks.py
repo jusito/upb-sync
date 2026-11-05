@@ -9,11 +9,11 @@ from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN', 'VIDEO_MAX_MIB',
-             'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'PANDA_QUELLE', 'PANDA_KURS',
+             'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
          'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
-         'SYNC_UID': '1000', 'SYNC_GID': '1000', 'PANDA_QUELLE': '', 'PANDA_KURS': '',
+         'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
 
 
@@ -33,8 +33,6 @@ def test_one_named_check_per_variable():
     ('VIDEO_THREADS', ['', 'auto', '1'], ['2', 'AUTO', '0']),
     ('SYNC_UID', ['1', '1000', '4294967294'], ['', '0', '-1', '4294967295', 'abc']),
     ('SYNC_GID', ['1', '1000', '4294967294'], ['', '0', '4294967295']),
-    ('PANDA_QUELLE', [''], ['panda']),
-    ('PANDA_KURS', [''], ['980011']),
 ])
 def test_single_variable_rules(name, good, bad):
     for value in good:
@@ -47,7 +45,7 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('SYNC_DRY_RUN', 'VIDEO_MAX_MIB', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-                 'SYNC_SOURCE', 'PANDA_COURSE', 'PANDA_QUELLE', 'PANDA_KURS'):
+                 'SYNC_SOURCE', 'PANDA_COURSE'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -147,9 +145,14 @@ def test_rule_texts_are_fixed_and_english():
     rules = set()
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x', 'SYNC_DRY_RUN': 'x',
                'VIDEO_MAX_MIB': 'x', 'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
-               'PANDA_QUELLE': 'x', 'PANDA_KURS': 'x', 'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
+               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
         rules.add(rule)
         assert rule.isascii() and 'x' not in rule.split(), (name, rule)
     assert len(failures(env_bad, VARIABLES)) == len(VARIABLES)
     assert env_checks.has_control('\x1b') and not env_checks.has_control('ü')
+
+
+def test_old_selection_variables_are_not_checked_ud14():
+    """D157: validate-env checks neither of the two old selection variables."""
+    assert 'PANDA_QUELLE' not in CHECKS and 'PANDA_KURS' not in CHECKS

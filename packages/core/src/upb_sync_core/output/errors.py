@@ -134,8 +134,6 @@ class ErrorCode(StrEnum):
     JOB_RETRY = "job_retry"
     ENCODING_SERVICE_MISSING = "encoding_service_missing"
     ENCODING_SERVICE_SILENT = "encoding_service_silent"
-    ENV_RENAMED = "env_renamed"
-    DIRECTORY_RENAMED = "directory_renamed"
     # Plan repo-layout §9.3 (D131)
     OLD_MOUNT_PATH = "old_mount_path"
     # Calendar (plan calendar-sync §11, D107)
