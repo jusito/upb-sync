@@ -151,7 +151,7 @@ def events(monkeypatch, u, kill_at):
 
 
 def root_for(u, path):
-    for name in ('data', 'submissions', 'state'):
+    for name in ('data', 'state'):
         (path / name).mkdir(parents=True)
     return replace(u, storage=Storage(path, u.register, u.log))
 

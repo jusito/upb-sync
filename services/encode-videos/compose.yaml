@@ -1,5 +1,5 @@
 # UPB Sync: Kodierdienst encode-videos, dauerhaft; kodiert Aufträge des Syncs streng nacheinander,
-# ohne Netz, Secrets und submissions/ (D58–D60).
+# ohne Netz und Secrets (D58–D60).
 # Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/encode-videos/compose.yaml`.
 name: upb-sync
 

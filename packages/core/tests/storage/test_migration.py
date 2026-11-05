@@ -114,8 +114,8 @@ def test_migration_probe(root):
     assert m["courses"]["980011"]["path"] == NEW_COURSE and m["courses"]["980013"]["semester"] == "unassigned"
     assert m["activities"]["9900001"]["status"] == {"Abgabestatus": "Keine Abgabe"}
     assert m["grade_items"]["980011"]["cm-9900001"]["values"] == {"grade": "8,50", "range": "0–10"}
-    assert m["submissions"]["9900001"]["path"] == f"submissions/{SEM}/L.999.00001.WS2627__980011/Blatt 1.__m9900001"
-    for kind in ("courses", "sections", "activities", "announcements", "submissions"):
+    assert "submissions" not in m and "submission_courses" not in m  # UD10 (D154): the old folder is never read
+    for kind in ("courses", "sections", "activities", "announcements"):
         assert all((root / e["path"]).exists() for e in m[kind].values()), kind
     assert all((root / e.local_path).is_file() for e in s.files)
     job = s.encoding_jobs["a" * 16]
@@ -139,7 +139,7 @@ def test_migration_probe(root):
         "paul:session:999000000000001"
     assert json.loads((root / "state/events/course-980011.json").read_text()) == events
     assert (root / f"state/events/general-{SEM}.json").is_file()
-    # submissions only read; the service state is the service's own (§8.4)
+    # the old submission root stays untouched (D154); the service state is the service's own (§8.4)
     assert tree_hash(root / "submissions") == submissions
     assert (root / "state/kodierdienst.json").is_file()
     # the next run loads nothing again: every file entry is intact (0 downloads, 0 new jobs)

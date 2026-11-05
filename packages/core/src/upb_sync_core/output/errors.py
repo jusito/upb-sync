@@ -67,7 +67,6 @@ class ErrorCode(StrEnum):
     NET_ERROR = "net_error"
     RESPONSE_TOO_LARGE = "response_too_large"
     # Storage
-    SUBMISSIONS_PROTECTED = "submissions_protected"
     PATH_INVALID = "path_invalid"
     MIGRATION_PENDING = "migration_pending"
     MIGRATION_FAILED = "migration_failed"

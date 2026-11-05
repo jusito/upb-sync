@@ -15,8 +15,7 @@ from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
-from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, SourceChanged
-from upb_sync_core.media.download import sha256 as file_sha256
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
@@ -51,7 +50,7 @@ def _rel(root, path) -> str:
 
 
 def _units(root, path) -> int:
-    """Length of a path below data/ or submissions/, in UTF-16 units (§5.6)."""
+    """Length of a path below data/, in UTF-16 units (§5.6)."""
     rel = Path(path).relative_to(root).parts[1:]
     return paths.units("/".join(rel))
 
@@ -368,35 +367,6 @@ def _place_announcements(u, state, stems, journal=None) -> None:
         _move(u, state, moves, journal=journal)
 
 
-# Submission folders (§7, D13, D87): only `mkdir`; existing folders keep their names
-
-def _submissions(u, state, course, semester, structure) -> None:
-    storage, root = u.storage, u.storage.root
-    m = state.manifest
-    for a in sorted((a for a in structure.activities if a.module == "assign"), key=lambda a: a.id):
-        entry = m["submissions"].get(str(a.id))
-        if entry is not None:
-            if not (root / entry["path"]).is_dir():
-                storage.submission_dir(root / entry["path"])
-            continue
-        course_rel = m["submission_courses"].get(str(course.id))
-        if course_rel is None:
-            sem_dir = root / "submissions" / paths.safe_name(semester)
-            held = {p.rpartition("/")[2] for p in m["submission_courses"].values()
-                    if p.rpartition("/")[0] == _rel(root, sem_dir)}
-            name = _name(root, sem_dir, [(course.id, paths.course_name(course.fullname, course.shortname))],
-                         held | _non_folders(sem_dir), levels_below=None)[course.id]
-            course_rel = _rel(root, sem_dir / name)
-            m["submission_courses"][str(course.id)] = course_rel
-        course_dir = root / course_rel
-        held = {e["path"].rpartition("/")[2] for e in m["submissions"].values()
-                if e["path"].rpartition("/")[0] == course_rel}
-        name = _name(root, course_dir, [(a.id, paths.safe_name(a.name))], held | _non_folders(course_dir),
-                     levels_below=None)[a.id]
-        storage.submission_dir(course_dir / name)
-        m["submissions"][str(a.id)] = {"course": course.id, "path": _rel(root, course_dir / name)}
-
-
 # Plugin areas of the own submission (plan quiz-submissions §5.1, D144); other files in my-submission/ are not own
 _OWN_COMPONENTS = frozenset({"assignsubmission_file", "assignsubmission_onlinetext"})
 
@@ -429,45 +399,6 @@ def drop_not_own_files(u, state, course_id, read) -> None:
             state.files = [f for f in state.files if f not in drop]
             status.save(u.storage, state)
         u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
-
-
-def copy_submissions(u, state, course_id) -> int:
-    """Plan quiz-submissions §5.2 (D145): every confirmed file of a submission plugin directly in `my-submission/` of
-    an assignment of the course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder
-    below submissions/, only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the
-    number of new copies."""
-    root = u.storage.root
-    added = 0
-    for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
-        activity = state.manifest["activities"].get(cmid)
-        if entry["course"] != course_id or activity is None:
-            continue
-        own = Path(activity["path"]) / MY_SUBMISSION
-        entries = [f for f in state.files if Path(f.local_path).parent == own]
-        target = root / entry["path"]
-        if not target.is_dir() or target.is_symlink():
-            continue
-        u.storage.remove_copy_leftovers(target)
-        sources = sorted((root / f.local_path, f.sha256) for f in entries if _own_source(f.source_path))
-        text = root / own / ONLINE_TEXT
-        if text.is_file() and not text.is_symlink():
-            sources.append((text, file_sha256(text)))
-        for source, digest in sources:
-            if not source.is_file() or source.is_symlink():
-                continue
-            try:
-                if u.storage.add_submission_copy(target, source.name, source, digest) is not None:
-                    added += 1
-            except SourceChanged:  # the file in data/ is not the confirmed one: no copy, retried next run
-                u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
-                            ids=[course_id, int(cmid)])
-    return added
-
-
-def _non_folders(directory) -> set[str]:
-    if not directory.is_dir():
-        return set()
-    return {p.name for p in directory.iterdir() if p.is_symlink() or not p.is_dir()}
 
 
 # Grade items (§4): every named P13 row; a value is only replaced by a value other than empty or "-"
@@ -621,7 +552,6 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         put(u.storage, path, content)
     for dir in destinations.sections.values():
         put(u.storage, dir/INSTRUCTIONS, None)  # sections get no file of their own (§6.3)
-    _submissions(u, state, course, semester, structure)
     return tuple(links), tuple(texts)
 
 

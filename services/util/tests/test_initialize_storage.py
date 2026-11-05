@@ -37,9 +37,9 @@ def test_owning_but_wrong_mode_reject(tmp_path):
     with pytest.raises(ValueError):load().initialize(p,os.getuid(),os.getgid())
 
 
-def test_only_new_submissions_root_ec9():
+def test_three_roots_without_submissions_ud9():
     module = load()
-    assert [p.name for p in module.PATHS] == ['data', 'submissions', 'logs', 'state']
+    assert [p.name for p in module.PATHS] == ['data', 'logs', 'state']
 
 
 def test_error_line_uses_english_names(capsys):

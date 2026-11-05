@@ -12,7 +12,7 @@ the new state, and then executes:
 
 Every step can be resumed after an abort. The state of a rename is found through the inode of its source
 (`lstat`), never through names; an ancestor rename in phase 2 or done makes it done (§8.3). Renames never
-replace an existing path (RENAME_NOREPLACE). `submissions/` is only read.
+replace an existing path (RENAME_NOREPLACE). A `submissions/` folder is never read or touched (D154).
 """
 
 import json
@@ -28,7 +28,7 @@ from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import paths
 from upb_sync_core.storage import lock
 from upb_sync_core.storage import state as status
-from upb_sync_core.storage.storage import DATA, STATE, SUBMISSIONS, PathInvalid, Storage
+from upb_sync_core.storage.storage import DATA, STATE, PathInvalid, Storage
 
 JOURNAL = "migration.json"
 JOURNAL_VERSION = 1
@@ -39,7 +39,6 @@ PANDA = "https://panda.uni-paderborn.de"
 _COURSE = re.compile(r"(.*)__([0-9]+)$")
 _SECTION = re.compile(r"([0-9]{2,})_(.*)__s([0-9]+)$")
 _ACTIVITY = re.compile(r"([0-9]{2,})_(.*)__m([0-9]+)$")
-_SUBMISSION = re.compile(r"(.*)__m([0-9]+)$")
 _NEWS = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})__d([0-9]+)(\.md)?$")
 _YOUTUBE = re.compile(r"youtube__([A-Za-z0-9_-]{11})\.mp4$")
 _PART = re.compile(r"([0-9a-f]{16})\.teil$")
@@ -626,30 +625,12 @@ class _Planner:
         m = self.manifest
         for rel, (kind, key) in self.owner_of.items():
             m[kind][key]["path"] = self.mapping[rel]
-        self._submissions(m)
         return {"version": status.VERSION, "files": files, "parts": parts, "courses": courses,
                 "fetches": {_fetch_key(k): _keys(v, _FETCH_FIELDS) for k, v in old.get("abrufe", {}).items()},
                 "health": old.get("health", {}), "deferred": old.get("zurueckgestellt", []),
                 "runs": [_keys(r, {"zeit": "time"}) for r in old.get("laeufe", [])], "encoding_jobs": jobs,
                 "encoding_reports": _keys(old.get("kodiermeldungen", {}), {"epoche": "epoch", "nr": "number"}),
                 "manifest": m}
-
-    def _submissions(self, m) -> None:
-        """Existing submission folders are only read into the manifest (D13, D87)."""
-        base = self.root / SUBMISSIONS
-        for semester in sorted(base.iterdir()) if base.is_dir() else ():
-            if semester.is_symlink() or not semester.is_dir():
-                continue
-            for course in sorted(semester.iterdir()):
-                c = _COURSE.fullmatch(course.name)
-                if c is None or course.is_symlink() or not course.is_dir():
-                    continue
-                m["submission_courses"].setdefault(c[2], course.relative_to(self.root).as_posix())
-                for activity in sorted(course.iterdir()):
-                    a = _SUBMISSION.fullmatch(activity.name)
-                    if a and not activity.is_symlink() and activity.is_dir():
-                        m["submissions"].setdefault(a[2], {"course": int(c[2]),
-                                                           "path": activity.relative_to(self.root).as_posix()})
 
 
 def plan(root: Path) -> Plan | None:

@@ -1,9 +1,10 @@
 """EC15: storage layout, event values and state keys stay as on dbfee4f (plan english-contracts §7, D76).
 
 Fixture runs for PANDA (test server), PAUL and Uni-Web into empty roots. The snapshot holds the sorted
-paths under data/ and under the submissions root (root name normalized), the keys and fixed values of
-every events.json and the key paths of state.json and encoding-service.json. Timestamps, hashes and other
-values are left out. `GOLDEN_WRITE=1` rewrites the snapshot; that is only allowed before the renaming.
+paths under data/, the keys and fixed values of every events.json and the key paths of state.json and
+encoding-service.json. Timestamps, hashes and other values are left out. `GOLDEN_WRITE=1` rewrites the snapshot;
+that is only allowed with a planned layout change (plan user-decisions UD16: no submissions/, `review-<k>/`, the
+review fields of D155).
 """
 
 import json
@@ -24,7 +25,6 @@ from sources.test_end_to_end_d import cli_run
 
 SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-readability.json"
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
-SUBMISSION_ROOTS = ("submissions",)
 OLD_NAMES = {"kurs.json", "aktivitaet.json", "bewertung.json", "anweisung.md", "anweisungen.md", "termine.json",
              "stundenplan.json", "ankuendigungen", "eigene_abgabe", "allgemein", "unzugeordnet", "video.mp4"}
 FIXED_EVENT_VALUES = ("attribution", "type", "source", "subsources")
@@ -56,14 +56,11 @@ def _events(path):
 
 
 def _layout(root):
-    submissions = next((root / n for n in SUBMISSION_ROOTS if (root / n).is_dir()), None)
     state_files = {name: (sorted(_key_paths(json.loads((root / "state" / name).read_text(encoding="utf-8"))))
                           if (root / "state" / name).exists() else None)
                    for name in ("state.json", "encoding-service.json")}
     return {
         "data": sorted(p.relative_to(root / "data").as_posix() for p in (root / "data").rglob("*")),
-        "submissions": sorted(p.relative_to(submissions).as_posix() for p in submissions.rglob("*"))
-        if submissions else [],
         "events": {p.relative_to(root / "data").as_posix(): _events(p)
                    for p in sorted((root / "data").rglob("events.json"))},
         "state": state_files,
@@ -71,7 +68,7 @@ def _layout(root):
 
 
 def _root_for_panda(net, root):
-    for name in ("data", "submissions", "state"):
+    for name in ("data", "state"):
         (root / name).mkdir(parents=True)
     credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
     for val in (credentials.user, credentials.user_password):
@@ -92,7 +89,7 @@ def _add_quiz_review(scenario, routes):
 
     scenario.updates[9900003] = [{"name": "attempts", "itemids": [990001]}]
     routes.get("/mod/quiz/review.php", (FIXTURES / "html/quiz_review.html").read_text(encoding="utf-8"))
-    # and a submitted assignment: my-submission/ with online-text.md and its copies below submissions/ (D145)
+    # and a submitted assignment: my-submission/ with online-text.md (no copies anywhere, D154)
     submitted = (FIXTURES / "html/assign_submitted.html").read_text(encoding="utf-8")
     dates = ("<div><strong>Geöffnet:</strong> Montag, 19. Oktober 2026, 11:00</div>\n"
              "<div><strong>Fällig:</strong> Sonntag, 8. November 2026, 23:59</div>")
@@ -133,8 +130,7 @@ def test_readable_storage_layout_platform_safe_and_stable(net, testserver, paul_
     assert snapshot == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     assert any("/announcements/" in p for p in panda["data"])
     for root in (tmp_path / "panda", tmp_path / "d" / "ablage"):
-        for base in (root / "data", root / "submissions"):
-            assert tree_problems(base) == []
+        assert tree_problems(root / "data") == [] and not (root / "submissions").exists()
         names = {p.name for p in root.rglob("*")}
         assert not names & OLD_NAMES
     assert any(e["time.kind"] == "unknown" for f in paul_uniweb["events"].values() for e in f["events"]) or \

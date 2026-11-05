@@ -1,3 +1,4 @@
+import os
 import json
 from datetime import UTC, datetime
 
@@ -158,7 +159,6 @@ def test_dry_run_no_write(panda, net, monkeypatch):
     assert exit_code(result)==0
     assert not list((u.storage.root/'data').iterdir())
     assert not list((u.storage.root/'state').iterdir())
-    assert not list((u.storage.root/'submissions').iterdir())
 
 
 def test_second_run_no_byte_and_no_mtime_changed(panda, net):
@@ -252,7 +252,7 @@ def test_pilot_without_complete_matching_census_no_course_requests(panda, net, f
 
 def _inventory(root):
     return {p.relative_to(root): (p.read_bytes(), p.stat().st_mtime_ns)
-            for name in ('data', 'state', 'submissions') for p in (root/name).rglob('*') if p.is_file()}
+            for name in ('data', 'state') for p in (root/name).rglob('*') if p.is_file()}
 
 
 def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(panda, net):
@@ -395,7 +395,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     assert any(t['id'] == 'panda:event:93008881' for t in events)
     # A fresh full run is the independent inventory/source ID check.
     control = tmp_path/'kontrolle'
-    for name in ('data','state','submissions'): (control/name).mkdir(parents=True)
+    for name in ('data','state'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
     assert exit_code(PandaSource(now=now).sync(fresh)) == 0
     control_events = json.loads((folder(fresh,'courses',980013)/'events.json').read_text())['events']
@@ -939,37 +939,6 @@ def test_without_submission_no_my_submission_folder(panda, net):
     assert (activity/'ExerciseSheet_01.docx').is_file()
 
 
-def test_submission_copies_add_only_across_runs(panda, net):
-    """QS11 (D145): after the run every confirmed own file and online-text.md is copied into the submission folder;
-    a second run adds nothing; a copy the user changed stays and the copy comes as `(2)`; a deleted copy comes back;
-    removing the course folder in data/ leaves every copy."""
-    u,r = panda
-    submitted_scenario(r)
-    for i in range(1, 7):
-        net.server.route('GET', HOST, f'/pluginfile.php/9600006/assignsubmission_file/submission_files/990501/'
-                         f'Loesung%20Teil%20{i}.pdf', body=f'Teil {i}'.encode())
-    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
-    own = folder(u,'activities',ASSIGN)/'my-submission'
-    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
-    assert {p.name: p.read_bytes() for p in target.iterdir()} == {p.name: p.read_bytes() for p in own.iterdir()}
-    assert len(list(target.iterdir())) == 8
-    metric = [z for z in net.log_lines() if z.get('metric') == 'submission_copies']
-    assert metric[-1]['value'] == 8 and metric[-1]['ids'] == [980011]
-    stamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
-    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
-    assert {p.name: p.stat().st_mtime_ns for p in target.iterdir()} == stamps
-    assert [z for z in net.log_lines() if z.get('metric') == 'submission_copies'][-1]['value'] == 0
-    (target/'Loesung Teil 1.pdf').write_bytes(b'vom Nutzer geaendert')
-    (target/'online-text.md').unlink()
-    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
-    assert (target/'Loesung Teil 1.pdf').read_bytes() == b'vom Nutzer geaendert'
-    assert (target/'Loesung Teil 1 (2).pdf').read_bytes() == b'Teil 1'
-    assert (target/'online-text.md').read_bytes() == (own/'online-text.md').read_bytes()
-    before = {p.name: p.read_bytes() for p in target.iterdir()}
-    u.storage.delete(u.storage.root/load(u.storage).manifest['courses']['980011']['path'])
-    assert {p.name: p.read_bytes() for p in target.iterdir()} == before
-
-
 def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net):
     """Code review round 1, F3: an unknown review page skips the reviews of that quiz only; the course and the
     other quiz are written, the course is incomplete with `review_unknown`, the log names [cmid, attempt]."""
@@ -996,9 +965,9 @@ def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net
     assert line['ids'] == [QUIZ, 990081] and line['level'] == 'error'
 
 
-def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_copied(panda, net):
-    """Code review round 1, F2: an attachment that a build before the D144 fix put into my-submission/ is never copied
-    to submissions/; the next run that reads the assignment page removes it from my-submission/ in data/."""
+def test_attachment_saved_into_my_submission_by_an_old_build_goes(panda, net):
+    """Code review round 1, F2: an attachment that a build before the D144 fix put into my-submission/ goes: the next
+    run that reads the assignment page removes it from my-submission/ in data/."""
     from upb_sync_core.storage.state import FileEntry, save
     import hashlib
     u,r = panda
@@ -1012,9 +981,8 @@ def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_c
                                  27, None, hashlib.sha256(stale.read_bytes()).hexdigest(),
                                  stale.relative_to(u.storage.root).as_posix()))
     save(u.storage, state)
-    target = u.storage.root/state.manifest['submissions'][str(ASSIGN)]['path']
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
-    assert not stale.exists() and not (target/'Aufgabenblatt 01.pdf').exists()
+    assert not stale.exists()
     assert (folder(u,'activities',ASSIGN)/'Aufgabenblatt 01.pdf').is_file()  # the attachment beside, as it belongs
     assert not any('introattachment' in f.source_path and '/my-submission/' in f.local_path for f in load(u.storage).files)
     assert any(z.get('step') == 'my_submission_cleanup' and z['count'] == 1 for z in net.log_lines())
@@ -1022,7 +990,7 @@ def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_c
 
 def test_own_file_named_like_an_old_attachment_gets_its_clean_name(panda, net):
     """Code review round 2, F10: the cleanup of my-submission/ runs before the downloads, so an own file with the
-    name of an old misattributed attachment gets its clean name in the same run, and only that name is copied."""
+    name of an old misattributed attachment gets its clean name in the same run."""
     from upb_sync_core.storage.state import FileEntry, save
     from helpers.panda_routes import FIXTURES
     import hashlib
@@ -1045,9 +1013,6 @@ def test_own_file_named_like_an_old_attachment_gets_its_clean_name(panda, net):
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
     assert (own/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'
     assert not [p.name for p in own.iterdir() if p.name.startswith('Loesung Teil 1~')]
-    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
-    names = sorted(p.name for p in target.iterdir() if p.name.startswith('Loesung Teil 1'))
-    assert names == ['Loesung Teil 1.pdf'] and (target/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'
 
 
 # Reload only after a change (plan user-decisions §4, D155; UD4)
@@ -1390,3 +1355,35 @@ def test_review_file_deleted_or_changed_loads_once(panda, net, local):
     count = len(net.server.requests)
     assert run(u, net, clock) == 0
     assert p12(net, count) == []
+
+
+def test_full_run_never_touches_a_leftover_submissions_folder_ud9(panda, net, monkeypatch):
+    """UD9 (D154): a leftover submissions/ with files, a read-only folder and a symlink stays byte-identical with its
+    mtimes through a full run with an own submission; no storage call names a path there; my-submission/ as before."""
+    import inspect
+    from upb_sync_core.storage.storage import Storage
+    u, r = panda
+    submitted_scenario(r)
+    old = u.storage.root/'submissions'/'WS2026-27'/'Kurs'/'Aufgabe'
+    old.mkdir(parents=True)
+    (old/'Loesung Teil 1.pdf').write_bytes(b'alte Kopie')
+    (old.parent/'gesperrt').mkdir()
+    (old/'link').symlink_to(u.storage.root/'data')
+    (old.parent/'gesperrt').chmod(0o555)
+    picture = lambda: {p: (p.lstat().st_mtime_ns, None if p.is_dir() or p.is_symlink() else p.read_bytes())
+                       for p in (u.storage.root/'submissions').rglob('*')}
+    before = picture()
+    touched = []
+    for name, function in inspect.getmembers(Storage, inspect.isfunction):
+        def spy(self, *args, _function=function, **kwargs):
+            touched.extend(a for a in args if isinstance(a, os.PathLike) and 'submissions' in os.fspath(a))
+            return _function(self, *args, **kwargs)
+        monkeypatch.setattr(Storage, name, spy)
+    try:
+        assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+        assert picture() == before and touched == []
+        own = folder(u, 'activities', ASSIGN)/'my-submission'
+        assert (own/'online-text.md').is_file() and (own/'Skizze.png').is_file()
+        assert not any(z.get('metric') == 'submission_copies' for z in net.log_lines())
+    finally:
+        (old.parent/'gesperrt').chmod(0o755)

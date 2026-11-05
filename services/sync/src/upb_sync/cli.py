@@ -35,14 +35,14 @@ from upb_sync.sources.paul import PaulSource
 from upb_sync.sources.uni_web import UniWebSource
 
 SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
-WRITABLE = ("data", "submissions", "logs", "state")
+WRITABLE = ("data", "logs", "state")
 READABLE = ("config",)
 OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
 SIGNALS = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 EPILOG = """\
 Environment:
-  SYNC_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
+  SYNC_ROOT              root with data/, logs/, state/, config/ (default: .)
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
   SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)

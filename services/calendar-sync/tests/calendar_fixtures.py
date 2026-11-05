@@ -50,8 +50,7 @@ class World:
         self.manifest = {"courses": {"72243": {"path": "data/WS2026-27/Krypto", "semester": "WS2026-27",
                                                "shortname": "K", "fullname": "Krypto",
                                                "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
-                         "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}, "submissions": {},
-                         "submission_courses": {}}
+                         "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}}
         self.inventories = {}
         self.write_state()
 

@@ -31,7 +31,7 @@ from upb_sync_core.net.transport import Transport
 from upb_sync_core.run import exit_code
 from upb_sync_core.storage.state import load
 from upb_sync_core.storage.storage import Storage
-from upb_sync.sources import panda as panda_source
+from upb_sync.sources import panda as panda_module
 from upb_sync.sources.panda import PandaSource
 
 QUIZ, ATTEMPT = 9900003, 990301
@@ -105,7 +105,7 @@ class Mock:
 
 def window(monkeypatch, injector):
     """Inject only while the media of the course load and its reviews are written (the review file phase)."""
-    process, write = panda_source.media.process, panda_source.write_reviews
+    process, write = panda_module.media.process, panda_module.write_reviews
 
     def process_injected(links, u):
         with injected(monkeypatch, injector):
@@ -115,8 +115,8 @@ def window(monkeypatch, injector):
         with injected(monkeypatch, injector):
             return write(u, drafts, confirmed)
 
-    monkeypatch.setattr(panda_source.media, 'process', process_injected)
-    monkeypatch.setattr(panda_source, 'write_reviews', write_injected)
+    monkeypatch.setattr(panda_module.media, 'process', process_injected)
+    monkeypatch.setattr(panda_module, 'write_reviews', write_injected)
 
 
 def _tmp(path: Path) -> bool:
@@ -138,7 +138,7 @@ def prepare(mock, template: Path, root: Path):
 def setup(panda, net, tmp_path):
     mock = Mock(panda, net)
     template = tmp_path / 'template'
-    for name in ('data', 'state', 'submissions'):
+    for name in ('data', 'state'):
         (template / name).mkdir(parents=True)
     mock.set('old')
     assert mock.run(template) == 0

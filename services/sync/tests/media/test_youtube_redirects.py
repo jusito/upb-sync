@@ -337,7 +337,7 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     net.server.routes[('GET','rr1---sn-test.googlevideo.com','/videoplayback')]=lambda req: Route(
         302,{'Location':'https://rr2---sn-test.googlevideo.com'+req.path+'&token='+private},b'')
     net.server.routes[('GET','rr2---sn-test.googlevideo.com','/videoplayback')]=original
-    for name in ('data','state','submissions','config'): (tmp_path/name).mkdir(exist_ok=True)
+    for name in ('data','state','config'): (tmp_path/name).mkdir(exist_ok=True)
     def credentials(path,register,**kw):
         z=Credentials('synthetic-operator-name','synthetic-operator-password')
         register.remember(z.user); register.remember(z.user_password)

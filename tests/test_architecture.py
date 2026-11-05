@@ -9,6 +9,7 @@
 """
 
 import ast
+import re
 import shutil
 from pathlib import Path
 
@@ -344,3 +345,21 @@ def test_calendar_service_import_rules_cs16():
     for package in (SYNC, ENCODE_VIDEOS, UTIL, CORE):
         for file in package.rglob("*.py"):
             assert not any(n.split(".")[0] == "upb_sync_calendar_sync" for n in imports(file.read_text(encoding="utf-8")))
+
+
+# Plan user-decisions §3.1, UD12 (D154): no code, Compose file or template knows a submissions/ root any more. Allowed
+# are the Moodle names (`assignsubmission_*`, workshop labels), plan references, the retired manifest sections and
+# the D154 explanations.
+_SUBMISSIONS_ALLOWED = re.compile(
+    r"assignsubmission|usersubmissions|submissionstatus|submissions (open|close)|quiz-submissions|RETIRED_SECTIONS|D154"
+    r"|OLD_SUBMISSIONS|check_submissions")
+
+
+def test_no_submissions_root_in_code_compose_or_templates_ud12():
+    files = [*(ROOT / "packages").glob("*/src/**/*.py"), *(ROOT / "services").glob("*/src/**/*.py"),
+             *(ROOT / "services").glob("*/scripts/*.py"), *(ROOT / "services").glob("*/compose.yaml"),
+             *(ROOT / "docs/examples").glob("*"), ROOT / "template.env"]
+    found = [f"{path.relative_to(ROOT)}:{n}" for path in files if path.is_file()
+             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if "submissions" in line.lower() and not _SUBMISSIONS_ALLOWED.search(line)]
+    assert found == []

@@ -18,7 +18,7 @@ from upb_sync_core.run import Area, AreaStatus
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (tmp_path / name).mkdir()
     monkeypatch.setenv("SYNC_ROOT", str(tmp_path))
     monkeypatch.setenv("SYNC_CREDENTIALS_FILE", "/dev/null")
@@ -154,7 +154,7 @@ def test_dry_run_writes_nothing(root, monkeypatch):
     assert (root / "state" / ".storage.lock").read_bytes() == b""
 
 
-@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state", "config"])
+@pytest.mark.parametrize("name", ["data", "logs", "state", "config"])
 def test_missing_directory_is_preparation_error_4(root, capsys, name):
     (root / name).rmdir()
     assert cli.main(["--source", "uni-web"]) == 4
@@ -164,7 +164,7 @@ def test_missing_directory_is_preparation_error_4(root, capsys, name):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignoriert Dateirechte")
-@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state"])
+@pytest.mark.parametrize("name", ["data", "logs", "state"])
 def test_not_writable_directory_is_preparation_error_4(root, capsys, name):
     (root / name).chmod(0o555)
     try:
@@ -675,3 +675,42 @@ def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
     path = root / 'state' / 'state.json'
     runs = json.loads(path.read_text(encoding='utf-8'))['runs'] if path.exists() else []
     assert [r['scope'] for r in runs] == ([scope] if scope else [])
+
+
+# No submissions/ (plan user-decisions §3, D154; UD9)
+
+def test_writable_roots_without_submissions_ud9():
+    assert cli.WRITABLE == ("data", "logs", "state")
+    assert "submissions" not in cli.EPILOG
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_root_with_or_without_submissions_runs_alike_ud9(root, monkeypatch, present):
+    """A root without submissions/ is no error; one with a leftover submissions/ (files, a read-only folder, a
+    symlink) runs the same and the tree there stays byte-identical with its mtimes, never touched."""
+    import shutil
+    shutil.rmtree(root / "submissions", ignore_errors=True)
+    if present:
+        old = root / "submissions" / "WS2026-27" / "Kurs" / "Aufgabe"
+        old.mkdir(parents=True)
+        (old / "Loesung.pdf").write_bytes(b"Kopie")
+        (old.parent / "gesperrt").mkdir()
+        (old.parent / "gesperrt").chmod(0o555)
+        (old / "link").symlink_to(root / "data")
+    before = {p: (p.lstat().st_mtime_ns, None if p.is_dir() or p.is_symlink() else p.read_bytes())
+              for p in (root / "submissions").rglob("*")} if present else {}
+
+    def writes(environment):
+        environment.storage.write(environment.storage.root / "data" / "x.txt", b"x")
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    _set_source(monkeypatch, writes)
+    try:
+        assert cli.main(["--source", "uni-web"]) == 0
+        after = {p: (p.lstat().st_mtime_ns, None if p.is_dir() or p.is_symlink() else p.read_bytes())
+                 for p in (root / "submissions").rglob("*")} if present else {}
+        assert after == before
+        assert not any(z.get("error") for z in _log(root))
+    finally:
+        if present:
+            (root / "submissions" / "WS2026-27" / "Kurs" / "gesperrt").chmod(0o755)

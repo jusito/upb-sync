@@ -28,7 +28,7 @@ sys.exit(main())
 
 def cli_run(tmp_path,testserver,source,dry=False,credentials=None):
     root=tmp_path/'ablage'
-    for n in ('data','state','config','submissions','logs'):(root/n).mkdir(parents=True,exist_ok=True)
+    for n in ('data','state','config','logs'):(root/n).mkdir(parents=True,exist_ok=True)
     (root/'config/deadline-rules.yaml').write_bytes(DEADLINE_RULES.read_bytes())
     for path,name in [('/zv/3-3/studienorganisation/termine/','termine.html'),('/studium/paul-info/fristen-und-termine','fristen.html')]:testserver.route('GET','www.uni-paderborn.de',path,body=(F/'uniweb'/name).read_bytes())
     credentials=credentials or (secrets.token_urlsafe(24),secrets.token_urlsafe(24))

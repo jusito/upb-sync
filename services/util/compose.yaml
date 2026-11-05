@@ -67,9 +67,6 @@ services:
         source: data
         target: /srv/upb-sync/data
       - type: volume
-        source: submissions
-        target: /srv/upb-sync/submissions
-      - type: volume
         source: logs
         target: /srv/upb-sync/logs
       - type: volume
@@ -78,6 +75,5 @@ services:
 
 volumes:
   data:
-  submissions:
   logs:
   state:

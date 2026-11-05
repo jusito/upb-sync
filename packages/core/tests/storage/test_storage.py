@@ -8,7 +8,7 @@ import secrets
 
 import pytest
 
-from upb_sync_core.storage.storage import Storage, SubmissionsProtected, PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import Storage, PathInvalid, SecretInOutput
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import MAX_PENDING, SecretInStream, SecretRegister
@@ -21,7 +21,7 @@ def register():
 
 @pytest.fixture
 def root(tmp_path):
-    for name in ("data", "submissions", "state", "logs"):
+    for name in ("data", "state", "logs"):
         (tmp_path / name).mkdir()
     return tmp_path
 
@@ -36,17 +36,6 @@ def log(root, register):
 @pytest.fixture
 def storage(root, register, log):
     return Storage(root, register, log)
-
-
-def _tree(path):
-    h = hashlib.sha256()
-    for root, dir, files in sorted(os.walk(path)):
-        dir.sort()
-        h.update(os.path.relpath(root, path).encode())
-        for d in sorted(files):
-            h.update(d.encode())
-            h.update((os.path.join(root, d) and open(os.path.join(root, d), "rb").read()))
-    return h.hexdigest()
 
 
 def _no_temp(root):
@@ -179,43 +168,15 @@ def test_rename_moves_and_never_replaces(storage, root, monkeypatch):
 
 
 def test_rename_and_mkdir_not_outside_data_and_state(storage, root):
-    (root / "submissions" / "a").mkdir()
-    with pytest.raises(SubmissionsProtected):
+    (root / "submissions" / "a").mkdir(parents=True)
+    with pytest.raises(PathInvalid):
         storage.move(root / "submissions" / "a", root / "submissions" / "b")
-    with pytest.raises(SubmissionsProtected):
+    with pytest.raises(PathInvalid):
         storage.move(root / "data" / "x", root / "submissions" / "x")
-    with pytest.raises(SubmissionsProtected):
+    with pytest.raises(PathInvalid):
         storage.create_folder(root / "submissions" / "x")
     with pytest.raises(PathInvalid):
         storage.create_folder(root / "logs" / "x")
-
-
-def test_submission_dir_and_protection(storage, root):
-    """RD22: below submissions/ only `mkdir`; everything else raises SubmissionsProtected."""
-    submissions = root / "submissions"
-    dir = submissions / "WS2026-27" / "Analysis" / "Blatt 1"
-    assert storage.submission_dir(dir) == dir
-    assert dir.is_dir()
-    (dir / "meine_loesung.pdf").write_bytes(b"eigene Arbeit")  # by the user
-    before = _tree(submissions)
-    assert storage.submission_dir(dir) == dir
-    for attempt in (
-        lambda: storage.write(dir / "meine_loesung.pdf", b"x"),
-        lambda: storage.write(dir / "neu.txt", b"x"),
-        lambda: storage.write_stream(dir / "neu.bin", iter([b"x"])),
-        lambda: storage.delete(dir / "meine_loesung.pdf"),
-        lambda: storage.delete(dir),
-        lambda: storage.move(dir, submissions / "WS2026-27" / "Analysis" / "Umbenannt"),
-        lambda: storage.move(dir / "meine_loesung.pdf", root / "data" / "x.pdf"),
-    ):
-        with pytest.raises(SubmissionsProtected):
-            attempt()
-    assert _tree(submissions) == before
-    with pytest.raises(PathInvalid):
-        storage.submission_dir(root / "data" / "x")
-    (submissions / "datei").write_bytes(b"x")
-    with pytest.raises(PathInvalid):
-        storage.submission_dir(submissions / "datei" / "unter")
 
 
 def test_dry_run_writes_nothing(root, register, log):
@@ -225,11 +186,9 @@ def test_dry_run_writes_nothing(root, register, log):
     (root / "data" / "alt").mkdir()
     storage.move(root / "data" / "alt", root / "data" / "neu")
     storage.create_folder(root / "data" / "m")
-    storage.submission_dir(root / "submissions" / "WS2026-27" / "K" / "A")
     storage.delete(root / "data" / "alt")
-    assert [o for o, _ in storage.planned] == ["write", "write", "rename", "mkdir", "submission-dir", "delete"]
+    assert [o for o, _ in storage.planned] == ["write", "write", "rename", "mkdir", "delete"]
     assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
-    assert list((root / "submissions").iterdir()) == []
 
 
 def test_write_json_checks_values_before_the_serialization(storage, root, register):
@@ -364,3 +323,23 @@ def test_legacy_output_exception_and_unknown_diagnosis(comparison):
     assert exc.comparison is None
     assert exc.args == ()
     assert "synthetic-private" not in repr(exc)
+
+
+def test_no_write_path_below_submissions_ud12(storage, root):
+    """UD12 (D154): below <root>/submissions every write path is PathInvalid like any foreign path; the storage has no
+    submission operations any more."""
+    old = root / "submissions"
+    old.mkdir(exist_ok=True)
+    (old / "a").mkdir()
+    (old / "a" / "f.txt").write_bytes(b"x")
+    for call in (lambda: storage.put(old / "a" / "g.txt", b"y"), lambda: storage.put(old / "a" / "f.txt", None),
+                 lambda: storage.move(old / "a", old / "b"), lambda: storage.move(root / "data" / "x", old / "x"),
+                 lambda: storage.create_folder(old / "x"), lambda: storage.delete(old / "a"),
+                 lambda: storage.write(old / "w.txt", b"w"), lambda: storage.delete_file(old / "a" / "f.txt")):
+        with pytest.raises(PathInvalid):
+            call()
+    assert (old / "a" / "f.txt").read_bytes() == b"x" and sorted(p.name for p in old.iterdir()) == ["a"]
+    for name in ("submission_dir", "add_submission_copy", "remove_copy_leftovers"):
+        assert not hasattr(Storage, name)
+    import upb_sync_core.storage.storage as module
+    assert not hasattr(module, "SUBMISSIONS") and not hasattr(module, "SubmissionsProtected")

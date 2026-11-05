@@ -75,10 +75,10 @@ def test_layout_without_ids_manifest_and_idempotence(panda):
                                       'url': 'https://panda.uni-paderborn.de/course/view.php?id=980011'}
     assert m['sections']['970001']['path'] == f'data/{SEM}/Kurs/01 Abschnitt'
     assert m['activities']['9900001']['module'] == 'assign' and '9900002' not in m['activities']
-    assert m['submissions']['9900001'] == {'course': 980011, 'path': f'submissions/{SEM}/Kurs/Aufgabe'}
-    for kind in ('courses', 'sections', 'activities', 'submissions'):
+    assert 'submissions' not in m and not (root / 'submissions').exists()  # D154
+    for kind in ('courses', 'sections', 'activities'):
         assert all((root / e['path']).is_dir() for e in m[kind].values())
-    assert tree_problems(root / 'data') == [] and tree_problems(root / 'submissions') == []
+    assert tree_problems(root / 'data') == []
     before, state_bytes = tree(root / 'data'), (root / 'state/state.json').read_bytes()
     mtimes = {f: f.stat().st_mtime_ns for f in (root / 'data').rglob('*') if f.is_file()}
     run(u, status.load(u.storage), structure())
@@ -105,7 +105,6 @@ def test_rename_through_manifest_keeps_files_and_paths(panda):
         'audio': None, 'duration': None, 'course': 980011, 'cmid': 9900001, 'since': '2026-11-03T09:00:00.000000Z',
         'copies': [{'target': rel, 'course': 980011, 'cmid': 9900001},
                    {'target': 'data/anderer/x.mp4', 'course': 1, 'cmid': None}]}
-    submissions = tree(root / 'submissions')
     s = structure('Umbenannt', reordered=True, extra=[{'id': '9900003', 'name': 'Neu', 'module': 'page',
                                                       'sectionid': '970001', 'uservisible': True}])
     p2, _ = run(u, state, s, semester='SS2027')
@@ -116,7 +115,6 @@ def test_rename_through_manifest_keeps_files_and_paths(panda):
     assert [c['target'] for c in state.encoding_jobs['a' * 16]['copies']] == [new.relative_to(root).as_posix(),
                                                                              'data/anderer/x.mp4']
     assert state.manifest['activities']['9900001']['path'] == 'data/SS2027/Kurs/01 Umbenannt/03 Aufgabe'
-    assert tree(root / 'submissions') == submissions  # D13: nothing renamed below submissions/
 
 
 def test_swap_of_same_named_activities_and_resume_after_abort(panda):
@@ -202,39 +200,6 @@ def test_without_state_adopts_deterministic_tree(panda):
     assert state.manifest['activities']['9900001']['path'] == p.activities[9900001].relative_to(root).as_posix()
 
 
-def test_submission_folders(panda):
-    """RD22: new assign without ID; existing folder in the manifest stays; same-named user folder adopted,
-    same-named file → ` (2)`; second assignment of the same name → ` (2)`; old course folder keeps new ones."""
-    u, _ = panda
-    root = u.storage.root
-    sub = root / 'submissions' / SEM
-    (sub / 'Kurs').mkdir(parents=True)
-    (sub / 'Kurs' / 'Aufgabe').mkdir()
-    (sub / 'Kurs' / 'Aufgabe' / 'eigen.pdf').write_bytes(b'x')
-    (sub / 'Kurs' / 'Blatt').write_bytes(b'Datei')
-    extra = [{'id': '9900005', 'name': 'Blatt', 'module': 'assign', 'sectionid': '970001', 'uservisible': True},
-             {'id': '9900006', 'name': 'Aufgabe', 'module': 'assign', 'sectionid': '970001', 'uservisible': True}]
-    state = State()
-    run(u, state, structure(extra=extra))
-    m = state.manifest['submissions']
-    assert m['9900001']['path'] == f'submissions/{SEM}/Kurs/Aufgabe'
-    assert m['9900005']['path'] == f'submissions/{SEM}/Kurs/Blatt (2)'
-    assert m['9900006']['path'] == f'submissions/{SEM}/Kurs/Aufgabe (2)'
-    assert (sub / 'Kurs' / 'Aufgabe' / 'eigen.pdf').read_bytes() == b'x'
-    assert state.manifest['submission_courses']['980011'] == f'submissions/{SEM}/Kurs'
-    # an old course folder from the migration keeps receiving new activities
-    state.manifest['submission_courses']['980011'] = f'submissions/{SEM}/Kurs__980011'
-    (sub / 'Kurs__980011').mkdir()
-    extra.append({'id': '9900007', 'name': 'Neu', 'module': 'assign', 'sectionid': '970001', 'uservisible': True})
-    run(u, state, structure(extra=extra))
-    assert m['9900007']['path'] == f'submissions/{SEM}/Kurs__980011/Neu'
-    assert m['9900001']['path'] == f'submissions/{SEM}/Kurs/Aufgabe'
-    # deleted by the user → created again in the same place
-    (sub / 'Kurs' / 'Blatt (2)').rmdir()
-    run(u, state, structure(extra=extra))
-    assert (sub / 'Kurs' / 'Blatt (2)').is_dir()
-
-
 def test_secret_in_names_and_texts_never_written(panda):
     """RD25: secret in an activity name, an announcement subject, grade feedback or a section text."""
     u, _ = panda
@@ -314,7 +279,6 @@ def test_dry_run_writes_nothing(panda):
     u.dry_run = u.storage.dry_run = True
     run(u, State(), structure(), soup=BeautifulSoup('', 'html.parser'), pages={})
     assert not list((u.storage.root / 'data').iterdir())
-    assert not list((u.storage.root / 'submissions').iterdir())
     assert u.storage.planned
 
 

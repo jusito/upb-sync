@@ -26,7 +26,7 @@ NAMES = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 @pytest.fixture
 def root(tmp_path):
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (tmp_path / name).mkdir()
     (tmp_path / "data/kurs").mkdir()
     (tmp_path / "data/kurs/Blatt 1.pdf").write_bytes(OLD)

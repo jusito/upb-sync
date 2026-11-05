@@ -13,7 +13,7 @@ from upb_sync_core.storage.storage import Storage
 
 @pytest.fixture
 def storage(tmp_path):
-    for name in ("data", "submissions", "state", "logs"):
+    for name in ("data", "state", "logs"):
         (tmp_path / name).mkdir()
     register = SecretRegister()
     log = Log.open_in(tmp_path / "logs", register, strict=True, stderr=io.StringIO())
@@ -40,9 +40,6 @@ def example():
                         "name": "CSR CTF", "values": {"grade": "4,00", "range": "0–5"}, "feedback": "<p>gut</p>"},
         "cm-3516727": {"kind": "item", "parent": None, "position": 0, "name": "Exercise 01", "cmid": 3516727,
                        "values": {"grade": "8,50"}}}
-    m["submissions"]["3516727"] = {"course": 72243,
-                                   "path": "submissions/WS2026-27/Real World Crypto Engineering/Exercise 01"}
-    m["submission_courses"]["72243"] = "submissions/WS2026-27/Real World Crypto Engineering"
     m["activities"]["3516728"] = {"course": 72243, "section": 869334, "position": 6, "name": "Test 01",
                                   "module": "quiz", "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516728",
                                   "path": course + "/02 03 TLS/06 Test 01"}
@@ -55,8 +52,7 @@ def test_schema_roundtrip_in_state(storage):
     s = state.State(manifest=example())
     state.save(storage, s)
     raw = json.loads((storage.root / "state/state.json").read_text())
-    assert set(raw["manifest"]) == {"courses", "sections", "activities", "announcements", "grade_items",
-                                    "submissions", "submission_courses", "reviews"}
+    assert set(raw["manifest"]) == {"courses", "sections", "activities", "announcements", "grade_items", "reviews"}
     assert raw["version"] == 2
     assert state.load(storage).manifest == example()
 
@@ -81,7 +77,7 @@ def test_state_without_reviews_is_read_as_empty(storage):
     lambda m: m["activities"]["3516727"].update(status={"a": 1}),
     lambda m: m["grade_items"]["72243"].update({"row-1": {}}),
     lambda m: m["grade_items"]["72243"]["item-501234"].update(kind="other"),
-    lambda m: m["submissions"]["3516727"].update(path="data/x"),
+    lambda m: m.update(submissions={}),
     lambda m: m["announcements"]["123456"].update(date="28.10.2026"),
     lambda m: m["reviews"]["4959675"].update(fremd=1),
     lambda m: m["reviews"]["4959675"].pop("cmid"),
@@ -120,7 +116,6 @@ def test_carry_moves_every_path_below(storage):
     assert s.parts["a" * 16]["target"] == "data/SS2027/RWCE/02 03 TLS/v.mp4"
     assert [c["target"] for c in s.encoding_jobs["a" * 16]["copies"]] == [
         "data/SS2027/RWCE/x.mp4", "data/WS2026-27/Real World Crypto Engineering 2/x.mp4"]
-    assert s.manifest["submission_courses"]["72243"].startswith("submissions/")
     assert s.manifest["reviews"]["4959675"]["path"] == "data/SS2027/RWCE/02 03 TLS/06 Test 01/review-2.md"
 
 
@@ -151,3 +146,20 @@ def test_review_fields_invalid(storage, change):
     m["reviews"]["4959675"].update({**REVIEW_FIELDS, **change})
     with pytest.raises(ValueError):
         manifest.check(m)
+
+
+def test_retired_submission_sections_are_dropped_ud10(storage):
+    """UD10 (D154): a state.json with `submissions`/`submission_courses` loads; the next save writes it without them;
+    the check stays strict."""
+    m = example()
+    m["submissions"] = {"3516727": {"course": 72243, "path": "submissions/WS2026-27/X/Exercise 01"}}
+    m["submission_courses"] = {"72243": "submissions/WS2026-27/X"}
+    (storage.root / "state/state.json").write_text(json.dumps({"version": 2, "manifest": m}))
+    loaded = state.load(storage)
+    assert "submissions" not in loaded.manifest and "submission_courses" not in loaded.manifest
+    state.save(storage, loaded)
+    raw = json.loads((storage.root / "state/state.json").read_text())
+    assert set(raw["manifest"]) == set(manifest.SECTIONS) and "submissions" not in raw["manifest"]
+    assert raw["version"] == 2
+    with pytest.raises(ValueError):
+        manifest.check({**loaded.manifest, "submissions": {}})

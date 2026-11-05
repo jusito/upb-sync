@@ -290,8 +290,7 @@ def seed_payload() -> dict:
     manifest = {"courses": {"72243": {"path": "data/WS2026-27/Krypto Grundlagen", "semester": "WS2026-27",
                                       "shortname": "L.1", "fullname": "Krypto Grundlagen",
                                       "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
-                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}, "submissions": {},
-                "submission_courses": {}}
+                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}}
     course = [
         event(1, "Übung 1, Abgabe", {"kind": "time-point", "start": "2026-11-20T23:59:00+01:00"}),
         event(2, "Vorlesung", {"kind": "time-point", "start": "2026-11-23T10:00:00+01:00",

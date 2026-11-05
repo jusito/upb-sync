@@ -1,7 +1,7 @@
 """CS19 (plan calendar-sync §3a; D114): no value from the environment appears in any output of any entry point.
 
 Every variable of plan §3b gets an unmistakable synthetic value where it is freely choosable (hosts, paths,
-user names, both passwords). Each entry point runs as a subprocess; logs/, state/, data/, submissions/, stdout
+user names, both passwords). Each entry point runs as a subprocess; logs/, state/, data/, stdout
 and stderr are scanned for the values raw, Base64, hex and URL-encoded (helpers.secret_scan).
 """
 
@@ -37,7 +37,7 @@ VARIANTS = set().union(*(_variants(v) for v in FINDINGS))
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "root"
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (root / name).mkdir(parents=True)
     return root
 

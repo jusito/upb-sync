@@ -17,7 +17,7 @@ from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, drop_not_own_files, paths_for,
+from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, paths_for,
                                             review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
@@ -241,9 +241,6 @@ class PandaSource:
         write_reviews(u, drafts, result.files)  # after the downloads: links to the files of this run (D156)
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
-        if any(a.module == 'assign' for a in structure.activities):  # after the downloads are confirmed (D145)
-            copies = copy_submissions(u, status.load(u.storage) if not u.dry_run else state, course.id)
-            u.log.event(level='info', source='panda', metric='submission_copies', value=copies, ids=[course.id])
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
         code = code or review_error
