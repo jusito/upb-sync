@@ -50,7 +50,9 @@ einer Zeile `[validate-env] ERROR <VARIABLE>: <Regel>` in `docker compose logs v
 Verbindlich sind [Spec](docs/spec.md) und [Request-Policy](docs/request-policy.md).
 A–E und F-Vorbereitung sind gegen lokale Fixtures/Loopback-Mocks geprüft. Liveabgleich,
 Geräteprüfung sowie der größere Lauf bleiben dem konkreten F-Liveauftrag vorbehalten.
-Quiz-/Review- und Workshopseiten bleiben gesperrt. Health-, Löschsteuerung und Zeitplan
+Testseiten (`mod/quiz/view.php`, Versuchsseiten) und Workshopseiten bleiben gesperrt; Test-Reviews lädt der Sync
+nur über `mod/quiz/review.php` für Versuche aus `core_course_check_updates` (P12, siehe „Test-Reviews und eigene
+Abgaben“). Health-, Löschsteuerung und Zeitplan
 folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nicht gelöscht.
 
 ## Betrieb im Detail
@@ -562,14 +564,16 @@ Review bleibt. Eine unbekannte Seite meldet `review_unknown` (Kurs unvollständi
 `review-<k>.md` im Aktivitätsordner. Die Datei enthält Zusammenfassung, Fragen, eigene Antworten (☑/☐), Punkte,
 Feedback und richtige Antworten, soweit PANDA sie zeigt. Bilder und Videos erscheinen nur als Link. `k` richtet
 sich nach der Reihenfolge der Versuche und bleibt danach fest. Jeder Abruf erzeugt in PANDA einen Logeintrag
-„Versuch überprüft“, den Lehrende sehen können.
+„Versuch überprüft“ (`attempt_reviewed`), den Lehrende sehen können: je Versuch und je Lauf einer (D142, provisorisch).
 
 **Eigene Abgabe (D144):** `my-submission/` enthält nur die eigenen Dateien der Abgabe und den Online-Text als
-`online-text.md`, nie Aufgabenanhänge oder Abgabekommentare.
+`online-text.md`, nie Aufgabenanhänge oder Abgabekommentare. Ein Anhang, den eine ältere Version dort ablegte,
+verschwindet beim nächsten Lauf, der die Aufgabenseite liest (`step=my_submission_cleanup`).
 
 **Kopie nach `submissions/` (D145):** Nach jedem Lauf kopiert der Sync jede bestätigte Datei aus `my-submission/`
 und `online-text.md` in den Abgabeordner der Aktivität. Er überschreibt, verschiebt und löscht dort nie etwas.
-Gibt es den Namen schon:
+Gibt es den Namen schon, auch nur in anderer Groß- und Kleinschreibung (`LÖSUNG.PDF` belegt `Lösung.pdf`, D150,
+provisorisch):
 
 - mit gleichem Inhalt: Es passiert nichts.
 - mit anderem Inhalt: Die Kopie heißt `<name> (2)`, `(3)` usw.
@@ -590,6 +594,10 @@ Agenten führen diese Prüfungen nicht aus; sie brauchen echte Zugangsdaten. Kur
    Versuch auch die verbleibende Zeit.
 2. **L1, Kurs mit beendetem Test** (z. B. RWCE 72243):
 
+   > **Sichtbar für Lehrende:** Jeder Lauf lädt jedes Review neu (D142, provisorisch). Das hinterlässt in PANDA je
+   > Versuch und je Lauf einen Logeintrag `attempt_reviewed`, den Lehrende in Logs und Berichten sehen; L1 ist der
+   > erste solche Lauf, jeder spätere Lauf fügt weitere hinzu.
+
    ```sh
    docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 72243
    docker compose run --rm --no-deps --entrypoint sh sync -c \
@@ -605,7 +613,15 @@ Agenten führen diese Prüfungen nicht aus; sie brauchen echte Zugangsdaten. Kur
      `summary.php` oder `view.php` des Tests wäre dort abgelehnt und gemeldet.
    - Ein offener Versuch erscheint als `"step": "quiz_review"` mit `"comparison": "attempt_open"` und erhält
      kein Review.
-3. **L2, Kurs mit abgegebener, noch nicht bewerteter Aufgabe:** derselbe Lauf für diesen Kurs. Erwartet:
+3. **L2, Kurs mit abgegebener, noch nicht bewerteter Aufgabe:** derselbe Lauf für diesen Kurs.
+
+   > **Achtung, nicht umkehrbar:** Mit L2 schreibt der Sync zum ersten Mal Kopien nach `submissions/` (D145,
+   > D150, beide provisorisch). Der Sync löscht und ändert dort nie etwas; einmal angelegte Kopien entfernt nur der
+   > Nutzer selbst. L2 daher erst nach der Bestätigung von D145 und D150 durch den Nutzer ausführen. Das gilt
+   > für jeden PANDA-Lauf dieser Version, also auch für L1 oder einen regulären Lauf, sobald ein Kurs eine
+   > abgegebene Aufgabe hat.
+
+   Erwartet:
    - `my-submission/` der Aufgabe enthält nur die eigenen Dateien, `online-text.md` bei einer Online-Abgabe,
      keinen Aufgabenanhang.
    - Jede dieser Dateien liegt zusätzlich in

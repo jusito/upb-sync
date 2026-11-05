@@ -220,7 +220,7 @@ def test_quiz_submission_values_fit_the_allowlist():
     for value in ("attempt_open", "review_not_allowed", "redirect", "attempts_skipped", "attempts_none",
                   "attempts_unknown", "source_changed"):
         assert CHECKER["comparison"](value), value
-    for value in ("quiz_review", "submission_copy"):
+    for value in ("quiz_review", "submission_copy", "my_submission_cleanup"):
         assert CHECKER["step"](value), value
     for value in ("reviews_written", "submission_copies"):
         assert CHECKER["metric"](value), value

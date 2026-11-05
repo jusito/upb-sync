@@ -130,7 +130,10 @@ Exporte bleiben dann (D40).
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
   und eigene Abgabe (`my-submission/`). Die eigene Abgabe kommt nur aus den Plugin-Feldern der Abgabetabelle,
   Dateien und Online-Text (`my-submission/online-text.md`) jeweils aus der Vollfassung, die schon auf derselben
-  Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Danach kommen Bewertung und Feedback-Text nur aus der
+  Seite steht; Aufgabenanhänge und Abgabekommentare gehören nicht dazu (Nachtrag 2026-11-04, D144). Eine Datei in
+  `my-submission/`, die aus keinem Abgabe-Plugin stammt (ein Aufgabenanhang, den ein Build vor D144 dort ablegte),
+  entfernt der nächste Lauf, der die Aufgabenseite vollständig liest, aus `data/` (Garantien 4 und 5); nach
+  `submissions/` kommt sie nie. Danach kommen Bewertung und Feedback-Text nur aus der
   Bewertungsübersicht `grade/report/user/index.php?id=<course>` (Bewertung im Manifest, sichtbar in
   `instructions.md` und `grades.md`; Feedback in `feedback.md`, §4), die veraltete Endnoten neu berechnen darf (D43). Kein korrigiertes PDF,
   keine Feedback-Dateien. **Sicherung (Nachtrag 2026-11-04, D145; Vertragsänderung zu §4):** Jede bestätigte
@@ -209,10 +212,12 @@ logs/  state/                               state/state.json mit Manifest
   Nichts unter `submissions/` wird je umbenannt, überschrieben oder gelöscht, auch nicht mit dem Kurs (D13);
   einzige Ausnahme sind eigene Reste `.tmp-copy-*` (D145, unten).
   **Nachtrag 2026-11-04 (D145, Vertragsänderung; provisorisch):** Der Lauf legt dort Ordner und neue Dateien an,
-  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität kommt als Kopie in ihren Abgabeordner
-  (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256, geschieht nichts;
-  hat sie anderen Inhalt, nimmt die Kopie den ersten freien Namen `<stamm> (2)<endung>`, `(3)` …, sonst den
-  Namen selbst. Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
+  sonst nichts. Jede bestätigte Datei aus `my-submission/` der Aktivität, die aus einem Abgabe-Plugin stammt
+  (`assignsubmission_file`, `assignsubmission_onlinetext`), und `online-text.md` kommen als Kopie in ihren
+  Abgabeordner (`manifest.submissions.<cmid>`): Gibt es dort eine Datei gleichen Namens mit gleichem SHA-256,
+  geschieht nichts; hat sie anderen Inhalt oder ist der Name anders belegt, nimmt die Kopie den ersten freien
+  Namen `<stamm> (2)<endung>`, `(3)` …, sonst den Namen selbst. „Gleicher Name“ heißt gleich nach NFC und ohne
+  Unterscheidung von Groß- und Kleinschreibung, wie bei Geschwistern in `data/` (D150, provisorisch). Geschrieben wird über eine temporäre Datei im selben Ordner und ein Umbenennen, das nie ersetzt;
   Namen und Pfadlänge nach D81 und D90. Ohne Eintrag `manifest.submissions.<cmid>` wird nichts kopiert. Löscht
   der Nutzer eine Kopie, legt jeder spätere Lauf sie neu an, solange `my-submission/` sie noch hat; ändert er sie,
   kommt die Kopie als `(2)` dazu. Einzige Löschung unter `submissions/`: eigene Reste `.tmp-copy-*` eines
