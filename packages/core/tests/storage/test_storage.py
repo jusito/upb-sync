@@ -331,3 +331,53 @@ def test_no_write_path_below_submissions_ud12(storage, root):
         assert not hasattr(Storage, name)
     import upb_sync_core.storage.storage as module
     assert not hasattr(module, "SUBMISSIONS") and not hasattr(module, "SubmissionsProtected")
+
+
+# Leftovers `.tmp-<8 hex>` of write_stream in data/ (plan user-decisions §6b, D159 d; UD20)
+
+def test_temp_leftovers_in_data_go_everything_else_stays_ud20(storage, root, tmp_path):
+    folder = root / "data" / "WS2026-27" / "Kurs" / "01 Abschnitt"
+    folder.mkdir(parents=True)
+    (folder / ".tmp-0123abcd").write_bytes(b"halb")
+    (root / "data" / ".tmp-fedcba98").write_bytes(b"")
+    keep = {".tmp-move-1": b"m", ".tmp-abc": b"a", "x.tmp-0123abcd": b"x", ".tmp-0123ABCD": b"G",
+            ".tmp-0123abcde": b"9", ".tmp-0123abcd.pdf": b"p"}
+    for name, payload in keep.items():
+        (folder / name).write_bytes(payload)
+    (folder / ".tmp-11111111").mkdir()
+    ((folder / ".tmp-11111111") / "inhalt").write_bytes(b"i")
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"Ziel")
+    (folder / ".tmp-22222222").symlink_to(outside)
+    (root / "data" / ".stignore").write_bytes(b"(?d).tmp-*\n")
+    assert storage.remove_temp_leftovers() == 2
+    assert not (folder / ".tmp-0123abcd").exists() and not (root / "data" / ".tmp-fedcba98").exists()
+    assert {n: (folder / n).read_bytes() for n in keep} == keep
+    assert (folder / ".tmp-11111111" / "inhalt").read_bytes() == b"i"
+    assert (folder / ".tmp-22222222").is_symlink() and outside.read_bytes() == b"Ziel"
+    assert (root / "data" / ".stignore").read_bytes() == b"(?d).tmp-*\n"
+
+
+def test_temp_leftover_removal_error_is_a_warning_and_goes_on_ud20(storage, root, monkeypatch, log):
+    for name in (".tmp-0123abcd", ".tmp-0123abce"):
+        (root / "data" / name).write_bytes(b"x")
+    from upb_sync_core.storage import storage as module
+    unlink = os.unlink
+
+    def failing(path, *a, **kw):
+        if str(path).endswith(".tmp-0123abcd"):
+            raise PermissionError(13, "denied")
+        return unlink(path, *a, **kw)
+
+    monkeypatch.setattr(module.os, "unlink", failing)
+    assert storage.remove_temp_leftovers() == 1
+    assert (root / "data" / ".tmp-0123abcd").exists() and not (root / "data" / ".tmp-0123abce").exists()
+
+
+def test_temp_leftovers_never_follow_a_symlinked_folder_ud20(storage, root, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".tmp-0123abcd").write_bytes(b"fremd")
+    (root / "data" / "link").symlink_to(elsewhere)
+    assert storage.remove_temp_leftovers() == 0
+    assert (elsewhere / ".tmp-0123abcd").read_bytes() == b"fremd"

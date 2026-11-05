@@ -196,7 +196,7 @@ def test_f_child_goes_through_ram_check_before_requests(facade):
     p.chmod(0o755)
     result = subprocess.run([os.sys.executable, str(facade/'scripts/runtime/live_check.py'),
         '--source','panda','--course','980011'], capture_output=True, text=True, timeout=10,
-        env={**os.environ, 'PATH':str(facade/'bin')+os.pathsep+os.environ['PATH'], 'VIDEO_MAX_MIB':'invalid'})
+        env={**os.environ, 'PATH':str(facade/'bin')+os.pathsep+os.environ['PATH'], 'SYNC_UID':'0'})
     assert result.returncode == 4
     assert json.loads(result.stdout)['complete'] is False
     assert not (facade/'aufrufe.json').exists()

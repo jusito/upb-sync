@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import threading
 from contextlib import contextmanager
@@ -396,7 +397,7 @@ def root_main(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.parametrize("case", ["argument", "speicher_text", "speicher_null", "logs_fehlt", "state_ro",
+@pytest.mark.parametrize("case", ["argument", "logs_fehlt", "state_ro",
                                   "sperre_symlink", "stand_verzeichnis", "stand_symlink"])
 def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case):
     argv = []
@@ -409,10 +410,6 @@ def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case)
         (root_main / "state/encoding-service.json").symlink_to(root_main / "fremd")
     elif case == "argument":
         argv = ["irgendwas"]
-    elif case == "speicher_text":
-        monkeypatch.setenv("VIDEO_MAX_MIB", "viel")
-    elif case == "speicher_null":
-        monkeypatch.setenv("VIDEO_MAX_MIB", "0")
     elif case == "logs_fehlt":
         (root_main / "logs").rmdir()
     else:
@@ -699,7 +696,7 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
 
 @pytest.mark.parametrize("case,code", [
     ("exit", "ffmpeg_error"), ("muell", "ffmpeg_error"), ("timeout", "ffmpeg_timeout"),
-    ("zu_gross", "video_too_large"), ("abgelehnt", "subprocess_rejected"),
+    ("abgelehnt", "subprocess_rejected"),
 ])
 def test_encoding_error_immediately_discarded_old_version_stays(creation, monkeypatch, case, code):
     destination, old = _with_old_destination(creation)
@@ -811,7 +808,8 @@ def test_takeover_error_three_attempts_a_ffmpeg_then_a_failure(creation, monkeyp
     assert len(creation.fake.starts()) == 1 and creation.time_of_day.waited == [60, 120]
     state_now = creation.state_now()
     assert state_now["failures"][k]["count"] == 1 and state_now["retries"][k]["error"] == code
-    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("/encoding-work/" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert _work_files(creation) == []
 
 
 def test_missing_raw_file_spacing_grows_third_discarded(creation):
@@ -906,7 +904,8 @@ def test_sigterm_during_ffmpeg_does_not_count(creation):
     state_now = creation.state_now()
     assert state_now["attempt"]["job"] == k and state_now["attempt"]["interrupted"] is not None
     assert state_now["failures"] == {} and k in creation.state().encoding_jobs
-    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert not any("/encoding-work/" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert _work_files(creation) == []
     pid = creation.fake.starts()[0]["pid"]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
@@ -1115,19 +1114,6 @@ def test_service_state_with_old_code_starts_new_epoch_ec11(creation):
     assert creation.state().encoding_jobs == {}
 
 
-def test_video_max_mib_under_its_new_name_old_name_changes_nothing(root_main, monkeypatch):
-    """Plan repo-layout RL12 (D129, D133): VIDEO_MAX_MIB is checked; VIDEO_MAX_MIB is ignored."""
-    monkeypatch.setenv("VIDEO_MAX_MIB", "viel")
-    assert encoding_service.main([]) == 4
-    monkeypatch.delenv("VIDEO_MAX_MIB")
-    monkeypatch.setenv("PANDA_VIDEO_MAX_MIB", "viel")  # rl8: old-env-name
-    stopped = []
-    monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
-    monkeypatch.setattr(encoding_service.Service, "run", lambda self: stopped.append(1) or 0)
-    monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
-    assert encoding_service.main([]) == 0 and stopped == [1]
-
-
 def test_old_mount_path_stops_before_the_log(root_main, monkeypatch, capsys, tmp_path):
     """Plan repo-layout §9.3 (RL13): exit 4 old_mount_path before lock and log; a missing path starts normally."""
     from upb_sync_core import run
@@ -1206,3 +1192,158 @@ def test_pending_placement_no_takeover_until_the_sync_recovered(creation):
     assert k in creation.state().encoding_jobs
     journal.unlink()
     assert d.tick() == 0 and creation.state().encoding_jobs == {}
+
+
+# Work file below state/encoding-work/ (plan user-decisions §6b, D159; UD18–UD22)
+
+WORK = "state/encoding-work"
+
+
+def _work_files(creation):
+    folder = creation.root / WORK
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+class Free:
+    """`os.statvfs` of the service with a chosen free space per call (bytes); records whether the work file existed."""
+
+    def __init__(self, creation, monkeypatch, *values):
+        self.creation, self.values, self.calls = creation, list(values), []
+        real = os.statvfs
+
+        def statvfs(path):
+            self.calls.append((str(path), _work_files(creation)))
+            free = self.values.pop(0) if len(self.values) > 1 else self.values[0]
+            result = real(path)
+            return os.statvfs_result((result.f_bsize, 1, result.f_blocks, free, free, *tuple(result)[5:]))
+
+        monkeypatch.setattr(encoding_service.os, "statvfs", statvfs)
+
+
+MiB = 1 << 20
+
+
+def test_start_removes_work_leftovers_and_counts_foreign_ud20(creation):
+    folder = creation.root / WORK
+    folder.mkdir()
+    (folder / "ffmpeg-0123456789abcdef.mp4").write_bytes(b"halb")
+    (folder / "fremd.txt").write_bytes(b"Nutzer")
+    creation.service()
+    assert _work_files(creation) == ["fremd.txt"]
+    assert creation.steps("encoding_work_foreign")[0]["count"] == 1
+
+
+def test_work_file_only_below_state_never_renamed_into_data_ud19(creation, monkeypatch):
+    from upb_sync_core.storage import storage as storage_module
+    renames = []
+    original = storage_module.rename_noreplace
+    monkeypatch.setattr(storage_module, "rename_noreplace", lambda a, b: renames.append((a, b)) or original(a, b))
+    replace = storage_module.os.replace
+    monkeypatch.setattr(storage_module.os, "replace", lambda a, b: renames.append((a, b)) or replace(a, b))
+    k = creation.job()
+    d = creation.service()
+    assert d.tick() == 0
+    (start,) = creation.fake.starts()
+    work = [f for f in start["fds"] if f"/{WORK}/" in f]
+    assert len(work) == 1 and re.fullmatch(r".*/ffmpeg-[0-9a-f]{16}\.mp4", work[0])
+    assert not any(f"{creation.root}/data" in f for f in start["fds"])
+    assert start["args"][-1].startswith("/dev/fd/")
+    assert all(Path(b).relative_to(creation.root).parts[0] == Path(a).relative_to(creation.root).parts[0]
+               for a, b in renames)  # never a rename between state/ and data/
+    assert any(Path(a).name.startswith(".tmp-") and Path(b) == creation.root / DESTINATION for a, b in renames)
+    assert _work_files(creation) == [] and k not in creation.state().encoding_jobs
+
+
+@pytest.mark.parametrize("case", ["exit", "muell", "signal"])
+def test_work_file_gone_after_error_or_signal_ud18(creation, case):
+    creation.job()
+    d = creation.service()
+    if case == "signal":
+        creation.fake.configure(sleep=0.5)
+        threading.Timer(0.2, d.stop.set).start()
+        with pytest.raises(encoding_service.Ended):
+            d.tick()
+    else:
+        creation.fake.configure(mode=case)
+        d.tick()
+    assert _work_files(creation) == []
+
+
+def test_state_full_before_the_start_waits_and_never_discards_ud21(creation, monkeypatch):
+    """F5: too little room below state/ → no ffmpeg, `storage_write_error`/`state_full` with spacing 1, 2, 4 … 60
+    min, logged once per level; ten times in a row → never discarded, no D63 count, raw files stay."""
+    k = creation.job()
+    Free(creation, monkeypatch, 10 * MiB)
+    d = creation.service()
+    waits = []
+    for _ in range(10):
+        d.tick()
+        assert creation.fake.starts() == []
+        until = d._not_before[k][1]
+        waits.append(int((until - creation.time_of_day.now).total_seconds()))
+        assert d.tick() == encoding_service.TICK  # still waiting
+        creation.time_of_day.now = until
+    assert waits == [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600]
+    lines = [z for z in creation.log_lines() if z.get("comparison") == "state_full"]
+    assert len(lines) == 7 and all(z["level"] == "warning" and z["error"] == "storage_write_error" for z in lines)
+    assert k in creation.state().encoding_jobs and creation.part_files() and not creation.steps("job_discarded")
+    assert creation.state_now()["failures"] == {} and creation.state_now()["discarded"] == []
+
+
+def test_ffmpeg_error_with_low_space_is_state_full_measured_before_the_cleanup_ud21(creation, monkeypatch):
+    k = creation.job()
+    creation.fake.configure(mode="exit")
+    free = Free(creation, monkeypatch, 10 << 30, 100 * MiB)
+    d = creation.service()
+    d.tick()
+    assert len(creation.fake.starts()) == 1
+    assert free.calls[1][1] and free.calls[1][1][0].startswith("ffmpeg-")  # measured while the work file exists
+    assert _work_files(creation) == []
+    assert [z["comparison"] for z in creation.log_lines() if z.get("error") == "storage_write_error"] == ["state_full"]
+    assert k in creation.state().encoding_jobs and not creation.steps("job_discarded")
+    assert creation.state_now()["failures"] == {}
+
+
+def test_ffmpeg_error_with_enough_space_is_ffmpeg_error_ud21(creation, monkeypatch):
+    k = creation.job()
+    creation.fake.configure(mode="exit")
+    Free(creation, monkeypatch, 10 << 30)
+    d = creation.service()
+    d.tick()
+    assert k not in creation.state().encoding_jobs
+    assert creation.steps("job_discarded")[-1]["error"] == "ffmpeg_error"
+
+
+def test_enospc_at_the_takeover_keeps_the_old_version_without_temp_ud21(creation, monkeypatch):
+    destination, old = _with_old_destination(creation)
+    creation.job()
+    d = creation.service()
+    full_under_data(monkeypatch, d)
+    d.tick()
+    assert destination.read_bytes() == b"alte fassung"
+    assert not [p for p in (creation.root / "data").rglob(".tmp-*")] and _work_files(creation) == []
+    assert any(z.get("error") == "storage_write_error" and z.get("comparison") != "state_full"
+               for z in creation.log_lines())
+
+
+def test_video_max_mib_has_no_effect_ud22(root_main, monkeypatch):
+    monkeypatch.setenv("VIDEO_MAX_MIB", "viel")
+    started = []
+    monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
+    monkeypatch.setattr(encoding_service.Service, "run", lambda self: started.append(1) or 0)
+    monkeypatch.setattr(encoding_service.Service, "terminate", lambda self: None)
+    assert encoding_service.main([]) == 0 and started == [1]
+
+
+def test_service_state_with_video_too_large_starts_a_new_epoch_ud22(creation):
+    """D78: a reported discard `video_too_large` makes the old service state invalid; open jobs stay."""
+    state_now = status.newer_service_state()
+    epoch = state_now["epoch"]
+    state_now["discarded"] = [{"number": 1, "job": "a" * 16, "course": 980011, "cmid": 106, "error": "video_too_large",
+                               "time": TIME}]
+    state_now["next_number"] = 2
+    (creation.root / "state" / status.SERVICE_FILE).write_text(json.dumps(state_now))
+    k = creation.job()
+    creation.service()
+    assert creation.state_now()["epoch"] != epoch and creation.state_now()["discarded"] == []
+    assert k in creation.state().encoding_jobs

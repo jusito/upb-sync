@@ -24,8 +24,6 @@ def test_selection_or_explicit_arguments():
 @pytest.mark.parametrize('env', [
     {'SYNC_SOURCE':'bad'}, {'PANDA_COURSE':'0'}, {'PANDA_COURSE':'980011'},
     {'SYNC_SOURCE':'paul','PANDA_COURSE':'980011'},
-    {'VIDEO_MAX_MIB':'0'}, {'VIDEO_MAX_MIB':'-1'},
-    {'VIDEO_MAX_MIB':'nan'}, {'VIDEO_MAX_MIB':'1.5'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
 ])
 def test_invalid_environment(env):
@@ -34,9 +32,9 @@ def test_invalid_environment(env):
 
 
 @pytest.mark.parametrize('args', [[], ['--source','panda','--course','980011']])
-def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
-    start=load(); monkeypatch.setenv('VIDEO_MAX_MIB','synthetic-invalid-secret')
-    def forbidden(*a): raise AssertionError('CLI trotz falscher RAM-Grenze')
+def test_ids_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
+    start=load(); monkeypatch.setenv('SYNC_UID','synthetic-invalid-secret')
+    def forbidden(*a): raise AssertionError('CLI trotz falscher ID')
     monkeypatch.setattr(start.os,'execvp',forbidden)
     assert start.main(args)==4
     captured=capsys.readouterr()
@@ -47,9 +45,9 @@ def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
 def test_new_environment_names_select_with_the_same_defaults():
     """Plan repo-layout RL12 (D129, D133)."""
     start = load()
-    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'VIDEO_MAX_MIB': '512'}
+    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'VIDEO_MAX_MIB': 'ignored'}  # D159: no effect
     assert start.arguments([], env) == ['--source', 'panda', '--course', '980011']
-    for env in ({'SYNC_SOURCE': 'bad'}, {'VIDEO_MAX_MIB': '0'}):
+    for env in ({'SYNC_SOURCE': 'bad'}, {'SYNC_UID': '0'}):
         with pytest.raises(ValueError):
             start.arguments([], env)
 
@@ -95,10 +93,10 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     from upb_sync_core import env_checks
     start = load()
     asked = []
-    for name in ('VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE'):
+    for name in ('SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE'):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     assert start.arguments([], {}) == []
-    assert asked == ['VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE']
+    assert asked == ['SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE']
     monkeypatch.setitem(env_checks.CHECKS, 'PANDA_COURSE', lambda env: 'rule')
     with pytest.raises(ValueError):
         start.arguments([], {})

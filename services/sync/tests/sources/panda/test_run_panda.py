@@ -496,10 +496,10 @@ def test_discard_after_evaluation_comes_in_next_run(ku, net):
     _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error')])
     encoding.encoding_state(ku, {980011})
     # Between evaluation and end of run the service discards another job (higher nr).
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error'), (2, 980011, None, 'video_too_large')])
+    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error'), (2, 980011, None, 'ffmpeg_timeout')])
     b = encoding.encoding_state(ku, {980011})
-    assert b.error == ErrorCode.VIDEO_TOO_LARGE and exit_code([b]) == 1
-    assert [z['comparison'] for z in _lines(net, 'encoding_report')] == ['ffmpeg_error', 'video_too_large']
+    assert b.error == ErrorCode.FFMPEG_TIMEOUT and exit_code([b]) == 1
+    assert [z['comparison'] for z in _lines(net, 'encoding_report')] == ['ffmpeg_error', 'ffmpeg_timeout']
 
 
 def test_pilot_reports_only_own_course_and_counts_only_own_jobs(ku, net):

@@ -1,4 +1,4 @@
-"""The only process path: fixed ffmpeg arguments, checked local inputs, own memfd."""
+"""The only process path: fixed ffmpeg arguments, checked local inputs, the work file of the caller (D159)."""
 
 import os
 import re
@@ -166,19 +166,23 @@ def ffmpeg_stream(
     register: SecretRegister,
     roots: tuple[Path, ...],
     *,
+    work_fd: int,
     timeout: float = 14400,
-    max_bytes: int = 2048 * 1024 * 1024,
     progress=None,
 ):
-    """`progress` runs on each poll of a still living process; an exception in it ends the process (encoding service)."""
+    """`ffmpeg` writes only into `work_fd`, the open work file of the caller below `state/encoding-work/` (D159), cut to
+    length 0 before the start; no size limit. The caller closes and removes the file. `progress` runs on each poll of a
+    still living process; an exception in it ends the process (encoding service)."""
     _check(a, register, roots)
-    if timeout <= 0 or max_bytes <= 0:
+    if timeout <= 0:
         raise SubprocessRejected
-    fd = os.memfd_create("upb-sync-ffmpeg", os.MFD_CLOEXEC)
+    fd = work_fd
     proc = None
     begin = time.monotonic()
     try:
         _check(a, register, roots)  # re-check both inputs immediately before the start as well
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
         proc = subprocess.Popen(
             command(a, fd),
             stdin=subprocess.DEVNULL,
@@ -189,8 +193,6 @@ def ffmpeg_stream(
             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
         )
         while True:
-            if os.fstat(fd).st_size > max_bytes:
-                raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE)
             rest = timeout - (time.monotonic() - begin)
             if rest <= 0:
                 raise FfmpegError(ErrorCode.FFMPEG_TIMEOUT)
@@ -201,9 +203,6 @@ def ffmpeg_stream(
                 if progress is not None:
                     progress()
                 continue
-        # A fast process can cross the limit between two polls and still exit with 0.
-        if os.fstat(fd).st_size > max_bytes:
-            raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE)
         if code != 0:
             # ffmpeg catches SIGTERM/SIGINT itself and then exits with 255 instead of by signal; both are an
             # interruption (case 2, D63), not an encoding error of the input.
@@ -217,7 +216,6 @@ def ffmpeg_stream(
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        os.close(fd)
 
 
 # The execution only offers the checked stream, never a file output.

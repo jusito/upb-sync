@@ -65,10 +65,6 @@ def panda_course(env):
     return None
 
 
-def video_max_mib(env):
-    return None if _NUMBER.fullmatch(env.get("VIDEO_MAX_MIB", "2048")) else "must be a positive number"
-
-
 def video_preset(env):
     return None if env.get("VIDEO_PRESET", "") in ("", "veryslow", "medium") else "must be veryslow or medium"
 
@@ -184,7 +180,6 @@ CHECKS: dict[str, Check] = {
     "IMT_PASS": imt_pass,
     "SYNC_SOURCE": sync_source,
     "PANDA_COURSE": panda_course,
-    "VIDEO_MAX_MIB": video_max_mib,
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),

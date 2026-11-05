@@ -29,7 +29,7 @@ VALUES = {
 FINDINGS = [VALUES["IMT_USER"], VALUES["IMT_PASS"], f"dav-{TOKEN}.example.org", f"synthetic-path-{TOKEN}",
             VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN]
 ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "",
-               "VIDEO_MAX_MIB": "2048", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
+               "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
                "SYNC_UID": "1000", "SYNC_GID": "1000"}
 VARIANTS = set().union(*(_variants(v) for v in FINDINGS))
 

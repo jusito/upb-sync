@@ -112,8 +112,7 @@ def test_encoding_service_without_net_and_secrets():
     assert service['read_only'] is True and service['cap_drop']==['ALL'] and 'cap_add' not in service
     assert service['security_opt']==['no-new-privileges:true'] and service['init'] is True
     assert service['user']==sync['user']
-    assert service['environment']=={'VIDEO_MAX_MIB':'${VIDEO_MAX_MIB:-2048}',
-                                    'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
+    assert service['environment']=={'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
                                     'VIDEO_THREADS':'${VIDEO_THREADS:-auto}'}
     assert not {'secrets','configs','env_file','ports'} & service.keys()
     assert service['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
@@ -137,12 +136,11 @@ def test_contract_names_ec5():
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
     """Plan ops-diagnostics OD6: the sync never gets the encoder settings; the template names both with their default.
-    VIDEO_MAX_MIB (renamed by D129) is no encoder setting: the sync checks it as before. validate-env checks every
-    variable (plan calendar-sync §3b)."""
+    VIDEO_MAX_MIB is gone (D159). validate-env checks every variable (plan calendar-sync §3b)."""
     c=_project()
     for name,service in c['services'].items():
         if name not in ('encode-videos','validate-env'):
-            assert not any(k.startswith('VIDEO_') and k!='VIDEO_MAX_MIB' for k in (service.get('environment') or {})), name
+            assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
     assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
 
@@ -155,13 +153,13 @@ def test_new_environment_names_only_rl12():
     c=_project()
     sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
     assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}'
-    assert sync['VIDEO_MAX_MIB']==service['VIDEO_MAX_MIB']=='${VIDEO_MAX_MIB:-2048}'
+    assert 'VIDEO_MAX_MIB' not in sync and 'VIDEO_MAX_MIB' not in service  # D159
     assert sync['SYNC_CREDENTIALS_FORMAT']=='env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
     for name,definition in c['services'].items():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('SYNC_SOURCE=','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
+    for line in ('SYNC_SOURCE=','PANDA_COURSE='):
         assert line in template.splitlines()
 
 
@@ -180,9 +178,9 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
-DEFAULTS={'VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
+DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_MAX_MIB','VIDEO_PRESET',
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 

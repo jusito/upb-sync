@@ -127,7 +127,7 @@ def picture(root: Path):
     state = load(Storage(root, None, None))
     entry = state.manifest['reviews'].get(str(ATTEMPT))
     files = sorted((f.source_path, f.local_path, f.sha256) for f in state.files if '/review-' in f.local_path)
-    return snapshot(root, 'data', skip=_tmp), entry, files
+    return snapshot(root, 'data'), entry, files  # no `.tmp-<8 hex>` either (D159 d)
 
 
 def prepare(mock, template: Path, root: Path):
@@ -201,7 +201,9 @@ def _matrix(setup, monkeypatch, cases):
             failures.append((at, torn, error, 'no kill'))
             continue
         check_visible(root, old_md, new_md, error)
-        mock.run(root)  # one clean run (plan §8)
+        # one clean run (plan §8), after the cleanup of `.tmp-<8 hex>` that the CLI does at the start (D159 d)
+        Storage(root, mock.net.register, mock.net.log).remove_temp_leftovers()
+        mock.run(root)
         if picture(root) != expected:
             failures.append((at, torn, error, injector.kinds[at - 1] if at <= len(injector.kinds) else '?'))
     return failures
@@ -401,6 +403,7 @@ def test_real_sigkill_per_phase_then_clean_runs(setup, tmp_path):
             assert any(n.startswith('.tmp-') for n in names)
         else:
             assert 'Loesung Teil 1.pdf' not in names
+        Storage(root, mock.net.register, mock.net.log).remove_temp_leftovers()  # the CLI at the start (D159 d)
         mock.run(root)
         mock.run(root)
         assert picture(root) == expected, phase

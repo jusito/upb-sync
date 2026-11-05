@@ -7,7 +7,7 @@ target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
-- `state/`: write atomically only.
+- `state/`: write atomically only; the work file of `ffmpeg` in `state/encoding-work/` (D159).
 - Any other path below the root, also a leftover `submissions/` (D154), is `PathInvalid`.
 - Symlinks in roots and paths are rejected.
 """
@@ -16,6 +16,7 @@ import ctypes
 import errno
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -27,6 +28,9 @@ from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import STREAM_REASONS, SecretInStream, SecretRegister
 
 DATA, STATE = "data", "state"
+WORK_FOLDER = "encoding-work"  # below state/: the output of ffmpeg (plan user-decisions §6b, D159)
+_WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
+_TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
 
 
 class PathInvalid(Exception):
@@ -266,6 +270,68 @@ class Storage:
                 return False
             raise
         return True
+
+    # Work file of ffmpeg (plan user-decisions §6b, D159): never in data/, no size limit, removed after each job
+
+    def open_work_file(self) -> tuple[Path, int]:
+        """A new empty `state/encoding-work/ffmpeg-<16 hex>.mp4`, mode 0600, opened read-write; the folder is created
+        when missing and is never a symlink."""
+        folder = self.root / STATE / WORK_FOLDER
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink():
+            raise PathInvalid
+        self._create_dir(folder)
+        path = folder / f"ffmpeg-{secrets.token_hex(8)}.mp4"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        return path, fd
+
+    def _work_file(self, path: Path) -> Path:
+        path = Path(path)
+        parts = self._parts(path, (STATE,))
+        if parts[1:-1] != (WORK_FOLDER,) or _WORK_FILE.fullmatch(parts[-1]) is None:
+            raise PathInvalid
+        return path
+
+    def remove_work_file(self, path: Path) -> None:
+        """Exactly this work file; a missing one is no error."""
+        path = self._work_file(path)
+        if path.is_file() and not path.is_symlink():
+            os.unlink(path)
+
+    def remove_work_leftovers(self) -> int:
+        """At the start of the encoding service (one service at a time): every regular work file of an ended run goes;
+        other entries and symlinks stay and are counted (`encoding_work_foreign`). Returns the number removed."""
+        folder = self.root / STATE / WORK_FOLDER
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink() or not folder.is_dir():
+            return 0
+        removed = foreign = 0
+        for entry in os.scandir(folder):
+            if _WORK_FILE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                os.unlink(entry.path)
+                removed += 1
+            else:
+                foreign += 1
+        if foreign:
+            self._log.event(level="warning", step="encoding_work_foreign", count=foreign)
+        return removed
+
+    def remove_temp_leftovers(self) -> int:
+        """`.tmp-<8 hex>` regular files below data/ that a kill or power loss during `write_stream` left (D159 d).
+        Only under the storage lock, which every writer to data/ holds: none belongs to a living writer. Never follows
+        a symlink; an OSError is a warning and the rest goes on. Returns the number removed."""
+        removed = 0
+        for base, dirs, files in os.walk(self.root / DATA):
+            for name in files:
+                path = Path(base) / name
+                if _TEMP_FILE.fullmatch(name) is None or path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    os.unlink(path)
+                    removed += 1
+                except OSError:
+                    self._log.event(level="warning", step="temp_cleanup", error=ErrorCode.OS_ERROR)
+        return removed
 
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""

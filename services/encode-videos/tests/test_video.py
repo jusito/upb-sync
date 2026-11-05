@@ -1,14 +1,36 @@
 import json
+import os
 import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
 from upb_sync_encode_videos.video import encode_stream
 from upb_sync_core.storage.storage import Storage
 from upb_sync_encode_videos.mp4info import inspect
 
 
+@contextmanager
+def work_file(storage):
+    """The work file below state/encoding-work/ as the encoding service opens and removes it (D159)."""
+    path, fd = storage.open_work_file()
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+        storage.remove_work_file(path)
+
+
+def no_work_file(root):
+    """No descriptor of this process on a work file, and none left (plan user-decisions §6b)."""
+    folder = root / "state" / "encoding-work"
+    return not any("/encoding-work/" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists()) and (
+        not folder.exists() or not list(folder.iterdir()))
+
+
 def encode_video(source, destination, storage, register, log, **options):
-    """Encoding service path: checked memfd, only then the storage write path (plan Medien-zweistufig §6.1)."""
-    with encode_stream(source, storage.root, register, log, **options) as stream:
+    """Encoding service path: checked work file, only then the storage write path (plan Medien-zweistufig §6.1)."""
+    with work_file(storage) as fd, encode_stream(source, storage.root, register, log, work_fd=fd, **options) as stream:
         storage.write_stream(destination, stream)
 
 
@@ -224,10 +246,7 @@ def test_acceptance_120s_duration_keyframes_sync_hop(net, tmp_path):
 
 
 @pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
-def test_write_abort_cleans_up_child_and_memfd(net, tmp_path, clips, monkeypatch, error):
-    import os
-    from pathlib import Path
-
+def test_write_abort_cleans_up_child_and_work_file(net, tmp_path, clips, monkeypatch, error):
     a = Storage(tmp_path, net.register, net.log)
     q = tmp_path / "state/parts/ein.part"
     a.write(q, clips["aac"].read_bytes())
@@ -253,7 +272,7 @@ def test_write_abort_cleans_up_child_and_memfd(net, tmp_path, clips, monkeypatch
     for p in children:
         with pytest.raises(ProcessLookupError):
             os.kill(p.pid, 0)
-    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert no_work_file(tmp_path)
 
 
 def test_aspect_ratio_also_on_not_square_pixels(net, tmp_path):
@@ -299,24 +318,24 @@ def _tree(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-def test_encode_stream_delivers_checked_memfd_and_writes_nothing(net, tmp_path, clips):
-    import os
-    from pathlib import Path
+def test_encode_stream_delivers_checked_work_file_and_writes_nothing_else(net, tmp_path, clips):
     from upb_sync_core.net.subprocesses import FfmpegStream
 
     a = Storage(tmp_path, net.register, net.log)
     q = tmp_path / "state/parts/ein.part"
     a.write(q, clips["aac"].read_bytes())
     before = _tree(tmp_path / "state")
-    with encode_stream(q, tmp_path, net.register, net.log) as stream:
+    with work_file(a) as fd, encode_stream(q, tmp_path, net.register, net.log, work_fd=fd) as stream:
         assert isinstance(stream, FfmpegStream)
         info = inspect(stream)
         assert info.video and info.aac and info.faststart
-        assert any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
-        assert _tree(tmp_path / "state") == before and not (tmp_path / "data").exists()
+        (work,) = (tmp_path / "state" / "encoding-work").iterdir()
+        assert work.stat().st_size > 0
+        assert {k: v for k, v in _tree(tmp_path / "state").items() if not k.startswith("encoding-work")} == before
+        assert not (tmp_path / "data").exists()
         payload = b"".join(stream)
         assert b"".join(stream) == payload  # readable multiple times, e.g. for repeated takeover attempts
-    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert no_work_file(tmp_path)
     assert b"crf=27.0" in payload and b"subme=10" in payload
 
 
@@ -326,19 +345,19 @@ def test_progress_per_poll_one_living_process(net, tmp_path, fake_ffmpeg):
     a.write(q, fake_ffmpeg.output.read_bytes())
     fake_ffmpeg.configure(sleep=1.3)
     polls = []
-    with encode_stream(q, tmp_path, net.register, net.log, progress=lambda: polls.append(1)) as stream:
+    with work_file(a) as fd, encode_stream(q, tmp_path, net.register, net.log, work_fd=fd,
+                                           progress=lambda: polls.append(1)) as stream:
         assert inspect(stream).faststart
     assert 2 <= len(polls) <= 4
     fake_ffmpeg.configure()
     polls.clear()
-    with encode_stream(q, tmp_path, net.register, net.log, progress=lambda: polls.append(1)):
+    with work_file(a) as fd, encode_stream(q, tmp_path, net.register, net.log, work_fd=fd,
+                                           progress=lambda: polls.append(1)):
         pass
     assert len(fake_ffmpeg.starts()) == 2
 
 
 def test_invalid_output_is_ffmpeg_error_without_write(net, tmp_path, fake_ffmpeg):
-    import os
-    from pathlib import Path
     from upb_sync_core.output.errors import ErrorCode
     from upb_sync_core.net.subprocesses import FfmpegError
 
@@ -348,8 +367,8 @@ def test_invalid_output_is_ffmpeg_error_without_write(net, tmp_path, fake_ffmpeg
     fake_ffmpeg.configure(mode="muell")
     before = _tree(tmp_path / "state")
     with pytest.raises(FfmpegError) as error:
-        with encode_stream(q, tmp_path, net.register, net.log):
+        with work_file(a) as fd, encode_stream(q, tmp_path, net.register, net.log, work_fd=fd):
             raise AssertionError("ungeprüfte Ausgabe freigegeben")
     assert error.value.error == ErrorCode.FFMPEG_ERROR
-    assert _tree(tmp_path / "state") == before and not (tmp_path / "data").exists()
-    assert not any("memfd:upb-sync-ffmpeg" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+    assert {k: v for k, v in _tree(tmp_path / "state").items() if not k.startswith("encoding-work")} == before
+    assert not (tmp_path / "data").exists() and no_work_file(tmp_path)

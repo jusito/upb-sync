@@ -32,6 +32,13 @@ try:
         sys.exit(1)
     if modus == "exit255":  # so endet ffmpeg nach selbst abgefangenem SIGTERM/SIGINT
         sys.exit(255)
+    if modus == "halb":  # writes half of the output, then hangs (a kill while ffmpeg writes)
+        with open(sys.argv[-1], "wb") as aus:
+            daten = Path(konf["ausgabe"]).read_bytes()
+            aus.write(daten[: len(daten) // 2])
+            aus.flush()
+        (basis / "halb").write_text("")
+        time.sleep(60)
     with open(sys.argv[-1], "wb") as aus:
         aus.write(b"kein mp4" if modus == "muell" else Path(konf["ausgabe"]).read_bytes())
 finally:
@@ -57,6 +64,11 @@ class FakeFfmpeg:
     def configure(self, mode: str = "ok", sleep: float = 0.0) -> None:
         (self.base / "konfig.json").write_text(json.dumps({"modus": mode, "schlaf": sleep,
                                                              "ausgabe": str(self.output)}))
+
+    def running(self) -> list[int]:
+        """PIDs of fake processes that are still running (a killed service leaves its child behind)."""
+        folder = self.base / "aktiv"
+        return [int(p.name) for p in folder.iterdir()] if folder.exists() else []
 
     def starts(self) -> list[dict]:
         path = self.base / "starts.jsonl"

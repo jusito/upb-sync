@@ -185,7 +185,7 @@ def test_remaining_files_after_status_error_further(net, environment):
     assert (dir / "2.pdf").read_bytes() == b"2"
 
 
-def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkeypatch):
+def test_encoding_error_per_video_rest_runs_further(net, environment, clips, monkeypatch):
     from contextlib import contextmanager
     from upb_sync_encode_videos import encoding_service
     from upb_sync_core.net.subprocesses import FfmpegError
@@ -205,7 +205,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         nonlocal nr
         nr += 1
         if nr == 1:
-            raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE)
+            raise FfmpegError(ErrorCode.FFMPEG_ERROR)
         with original(*a, **kw) as stream:
             yield stream
 
@@ -214,7 +214,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         [MediaLink(Kind.VIDEO, url, 1, environment.storage.root / "data/kurs") for url in urls], environment
     ).complete
     e = encode_jobs(environment.storage)
-    assert e.discarded == ["video_too_large"] and len(e.files) == 1
+    assert e.discarded == ["ffmpeg_error"] and len(e.files) == 1
     assert nr == 2
 
 

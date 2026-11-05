@@ -1,6 +1,6 @@
-"""Reencoding: local source → own memfd → MP4 check; writing happens only afterwards (encoding service)."""
+"""Reencoding: local source → work file below state/encoding-work/ → MP4 check; writing to data/ happens only
+afterwards (encoding service, D159)."""
 
-import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -10,9 +10,10 @@ from upb_sync_core.output.errors import ErrorCode
 
 
 @contextmanager
-def encode_stream(source, root: Path, register, log, *, audio_input=None, audio=None, duration=None,
+def encode_stream(source, root: Path, register, log, *, work_fd: int, audio_input=None, audio=None, duration=None,
                   progress=None, preset="veryslow", threads="auto"):
-    """Returns the MP4-checked output in the memfd; writes nothing. Inputs only below state/ or data/."""
+    """Returns the MP4-checked output in the work file `work_fd`; writes nothing else. Inputs only below state/ or
+    data/."""
     info = inspect(source)
     sound = inspect(audio_input) if audio_input is not None else info
     mode = audio or ("copy" if sound.aac else "aac")
@@ -20,10 +21,6 @@ def encode_stream(source, root: Path, register, log, *, audio_input=None, audio=
         mode = "aac"
     duration = duration if duration is not None else info.duration
     timeout = 600 + duration if duration is not None else 14400
-    try:
-        max_bytes = int(os.environ.get("VIDEO_MAX_MIB", "2048")) * 1024 * 1024
-    except ValueError:
-        raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE) from None
     roots = (Path(root) / "state", Path(root) / "data")
     a = call(
         "ffmpeg",
@@ -35,9 +32,7 @@ def encode_stream(source, root: Path, register, log, *, audio_input=None, audio=
         preset=preset,
         threads=threads,
     )
-    with ffmpeg_stream(
-        a, log, register, roots, timeout=timeout, max_bytes=max_bytes, progress=progress
-    ) as stream:
+    with ffmpeg_stream(a, log, register, roots, work_fd=work_fd, timeout=timeout, progress=progress) as stream:
         output = inspect(stream)
         if not output.video or not output.faststart or (output.audio and not output.aac):
             raise FfmpegError(ErrorCode.FFMPEG_ERROR)

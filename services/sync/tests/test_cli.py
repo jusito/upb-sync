@@ -704,3 +704,25 @@ def test_run_start_has_no_comparison_and_storage_no_dry_run_ud17(root, monkeypat
     assert "dry_run" not in inspect.signature(Storage).parameters and not hasattr(Storage, "planned")
     from upb_sync.sources.base import Environment
     assert "dry_run" not in Environment.__dataclass_fields__
+
+
+def test_sync_removes_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypatch):
+    """D159 (d): every run removes `.tmp-<8 hex>` regular files below data/ under the storage lock, before the sources."""
+    from upb_sync_core.storage import lock as lock_module
+    leftover = root / "data" / "Kurs" / ".tmp-0123abcd"
+    leftover.parent.mkdir()
+    leftover.write_bytes(b"halb")
+    seen = []
+
+    def check(u):
+        seen.append(leftover.exists())
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    original = lock_module.take
+    held = []
+    monkeypatch.setattr(lock_module, "take", lambda *a, **kw: held.append(1) or original(*a, **kw))
+    _set_source(monkeypatch, check)
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert seen == [False] and held and not leftover.exists()
+    (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
+    assert line["count"] == 1

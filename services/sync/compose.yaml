@@ -33,7 +33,6 @@ services:
       IMT_PASS: "${IMT_PASS:-}"
       SYNC_SOURCE: "${SYNC_SOURCE:-}"
       PANDA_COURSE: "${PANDA_COURSE:-}"
-      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
       SYNC_CREDENTIALS_FORMAT: env
       SYNC_UID: "${SYNC_UID:-1000}"
       SYNC_GID: "${SYNC_GID:-1000}"

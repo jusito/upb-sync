@@ -26,7 +26,6 @@ services:
       IMT_PASS: "${IMT_PASS:-}"
       SYNC_SOURCE: "${SYNC_SOURCE:-}"
       PANDA_COURSE: "${PANDA_COURSE:-}"
-      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
       VIDEO_PRESET: "${VIDEO_PRESET:-veryslow}"
       VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
       SYNC_UID: "${SYNC_UID:-1000}"

@@ -122,7 +122,6 @@ class ErrorCode(StrEnum):
     SUBPROCESS_BLOCKED = "subprocess_blocked"
     FFMPEG_ERROR = "ffmpeg_error"
     FFMPEG_TIMEOUT = "ffmpeg_timeout"
-    VIDEO_TOO_LARGE = "video_too_large"
     SUBPROCESS_REJECTED = "subprocess_rejected"
     # Two-stage media (plan Medien-zweistufig §5–§7)
     STORAGE_BLOCKED = "storage_blocked"

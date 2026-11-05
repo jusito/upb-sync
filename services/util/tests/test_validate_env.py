@@ -6,7 +6,7 @@ from upb_sync_core import env_checks
 from upb_sync_util import validate_env
 
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
-         'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
 
@@ -59,7 +59,7 @@ def test_partly_set_dav_stops_with_one_line_per_missing_variable(capsys, set_, m
 
 def test_defaults_of_the_compose_expressions_pass(capsys):
     """A variable with a Compose default arrives as the default when the .env leaves it empty (§3a)."""
-    env = {**VALID, 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow',
+    env = {**VALID, 'VIDEO_PRESET': 'veryslow',
            'VIDEO_THREADS': 'auto', 'SYNC_UID': '1000', 'SYNC_GID': '1000'}
     assert run(capsys, env)[0] == 0
 
