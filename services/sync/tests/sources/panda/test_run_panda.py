@@ -1002,3 +1002,33 @@ def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_c
     assert (folder(u,'activities',ASSIGN)/'Aufgabenblatt 01.pdf').is_file()  # the attachment beside, as it belongs
     assert not any('introattachment' in f.source_path and '/my-submission/' in f.local_path for f in load(u.storage).files)
     assert any(z.get('step') == 'my_submission_cleanup' and z['count'] == 1 for z in net.log_lines())
+
+
+def test_own_file_named_like_an_old_attachment_gets_its_clean_name(panda, net):
+    """Code review round 2, F10: the cleanup of my-submission/ runs before the downloads, so an own file with the
+    name of an old misattributed attachment gets its clean name in the same run, and only that name is copied."""
+    from upb_sync_core.storage.state import FileEntry, save
+    from helpers.panda_routes import FIXTURES
+    import hashlib
+    u,r = panda
+    PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))  # nothing submitted yet
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    state = load(u.storage)
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    own.mkdir()
+    stale = own/'Loesung Teil 1.pdf'
+    stale.write_bytes(b'Anhang aus einem alten Lauf')
+    state.files.append(FileEntry('/pluginfile.php/9600006/mod_assign/introattachment/0/Loesung%20Teil%201.pdf', None,
+                                 27, None, hashlib.sha256(stale.read_bytes()).hexdigest(),
+                                 stale.relative_to(u.storage.root).as_posix()))
+    save(u.storage, state)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign_submitted.html').read_text(encoding='utf-8'))
+    net.server.route('GET', HOST, '/pluginfile.php/9600006/assignsubmission_file/submission_files/990501/'
+                     'Loesung%20Teil%201.pdf', body=b'Teil 1')
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert (own/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'
+    assert not [p.name for p in own.iterdir() if p.name.startswith('Loesung Teil 1~')]
+    target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
+    names = sorted(p.name for p in target.iterdir() if p.name.startswith('Loesung Teil 1'))
+    assert names == ['Loesung Teil 1.pdf'] and (target/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'

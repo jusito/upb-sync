@@ -17,8 +17,8 @@ from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, paths_for, write_activity_texts,
-                                            write_course)
+from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, drop_not_own_files, paths_for,
+                                            write_activity_texts, write_course)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -229,12 +229,13 @@ class PandaSource:
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
         if not u.dry_run:
             status.save(u.storage, state)
+        # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
+        drop_not_own_files(u, state, course.id, frozenset(i for i, page in pages.items() if page.assignment_page))
         result = media.process(links, u)
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
         if any(a.module == 'assign' for a in structure.activities):  # after the downloads are confirmed (D145)
-            read = frozenset(i for i, page in pages.items() if page.assignment_page)
-            copies = copy_submissions(u, status.load(u.storage) if not u.dry_run else state, course.id, read)
+            copies = copy_submissions(u, status.load(u.storage) if not u.dry_run else state, course.id)
             u.log.event(level='info', source='panda', metric='submission_copies', value=copies, ids=[course.id])
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)

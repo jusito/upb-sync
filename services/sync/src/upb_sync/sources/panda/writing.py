@@ -404,14 +404,35 @@ def _own_source(source_path: str) -> bool:
     return len(parts) > 4 and parts[1] == "pluginfile.php" and parts[3] in _OWN_COMPONENTS
 
 
-def copy_submissions(u, state, course_id, read=frozenset()) -> int:
+def drop_not_own_files(u, state, course_id, read) -> None:
+    """D151 (code review rounds 1 and 2, F2, F10): in `my-submission/` of every assignment whose page this run read
+    completely (`read`: cmids), a file that comes from no submission plugin (an attachment saved there before the
+    D144 fix) leaves data/ and state/. Runs before the downloads, so that an own file of the same name gets its
+    clean name. An encoded file or one that a part or an encoding job names stays."""
+    targets = {p.get("target") for p in state.parts.values()} | {
+        c["target"] for job in state.encoding_jobs.values() for c in job["copies"]}
+    for cmid in sorted(read):
+        activity = state.manifest["activities"].get(str(cmid))
+        if activity is None or activity["course"] != course_id or activity["module"] != "assign":
+            continue
+        own = Path(activity["path"]) / MY_SUBMISSION
+        drop = [f for f in state.files if Path(f.local_path).parent == own and not _own_source(f.source_path)
+                and not f.encoded and f.local_path not in targets]
+        if not drop:
+            continue
+        for f in drop:
+            u.storage.delete(u.storage.root / f.local_path)
+        if not u.dry_run:
+            state.files = [f for f in state.files if f not in drop]
+            status.save(u.storage, state)
+        u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
+
+
+def copy_submissions(u, state, course_id) -> int:
     """Plan quiz-submissions §5.2 (D145): every confirmed file of a submission plugin directly in `my-submission/` of
     an assignment of the course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder
     below submissions/, only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the
-    number of new copies.
-
-    `read`: cmids whose assignment page this run read completely. There a file in `my-submission/` that comes from
-    no submission plugin (an attachment saved there before the D144 fix) leaves data/ (code review round 1, F2)."""
+    number of new copies."""
     root = u.storage.root
     added = 0
     for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
@@ -420,8 +441,6 @@ def copy_submissions(u, state, course_id, read=frozenset()) -> int:
             continue
         own = Path(activity["path"]) / MY_SUBMISSION
         entries = [f for f in state.files if Path(f.local_path).parent == own]
-        if int(cmid) in read:
-            _drop_not_own(u, state, [f for f in entries if not _own_source(f.source_path)], course_id, int(cmid))
         target = root / entry["path"]
         if not target.is_dir() or target.is_symlink():
             continue
@@ -440,22 +459,6 @@ def copy_submissions(u, state, course_id, read=frozenset()) -> int:
                 u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
                             ids=[course_id, int(cmid)])
     return added
-
-
-def _drop_not_own(u, state, entries, course_id, cmid) -> None:
-    """Remove files of no submission plugin from `my-submission/` in data/ and from state/; an encoded file or one
-    that a part or an encoding job still names stays."""
-    targets = {p.get("target") for p in state.parts.values()} | {
-        c["target"] for job in state.encoding_jobs.values() for c in job["copies"]}
-    drop = [f for f in entries if not f.encoded and f.local_path not in targets]
-    if not drop:
-        return
-    for f in drop:
-        u.storage.delete(u.storage.root / f.local_path)
-    if not u.dry_run:
-        state.files = [f for f in state.files if f not in drop]
-        status.save(u.storage, state)
-    u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
 
 
 def _non_folders(directory) -> set[str]:

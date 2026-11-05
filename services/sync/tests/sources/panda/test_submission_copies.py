@@ -27,7 +27,7 @@ from upb_sync_core.storage import storage as storage_module
 from upb_sync_core.storage.state import FileEntry, State, load
 from upb_sync_core.storage.storage import Storage
 from upb_sync.sources.base import Environment
-from upb_sync.sources.panda.writing import copy_submissions
+from upb_sync.sources.panda.writing import copy_submissions, drop_not_own_files
 
 COURSE, CMID = 980011, 9900023
 ACTIVITY = "data/WS2026-27/Kurs/01 Abschnitt/02 Aufgabe"
@@ -288,7 +288,7 @@ _CHILD = textwrap.dedent('''
     sys.path.insert(0, sys.argv[4])
     from test_submission_copies import build, environment, COURSE
     from upb_sync_core.storage import storage as storage_module
-    from upb_sync.sources.panda.writing import copy_submissions
+    from upb_sync.sources.panda.writing import copy_submissions, drop_not_own_files
 
     root, phase, marker = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
     state = build(root, "empty_folder")
@@ -404,7 +404,8 @@ def test_read_page_removes_the_misattributed_attachment_from_my_submission(tmp_p
     root = tmp_path / "r"
     state = build(root, "empty_folder")
     attachment = stage_misattributed(root, state)
-    copy_submissions(environment(root), state, COURSE, read=frozenset({CMID}))
+    drop_not_own_files(environment(root), state, COURSE, frozenset({CMID}))
+    copy_submissions(environment(root), state, COURSE)
     assert not attachment.exists()
     assert not any(f.source_path == ATTACHMENT for f in state.files)
     assert not any(f.source_path == ATTACHMENT for f in load(environment(root).storage).files)
@@ -416,12 +417,68 @@ def test_encoded_or_dry_run_misattributed_file_stays(tmp_path):
     root = tmp_path / "r"
     state = build(root, "empty_folder")
     attachment = stage_misattributed(root, state, encoded=True)
-    copy_submissions(environment(root), state, COURSE, read=frozenset({CMID}))
+    drop_not_own_files(environment(root), state, COURSE, frozenset({CMID}))
     assert attachment.is_file()
     root = tmp_path / "dry"
     state = build(root, "empty_folder")
     attachment = stage_misattributed(root, state)
     u = environment(root)
     u.dry_run = u.storage.dry_run = True
-    copy_submissions(u, state, COURSE, read=frozenset({CMID}))
+    drop_not_own_files(u, state, COURSE, frozenset({CMID}))
     assert attachment.is_file() and any(f.source_path == ATTACHMENT for f in state.files)
+
+
+def test_kill_during_the_cleanup_then_rerun(tmp_path, monkeypatch):
+    """Kill injection for the cleanup (code review round 2): at each delete and at the state save, also between
+    the deletes and the save; the rerun removes what is left, the own files stay, nothing is copied twice."""
+    from upb_sync_core.storage import state as status_module
+    from upb_sync.sources.panda import writing
+
+    def staged(root):
+        state = build(root, "empty_folder")
+        first = stage_misattributed(root, state)
+        second = first.with_name("Anhang 2.pdf")
+        second.write_bytes(b"noch ein Anhang")
+        state.files.append(FileEntry(ATTACHMENT.replace("Aufgabenblatt", "Anhang%202"), None, 15, None,
+                                     sha(second.read_bytes()), f"{ACTIVITY}/my-submission/Anhang 2.pdf"))
+        status_module.save(environment(root).storage, state)
+        return state
+
+    def step(u, state):
+        drop_not_own_files(u, state, COURSE, frozenset({CMID}))
+        copy_submissions(u, state, COURSE)
+
+    reference_root = tmp_path / "reference"
+    reference_state = staged(reference_root)
+    step(environment(reference_root), reference_state)
+    expected = snapshot(reference_root)
+    points = ("delete-1", "delete-2", "save")
+    for at in range(1, len(points) + 1):
+        root = tmp_path / f"kill-{at}"
+        staged(root)
+        counter = {"n": 0}
+        original_delete, original_save = Storage.delete, status_module.save
+
+        def count():
+            counter["n"] += 1
+            if counter["n"] == at:
+                raise Killed
+
+        def delete(self, path):
+            count()
+            return original_delete(self, path)
+
+        def save(storage, state):
+            count()
+            return original_save(storage, state)
+
+        with monkeypatch.context() as m:
+            m.setattr(Storage, "delete", delete)
+            m.setattr(writing.status, "save", save)
+            with pytest.raises(Killed):
+                step(environment(root), load(environment(root).storage))
+        assert not list((root / SUBMISSION).iterdir())  # killed before any copy
+        state = load(environment(root).storage)  # what a new process reads
+        step(environment(root), state)
+        assert snapshot(root) == expected, points[at - 1]
+        assert not any("introattachment" in f.source_path for f in load(environment(root).storage).files)
