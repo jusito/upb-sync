@@ -1012,18 +1012,22 @@ Keine neuen.
 | F7 low: harter Abbruch zwischen Umbenennung und State-Speichern verlor nachgetragene Pfade | findet der Lauf einen Ordner unter `.tmp-move-*` oder am Wunschpfad, während das Manifest noch den alten Pfad nennt, trägt er alle Pfade darunter nach | `test_hard_kill…` 2 failed → passed | ecf35f1 |
 | F8 low: ungültige `kodierdienst.json` blieb liegen; Schritte 5/6 nicht testfirst | Datei wird mit der alten Sperrdatei entfernt (neue Epoche wie D78); die Testfirst-Lücke steht bereits oben | `test_invalid_old_service_state…` failed → passed | 5d8d1a3 |
 
-**Restrisiko zu F7 (berichtigt in Runde 2 und Runde 4, siehe N1, N3):** Der Lauf speichert den State nach
-jeder Ordnergruppe, in der etwas umbenannt wurde; ein harter Abbruch (SIGKILL) verliert also höchstens die
-Nachträge einer Gruppe. Danach erkennt der nächste Lauf einen Ordner unter seinem eigenen `.tmp-move-*` im
-Wunschordner oder neben dem alten Pfad (auch nach einer Vorab-Verschiebung über Ordnergrenzen) und einen
-Ordner am Wunschpfad, dessen Manifest-Halter selbst unterwegs ist, und trägt die Pfade darunter nach. Offen
-bleibt ein SIGKILL **nach** beiden Umbenennungen eines Tauschs und vor dem Speichern dieser Gruppe: Dann liegt
-unter jedem alten Manifestpfad der Ordner des anderen Elements, ohne einen `.tmp-move-*`-Rest. Ohne Inode oder
-Journal ist das nicht unterscheidbar; der nächste Lauf tauscht die Ordner zurück, ordnet sie also vertauscht
-zu, und die Integritätsprüfung lädt die betroffenen Dateien neu (nichts wird gelöscht, kein `path_invalid`). Die
-Dateien des jeweils anderen Elements bleiben dabei als nicht verfolgte Reste im falschen Ordner liegen (Runde 3);
-sie verschwinden erst mit einer Löschung nach AP G oder von Hand. Ein Journal wie bei der Migration wäre nicht
-billig. SIGTERM und SIGINT sind nicht betroffen, weil der Lauf dann geordnet endet und den State speichert (D72).
+**Harter Abbruch beim Platzieren (F7, seit Runde 5 systematisch geschlossen, siehe N5):** Vor der ersten
+Umbenennung der Platzierung eines Kurses schreibt der Lauf `state/placement.json` mit dem Inode jedes Ordners,
+den das Manifest für den Kurs nennt (und jeder Ankündigungsdatei samt Anhangordner); nach dem State-Speichern,
+das die Umbenennungen festhält, entfernt er die Datei. Findet der nächste Lauf sie und nennt `state.json` noch
+die aufgezeichneten Pfade, sucht er jeden Ordner über seinen Inode und trägt die Pfade in zwei Durchgängen nach.
+**Belegt** durch `test_placement_kills.py`: sieben Szenarien (Tausch in einem Ordner, Tausch über Ordner, Zyklus
+aus drei, Dreierkette vorwärts und rückwärts, neues Element auf einem alten Pfad, Vorab-Verschiebung in einen im
+selben Lauf umbenannten Unterabschnitt), SIGKILL nach jeder Umbenennung, vor jedem State-Speichern und vor dem
+Entfernen des Journals (54 Abbruchpunkte), danach zwei Läufe: kein Fehler, kein `path_invalid`, Endbild gleich
+dem Lauf ohne Abbruch (Ordner, eigene Dateien, Dateieinträge), keine Datei verloren, kein `.tmp-move-*` und kein
+Journal übrig. **Nicht durch diesen Test belegt:** ein Abbruch während der Wiederherstellung selbst (sie speichert
+erst den State, dann entfernt sie das Journal; ein zweiter Durchgang erkennt am geänderten State, dass nichts mehr
+nachzutragen ist), Umbenennungen von Ankündigungen (gleicher Mechanismus, kein eigenes Szenario) und das
+Umbenennen von Videodateien in der Mediensynchronisation (Umbenennung, dann sofort State-Speichern; ein Abbruch
+dazwischen lässt den alten Eintrag ohne Datei, der nächste Lauf lädt die Datei neu, nichts wird gelöscht).
+SIGTERM und SIGINT enden geordnet mit State-Speichern (D72).
 
 Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
@@ -1057,4 +1061,31 @@ beiden Richtungen bestehen. Zwei neue Befunde:
 | N4 low: Runden 1–3 waren Codex zugeschrieben | Zuschreibung berichtigt: Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war; gleiche Formulierung für Runde 4 | Doku | dieser Commit |
 
 Abnahme nach Runde 4: Suite 2640 passed in 183 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
+
+**Runde 5 (Claude-Ersatzreviewer `lucas-review` nach D71/D62, weil Codex gesperrt war, Urteil „freigabefähig“).** N3 und N4 als behoben bestätigt. Ein neuer Befund; auf Weisung
+des Root nach drei Runden mit Abbruch-Randfällen systematisch geschlossen statt Einzelfall um Einzelfall:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| N5 medium: SIGKILL innerhalb einer Ordnergruppe eines Zyklus über Ordner (nach X' Vorab-Verschiebung und Y's Umbenennung, vor dem Speichern) führte in jedem späteren Lauf zu `ValueError: manifest path twice`; `ValueError` stand nicht in `_EXPECTED`, die ganze PANDA-Quelle brach ab | Platzierungsjournal `state/placement.json` mit Inodes vor der ersten Umbenennung, Wiederherstellung über Inodes in zwei Durchgängen vor jeder Pfadberechnung (`recover_placement` beim Start der PANDA-Quelle); das Speichern je Gruppe aus Runde 4 entfällt. `ValueError` aus State- und Manifestprüfungen macht nur den betroffenen Kurs unvollständig (`internal_error`). Abbruch-Text oben neu gefasst | siehe Matrix; `test_state_consistency_error_only_makes_its_course_incomplete` failed (`ValueError` entkam) → passed | a83569b |
+
+Fehlerinjektionsmatrix (`test_placement_kills.py`, Abbruch nach jeder Umbenennung, vor jedem State-Speichern,
+ab der Behebung auch vor dem Entfernen des Journals; je Abbruch zwei Folgeläufe):
+
+| Szenario | Rot auf fb248d1 (Abbruchpunkte, fehlgeschlagen) | Grün auf a83569b (Abbruchpunkte, fehlgeschlagen) |
+|---|---|---|
+| Tausch in einem Ordner | 7, 2 (Endbild vertauscht nach Umbenennung 4 und vor dem Speichern) | 7, 0 |
+| Tausch über Ordner | 8, 4 (`ValueError` nach Umbenennung 1–3 und vor dem Speichern) | 7, 0 |
+| Zyklus aus drei | 11, 7 (`ValueError`) | 9, 0 |
+| Dreierkette vorwärts | 10, 6 (`ValueError` 4, `PathInvalid` 2) | 9, 0 |
+| Dreierkette rückwärts | 10, 2 (`PathInvalid`) | 9, 0 |
+| neues Element auf altem Pfad | 6, 0 | 5, 0 |
+| Vorab-Verschiebung in umbenannten Unterabschnitt | 10, 0 | 8, 0 |
+| **Summe** | **62, 21** | **54, 0** |
+
+Die Zahl der Abbruchpunkte sinkt, weil das Speichern je Gruppe entfällt; das Entfernen des Journals kam als
+Abbruchpunkt hinzu.
+
+Abnahme nach Runde 5: Suite 2648 passed in 185 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
 `git diff --check` sauber.
