@@ -52,7 +52,7 @@ def test_defaults_of_the_compose_expressions_apply_when_missing():
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
 
-def test_panda_course_needs_a_positive_number_and_the_panda_source():
+def test_panda_course_needs_a_positive_number_and_source_panda():
     assert CHECKS['PANDA_COURSE']({'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'panda'}) is None
     for env in ({'PANDA_COURSE': '980011'}, {'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'paul'},
                 {'PANDA_COURSE': '0', 'SYNC_SOURCE': 'panda'}, {'PANDA_COURSE': 'x', 'SYNC_SOURCE': 'panda'}):
