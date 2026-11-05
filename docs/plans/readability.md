@@ -998,4 +998,26 @@ Keine neuen.
 
 ### Review-Runden
 
-Ausstehend (D71).
+**Runde 1 (Codex nach D71, Urteil „freigabefähig“, 1 medium, 7 low; Befunde
+`.local/agents/reviews/readability-r1.json`).** Je Befund Test zuerst, dann Behebung auf `feat/readability`:
+
+| Befund | Behebung | Rot → Grün | Commit |
+|---|---|---|---|
+| F1 medium: Kollisionssuffix (`reserve`) und `.mp4` heben einen Pfad über D90 (Reviewer: 209 bzw. 204 Einheiten) | `reserve(…, base=data)` hängt Suffix bzw. Endung an den vollen Namen und kürzt danach; gilt für Dateien, ViMP und YouTube | `test_folders.py` Sammelfehler (`as_video`, `base` fehlen) → 12 passed | 595543b |
+| F2 low: `with_suffix(".mp4")` kürzt Namen mit Punkt | `as_video` nach der Endungsregel §5.1 (`Talk 1.2 recording` → `Talk 1.2 recording.mp4`) | wie F1 | 595543b |
+| F3 low: unbewertete Zellen in `grades.md` leer statt „–“ | angezeigte „-“ der aktuellen P13-Zeile erscheinen als „–“; im Manifest wird weiter kein „-“ gespeichert (RD20) | `test_grades_md…` failed → passed | bb75ff7 |
+| F4 low: README-Rückweg konnte `state/` allein zurückspielen | Sicherung von `state/` mit `data/`; nach `migration_failed` fortsetzen oder beide gemeinsam zurückspielen, nie `state/` allein | Doku | 2719cd4 |
+| F5 low: unlesbare `state.json` meldete `migration_failed` | nur ein lesbarer State der Version 1 oder einer anderen Version ist ein Migrationsfall; unlesbar → normaler State-Fehler des Laufs | `test_unreadable_state_is_not_a_migration` 3 failed → passed | 16b241b |
+| F6 low: D146-Dedupe per Teilstring | Vergleich ohne Markdown-Auszeichnung, Groß-/Kleinschreibung und Leerraum; D146 bleibt provisorisch (Nutzer bestätigt später) | `test_course_page_text_is_not_repeated…` failed (Text doppelt) → passed | d7d1b76 |
+| F7 low: harter Abbruch zwischen Umbenennung und State-Speichern verlor nachgetragene Pfade | findet der Lauf einen Ordner unter `.tmp-move-*` oder am Wunschpfad, während das Manifest noch den alten Pfad nennt, trägt er alle Pfade darunter nach | `test_hard_kill…` 2 failed → passed | ecf35f1 |
+| F8 low: ungültige `kodierdienst.json` blieb liegen; Schritte 5/6 nicht testfirst | Datei wird mit der alten Sperrdatei entfernt (neue Epoche wie D78); die Testfirst-Lücke steht bereits oben | `test_invalid_old_service_state…` failed → passed | 5d8d1a3 |
+
+**Restrisiko zu F7:** Die Wiederherstellung deckt Umbenennungen, bei denen der alte Manifestpfad nach dem
+Abbruch fehlt. Bei einem Tausch zweier gleichnamiger Elemente kann nach einem SIGKILL zwischen den Umbenennungen
+und dem State-Speichern der alte Manifestpfad eines Elements schon den Ordner des anderen enthalten; ohne Inode
+oder Journal ist das nicht unterscheidbar, die beiden Ordner wären dann vertauscht zugeordnet (Dateien würden
+neu geladen, nichts gelöscht). Ein Journal wie bei der Migration wäre nicht billig; SIGTERM und SIGINT sind davon
+nicht betroffen, weil der Lauf dann geordnet endet und den State speichert (D72).
+
+Abnahme nach Runde 1: Suite 2634 passed in 180 s; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0,
+`git diff --check` sauber.
