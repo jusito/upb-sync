@@ -373,3 +373,55 @@ def test_other_course_is_not_copied(tmp_path):
     before = snapshot(root)
     assert copy_submissions(environment(root), state, COURSE + 1) == 0
     assert snapshot(root) == before
+
+
+# Code review round 1, F2: only files of the submission plugins are the own submission. An assignment attachment that
+# a build before the D144 fix saved into my-submission/ is never copied, and a run that read the assignment page
+# removes it from my-submission/ in data/ (guarantees 4 and 5: the page is the complete inventory).
+
+ATTACHMENT = "/pluginfile.php/9600006/mod_assign/introattachment/0/Aufgabenblatt.pdf"
+
+
+def stage_misattributed(root: Path, state: State, *, encoded=False) -> Path:
+    path = root / ACTIVITY / "my-submission" / "Aufgabenblatt.pdf"
+    path.write_bytes(b"Aufgabe, nicht die eigene Abgabe")
+    state.files.append(FileEntry(ATTACHMENT, None, 31, None, sha(path.read_bytes()),
+                                 f"{ACTIVITY}/my-submission/Aufgabenblatt.pdf", encoded=encoded))
+    return path
+
+
+def test_old_misattributed_attachment_is_never_copied(tmp_path):
+    root = tmp_path / "r"
+    state = build(root, "empty_folder")
+    attachment = stage_misattributed(root, state)
+    copy_submissions(environment(root), state, COURSE)
+    copies = {p.name for p in (root / SUBMISSION).iterdir()}
+    assert "Aufgabenblatt.pdf" not in copies and copies == {"Loesung.pdf", "Skizze.png", "online-text.md"}
+    assert attachment.is_file()  # the page was not read in this run: data/ stays as it is
+
+
+def test_read_page_removes_the_misattributed_attachment_from_my_submission(tmp_path):
+    root = tmp_path / "r"
+    state = build(root, "empty_folder")
+    attachment = stage_misattributed(root, state)
+    copy_submissions(environment(root), state, COURSE, read=frozenset({CMID}))
+    assert not attachment.exists()
+    assert not any(f.source_path == ATTACHMENT for f in state.files)
+    assert not any(f.source_path == ATTACHMENT for f in load(environment(root).storage).files)
+    assert "Aufgabenblatt.pdf" not in {p.name for p in (root / SUBMISSION).iterdir()}
+    assert {f.local_path.rsplit("/", 1)[1] for f in state.files} == {"Loesung.pdf", "Skizze.png"}
+
+
+def test_encoded_or_dry_run_misattributed_file_stays(tmp_path):
+    root = tmp_path / "r"
+    state = build(root, "empty_folder")
+    attachment = stage_misattributed(root, state, encoded=True)
+    copy_submissions(environment(root), state, COURSE, read=frozenset({CMID}))
+    assert attachment.is_file()
+    root = tmp_path / "dry"
+    state = build(root, "empty_folder")
+    attachment = stage_misattributed(root, state)
+    u = environment(root)
+    u.dry_run = u.storage.dry_run = True
+    copy_submissions(u, state, COURSE, read=frozenset({CMID}))
+    assert attachment.is_file() and any(f.source_path == ATTACHMENT for f in state.files)

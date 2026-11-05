@@ -978,3 +978,27 @@ def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net
     assert not any('attempt=990082' in q for q in sent)  # no further P12 for the skipped quiz
     line = next(z for z in net.log_lines() if z.get('error') == 'review_unknown' and z.get('step') == 'quiz_review')
     assert line['ids'] == [QUIZ, 990081] and line['level'] == 'error'
+
+
+def test_attachment_saved_into_my_submission_by_an_old_build_goes_and_is_never_copied(panda, net):
+    """Code review round 1, F2: an attachment that a build before the D144 fix put into my-submission/ is never copied
+    to submissions/; the next run that reads the assignment page removes it from my-submission/ in data/."""
+    from upb_sync_core.storage.state import FileEntry, save
+    import hashlib
+    u,r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    state = load(u.storage)
+    own = folder(u,'activities',ASSIGN)/'my-submission'
+    stale = own/'Aufgabenblatt 01.pdf'
+    stale.write_bytes(b'Anhang aus einem alten Lauf')
+    state.files.append(FileEntry('/pluginfile.php/9600006/mod_assign/introattachment/0/Aufgabenblatt%2001.pdf', None,
+                                 27, None, hashlib.sha256(stale.read_bytes()).hexdigest(),
+                                 stale.relative_to(u.storage.root).as_posix()))
+    save(u.storage, state)
+    target = u.storage.root/state.manifest['submissions'][str(ASSIGN)]['path']
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert not stale.exists() and not (target/'Aufgabenblatt 01.pdf').exists()
+    assert (folder(u,'activities',ASSIGN)/'Aufgabenblatt 01.pdf').is_file()  # the attachment beside, as it belongs
+    assert not any('introattachment' in f.source_path and '/my-submission/' in f.local_path for f in load(u.storage).files)
+    assert any(z.get('step') == 'my_submission_cleanup' and z['count'] == 1 for z in net.log_lines())

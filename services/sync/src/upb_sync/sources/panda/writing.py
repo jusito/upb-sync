@@ -394,20 +394,39 @@ def _submissions(u, state, course, semester, structure) -> None:
         m["submissions"][str(a.id)] = {"course": course.id, "path": _rel(root, course_dir / name)}
 
 
-def copy_submissions(u, state, course_id) -> int:
-    """Plan quiz-submissions §5.2 (D145): every confirmed file directly in `my-submission/` of an assignment of the
-    course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder below submissions/,
-    only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the number of new copies."""
+# Plugin areas of the own submission (plan quiz-submissions §5.1, D144); other files in my-submission/ are not own
+_OWN_COMPONENTS = frozenset({"assignsubmission_file", "assignsubmission_onlinetext"})
+
+
+def _own_source(source_path: str) -> bool:
+    """`/pluginfile.php/<context>/<component>/…` of a submission plugin."""
+    parts = source_path.split("/")
+    return len(parts) > 4 and parts[1] == "pluginfile.php" and parts[3] in _OWN_COMPONENTS
+
+
+def copy_submissions(u, state, course_id, read=frozenset()) -> int:
+    """Plan quiz-submissions §5.2 (D145): every confirmed file of a submission plugin directly in `my-submission/` of
+    an assignment of the course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder
+    below submissions/, only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the
+    number of new copies.
+
+    `read`: cmids whose assignment page this run read completely. There a file in `my-submission/` that comes from
+    no submission plugin (an attachment saved there before the D144 fix) leaves data/ (code review round 1, F2)."""
     root = u.storage.root
     added = 0
     for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
         activity = state.manifest["activities"].get(cmid)
+        if entry["course"] != course_id or activity is None:
+            continue
+        own = Path(activity["path"]) / MY_SUBMISSION
+        entries = [f for f in state.files if Path(f.local_path).parent == own]
+        if int(cmid) in read:
+            _drop_not_own(u, state, [f for f in entries if not _own_source(f.source_path)], course_id, int(cmid))
         target = root / entry["path"]
-        if entry["course"] != course_id or activity is None or not target.is_dir() or target.is_symlink():
+        if not target.is_dir() or target.is_symlink():
             continue
         u.storage.remove_copy_leftovers(target)
-        own = Path(activity["path"]) / MY_SUBMISSION
-        sources = sorted((root / f.local_path, f.sha256) for f in state.files if Path(f.local_path).parent == own)
+        sources = sorted((root / f.local_path, f.sha256) for f in entries if _own_source(f.source_path))
         text = root / own / ONLINE_TEXT
         if text.is_file() and not text.is_symlink():
             sources.append((text, file_sha256(text)))
@@ -421,6 +440,22 @@ def copy_submissions(u, state, course_id) -> int:
                 u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
                             ids=[course_id, int(cmid)])
     return added
+
+
+def _drop_not_own(u, state, entries, course_id, cmid) -> None:
+    """Remove files of no submission plugin from `my-submission/` in data/ and from state/; an encoded file or one
+    that a part or an encoding job still names stays."""
+    targets = {p.get("target") for p in state.parts.values()} | {
+        c["target"] for job in state.encoding_jobs.values() for c in job["copies"]}
+    drop = [f for f in entries if not f.encoded and f.local_path not in targets]
+    if not drop:
+        return
+    for f in drop:
+        u.storage.delete(u.storage.root / f.local_path)
+    if not u.dry_run:
+        state.files = [f for f in state.files if f not in drop]
+        status.save(u.storage, state)
+    u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
 
 
 def _non_folders(directory) -> set[str]:
