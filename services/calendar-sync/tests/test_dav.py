@@ -145,3 +145,32 @@ def test_listing_names_etags_and_collections(world):
     assert children["a" * 32 + ".ics"].etag == world.mock.items[a][0]
     assert children["noetag.ics"].etag is None and children["sub/"].collection
     assert r.listing[a] == (world.mock.items[a][0], False)
+
+
+def test_no_mkcalendar_after_a_404_behind_a_redirect_of_the_calendar_url(world):
+    """Code review round 1, F2: only a 404 on exactly `<home>upb-sync/` allows MKCALENDAR (request-policy §2.7 K2)."""
+    world.mock.redirect_to["/upb-sync/upb-sync/"] = "/upb-sync/elsewhere/"
+    with pytest.raises(dav.DavError) as error:
+        discover(world)
+    assert error.value.error.value == "dav_discovery_failed"
+    assert world.mock.writes() == [] and world.mock.calendars == {}
+    assert [r.path for r in world.mock.requests][-2:] == ["/upb-sync/upb-sync/", "/upb-sync/elsewhere/"]
+
+
+class _Reply:
+    def __init__(self, value):
+        self.headers = {"retry-after": value}
+
+
+@pytest.mark.parametrize("value, expected", [("120", 120), ("99999", 3600), ("", None), ("²", None), ("١٢", None),
+                                             ("1.5", None), ("Wed, 21 Oct 2026 07:28:00 GMT", None)])
+def test_retry_after_only_ascii_decimal(value, expected):
+    """Code review round 1, F3: a Unicode digit from the server never raises."""
+    assert dav.retry_after(_Reply(value)) == expected
+
+
+@pytest.mark.parametrize("line, expected", [("HTTP/1.1 200 OK", 200), ("HTTP/1.1 404 Not Found", 404),
+                                            ("HTTP/1.1 ²00 OK", None), ("HTTP/1.1 ٢٠٠ OK", None), ("HTTP/1.1", None),
+                                            (None, None), ("HTTP/1.1 2000 OK", None)])
+def test_status_line_only_ascii_decimal(line, expected):
+    assert dav._status(line) == expected

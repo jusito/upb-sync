@@ -495,6 +495,16 @@ def check_dav(request: httpx.Request, rules: R.DavRules) -> Allowed | Rejected:
     return Allowed(DavRule(rule), CheckedRequest(_SEAL, request, rule))
 
 
+def dav_path_valid(path: str) -> bool:
+    """The path rule of request-policy §1.3 for K1–K5, on its own: the calendar service plans no DELETE for a
+    foreign resource whose name the check would reject anyway (code review round 1, F4)."""
+    try:
+        _check_path(path)
+    except _Storage:
+        return False
+    return True
+
+
 def _dav_rejected(error: ErrorCode, rule: str | None = None) -> _Storage:
     rejected = _Storage(error)
     rejected.rule = rule

@@ -50,6 +50,7 @@ class DavMock:
     status_for: dict = field(default_factory=dict)  # (method, path) → status (once per entry: list or int)
     retry_after: str | None = None
     foreign_redirect: bool = False
+    redirect_to: dict = field(default_factory=dict)  # path → Location of a 301 on PROPFIND (same origin)
     doctype: bool = False
     mkcalendar_status: int = 201
     after_request: object = None  # callable(seen) after the server processed a request
@@ -107,6 +108,8 @@ class DavMock:
                     head["Location"] = "https://elsewhere.example.org/x/" if self.foreign_redirect else seen.path
                 return httpx.Response(status, headers=head)
         method = seen.method
+        if method == "PROPFIND" and seen.path in self.redirect_to:
+            return httpx.Response(301, headers={"Location": self.redirect_to[seen.path]})
         if method == "PROPFIND":
             return self._propfind(seen, request.headers.get("depth"))
         if method == "MKCALENDAR":

@@ -5,6 +5,7 @@ with the standard library only, after rejecting DOCTYPE and ENTITY. Every `href`
 request URL and must stay on the origin of DAV_SERVER; the service never sends to anything else.
 """
 
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from urllib.parse import unquote, urljoin, urlsplit
@@ -19,6 +20,8 @@ DISPLAYNAME = "UPB Sync"
 _XML_TYPES = ("application/xml", "text/xml")
 _AUTH = (401, 403)
 _TRANSIENT = (429,)
+_STATUS = re.compile(r"[1-5][0-9]{2}")
+_SECONDS = re.compile(r"[0-9]{1,10}")
 
 
 class DavError(Exception):
@@ -39,12 +42,13 @@ class Entry:
 
 def _status(text: str | None) -> int | None:
     parts = (text or "").split()
-    return int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else None
+    return int(parts[1]) if len(parts) >= 2 and _STATUS.fullmatch(parts[1]) else None
 
 
 def retry_after(reply) -> int | None:
+    """Seconds only, ASCII digits only (`str.isdigit` would accept `²`, which `int` rejects)."""
     value = reply.headers.get("retry-after", "")
-    return min(int(value), 3600) if value.isdigit() else None
+    return min(int(value), 3600) if _SECONDS.fullmatch(value) else None
 
 
 def _check_status(reply, *, k1=False) -> None:
@@ -164,6 +168,8 @@ def discover(client: DavClient, dav_rules: rules.DavRules, mkcalendar_body: byte
     dav_rules.learn_calendar(calendar)
     reply = _propfind0(client, calendar)
     _check_status(reply, k1=True)
+    if reply.path != calendar:
+        raise DavError(ErrorCode.DAV_DISCOVERY_FAILED)  # redirected: only a 404 on exactly <kal> allows K2
     if reply.status == 404:
         dav_rules.calendar_missing()
         created = client.send("MKCALENDAR", calendar, body=mkcalendar_body,

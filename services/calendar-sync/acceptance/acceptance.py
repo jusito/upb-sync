@@ -45,23 +45,52 @@ def encode(raw: str) -> str:
     return '"' + raw.replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$") + '"'
 
 
+def throwaway_tag(project: str, service: str) -> str:
+    return f"{project}-{service}:throwaway"
+
+
+def throwaway_overrides(model: dict, project: str) -> dict:
+    """A throwaway image tag for every service that has `build:` (code review round 1, F1): `build`, `up` and
+    `down --rmi all` then never touch a production tag such as `upb-sync-calendar-sync:local`, also not for a
+    service added later."""
+    return {s: {"image": throwaway_tag(project, s)} for s, d in model.get("services", {}).items() if "build" in d}
+
+
+def check_throwaway(before: dict, after: dict, project: str) -> None:
+    """Stops the harness (SystemExit) if a built service would still use a production tag."""
+    production = {d["image"] for d in before.get("services", {}).values() if "image" in d}
+    for service, definition in after.get("services", {}).items():
+        image = definition.get("image", "")
+        if "build" in definition and (image in production or not image.startswith(project + "-")):
+            raise SystemExit(f"service {service} would use a production image tag; nothing was built")
+
+
 class Project:
-    def __init__(self, repo: Path, commit: str, services_override: dict):
+    def __init__(self, repo: Path, commit: str):
         self.id = secrets.token_hex(4)
         self.name = f"upbcsaccept{self.id}"
         self.dir = Path(tempfile.mkdtemp(prefix=f"upb-cs-accept-{self.id}-"))
-        self.clone = self.dir / "repo"
-        sha = subprocess.run(["git", "-C", str(repo), "rev-parse", commit], check=True, capture_output=True,
-                             text=True).stdout.strip()
-        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(self.clone)], check=True)
-        subprocess.run(["git", "-C", str(self.clone), "checkout", "-q", "--detach", sha], check=True)
-        self.commit = sha
-        self.override = self.dir / "acceptance.override.yaml"
-        self.override.write_text(json.dumps({"services": services_override}), encoding="utf-8")
-        self.env = self.dir / "acceptance.env"
+        try:
+            self.clone = self.dir / "repo"
+            sha = subprocess.run(["git", "-C", str(repo), "rev-parse", commit], check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(self.clone)], check=True)
+            subprocess.run(["git", "-C", str(self.clone), "checkout", "-q", "--detach", sha], check=True)
+            self.commit = sha
+            self.override = self.dir / "acceptance.override.yaml"
+            self.env = self.dir / "acceptance.env"
+            self.write_env(base_env())
+            self.override.write_text(json.dumps({"services": {}}), encoding="utf-8")
+            before = json.loads(self.compose("config", "--format", "json", check=True).stdout)
+            self.base = throwaway_overrides(before, self.name)
+            self.override.write_text(json.dumps({"services": self.base}), encoding="utf-8")
+            check_throwaway(before, json.loads(self.compose("config", "--format", "json", check=True).stdout), self.name)
+        except BaseException:
+            shutil.rmtree(self.dir, ignore_errors=True)  # nothing was built or started yet
+            raise
 
     def image(self, service: str) -> str:
-        return f"{self.name}-{service}:throwaway"
+        return throwaway_tag(self.name, service)
 
     def compose(self, *args, check=False, capture=True, timeout=1800, input_text=None):
         command = ["docker", "compose", "-p", self.name, "--project-directory", str(self.clone),
@@ -102,9 +131,8 @@ def env_gate(repo: Path, commit: str) -> int:
     """Plan calendar-sync §3a, Docker acceptance items 1–7."""
     p = None
     try:
-        p = Project(repo, commit, {})
-        override = {s: {"image": p.image(s.replace("initialize-storage", "util").replace("validate-env", "util"))}
-                    for s in ("validate-env", "initialize-storage", "sync", "encode-videos")}
+        p = Project(repo, commit)
+        override = json.loads(json.dumps(p.base))
         override["sync"]["network_mode"] = "none"  # no request can leave the sync container
         p.override.write_text(json.dumps({"services": override}), encoding="utf-8")
         print(f"project {p.name}, commit {p.commit}, directory {p.dir}", flush=True)
@@ -337,13 +365,12 @@ def radicale(repo: Path, commit: str) -> int:
     p = None
     extra_images = []
     try:
-        p = Project(repo, commit, {})
+        p = Project(repo, commit)
         user = "upb-sync-" + secrets.token_hex(3)
         raw_secret = 'Syn$"th\\et #ic\'s =ü-' + secrets.token_hex(4)
         print(f"project {p.name}, commit {p.commit}, directory {p.dir}", flush=True)
         results = []
-        base = {s: {"image": p.image({"validate-env": "util", "initialize-storage": "util"}.get(s, s))}
-                for s in ("validate-env", "initialize-storage", "sync", "encode-videos", "calendar-sync")}
+        base = json.loads(json.dumps(p.base))
         base["sync"]["network_mode"] = "none"
 
         def override(calendar_image=None, with_radicale=False):

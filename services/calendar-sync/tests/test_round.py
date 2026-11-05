@@ -199,6 +199,26 @@ def test_calendar_gone_since_the_last_round_is_discovered_and_created_again(worl
     assert [l["step"] for l in world.lines() if l.get("step", "").startswith("calendar_c")] == ["calendar_created"] * 2
 
 
+def test_foreign_names_the_policy_rejects_are_not_planned_and_do_not_trip_kh4(world):
+    """Code review round 1, F4: foreign names outside the path rule (request-policy §1.3) are never sent; one
+    warning per round names their count; they count neither as failures (KH4) nor as deletions."""
+    populate(world, 2)
+    world.mock.add_calendar()
+    for name in ("a@b.ics", "x+y.ics", "z!.ics", "plain.ics"):
+        world.mock.add_item(name)
+    calendar = world.calendar()
+    for _ in range(2):
+        result = calendar.round(world.snapshot())
+        assert result.status == "complete" and result.metrics["items_failed"] == 0
+    assert result.metrics["items_deleted"] == 0
+    deletes = [r.path.rsplit("/", 1)[1] for r in world.mock.requests if r.method == "DELETE"]
+    assert deletes == ["plain.ics"]
+    assert set(world.mock.names()) == names_for(world) | {"a@b.ics", "x+y.ics", "z!.ics"}
+    warnings = [l for l in world.lines() if l.get("step") == "foreign_unremovable"]
+    assert [(w["level"], w["count"]) for w in warnings] == [("warning", 3), ("warning", 3)]
+    assert not any(l.get("error") == "policy_path" for l in world.lines())
+
+
 def test_never_deletes_the_calendar_url_and_never_writes_outside(world):
     populate(world, 2)
     world.mock.add_calendar()

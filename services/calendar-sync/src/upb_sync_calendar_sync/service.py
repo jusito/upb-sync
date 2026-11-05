@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from upb_sync_core import build_info
-from upb_sync_core.net import rules
+from upb_sync_core.net import policy, rules
 from upb_sync_core.net.client import DavClient, NetError, PolicyRejected, ResponseTooLarge
 from upb_sync_core.net.transport import Transport
 from upb_sync_core.output.errors import ErrorCode, location_of
@@ -137,7 +137,13 @@ class Calendar:
             if error.error in (ErrorCode.DAV_DISCOVERY_FAILED, ErrorCode.DAV_RESPONSE_INVALID):
                 self.forget()
             raise
-        listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()}
+        # Foreign names the path rule rejects can never be deleted: not planned, not a failure (KH4), one warning
+        unremovable = [n for n, c in children.items() if not c.collection and n not in desired
+                       and not policy.dav_path_valid(c.path)]
+        if unremovable:
+            self.log.event(level="warning", step="foreign_unremovable", count=len(unremovable))
+        listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()
+                   if name not in unremovable}
         p = reconcile.plan(desired, listing, st["items"], st["deferred"], snap.runs,
                            invalid_inventories=bool(snap.invalid), present_keys=snap.present_keys, now=stamp(now))
         for name in p.without_etag:
