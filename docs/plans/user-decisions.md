@@ -721,6 +721,18 @@ L1′, L2′, L3 und das Aufräumen der Volumes `upb-sync_submissions` (und des 
 README („Test-Reviews und eigene Abgaben“, „Aufräumen nach dem Update“). Der erste Lauf nach dem Update lädt jedes
 vorhandene Review einmal (R3).
 
+### Integration von `main`
+
+`main` 2b63202 per `git merge --no-ff` in den Branch (`d40a89f`, `chore(user-decisions): merge main into
+feat/user-decisions`): `secret-check-speed` (080a7c9: `register.py`, Tests, `english_words.toml`),
+`operator-config-spec` (2013a1c, nur Doku, D170–D176) und `download-passes-spec` (2b63202, nur Doku, D180–D182).
+Konflikte: `scripts/dev/english_words.toml` (beide Wortlisten behalten, das doppelte „margin“ einmal) und
+`docs/decisions.md` (D160 vor D170–D176 und D180–D182, D160 einmalig); `docs/spec.md` ohne Konflikt. `main` änderte
+keine Compose- oder Docker-Datei, daher keine neue Docker-Abnahme. Nach der Integration (Baum von `d40a89f`): volle
+Suite **3597 passed in 584 s** (vorher 3419 in 801 s; die schnellere Secret-Prüfung verkürzt vor allem die
+Kill-Matrizen), `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde, `uv lock --offline --check` ohne
+Änderung. `git merge-base --is-ancestor main feat/user-decisions` gilt.
+
 ### Review-Runden
 
 ausstehend
