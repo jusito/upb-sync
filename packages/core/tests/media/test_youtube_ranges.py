@@ -394,3 +394,71 @@ def test_strong_etag_needs_valid_opaque_tag_syntax(etag, expected):
     from upb_sync_core.media.download import strong
 
     assert strong(etag) == expected
+
+
+# F10 (D152): unchanged `itag`, `clen` and `lmt` of the signed URL and an intact target → no Y3 request.
+
+def _signed(itag, size, *, lmt="1730000000000000", sig="sigone"):
+    query = f"expire=1&itag={itag}" + (f"&clen={size}" if size is not None else "") + (f"&lmt={lmt}" if lmt else "")
+    return f"https://rr1---sn-test.googlevideo.com/videoplayback?{query}&sig={sig}"
+
+
+def _first_run(l, a, n, *, lmt="1730000000000000"):
+    from upb_sync_core.media.download import sha256
+
+    video, sound = b"v" * 300, b"t" * 200
+    set(n, lambda req: range_route(video if "itag=137" in req.path else sound, etag=None)(req))
+    tracks = [{"url": _signed(137, 300, lmt=lmt), "filesize": 300, "format_id": "137"},
+              {"url": _signed(140, 200, lmt=lmt), "filesize": 200, "format_id": "140"}]
+    for t in tracks:
+        n.context.remember_link(t["url"], Origin("Y2", call=n.context.current_call.id, video=VIDEO_A))
+    destination = a.root / "data/x.mp4"
+    _, vs, _ = l.load_youtube(tracks, 1, destination, "youtube/" + VIDEO_A)
+    a.write(destination, b"kodiert")
+    l.state.files = [FileEntry("youtube/" + VIDEO_A, None, 300, None, sha256(destination), "data/x.mp4", True, vs)]
+    return tracks, vs, destination
+
+
+def _next_call(n, tracks, **change):
+    """A later yt-dlp call: new signature, the given URL values changed."""
+    new = []
+    for t in tracks:
+        itag = int(t["format_id"])
+        url = _signed(itag, change.get("clen", t["filesize"]), lmt=change.get("lmt", "1730000000000000"), sig="sigtwo")
+        n.context.remember_link(url, Origin("Y2", call=n.context.current_call.id, video=VIDEO_A))
+        new.append({**t, "url": url})
+    return new
+
+
+def test_same_itag_clen_lmt_skips_every_y3_request(case):
+    l, a, n = case
+    tracks, vs, destination = _first_run(l, a, n)
+    assert all(len(v["content_key"]) == 64 for v in vs)
+    assert not any("sig" in str(v.values()) or "1730000000000000" in str(v.values()) for v in vs)
+    before = len(n.server.requests)
+    assert l.load_youtube(_next_call(n, tracks), 1, destination, "youtube/" + VIDEO_A) == ([], vs, True)
+    assert n.server.requests[before:] == []
+
+
+@pytest.mark.parametrize("change", [{"lmt": "1730000000000001"}, {"lmt": None}, {"clen": None}, {"lmt": "17e3"}])
+def test_changed_or_missing_url_values_load_as_before(case, change):
+    l, a, n = case
+    tracks, vs, destination = _first_run(l, a, n)
+    before = len(n.server.requests)
+    l.load_youtube(_next_call(n, tracks, **change), 1, destination, "youtube/" + VIDEO_A)
+    assert [r.header["Range"] for r in n.server.requests[before:]][:2] == ["bytes=0-0", "bytes=0-0"]
+
+
+def test_damaged_target_or_old_entry_without_key_load_as_before(case):
+    l, a, n = case
+    tracks, vs, destination = _first_run(l, a, n)
+    a.write(destination, b"beschaedigt")
+    before = len(n.server.requests)
+    l.load_youtube(_next_call(n, tracks), 1, destination, "youtube/" + VIDEO_A)
+    assert len(n.server.requests) > before
+    tracks, vs, destination = _first_run(l, a, n)
+    entry = l.state.files[0]
+    entry.tracks = [{k: v for k, v in t.items() if k != "content_key"} for t in entry.tracks]
+    before = len(n.server.requests)
+    l.load_youtube(_next_call(n, tracks), 1, destination, "youtube/" + VIDEO_A)
+    assert len(n.server.requests) > before

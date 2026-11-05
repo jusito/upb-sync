@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from urllib.parse import unquote_to_bytes, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote_to_bytes, urljoin, urlsplit
 
 from upb_sync_core.storage.storage import Storage, PathInvalid, SecretInOutput
 from upb_sync_core.media.file_class import extension
@@ -120,6 +120,18 @@ def head(reply, *, allow_html: bool = False):
 def _source_identity(url: str, *binding: str) -> str:
     """Only a digest leaves memory; different request URIs are different resources."""
     canonical = json.dumps([normalize(url), *binding], ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def _content_key(url: str, source_path: str) -> str | None:
+    """F10 (D152): digest over format number, length and change time of the signed track URL; None unless
+    `itag`, `clen` and `lmt` occur exactly once and only with digits."""
+    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    values = [query.get(name, []) for name in ("itag", "clen", "lmt")]
+    if any(len(v) != 1 or re.fullmatch(r"[0-9]{1,32}", v[0]) is None for v in values):
+        return None
+    canonical = json.dumps(["youtube-url-v1", source_path, *(v[0] for v in values)], ensure_ascii=True,
+                           separators=(",", ":"))
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
@@ -683,6 +695,19 @@ class Loader:
         """
         versions, destinations = [], []
         step = "youtube_first_head"
+        old = self.entry(destination)
+        keys = [_content_key(track["url"], source_path) for track in tracks]
+        if (
+            None not in keys
+            and old is not None
+            and old.source_path == source_path
+            and len(old.tracks) == len(tracks)
+            and all(a.get("format_id") == str(t["format_id"]) and a.get("content_key") == k
+                    for a, t, k in zip(old.tracks, tracks, keys))
+            and self.intact(destination, old)
+        ):
+            # F10 (D152): same itag, clen and lmt, target intact → unchanged without any Y3 request.
+            return [], [dict(a) for a in old.tracks], True
         try:
             for track in tracks:
                 size = track.get("filesize")
@@ -706,9 +731,9 @@ class Loader:
                         "format_id": str(track["format_id"]),
                         "source_identity": _source_identity(track["url"], *binding),
                         **v,
+                        **({"content_key": keys[len(versions)]} if keys[len(versions)] else {}),
                     }
                 )
-            old = self.entry(destination)
             intact = self.intact(destination, old)
 
             def equal(a, b):

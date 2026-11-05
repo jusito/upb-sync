@@ -27,7 +27,7 @@ MAX_RUNS = 100
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _PART_FIELDS = frozenset({"source_identity", "source_path", "target", "etag", "total", "length",
                          "complete", "version", "sha256", "format_id"})
-_TRACK_FIELDS = frozenset({"format_id", "size", "last_modified", "etag", "source_identity"})
+_TRACK_FIELDS = frozenset({"format_id", "size", "last_modified", "etag", "source_identity", "content_key"})
 _VERSION_FIELDS = frozenset({"size", "last_modified", "etag"})
 _KEY = re.compile(r"[0-9a-f]{16}")
 _EPOCH = re.compile(r"[0-9a-f]{32}")
@@ -111,6 +111,7 @@ def _check_job(entry_key, a):
     for track in a["tracks"]:
         _check(isinstance(track, dict) and not set(track) - _TRACK_FIELDS, "track schema")
         _check_identity(track.get("source_identity"))
+        _check_identity(track.get("content_key"))
     _check(a["audio"] in (None, "copy", "aac"), "job audio")
     d = a["duration"]
     _check(d is None or (type(d) in (int, float) and math.isfinite(d) and d >= 0), "job duration")
@@ -177,6 +178,7 @@ class FileEntry:
             if not isinstance(track, dict) or set(track) - _TRACK_FIELDS:
                 raise ValueError("track schema")
             _check_identity(track.get("source_identity"))
+            _check_identity(track.get("content_key"))
         if not _SHA256.fullmatch(self.sha256):
             raise ValueError("sha256")
 

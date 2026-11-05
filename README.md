@@ -481,8 +481,10 @@ YouTube-Spuren kommen nach einem Kopf-Request `bytes=0-0` in Range-Stücken zu h
 streng nacheinander, je Spur 1 + ⌈Größe / 10 MiB⌉ Requests. Ohne starken `ETag` binden die
 signierte Spur-URI des Aufrufs, dasselbe Redirect-Ziel, exakte Bereiche mit der Gesamtgröße der
 Extraktion, identity und gleiche Validator-Header die Stücke an eine Version (Annahme, O20).
-Weil die signierte URI je Lauf wechselt, lädt jeder Lauf YouTube-Videos neu; bei gleichen Bytes
-(`source_content_sha256` über alle Spuren) entfällt die Kodierung.
+Weil die signierte URI je Lauf wechselt, lädt ein Lauf YouTube-Videos neu, wenn sich `itag`, `clen` oder
+`lmt` der Spur-URL geändert haben oder fehlen; bleiben alle drei gleich und ist die Datei intakt, entfällt
+jeder Medienabruf (D152, provisorisch). Bei gleichen Bytes (`source_content_sha256` über alle Spuren)
+entfällt die Kodierung.
 
 Bestätigte ViMP-Videos werden bei ausschließlich geändertem Zugriffs-Token nach gleicher
 Quellversion und lokalem Hash ohne Medienbody oder erneute Kodierung übernommen. Ältere
