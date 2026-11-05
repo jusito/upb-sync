@@ -359,13 +359,21 @@ def test_dry_run_plans_only(root):
     assert plan["metric"] == "migration_operations" and plan["value"] > 0 and plan["count"] >= 1
 
 
-@pytest.mark.parametrize("payload", [{"version": 3}, {"version": 1, "dateien": "kaputt"}, [1]])
+@pytest.mark.parametrize("payload", [{"version": 3}, {"version": 1, "dateien": "kaputt"}])
 def test_unknown_version_or_invalid_old_state(plain, payload):
     (plain / "state/state.json").write_text(json.dumps(payload))
     before = tree_hash(plain)
     code, stderr = migrate(plain)
     assert code == 4 and "migration_failed" in stderr and tree_hash(plain) == before
     assert not (plain / "state" / migration.JOURNAL).exists()
+
+
+@pytest.mark.parametrize("text", ["{kaputt", "[1]", '"text"'])
+def test_unreadable_state_is_not_a_migration(plain, text):
+    """Review F5: an unreadable state.json gets the normal state error of the run, not migration_failed."""
+    (plain / "state/state.json").write_text(text)
+    code, stderr = migrate(plain)
+    assert code is None and "migration" not in stderr
 
 
 def test_version_2_and_missing_state_do_nothing(plain):

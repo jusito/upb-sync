@@ -664,9 +664,7 @@ def plan(root: Path) -> Plan | None:
     if not path.exists():
         return None
     old = read_json(path)
-    if not isinstance(old, dict):
-        raise MigrationFailed("migration_start")
-    if old.get("version") == status.VERSION:
+    if not isinstance(old, dict) or old.get("version") == status.VERSION:
         return None
     if old.get("version") != 1:
         raise MigrationFailed("migration_start")
@@ -807,8 +805,8 @@ def run(root: Path, register, log, *, dry_run: bool) -> int | None:
     journal = (root / STATE / JOURNAL).exists()
     old = read_json(path) if path.exists() else None
     version = old.get("version") if isinstance(old, dict) else None
-    if not journal and (not path.exists() or version == status.VERSION):
-        return None  # version 2, or no state at all (§5.5)
+    if not journal and (not isinstance(old, dict) or version == status.VERSION):
+        return None  # version 2, no state (§5.5) or an unreadable one: the run reports its normal state error
     old_lock = None
     try:
         log.event(step="migration_start")
