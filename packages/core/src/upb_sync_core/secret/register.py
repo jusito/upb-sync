@@ -10,7 +10,9 @@ views of the data without changing the plaintext:
   hex and Base64 form (any position inside a larger blob).
 
 `contains_structure` checks structured values before serialization. Secrets
-shorter than 4 bytes are not silently discarded but rejected.
+shorter than 4 bytes are not silently discarded but rejected. `contains`
+remembers each result until the register learns a new variant, so repeated
+saves of a large state do not decode every unchanged string again.
 """
 
 import base64
@@ -20,6 +22,8 @@ import re
 from urllib.parse import quote_from_bytes, unquote_to_bytes
 
 MIN_LENGTH = 4
+MEMO_ENTRIES = 100_000  # bound of the `contains` memo; it is emptied when full
+MEMO_BYTES = 32 * 1024 * 1024  # bound of the remembered payload bytes
 _PERCENT_CODE = re.compile(rb"%[0-9a-fA-F]{2}")
 
 
@@ -206,7 +210,9 @@ class StreamChecker:
 class SecretRegister:
     def __init__(self) -> None:
         self._variants: set[bytes] = set()
-        self._count = 0
+        self._count = 0  # grows exactly when `_variants` grows; marks memo entries
+        self._memo: dict[bytes, tuple[int, bool]] = {}
+        self._memo_bytes = 0
 
     def remember(self, val: str | bytes) -> None:
         unparsed = val.encode("utf-8") if isinstance(val, str) else bytes(val)
@@ -216,14 +222,26 @@ class SecretRegister:
             raise SecretTooShort
         new = _variants(unparsed)
         if not new <= self._variants:
-            self._count += 1
             self._variants |= new
+            self._count += 1  # after the variants: no memo entry with an old result carries the new count
 
     def contains(self, payload: str | bytes) -> bool:
         if not self._variants:
             return False
         unparsed = payload.encode("utf-8", "surrogatepass") if isinstance(payload, str) else bytes(payload)
-        return any(v in view for view in _views(unparsed) for v in self._variants)
+        count = self._count
+        known = self._memo.get(unparsed)
+        if known is not None and known[0] == count:
+            return known[1]
+        result = any(v in view for view in _views(unparsed) for v in self._variants)
+        if len(self._memo) >= MEMO_ENTRIES or self._memo_bytes + len(unparsed) > MEMO_BYTES:
+            self._memo.clear()
+            self._memo_bytes = 0
+        if len(unparsed) <= MEMO_BYTES:
+            if unparsed not in self._memo:
+                self._memo_bytes += len(unparsed)
+            self._memo[unparsed] = (count, result)
+        return result
 
     def contains_structure(self, val) -> bool:
         """Checks every key and value of a JSON-like structure before serialization."""
