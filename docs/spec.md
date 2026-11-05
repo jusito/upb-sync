@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D154–D156, D158 und D159 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D154–D156, D158 und D159 provisorisch; Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -209,6 +209,13 @@ logs/  state/                               state/state.json mit Manifest
   anderer Manifest-Einträge gelten als belegt und werden nie übernommen, gleichnamige
   Downloads das bestehende Quellhash-Suffix `~<8 hex>`. Adapterdateinamen und `announcements/` bleiben im
   Zielordner reserviert. PAUL-Dateinamen kommen nie aus der Quelle. Regeln im Detail: Plan readability §5.
+  **Eigene Nummerierung (Nachtrag 2026-11-05, D174, provisorisch):** Elemente, die im selben Elternordner einen
+  Ordner `NN <name>` erhielten (Abschnitte auf Kursebene; Unterabschnitte und Aktivitäten in einem Abschnitt), bilden
+  eine Gruppe. Nummeriert ist ein Element, wenn sein bereinigter Name auf `\A[0-9]{1,3}(?:[ ._\-–]|\Z)` passt (nur
+  ASCII-Ziffern). Auf Kursebene zählt der erste Abschnitt (Position 1, Moodles Abschnitt 0) nicht mit, wenn er nicht
+  nummeriert ist. Gibt es mindestens zwei zählende Elemente und sind alle nummeriert, heißen alle Ordner der Gruppe
+  ohne `NN ` nur nach ihrem bereinigten Namen; sonst gilt `NN <name>`. Kollisionen und Kürzen wie oben. Die Regel
+  gilt jeden Lauf neu; ein Wechsel verschiebt die Ordner der Gruppe über das Manifest wie jede Umbenennung (unten).
 - **Manifest** (D82): Abschnitt `manifest` in `state/state.json`. Er ordnet jede Kurs-, Abschnitts-,
   Aktivitäts- und Ankündigungs-ID ihrem Pfad zu und hält Kurs- und Aktivitätsdaten (Name, Art,
   Link, Abgabestatus) sowie jede Zeile der Bewertungsübersicht mit Werten und Feedback, geschlüsselt über ihre
@@ -334,6 +341,9 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 - Jeder Lauf prüft jede Datei in `data/` per SHA-256 gegen `state/` und stellt geänderte
   oder gelöschte Dateien aus der Quelle wieder her; Videos über einen Kodierauftrag, also erst nach
   dessen Übernahme (D58).
+  **Nachtrag 2026-11-05 (D181, provisorisch):** Jede Datei wird je Lauf einmal gelesen und gehasht, im Start-Scan
+  vor dem ersten Netzabruf. Spätere Abgleiche im selben Lauf übernehmen das Ergebnis, solange `lstat` (Gerät,
+  Inode, Größe, `mtime`, `ctime`) gleich ist und `ctime` beim Lesen mindestens 2 s zurücklag; sonst wird neu gelesen.
 - Ein Download setzt nie Teile verschiedener Quellversionen zusammen. Die Datei wird erst
   sichtbar, wenn sie vollständig und geprüft ist. Validatoren gelten nur innerhalb derselben
   Quellressource; Teilzustand und Quellcache dürfen bei einem Quellenwechsel nicht weiterverwendet werden.
@@ -449,9 +459,9 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 | 1a | Lehrenden- oder Tutorrolle, oder Rolle unklar (§3.2) | nicht synchronisieren, nicht löschen; Meldung im Log |
 | 2 | `behalten_bis` ≥ heute in `config/kurse.yaml` | behalten; synchronisieren, solange er in der Kursliste steht, sonst unverändert lassen |
 | 3 | in der Kursliste als `inprogress` | synchronisieren, nicht löschen |
-| 4 | in der Kursliste, Semester aktuell oder später | synchronisieren |
+| 4 | in der Kursliste, Semester im Fenster (D170) oder später, oder Zusatzkurs (D171) | synchronisieren |
 | 5 | in `unassigned/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
-| 6 | sicher einem älteren Semester zugeordnet oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen |
+| 6 | sicher einem Semester vor dem Fenster zugeordnet und kein Zusatzkurs, oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen (D172) |
 
 ### 5.5 Kalender (Nachtrag 2026-11-04, D96–D108; Vertragsänderung zu Garantie 1 und 2)
 
@@ -587,6 +597,32 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   keine Vollständigkeit aller Kurse und keine Löschfreigabe. Der globale Monatskalender-
   Abrufstand bleibt im ausgewählten Pilot unverändert, damit spätere Gesamtläufe fremde
   Kurstermine nachlesen.
+- **Semesterfenster und Zusatzkurse (Nachtrag 2026-11-05, D170–D172, provisorisch):**
+  - `SYNC_SEMESTERS` (Standard `1`, ganze Zahl 1–99): Das Fenster umfasst das aktuelle Semester (`semester_of` beim
+    Laufstart, Datum Europe/Berlin, Grenzen wie §5.3) und die N−1 Semester unmittelbar davor in der Folge
+    … SS2026 < WS2026-27 < SS2027 …. `1` ist D11.
+  - `SYNC_EXTRA_COURSES` (Standard leer): kommagetrennte positive PANDA-Kurs-IDs ohne Leerzeichen, höchstens 50,
+    ohne Wiederholung. Jeder dieser Kurse wird zusätzlich abgerufen, unabhängig von seinem Semester, und liegt unter
+    seinem eigenen Semester (§5.4 Zuordnung).
+  - Ein Lauf ohne Kursauswahl ruft nach §5.4 ab: Kurse im Fenster oder später, `inprogress`, `unassigned/` und
+    Zusatzkurse. Jeden anderen Kurs ruft er nicht ab; dazu je Kurs eine Zeile `info`, `step=course_skipped`,
+    `comparison=outside_window`. Seine Termine aus ICS und Monatsansicht verwirft der Lauf wie die eines
+    ausgeschlossenen Kurses; sein Terminbestand bleibt unverändert. Bis zur Löschsteuerung (AP G) bleibt auch sein
+    Ordner unverändert; danach gilt §5.4 Zeile 6 (D172).
+  - Eine Zusatz-ID, die nicht in der vollständig gelesenen Kursliste steht, ergibt je ID eine Zeile `warning`,
+    `error=course_unknown`, `step=extra_course`, `ids=[<id>]`; kein Bereich, Exit-Code und Löschfreigaben bleiben.
+  - `PANDA_COURSE` bzw. `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen; beide sind dann
+    wirkungslos. Mit `SYNC_SOURCE=paul` oder `uni-web` sind beide wirkungslos, kein Fehler. Der Umfang `scope`
+    (D117) hängt nur von Quellen- und Kursauswahl ab.
+  - `upb-sync` liest beide Werte selbst aus seiner Umgebung, auch bei expliziten CLI-Argumenten; ungültig → Exit 4
+    (`invalid_call`) vor Requests. Compose gibt sie nur dem Sync und `validate-env` (`${SYNC_SEMESTERS:-1}`,
+    `${SYNC_EXTRA_COURSES:-}`); `validate-env` prüft beide.
+- **Aufbau der Vorlage (Nachtrag 2026-11-05, D173):** In `template.env` stehen genau die Variablen, die eine
+  Compose-Datei interpoliert. Pflicht sind die, bei denen `validate-env` das Projekt stoppt, wenn sie in der `.env` fehlen (heute `IMT_USER`,
+  `IMT_PASS`); sie stehen einkommentiert und leer (`IMT_USER=""`). Jede andere steht auskommentiert mit ihrem
+  Compose-Standard (`# SYNC_SEMESTERS=1`, `# VIDEO_PRESET=veryslow`, `# SYNC_SOURCE=`, `# DAV_PASSWORD=""`), darüber
+  eine Erklärung. Die drei `DAV_*` sind optional; zum Einschalten werden alle drei einkommentiert und gesetzt. Ein
+  Test hält Compose-Ausdrücke, die Standards in `env_checks.DEFAULTS` (die `validate-env` und die Dienste für eine fehlende Variable verwenden) und Vorlage als Zeichenketten gleich. Bestehende `.env` bleiben gültig.
 - **Zugangsdaten als Umgebungsvariablen (Nachtrag 2026-11-04, D112, D113, D114; ändert D57).** Gilt ab Schritt 1
   des [Plans calendar-sync](plans/calendar-sync.md) (§3a). Bis dahin wird die ganze `.env` als Datei-Secret
   `uni_credentials` eingebunden, und der Lader liest die zwei IMT-Zeilen in der unten genannten Grammatik (D57).
@@ -813,6 +849,29 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Stufe `info` ohne `error`, der Grund steht in `comparison`. Ein Abbruch per Signal schreibt `run_aborted`
   (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
+- **Konsolendatei (Nachtrag 2026-11-05, D175, D176; D175 provisorisch):** Jede Zeile, die `sync`
+  (`upb-sync-start`, `upb-sync`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
+  derselben Prüfung (Positivliste, Register) mit UTC-Zeitstempel auch in `logs/<dienst>/console-<JJJJ-MM-TT>.log`
+  (UTC-Datum; Anhängen, eine Schreiboperation je Zeile). Es gibt keine ungeprüfte Kopie der Prozessausgabe.
+  Höchstens 4 MiB je Datei, dann eine Zeile `step=console_truncated` und bis Tagesende keine weitere; Konsolendateien
+  älter als 14 Tage entfernt der Dienst nur in seinem Ordner und nur nach exaktem Namensmuster. Scheitert das
+  Schreiben, bleibt die stderr-Ausgabe, `step=console_unavailable` geht nur auf stderr, Exit-Code und Ablauf
+  bleiben. `validate-env` erhält dafür das Volume `logs` (einzige Ausnahme zu „ohne Volumes“, §6), läuft mit
+  `SYNC_UID`/`SYNC_GID` wie die Dienste und prüft ihre Zeilen zusätzlich gegen `IMT_USER`, `IMT_PASS` und
+  `DAV_PASSWORD`; sie schreibt nur, wenn sie nicht als root läuft und `logs/` ihr gehört, sonst gilt der Fehlerfall
+  (so beim ersten Start vor der Initialisierung eines frischen Volumes). `initialize-storage` schreibt keine Konsolendatei. Jeder Einstieg ersetzt als ersten Schritt
+  `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` und `warnings.showwarning` durch Kanäle mit nur
+  `internal_error` bzw. `python_warning` und `location` und gibt dem Root-Logger von `logging` einen Handler, der nur
+  `library_log` mit `location` schreibt (`lastResort` aus); beim Wiederherstellen kehrt er zu diesen zurück (D176).
+  `location` kommt in diesen Kanälen nur aus einer geschlossenen Menge (feste Liste bekannter Logger, eingebauter
+  Warnungsklassen und Paketwurzeln, aus Ausnahmen in Hook-Kanälen nur `<wurzel>:exception`; an Fangstellen
+  `modul:funktion` nur aus einer statischen, gegen den Quellbaum geprüften Liste; sonst `other:log`,
+  `other:warning`, `other:exception`), nie aus durchgereichten
+  Namen. Zugesagt ist: Die Konsolendatei enthält nur geprüfte Zeilen der Anwendung. Rohe Schreibwege auf stderr, die
+  diese Kanäle umgehen (eigene `StreamHandler` fremder Bibliotheken, `print` auf stderr, `traceback.print_exc()`,
+  `os.write(2, …)`, `faulthandler`, C-Code), Ausgaben vor dem ersten eigenen Code, harte Interpreterabstürze, `tini`
+  und Docker-Ereignisse können nur in Dockers rohem stderr (`docker logs`) stehen; im eigenen Code verbietet ein
+  Architekturtest solche Wege außerhalb der Ausgabe-Module.
 - **Jeder ausgegebene Link** (JSON und Markdown): Links auf `*.uni-paderborn.de` und `*.upb.de`
   werden nur kanonisch neu gebildet, nämlich PANDA `course/view.php?id=<n>`,
   `mod/<typ>/view.php?id=<n>`, `mod/forum/discuss.php?d=<n>`, `pluginfile.php/…` ohne Query
@@ -828,6 +887,14 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Log und State nur Felder der Positivliste annehmen. Restrisiko: ein Secret in Quellmetadaten in einer
   vom Prüfer nicht erkannten Kodierung, das `ffmpeg` in eine erkannte umsetzt; vom Nutzer am 2026-11-03
   bewusst akzeptiert, die Härtung `-map_metadata -1` abgelehnt.
+- **Übernahme einer Teildatei (Nachtrag 2026-11-05, D180, provisorisch):** Eine normale Datei aus `state/parts/`
+  geht ohne zweite Registerprüfung nach `data/`, wenn derselbe Prozess sie beim Download oder bei der
+  Wiederverwendung geprüft hat und das Register seither nicht gewachsen ist. Dann gelangt ein Block der Teildatei erst
+  in die temporäre Datei unter `data/`, wenn Länge und SHA-256 zu den geprüften Bytes passen und das Register noch
+  unverändert ist; vor dem Umbenennen gilt dieselbe Bedingung. Prüfung und Schreiben bzw. Umbenennen laufen je unter
+  der Sperre des Registers, sodass kein neues Secret dazwischen gelernt wird. Bei jeder Abweichung wird die temporäre Datei gelöscht
+  und mit voller Prüfung kopiert. So erreicht kein Byte `data/`, das nicht unter dem beim Schreiben geltenden Register
+  geprüft wurde.
 
 ### 7.2 Health-Check
 
