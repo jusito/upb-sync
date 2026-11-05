@@ -112,4 +112,3 @@ def net(testserver, tmp_path):
     yield environment
     environment.log.close()
     environment.client.close()
-
