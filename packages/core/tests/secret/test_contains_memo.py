@@ -1,5 +1,6 @@
 """SecretRegister.contains remembers results until the register learns a new variant (plan secret-check-speed, C)."""
 
+import inspect
 import random
 import sys
 import threading
@@ -142,12 +143,13 @@ class _GrowingView:
 
 
 def test_contains_while_the_register_grows(monkeypatch):
-    """Review round 1, SCS-R4: no "Set changed size during iteration", no stale memo entry afterwards."""
+    """Review round 1, SCS-R4: no "Set changed size during iteration"; review round 3, SCS-R8: a secret learned
+    during the check is found, as by the previous `contains`."""
     r = _register(SECRET)
     views = module._views
     monkeypatch.setattr(module, "_views", lambda payload: [_GrowingView(r, v) for v in views(payload)])
     payload = "x " + LATER + " y"
-    assert r.contains(payload) in (True, False)  # result for the variants of one moment during the call
+    assert r.contains(payload) is True
     monkeypatch.setattr(module, "_views", views)
     assert r.contains(payload) is True
 
@@ -196,3 +198,77 @@ def test_contains_under_concurrent_remember_stress():
         sys.setswitchinterval(switch)
     assert errors == []
     assert stale == []
+
+
+# Review round 3 (SCS-R7, SCS-R8): a writer thread and a reader thread, ordered by events (deterministic).
+
+
+def _pause_remember_after_publishing(published: threading.Event, resume: threading.Event):
+    """Trace function that stops `remember()` after it replaced the variant set, before it counts it."""
+    lines, first = inspect.getsourcelines(SecretRegister.remember)
+    count_line = first + next(n for n, line in enumerate(lines) if "self._count += 1" in line)
+
+    def tracer(frame, event, arg):
+        if frame.f_code is SecretRegister.remember.__code__ and event == "line" and frame.f_lineno == count_line:
+            published.set()
+            assert resume.wait(10)
+        return tracer
+
+    return tracer
+
+
+def test_cached_negative_is_not_used_while_remember_is_paused():
+    """SCS-R7: the new variants are published, the count not yet; a cached False must not hide the secret."""
+    r = _register(SECRET)
+    payload = "prefix " + LATER + " suffix"
+    assert r.contains(payload) is False  # now in the memo
+    published, resume = threading.Event(), threading.Event()
+    tracer = _pause_remember_after_publishing(published, resume)
+
+    def writer():
+        sys.settrace(tracer)
+        r.remember(LATER)
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        assert published.wait(10)
+        assert LATER.encode() in r._variants
+        assert r.contains(payload) is True
+        assert _reference(r, payload) is True
+    finally:
+        resume.set()
+        t.join()
+    assert r.contains(payload) is True
+
+
+@pytest.mark.parametrize("oversized", [False, True], ids=["memo", "oversized"])
+def test_secret_learned_during_decoding_is_found(monkeypatch, oversized):
+    """SCS-R8: remember() of a contained secret completes in another thread while the payload is decoded."""
+    if oversized:
+        monkeypatch.setattr(module, "MEMO_BYTES", 32)
+    r = _register(SECRET)
+    payload = "prefix " + LATER + " suffix"
+    views = module._views
+    entered, done = threading.Event(), threading.Event()
+
+    def decoding(unparsed):
+        entered.set()
+        assert done.wait(10)
+        return views(unparsed)
+
+    def writer():
+        assert entered.wait(10)
+        r.remember(LATER)
+        done.set()
+
+    monkeypatch.setattr(module, "_views", decoding)
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        assert r.contains(payload) is True
+    finally:
+        done.set()
+        t.join()
+    monkeypatch.setattr(module, "_views", views)
+    assert r.contains(payload) is True

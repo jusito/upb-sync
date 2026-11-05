@@ -379,8 +379,9 @@ class StreamChecker:
 class SecretRegister:
     def __init__(self) -> None:
         self._variants: set[bytes] = set()
-        self._count = 0  # grows exactly when `_variants` grows; marks memo entries
-        self._memo: dict[bytes, tuple[int, bool]] = {}
+        self._count = 0  # learned secrets with new variants (`len`)
+        # payload → (variant set the result belongs to, result); the set is replaced on growth, never changed
+        self._memo: dict[bytes, tuple[set[bytes], bool]] = {}
         self._memo_bytes = 0
         self._lock = threading.Lock()  # remember() and memo writes; readers take a reference to `_variants`
 
@@ -393,29 +394,38 @@ class SecretRegister:
         new = _variants(unparsed)
         with self._lock:
             if not new <= self._variants:
-                # a new set, never changed in place: a reader keeps iterating its own reference
+                # a new set, never changed in place: a reader keeps iterating its own reference, and the identity
+                # of the set marks the register state (memo, StreamChecker)
                 self._variants = self._variants | new
-                self._count += 1  # after the variants: no memo entry with an old result carries the new count
+                self._count += 1
 
     def contains(self, payload: str | bytes) -> bool:
         if not self._variants:
             return False
         unparsed = payload.encode("utf-8", "surrogatepass") if isinstance(payload, str) else bytes(payload)
-        count = self._count
-        variants = self._variants  # read after the count: at least as new as the count
         known = self._memo.get(unparsed)
-        if known is not None and known[0] == count:
+        variants = self._variants
+        if known is not None and known[0] is variants:
             return known[1]
-        result = any(v in view for view in _views(unparsed) for v in variants)
-        if len(unparsed) * 32 > MEMO_BYTES:
-            return result
-        with self._lock:
+        views = _views(unparsed)
+        while True:
+            result = any(v in view for view in views for v in variants)
+            if self._variants is variants:
+                break
+            if result:
+                return True  # a later set contains the earlier one
+            variants = self._variants  # the register grew during the check: check again with the new set
+        if len(unparsed) * 32 > MEMO_BYTES or not self._lock.acquire(blocking=False):
+            return result  # too large to remember, or a writer holds the lock: do not wait for it
+        try:
             if len(self._memo) >= MEMO_ENTRIES or self._memo_bytes + len(unparsed) > MEMO_BYTES:
                 self._memo.clear()
                 self._memo_bytes = 0
             if unparsed not in self._memo:
                 self._memo_bytes += len(unparsed)
-            self._memo[unparsed] = (count, result)
+            self._memo[unparsed] = (variants, result)
+        finally:
+            self._lock.release()
         return result
 
     def contains_structure(self, val) -> bool:

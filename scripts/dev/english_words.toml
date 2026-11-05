@@ -1937,5 +1937,6 @@ words = [
     "fromhex", "fuzz", "getrandbits", "grown", "learned", "lengths", "margin", "memo", "mid", "negative", "noise",
     "overlapping", "randbytes", "replacement", "roll", "seeds", "shorter", "spaced", "subsequences", "surrogate",
     "trace", "triggers", "twice", "windows",
-    "getswitchinterval", "oversized", "searched", "setswitchinterval", "stress", "trigger"
+    "getswitchinterval", "oversized", "searched", "setswitchinterval", "stress", "trigger",
+    "entered", "getsourcelines", "published", "publishing", "settrace", "tracer"
 ]
