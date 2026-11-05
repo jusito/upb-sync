@@ -500,3 +500,38 @@ def test_hard_kill_after_a_move_recovers_the_carried_paths(panda, killed_after):
     assert s.files[0].local_path == (p2.activities[9900001] / 'geladen.pdf').relative_to(root).as_posix()
     assert s.manifest['activities']['9900001']['path'] == p2.activities[9900001].relative_to(root).as_posix()
     assert not list(wish.parent.glob('.tmp-move-*'))
+
+
+def test_hard_kill_between_the_two_renames_of_a_swap(panda):
+    """Review round 2, N1: A already sits at the old place of B, B still under its temporary name, state.json
+    unchanged. The next run finishes the swap and carries both file paths; no path_invalid."""
+    u, _ = panda
+    root = u.storage.root
+    extra = [{'id': '9900003', 'name': 'Tutorial', 'module': 'page', 'sectionid': '970001', 'uservisible': True}]
+    state = State()
+    p, _ = run(u, state, structure(names=('Tutorial', 'Label'), extra=extra))
+    for cmid, text in ((9900001, b'erste'), (9900003, b'zweite')):
+        file = p.activities[cmid] / 'a.pdf'
+        file.write_bytes(text)
+        state.files.append(FileEntry(f'/pluginfile.php/{cmid}/mod_page/content/0/a.pdf', None, len(text), None,
+                                     hashlib.sha256(text).hexdigest(), file.relative_to(root).as_posix()))
+    status.save(u.storage, state)
+    section = p.sections[970001]
+    # killed after phase 1 of both and the first rename of phase 2: A (9900001) took `03 Tutorial`
+    os.rename(section / '01 Tutorial', section / '.tmp-move-m9900001')
+    os.rename(section / '03 Tutorial', section / '.tmp-move-m9900003')
+    os.rename(section / '.tmp-move-m9900001', section / '03 Tutorial')
+    swapped = structure_of({'course': {'id': '980011', 'sectionlist': ['970001'], 'editmode': False},
+                            'section': [{'id': '970001', 'title': 'Abschnitt', 'visible': True,
+                                         'cmlist': ['9900003', '9900002', '9900001']}],
+                            'cm': [{'id': '9900001', 'name': 'Tutorial', 'module': 'assign', 'sectionid': '970001',
+                                    'uservisible': True},
+                                   {'id': '9900002', 'name': 'Label', 'module': 'label', 'sectionid': '970001',
+                                    'uservisible': True}, *extra]}, 980011)
+    p2, _ = run(u, status.load(u.storage), swapped)
+    assert (p2.activities[9900001] / 'a.pdf').read_bytes() == b'erste' and p2.activities[9900001].name == '03 Tutorial'
+    assert (p2.activities[9900003] / 'a.pdf').read_bytes() == b'zweite' and p2.activities[9900003].name == '01 Tutorial'
+    s = status.load(u.storage)
+    assert {e.local_path for e in s.files} == {(p2.activities[c] / 'a.pdf').relative_to(root).as_posix()
+                                               for c in (9900001, 9900003)}
+    assert not list(section.glob('.tmp-move-*'))

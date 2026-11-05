@@ -163,23 +163,40 @@ def _move(u, state, moves):
             _carry(u, state, tmp, wish)
 
 
+_LETTERS = {"courses": "c", "sections": "s", "activities": "m"}
+
+
 def _current(u, state, kind, key, wish, letter):
-    """§5.4 step 2: manifest path, leftover temporary name, or the wish path if nobody holds it (adoption)."""
+    """§5.4 step 2, as (current path, stale manifest path to carry or None).
+
+    Order: the element's own leftover temporary name (it is in transit, whatever its manifest path holds now);
+    the manifest path; the wish path if nobody holds it or its holder is itself in transit (adoption).
+    A path found away from a manifest path that no longer exists means a hard kill lost the state save after
+    the rename: the old paths below must follow (review F7, N1).
+    """
     root = u.storage.root
     entry = state.manifest[kind].get(str(key))
-    if entry is not None and (root / entry["path"]).is_dir() and not (root / entry["path"]).is_symlink():
-        return root / entry["path"]
-    found = None
+    old = root / entry["path"] if entry is not None else None
     tmp = wish.parent / f"{MOVE_PREFIX}{letter}{key}"
     if tmp.is_dir() and not tmp.is_symlink():
-        found = tmp
-    elif wish.is_dir() and not wish.is_symlink() and \
-            _holder(state.manifest, _rel(root, wish)) in (None, (kind, str(key))):
-        found = wish
-    if found is not None and entry is not None:
-        # The folder moved, but a hard kill lost the state save: the old paths below follow now (review F7).
-        _carry(u, state, root / entry["path"], found)
-    return found
+        return tmp, old
+    if old is not None and old.is_dir() and not old.is_symlink() and not _in_transit(state, root, old, (kind, str(key))):
+        return old, None
+    if wish.is_dir() and not wish.is_symlink():
+        holder = _holder(state.manifest, _rel(root, wish))
+        if holder in (None, (kind, str(key))) or _in_transit(state, root, wish, None):
+            return wish, (old if old is not None and old != wish else None)
+    return None, None
+
+
+def _in_transit(state, root, path, me) -> bool:
+    """`path` is the manifest path of another element that lies under its own temporary name: what `path` holds
+    now is not that element (an interrupted swap)."""
+    holder = _holder(state.manifest, _rel(root, path))
+    if holder is None or holder == me or holder[0] not in _LETTERS:
+        return False
+    tmp = path.parent / f"{MOVE_PREFIX}{_LETTERS[holder[0]]}{holder[1]}"
+    return tmp.is_dir() and not tmp.is_symlink()
 
 
 def place(u, state, course, destinations) -> None:
@@ -190,8 +207,15 @@ def place(u, state, course, destinations) -> None:
     for depth in sorted({len(p.parts) for *_, p in items}):
         for parent in sorted({p.parent for *_, p in items if len(p.parts) == depth}):
             group = [(letter, kind, key, p) for letter, kind, key, p in items if len(p.parts) == depth and p.parent == parent]
-            _move(u, state, [(_current(u, state, kind, key, p, letter), p, p.parent / f"{MOVE_PREFIX}{letter}{key}")
-                             for letter, kind, key, p in group])
+            found = [(_current(u, state, kind, key, p, letter), p, p.parent / f"{MOVE_PREFIX}{letter}{key}")
+                     for letter, kind, key, p in group]
+            # Recovered paths follow in two passes, so that a swap does not carry one element into the other.
+            stale = [(old, current) for (current, old), _, _ in found if old is not None and old != current]
+            for i, (old, current) in enumerate(stale):
+                _carry(u, state, old, old.parent / f"{MOVE_PREFIX}recovered-{i}")
+            for i, (old, current) in enumerate(stale):
+                _carry(u, state, old.parent / f"{MOVE_PREFIX}recovered-{i}", current)
+            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found])
 
 
 # Announcements (§5.2): stem `<date> <title>`, file `<stem>.md` and attachment folder `<stem>/`

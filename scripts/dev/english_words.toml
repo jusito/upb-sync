@@ -1911,5 +1911,6 @@ words = [
     "dates", "generated", "keeping", "longer", "notes", "shown", "subsections", "titles", "weekdays",
     "ancestor", "bijective", "chains", "checkpoint", "checkpoints", "converts", "cycles", "deep", "device", "execution", "gone", "grandchild", "helper", "inodes", "journal", "leaf", "migrate", "onto", "operations", "ops", "others", "picture", "plain", "planner", "plans", "removes", "resumes", "rewrites", "setup", "shifted", "staying", "subsection", "validate", "zfill",
     "another", "rendering",
-    "carried", "hard", "killed", "recovers"
+    "carried", "hard", "killed", "recovers",
+    "stale", "swapped", "transit"
 ]
