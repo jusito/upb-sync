@@ -161,7 +161,7 @@ def _question(node) -> Question:
         formulation, fallback = None, ''
     return Question(field('.qno'), field('.state'), field('.grade'), _inner(qtext), _answer(formulation),
                     fallback, _inner(feedback), _inner(node.select_one('.outcome .rightanswer')),
-                    _comment(node.select_one('.content > .comment, .comment')))
+                    _comment(node.select_one('.content > .comment')))
 
 
 def _comment(node) -> str:

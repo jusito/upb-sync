@@ -242,3 +242,21 @@ def test_answer_lines_render_as_separate_lines_in_markdown():
     first = text.split("## Frage 1")[1].split("## Frage 2")[0]
     assert "**Antwort:**\n\n- ☑ A\n- ☐ B\n\n```\nz = 1\n```\n\n- `w`\n" in first
     assert text.split("## Frage 2")[1] == "\n\n**Antwort:**\n\n`nur`\n"
+
+
+def test_code_comment_in_the_question_text_is_not_the_teacher_comment():
+    """Code review round 2, F9: a highlighted code comment (`span.token.comment`) in the question text comes before
+    `div.comment`; only `.content > .comment` is the teacher's comment."""
+    from upb_sync_core.secret.register import SecretRegister
+
+    html = (
+        '<body id="page-mod-quiz-review"><div class="que essay"><div class="info"><span class="qno">1</span></div>'
+        '<div class="content"><div class="formulation"><div class="qtext"><pre><code>x = 1 '
+        '<span class="token comment"># Hinweis im Code</span></code></pre></div>'
+        '<div class="qtype_essay_response readonly"><p>Antwort</p></div></div>'
+        '<div class="comment clearfix">Kommentar: <p>Lehrendenkommentar</p></div></div></div></body>')
+    review = read_review(BeautifulSoup(html, "html.parser"))
+    assert "Lehrendenkommentar" in review.questions[0].comment and "Hinweis" not in review.questions[0].comment
+    text = render_review(review, "T", 1, 1, SecretRegister())
+    assert text.endswith("**Kommentar:**\n\nLehrendenkommentar\n")
+    assert "# Hinweis im Code" in text.split("**Kommentar:**")[0]
