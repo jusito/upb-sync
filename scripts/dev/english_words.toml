@@ -1923,5 +1923,6 @@ words = [
     "records", "scopes", "stub",
     "agent", "authorization", "caldav", "cert", "certificates", "counting", "discovery", "listed", "make", "mkcalendar", "multistatus", "none", "question", "rejects", "respond", "sends", "ssl", "verifies", "verify", "well", "would",
     "basic", "becomes", "displayname", "dtstamp", "equals", "escaping", "hint", "kib", "octets", "precondition", "prodid", "registers", "splitting", "sunday", "transparent", "tzid", "vevent", "vtimezone",
-    "adopt", "collection", "creates", "defers", "desired", "disappears", "dropped", "even", "everything", "handled", "least", "otherwise", "permanent", "puts", "randint", "reconcile", "resources", "rewritten", "seed", "situations", "sixty", "want"
+    "adopt", "collection", "creates", "defers", "desired", "disappears", "dropped", "even", "everything", "handled", "least", "otherwise", "permanent", "puts", "randint", "reconcile", "resources", "rewritten", "seed", "situations", "sixty", "want",
+    "adopted", "asks", "calendars", "comps", "continues", "converges", "discover", "discovered", "doctype", "etags", "etree", "findtext", "flag", "forget", "fromkeys", "fromstring", "home", "homes", "href", "hrefs", "populate", "preconditions", "principal", "prop", "propfind", "props", "propstat", "responses", "rounds", "saving", "sax", "saxutils", "snap", "stopping", "touched", "transient", "twenty", "unauthenticated", "unauthorized", "unavailable", "undo", "warns", "wellknown", "world", "xml"
 ]

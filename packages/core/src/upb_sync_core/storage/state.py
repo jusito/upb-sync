@@ -231,6 +231,11 @@ def load(storage: Storage) -> State:
         return State()
     with open(path, encoding="utf-8") as file:
         unparsed = json.load(file)
+    return parse(unparsed)
+
+
+def parse(unparsed) -> State:
+    """The strict reader of `load` on an already decoded state.json (also for the calendar snapshot)."""
     if not isinstance(unparsed, dict) or unparsed.get("version") != VERSION or set(unparsed) - _FIELDS - {"version"}:
         raise ValueError("state schema")
     _check_parts(unparsed.get("parts", {}))

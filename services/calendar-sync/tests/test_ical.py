@@ -60,7 +60,7 @@ def test_uid_and_name_stable_and_distinct_per_inventory():
     assert vevent(body())["UID"] == f"{name}@upb-sync"
     assert ical.item_name("general-WS2026-27", "panda:event:1") != name
     assert ical.item_name("course-72243", "panda:event:2") != name
-    assert ical.item("course-72243", event(), NAMES, SecretRegister(), NOW).name == name
+    assert ical.item("course-72243", event(), NAMES, SecretRegister(), NOW).name == name + ".ics"
 
 
 def test_time_point_with_tzid_and_end_only_after_start():

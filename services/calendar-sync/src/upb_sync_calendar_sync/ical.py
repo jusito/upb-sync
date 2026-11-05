@@ -46,7 +46,7 @@ _STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
 
 @dataclass(frozen=True)
 class Item:
-    name: str
+    name: str  # resource name `<32 hex>.ics`
     key: str
     body: bytes
     sha256: str
@@ -197,7 +197,7 @@ def item(key: str, event: Event, names: Names, register: SecretRegister, now: da
         return None
     if register.contains(payload):
         raise SecretInBody
-    return Item(item_name(key, event.id), key, payload, content_sha256(payload))
+    return Item(item_name(key, event.id) + ".ics", key, payload, content_sha256(payload))
 
 
 def mkcalendar_body(displayname: str) -> bytes:
