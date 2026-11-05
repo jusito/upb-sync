@@ -429,7 +429,7 @@ def radicale(repo: Path, commit: str) -> int:
         stop = p.compose("stop", "calendar-sync")
         code = inspect("calendar-sync")["State"]["ExitCode"]
         results.append(report("B stop → exit 0", stop.returncode == 0 and code == 0, f"exit {code}"))
-        p.compose("rm", "-f", "calendar-sync")
+        p.compose("rm", "-f", "-s")  # every container of B: C must see only what its own `up` started
 
         # C: only DAV_USER → validate-env exit 4 names the missing variables, nothing starts
         env(DAV_USER=user)
