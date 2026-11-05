@@ -76,14 +76,14 @@ MAX_PENDING = 64 * 1024  # longer incomplete encoding at the chunk end: fail clo
 STREAM_REASONS = frozenset(("variant_finding", "open_encoding_boundary", "variant_finding_and_encoding_boundary"))
 
 
-def _json_decoded(payload: bytes) -> bytes:
-    def replace(m: re.Match) -> bytes:
-        part = m.group(1)
-        if part.startswith(b"u"):
-            return chr(int(part[1:], 16)).encode("utf-8", "surrogatepass")
-        return _JSON_SIMPLE[part]
+def _json_replacement(part: bytes) -> bytes:
+    if part.startswith(b"u"):
+        return chr(int(part[1:], 16)).encode("utf-8", "surrogatepass")
+    return _JSON_SIMPLE[part]
 
-    return _JSON_ESCAPE.sub(replace, payload)
+
+def _json_decoded(payload: bytes) -> bytes:
+    return _JSON_ESCAPE.sub(lambda m: _json_replacement(m.group(1)), payload)
 
 
 def _html_decoded(payload: bytes) -> bytes:
@@ -126,6 +126,86 @@ def _views(payload: bytes) -> list[bytes]:
     return [decode(payload) for _, _, decode in _VIEWS]
 
 
+# Site decoders: the same result as the view's decoding plus the spans of the decoded output that differ from
+# the input bytes. Outside the spans the output is the input, byte for byte and in order.
+
+_HTML_CANDIDATE = re.compile(rb"&(?:#[0-9]|#[xX][0-9a-fA-F]|[A-Za-z]{2})")
+
+
+def _sites_percent_normalized(done: bytes) -> tuple[bytes, list[tuple[int, int]]]:
+    out, spans, last = [], [], 0
+    for m in _PERCENT_CODE.finditer(done):
+        code = m.group()
+        if code.upper() != code:
+            out += (done[last:m.start()], code.upper())
+            spans.append((m.start(), m.end()))
+            last = m.end()
+    if not spans:
+        return done, spans
+    out.append(done[last:])
+    return b"".join(out), spans
+
+
+def _sites_percent(done: bytes) -> tuple[bytes, list[tuple[int, int]]]:
+    out, spans, last, pos = [], [], 0, 0
+    for m in _PERCENT_CODE.finditer(done):
+        start = m.start()
+        out += (done[last:start], bytes.fromhex(m.group()[1:].decode("ascii")))
+        pos += start - last
+        spans.append((pos, pos + 1))
+        pos += 1
+        last = m.end()
+    if not spans:
+        return done, spans
+    out.append(done[last:])
+    return b"".join(out), spans
+
+
+def _sites_html(done: bytes) -> tuple[bytes, list[tuple[int, int]]]:
+    """`html.unescape` replaces only matches that start at `&` and contain no further `&`, and every entity name
+    starts with two ASCII letters: decoding the segments from such a candidate to the next `&` is enough."""
+    out, spans, last, pos = [], [], 0, 0
+    for m in _HTML_CANDIDATE.finditer(done):
+        start = m.start()
+        end = done.find(b"&", start + 1)
+        end = len(done) if end < 0 else end
+        segment = done[start:end]
+        decoded = _html_decoded(segment)
+        if decoded == segment:
+            continue
+        out += (done[last:start], decoded)
+        pos += start - last
+        spans.append((pos, pos + len(decoded)))
+        pos += len(decoded)
+        last = end
+    if not spans:
+        return done, spans
+    out.append(done[last:])
+    return b"".join(out), spans
+
+
+def _sites_json(done: bytes) -> tuple[bytes, list[tuple[int, int]]]:
+    out, spans, last, pos = [], [], 0, 0
+    for m in _JSON_ESCAPE.finditer(done):
+        start = m.start()
+        decoded = _json_replacement(m.group(1))
+        out += (done[last:start], decoded)
+        pos += start - last
+        spans.append((pos, pos + len(decoded)))
+        pos += len(decoded)
+        last = m.end()
+    if not spans:
+        return done, spans
+    out.append(done[last:])
+    return b"".join(out), spans
+
+
+# Per view: site decoder and the byte that starts every change (raw and percent_plus are searched differently).
+_SITES = (None, _sites_percent_normalized, _sites_percent, None, _sites_html, _sites_json)
+_TRIGGERS = (None, b"%", b"%", None, b"&", b"\\")
+DENSE = 128  # more than one trigger per DENSE bytes: search the whole view, cheaper than many windows
+
+
 class SecretInStream(Exception):
     """Variant match or conservative abort. Carries at most one fixed base identifier."""
 
@@ -145,6 +225,16 @@ class StreamChecker:
     `release(chunk)` returns only bytes that every view has already decoded and checked;
     the withheld remainder is released only by a later call or by `finalize()`.
     A writer therefore never gets unchecked bytes.
+
+    Search (plan secret-check-speed, A): a decoded view differs from the stream only where its decoding
+    changed bytes. A finding that touches no changed byte consists of stream bytes that the raw view has
+    searched in the same or an earlier call, under the same variants, and reported there. So the decoded
+    views search only windows of ± (longest variant − 1) bytes around changed bytes (and the changed prefix
+    of the overlap); percent_plus differs from percent only by `+` → space and searches the variants with a
+    space. This gives the same result per call as a full search of every view, as long as the register has
+    not grown since the checker was created and no call has found anything yet. Otherwise, and for dense
+    encodings, every view is searched fully as before. Withheld bytes, overlap, results and reasons are
+    unchanged.
     """
 
     def __init__(self, register: "SecretRegister") -> None:
@@ -154,6 +244,10 @@ class StreamChecker:
         self._rest = [b""] * len(_VIEWS)
         self._withheld = b""
         self._reasons: set[str] = set()
+        self._count = len(register)  # register state the windowed search relies on
+        self._full = False  # search every view fully from now on
+        self._changed = [0] * len(_VIEWS)  # length of the overlap prefix that may differ from the stream
+        self._spaced = [v for v in register._variants if b" " in v]
 
     def _comparison(self) -> str | None:
         if len(self._reasons) == 2:
@@ -168,25 +262,66 @@ class StreamChecker:
             self._reasons.add("open_encoding_boundary")
             return True
         done, self._open[i] = (payload[: len(payload) - count], payload[len(payload) - count:]) if count else (payload, b"")
-        haystack = self._rest[i] + decode(done)
+        if self._full:
+            haystack = self._rest[i] + decode(done)
+            match = any(v in haystack for v in self._register._variants)
+        else:
+            haystack, match = self._search(i, done, decode)
         self._rest[i] = haystack[-self._overlap:] if self._overlap else b""
-        match = any(v in haystack for v in self._register._variants)
         if match:
             self._reasons.add("variant_finding")
         return match
 
-    def check(self, chunk: bytes) -> bool:
+    def _search(self, i: int, done: bytes, decode) -> tuple[bytes, bool]:
+        """Windowed search of one view; also tracks the changed prefix of the next overlap."""
+        variants = self._register._variants
+        rest = self._rest[i]
+        changed_end = 0
+        if i == 0:
+            haystack = rest + done
+            match = any(v in haystack for v in variants)
+        elif i == 3:
+            haystack = rest + decode(done)
+            match = any(v in haystack for v in self._spaced)
+        elif done.count(_TRIGGERS[i]) * DENSE > len(done) + DENSE:
+            haystack = rest + decode(done)
+            match = any(v in haystack for v in variants)
+            changed_end = len(haystack)
+        else:
+            decoded, spans = _SITES[i](done)
+            haystack = rest + decoded
+            margin, windows = self._overlap, []
+            for a, b in [(0, self._changed[i])] + [(a + len(rest), b + len(rest)) for a, b in spans]:
+                if b <= 0:
+                    continue
+                changed_end = b
+                a, b = max(0, a - margin), min(len(haystack), b + margin)
+                if windows and a <= windows[-1][1]:
+                    windows[-1][1] = max(windows[-1][1], b)
+                else:
+                    windows.append([a, b])
+            match = any(v in haystack[a:b] for a, b in windows for v in variants)
+        kept = min(self._overlap, len(haystack))
+        self._changed[i] = max(0, changed_end - (len(haystack) - kept))
+        return haystack, match
+
+    def _run(self, chunk: bytes, end: bool) -> bool:
         self._reasons.clear()
         if not self._register._variants:
             return False
+        if len(self._register) != self._count:
+            self._full = True  # bytes the raw view searched earlier were not searched for the new variants
         # Evaluate all views: keep decoder state and concurrent reasons.
-        return any([self._view(i, bytes(chunk), False) for i in range(len(_VIEWS))])
+        match = any([self._view(i, chunk, end) for i in range(len(_VIEWS))])
+        if match:
+            self._full = True  # the raw view will not report its earlier findings again
+        return match
+
+    def check(self, chunk: bytes) -> bool:
+        return self._run(bytes(chunk), False)
 
     def finish(self) -> bool:
-        self._reasons.clear()
-        if not self._register._variants:
-            return False
-        return any([self._view(i, b"", True) for i in range(len(_VIEWS))])
+        return self._run(b"", True)
 
     def release(self, chunk: bytes) -> bytes:
         """Checks the chunk and returns the checked bytes; raises `SecretInStream` on a match."""
