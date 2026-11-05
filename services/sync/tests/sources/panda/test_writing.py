@@ -535,3 +535,43 @@ def test_hard_kill_between_the_two_renames_of_a_swap(panda):
     assert {e.local_path for e in s.files} == {(p2.activities[c] / 'a.pdf').relative_to(root).as_posix()
                                                for c in (9900001, 9900003)}
     assert not list(section.glob('.tmp-move-*'))
+
+
+def _two_sections(first, second):
+    """Sections `01 Abschnitt` (970001) and `02 Zwei` (970002) with the given (cmid, name) lists in order."""
+    cms = [{'id': str(i), 'name': n, 'module': 'page', 'sectionid': sid, 'uservisible': True}
+           for sid, items in (('970001', first), ('970002', second)) for i, n in items]
+    return structure_of({'course': {'id': '980011', 'sectionlist': ['970001', '970002'], 'editmode': False},
+                         'section': [{'id': '970001', 'title': 'Abschnitt', 'visible': True,
+                                      'cmlist': [str(i) for i, _ in first]},
+                                     {'id': '970002', 'title': 'Zwei', 'visible': True,
+                                      'cmlist': [str(i) for i, _ in second]}],
+                         'cm': cms}, 980011)
+
+
+@pytest.mark.parametrize("case", ["existing", "new", "control"])
+def test_move_across_folders_frees_the_old_path_for_another_element(panda, case):
+    """Review round 3, N2 (RD5, §5.4 step 4): X leaves its folder for a later one while Y takes X's old path."""
+    u, _ = panda
+    root = u.storage.root
+    x, y = 9900001, 9900005
+    if case == "existing":
+        before, after = _two_sections([(x, 'Aufgabe')], [(y, 'Aufgabe')]), _two_sections([(y, 'Aufgabe')], [(x, 'Aufgabe')])
+    elif case == "new":
+        before, after = _two_sections([(x, 'Aufgabe')], []), _two_sections([(y, 'Aufgabe')], [(x, 'Aufgabe')])
+    else:  # the reverse direction worked before
+        before, after = _two_sections([], [(x, 'Aufgabe')]), _two_sections([(x, 'Aufgabe')], [(y, 'Aufgabe')])
+    state = State()
+    p, _ = run(u, state, before, pages={})
+    for cmid, folder in p.activities.items():
+        (folder / 'eigen.txt').write_text(str(cmid))
+    for _ in range(2):  # the second run changes nothing
+        p2, _ = run(u, status.load(u.storage), after, pages={})
+    assert (p2.activities[x] / 'eigen.txt').read_text() == str(x)
+    if case == "existing":
+        assert (p2.activities[y] / 'eigen.txt').read_text() == str(y)
+    else:
+        assert p2.activities[y].is_dir()
+    assert not list(root.rglob('.tmp-move-*'))
+    m = status.load(u.storage).manifest['activities']
+    assert m[str(x)]['path'] == p2.activities[x].relative_to(root).as_posix()

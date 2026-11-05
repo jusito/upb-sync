@@ -142,14 +142,23 @@ def _holder(manifest, rel):
     return None
 
 
-def _move(u, state, moves):
+def _move(u, state, moves, departing=None):
     """`moves`: (current path or None, wish, temporary name in the wish folder). Two phases through the
-    temporary names; a wish held by something outside this group raises PathInvalid before any rename."""
+    temporary names; a wish held by something outside this group raises PathInvalid before any rename.
+
+    `departing`: path → own temporary name of an element of this run that leaves this folder for a later one.
+    It moves there first, so its old path is free (review N2); its own group takes it from there."""
     storage = u.storage
     current = {c for c, wish, _ in moves if c is not None and c != wish}
+    away = {}
     for c, wish, _ in moves:
         if c != wish and os.path.lexists(wish) and wish not in current:
-            raise PathInvalid
+            if wish not in (departing or {}):
+                raise PathInvalid
+            away[wish] = departing[wish]
+    for path, tmp in away.items():
+        storage.move(path, tmp)
+        _carry(u, state, path, tmp)
     for c, wish, tmp in moves:
         if c is not None and c != wish and c != tmp:
             storage.move(c, tmp)
@@ -199,6 +208,21 @@ def _in_transit(state, root, path, me) -> bool:
     return tmp.is_dir() and not tmp.is_symlink()
 
 
+def _departing(u, state, items, parent) -> dict:
+    """Manifest paths in `parent` of elements of this run whose wish lies in another folder: path → own temporary
+    name in the wish folder, where `_current` finds them (review N2)."""
+    root = u.storage.root
+    result = {}
+    for letter, kind, key, wish in items:
+        entry = state.manifest[kind].get(str(key))
+        if entry is None:
+            continue
+        path = root / entry["path"]
+        if path.parent == parent and wish.parent != parent and path.is_dir() and not path.is_symlink():
+            result[path] = wish.parent / f"{MOVE_PREFIX}{letter}{key}"
+    return result
+
+
 def place(u, state, course, destinations) -> None:
     """Create or move course, section and activity folders top-down, carrying every path below."""
     items = [("c", "courses", course.id, destinations.course)]
@@ -215,7 +239,8 @@ def place(u, state, course, destinations) -> None:
                 _carry(u, state, old, old.parent / f"{MOVE_PREFIX}recovered-{i}")
             for i, (old, current) in enumerate(stale):
                 _carry(u, state, old.parent / f"{MOVE_PREFIX}recovered-{i}", current)
-            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found])
+            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found],
+                  _departing(u, state, items, parent))
 
 
 # Announcements (§5.2): stem `<date> <title>`, file `<stem>.md` and attachment folder `<stem>/`
