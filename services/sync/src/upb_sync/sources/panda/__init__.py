@@ -192,7 +192,8 @@ class PandaSource:
                                  self._course_dirs.get(course.id))
         pages, announcements, reviews = {}, [], {}
         review_error = None
-        if any(a.module == 'quiz' for a in structure.activities) and not role.attempts_valid:
+        attempts_valid = role.attempts_valid or not any(a.module == 'quiz' for a in structure.activities)
+        if not attempts_valid:
             # §3.4 Q: an invalid P11 reply gives no P12 in this course; existing reviews stay (D40)
             review_error = ErrorCode.REVIEW_UNKNOWN
             u.log.event(level='error', source='panda', step=REVIEW_STEP, error=review_error,
@@ -209,8 +210,14 @@ class PandaSource:
                 u.context.set_a1(a.id)
             result = read_activity(s, a, course.id, destinations.activities[a.id])
             pages[a.id] = result
-            if a.module == 'quiz' and review_error is None:
-                reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
+            if a.module == 'quiz' and attempts_valid:
+                try:
+                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
+                except PandaError as exc:
+                    # an unknown review page skips this quiz only; the course is written but incomplete (F3)
+                    if exc.error != ErrorCode.REVIEW_UNKNOWN:
+                        raise
+                    reviews[a.id], review_error = None, ErrorCode.REVIEW_UNKNOWN
             if result.assignment_page:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)

@@ -953,3 +953,28 @@ def test_submission_copies_add_only_across_runs(panda, net):
     before = {p.name: p.read_bytes() for p in target.iterdir()}
     u.storage.delete(u.storage.root/load(u.storage).manifest['courses']['980011']['path'])
     assert {p.name: p.read_bytes() for p in target.iterdir()} == before
+
+
+def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net):
+    """Code review round 1, F3: an unknown review page skips the reviews of that quiz only; the course and the
+    other quiz are written, the course is incomplete with `review_unknown`, the log names [cmid, attempt]."""
+    from helpers.testserver import Route
+    u,r = panda
+    scenario = quiz_scenario(r, [990081, 990082], second_quiz=(9900006, [990083]))
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    first = folder(u,'activities',QUIZ)
+    kept = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in first.glob('review-*.md')}
+    scenario.replies[990081] = Route(status=500)
+    scenario.replies[990083] = _review_html(9900006, status='Beendet (neu)')
+    scenario.statuses[980011]['cm'][0]['name'] = 'Umbenannte Seite'  # proves that the course is written
+    count = len(net.server.requests)
+    result = PandaSource(now=NOW).sync(fresh_run(u,net))
+    assert exit_code(result) == 1
+    assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.REVIEW_UNKNOWN
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in first.glob('review-*.md')} == kept
+    assert b'Beendet (neu)' in (folder(u,'activities',9900006)/'review-1.md').read_bytes()
+    assert folder(u,'activities',9900001).name.endswith('Umbenannte Seite')
+    sent = [q.path for q in net.server.requests[count:] if q.path.startswith('/mod/quiz/')]
+    assert not any('attempt=990082' in q for q in sent)  # no further P12 for the skipped quiz
+    line = next(z for z in net.log_lines() if z.get('error') == 'review_unknown' and z.get('step') == 'quiz_review')
+    assert line['ids'] == [QUIZ, 990081] and line['level'] == 'error'

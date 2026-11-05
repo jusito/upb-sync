@@ -63,7 +63,12 @@ def quiz_reviews(session, course, cmid, role) -> QuizReviews | None:
     ids = role.attempts[cmid]
     found = {}
     for attempt in ids:
-        review = fetch_review(session, course, cmid, attempt)
+        try:
+            review = fetch_review(session, course, cmid, attempt)
+        except PandaError as exc:
+            if exc.error == ErrorCode.REVIEW_UNKNOWN:  # the caller skips this quiz (review round 1, F3)
+                u.log.event(level='error', source='panda', step=STEP, error=exc.error, ids=[cmid, attempt])
+            raise
         if review is not None:
             found[attempt] = review
     return QuizReviews(ids, found)
