@@ -53,8 +53,7 @@ def route(f, url=None, *, course=1, body=None, etag=None, last_modified='Mon, 26
     return url
 
 
-def loader(f, *, dry_run=False):
-    f.a.dry_run = dry_run
+def loader(f):
     return Loader(f.n.client, f.a, load(f.a))
 
 
@@ -106,7 +105,7 @@ def test_real_vimp_video_after_token_change_two_follow_up_runs_without_body_enco
         route(f, url)
         return url
 
-    u = Environment(f.n.client, f.n.context, f.a, f.n.log, f.n.register, False)
+    u = Environment(f.n.client, f.n.context, f.a, f.n.log, f.n.register)
     page(f.token)
     assert process([link], u).complete
     assert encode_jobs(f.a).files == {f.destination}
@@ -221,14 +220,6 @@ def test_legacy_metadata_alone_allow_no_takeover(vimp, case):
         assert load(f.a).files[0].source_identity == _source_identity(f.url)
     else:
         assert not r.unchanged and f.was_read == len(f.body)
-
-
-def test_dry_run_migrates_no_legacy_inventory(vimp):
-    f = vimp
-    legacy_file(f)
-    before = {p:p.read_bytes() for p in f.a.root.rglob('*') if p.is_file() and 'logs' not in p.parts}
-    assert source(f, loader(f, dry_run=True)).unchanged
-    assert f.was_read == 0 and all(p.read_bytes()==b for p,b in before.items())
 
 
 def test_legacy_source_cache_saves_body_without_encoding_proof_and_is_migrated(vimp):

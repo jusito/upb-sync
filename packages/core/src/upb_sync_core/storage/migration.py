@@ -779,7 +779,7 @@ def delete_journal(storage) -> None:
     storage.delete_state(storage.root / STATE / JOURNAL)
 
 
-def run(root: Path, register, log, *, dry_run: bool) -> int | None:
+def run(root: Path, register, log) -> int | None:
     """Migration before credentials and requests (§8.1). Returns the exit code to stop with, or None."""
     root = Path(root)
     path = root / STATE / status.FILE
@@ -791,7 +791,7 @@ def run(root: Path, register, log, *, dry_run: bool) -> int | None:
     old_lock = None
     try:
         log.event(step="migration_start")
-        if not dry_run and (root / STATE / OLD_LOCK).exists():
+        if (root / STATE / OLD_LOCK).exists():
             try:  # an old encoding service could be in the middle of a takeover (review L2)
                 old_lock = lock.take(root, OLD_LOCK)
             except lock.Blocked:
@@ -806,9 +806,6 @@ def run(root: Path, register, log, *, dry_run: bool) -> int | None:
             return None
         log.event(step="migration_plan", metric="migration_operations", value=len(result.operations),
                   count=result.unchanged)
-        if dry_run:
-            log.event(level="error", error=ErrorCode.MIGRATION_PENDING, step="migration_plan")
-            return 4
         storage = Storage(root, register, log)
         try:
             if not journal:

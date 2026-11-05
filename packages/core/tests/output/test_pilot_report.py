@@ -12,7 +12,7 @@ from upb_sync_core.run import Area, AreaStatus
 def evidence(tmp_path, *, status=AreaStatus.COMPLETE):
     register = SecretRegister()
     log = Log.open_in(tmp_path, register, strict=True, stderr=io.StringIO(), run='0123456789abcdef')
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+    log.event(step='run_start', source='panda', ids=[980011],
               version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+name, status if name=='course:980011' else AreaStatus.COMPLETE)
                 for name in ('course-list', 'course:980011', 'grades:980011', 'announcements:980011',
@@ -132,7 +132,7 @@ def test_missing_confirmed_inventory_count_is_no_complete_evaluation(tmp_path):
 def full_evidence(tmp_path):
     """Otherwise complete PANDA pilot evidence; only the encoding state varies."""
     log = Log.open_in(tmp_path, SecretRegister(), strict=True, stderr=io.StringIO(), run='0123456789abcdef')
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+    log.event(step='run_start', source='panda', ids=[980011],
               version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+name, AreaStatus.COMPLETE)
                 for name in ('course-list', 'course:980011', 'grades:980011', 'announcements:980011',
@@ -199,7 +199,7 @@ def test_report_keys_and_old_log_names_ec8(tmp_path):
     """Plan english-contracts EC8: report keys from §3.7; a log with old field names is not evaluated."""
     report = evaluate(full_evidence(tmp_path), source='panda', course=980011)
     assert set(report) == {'source', 'ids', 'complete', 'areas', 'requests', 'rejected', 'ffmpeg', 'confirmed_files',
-                           'pending_files', 'resources', 'errors', 'mode', 'exit_code', 'wall_time_ms', 'run',
+                           'pending_files', 'resources', 'errors', 'exit_code', 'wall_time_ms', 'run',
                            'encoding', 'version', 'commit'}
     assert set(report['areas'][0]) == {'type', 'ids', 'status'}
     assert report['resources'] == {'body_transfer': 'not_measured', 'ram_peak': 'not_measured'}
@@ -240,3 +240,35 @@ def test_intentional_skips_are_no_report_errors_od16(tmp_path):
     path.write_text(''.join(json.dumps(z) + '\n' for z in lines))
     report = evaluate(path, source='panda', course=980011)
     assert report['complete'] is True and report['errors'] == []
+
+
+# No dry run (plan user-decisions §6a, D158; UD17, F8)
+
+def _with_start(tmp_path, comparison):
+    path = full_evidence(tmp_path)
+    lines = [json.loads(z) for z in path.read_text().splitlines()]
+    start = next(z for z in lines if z.get('step') == 'run_start')
+    start.pop('comparison', None)
+    if comparison is not None:
+        start['comparison'] = comparison
+    path.write_text(''.join(json.dumps(z) + '\n' for z in lines))
+    return path
+
+
+def test_report_without_mode_ud17(tmp_path):
+    report = evaluate(_with_start(tmp_path, None), source='panda', course=980011)
+    assert 'mode' not in report and report['complete'] is True
+
+
+def test_old_log_with_writing_is_read_like_without_the_field_ud17(tmp_path):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    a.mkdir(); b.mkdir()
+    old = evaluate(_with_start(a, 'writing'), source='panda', course=980011)
+    new = evaluate(_with_start(b, None), source='panda', course=980011)
+    assert old['complete'] is True and {k: v for k, v in old.items() if k != 'run'} == \
+        {k: v for k, v in new.items() if k != 'run'}
+
+
+def test_old_log_of_a_dry_run_is_incomplete_ud17(tmp_path):
+    report = evaluate(_with_start(tmp_path, 'dry_run'), source='panda', course=980011)
+    assert report['complete'] is False and 'log_field_inadmissible' in report['errors']

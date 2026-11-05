@@ -8,11 +8,11 @@ import pytest
 from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
-VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN', 'VIDEO_MAX_MIB',
+VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'VIDEO_MAX_MIB',
              'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
-         'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
 
@@ -27,7 +27,6 @@ def test_one_named_check_per_variable():
     ('IMT_USER', ['abcd', 'synthetic user ü'], ['', 'abc', 'syn\nthetic', 'syn\rthetic', 'syn\x00x', 'syn x']),
     ('IMT_PASS', ['abcd', 'a$b"c\\d #e\'f g=hü'], ['', 'abc', 'syn\tthetic', 'syn\x85x', 'syn x', 'x\x7fyz']),
     ('SYNC_SOURCE', ['', 'panda', 'paul', 'uni-web'], ['PANDA', 'all', 'panda ']),
-    ('SYNC_DRY_RUN', ['true', 'false'], ['', 'yes', 'True', '1']),
     ('VIDEO_MAX_MIB', ['1', '2048'], ['', '0', '-1', '1.5', 'nan', '02048']),
     ('VIDEO_PRESET', ['', 'veryslow', 'medium'], ['fast', 'VERYSLOW']),
     ('VIDEO_THREADS', ['', 'auto', '1'], ['2', 'AUTO', '0']),
@@ -44,7 +43,7 @@ def test_single_variable_rules(name, good, bad):
 
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
-    for name in ('SYNC_DRY_RUN', 'VIDEO_MAX_MIB', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
+    for name in ('VIDEO_MAX_MIB', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
                  'SYNC_SOURCE', 'PANDA_COURSE'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
@@ -143,7 +142,7 @@ def test_dav_password_special_characters_pass():
 
 def test_rule_texts_are_fixed_and_english():
     rules = set()
-    env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x', 'SYNC_DRY_RUN': 'x',
+    env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
                'VIDEO_MAX_MIB': 'x', 'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):

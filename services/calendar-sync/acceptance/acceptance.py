@@ -116,7 +116,7 @@ class Project:
 def base_env(**overrides) -> list[str]:
     values = {"IMT_USER": encode("synthetic-user-" + secrets.token_hex(3)),
               "IMT_PASS": encode("synthetic-pass-" + secrets.token_hex(6)),
-              "SYNC_SOURCE": "uni-web", "PANDA_COURSE": "", "SYNC_DRY_RUN": "false", "VIDEO_MAX_MIB": "2048",
+              "SYNC_SOURCE": "uni-web", "PANDA_COURSE": "", "VIDEO_MAX_MIB": "2048",
               "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000", "SYNC_GID": "1000"}
     values.update(overrides)
     return [f"{k}={v}" for k, v in values.items() if v is not None]

@@ -11,11 +11,11 @@ from upb_sync_core.events.store import read, write
 from events.test_model import event
 
 
-def storage_for(tmp_path, *, dry_run=False):
+def storage_for(tmp_path):
     register = SecretRegister()
     stderr = io.StringIO()
     log = Log.only_stderr(register,strict=True,stderr=stderr)
-    return Storage(tmp_path,register,log,dry_run=dry_run),register,log,stderr
+    return Storage(tmp_path,register,log),register,log,stderr
 
 
 def test_state_authoritative_fallback_and_restoration(tmp_path):
@@ -78,12 +78,12 @@ def test_vimp_link_is_removed(tmp_path):
     assert '[Link entfernt]' in path.read_text()
 
 
-def test_interface_d_and_dry_run(tmp_path):
+def test_interface_d(tmp_path):
     from datetime import date
     from upb_sync_core.events import ids
     from upb_sync_core.events.model import Caveat
     from upb_sync_core.events.semester import SemesterBoundary, name
-    storage,register,_,_ = storage_for(tmp_path,dry_run=True)
+    storage,register,_,_ = storage_for(tmp_path)
     p = event(id=ids.paul_exam_provisional('L.999.00001','Klausur'),source=Source.PAUL,
                subsources=frozenset({Subsource.PAUL_EXAMS}),type=EventType.EXAM,
                caveats=frozenset({Caveat.ID_PROVISIONAL}))
@@ -94,8 +94,7 @@ def test_interface_d_and_dry_run(tmp_path):
     assert SemesterBoundary.from_json(g.to_json()) == g
     path = tmp_path/'data/WS2026-27/general/timetable.json'
     write(storage,register,'timetable-WS2026-27',path,[p,r])
-    assert not path.exists()
-    assert len(storage.planned) == 2
+    assert path.exists() and (tmp_path/'state/events/timetable-WS2026-27.json').exists()
 
 
 def test_identical_canonicalized_bytes_preserve_state_and_data_mtime(tmp_path):

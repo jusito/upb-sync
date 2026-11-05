@@ -1934,5 +1934,5 @@ words = [
     "adds", "dedent", "enough", "excl", "initial", "injected", "injector", "isalnum", "leftover", "memoryview", "raced",
     "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed",
     # user-decisions
-    "alike", "anywhere", "bases", "column", "delays", "draft", "drops", "eacces", "email", "enotempty", "failing", "finished", "fits", "fspath", "ftruncate", "getmembers", "give", "importorskip", "isfunction", "isreg", "land", "lowers", "margin", "matrix", "nodes", "note", "opener", "overall", "parsedate", "permission", "phases", "precision", "remembers", "retired", "rises", "skew", "slot", "stored", "templates", "that", "this", "truncate", "usages"
+    "alike", "anywhere", "bases", "column", "delays", "draft", "drops", "eacces", "email", "enotempty", "failing", "finished", "fits", "fspath", "ftruncate", "getmembers", "give", "importorskip", "isfunction", "isreg", "land", "lowers", "margin", "matrix", "nodes", "note", "opener", "overall", "parameters", "parsedate", "permission", "phases", "precision", "remembers", "retired", "rises", "signature", "skew", "slot", "stored", "templates", "that", "this", "truncate", "usages"
 ]

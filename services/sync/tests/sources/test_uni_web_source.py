@@ -69,12 +69,11 @@ def test_w2_warning_until_checked_and_incomplete_panels(d_environment):
     assert exit_code(run(u,replace(raw,deadlines='<html>Fehler</html>'))[1])==1
 
 
-def test_uniweb_dry_run_and_wednesday(d_environment,testserver):
+def test_uniweb_writing_run(d_environment,testserver):
     u=d_environment;prepare(u)
     for path,name in [('/zv/3-3/studienorganisation/termine/','termine.html'),('/studium/paul-info/fristen-und-termine','fristen.html')]:testserver.route('GET','www.uni-paderborn.de',path,body=(F/'uniweb'/name).read_bytes())
-    u.dry_run=True;u.storage.dry_run=True;before=snapshot(u)
     assert exit_code(UniWebSource().sync(u))==0
-    assert snapshot(u)==before and u.storage.planned
+    assert list((u.storage.root/'data').rglob('events.json'))
 
 
 

@@ -36,12 +36,12 @@ def root(tmp_path):
     return tmp_path
 
 
-def migrate(root, *, dry_run=False):
+def migrate(root):
     register = SecretRegister()
     stderr = io.StringIO()
     log = Log.open_in(root / "logs", register, strict=True, stderr=stderr)
     try:
-        return migration.run(root, register, log, dry_run=dry_run), stderr.getvalue()
+        return migration.run(root, register, log), stderr.getvalue()
     finally:
         log.close()
 
@@ -348,15 +348,14 @@ def test_changed_device_number_between_abort_and_resume(root, monkeypatch):
     assert (root / NEW_SECTION / "01 Blatt 1" / "Blatt - 1.pdf").is_file()
 
 
-# RD14: conflicts and dry-run
+# RD14: conflicts; without a dry run (D158) the first run migrates
 
-def test_dry_run_plans_only(root):
-    before = tree_hash(root)
-    code, stderr = migrate(root, dry_run=True)
-    assert code == 4 and "migration_pending" in stderr
-    assert tree_hash(root) == before
+def test_first_run_migrates_and_logs_the_plan_ud17(root):
+    code, stderr = migrate(root)
+    assert code is None and "migration_pending" not in stderr
     plan = next(z for z in lines(root) if z.get("step") == "migration_plan")
     assert plan["metric"] == "migration_operations" and plan["value"] > 0 and plan["count"] >= 1
+    assert any(z.get("step") == "migration_end" for z in lines(root))
 
 
 @pytest.mark.parametrize("payload", [{"version": 3}, {"version": 1, "dateien": "kaputt"}])

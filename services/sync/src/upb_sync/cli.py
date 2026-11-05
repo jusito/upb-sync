@@ -51,7 +51,7 @@ Exit codes:
   1  error, or an area incomplete
   2  complete, but deletions deferred
   4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
-     or a storage migration pending (--dry-run) or failed (migration_pending, migration_failed)
+     or a failed storage migration (migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
 
@@ -81,7 +81,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--source", choices=list(SOURCES), help="this source only (default: all)")
     parser.add_argument("--course", type=_course_id, help="positive course ID, with --source panda only")
-    parser.add_argument("--dry-run", action="store_true", help="log planned changes, write nothing")
     return parser
 
 
@@ -212,16 +211,15 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
-                 comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
-                 commit=build_info.commit())
+                 version=build_info.version(), commit=build_info.commit())
 
     # Plan readability §8.1: a storage of version 1 is migrated before credentials and requests.
-    stop = migration.run(root, register, log, dry_run=arguments.dry_run)
+    stop = migration.run(root, register, log)
     if stop is not None:
         return stop
-    # Review N7: a placement journal left by a hard kill is recovered on every writing run, before credentials,
-    # login and whatever the source selection; until then the encoding service waits (placement_pending).
-    if not arguments.dry_run and (root / "state" / state.PLACEMENT_FILE).exists():
+    # Review N7: a placement journal left by a hard kill is recovered on every run, before credentials, login and
+    # whatever the source selection; until then the encoding service waits (placement_pending).
+    if (root / "state" / state.PLACEMENT_FILE).exists():
         try:
             storage = Storage(root, register, log)
             recover_placement(storage, state.load(storage))
@@ -240,12 +238,12 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             return EXIT_USAGE
 
     context = Context()
-    storage = Storage(root, register, log, dry_run=arguments.dry_run)
+    storage = Storage(root, register, log)
     transport = Transport()
     try:
         for source in sources:
             client = PolicyClient(context, log, register, transport, source=source.name)
-            environment = Environment(client, context, storage, log, register, arguments.dry_run, credentials)
+            environment = Environment(client, context, storage, log, register, credentials)
             try:
                 new_items = source.sync(environment)
             except Exception as exception:
@@ -265,9 +263,8 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
         log.event(level="error", error=context.aborted)
     code = exit_code(areas, error=context.aborted is not None)
     _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
-    if not arguments.dry_run:
-        # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
-        scope = "partial" if arguments.source or arguments.course is not None else "full"
-        state.record_run(storage, exit_code=code, scope=scope)
+    # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
+    scope = "partial" if arguments.source or arguments.course is not None else "full"
+    state.record_run(storage, exit_code=code, scope=scope)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))
     return code

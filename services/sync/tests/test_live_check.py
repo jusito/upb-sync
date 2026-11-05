@@ -46,7 +46,7 @@ if os.environ.get('FAKE_BELEG'):
     if os.environ['FAKE_BELEG'] == 'fremd':
         run = '0123456789abcdef'
     log = Log.open_in(Path('logs'), SecretRegister(), strict=True, stderr=io.StringIO(), run=run)
-    log.event(step='run_start', source='panda', ids=[980011], comparison='writing',
+    log.event(step='run_start', source='panda', ids=[980011],
               version='0.1.0', commit='0123456789abcdef0123456789abcdef01234567')
     areas = [Area('panda:'+n, AreaStatus.COMPLETE) for n in (
         'course-list','course:980011','grades:980011','announcements:980011',
@@ -106,10 +106,10 @@ def test_facade_call_error_4_no_process(facade, args):
 
 @pytest.mark.parametrize('code,expected', [(0,1),(1,1),(4,4),(124,124),(-signal.SIGTERM,143),(-signal.SIGINT,130)])
 def test_exactly_one_run_exit_and_raw_output_discarded(facade, code, expected):
-    result = call(facade, '--source','panda','--course','980011','--dry-run',code=code)
+    result = call(facade, '--source','panda','--course','980011',code=code)
     assert result.returncode == expected
     (args,) = json.loads((facade/'aufrufe.json').read_text())
-    assert args == ['--source','panda','--course','980011','--dry-run']
+    assert args == ['--source','panda','--course','980011']
     assert 'SynthetischerPrivatnameUndGeheimwert' not in result.stdout+result.stderr
     assert 'SynthetischerPrivatnameUndGeheimwert' not in ''.join(p.read_text() for p in facade.rglob('*.log'))
 
@@ -258,3 +258,10 @@ def test_help_and_old_options_ec6(capsys):
     for args in (['--quelle', 'paul'], ['--source', 'uni-web', '--bericht', 'x']):
         assert live_check.main(args) == 4
         assert json.loads(capsys.readouterr().out) == {'complete': False, 'errors': ['invalid_call']}
+
+
+def test_dry_run_option_is_gone_ud17(facade):
+    """D158: `upb-sync-live-check --dry-run` is an unknown option: exit 4, no process."""
+    result = call(facade, '--source', 'panda', '--course', '980011', '--dry-run')
+    assert result.returncode == 4
+    assert not (facade/'aufrufe.json').exists()

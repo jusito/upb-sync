@@ -57,7 +57,7 @@ class _Run:
 def _run(u):
     if not hasattr(u, "_media_run"):
         u._media_run = _Run(u)
-    elif not u.dry_run:
+    else:
         # Between two batches, B may have moved courses and updated their state paths.
         u._media_run.loader.state = load(u.storage)
         u._media_run._index(u)
@@ -96,7 +96,7 @@ def _known(run, u, dir: Path, source_path: str) -> Path | None:
 
 def _follow(run, u, old: Path | None, new: Path) -> None:
     """A changed wish name renames the file; the state follows, nothing is loaded again (§5.4)."""
-    if old is None or old == new or u.dry_run:
+    if old is None or old == new:
         return
     if old.exists() or old.is_symlink():
         u.storage.move(old, new)
@@ -167,9 +167,6 @@ def _log_error(u, exc, step, course, cmid, file_class):
 
 
 def _copy(run, u, source, destination):
-    if u.dry_run:
-        u.storage.planned.append(("copy", destination))
-        return
     entry = run.loader.entry(source)
     r = Download(
         None,
@@ -235,8 +232,6 @@ def process(links, environment) -> MediaResult:
                 if unchanged:
                     files.add(destination)
                     run.youtube[vid] = destination
-                elif u.dry_run:
-                    u.storage.planned.append(("encode", destination))
                 elif encoding.confirm_byte_identical(loader, downloads, destination, versions):
                     files.add(destination)
                     run.youtube[vid] = destination
@@ -294,8 +289,7 @@ def process(links, environment) -> MediaResult:
                 continue
             if r.unchanged and video and not loader.entry(destination).encoded:
                 # Confirmed, still raw inventory (classification change): it stays until the takeover.
-                match = None if u.dry_run else loader.job_match(destination, r.source_path, (r.source_identity,),
-                                                                       r.version)
+                match = loader.job_match(destination, r.source_path, (r.source_identity,), r.version)
                 if match is not None:
                     encoding.check_job(loader, match[0])
                     pending.add(destination)
@@ -304,11 +298,8 @@ def process(links, environment) -> MediaResult:
             if r.unchanged:
                 files.add(destination)
             elif video:
-                if u.dry_run:
-                    u.storage.planned.append(("encode", destination))
-                else:
-                    encoding.enqueue(loader, [r], destination, course=link.course, cmid=link.cmid, duration=duration)
-                    pending.add(destination)
+                encoding.enqueue(loader, [r], destination, course=link.course, cmid=link.cmid, duration=duration)
+                pending.add(destination)
             else:
                 step = "media_confirmation"
                 loader.confirm(r, destination)

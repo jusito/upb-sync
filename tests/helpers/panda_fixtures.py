@@ -16,5 +16,5 @@ def panda(net, tmp_path):
     for val in (credentials.user, credentials.user_password):
         net.register.remember(val)
     u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log),
-                 net.log, net.register, False, credentials)
+                 net.log, net.register, credentials)
     return u, PandaRoutes(net.server)

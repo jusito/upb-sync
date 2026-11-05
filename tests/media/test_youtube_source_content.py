@@ -22,8 +22,7 @@ VID = YT_LINK.rsplit("=", 1)[1]
 
 @pytest.fixture
 def environment(net, tmp_path):
-    return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register,
-                    False)
+    return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
 
 
 def signed(net, clips, nr, **kw):

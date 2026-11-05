@@ -13,17 +13,17 @@ def load():
     return module
 
 
-def test_selection_and_dry_run_or_explicit_arguments():
+def test_selection_or_explicit_arguments():
     start=load()
-    env={'SYNC_SOURCE':'panda','PANDA_COURSE':'980011','SYNC_DRY_RUN':'true'}
-    assert start.arguments([],env)==['--source','panda','--course','980011','--dry-run']
+    env={'SYNC_SOURCE':'panda','PANDA_COURSE':'980011'}
+    assert start.arguments([],env)==['--source','panda','--course','980011']
     assert start.arguments(['--source','uni-web'],env)==['--source','uni-web']
     assert start.arguments([],{})==[]
 
 
 @pytest.mark.parametrize('env', [
     {'SYNC_SOURCE':'bad'}, {'PANDA_COURSE':'0'}, {'PANDA_COURSE':'980011'},
-    {'SYNC_SOURCE':'paul','PANDA_COURSE':'980011'}, {'SYNC_DRY_RUN':'yes'},
+    {'SYNC_SOURCE':'paul','PANDA_COURSE':'980011'},
     {'VIDEO_MAX_MIB':'0'}, {'VIDEO_MAX_MIB':'-1'},
     {'VIDEO_MAX_MIB':'nan'}, {'VIDEO_MAX_MIB':'1.5'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
@@ -47,10 +47,9 @@ def test_ram_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
 def test_new_environment_names_select_with_the_same_defaults():
     """Plan repo-layout RL12 (D129, D133)."""
     start = load()
-    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'SYNC_DRY_RUN': 'true', 'VIDEO_MAX_MIB': '512'}
-    assert start.arguments([], env) == ['--source', 'panda', '--course', '980011', '--dry-run']
-    assert start.arguments([], {'SYNC_DRY_RUN': 'false'}) == []
-    for env in ({'SYNC_SOURCE': 'bad'}, {'SYNC_DRY_RUN': 'yes'}, {'VIDEO_MAX_MIB': '0'}):
+    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'VIDEO_MAX_MIB': '512'}
+    assert start.arguments([], env) == ['--source', 'panda', '--course', '980011']
+    for env in ({'SYNC_SOURCE': 'bad'}, {'VIDEO_MAX_MIB': '0'}):
         with pytest.raises(ValueError):
             start.arguments([], env)
 
@@ -96,11 +95,11 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     from upb_sync_core import env_checks
     start = load()
     asked = []
-    for name in ('VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN'):
+    for name in ('VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE'):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     assert start.arguments([], {}) == []
-    assert asked == ['VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN']
-    monkeypatch.setitem(env_checks.CHECKS, 'SYNC_DRY_RUN', lambda env: 'rule')
+    assert asked == ['VIDEO_MAX_MIB', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE']
+    monkeypatch.setitem(env_checks.CHECKS, 'PANDA_COURSE', lambda env: 'rule')
     with pytest.raises(ValueError):
         start.arguments([], {})
     assert not {'IMT_USER', 'IMT_PASS', 'DAV_SERVER', 'VIDEO_PRESET'} & set(asked)
@@ -116,3 +115,10 @@ def test_old_variables_change_nothing_ud14(monkeypatch, capsys):
     start.main([])
     assert called == [('upb-sync', ['upb-sync'])] and capsys.readouterr().err == ''
     assert not hasattr(start, 'RENAMED_ENV')
+
+
+def test_sync_dry_run_has_no_effect_ud17():
+    """D158: SYNC_DRY_RUN is gone; set in the environment it changes nothing."""
+    start = load()
+    assert start.arguments([], {'SYNC_DRY_RUN': 'true'}) == []
+    assert start.arguments([], {'SYNC_DRY_RUN': 'yes'}) == []

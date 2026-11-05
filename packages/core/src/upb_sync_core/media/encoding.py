@@ -207,7 +207,7 @@ def encoding_state(u, courses, *, pilot: bool = False) -> Area:
         u.log.event(level="error" if kind == "discarded" else "warning", source="panda",
                        step="encoding_report", ids=_ids(m), comparison=m["error"],
                        error=ErrorCode.JOB_DISCARDED if kind == "discarded" else ErrorCode.JOB_RETRY)
-    if not u.dry_run and state_now is not None:
+    if state_now is not None:
         markers = {}
         for _, m in reports:
             if m["course"] in courses:

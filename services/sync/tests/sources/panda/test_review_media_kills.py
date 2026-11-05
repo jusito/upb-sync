@@ -431,7 +431,7 @@ def _driver(mock, root):
         context = Context()
         client = PolicyClient(context, log, register, Transport(RedirectingTransport({mock.net.server.port})))
         root = Path({str(root)!r})
-        u = Environment(client, context, Storage(root, register, log), log, register, False,
+        u = Environment(client, context, Storage(root, register, log), log, register,
                         Credentials({credentials.user!r}, {credentials.user_password!r}))
         PandaSource(now=datetime(2026, 10, 28, 10, tzinfo=UTC),
                     clock=lambda: datetime(2026, 10, 25, 10, tzinfo=UTC)).sync(u)

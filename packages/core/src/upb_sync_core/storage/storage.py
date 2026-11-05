@@ -9,8 +9,7 @@ target and reports `error=secret_in_output`.
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
 - `state/`: write atomically only.
 - Any other path below the root, also a leftover `submissions/` (D154), is `PathInvalid`.
-- Symlinks in roots and paths are rejected. `--dry-run` collects the
-  planned operations instead of executing them.
+- Symlinks in roots and paths are rejected.
 """
 
 import ctypes
@@ -44,12 +43,10 @@ class SecretInOutput(Exception):
 
 
 class Storage:
-    def __init__(self, root: Path, register: SecretRegister, log: Log, *, dry_run: bool = False) -> None:
+    def __init__(self, root: Path, register: SecretRegister, log: Log) -> None:
         self.root = Path(root).absolute()
         self._register = register
         self._log = log
-        self.dry_run = dry_run
-        self.planned: list[tuple[str, Path]] = []
 
     # Checks
 
@@ -108,9 +105,6 @@ class Storage:
         parts = self._parts(path, (DATA, STATE))
         temp_name = f".tmp-{secrets.token_hex(4)}"
         self._check_names(*parts, temp_name)
-        if self.dry_run:
-            self.planned.append(("write", Path(path)))
-            return
         destination = Path(path)
         self._create_dir(destination.parent)
         temp = destination.parent / temp_name
@@ -149,9 +143,6 @@ class Storage:
         if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
         self._check_names(*parts)
-        if self.dry_run:
-            self.planned.append(("part", Path(path)))
-            return 0
         self._create_dir(path.parent)
         checker = self._register.stream_checker()
         pending = 0
@@ -202,8 +193,7 @@ class Storage:
         parts = self._parts(path, (STATE,))
         if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
-        if not self.dry_run:
-            path.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
 
     # Folders in data/ (plan readability §5.4)
 
@@ -211,9 +201,6 @@ class Storage:
         """Create a folder and its missing parents below data/."""
         segments = self._parts(path, (DATA,))
         self._check_names(*segments)
-        if self.dry_run:
-            self.planned.append(("mkdir", Path(path)))
-            return Path(path)
         self._create_dir(Path(path))
         return Path(path)
 
@@ -227,9 +214,6 @@ class Storage:
         if Path(source).is_symlink():
             raise PathInvalid
         self._check_names(*segments)
-        if self.dry_run:
-            self.planned.append(("rename", Path(destination)))
-            return
         self._create_dir(Path(destination).parent)
         rename_noreplace(Path(source), Path(destination))
 
@@ -251,9 +235,6 @@ class Storage:
         path = Path(path)
         if not path.exists():
             return
-        if self.dry_run:
-            self.planned.append(("delete", path))
-            return
         if path.is_dir():
             shutil.rmtree(path)
         else:
@@ -269,9 +250,6 @@ class Storage:
             return True
         if not stat.S_ISREG(mode):
             return False
-        if self.dry_run:
-            self.planned.append(("delete", Path(path)))
-            return True
         os.unlink(path)
         return True
 
@@ -281,8 +259,6 @@ class Storage:
         path = Path(path)
         if path.is_symlink() or not path.is_dir():
             return not os.path.lexists(path)
-        if self.dry_run:
-            return False
         try:
             os.rmdir(path)
         except OSError as exc:
@@ -295,9 +271,6 @@ class Storage:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""
         self._parts(path, (STATE,))
         path = Path(path)
-        if self.dry_run:
-            self.planned.append(("delete", path))
-            return
         if path.is_dir() and not path.is_symlink():
             os.rmdir(path)
         elif os.path.lexists(path):

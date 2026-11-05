@@ -44,8 +44,7 @@ def run(u, state, s, *, course=COURSE, semester=SEM, pages=PAGES, grades=(), ann
     p = paths_for(u.storage, course, semester, s, state.manifest)
     links, texts = write_course(u, course, semester, s, p, soup, pages, grades, announcements, state)
     write_activity_texts(u, state, texts, events)
-    if not u.dry_run:
-        status.save(u.storage, state)
+    status.save(u.storage, state)
     return p, links
 
 
@@ -272,14 +271,6 @@ def test_course_names_counter_by_id_and_rename(panda):
     p2, _ = run(u, state, structure(), course=renamed)
     assert p2.course.name == 'Applied Cryptography' and (p2.course / 'x.txt').read_text() == 'x'
     assert not p.course.exists()
-
-
-def test_dry_run_writes_nothing(panda):
-    u, _ = panda
-    u.dry_run = u.storage.dry_run = True
-    run(u, State(), structure(), soup=BeautifulSoup('', 'html.parser'), pages={})
-    assert not list((u.storage.root / 'data').iterdir())
-    assert u.storage.planned
 
 
 def test_announcements_stem_file_and_attachment_folder(panda):

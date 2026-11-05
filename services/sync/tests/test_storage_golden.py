@@ -73,8 +73,7 @@ def _root_for_panda(net, root):
     credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
     for val in (credentials.user, credentials.user_password):
         net.register.remember(val)
-    u = Environment(net.client, net.context, Storage(root, net.register, net.log), net.log, net.register,
-                    False, credentials)
+    u = Environment(net.client, net.context, Storage(root, net.register, net.log), net.log, net.register, credentials)
     routes = PandaRoutes(net.server)
     scenario = PandaScenario(routes, four=False)
     _add_news_forum(scenario, routes)

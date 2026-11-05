@@ -18,7 +18,7 @@ from upb_sync.sources.base import Environment
 
 def _environment(net, tmp_path):
     return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log),
-                    net.log, net.register, False)
+                    net.log, net.register)
 
 
 def _channels(net):

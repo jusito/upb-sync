@@ -16,11 +16,10 @@ def arguments(argv, env):
         raise ValueError
     if argv:
         return list(argv)
-    if env_checks.failures(env, ('SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_DRY_RUN')):
+    if env_checks.failures(env, ('SYNC_SOURCE', 'PANDA_COURSE')):
         raise ValueError
     source, course = env.get('SYNC_SOURCE', ''), env.get('PANDA_COURSE', '')
-    return (['--source', source] if source else []) + (['--course', course] if course else []) + (
-        ['--dry-run'] if env.get('SYNC_DRY_RUN', 'false') == 'true' else [])
+    return (['--source', source] if source else []) + (['--course', course] if course else [])
 
 
 def main(argv=None):

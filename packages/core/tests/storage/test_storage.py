@@ -179,18 +179,6 @@ def test_rename_and_mkdir_not_outside_data_and_state(storage, root):
         storage.create_folder(root / "logs" / "x")
 
 
-def test_dry_run_writes_nothing(root, register, log):
-    storage = Storage(root, register, log, dry_run=True)
-    storage.write(root / "data" / "k" / "a.txt", b"x")
-    storage.write_stream(root / "data" / "k" / "b.bin", iter([b"x"]))
-    (root / "data" / "alt").mkdir()
-    storage.move(root / "data" / "alt", root / "data" / "neu")
-    storage.create_folder(root / "data" / "m")
-    storage.delete(root / "data" / "alt")
-    assert [o for o, _ in storage.planned] == ["write", "write", "rename", "mkdir", "delete"]
-    assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
-
-
 def test_write_json_checks_values_before_the_serialization(storage, root, register):
     secret = 'x"' + secrets.token_urlsafe(8) + '\\y'
     register.remember(secret)

@@ -690,7 +690,7 @@ def test_sync_holds_lock_20_min_heartbeat_stays_fresh(creation, monkeypatch):
     from upb_sync_core.media import encoding
     monkeypatch.setattr(encoding, "_now", lambda: creation.time_of_day.now)
     creation.job(since="2026-11-03T09:30:00.000000Z", destination=DESTINATION.replace("video", "open"))
-    u = SimpleNamespace(storage=creation.storage, log=creation.log, dry_run=False)
+    u = SimpleNamespace(storage=creation.storage, log=creation.log)
     assert encoding.encoding_state(u, {980011}).status == AreaStatus.COMPLETE
     assert creation.steps("encoding_state")[-1]["comparison"] == "service_active"
 

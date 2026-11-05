@@ -154,14 +154,14 @@ def test_new_environment_names_only_rl12():
     """Plan repo-layout RL12 (D129, D133): Compose passes no old name on; the template names only the new ones."""
     c=_project()
     sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
-    assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and sync['SYNC_DRY_RUN']=='${SYNC_DRY_RUN:-false}'
+    assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}'
     assert sync['VIDEO_MAX_MIB']==service['VIDEO_MAX_MIB']=='${VIDEO_MAX_MIB:-2048}'
     assert sync['SYNC_CREDENTIALS_FORMAT']=='env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
     for name,definition in c['services'].items():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('SYNC_SOURCE=','SYNC_DRY_RUN=false','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
+    for line in ('SYNC_SOURCE=','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
         assert line in template.splitlines()
 
 
@@ -180,9 +180,9 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
-DEFAULTS={'SYNC_DRY_RUN':'false','VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
+DEFAULTS={'VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_DRY_RUN','VIDEO_MAX_MIB','VIDEO_PRESET',
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_MAX_MIB','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -284,3 +284,11 @@ def test_without_the_old_selection_variables_ud14():
     """D157: no service passes the two old selection variables through."""
     for service in _project()['services'].values():
         assert not {'PANDA_QUELLE','PANDA_KURS'} & set(service.get('environment') or {})
+
+
+def test_without_sync_dry_run_ud17():
+    """D158: no service, template or validate-env knows SYNC_DRY_RUN."""
+    from upb_sync_core.env_checks import CHECKS
+    for service in _project()['services'].values():
+        assert 'SYNC_DRY_RUN' not in (service.get('environment') or {})
+    assert 'SYNC_DRY_RUN' not in (ROOT / 'template.env').read_text() and 'SYNC_DRY_RUN' not in CHECKS

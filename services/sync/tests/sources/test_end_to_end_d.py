@@ -26,7 +26,7 @@ sys.exit(main())
 """.replace('_net zsperre','_net_block')
 
 
-def cli_run(tmp_path,testserver,source,dry=False,credentials=None):
+def cli_run(tmp_path,testserver,source,credentials=None):
     root=tmp_path/'ablage'
     for n in ('data','state','config','logs'):(root/n).mkdir(parents=True,exist_ok=True)
     (root/'config/deadline-rules.yaml').write_bytes(DEADLINE_RULES.read_bytes())
@@ -35,14 +35,12 @@ def cli_run(tmp_path,testserver,source,dry=False,credentials=None):
     file=tmp_path/'uni_credentials';file.write_text(credentials_text(credentials[0], credentials[1]))
     env={**os.environ,'SYNC_ROOT':str(root),'SYNC_CREDENTIALS_FILE':str(file),'TESTSERVER_PORT':str(testserver.port),'PYTHONPATH':str(TESTS)}
     args=['--source',source] if source else []
-    if dry:args.append('--dry-run')
     r=subprocess.run([sys.executable,'-c',CODE,*args],capture_output=True,env=env,timeout=30)
     return r,root,credentials
 
 @pytest.mark.parametrize('source',['uni-web','paul'])
-@pytest.mark.parametrize('dry',[False,True])
-def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source,dry):
-    r,root,credentials=cli_run(tmp_path,testserver,source,dry)
+def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source):
+    r,root,credentials=cli_run(tmp_path,testserver,source)
     assert r.returncode==0 and not r.stdout
     register=SecretRegister()
     for v in (*credentials,paul_mock.session,paul_mock.token,paul_mock.returnurl,paul_mock.code,paul_mock.session_state,paul_mock.cookie,paul_mock.filetransfer):register.remember(v)
@@ -50,10 +48,8 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source,d
     for p in root.rglob('*'):
         assert not register.contains(str(p.relative_to(root)))
         if p.is_file():assert not register.contains(p.read_bytes())
-    if dry:assert not list((root/'data').rglob('*.json')) and not list((root/'state').rglob('*.json'))
-    else:
-        assert list((root/'data').rglob('*.json'))
-        assert all('url' not in t for f in (root/'data').rglob('*.json') for t in json.loads(f.read_text())['events'])
+    assert list((root/'data').rglob('*.json'))
+    assert all('url' not in t for f in (root/'data').rglob('*.json') for t in json.loads(f.read_text())['events'])
     from urllib.parse import urlsplit,parse_qs
     if source=='uni-web':assert [urlsplit(a.path).path for a in testserver.requests]==['/zv/3-3/studienorganisation/termine/','/studium/paul-info/fristen-und-termine']
     else:

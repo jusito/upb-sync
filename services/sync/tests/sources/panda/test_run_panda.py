@@ -150,17 +150,6 @@ def test_edit_switch_after_role_skips(panda, net, monkeypatch):
     assert (z['level'], z['comparison'], z['ids']) == ('info', 'role_teaching', [980011]) and 'error' not in z
 
 
-def test_dry_run_no_write(panda, net, monkeypatch):
-    u,r = panda
-    PandaScenario(r,four=False)
-    fake_media(monkeypatch,net)
-    u.dry_run = u.storage.dry_run = True
-    result = PandaSource(now=NOW).sync(u)
-    assert exit_code(result)==0
-    assert not list((u.storage.root/'data').iterdir())
-    assert not list((u.storage.root/'state').iterdir())
-
-
 def test_second_run_no_byte_and_no_mtime_changed(panda, net):
     u,r = panda
     PandaScenario(r,four=False)
@@ -250,12 +239,7 @@ def test_pilot_without_complete_matching_census_no_course_requests(panda, net, f
     assert not list((u.storage.root/'state').iterdir())
 
 
-def _inventory(root):
-    return {p.relative_to(root): (p.read_bytes(), p.stat().st_mtime_ns)
-            for name in ('data', 'state') for p in (root/name).rglob('*') if p.is_file()}
-
-
-def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(panda, net):
+def test_pilot_only_chosen_course_global_calendar_general(panda, net):
     from urllib.parse import parse_qs, urlsplit
     u, r = panda
     s = PandaScenario(r, four=False)
@@ -286,11 +270,6 @@ def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(pan
     texts = '\n'.join(p.read_text() for p in (u.storage.root/'data').rglob('events.json'))
     assert 'Ausgewaehlt' in texts and 'AllgemeinesEvent' in texts and 'FremderKurs' not in texts
     assert any(a.path.startswith('/calendar/export') for a in requests)
-    v = _inventory(u.storage.root)
-    dry = fresh_run(u, net)
-    dry.dry_run = dry.storage.dry_run = True
-    assert exit_code(PandaSource(course=980011, now=NOW).sync(dry)) == 0
-    assert _inventory(u.storage.root) == v
 
 
 
@@ -323,7 +302,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     assert report['requests']['P2'] == 1
     assert report['rejected'] == 0
     assert report['wall_time_ms'] >= 0
-    assert report['mode'] == 'writing'
+    assert 'mode' not in report  # D158
     assert sum(report['requests'].values()) == len(net.server.requests)
     assert not any(p.name=='Zweiter Kurs' for p in (u.storage.root/'data').rglob('*'))
     lines = [json.loads(z) for z in logs[0].read_text().splitlines()]
@@ -546,16 +525,6 @@ def test_new_epoch_reports_all_reports_the_course_new(ku, net):
     _service_state(ku, epoch='f'*32, discarded=[(1, 980011, None, 'ffmpeg_error')])
     assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
     assert load(ku.storage).encoding_reports['980011'] == {'epoch':'f'*32, 'number':1}
-
-
-def test_dry_run_reports_marker_byte_identical(ku, net):
-    _service_state(ku, discarded=[(1, 980011, None, 'ffmpeg_error')])
-    status.save(ku.storage, load(ku.storage))
-    before = (ku.storage.root/'state/state.json').read_bytes()
-    ku.dry_run = ku.storage.dry_run = True
-    assert encoding.encoding_state(ku, {980011}).error == ErrorCode.FFMPEG_ERROR
-    assert (ku.storage.root/'state/state.json').read_bytes() == before
-    assert len(_lines(net, 'encoding_state')) == 1
 
 
 def test_panda_run_with_open_job_without_service(panda, net):

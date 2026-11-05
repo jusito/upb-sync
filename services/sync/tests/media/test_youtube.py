@@ -46,7 +46,7 @@ def test_replay_variants_stay_incomplete_without_side_paths(net, tmp_path, clips
         net.server.route("GET", "www.youtube.com", "/watch", status=302, header={"Location": destination})
     if variant == "cookie":
         net.server.route("POST", "www.youtube.com", "/youtubei/v1/player", status=403, body=b"cookie required")
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
     assert not r.complete
     if variant in ("manifest", "live"):
@@ -117,7 +117,7 @@ def test_piece_requests_all_y3_with_origin_in_call(net, tmp_path, clips):
     from upb_sync.sources.base import Environment
 
     youtube_replay(net, clips)
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     r = process([MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")], u)
     assert r.complete, r.error
     media = [a for a in net.server.requests if a.host.endswith("googlevideo.com")]
@@ -142,7 +142,7 @@ def test_second_run_with_same_itag_clen_lmt_sends_no_y3(net, tmp_path, clips):
             track["url"] += "&lmt=1730000000000000"
 
     youtube_replay(net, clips, change=with_lmt)
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")
     assert process([link], u).complete
     first = encode_jobs(u.storage)

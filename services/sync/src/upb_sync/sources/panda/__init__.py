@@ -121,11 +121,10 @@ class PandaSource:
                     self._unparsed[course.id] = replace(self._unparsed[course.id], complete=False)
                 u.log.event(level='error', source='panda', error=code, ids=[course.id])
                 areas.extend(_area(f'panda:{part}:{course.id}', code) for part in ('course', 'grades', 'announcements'))
-            if not u.dry_run:
-                # E persists its own file state; do not overwrite its changes.
-                current = status.load(u.storage)
-                current.courses.update(state.courses)
-                state = current
+            # E persists its own file state; do not overwrite its changes.
+            current = status.load(u.storage)
+            current.courses.update(state.courses)
+            state = current
         ics, months = self._calendar(s, state, now)
         # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
         areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.course is not None))
@@ -134,12 +133,11 @@ class PandaSource:
         if self.course is not None:
             # Discarded foreign course events are still unread in the later full run.
             plan = replace(plan, fetches={k:v for k,v in plan.fetches.items() if k != 'panda-month-view'})
-        current = status.load(u.storage) if not u.dry_run else state
+        current = status.load(u.storage)
         current.courses.update(state.courses)
         areas.extend(events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
         self._activity_texts(u, current, destinations)
-        if not u.dry_run:
-            status.save(u.storage, current)
+        status.save(u.storage, current)
         return areas
 
     def _activity_texts(self, u, state, destinations):
@@ -233,8 +231,7 @@ class PandaSource:
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
             u.log.event(level='info', source='panda', metric='reviews_unchanged',
                         value=sum(len(q.unchanged) for q in reviews.values() if q is not None), ids=[course.id])
-        if not u.dry_run:
-            status.save(u.storage, state)
+        status.save(u.storage, state)
         # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
         drop_not_own_files(u, state, course.id, frozenset(i for i, page in pages.items() if page.assignment_page))
         result = media.process((*links, *review_links), u)

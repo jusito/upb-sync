@@ -136,8 +136,7 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None) -
 # §5.4 finding and renaming
 
 def _carry(u, state, old, new):
-    if not u.dry_run:
-        manifest_schema.carry(state, _rel(u.storage.root, old), _rel(u.storage.root, new))
+    manifest_schema.carry(state, _rel(u.storage.root, old), _rel(u.storage.root, new))
 
 
 def _holder(manifest, rel):
@@ -249,7 +248,7 @@ class _Journal:
         self.u, self.state, self.course_id, self.written = u, state, course_id, False
 
     def ensure(self) -> None:
-        if self.written or self.u.dry_run:
+        if self.written:
             return
         root = self.u.storage.root
         entries = []
@@ -281,7 +280,7 @@ def recover_placement(storage, state) -> None:
     the moves. Then the journal goes."""
     root = storage.root
     path = root / "state" / PLACEMENT
-    if storage.dry_run or not path.exists():
+    if not path.exists():
         return
     journal = migration.read_json(path)
     entries = journal.get("entries", []) if isinstance(journal, dict) else []
@@ -395,9 +394,8 @@ def drop_not_own_files(u, state, course_id, read) -> None:
             continue
         for f in drop:
             u.storage.delete(u.storage.root / f.local_path)
-        if not u.dry_run:
-            state.files = [f for f in state.files if f not in drop]
-            status.save(u.storage, state)
+        state.files = [f for f in state.files if f not in drop]
+        status.save(u.storage, state)
         u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
 
 
@@ -530,7 +528,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
-    # Check all text outputs, paths and manifest values before the first folder move, also in dry-run.
+    # Check all text outputs, paths and manifest values before the first folder move.
     for path, content in [*drafts, *((t.path, t.description) for t in texts)]:
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
@@ -543,9 +541,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         place(u, state, course, destinations, journal)
         _place_announcements(u, state, stems, journal)
     finally:
-        if not u.dry_run:
-            status.save(u.storage, state)  # renames already done stay recorded
-            journal.done()
+        status.save(u.storage, state)  # renames already done stay recorded
+        journal.done()
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
@@ -646,9 +643,8 @@ def _drop_review_files(u, state, draft, named) -> None:
         if not u.storage.delete_file(root / f.local_path):
             u.log.event(level="warning", source="panda", step="review_files", comparison="not_regular",
                         ids=[draft.cmid, draft.attempt])
-        if not u.dry_run:
-            state.files = [e for e in state.files if e is not f]
-            status.save(u.storage, state)
+        state.files = [e for e in state.files if e is not f]
+        status.save(u.storage, state)
     u.storage.remove_empty_folder(draft.folder)
 
 

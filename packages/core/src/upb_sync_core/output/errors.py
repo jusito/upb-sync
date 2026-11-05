@@ -68,7 +68,6 @@ class ErrorCode(StrEnum):
     RESPONSE_TOO_LARGE = "response_too_large"
     # Storage
     PATH_INVALID = "path_invalid"
-    MIGRATION_PENDING = "migration_pending"
     MIGRATION_FAILED = "migration_failed"
     # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_invalid"

@@ -266,7 +266,7 @@ def test_error_closing_redirect_also_closes_destination(case,monkeypatch):
     assert 'synthetic-private' not in str(n.log_lines())+n.log._stderr.getvalue()+repr(info.value.args)
 
 
-@pytest.mark.parametrize('mode',['dry_run','cache','status'])
+@pytest.mark.parametrize('mode',['cache','status'])
 @pytest.mark.parametrize('both_errors',[False,True])
 def test_all_track_replies_despite_close_error_close(case,monkeypatch,mode,both_errors):
     """Never two open Y3 responses (plan Medien-zweistufig §10): the first close error ends the track."""
@@ -296,7 +296,6 @@ def test_all_track_replies_despite_close_error_close(case,monkeypatch,mode,both_
     monkeypatch.setattr(n.client._transport,'send',send)
     destination=a.root/'data/video.mp4';a.write(destination,b'alter bestand')
     tracks=[{'url':url,'filesize':10,'format_id':fmt} for url,fmt in ((SOURCE,'137'),(source2,'140'))]
-    if mode=='dry_run':a.dry_run=True
     if mode=='cache':
         version={'etag':'"v1"','size':10,'last_modified':None}
         vs=[{'format_id':fmt,'source_identity':_source_identity(url,PATH,fmt,target),**version}
