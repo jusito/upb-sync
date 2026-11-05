@@ -428,7 +428,7 @@ wieder, große Dateien werden in der Regel nicht erneut übertragen.
 Bestand mit `state.json` Version 1 (Layout mit ID-Suffixen) vor jeder Anmeldung und jedem Request in einem
 Schritt um: nur Umbenennen, kein Neudownload, offene Kodieraufträge bleiben. Vorher sichern:
 
-1. Kodierdienst stoppen und `state/` (nach Wunsch auch `data/`) sichern; die Sicherung ist der einzige
+1. Kodierdienst stoppen und `state/` **zusammen mit** `data/` sichern; die Sicherung ist der einzige
    Rückweg, es gibt keinen automatischen Downgrade.
 2. `docker compose run --rm sync --dry-run` plant nur, loggt `metric=migration_operations` mit der Zahl der
    Operationen und endet mit Exit 4 `migration_pending`; nichts wird geändert.
@@ -438,8 +438,11 @@ Schritt um: nur Umbenennen, kein Neudownload, offene Kodieraufträge bleiben. Vo
 Die Umstellung ist nach jedem Abbruch fortsetzbar (Journal `state/migration.json`). Passt etwas nicht zum
 Plan (z. B. ein fremder Eintrag am Ziel), endet jeder Lauf vor jeder Änderung bzw. an derselben Operation
 mit Exit 4 `migration_failed` und `count=<Operation>`; das Journal bleibt. Dann den gemeldeten Eintrag
-klären (fremde Datei verschieben) und erneut starten, oder die Sicherung zurückspielen. Abgabeordner unter
-`submissions/` werden nur gelesen und behalten ihre Namen.
+klären (fremde Datei verschieben) und erneut starten; der Lauf setzt fort. Wer stattdessen zurück will,
+spielt `state/` und `data/` **gemeinsam** aus derselben Sicherung zurück. Nie nur `state/` auf ein schon
+teilweise umbenanntes `data/` zurückspielen: Der alte State fände seine Ordner nicht mehr, und der nächste
+Lauf legte Ordner und Dateien doppelt an. Abgabeordner unter `submissions/` werden nur gelesen und behalten
+ihre Namen.
 
 ## PAUL, Uni-Web und Fristen
 

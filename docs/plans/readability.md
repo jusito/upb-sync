@@ -736,7 +736,8 @@ Neudownload; ein Lauf, der die Migration abschließt, setzt danach normal fort.
 - Neue Dateien tragen Version 2 (`state.json`, `events.json`, `timetable.json`, `encoding-service.json`,
   Regeldatei). Alte Leser scheitern daran vor jedem Schreiben (B9): alter Sync nach dem Login, alter Dienst ohne
   Übernahme oder Verwerfen. Neue Leser lehnen Version 1 außerhalb der Migration ab.
-- Kein automatischer Downgrade. Rückweg nur über eine vorherige Sicherung von `state/` und `data/` (README).
+- Kein automatischer Downgrade. Rückweg nur über eine vorherige Sicherung von `state/` und `data/`, beide
+  gemeinsam zurückgespielt (README).
 - Der Migrationscode liest alte Namen nur für diesen Umstieg. Rückbau, sobald der Root den migrierten Stand des
   Nutzer-Deployments belegt hat (Vorschlag: mit Paket 5, D85).
 
