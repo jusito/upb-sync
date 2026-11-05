@@ -123,7 +123,7 @@ class PandaScenario:
             html = '<p>Zugriff unbekannt</p>'
         else:
             html = '<table class="user-grade">'+''.join(
-                f'<tr><th class="column-itemname"><a href="{PANDA}/mod/{c["module"]}/view.php?id={c["id"]}">Aktivität</a></th><td class="column-grade">{self.grade_value if int(c["id"]) in self.graded else "-"}</td><td class="column-feedback">{"Feedback" if int(c["id"]) in self.graded else ""}</td></tr>'
+                f'<tr><th class="column-itemname" id="row_{int(c["id"]) + 1000}_77"><a href="{PANDA}/mod/{c["module"]}/view.php?id={c["id"]}">Aktivität</a></th><td class="column-grade">{self.grade_value if int(c["id"]) in self.graded else "-"}</td><td class="column-feedback">{"Feedback" if int(c["id"]) in self.graded else ""}</td></tr>'
                 for c in self.statuses[kid]['cm'] if c['module'] in ('assign','quiz'))+'</table>'
         return self.r.html(page('grade',kid,content=html))
 

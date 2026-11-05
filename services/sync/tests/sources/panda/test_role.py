@@ -14,7 +14,7 @@ def unparsed(kurs=980011):
 
 
 def grade(val='-', extra=''):
-    return page('grade', 980011, content=f'{extra}<table class="user-grade"><tr><th class="column-itemname"><a href="https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001">Aufgabe</a></th><td class="column-grade">{val}</td><td class="column-feedback">Beispiel</td></tr></table>')
+    return page('grade', 980011, content=f'{extra}<table class="user-grade"><tr><th class="column-itemname" id="row_501_77"><a href="https://panda.uni-paderborn.de/mod/assign/view.php?id=9900001">Aufgabe</a></th><td class="column-grade">{val}</td><td class="column-feedback">Beispiel</td></tr></table>')
 
 
 @pytest.mark.parametrize('signal,expected,a1', [
