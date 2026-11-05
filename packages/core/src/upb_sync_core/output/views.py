@@ -197,3 +197,8 @@ def review_md(name, url, number, summary, questions) -> str:
                 body.append(f'**{label}:**\n\n{value}')
         parts.append('\n\n'.join(body))
     return '\n\n'.join(parts) + '\n'
+
+
+def online_text_md(name, text) -> str | None:
+    """`my-submission/online-text.md` (plan quiz-submissions §5.1): the own online text, `text` Markdown."""
+    return _join(f'# Online-Text – {name}', [text])

@@ -93,5 +93,10 @@
   "quelle": "synthetisch nach dem Aufbau des geschwärzten Samples rwce-exercise01 (Überprüfung des Testversuchs, Moodle 4.5): body#page-mod-quiz-review, table.quizreviewsummary, Formular questionflagsaveform mit versteckten Feldern, div.que je Frage, YouTube-Iframe; Fragen vom Typ description, multichoice, shortanswer, match (select) und essay (unbekannte Form) nach den Moodle-Renderern; alle Texte, Antworten, Punkte, IDs und der sesskey erfunden bzw. Platzhalter",
   "synthetisch": true,
   "datum": "2026-11-05"
+ },
+ "html/assign_submitted.html": {
+  "quelle": "synthetisch nach mod/assign/classes/output/renderer.php (MOODLE_405_STABLE: Abgabetabelle, Plugin-Kurz- und Vollfassung, Dateibaum) und dem Aufbau der Fixture assign.html, weil kein Sample einer abgegebenen Aufgabe existiert (O13): Aufgabenanhang im Intro, 6 eigene Dateien (Kurzfassung nur Zahl), Online-Text über 140 Zeichen mit eingebettetem Bild und externem Link, Kommentarkasten mit Anhang; alle Texte, Namen und IDs erfunden",
+  "synthetisch": true,
+  "datum": "2026-11-05"
  }
 }

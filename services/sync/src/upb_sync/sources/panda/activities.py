@@ -17,6 +17,14 @@ from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 from upb_sync_core.events.panda import Page
 
 MY_SUBMISSION = 'my-submission'
+# Plan quiz-submissions §5.1 (D144): the own submission only from the plugin fields of the status table; the
+# summary and the hidden full view of the same plugin are on the page. Attachments and comments carry the same
+# file class and are never part of it.
+_OWN_FILES = '[class*="summary_assignsubmission_file_"], [class*="full_assignsubmission_file_"]'
+_ONLINE_TEXT_FULL = '[class*="full_assignsubmission_onlinetext_"]'
+_ONLINE_TEXT_SUMMARY = '[class*="summary_assignsubmission_onlinetext_"]'
+_CONTROLS = '.expandsummaryicon, noscript'
+_ONLINE_TEXT_FILES = '/assignsubmission_onlinetext/'
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,7 @@ class ActivityPage:
     payload: tuple = ()
     assignment_page: bool = False
     status: dict | None = None
+    online_text: str | None = None  # HTML of the own online text (plan quiz-submissions §5.1)
 
 
 def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None):
@@ -70,6 +79,14 @@ def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None):
     return tuple(result.values())
 
 
+def _without_controls(node) -> str:
+    """Inner HTML of a plugin field without its expand and no-script controls."""
+    copy = BeautifulSoup(str(node), 'html.parser')
+    for control in copy.select(_CONTROLS):
+        control.decompose()
+    return copy.find().decode_contents()
+
+
 def read_activity(session, activity, course, dir):
     u = session.u
     cmid, type = activity.id, activity.module
@@ -111,11 +128,20 @@ def read_activity(session, activity, course, dir):
         status = main.select_one('.submissionstatustable')
         if intro is None or status is None:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
-        own = main.select_one('.fileuploadsubmission')
-        own_links = media_links(str(own or ''), u, rule='P5', course=course, dir=Path(dir)/MY_SUBMISSION, cmid=cmid,
+        own = ''.join(_without_controls(node) for node in status.select(_OWN_FILES))
+        own_links = media_links(own, u, rule='P5', course=course, dir=Path(dir)/MY_SUBMISSION, cmid=cmid,
                                 owner=activity.name)
-        if own and own.select('a[href]') and not own_links:
+        if BeautifulSoup(own, 'html.parser').select('a[href]') and not own_links:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
+        text = status.select_one(_ONLINE_TEXT_FULL) or status.select_one(_ONLINE_TEXT_SUMMARY)
+        online_text = _without_controls(text) if text is not None else None
+        if online_text is not None and not BeautifulSoup(online_text, 'html.parser').get_text(strip=True) \
+                and not BeautifulSoup(online_text, 'html.parser').select('img, a[href], video, audio'):
+            online_text = None
+        if online_text is not None:  # embedded files of the online text only; other links stay links
+            own_links += tuple(l for l in media_links(online_text, u, rule='P5', course=course,
+                                                      dir=Path(dir)/MY_SUBMISSION, cmid=cmid, owner=activity.name)
+                               if l.kind in (Kind.FILE, Kind.VIDEO) and _ONLINE_TEXT_FILES in urlsplit(l.url).path)
         links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)+own_links
         payload = date_lines(main, cmid, type, activity.name, Page.ASSIGNMENT)
         status_values = {}
@@ -123,7 +149,7 @@ def read_activity(session, activity, course, dir):
             cells = row.find_all(['th', 'td'], recursive=False)
             if len(cells) == 2:
                 status_values[cells[0].get_text(' ', strip=True)] = cells[1].get_text(' ', strip=True)
-        return ActivityPage(str(intro), links, payload, True, status_values)
+        return ActivityPage(str(intro), links, payload, True, status_values, online_text)
     if type == 'folder':
         content = main.select_one('.foldertree')
     elif type == 'page':

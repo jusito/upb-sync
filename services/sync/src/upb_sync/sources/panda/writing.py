@@ -17,7 +17,7 @@ from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
-from upb_sync.sources.panda.activities import media_links
+from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.session import PANDA
 
@@ -25,6 +25,7 @@ ANNOUNCEMENTS = "announcements"
 INSTRUCTIONS = "instructions.md"
 FEEDBACK = "feedback.md"
 GRADES = "grades.md"
+ONLINE_TEXT = "online-text.md"
 PAGE_DESCRIPTIONS = frozenset({"assign", "page", "url", "vimp"})  # else the course page text (§6.2)
 # Reserved names (§5.3): taken in their parent folder before any element gets a name.
 SEMESTER_RESERVED = frozenset({"general"})
@@ -511,6 +512,10 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
                                   a.module in PAGE_DESCRIPTIONS and page is None))
+        if page is not None and page.online_text is not None:  # plan quiz-submissions §5.1; never removed (D40)
+            text = views.online_text_md(replace_links(a.name, u.register), md(page.online_text))
+            if text is not None:
+                drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
         grade = by_cmid.get(a.id)
         if grade and md(grade.feedback).strip():
             drafts.append((dir/FEEDBACK, md(grade.feedback)))

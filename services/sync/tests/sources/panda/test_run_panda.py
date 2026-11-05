@@ -877,3 +877,48 @@ def test_secret_in_review_text_is_written_nowhere(panda, net):
     for path in u.storage.root.rglob('*'):
         if path.is_file():
             assert secret.encode() not in path.read_bytes(), path
+
+
+# Own submission (plan quiz-submissions §5.1, D144; QS10)
+
+ASSIGN = 9900023
+
+
+def submitted_scenario(r):
+    from helpers.panda_routes import FIXTURES
+    scenario = PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign_submitted.html').read_text(encoding='utf-8'))
+    return scenario
+
+
+def test_online_text_and_own_files_in_my_submission(panda, net):
+    """QS10: online-text.md holds the full online text with its heading; the six files and the embedded image
+    land in my-submission/, the assignment attachment beside it, no comment anywhere."""
+    u,r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    activity = folder(u,'activities',ASSIGN)
+    own = activity/'my-submission'
+    text = (own/'online-text.md').read_text(encoding='utf-8')
+    assert text.startswith('# Online-Text – Aktivität 2\n\n')
+    assert 'nur die verborgene Vollfassung den ganzen Text enthält.' in text
+    assert '[Beispielquelle](https://example.org/quelle)' in text
+    assert '(https://panda.uni-paderborn.de/pluginfile.php/9600006/assignsubmission_onlinetext/submissions_onlinetext/990501/Skizze.png)' in text
+    assert sorted(p.name for p in own.iterdir()) == sorted(
+        [f'Loesung Teil {i}.pdf' for i in range(1, 7)] + ['Skizze.png', 'online-text.md'])
+    assert (activity/'Aufgabenblatt 01.pdf').is_file()
+    assert not any('Kommentar' in p.name or 'Kommentar' in (p.read_text(errors='ignore') if p.suffix == '.md' else '')
+                   for p in u.storage.root.rglob('*') if p.is_file())
+    assert not any('comment' in q.path or 'action=' in q.path for q in net.server.requests)
+
+
+def test_without_submission_no_my_submission_folder(panda, net):
+    """QS10: no submission → no my-submission/ and no online-text.md (the attachment of „Sheet 1“ stays beside)."""
+    from helpers.panda_routes import FIXTURES
+    u,r = panda
+    PandaScenario(r, four=False)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    activity = folder(u,'activities',ASSIGN)
+    assert not (activity/'my-submission').exists()
+    assert (activity/'ExerciseSheet_01.docx').is_file()
