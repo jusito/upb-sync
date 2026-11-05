@@ -875,3 +875,126 @@ F11–F14 hat der Nutzer am 2026-11-04 beantwortet (D89–D92). Folgepaket: `eve
 - Unabhängiges Review (D71) ohne Befunde high oder critical.
 - Migrationshinweis an den Nutzer: Sicherung von `state/` (und nach Wunsch `data/`), `--dry-run` zeigt den
   Umfang, dann `docker compose up -d`; Syncthing-Folgen (§8.6).
+
+## Abschluss
+
+### Auftrag und Basis
+
+- **Auftrag:** Umsetzung dieses Plans durch einen Subagenten (Auftrag des Root 2026-11-05): Schritte 1–8 test
+  zuerst, Abnahme §15 ohne Review-Gate, ohne Merge und ohne `pkg/readability/done`. Plan-Commit 0dd6690
+  (`docs: define readable storage layout and migration`), Kopfhinweis zu repo-layout b85891b; Entscheidungen
+  D81–D93. Zusatzpflicht aus dem Planreview (L6): Vorfahrenregel mit `Path.is_relative_to`, RD13-Fall mit
+  Geschwisterordnern gleichen Namensanfangs.
+- **Basis:** `main` b6b1465 (repo-layout gemerged); leichter Tag `pkg/readability/start` auf b6b1465, Branch
+  `feat/readability`, Worktree `.local/agents/worktrees/readability`.
+
+### Zuordnung der Planpfade (repo-layout §5.3, §8, §9)
+
+| Plan | Umsetzung |
+|---|---|
+| `src/panda_sync/storage/{paths,state,storage,lock}.py`, neu `manifest.py`, `migration.py` | `packages/core/src/upb_sync_core/storage/…` |
+| `src/panda_sync/output/markdown.py`, neu `views.py`; `events/` | `packages/core/src/upb_sync_core/output/…`, `…/events/…` |
+| `src/panda_sync/media/download.py`, `encoding.py` | `packages/core/src/upb_sync_core/media/…` |
+| `src/panda_sync/media/{folders,sync,job}.py`, `sources/`, `deadlines/`, `cli.py` | `services/sync/src/upb_sync/…` |
+| `src/panda_sync/media/encoding_service.py` | `services/encode-videos/src/upb_sync_encode_videos/encoding_service.py` |
+| `config/deadline-rules.yaml` | `services/sync/config/deadline-rules.yaml` |
+| `tests/storage/test_{paths,manifest,migration,state,storage}.py`, `tests/output/test_views.py`, `tests/events/…` | `packages/core/tests/…` |
+| `tests/media/test_folders.py`, `tests/sources/…`, `test_cli.py`, `test_storage_golden.py` | `services/sync/tests/…` |
+| `tests/media/test_encoding_service.py` | `services/encode-videos/tests/test_encoding_service.py` |
+| RD7 (Sync und Kodierdienst zusammen) | `tests/media/test_video_names.py` (repo-layout §8) |
+| `tests/helpers/legacy_storage.py`, `helpers/portable.py` | `tests/helpers/…` |
+| Snapshot `storage-readability.json` | `services/sync/tests/fixtures/golden/`; der 2b-Snapshot für die RD12-Gegenprobe aus b6b1465 unter `tests/fixtures/legacy/storage-dbfee4f.json` |
+| `panda-sync`, `panda-start`, `/srv/panda`, Image `panda-sync:local` | `upb-sync`, `upb-sync-start`, `/srv/upb-sync`, Images nach repo-layout §6.1 |
+
+### Commits
+
+| Commit | Schritt |
+|---|---|
+| 3aed02b | 1 `feat(storage): build platform-safe names` |
+| ee2d633 | 2 `fix(panda): strip action menus from grade cells` |
+| 0236262 | 3 `refactor!: rename state, event and rule schemas to English` |
+| 0d2dcc5 | 4 `feat!: store courses without IDs using a manifest` |
+| a2874ea | 5 `feat: write readable instructions, events and grades` |
+| 6ebd542 | 6 `feat: migrate existing storage in one step` |
+| — | 7 entfällt (kein Beleg nach §9, siehe unten) |
+| 5d1e5a4 | 8 `docs: describe the readable storage layout` |
+| dieser Commit | Abschluss, D146 |
+
+### Rot/Grün je Schritt (beobachtet)
+
+| Schritt | Rot | Grün |
+|---|---|---|
+| Basis | — | Suite 2501 passed; `check` 0, `check-contracts` 0, `uv lock --offline --check` 0 |
+| 1 | `test_paths.py` 46 failed/15 passed, `test_folders.py` 5 failed/5 passed | 61 + 10 passed; Suite 2552 passed |
+| 2 | `test_grades.py` Sammelfehler (`read_grade_rows` fehlt) | grades, fixtures_clean, role 17 passed; Suite 2555 passed |
+| 3 | Suite nach dem Codemod (Bezeichner mit `rename_to_english.py apply` und einer Behelfstabelle, Strings mit einem Behelfs-Codemod, 1705 Stellen): Kern 64 failed, weitere in Sync, Kodierdienst und Root (22 Keep-Zähler) | Suite 2559 passed; EC15-Snapshot neu erzeugt: Pfade unter `data/` und `submissions/` und Terminzahlen gleich, nur State-Schlüssel und Terminfelder/-werte geändert |
+| 4 | neue Tests auf dem Stand von Schritt 3 (Hilfs-Worktree, PYTHONPATH auf dessen Quellen): `test_writing.py`, `test_manifest.py`, `test_video_names.py` Sammelfehler; neue `test_storage.py`-Fälle ohne `move`/`create_folder` | Suite 2572 passed; RD24 Requests je Regel vor (0236262) = nachher: P1 4, P2 4, P3 2, P4 4, P5 30, P6 6, P7 18, P8 2, P9 2, P10 2, P11 22, P13 8, V1 6 |
+| 5 | `test_views.py` 2 failed/11 passed vor der Linkregel (§6.1) | Suite 2590 passed; Snapshot mit `instructions.md`, `events.md`, `grades.md` neu erzeugt |
+| 6 | `test_migration.py` auf a2874ea: Sammelfehler (Modul fehlt); RD9-Diensttests auf dem Dienst von a2874ea 3 failed/1 passed; Mutationsprobe L6: Vorfahrenregel mit `str.startswith` → `test_ancestor_rule_by_path_not_by_text_prefix` und die Abbruchschleife failed | `test_migration.py` 30 passed (Abbruch an jedem der über 40 Kontrollpunkte), CLI 3 neue passed; Suite 2627 passed |
+| 8 | — (Doku) | `check-contracts` 0, `git diff --check` sauber, Doku-Vertragstests 38 passed |
+
+### Abnahme
+
+- **Suite** (`PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider`)
+  auf dem Stand dieses Commits: 2627 passed in 180 s.
+- **Prüfwerkzeuge:** `scripts/dev/rename_to_english.py check` 0 findings, `check-contracts` 0 findings,
+  `uv lock --offline --check` 0.
+- **Docker-Abnahme (§10)** auf 5d1e5a4, Wegwerf-Klon (`git clone --no-hardlinks`) in `/tmp`, eigenes
+  Compose-Projekt mit Wegwerf-Images und -Volumes, Override mit `network_mode: none` auch für `sync`, synthetische
+  `.env` ohne Zugangsdaten; Altbestand aus `legacy_storage.py` (Teil des offenen Auftrags durch ein mit `ffmpeg`
+  erzeugtes 2-s-Video ersetzt) per `tar` in die Volumes:
+  - `SYNC_DRY_RUN=true SYNC_SOURCE=panda docker compose run --rm sync` → Exit 4, `step=migration_plan
+    metric=migration_operations value=49 count=2`, `error=migration_pending`; Baum (Namen und Inhalte) unverändert
+    bis auf die eigene Sperrdatei `state/.storage.lock`.
+  - `docker compose up -d encode-videos` mit State-Version 1 → `service_state_migrated` (aus `kodierdienst.json`),
+    dann `step=migration_pending`; keine Übernahme, Auftrag und `state/teile/` unverändert.
+  - `SYNC_SOURCE=panda docker compose run --rm sync` ohne Zugangsdaten → `migration_start`, `migration_plan`,
+    `migration_end value=49`, dann Exit 4 `credentials_missing`; kein Request (0 Logzeilen mit `method`).
+    Statt `--source uni-web` mit erwartetem Netzfehler, damit kein Request auch nur versucht wird.
+  - Danach `job_start`, `ffmpeg`, `job_taken_over`: der Dienst kodierte den offenen Auftrag an das neue Ziel
+    `…/02 Vorlesung 1/Vorlesung 1 (2).mp4` und die Kopie `data/unassigned/Zweiter Kurs/01 Abschnitt/Abschnitt.mp4`;
+    `encoding_jobs` leer, `state/parts/` nur noch mit dem unvollständigen Teil.
+  - Aufgeräumt: `compose down -v` des Projekts, die drei Wegwerf-Images entfernt, `/tmp`-Ordner gelöscht; keine
+    Nutzer-Images oder -Volumes berührt. Die Windows-Gegenprobe (NTFS) bleibt dem Operator (§10, optional).
+
+### Abweichungen vom Plan
+
+- **Schritt 7 (Rückbau D77) entfällt:** Der Auftrag enthielt keinen Beleg nach §9 (Lauf des Nutzer-Deployments
+  ohne `env_renamed`/`directory_renamed`). F-B bleibt offen; `env_renamed`, `directory_renamed` und ihre Tests
+  bleiben. Der Root kann den Rückbau mit Beleg als kleines Folgepaket nachholen.
+- **RD1:** Hypothesis ist nicht im Lockfile; statt dessen eine Zufallsprobe mit festem Seed über 3000 Texte.
+- **RD20, Menütextregel für Altwerte:** liegt bei der Migration im Kern und ist in `test_migration.py` getestet,
+  nicht in `test_grades.py`.
+- **RD12 „normaler Fixture-Lauf mit 0 Downloads und 0 neuen Aufträgen“:** geprüft als „jeder `files`-Eintrag ist
+  nach der Migration intakt (`Loader.intact`), Auftragsschlüssel unverändert“ und in der Docker-Abnahme durch die
+  Übernahme des offenen Auftrags; kein PANDA-Fixture-Lauf auf dem migrierten Helferbaum (dessen IDs passen nicht
+  zum PandaScenario). Gegenprobe zum 2b-Snapshot als Teilmenge: jede Pfadform und jeder State-Schlüssel des
+  Snapshots kommt im Helfer vor.
+- **Vorprüfung „Ziel von einem bleibenden Eintrag belegt“:** tritt nur bei festen Namen auf (`general`,
+  `unassigned`, `announcements`, `my-submission`, `instructions.md`); sonst gilt ein vorhandener Eintrag nach §5.3
+  als belegt und der Name erhält einen Zähler. Ungültige alte Terminbestände bleiben unverändert liegen (gezählt).
+- **§6.2 Beschreibung und §6.6 Zeitpunkt:** siehe D146; Kurs-`instructions.md` und `grades.md` schreibt der
+  Kursschritt, Aktivitäts-`instructions.md` der Schritt nach `write_panda`; bei gesperrtem Terminbestand bleiben die
+  Aktivitätsdateien des letzten Laufs.
+- **Schnittstellen:** `Storage.move`, `Storage.create_folder`, `Storage.put`, `Storage.delete_state`,
+  `Storage.submission_dir(path)`; die Namen `rename`/`mkdir` wertet der Architekturtest als direktes Schreiben.
+  Kursordnernamen bildet der Lauf für die ganze Kursliste je Semester, damit der Zähler der Kurs-ID folgt.
+  `vimp.html` erhielt einen synthetischen Aktivitätskopf nach Moodle 4.5 (Herkunft vermerkt).
+- **§3.8:** Ausnahmetexte (153) und übrige interne Werte (z. B. `net`, `whole`, `retry`, `interruption`,
+  Seitentyp `assignment`, Dry-run-Planwerte) englisch; `typ` heißt in lokalen Namen jetzt `type`.
+- Schritt 8: `.local/agents/followup-lesbarkeit.md` im Hauptcheckout gelöscht (Inhalt steht in D69, D81–D93 und
+  diesem Plan).
+
+### Provisorische Annahmen des Root (Blocker-Regel 2026-11-04)
+
+- D146 (Beschreibung: Kursseitentext zusätzlich, zuletzt geschriebene Beschreibung und Status bei nicht gelesener
+  Aufgabenseite).
+- Schritt 7 ausgelassen mangels Beleg (Planregel §9, keine neue Entscheidung).
+
+### Nutzerentscheidungen
+
+Keine neuen.
+
+### Review-Runden
+
+Ausstehend (D71).
