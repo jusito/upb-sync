@@ -985,7 +985,7 @@ MKCALENDAR 201, PROPFIND `Depth: 1` mit `getetag`, starke ETags auf PUT, Basic �
 
 ### Review-Runden
 
-**Runde 1** (Codex, Urteil „freigabefähig“; Befunde `.local/agents/reviews/calendar-sync-r1.json`), alle behoben in
+**Runde 1** (Claude-Ersatzreviewer, Skill `lucas-review`, nach D71/D62, weil Codex bis 2026-11-05 15:30 gesperrt war; Urteil „freigabefähig“; Befunde `.local/agents/reviews/calendar-sync-r1.json`), alle behoben in
 56b8a28, Tests jeweils zuerst (rot auf d105923: 13 failed / 52 passed in `test_acceptance_harness.py`,
 `test_dav.py`, `test_round.py`):
 
@@ -1004,4 +1004,11 @@ heißen `upbcsaccept<id>-<dienst>:throwaway`; Liste der Images `upb-sync*`/`pand
 gleich (`panda-sync:local`, drei `panda-sync:ap-*`), keine Volumes `panda_*`/`upb-sync_*` berührt, danach 0
 Container, Volumes, Netze und Images `upbcsaccept*`.
 
-Runde 2: ausstehend.
+**Runde 2** (Claude-Ersatzreviewer, Skill `lucas-review`, nach D71/D62, weil Codex bis 2026-11-05 15:30 gesperrt
+war; Urteil „freigabefähig“): F1–F4 bestätigt behoben. Der Reviewer wiederholte beide Abnahmemodi: `env-gate`
+54 passed, 0 failed; `radicale` 27 passed, 0 failed; Liste der Nutzer-Images vor und nach den Läufen unverändert.
+Ein Befund:
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| F5 | low | Diese Datei nannte als Reviewer von Runde 1 „Codex“; es war der Claude-Ersatzreviewer nach D71/D62 | Angabe bei Runde 1 berichtigt, Runde 2 mit derselben Angabe (nur Doku) |
