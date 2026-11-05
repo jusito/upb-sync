@@ -2,16 +2,15 @@
 """Measure the secret check on synthetic data: stream throughput and state saves.
 
 Usage:
-  uv run --offline --no-sync --no-env-file python -B scripts/dev/bench_secret_check.py [--mb 64] [--entries 100,1000,5000]
+  uv run --offline --no-sync --no-env-file python -B scripts/dev/time_secret_check.py [--mb 64] [--entries 100,1000,5000]
 
 All secrets and payloads are generated from a fixed seed; nothing touches the network.
 Prints MB/s of StreamChecker.release (random bytes and dense text, 64 KiB chunks, 12 secrets)
-and the wall time of state.save for a cold save and for saves that each add one new file.
+and the wall time of state.save for a first save and for later saves that each add one new file.
 """
 
 import argparse
 import io
-import os
 import random
 import string
 import tempfile
@@ -31,27 +30,27 @@ def synthetic_register(rng: random.Random) -> SecretRegister:
     """12 synthetic secrets: cookie-like values, sesskeys, hex tokens and a password with `&`, `/` and space."""
     alnum = string.ascii_letters + string.digits
 
-    def pick(alphabet, n):
+    def choose(alphabet, n):
         return "".join(rng.choice(alphabet) for _ in range(n))
 
-    values = [pick(alnum, 26) for _ in range(4)]
-    values += [pick("0123456789abcdef", 10) for _ in range(2)]
-    values += [pick("0123456789abcdef", 32) for _ in range(3)]
-    values += [pick("0123456789abcdef", 40) for _ in range(2)]
-    values.append(pick(alnum, 6) + "&/ " + pick(alnum, 6))
+    values = [choose(alnum, 26) for _ in range(4)]
+    values += [choose("0123456789abcdef", 10) for _ in range(2)]
+    values += [choose("0123456789abcdef", 32) for _ in range(3)]
+    values += [choose("0123456789abcdef", 40) for _ in range(2)]
+    values.append(choose(alnum, 6) + "&/ " + choose(alnum, 6))
     register = SecretRegister()
     for v in values:
         register.remember(v)
     return register
 
 
-def stream_rate(register: SecretRegister, payload: bytes) -> float:
+def stream_mb_per_second(register: SecretRegister, payload: bytes) -> float:
     checker = register.stream_checker()
-    start = time.perf_counter()
+    start = time.monotonic()
     for i in range(0, len(payload), CHUNK):
         checker.release(payload[i:i + CHUNK])
     checker.finalize()
-    return len(payload) / 1e6 / (time.perf_counter() - start)
+    return len(payload) / 1e6 / (time.monotonic() - start)
 
 
 def dense_text(rng: random.Random, size: int) -> bytes:
@@ -78,18 +77,18 @@ def save_times(register: SecretRegister, entries: int, added: int = 3) -> tuple[
         try:
             storage = Storage(root, register, log)
             current = state.State(files=[entry(n) for n in range(entries)])
-            start = time.perf_counter()
+            start = time.monotonic()
             state.save(storage, current)
-            cold = time.perf_counter() - start
-            warm = []
+            first = time.monotonic() - start
+            later = []
             for n in range(entries, entries + added):
                 current.files.append(entry(n))
-                start = time.perf_counter()
+                start = time.monotonic()
                 state.save(storage, current)
-                warm.append(time.perf_counter() - start)
+                later.append(time.monotonic() - start)
         finally:
             log.close()
-    return cold, warm
+    return first, later
 
 
 def main() -> None:
@@ -101,14 +100,14 @@ def main() -> None:
     register = synthetic_register(rng)
     print(f"secrets {len(register)}, variants {len(register._variants)}, longest {register.longest_variant}")
     random_bytes = random.Random(SEED).randbytes(args.mb * 1_000_000)
-    print(f"stream random {args.mb} MB: {stream_rate(register, random_bytes):.1f} MB/s")
+    print(f"stream random {args.mb} MB: {stream_mb_per_second(register, random_bytes):.1f} MB/s")
     text = dense_text(rng, 16 * 1_000_000)
-    print(f"stream dense text 16 MB: {stream_rate(register, text):.1f} MB/s")
-    print(f"stream random 16 MB, no secrets: {stream_rate(SecretRegister(), random_bytes[:16_000_000]):.1f} MB/s")
+    print(f"stream dense text 16 MB: {stream_mb_per_second(register, text):.1f} MB/s")
+    print(f"stream random 16 MB, no secrets: {stream_mb_per_second(SecretRegister(), random_bytes[:16_000_000]):.1f} MB/s")
     for n in (int(x) for x in args.entries.split(",")):
-        cold, warm = save_times(register, n)
-        print(f"state.save {n} entries ({os.cpu_count()} cpus): cold {cold * 1000:.0f} ms, "
-              f"next saves {', '.join(f'{w * 1000:.0f}' for w in warm)} ms")
+        first, later = save_times(register, n)
+        print(f"state.save {n} entries: first {first * 1000:.0f} ms, "
+              f"next saves {', '.join(f'{w * 1000:.0f}' for w in later)} ms")
 
 
 if __name__ == "__main__":

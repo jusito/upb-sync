@@ -10,7 +10,7 @@ Nutzers: Während eines Syncs ist ein CPU-Kern voll ausgelastet (htop, `.local/a
 
 Zuschnitt (Root, nach der Recherche): Paket 1 `secret-check-speed` = A + C, nur
 `packages/core/src/upb_sync_core/secret/register.py` und dessen Tests, kein Vertragswechsel. Dazu ein
-Messskript `scripts/dev/bench_secret_check.py` auf synthetischen Daten. Nicht im Umfang: Download-Durchgänge,
+Messskript `scripts/dev/time_secret_check.py` auf synthetischen Daten. Nicht im Umfang: Download-Durchgänge,
 Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-passes`, braucht erst eine Entscheidung).
 
 ## Vorgehen
@@ -53,7 +53,7 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
 - Prüfungen: `uv sync --offline --frozen`; Suite
   `PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider`;
   `.venv/bin/python -B scripts/dev/rename_to_english.py check` und `check-contracts`; `uv lock --offline --check`.
-- Messung vorher und nachher mit `scripts/dev/bench_secret_check.py` (synthetisch, ohne Netz): MB/s von
+- Messung vorher und nachher mit `scripts/dev/time_secret_check.py` (synthetisch, ohne Netz): MB/s von
   `release` bei 12 Secrets auf Zufallsbytes und dichtem Text, Speicherstände über `state.save` bei 100, 1000 und
   5000 Einträgen.
 
