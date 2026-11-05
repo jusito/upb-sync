@@ -185,5 +185,28 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
       - Suite 3405 passed;
       - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
       - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
-  - Runde 2: ausstehend.
+  - **Runde 2** (Codex nach D71): „freigabefähig“. Der Reviewer hat SCS-R1 bis R5 als behoben bestätigt (12 000
+    Fuzz-Seeds, 66 000 Randproben, 0 Memo-Race-Fehler). Ein neuer Befund low, behoben in 1713fcb:
+    - **SCS-R6:** `remember()` ersetzt die Variantenmenge, bevor es den Zähler erhöht. Endet ein Aufruf
+      dazwischen, übersah die zählerbasierte Prüfung das Wachstum, und der Aufruf gab Daten frei.
+      - Fix: Der Prüfer behält die Menge, mit der er angelegt wurde, sucht im Fenstermodus mit ihr und vergleicht
+        am Anfang und am Ende jedes Aufrufs per Identität (`is not`). Die Menge wird beim Wachstum ersetzt, nie
+        verändert; ihr Wechsel zeigt das Wachstum also schon vor dem Zähler. Der Zähler dient nur noch dem Memo.
+      - Der Docstring behauptet nur, was der Code garantiert: Vollsuche ab einem Aufruf mit anderer Menge, erneute
+        Suche bei Wechsel bis zum Ende des Aufrufs, ein späterer Wechsel zählt als Wachstum vor dem nächsten Aufruf.
+    - **Rot vor dem Fix:** 10 failed.
+      - Wachstum zwischen Ansichten mit pausiertem `remember()`, Zähler erst nach dem Aufruf: ×9, neue Variante
+        `paused_remember` des R1-Tests.
+      - Menge zwischen zwei Aufrufen ersetzt, Zähler noch nicht nachgezogen:
+        `test_set_changed_between_calls_without_count_is_caught_like_before`.
+    - **Grün nach dem Fix:**
+      - 259 Secret-Tests passed.
+      - `midcall2.py` des Reviewers gegen eine Kopie des neuen Moduls: alle fünf Einstiegsstellen melden
+        `variant_finding`, wie der alte Prüfer.
+      - `diff_fuzz.py` mit 6000 Seeds und `edge_probe.py` mit 65 928 Proben: 0 Abweichungen.
+    - **Abnahme auf 1713fcb** (Baum 3909768):
+      - Suite 3430 passed;
+      - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
+      - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
+  - Runde 3: ausstehend.
 - **Nutzerentscheidungen:** keine neuen. Grundlage ist die Freigabe „Download performance“ vom 2026-11-04.
