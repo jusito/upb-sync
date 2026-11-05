@@ -575,3 +575,53 @@ def test_move_across_folders_frees_the_old_path_for_another_element(panda, case)
     assert not list(root.rglob('.tmp-move-*'))
     m = status.load(u.storage).manifest['activities']
     assert m[str(x)]['path'] == p2.activities[x].relative_to(root).as_posix()
+
+
+def test_hard_kill_after_a_cross_folder_pre_move(panda):
+    """Review round 4, N3a: X lies under its own temporary name in its wish folder `02 Zwei`, the new Y already
+    took X's old path, state.json still names X there. The next run finishes without path_invalid."""
+    u, _ = panda
+    root = u.storage.root
+    x, y = 9900001, 9900005
+    state = State()
+    p, _ = run(u, state, _two_sections([(x, 'Aufgabe')], []), pages={})
+    (p.activities[x] / 'eigen.txt').write_text('x')
+    section = p.sections[970001]
+    os.rename(section / '01 Aufgabe', p.sections[970002] / f'.tmp-move-m{x}')
+    (section / '01 Aufgabe').mkdir()  # created for the new Y before the kill
+    after = _two_sections([(y, 'Aufgabe')], [(x, 'Aufgabe')])
+    p2, _ = run(u, status.load(u.storage), after, pages={})
+    assert (p2.activities[x] / 'eigen.txt').read_text() == 'x' and p2.activities[y] == section / '01 Aufgabe'
+    m = status.load(u.storage).manifest['activities']
+    assert m[str(x)]['path'] == p2.activities[x].relative_to(root).as_posix()
+    assert m[str(y)]['path'] == p2.activities[y].relative_to(root).as_posix()
+    assert not list(root.rglob('.tmp-move-*'))
+
+
+def test_pre_move_into_a_subsection_renamed_in_the_same_run(panda):
+    """Review round 4, N3b: X leaves `01 Abschnitt` for a subsection that is renamed in the same run while a new Y
+    takes X's old path; the subsection's own group still finds and renames it."""
+    u, _ = panda
+    root = u.storage.root
+    x, y, sub = 9900001, 9900005, 9900030
+
+    def shape(first, inner, title):
+        cms = [{'id': str(i), 'name': n, 'module': 'page', 'sectionid': '970001', 'uservisible': True} for i, n in first]
+        cms.append({'id': str(sub), 'name': title, 'module': 'subsection', 'sectionid': '970002', 'uservisible': True,
+                    'hasdelegatedsection': True, 'delegatesectionid': '970003'})
+        cms += [{'id': str(i), 'name': n, 'module': 'page', 'sectionid': '970003', 'uservisible': True} for i, n in inner]
+        return structure_of({'course': {'id': '980011', 'sectionlist': ['970001', '970002', '970003'], 'editmode': False},
+                             'section': [{'id': '970001', 'title': 'Abschnitt', 'visible': True,
+                                          'cmlist': [str(i) for i, _ in first]},
+                                         {'id': '970002', 'title': 'Zwei', 'visible': True, 'cmlist': [str(sub)]},
+                                         {'id': '970003', 'title': title, 'visible': True,
+                                          'cmlist': [str(i) for i, _ in inner]}],
+                             'cm': cms}, 980011)
+
+    state = State()
+    p, _ = run(u, state, shape([(x, 'Aufgabe')], [], 'Unter'), pages={})
+    (p.activities[x] / 'eigen.txt').write_text('x')
+    p2, _ = run(u, status.load(u.storage), shape([(y, 'Aufgabe')], [(x, 'Aufgabe')], 'Neu'), pages={})
+    assert p2.sections[970003].name == '01 Neu' and not (p.sections[970003]).exists()
+    assert (p2.activities[x] / 'eigen.txt').read_text() == 'x' and p2.activities[x].parent == p2.sections[970003]
+    assert p2.activities[y].is_dir() and not list(root.rglob('.tmp-move-*'))
