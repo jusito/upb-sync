@@ -134,11 +134,11 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
      bricht dort ohnehin ab.
   3. percent_plus ohne mitgeführte Spannen der percent-Ansicht: Nur Varianten mit Leerzeichen werden voll gesucht,
      alle anderen deckt die percent-Ansicht im selben Aufruf ab. raw wird explizit voll gesucht.
-  4. Memo mit Registerstand je Eintrag statt Leeren in `remember`. Ein Ergebnis, das ein anderer Thread unter dem
-     alten Stand berechnet, gilt so nicht unter dem neuen.
+  4. Memo mit Registerstand je Eintrag statt Leeren in `remember`. Seit Review-Runde 3 ist dieser Stand die
+     Variantenmenge selbst (Identität), nicht mehr der Zähler; siehe SCS-R7.
   5. Außerhalb des Zuschnitts „nur `register.py` und Tests“:
      - `scripts/dev/time_secret_check.py` (Messskript, vom Root zugelassen);
-     - 41 englische Wörter in `scripts/dev/english_words.toml` (35, nach Review-Runde 1 sechs weitere), weil `rename_to_english.py check` jedes neue
+     - 47 englische Wörter in `scripts/dev/english_words.toml` (35, Review-Runde 1 sechs, Runde 3 sechs weitere), weil `rename_to_english.py check` jedes neue
        englische Wort ohne Glossar-Eintrag meldet (bisherige Praxis der Code-Pakete). Der Branch
        `feat/follow-ups` hängt dort womöglich auch an; ein Konflikt wäre eine Listenzeile.
   6. Kein Caller geändert, kein Vertrag geändert.
@@ -208,5 +208,44 @@ Ablage-Verträge, `reserve()`, Integritäts-Scan (späteres Paket `download-pass
       - Suite 3430 passed;
       - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
       - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
-  - Runde 3: ausstehend.
+  - **Runde 3** (Codex, wieder verfügbar, prüft nach D71): „nicht freigabefähig“, zwei Befunde high, beide in
+    `contains()`. Der StreamChecker bestand die Proben des Reviewers (5000 Differenzfälle, 48 Wachstumsabläufe,
+    0 schwächer). Befunde in `.local/agents/reviews/secret-check-speed-r3-codex.json`, behoben in 3866e4f:
+    - **SCS-R7 (high):** Das Memo prüfte Einträge nur über `_count`. `remember()` veröffentlicht die neue Menge
+      aber vor dem Zähler. Ein dazwischen pausierter Schreiber ließ `contains()` ein gemerktes False liefern, wo
+      das alte `contains()` True liefert.
+      - Fix: Jeder Memo-Eintrag hält die Variantenmenge, unter der er berechnet wurde (starke Referenz). Ein
+        Treffer gilt nur, solange `self._variants is` diese Menge ist.
+      - `_count` dient nur noch `len(register)`. Das ist öffentliche API auf `main` und in `test_register.py`
+        geprüft, bleibt also.
+    - **SCS-R8 (high):** `contains()` fror die Menge vor `_views()` ein. Lernte ein anderer Thread währenddessen ein
+      enthaltenes Secret, lieferte es False, das alte True.
+      - Fix: Nach der Prüfung vergleicht `contains()` die Menge per Identität. Hat sie gewechselt, prüft es mit der
+        neuen erneut, bis sie stabil ist; ein True gilt sofort, weil spätere Mengen frühere enthalten. Das gilt
+        auch für übergroße Payloads.
+      - Gemerkt wird nur ein Ergebnis zu einer Menge, die während der Prüfung gleich blieb.
+      - Der Test `test_contains_while_the_register_grows` verlangt jetzt strikt True.
+    - **Dabei gefunden:** Der neue Test mit pausiertem Schreiber zeigte, dass `contains()` beim Merken auf das Lock
+      des pausierten `remember()` wartete. Leser nehmen das Lock jetzt nicht blockierend und lassen das Merken
+      aus, wenn ein Schreiber es hält.
+    - **Rot vor dem Fix:** 4 failed, je `assert False is True`:
+      - strikte Fassung von `test_contains_while_the_register_grows`;
+      - `test_cached_negative_is_not_used_while_remember_is_paused` (echter Schreiber-Thread, per `sys.settrace`
+        vor `self._count += 1` angehalten; die Zeile wird aus dem Quelltext ermittelt);
+      - `test_secret_learned_during_decoding_is_found[memo|oversized]` (Schreiber-Thread schließt `remember()`
+        ab, während `_views()` wartet).
+    - **Grün nach dem Fix:** 262 Secret-Tests passed.
+      - Proben des Reviewers gegen den Branch, die R7-Probe mit angepasster Zeilennummer: neu und alt jeweils
+        True; 48 Wachstumsabläufe: nicht schwächer.
+      - Eigene Wiederholung gegen eine Kopie des Moduls: `diff_fuzz.py` 6000 Seeds und `edge_probe.py` 65 928
+        Proben, je 0 Abweichungen; `memo_race.py` 300 Runden, 0 veraltet, 0 RuntimeErrors; `midcall2.py` alle fünf
+        Einstiegsstellen `variant_finding`.
+      - Messung: 44,9 MB/s Zufallsbytes, `state.save` 1000 Einträge 461 / 42–45 ms; unverändert.
+    - **Abnahme auf 3866e4f** (Baum b10cba4):
+      - Suite 3433 passed;
+      - `rename_to_english.py check` und `check-contracts` je 0 Befunde;
+      - `uv sync --offline --frozen` und `uv lock --offline --check` ok.
+    - Der Suite-Lauf von Codex scheiterte in seiner Sandbox an gesperrten lokalen Sockets (PermissionError); das
+      liegt an der Umgebung, nicht am Code. Die Suite oben lief lokal.
+  - Runde 4: ausstehend.
 - **Nutzerentscheidungen:** keine neuen. Grundlage ist die Freigabe „Download performance“ vom 2026-11-04.
