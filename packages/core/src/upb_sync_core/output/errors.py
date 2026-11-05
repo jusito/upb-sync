@@ -111,6 +111,7 @@ class ErrorCode(StrEnum):
     GRADE_UNKNOWN = "grade_unknown"
     SUBMISSION_UNKNOWN = "submission_unknown"
     ANNOUNCEMENTS_UNKNOWN = "announcements_unknown"
+    REVIEW_UNKNOWN = "review_unknown"  # plan quiz-submissions §4.1, D141
     # Subprocesses
     DOWNLOAD_INCOMPLETE = "download_incomplete"
     DOWNLOAD_REPLY = "download_reply"

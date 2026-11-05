@@ -88,5 +88,10 @@
   "quelle": "synthetisch nach dem Aufbau des Samples rwce-bewertung (Moodle 4.5): nur table.user-grade mit Aktionsmenüs, row_/cat_-IDs und allen Zeilenarten; Werte, Feedback, Kursnummer und Nutzer-ID erfunden",
   "synthetisch": true,
   "datum": "2026-11-05"
+ },
+ "html/quiz_review.html": {
+  "quelle": "synthetisch nach dem Aufbau des geschwärzten Samples rwce-exercise01 (Überprüfung des Testversuchs, Moodle 4.5): body#page-mod-quiz-review, table.quizreviewsummary, Formular questionflagsaveform mit versteckten Feldern, div.que je Frage, YouTube-Iframe; Fragen vom Typ description, multichoice, shortanswer, match (select) und essay (unbekannte Form) nach den Moodle-Renderern; alle Texte, Antworten, Punkte, IDs und der sesskey erfunden bzw. Platzhalter",
+  "synthetisch": true,
+  "datum": "2026-11-05"
  }
 }

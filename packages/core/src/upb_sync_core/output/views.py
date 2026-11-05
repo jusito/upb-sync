@@ -5,6 +5,7 @@ the frame alone counts as empty.
 """
 
 import re
+from dataclasses import dataclass
 
 from bs4 import BeautifulSoup
 
@@ -166,3 +167,33 @@ def grades_md(fullname, shown, hidden, links) -> str | None:
 def sort_hidden(items) -> list:
     return sorted(items, key=lambda e: (e[1].get('position', 0), e[0]))
 
+
+
+@dataclass(frozen=True)
+class ReviewQuestion:
+    """One question of a quiz review, every part already Markdown (§4.2 plan quiz-submissions)."""
+    number: str  # empty: a text without a number (`description`), shown as „Information“
+    state: str
+    grade: str
+    text: str
+    answer: str
+    feedback: str
+    right_answer: str
+
+
+def review_md(name, url, number, summary, questions) -> str:
+    """`review-<k>.md` of a quiz attempt (D143): summary rows, then per question text, answer, feedback and the
+    right answer, as far as the review page shows them."""
+    parts = [f'# {name} – Versuch {number}', f'{MODULES["quiz"]} · [{OPEN}]({url})']
+    if summary:
+        parts.append('## Zusammenfassung\n\n' + '\n'.join(f'- {label}: {value}' for label, value in summary))
+    for q in questions:
+        head = ' · '.join(x for x in (f'Frage {q.number}', q.state, q.grade) if x) if q.number else 'Information'
+        body = [f'## {head}']
+        if q.text:
+            body.append(q.text)
+        for label, value in (('Antwort', q.answer), ('Feedback', q.feedback), ('Richtige Antwort', q.right_answer)):
+            if value and not is_empty(value):
+                body.append(f'**{label}:**\n\n{value}')
+        parts.append('\n\n'.join(body))
+    return '\n\n'.join(parts) + '\n'
