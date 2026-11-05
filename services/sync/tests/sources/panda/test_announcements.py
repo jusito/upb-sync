@@ -52,7 +52,7 @@ def test_news_paging_three_discussions_attachments_and_batch(panda, net):
     result = read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
     assert len(result) == 3
     assert {b.id for b in result} == {950001,950002,950003}
-    assert all(b.stem.endswith('__d'+str(b.id)) and b.links[0].dir.name == b.stem for b in result)
+    assert all(b.date == '2026-10-21' and b.title and b.links[0].dir == u.storage.root/'data/kurs' for b in result)
     assert all(u.context.origins(b.links[0].url)[0].rule == 'P11' for b in result)
     assert all('discuss.php' not in a.path and 'mode=' not in a.path for a in net.server.requests)
     requests = [a for a in net.server.requests if a.path.startswith('/lib/ajax/') and b'mod_forum_get_discussion_posts' in a.body]

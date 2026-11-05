@@ -14,8 +14,11 @@ from upb_sync.sources.panda.session import PANDA
 
 @dataclass(frozen=True)
 class Announcement:
+    """`date` of the first post (Europe/Berlin), `title` its subject; links carry the folder only after
+    writing has fixed the stem (plan readability §5.2)."""
     id: int
-    stem: str
+    date: str
+    title: str
     html: str
     links: tuple
 
@@ -83,10 +86,9 @@ def read_forum(session, course, cmid, dir):
                 if data['courseid'] != course or data.get('warnings') or not isinstance(data['posts'], list) or not data['posts']:
                     raise ValueError
                 roots = [post for post in data['posts'] if post['parentid'] is None]
-                if len(roots) != 1 or type(roots[0]['timecreated']) is not int:
+                if len(roots) != 1 or type(roots[0]['timecreated']) is not int or not isinstance(roots[0]['subject'], str):
                     raise ValueError
                 date_value = datetime.fromtimestamp(roots[0]['timecreated'], UTC).astimezone(ZoneInfo('Europe/Berlin')).date()
-                stem = f'{date_value.isoformat()}__d{did}'
                 html = []
                 seen = set()
                 for post in data['posts']:
@@ -98,8 +100,8 @@ def read_forum(session, course, cmid, dir):
                         html.append('<p><a href="'+escape(attachment['url'], quote=True)+'">'+escape(attachment['filename'])+'</a></p>')
                 text = '\n'.join(html)
                 links = media_links(text, session.u, rule='P11', course=course,
-                                   dir=dir/'ankuendigungen'/stem, cmid=cmid)
-                result.append(Announcement(did, stem, text, links))
+                                   dir=dir, cmid=cmid)
+                result.append(Announcement(did, date_value.isoformat(), roots[0]['subject'], text, links))
         return tuple(result)
     except (ValueError, KeyError, TypeError, OverflowError, OSError):
         raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None

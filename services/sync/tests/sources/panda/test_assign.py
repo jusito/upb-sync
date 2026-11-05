@@ -22,7 +22,7 @@ def test_assign_own_files_and_payload(panda, net, group):
     r.get('/mod/assign/view.php', page('assign', 980011, 9900001, html))
     result = read_activity(s, Activity(9900001, 'Aufgabe', 'assign', 970001, 1), 980011, u.storage.root/'data/aufgabe')
     assert len(result.links) == 1
-    assert result.links[0].dir.name == 'eigene_abgabe'
+    assert result.links[0].dir.name == 'my-submission'
     assert {d.label for d in result.payload} == {'Öffnet:', 'Letzte Abgabemöglichkeit:'}
     assert all(d.page == 'assignment' and d.cmid == 9900001 for d in result.payload)
     assert result.assignment_page

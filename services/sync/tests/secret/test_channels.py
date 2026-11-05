@@ -82,8 +82,8 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     assert scanner.match == []
     assert any(".tmp-" in p for p in scanner.seen), "Scan während des Laufs hat keine Temp-Datei gesehen"
 
-    course = root / "data" / "WS2026-27" / "Kurs__1"
-    md = (course / "anweisungen.md").read_text(encoding="utf-8")
+    course = root / "data" / "WS2026-27" / "Kurs"
+    md = (course / "instructions.md").read_text(encoding="utf-8")
     assert f"[Kurs](https://{PANDA}/course/view.php?id=1)" in md
     assert md.count("[Link entfernt]") == 5  # ViMP, PAUL and three external links with a secret
     assert "[Frei](https://example.org/frei)" in md

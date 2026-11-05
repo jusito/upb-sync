@@ -86,13 +86,13 @@ class ChannelAdapter:
             s = state.load(a)
             s.courses["1"] = {"semester": special}
             state.save(a, s)
-        course = a.place(a.root / "data" / "WS2026-27" / "Kurs__1", "__1")
+        course = a.create_folder(a.root / "data" / "WS2026-27" / "Kurs")
         links = "\n".join(z for z in page.splitlines() if z.startswith("Link:"))
-        a.write(course / "anweisungen.md", replace_links(links, reg))
+        a.write(course / "instructions.md", replace_links(links, reg))
         incomplete = 0
         for attempt in (
             lambda: a.write(course / "seite_roh.html", page),
-            lambda: a.place(course / f"01_Abschnitt {sesskey}__s5", "__s5"),
+            lambda: a.create_folder(course / f"01 Abschnitt {sesskey}"),
             lambda: a.write(course / f"{sesskey}.txt", b"x"),
             lambda: a.write(course / "daten.json", json.dumps({"x": special})),
             lambda: a.write_json(course / "daten2.json", {"x": special}),

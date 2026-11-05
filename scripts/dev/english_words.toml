@@ -1905,5 +1905,7 @@ words = [
     "alphabet", "budget", "characters", "depends", "emoji", "fitting", "idempotent", "ignorecase", "independent", "language", "maketrans", "nfc", "nfd", "portable", "problem", "problems", "random", "randrange", "rng", "room", "samples", "shorten", "shortened", "shortening", "subfolder", "tail", "translate", "trim", "units", "worst",
     "columns", "stripped",
     "caveats", "related", "subsources", "when",
-    "checkout"
+    "checkout",
+    "adopts", "argtypes", "cdll", "char", "ctypes", "dirs", "eexist", "einval", "enosys", "example", "fdcwd", "fit", "folded", "follows", "fsencode", "lexists", "libc", "long", "mtimes", "non", "noreplace", "platform", "renameat", "renames", "restype", "stems", "stitle", "strerror", "swap", "uint", "wish",
+    "letter"
 ]

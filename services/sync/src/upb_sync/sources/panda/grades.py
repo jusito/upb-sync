@@ -19,14 +19,6 @@ _CATEGORY_CLASS = re.compile(r"cat_([0-9]+)")
 
 
 @dataclass(frozen=True)
-class Grade:
-    cmid: int
-    values: dict[str, str]
-    feedback: str
-    ungraded: bool
-
-
-@dataclass(frozen=True)
 class GradeRow:
     key: str  # item-<gradeitemid> or category-<categoryid>
     kind: str  # item, category
@@ -95,8 +87,3 @@ def read_grade_rows(soup, module):
             values, feedback.decode_contents() if feedback else "", ungraded))
     return tuple(result)
 
-
-def read_grades(soup, module):
-    """Rows with an activity, by cmid (role proof A1 and the activity output)."""
-    return {r.cmid: Grade(r.cmid, r.values, r.feedback, r.ungraded)
-            for r in read_grade_rows(soup, module) if r.cmid is not None}

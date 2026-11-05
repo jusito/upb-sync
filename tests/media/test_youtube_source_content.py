@@ -53,7 +53,7 @@ def encoded(net, environment, clips, fake_ffmpeg):
     signed(net, clips, 1)
     link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    destination = environment.storage.root / f"data/kurs/youtube__{VID}.mp4"
+    destination = environment.storage.root / "data/kurs/video.mp4"
     assert encode_jobs(environment.storage).files == {destination}
     (e,) = load(environment.storage).files
     hashes = [hashlib.sha256(clips[n].read_bytes()).hexdigest() for n in ("video", "audio")]

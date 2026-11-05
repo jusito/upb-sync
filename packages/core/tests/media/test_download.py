@@ -84,7 +84,7 @@ def test_moved_part_stays_unique_resource_bound_and_checked(net,loader,case):
     part=a.root/'state/parts'/(key+'.part')
     inventory=part.read_bytes()
     assert len(inventory)==65536
-    a.place(destination.parent,'__1')
+    a.move(old.parent,destination.parent)
     l.state.parts[key]['target']=str(destination.relative_to(a.root))
     request=P7_URL
     new=payload
@@ -149,7 +149,7 @@ def test_partial_fallback_preserves_moved_foreign_inventory(net,loader,case):
     inventory=part.read_bytes()
     assert len(inventory)==65536
     if case!='quellenwechsel_gleiches_ziel':
-        a.place(destination.parent,'__1')
+        a.move(old.parent,destination.parent)
         l.state.parts[key]['target']=str(destination.relative_to(a.root))
     before=dict(l.state.parts[key])
     request=P7_URL

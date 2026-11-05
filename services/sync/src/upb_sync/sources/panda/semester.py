@@ -16,4 +16,4 @@ def attribution(course, override=None, *, boundaries=()):
     if course.startdate > 0:
         date_value = datetime.fromtimestamp(course.startdate, UTC).astimezone(ZoneInfo("Europe/Berlin")).date()
         return semester_of(date_value, boundaries)
-    return "unzugeordnet"
+    return "unassigned"

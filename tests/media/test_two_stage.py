@@ -86,8 +86,7 @@ def test_sync_starts_never_ffmpeg(net, environment, clips, fake_ffmpeg, monkeypa
     s = load(environment.storage)
     assert len(s.encoding_jobs) == 4
     assert {s.parts[k]["target"] for k in s.encoding_jobs} == {
-        "data/kurs/Blatt 1.mp4", "data/kurs/clip.mp4", "data/kurs/vimp/video.mp4",
-        f"data/kurs/youtube__{YT_LINK.rsplit('=', 1)[1]}.mp4"}
+        "data/kurs/Blatt 1.mp4", "data/kurs/clip.mp4", "data/kurs/vimp/video.mp4", "data/kurs/video.mp4"}
     assert r.files == frozenset() and len(r.pending) == 4
     # Classification change: the raw file stays until the takeover.
     assert (dir / "clip.mp4").read_bytes() == unparsed
@@ -188,17 +187,17 @@ def test_pending_contains_destination_and_copies(net, environment, clips):
     r5 = process([five], environment)
     vid = YT_LINK.rsplit("=", 1)[1]
     assert r1.complete and r5.complete
-    assert r1.pending == {one.dir / f"youtube__{vid}.mp4"} and not r1.files
-    assert r5.pending == {five.dir / f"youtube__{vid}.mp4"} and not r5.files
+    assert r1.pending == {one.dir / "video.mp4"} and not r1.files
+    assert r5.pending == {five.dir / "video.mp4"} and not r5.files
     (job,) = load(environment.storage).encoding_jobs.values()
-    assert job["copies"] == [{"target": f"data/fuenf/youtube__{vid}.mp4", "course": 5, "cmid": 55}]
+    assert job["copies"] == [{"target": "data/fuenf/video.mp4", "course": 5, "cmid": 55}]
     assert sum(a.host.endswith("googlevideo.com") for a in net.server.requests) == media  # loaded only once
     # A second link to the same source creates no duplicate copy.
     process([five], environment)
     (job,) = load(environment.storage).encoding_jobs.values()
     assert len(job["copies"]) == 1
     result = encode_jobs(environment.storage)
-    assert result.files == {one.dir / f"youtube__{vid}.mp4", five.dir / f"youtube__{vid}.mp4"}
+    assert result.files == {one.dir / "video.mp4", five.dir / "video.mp4"}
 
 
 def test_new_file_same_named_beside_open_destination_keeps_suffix(net, environment, clips):
@@ -293,7 +292,7 @@ def test_youtube_reversed_order_a_job(net, environment, clips, fake_ffmpeg, tmp_
     vid = YT_LINK.rsplit("=", 1)[1]
     a = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/a", 11)
     b = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/b", 22)
-    destination_a, destination_b = a.dir / f"youtube__{vid}.mp4", b.dir / f"youtube__{vid}.mp4"
+    destination_a, destination_b = a.dir / "video.mp4", b.dir / "video.mp4"
     assert process([a, b], environment).pending == {destination_a, destination_b}
     ((k, before),) = load(environment.storage).encoding_jobs.items()
     if different:
@@ -326,7 +325,7 @@ def test_broken_job_without_parts_on_copy_is_switched(net, environment, clips):
     vid = YT_LINK.rsplit("=", 1)[1]
     a = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/a", 11)
     b = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/b", 22)
-    destination_a, destination_b = a.dir / f"youtube__{vid}.mp4", b.dir / f"youtube__{vid}.mp4"
+    destination_a, destination_b = a.dir / "video.mp4", b.dir / "video.mp4"
     assert process([a, b], environment).complete
     s = load(environment.storage)
     ((old_k, old),) = s.encoding_jobs.items()

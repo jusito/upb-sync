@@ -1,11 +1,11 @@
 from bs4 import BeautifulSoup
 
-from upb_sync.sources.panda.grades import read_grades
+from upb_sync.sources.panda.grades import read_grade_rows
 
 
 def test_lines_over_cmid_also_tests_without_test_fetch():
     soup = BeautifulSoup('<table class="user-grade"><tr><th class="column-itemname" id="row_501_77"><a href="https://panda.uni-paderborn.de/mod/quiz/view.php?id=9900010">Test</a></th><td class="column-grade">15,0</td><td class="column-range">0–20</td><td class="column-feedback"><p>Gut</p></td></tr></table>', 'html.parser')
-    b = read_grades(soup, {9900010:'quiz'})[9900010]
+    (b,) = read_grade_rows(soup, {9900010:'quiz'})
     assert b.values == {'grade':'15,0', 'range':'0–20'}
     assert '<p>Gut</p>' in b.feedback
     assert not b.ungraded
@@ -17,7 +17,6 @@ import pytest
 
 from helpers.paths import FIXTURES
 
-from upb_sync.sources.panda.grades import read_grade_rows
 from upb_sync.sources.panda.pages import PandaError
 from upb_sync_core.output.errors import ErrorCode
 
@@ -30,7 +29,7 @@ def _soup():
 
 
 def test_menu_text_stripped_from_grade_cells():
-    grades = read_grades(_soup(), _MODULES)
+    grades = {r.cmid: r for r in read_grade_rows(_soup(), _MODULES) if r.cmid is not None}
     assert grades[9900010].values["grade"] == "8,50"
     assert grades[9900011].values["grade"] == "7,25"
     assert grades[9900012].values["grade"] == "-" and grades[9900012].ungraded

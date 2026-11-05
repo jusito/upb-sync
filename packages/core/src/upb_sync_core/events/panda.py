@@ -22,6 +22,11 @@ from upb_sync_core.events.store import Inventory, read, write
 from upb_sync_core.events.merge import merge
 
 
+EVENTS = 'events.json'
+TIMETABLE = 'timetable.json'
+GENERAL = 'general'
+
+
 class Page(StrEnum):
     COURSE = 'course'
     ASSIGNMENT = 'assignment'
@@ -324,16 +329,16 @@ def _fetch(time, intervals):
 def prepare_panda(environment, unparsed, destinations, *, now):
     """Reads and plans; changes neither payload data nor state."""
     storage = environment.storage
-    files = {f'course-{course}':dir/'termine.json' for course,dir in destinations.courses.items()}
+    files = {f'course-{course}':dir/EVENTS for course,dir in destinations.courses.items()}
     # Existing general files belong to the run; excluded courses do not.
-    for path in (storage.root/'data').glob('*/allgemein/termine.json'):
+    for path in (storage.root/'data').glob(f'*/{GENERAL}/{EVENTS}'):
         entry_key = f'general-{path.parent.parent.name}'
         if re.fullmatch(r'general-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})',entry_key):
             files[entry_key] = path
     for path in (storage.root/'state'/'events').glob('general-*.json'):
         if re.fullmatch(r'general-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})',path.stem):
             sem = path.stem.removeprefix('general-')
-            files.setdefault(path.stem,storage.root/'data'/sem/'allgemein'/'termine.json')
+            files.setdefault(path.stem,storage.root/'data'/sem/GENERAL/EVENTS)
     inventories = {s:read(storage,s,p) for s,p in files.items()}
     areas, full, fetches, metrics = [], set(), {}, {}
     ics, months, html, course_coverage = (), [], [], {}
@@ -410,7 +415,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
             sem = semester_of(date_value,destinations.boundaries)
             entry_key = f'general-{sem}'
             if entry_key not in files:
-                files[entry_key] = storage.root/'data'/sem/'allgemein'/'termine.json'
+                files[entry_key] = storage.root/'data'/sem/GENERAL/EVENTS
                 inventories[entry_key] = read(storage,entry_key,files[entry_key])
         delivered.setdefault(entry_key,[]).append(t)
     plan_files = {}

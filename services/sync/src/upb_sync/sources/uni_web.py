@@ -19,6 +19,7 @@ from upb_sync_core.events.semester import SemesterBoundary,semester_of,name
 from upb_sync_core.events.times import from_local_time,BERLIN
 from upb_sync_core.events.store import read,write
 from upb_sync_core.events.merge import merge
+from upb_sync_core.events.panda import EVENTS,GENERAL,TIMETABLE
 
 W1='https://'+rules.HOST_UNIWEB+'/zv/3-3/studienorganisation/termine/'
 W2='https://'+rules.HOST_UNIWEB+'/studium/paul-info/fristen-und-termine'
@@ -70,7 +71,7 @@ def _fallback_boundary(sem):
 
 def _file(u,sem,timetable=False):
     entry_key=('timetable-' if timetable else 'general-')+sem
-    path=u.storage.root/'data'/sem/'allgemein'/('stundenplan.json' if timetable else 'termine.json')
+    path=u.storage.root/'data'/sem/GENERAL/(TIMETABLE if timetable else EVENTS)
     return entry_key,FilePlan(path,read(u.storage,entry_key,path),(),{})
 
 

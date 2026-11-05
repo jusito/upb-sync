@@ -20,7 +20,7 @@ def prepare(u):
 def unparsed():return UniWebRaw((F/'uniweb/termine.html').read_text(),(F/'uniweb/fristen.html').read_text())
 def snapshot(u):return {str(p.relative_to(u.storage.root)):hashlib.sha256(p.read_bytes()).hexdigest() for d in ('data','state') for p in (u.storage.root/d).rglob('*') if p.is_file()}
 def cal_events(u,sem='WS2026-27'):
-    return read(u.storage,'general-'+sem,u.storage.root/'data'/sem/'allgemein/termine.json').cal_events
+    return read(u.storage,'general-'+sem,u.storage.root/'data'/sem/'general/events.json').cal_events
 
 def run(u,raw=None,now=NOW,delete=False):
     p=prepare_uni_web(u,raw or unparsed(),now=now);s=State()
@@ -36,7 +36,7 @@ def test_prepare_pure_and_state_payload_file_equal(d_environment):
     assert {str(p):p.read_bytes() for p in u.storage.root.rglob('*') if p.is_file()}==all_before
     s=State();assert exit_code(write_uni_web(u,p,s,complete=p.complete))==0
     for sem in ('WS2026-27','SS2027'):
-        assert (u.storage.root/f'data/{sem}/allgemein/termine.json').read_bytes()==(u.storage.root/f'state/events/general-{sem}.json').read_bytes()
+        assert (u.storage.root/f'data/{sem}/general/events.json').read_bytes()==(u.storage.root/f'state/events/general-{sem}.json').read_bytes()
     t=cal_events(u);assert any(x.id=='uni-web:WS2026-27:lecture-period' for x in t)
     phase=next(x for x in t if x.id=='rules:WS2026-27:lv-phase-2')
     assert phase.time.start.isoformat()=='2026-10-01T08:00:00+02:00' and phase.time.finish.isoformat()=='2026-10-31T23:59:00+01:00'

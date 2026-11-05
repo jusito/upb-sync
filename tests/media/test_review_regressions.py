@@ -290,12 +290,12 @@ def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
 @pytest.mark.parametrize(
     "name",
     [
-        "aktivitaet.json",
-        "anweisung.md",
-        "kurs.json",
-        "anweisungen.md",
-        "termine.json",
-        "bewertung.json",
+        "instructions.md",
+        "Instructions.md",
+        "events.json",
+        "events.md",
+        "grades.md",
+        "timetable.json",
         "feedback.md",
         "review__a123.md",
     ],

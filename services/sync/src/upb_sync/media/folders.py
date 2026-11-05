@@ -7,17 +7,17 @@ from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import PathInvalid
 
 
-# Spec §4 and AP B: this namespace belongs to the adapters, even before their first write.
-ADAPTER_FILES = frozenset(
+# Plan readability §5.3: names the adapters own in their folders, taken even before the first write.
+RESERVED_NAMES = frozenset(
     {
-        "kurs.json",
-        "aktivitaet.json",
-        "termine.json",
-        "stundenplan.json",
-        "anweisungen.md",
-        "anweisung.md",
-        "bewertung.json",
+        "instructions.md",
         "feedback.md",
+        "my-submission",
+        "announcements",
+        "events.json",
+        "events.md",
+        "grades.md",
+        "timetable.json",
     }
 )
 _REVIEW = re.compile(r"review__a[0-9]+\.md")
@@ -63,7 +63,8 @@ def _taken(destination: Path, source_path: str, occupied: dict[Path, str]) -> bo
 
 
 def reserve(destination: Path, source_path: str, occupied: dict[Path, str]) -> Path:
-    if destination.name in ADAPTER_FILES or _REVIEW.fullmatch(destination.name) or _taken(destination, source_path, occupied):
+    if paths.fold(destination.name) in RESERVED_NAMES or _REVIEW.fullmatch(paths.fold(destination.name)) \
+            or _taken(destination, source_path, occupied):
         destination = destination.with_name(paths.collision(destination.name, source_path))
     if _taken(destination, source_path, occupied):
         raise PathInvalid

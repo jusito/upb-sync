@@ -156,68 +156,78 @@ def test_delete_only_in_data(storage, root):
         storage.delete(root / "state" / "s.json")
 
 
-def test_find_and_place_rename_reorder_move(storage, root):
+def test_rename_moves_and_never_replaces(storage, root, monkeypatch):
+    """Plan readability §5.4, §8.3: every rename in data/ and state/ uses RENAME_NOREPLACE."""
     data = root / "data"
-    old = storage.place(data / "WS2026-27" / "Kurs__7" / "01_Alt__s3" / "02_Blatt__m42", "__m42")
-    storage.write(old / "blatt.pdf", b"pdf")
-    inode = (old / "blatt.pdf").stat().st_ino
-    # rename and reorder
-    new = data / "WS2026-27" / "Kurs__7" / "01_Alt__s3" / "05_Blatt neu__m42"
-    assert storage.find("__m42", data) == old
-    assert storage.place(new, "__m42") == new
-    assert not old.exists()
-    # move into another section and another semester
-    further = data / "SS2027" / "Kurs neu__7" / "02_Anderer__s9" / "01_Blatt neu__m42"
-    assert storage.place(further, "__m42") == further
-    assert (further / "blatt.pdf").stat().st_ino == inode
-    assert (further / "blatt.pdf").read_bytes() == b"pdf"
-    assert storage.find("__m42", data) == further
-    assert storage.find("__m4", data) is None
-
-
-def test_place_not_outside_data(storage, root):
-    with pytest.raises(SubmissionsProtected):
-        storage.place(root / "submissions" / "x__m1", "__m1")
+    storage.create_folder(data / "WS2026-27" / "Kurs" / "01 Alt")
+    storage.write(data / "WS2026-27" / "Kurs" / "01 Alt" / "blatt.pdf", b"pdf")
+    inode = (data / "WS2026-27" / "Kurs" / "01 Alt" / "blatt.pdf").stat().st_ino
+    storage.move(data / "WS2026-27" / "Kurs" / "01 Alt", data / "SS2027" / "Kurs neu" / "02 Neu")
+    moved = data / "SS2027" / "Kurs neu" / "02 Neu" / "blatt.pdf"
+    assert moved.stat().st_ino == inode and moved.read_bytes() == b"pdf"
+    assert not (data / "WS2026-27" / "Kurs" / "01 Alt").exists()
+    storage.create_folder(data / "belegt")
     with pytest.raises(PathInvalid):
-        storage.place(root / "state" / "x__m1", "__m1")
+        storage.move(data / "SS2027" / "Kurs neu" / "02 Neu", data / "belegt")
+    assert moved.exists()
+    from upb_sync_core.storage import storage as module
+    monkeypatch.setattr(module, "_renameat2", None)  # no renameat2: checked with lstat, then os.rename
+    with pytest.raises(PathInvalid):
+        storage.move(data / "SS2027" / "Kurs neu" / "02 Neu", data / "belegt")
+    storage.move(data / "SS2027" / "Kurs neu" / "02 Neu", data / "frei")
+    assert (data / "frei" / "blatt.pdf").stat().st_ino == inode
+
+
+def test_rename_and_mkdir_not_outside_data_and_state(storage, root):
+    (root / "submissions" / "a").mkdir()
+    with pytest.raises(SubmissionsProtected):
+        storage.move(root / "submissions" / "a", root / "submissions" / "b")
+    with pytest.raises(SubmissionsProtected):
+        storage.move(root / "data" / "x", root / "submissions" / "x")
+    with pytest.raises(SubmissionsProtected):
+        storage.create_folder(root / "submissions" / "x")
+    with pytest.raises(PathInvalid):
+        storage.create_folder(root / "logs" / "x")
 
 
 def test_submission_dir_and_protection(storage, root):
+    """RD22: below submissions/ only `mkdir`; everything else raises SubmissionsProtected."""
     submissions = root / "submissions"
-    dir = storage.submission_dir("WS2026-27", "Analysis", 7, "Blatt 1", 42)
-    assert dir == submissions / "WS2026-27" / "Analysis__7" / "Blatt 1__m42"
+    dir = submissions / "WS2026-27" / "Analysis" / "Blatt 1"
+    assert storage.submission_dir(dir) == dir
     assert dir.is_dir()
     (dir / "meine_loesung.pdf").write_bytes(b"eigene Arbeit")  # by the user
     before = _tree(submissions)
-    # twice, course renamed, other semester: nothing new
-    assert storage.submission_dir("WS2026-27", "Analysis", 7, "Blatt 1", 42) == dir
-    assert storage.submission_dir("WS2026-27", "Analysis neu", 7, "Blatt eins", 42) == dir
-    assert storage.submission_dir("SS2027", "Analysis", 7, "Blatt 1", 42) == dir
+    assert storage.submission_dir(dir) == dir
     for attempt in (
         lambda: storage.write(dir / "meine_loesung.pdf", b"x"),
         lambda: storage.write(dir / "neu.txt", b"x"),
         lambda: storage.write_stream(dir / "neu.bin", iter([b"x"])),
         lambda: storage.delete(dir / "meine_loesung.pdf"),
         lambda: storage.delete(dir),
-        lambda: storage.place(submissions / "WS2026-27" / "Analysis__7" / "Umbenannt__m42", "__m42"),
+        lambda: storage.move(dir, submissions / "WS2026-27" / "Analysis" / "Umbenannt"),
+        lambda: storage.move(dir / "meine_loesung.pdf", root / "data" / "x.pdf"),
     ):
         with pytest.raises(SubmissionsProtected):
             attempt()
     assert _tree(submissions) == before
-    # new submission folder in the renamed course ends up in the existing course folder
-    second = storage.submission_dir("WS2026-27", "Analysis neu", 7, "Blatt 2", 43)
-    assert second == submissions / "WS2026-27" / "Analysis__7" / "Blatt 2__m43"
+    with pytest.raises(PathInvalid):
+        storage.submission_dir(root / "data" / "x")
+    (submissions / "datei").write_bytes(b"x")
+    with pytest.raises(PathInvalid):
+        storage.submission_dir(submissions / "datei" / "unter")
 
 
 def test_dry_run_writes_nothing(root, register, log):
     storage = Storage(root, register, log, dry_run=True)
     storage.write(root / "data" / "k" / "a.txt", b"x")
     storage.write_stream(root / "data" / "k" / "b.bin", iter([b"x"]))
-    storage.place(root / "data" / "k__m1", "__m1")
-    storage.submission_dir("WS2026-27", "K", 7, "A", 1)
     (root / "data" / "alt").mkdir()
+    storage.move(root / "data" / "alt", root / "data" / "neu")
+    storage.create_folder(root / "data" / "m")
+    storage.submission_dir(root / "submissions" / "WS2026-27" / "K" / "A")
     storage.delete(root / "data" / "alt")
-    assert [o for o, _ in storage.planned] == ["write", "write", "place", "submission-dir", "delete"]
+    assert [o for o, _ in storage.planned] == ["write", "write", "rename", "mkdir", "submission-dir", "delete"]
     assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
     assert list((root / "submissions").iterdir()) == []
 

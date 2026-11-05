@@ -16,7 +16,7 @@ from upb_sync.sources.panda.activities import read_activity
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import paths_for, write_course
+from upb_sync.sources.panda.writing import course_dirs, paths_for, write_course
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -58,6 +58,7 @@ class PandaSource:
         self.now = now
         self.confirmed_files = {}
         self.pending_files = {}
+        self._course_dirs = {}
 
     def sync(self, environment):
         u = environment
@@ -92,6 +93,12 @@ class PandaSource:
             courses = tuple(k for k in courses if k.id == self.course)
             if not courses:
                 return [*areas, _area('panda:course-selection', ErrorCode.COURSE_UNKNOWN)]
+        # Course folders of the whole course list: equal names get a counter by course ID (plan readability §5.3).
+        try:
+            self._course_dirs = course_dirs(u.storage, state.manifest, [
+                (k, attribution(k, self.course_options.get(k.id), boundaries=self.boundaries)) for k in course_list.courses])
+        except PathInvalid:
+            self._course_dirs = {}  # each course then names itself and fails alone
         for course in courses:
             if u.context.aborted is not None:
                 areas.append(_area(f'panda:course:{course.id}', u.context.aborted))
@@ -158,7 +165,8 @@ class PandaSource:
         payload = tuple(d for a in structure.activities for d in date_lines(
             page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
         self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
-        destinations = paths_for(u.storage, course, semester, structure)
+        destinations = paths_for(u.storage, course, semester, structure, state.manifest,
+                                 self._course_dirs.get(course.id))
         pages, announcements = {}, []
         for a in structure.activities:
             if a.module == 'label':
@@ -177,8 +185,7 @@ class PandaSource:
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
         links = write_course(u, course, semester, structure, destinations, page, pages,
-                             role.grades, tuple(announcements), state)
-        entry['path'] = str(destinations.course.relative_to(u.storage.root))
+                             role.rows, tuple(announcements), state)
         if not u.dry_run:
             status.save(u.storage, state)
         result = media.process(links, u)

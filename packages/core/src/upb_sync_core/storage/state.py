@@ -16,6 +16,7 @@ import secrets
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 
+from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage.storage import STATE, Storage
 from upb_sync_core.output.errors import ErrorCode
 
@@ -194,6 +195,7 @@ class State:
     runs: list[Run] = field(default_factory=list)
     encoding_jobs: dict[str, dict] = field(default_factory=dict)
     encoding_reports: dict[str, dict] = field(default_factory=dict)
+    manifest: dict = field(default_factory=manifest_schema.empty)
 
 
 _FIELDS = {f.name for f in fields(State)}
@@ -210,6 +212,8 @@ def load(storage: Storage) -> State:
     _check_parts(unparsed.get("parts", {}))
     _check_encoding(unparsed.get("encoding_jobs", {}))
     _check_reports(unparsed.get("encoding_reports", {}))
+    manifest = unparsed.get("manifest", manifest_schema.empty())
+    manifest_schema.check(manifest)
     return State(
         files=[FileEntry(**d) for d in unparsed.get("files", [])],
         parts=dict(unparsed.get("parts", {})),
@@ -220,6 +224,7 @@ def load(storage: Storage) -> State:
         runs=[Run(**l) for l in unparsed.get("runs", [])],
         encoding_jobs=dict(unparsed.get("encoding_jobs", {})),
         encoding_reports=dict(unparsed.get("encoding_reports", {})),
+        manifest=manifest,
     )
 
 
@@ -229,6 +234,7 @@ def save(storage: Storage, state: State) -> None:
     _check_parts(state.parts)
     _check_encoding(state.encoding_jobs)
     _check_reports(state.encoding_reports)
+    manifest_schema.check(state.manifest)
     payload = {"version": VERSION, **asdict(state)}
     for entry in payload["files"]:
         if entry["source_content_sha256"] is None:

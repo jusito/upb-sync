@@ -238,17 +238,17 @@ def test_media_save_overwrites_no_newer_adapter_data(net, environment, clips):
     net.server.routes[("GET", u.hostname, u.path)] = range_route(clips["aac"].read_bytes())
     link = MediaLink(Kind.VIDEO, P7_URL, 1, environment.storage.root / "data/kurs")
     assert process([link], environment).complete
-    foreign = environment.storage.root / "data/kurs/termine.json"
+    foreign = environment.storage.root / "data/kurs/events.json"
     environment.storage.write(foreign, b"[]")
     current = load(environment.storage)
     current.courses["1"] = {"semester": "WS2026-27"}
     current.fetches["panda-month-view"] = {"fetched": "2026-10-27T00:00:00Z"}
-    current.files.append(FileEntry("panda/termine/1", None, 2, None, sha256(foreign), "data/kurs/termine.json"))
+    current.files.append(FileEntry("panda/termine/1", None, 2, None, sha256(foreign), "data/kurs/events.json"))
     save(environment.storage, current)
     assert len(encode_jobs(environment.storage).files) == 1
     afterwards = load(environment.storage)
     assert afterwards.courses == current.courses and afterwards.fetches == current.fetches
-    assert {e.local_path for e in afterwards.files} == {"data/kurs/termine.json", "data/kurs/Blatt 1.mp4"}
+    assert {e.local_path for e in afterwards.files} == {"data/kurs/events.json", "data/kurs/Blatt 1.mp4"}
 
 
 def test_collision_names_stay_on_reversed_order_stable(net, environment):

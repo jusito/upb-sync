@@ -6,14 +6,16 @@ in the SecretRegister aborts, deletes the temp file, writes nothing to the
 target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
-  find folders by their ID suffix and move them, delete.
+  create folders, rename without replacing (RENAME_NOREPLACE), delete.
 - `state/`: write atomically only.
-- `submissions/`: only `submission_dir` creates empty folders; everything else raises
+- `submissions/`: only `submission_dir` creates folders; everything else raises
   `SubmissionsProtected` (D13, D33).
 - Symlinks in roots and paths are rejected. `--dry-run` collects the
   planned operations instead of executing them.
 """
 
+import ctypes
+import errno
 import json
 import os
 import secrets
@@ -21,7 +23,6 @@ import shutil
 from collections.abc import Iterable
 from pathlib import Path
 
-from upb_sync_core.storage import paths
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import STREAM_REASONS, SecretInStream, SecretRegister
@@ -210,39 +211,33 @@ class Storage:
         if not self.dry_run:
             path.unlink(missing_ok=True)
 
-    # Folders in data/ via the source ID
+    # Folders in data/ (plan readability §5.4)
 
-    def find(self, id_suffix: str, under: Path) -> Path | None:
-        match = [
-            Path(base) / name
-            for base, dir, _ in os.walk(under)
-            for name in dir
-            if name.endswith(id_suffix) and not (Path(base) / name).is_symlink()
-        ]
-        if len(match) > 1:
-            raise PathInvalid
-        return match[0] if match else None
-
-    def place(self, destination: Path, id_suffix: str) -> Path:
-        parts = self._parts(destination, (DATA,))
-        if not parts[-1].endswith(id_suffix):
-            raise PathInvalid
-        self._check_names(*parts)
-        destination = Path(destination)
-        present = self.find(id_suffix, self.root / DATA)
-        if present == destination:
-            return destination
+    def create_folder(self, path: Path) -> Path:
+        """Create a folder and its missing parents below data/."""
+        segments = self._parts(path, (DATA,))
+        self._check_names(*segments)
         if self.dry_run:
-            self.planned.append(("place", destination))
-            return destination
-        if destination.exists():
+            self.planned.append(("mkdir", Path(path)))
+            return Path(path)
+        self._create_dir(Path(path))
+        return Path(path)
+
+    def move(self, source: Path, destination: Path) -> None:
+        """Rename within data/ or state/ without ever replacing an existing path (§8.3, RENAME_NOREPLACE).
+
+        Missing parents of the destination are created. An occupied destination raises PathInvalid.
+        """
+        self._parts(source, (DATA, STATE))
+        segments = self._parts(destination, (DATA, STATE))
+        if Path(source).is_symlink():
             raise PathInvalid
-        self._create_dir(destination.parent)
-        if present is not None:
-            os.rename(present, destination)  # same file system: data/
-        else:
-            os.mkdir(destination)
-        return destination
+        self._check_names(*segments)
+        if self.dry_run:
+            self.planned.append(("rename", Path(destination)))
+            return
+        self._create_dir(Path(destination).parent)
+        rename_noreplace(Path(source), Path(destination))
 
     def delete(self, path: Path) -> None:
         """Only below data/, follows no symlinks. AP G makes the decision."""
@@ -260,33 +255,56 @@ class Storage:
 
     # submissions/ (D13, D33)
 
-    def submission_dir(self, semester: str, course_short: str, course_id: int, activity: str, cmid: int) -> Path:
-        """Creates `submissions/<sem>/<kurz>__<kurs>/<akt>__m<cmid>/`, only if none exists yet."""
+    def submission_dir(self, path: Path) -> Path:
+        """The only operation below submissions/: create a folder and its missing parents (plan readability §7)."""
         submissions = self.root / SUBMISSIONS
-        if submissions.is_symlink() or not submissions.is_dir():
+        segments = self._parts(path, (SUBMISSIONS,))
+        if submissions.is_symlink() or not submissions.is_dir() or segments[0] != SUBMISSIONS:
             raise PathInvalid
-        course_suffix, act_suffix = paths.id_suffix("", course_id), paths.id_suffix("m", cmid)
-        for sem in sorted(submissions.iterdir()):
-            if sem.is_symlink() or not sem.is_dir():
-                continue
-            for course in sorted(sem.iterdir()):
-                if course.is_symlink() or not course.is_dir() or not course.name.endswith(course_suffix):
-                    continue
-                for act in sorted(course.iterdir()):
-                    if not act.is_symlink() and act.is_dir() and act.name.endswith(act_suffix):
-                        return act
-        sem_dir = submissions / paths.clean(semester)
-        if sem_dir.is_symlink():
-            raise PathInvalid
-        course_dir = next(
-            (k for k in sorted(sem_dir.iterdir()) if k.is_dir() and not k.is_symlink() and k.name.endswith(course_suffix)),
-            None,
-        ) if sem_dir.is_dir() else None
-        course_dir = course_dir or sem_dir / paths.segment(course_short, "", course_id)
-        act_dir = course_dir / paths.segment(activity, "m", cmid)
-        self._check_names(sem_dir.name, course_dir.name, act_dir.name)
+        self._check_names(*segments)
+        current = submissions
+        for part in segments[1:]:
+            current = current / part
+            if current.is_symlink() or (current.exists() and not current.is_dir()):
+                raise PathInvalid
         if self.dry_run:
-            self.planned.append(("submission-dir", act_dir))
-            return act_dir
-        self._create_dir(act_dir)
-        return act_dir
+            self.planned.append(("submission-dir", Path(path)))
+            return Path(path)
+        self._create_dir(Path(path))
+        return Path(path)
+
+
+# RENAME_NOREPLACE through renameat2 from the glibc; None without the symbol.
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1
+
+
+def _load_renameat2():
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        function = libc.renameat2
+    except (OSError, AttributeError):
+        return None
+    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    function.restype = ctypes.c_int
+    return function
+
+
+_renameat2 = _load_renameat2()
+
+
+def rename_noreplace(source: Path, destination: Path) -> None:
+    """Never onto an existing path. Without renameat2 (symbol, ENOSYS, EINVAL) lstat and os.rename under the
+    exclusive storage lock; an occupied destination raises PathInvalid."""
+    if _renameat2 is not None:
+        result = _renameat2(_AT_FDCWD, os.fsencode(source), _AT_FDCWD, os.fsencode(destination), _RENAME_NOREPLACE)
+        if result == 0:
+            return
+        error = ctypes.get_errno()
+        if error == errno.EEXIST:
+            raise PathInvalid
+        if error not in (errno.ENOSYS, errno.EINVAL):
+            raise OSError(error, os.strerror(error))
+    if os.path.lexists(destination):
+        raise PathInvalid
+    os.rename(source, destination)

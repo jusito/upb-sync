@@ -20,7 +20,7 @@ from upb_sync.sources.panda import PandaSource
 from upb_sync.sources.panda.activities import ActivityPage
 from upb_sync.sources.panda.course_list import CourseEntry
 from upb_sync.sources.panda.writing import paths_for, write_course
-from sources.panda.test_run_panda import NOW, fake_media, fresh_run
+from sources.panda.test_run_panda import NOW, fake_media, folder, fresh_run
 from sources.panda.test_writing import structure
 
 
@@ -32,17 +32,17 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     state=State()
     soup=BeautifulSoup('', 'html.parser')
     pages={9900001:ActivityPage('<p>Aufgabentext</p>')}
-    before=paths_for(u.storage,course,'WS2026-27',s)
-    write_course(u,course,'WS2026-27',s,before,soup,pages,{},(),state)
-    old=before.activities[9900001]/'anweisung.md'
+    before=paths_for(u.storage,course,'WS2026-27',s,state.manifest)
+    write_course(u,course,'WS2026-27',s,before,soup,pages,(),(),state)
+    old=before.activities[9900001]/'instructions.md'
     content,mtime=old.read_bytes(),old.stat().st_mtime_ns
     extern=u.storage.root.parent/(u.storage.root.name+'-extern.md')
     extern.write_bytes(content)
     if symlink:
         old.unlink()
         old.symlink_to(extern)
-    new=replace(course,shortname='Neu.WS2627')
-    destinations=paths_for(u.storage,new,'WS2026-27',s)
+    new=replace(course,fullname='Kurs neu')
+    destinations=paths_for(u.storage,new,'WS2026-27',s,state.manifest)
     reads=[]
     original=Path.read_bytes
 
@@ -54,12 +54,12 @@ def test_r1_recheck_moved_output_before_noop(panda, monkeypatch, symlink):
     monkeypatch.setattr(Path,'read_bytes',was_read)
     if symlink:
         with pytest.raises(PathInvalid):
-            write_course(u,new,'WS2026-27',s,destinations,soup,pages,{},(),state)
+            write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
         assert not reads
         assert extern.read_bytes()==content
     else:
-        write_course(u,new,'WS2026-27',s,destinations,soup,pages,{},(),state)
-        destination=destinations.activities[9900001]/'anweisung.md'
+        write_course(u,new,'WS2026-27',s,destinations,soup,pages,(),(),state)
+        destination=destinations.activities[9900001]/'instructions.md'
         assert destination.read_bytes()==content and destination.stat().st_mtime_ns==mtime
         assert not before.course.exists()
 
@@ -82,7 +82,7 @@ def test_r2_missing_preferences_in_full_path(panda, net, monkeypatch, ux, mode, 
     fake_media(monkeypatch,net)
     result=PandaSource(now=NOW).sync(u)
     assert exit_code(result)==(0 if ok else 1)
-    assert bool(list((u.storage.root/'data').rglob('*__980011/kurs.json')))==ok
+    assert ('980011' in load(u.storage).manifest['courses'])==ok
     assert any(a.path.startswith('/mod/forum/view.php') for a in net.server.requests)==ok
     assert not any(b'core_user_set_' in a.body or b'core_user_update_' in a.body for a in net.server.requests)
 
@@ -108,15 +108,15 @@ def test_r3_p4_descriptions_all_activities_without_detail_loss(panda, net, monke
     assert exit_code(PandaSource(now=NOW).sync(u))==0
     markdown='\n'.join(p.read_text() for p in (u.storage.root/'data').rglob('*.md'))
     assert 'Quizhinweis' in markdown and 'Seitenhinweis' in markdown
-    detail=next((u.storage.root/'data').rglob('*__m9900001/anweisung.md'))
+    detail=folder(u,'activities',9900001)/'instructions.md'
     assert 'Seitentext' in detail.read_text()
     assert not any(a.path.startswith(('/mod/quiz/view.php','/mod/quiz/review.php')) for a in net.server.requests)
     links=[l for _,_,ls in calls for l in ls if l.url==file]
-    assert len(links)==1 and links[0].dir.name.endswith('__m9900003')
+    assert len(links)==1 and links[0].dir==folder(u,'activities',9900003)
     assert u.context.origins(file)[0].rule=='P4'
     with u.client.send('GET',file,course=980011):
         pass
-    assignment=next((u.storage.root/'data').rglob('*__m9900023/anweisung.md'))
+    assignment=folder(u,'activities',9900023)/'instructions.md'
     old=(assignment.read_bytes(),assignment.stat().st_mtime_ns)
     scenario.graded.add(9900023)
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net)))==0
@@ -237,7 +237,7 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
     for n in range(3):
         phase[0]=n
         if n==1:
-            scenario.courses[980013]['shortname']='Langzeitkurs umbenannt'
+            scenario.courses[980013]['fullname']='Zweiter Kurs umbenannt'
         run=u if n==0 else fresh_run(u,net)
         result=PandaSource(now=NOW).sync(run)
         # A discarded job shows up as a report in the following PANDA run (D63).
@@ -247,7 +247,7 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
                    for part in (run.storage.root/'state/parts'/f'{e}.part' for e in a['inputs']))
         queues.append(sorted(a['course'] for a in state.encoding_jobs.values()))
         if n>=1:
-            current=next((run.storage.root/'data').rglob('*__980013'))
+            current=folder(run,'courses',980013)
             assert current!=previous and not previous.exists()
             assert all(not (run.storage.root/e.local_path).is_relative_to(previous) for e in state.files)
             assert all(not (run.storage.root/t['target']).is_relative_to(previous) for t in state.parts.values())
@@ -257,12 +257,12 @@ def test_r5_second_course_moved_after_first_e_call_no_reload(panda, net, clips, 
         assert not state.encoding_jobs and not state.parts and not list((run.storage.root/'state/parts').glob('*.part'))
         assert all((run.storage.root/e.local_path).exists() for e in state.files)
         if n==0:
-            previous=next((run.storage.root/'data').rglob('*__980013'))
+            previous=folder(run,'courses',980013)
             if not first_encoding_missing:
                 (video,)=list(previous.rglob('*.mp4'))
                 unchanged=(video.read_bytes(),video.stat().st_mtime_ns)
         elif unchanged is not None:
-            current=next((run.storage.root/'data').rglob('*__980013'))
+            current=folder(run,'courses',980013)
             (video,)=list(current.rglob('*.mp4'))
             assert (video.read_bytes(),video.stat().st_mtime_ns)==unchanged
         counts.append((len(bodies),len(encodes)))
@@ -298,12 +298,12 @@ def test_r5_youtube_tracks_after_encoding_error_and_course_move(panda, net, clip
     unchanged=None
     for n in range(3):
         if n==1:
-            scenario.courses[980013]['shortname']='YouTube-Kurs umbenannt'
+            scenario.courses[980013]['fullname']='YouTube-Kurs umbenannt'
         run=u if n==0 else fresh_run(u,net)
         assert exit_code(PandaSource(now=NOW).sync(run))==(1 if n==1 else 0)
         state=load(run.storage)
         if n==0:
-            old=next((run.storage.root/'data').rglob('*__980013'))
+            old=folder(run,'courses',980013)
             assert len(state.parts)==2 and len(state.encoding_jobs)==1
             assert all(t['complete'] for t in state.parts.values())
         else:

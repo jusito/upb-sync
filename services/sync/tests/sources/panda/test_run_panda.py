@@ -14,6 +14,15 @@ from upb_sync.sources.panda import PandaSource
 NOW = datetime(2026,10,28,10,tzinfo=UTC)
 
 
+def folder(u, kind, key):
+    """Folder of a source ID through the manifest (plan readability §4)."""
+    return u.storage.root/load(u.storage).manifest[kind][str(key)]['path']
+
+
+def grade(u, cmid):
+    return next(i for i in load(u.storage).manifest['grade_items']['980011'].values() if i.get('cmid')==cmid)
+
+
 def fresh_run(u, net):
     from dataclasses import replace
     from upb_sync_core.net.client import PolicyClient
@@ -56,9 +65,9 @@ def test_four_courses_positive_role_and_no_teachers_exit_error(panda, net, monke
     assert exit_code(result) == 1
     assert next(b for b in result if b.name=='panda:course:980090').error == ErrorCode.ROLE_UNCLEAR
     assert not any('980012' in b.name for b in result)
-    assert sum(p.name=='kurs.json' for p in (u.storage.root/'data').rglob('*')) == 2
-    assert len(list((u.storage.root/'data').rglob('*__s*'))) >= 22
     state = load(u.storage)
+    assert set(state.manifest['courses']) == {'980011', '980013'}
+    assert len(state.manifest['sections']) >= 22 and not list((u.storage.root/'data').rglob('*__*'))
     assert state.courses['980012']['role'] == 'teaching'
     assert state.courses['980090']['role'] == 'unclear'
     assert state.courses['980013']['inprogress']
@@ -82,9 +91,9 @@ def test_simple_run_productive_ce_and_integrity(panda, net):
     scenario = PandaScenario(r,four=False)
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result)==0
-    courses = list((u.storage.root/'data').rglob('kurs.json'))
-    assert len(courses)==2
-    assert list((u.storage.root/'data').rglob('termine.json'))
+    courses = load(u.storage).manifest['courses']
+    assert len(courses)==2 and all((u.storage.root/c['path']).is_dir() for c in courses.values())
+    assert list((u.storage.root/'data').rglob('events.json'))
     request_logs = [z for z in net.log_lines() if z.get('method') and z.get('status')]
     assert all(z['rule'] in {f'P{i}' for i in range(1,14)} for z in request_logs)
     assert not any(z.get('error') for z in request_logs)
@@ -123,7 +132,7 @@ def test_failed_page_course_unchanged(panda, net, monkeypatch, fraction):
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result)==1
     assert before == {p.relative_to(old):(p.read_bytes(),p.stat().st_mtime_ns) for p in old.rglob('*') if p.is_file()}
-    assert not any(p.name=='kurs.json' for p in old.rglob('*'))
+    assert '980011' not in load(u.storage).manifest['courses']
 
 
 def test_edit_switch_after_role_skips(panda, net, monkeypatch):
@@ -135,7 +144,7 @@ def test_edit_switch_after_role_skips(panda, net, monkeypatch):
     assert exit_code(result)==0
     assert not any(b.name=='panda:course:980011' for b in result)
     assert load(u.storage).courses['980011']['role']=='teaching'
-    assert not list((u.storage.root/'data').rglob('*__980011'))
+    assert not (u.storage.root/'data/WS2026-27/Beispielkurs').exists()
     (z,) = [z for z in net.log_lines() if z.get('step')=='course_skipped']
     assert (z['level'], z['comparison'], z['ids']) == ('info', 'role_teaching', [980011]) and 'error' not in z
 
@@ -168,21 +177,23 @@ def test_d40_grade_feedback_own_file_review_preserve_and_update(panda, net):
     scenario=PandaScenario(r,four=False)
     scenario.graded.add(9900023)
     assert exit_code(PandaSource(now=NOW).sync(u))==0
-    dir=next((u.storage.root/'data').rglob('*__m9900023'))
-    own=dir/'eigene_abgabe/loesung.txt'
+    dir=folder(u,'activities',9900023)
+    own=dir/'my-submission/loesung.txt'
     own.parent.mkdir()
     own.write_text('Eigene Lösung')
-    quiz=next((u.storage.root/'data').rglob('*__m9900003'))
+    quiz=folder(u,'activities',9900003)
     review=quiz/'review__a930001.md'
     review.write_text('Alter Review')
-    inventory={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in (dir/'bewertung.json',dir/'feedback.md',own,review)}
+    inventory={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in (dir/'feedback.md',own,review)}
+    assert grade(u,9900023)['values']['grade']=='10'
     scenario.graded.clear()
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net)))==0
     assert inventory=={p:(p.read_bytes(),p.stat().st_mtime_ns) for p in inventory}
+    assert grade(u,9900023)['values']['grade']=='10'  # "-" keeps the stored value (D40)
     scenario.graded.add(9900023)
     scenario.grade_value='20'
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net)))==0
-    assert json.loads((dir/'bewertung.json').read_text())['grade']=='20'
+    assert grade(u,9900023)['values']['grade']=='20'
     assert own.read_text()=='Eigene Lösung' and review.read_text()=='Alter Review'
 
 
@@ -250,7 +261,7 @@ def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(pan
     s = PandaScenario(r, four=False)
     # Create foreign inventory and role info through a complete run.
     assert exit_code(PandaSource(now=NOW).sync(u)) == 0
-    foreign = next((u.storage.root/'data').rglob('*__980013'))
+    foreign = folder(u,'courses',980013)
     before = {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in foreign.rglob('*') if p.is_file()}
     role = dict(load(u.storage).courses['980013'])
     route = r.server.routes[('GET', HOST, '/calendar/export_execute.php')]
@@ -272,7 +283,7 @@ def test_pilot_only_chosen_course_global_calendar_general_repetition_dry_run(pan
     assert load(u.storage).courses['980013'] == role
     assert before == {p:(p.read_bytes(), p.stat().st_mtime_ns) for p in before}
     assert set(source.confirmed_files) <= {980011}
-    texts = '\n'.join(p.read_text() for p in (u.storage.root/'data').rglob('termine.json'))
+    texts = '\n'.join(p.read_text() for p in (u.storage.root/'data').rglob('events.json'))
     assert 'Ausgewaehlt' in texts and 'AllgemeinesEvent' in texts and 'FremderKurs' not in texts
     assert any(a.path.startswith('/calendar/export') for a in requests)
     v = _inventory(u.storage.root)
@@ -314,7 +325,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     assert report['wall_time_ms'] >= 0
     assert report['mode'] == 'writing'
     assert sum(report['requests'].values()) == len(net.server.requests)
-    assert not list((u.storage.root/'data').rglob('*__980013'))
+    assert not any(p.name=='Zweiter Kurs' for p in (u.storage.root/'data').rglob('*'))
     lines = [json.loads(z) for z in logs[0].read_text().splitlines()]
     diagnosis = {k:lines[0][k] for k in ('time','run','level','source')}
     diagnosis.update(step='net_body', comparison='read_error', ids=[980011])
@@ -379,7 +390,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     assert (2026,10) in {(a['args']['year'],a['args']['month']) for a in calls}
     assert pilot_progress is None
     progress = load(u.storage).fetches['panda-month-view']
-    foreign = next((u.storage.root/'data').rglob('*__980013'))/'termine.json'
+    foreign = folder(u,'courses',980013)/'events.json'
     cal_events = json.loads(foreign.read_text())['events']
     assert any(t['id'] == 'panda:event:93008881' for t in cal_events)
     # A fresh full run is the independent inventory/source ID check.
@@ -387,7 +398,7 @@ def test_pilot_preserves_global_month_progress_for_later_full_run(panda, net, tm
     for name in ('data','state','submissions'): (control/name).mkdir(parents=True)
     fresh = replace(fresh_run(u,net), storage=Storage(control,u.register,u.log))
     assert exit_code(PandaSource(now=now).sync(fresh)) == 0
-    control_events = json.loads((next((control/'data').rglob('*__980013'))/'termine.json').read_text())['events']
+    control_events = json.loads((folder(fresh,'courses',980013)/'events.json').read_text())['events']
     assert cal_events == control_events
     assert load(fresh.storage).fetches['panda-month-view'] == progress
     # A later pilot must not change an existing global progress either.
@@ -596,3 +607,25 @@ def test_only_teaching_course_skipped_is_exit_0_od16(panda, net, monkeypatch):
     result = PandaSource(now=NOW).sync(u)
     assert exit_code(result) == 0
     assert not [z for z in net.log_lines() if z.get('error')]
+
+
+# RD24: requests per rule in the fixture runs equal the base before package readability (step 3, 0236262).
+BASE_REQUESTS = {'P1': 4, 'P2': 4, 'P3': 2, 'P4': 4, 'P5': 30, 'P6': 6, 'P7': 18, 'P8': 2, 'P9': 2, 'P10': 2,
+                 'P11': 22, 'P13': 8, 'V1': 6}
+
+
+def _requests_per_rule(net):
+    counts = {}
+    for z in net.log_lines():
+        if z.get('method') and z.get('rule'):
+            counts[z['rule']] = counts.get(z['rule'], 0) + 1
+    return counts
+
+
+def test_requests_per_rule_unchanged(panda, net):
+    u, r = panda
+    scenario = PandaScenario(r, subtopics=True)
+    scenario.graded.add(9900023)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 1
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 1
+    assert _requests_per_rule(net) == BASE_REQUESTS

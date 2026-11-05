@@ -6,7 +6,7 @@ import secrets
 
 import pytest
 
-STATE_KEYS = {"version", "files", "parts", "courses", "fetches", "health", "deferred", "runs", "encoding_jobs",
+STATE_KEYS = {"version", "files", "parts", "courses", "fetches", "health", "deferred", "runs", "encoding_jobs", "manifest",
                             "encoding_reports"}
 SERVICE_KEYS = {"version", "epoch", "next_number", "heartbeat", "attempt", "failures", "discarded", "retries"}
 

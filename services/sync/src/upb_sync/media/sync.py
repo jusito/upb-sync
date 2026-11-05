@@ -3,8 +3,10 @@
 import errno
 from urllib.parse import urlsplit
 
+from upb_sync_core.storage import manifest as manifest_schema
+from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import SecretInOutput, PathInvalid
-from upb_sync_core.storage.state import load
+from upb_sync_core.storage.state import load, save
 from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.media import encoding
 from upb_sync.media.job import Kind, MediaResult
@@ -60,6 +62,61 @@ def _run(u):
         u._media_run.loader.state = load(u.storage)
         u._media_run._index(u)
     return u._media_run
+
+
+def _video_names(links) -> dict:
+    """`<owner>.mp4` per folder (plan readability §5.2); equal owners get a counter by source path (§5.3)."""
+    groups = {}
+    for link in links:
+        if link.kind == Kind.VIMP:
+            source_path = f"vimp/m{link.cmid}"
+        elif link.kind == Kind.YOUTUBE and video_id(link.url) is not None:
+            source_path = f"youtube/{video_id(link.url)}"
+        else:
+            continue
+        owner = paths.safe_name(link.owner or "video")
+        groups.setdefault((link.dir, paths.fold(owner)), {})[source_path] = owner
+    names = {}
+    for (dir, _), members in groups.items():
+        for n, source_path in enumerate(sorted(members), 1):
+            names[(dir, source_path)] = paths.with_counter(members[source_path] + ".mp4", n, file=True)
+    return names
+
+
+def _fit(u, destination: Path) -> Path:
+    """Length limit of §5.6 for a file below data/."""
+    parent = destination.parent.relative_to(u.storage.root / "data").as_posix()
+    short = paths.shorten(destination.name, paths.file_budget(paths.units(parent)), file=True)
+    if short is None:
+        raise PathInvalid
+    return destination.with_name(short)
+
+
+def _known(run, u, dir: Path, source_path: str) -> Path | None:
+    """Current path of a source in a folder, from files, parts or the copies of open jobs (§5.4)."""
+    root = u.storage.root
+    state = run.loader.state
+    found = [root / e.local_path for e in state.files if e.source_path == source_path]
+    found += [root / p["target"] for p in state.parts.values() if p.get("source_path") == source_path and p.get("target")]
+    found += [root / c["target"] for j in state.encoding_jobs.values() if j["source_path"] == source_path
+              for c in j["copies"]]
+    return next((p for p in found if p.parent == dir), None)
+
+
+def _follow(run, u, old: Path | None, new: Path) -> None:
+    """A changed wish name renames the file; the state follows, nothing is loaded again (§5.4)."""
+    if old is None or old == new or u.dry_run:
+        return
+    if old.exists() or old.is_symlink():
+        u.storage.move(old, new)
+    manifest_schema.carry(run.loader.state, old.relative_to(u.storage.root).as_posix(),
+                          new.relative_to(u.storage.root).as_posix())
+    save(u.storage, run.loader.state)
+    if old in run.occupied:
+        run.occupied[new] = run.occupied.pop(old)
+    for key, value in list(run.destinations.items()):
+        if value == old:
+            run.destinations[key] = new
 
 
 def _error(exc):
@@ -146,6 +203,8 @@ def process(links, environment) -> MediaResult:
     pending = set()
     error = []
     seen = set()
+    links = tuple(links)
+    video_names = _video_names(links)
     for link in links:
         if link in seen:
             continue
@@ -156,7 +215,9 @@ def process(links, environment) -> MediaResult:
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
-                destination = reserve(link.dir / f"youtube__{vid}.mp4", f"youtube/{vid}", run.occupied)
+                destination = _fit(u, link.dir / video_names[(link.dir, f"youtube/{vid}")])
+                _follow(run, u, _known(run, u, link.dir, f"youtube/{vid}"), destination)
+                destination = reserve(destination, f"youtube/{vid}", run.occupied)
                 file_class = "video"
                 u.storage._parts(destination, ("data",))
                 # Local duplicates also need role and PANDA origin in the current course.
@@ -200,13 +261,21 @@ def process(links, environment) -> MediaResult:
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
                 source_path = f"vimp/m{link.cmid}"
-                destination = reserve(link.dir / "video.mp4", source_path, run.occupied)
+                destination = _fit(u, link.dir / video_names[(link.dir, source_path)])
+                _follow(run, u, _known(run, u, link.dir, source_path), destination)
+                destination = reserve(destination, source_path, run.occupied)
                 file_class = "video"
             else:
                 url = link.url
-                original = raw_destination(url, link.dir)
+                original = raw_destination(url, link.dir, base=u.storage.root / "data")
                 source_path = urlsplit(url).path
                 known = run.destinations.get((original.parent, source_path))
+                if known is not None:
+                    # A known path stays only while it is the wish name (§5.4); the suffix keeps the type.
+                    wish = original.with_suffix(".mp4") if known.suffix == ".mp4" != original.suffix else original
+                    wish = reserve(wish, source_path, run.occupied)
+                    _follow(run, u, known, wish)
+                    known = wish
 
                 def choose_destination(is_video):
                     candidate = original.with_suffix(".mp4") if is_video or link.kind == Kind.VIDEO else original

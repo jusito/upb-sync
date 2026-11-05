@@ -1,5 +1,4 @@
 """PAUL fetch, pure preparation and separately released writing via C."""
-import json
 import re
 from dataclasses import dataclass,field,replace
 from datetime import UTC,date,datetime
@@ -93,14 +92,10 @@ def read_paul(environment,state,*,now):
     return PaulRaw(listings,months,error,tuple(warnings))
 
 
-def _courses(environment,sem,lv):
-    match=set()
-    for p in (environment.storage.root/'data'/sem).glob('*/kurs.json'):
-        try:
-            environment.storage._parts(p,('data',))
-            with open(p,encoding='utf-8') as f:d=json.load(f)
-            if type(d.get('id')) is int and 0<d['id']<10**18 and isinstance(d.get('shortname'),str) and re.search(r'(?<![A-Za-z0-9])'+re.escape(lv)+r'(?![A-Za-z0-9])',d['shortname']):match.add(d['id'])
-        except (OSError,ValueError,TypeError,AttributeError):continue
+def _courses(manifest,sem,lv):
+    """Course of a course number: every manifest course of the semester whose short name contains it (§4)."""
+    match={int(k) for k,c in manifest['courses'].items()
+           if c['semester']==sem and re.search(r'(?<![A-Za-z0-9])'+re.escape(lv)+r'(?![A-Za-z0-9])',c['shortname'])}
     return next(iter(match)) if len(match)==1 else None
 
 
@@ -114,7 +109,7 @@ def prepare_paul(environment,unparsed,*,now):
             if text is None:raise PaulPageError(unparsed.error.get(bname,ErrorCode.PAUL_EXAMS_UNKNOWN))
             listing=exams(text);warnings.extend(listing.warnings);cal_events=[]
             for p in listing.exams:
-                course=_courses(environment,sem,p.paul_course_number)
+                course=_courses(state.manifest,sem,p.paul_course_number)
                 time=_time(p.begin,p.finish,p.raw_text) if p.begin else Unknown(p.raw_text)
                 try:id=ids.paul_exam_provisional(p.paul_course_number,p.label)
                 except ValueError:raise PaulPageError(ErrorCode.PAUL_EXAMS_UNKNOWN) from None

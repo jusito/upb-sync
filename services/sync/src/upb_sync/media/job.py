@@ -20,6 +20,7 @@ class MediaLink:
     course: int
     dir: Path
     cmid: int | None = None
+    owner: str | None = None  # name of the video file: activity, section title or announcement stem (§5.2)
 
 
 @dataclass(frozen=True)

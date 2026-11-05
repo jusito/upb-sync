@@ -2,7 +2,7 @@
 
 Fixture runs for PANDA (test server), PAUL and Uni-Web into empty roots. The snapshot holds the sorted
 paths under data/ and under the submissions root (root name normalized), the keys and fixed values of
-every termine.json and the key paths of state.json and encoding-service.json. Timestamps, hashes and other
+every events.json and the key paths of state.json and encoding-service.json. Timestamps, hashes and other
 values are left out. `GOLDEN_WRITE=1` rewrites the snapshot; that is only allowed before the renaming.
 """
 
@@ -18,12 +18,15 @@ from upb_sync_core.secret.credentials import Credentials
 from upb_sync.sources.base import Environment
 from upb_sync.sources.panda import PandaSource
 from upb_sync_core.storage.storage import Storage
+from helpers.portable import tree_problems
 from sources.conftest import paul_mock  # noqa: F401 (fixture)
 from sources.test_end_to_end_d import cli_run
 
-SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-dbfee4f.json"
+SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-readability.json"
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
 SUBMISSION_ROOTS = ("submissions",)
+OLD_NAMES = {"kurs.json", "aktivitaet.json", "bewertung.json", "anweisung.md", "anweisungen.md", "termine.json",
+             "stundenplan.json", "ankuendigungen", "eigene_abgabe", "allgemein", "unzugeordnet", "video.mp4"}
 FIXED_EVENT_VALUES = ("attribution", "type", "source", "subsources")
 _VARIABLE_KEY = re.compile(r"[0-9a-f]{16,}|.*\.(teil|part)$")
 
@@ -62,7 +65,7 @@ def _layout(root):
         "submissions": sorted(p.relative_to(submissions).as_posix() for p in submissions.rglob("*"))
         if submissions else [],
         "events": {p.relative_to(root / "data").as_posix(): _events(p)
-                   for p in sorted((root / "data").rglob("termine.json"))},
+                   for p in sorted((root / "data").rglob("events.json"))},
         "state": state_files,
     }
 
@@ -83,7 +86,7 @@ def _root_for_panda(net, root):
 
 
 def _add_news_forum(scenario, routes):
-    """One news forum with one discussion in course 980011, so that ankuendigungen/ is written."""
+    """One news forum with one discussion in course 980011, so that announcements/ is written."""
     status = scenario.statuses[980011]
     status["section"][0]["cmlist"].append("9900071")
     status["cm"].append({"id": "9900071", "name": "Ankündigungen", "module": "forum",
@@ -99,7 +102,7 @@ def _add_news_forum(scenario, routes):
              "attachments": []}]}
 
 
-def test_storage_layout_event_values_and_state_keys_stay(net, testserver, paul_mock, tmp_path):  # noqa: F811
+def test_readable_storage_layout_platform_safe_and_stable(net, testserver, paul_mock, tmp_path):  # noqa: F811
     panda = _layout(_root_for_panda(net, tmp_path / "panda"))
     (tmp_path / "d").mkdir()
     cli_run(tmp_path / "d", testserver, "paul")
@@ -111,6 +114,11 @@ def test_storage_layout_event_values_and_state_keys_stay(net, testserver, paul_m
         SNAPSHOT.write_text(json.dumps(snapshot, indent=1, ensure_ascii=False, sort_keys=True) + "\n",
                             encoding="utf-8")
     assert snapshot == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-    assert any(p.startswith("ankuendigungen") or "/ankuendigungen" in p for p in panda["data"])
+    assert any("/announcements/" in p for p in panda["data"])
+    for root in (tmp_path / "panda", tmp_path / "d" / "ablage"):
+        for base in (root / "data", root / "submissions"):
+            assert tree_problems(base) == []
+        names = {p.name for p in root.rglob("*")}
+        assert not names & OLD_NAMES
     assert any(e["time.kind"] == "unknown" for f in paul_uniweb["events"].values() for e in f["events"]) or \
         any(e["time.kind"] == "unknown" for f in panda["events"].values() for e in f["events"])

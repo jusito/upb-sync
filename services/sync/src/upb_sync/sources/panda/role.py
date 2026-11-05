@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.net.context import Role
-from upb_sync.sources.panda.grades import read_grades
+from upb_sync.sources.panda.grades import read_grade_rows
 from upb_sync.sources.panda.pages import PandaError
 
 
@@ -13,6 +13,7 @@ class RoleProof:
     role: Role
     grades: dict
     a1: frozenset[int]
+    rows: tuple = ()  # every named P13 row (plan readability §4 grade_items)
 
 
 def check_role(session, structure):
@@ -38,14 +39,15 @@ def check_role(session, structure):
         except (ValueError, KeyError, TypeError, AttributeError):
             warnings = True
             checked = {}
-    grades = {}
+    grades, rows = {}, ()
     role = Role.TEACHING if teaching else Role.UNCLEAR
     try:
         soup = session.page(f'/grade/report/user/index.php?id={course}', 'grade', course=course)
         if soup.select_one('div.zero-state, div.user-navigation, form.editmode-switch-form'):
             role = Role.TEACHING
         elif not teaching and soup.select_one('table.user-grade'):
-            grades = read_grades(soup, structure.module)
+            rows = read_grade_rows(soup, structure.module)
+            grades = {r.cmid: r for r in rows if r.cmid is not None}
             role = Role.STUDENT
     except PandaError as exc:
         if exc.error == ErrorCode.SESSION_LOST:
@@ -53,4 +55,4 @@ def check_role(session, structure):
     session.u.context.set_role(course, role)
     a1 = frozenset(i for i, b in grades.items() if role == Role.STUDENT and not warnings and
                    structure.module[i] == 'assign' and b.ungraded and i in checked and 'grades' not in checked[i])
-    return RoleProof(role, grades, a1)
+    return RoleProof(role, grades, a1, rows)

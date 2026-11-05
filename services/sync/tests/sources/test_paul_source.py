@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC,date,datetime,timedelta
 import pytest
-from upb_sync_core.storage.state import State,save
+from upb_sync_core.storage.state import State,load,save
 from upb_sync_core.run import exit_code
 from upb_sync.sources.paul import PaulRaw,read_paul,prepare_paul,write_paul
 from upb_sync_core.events.model import Subsource,Attribution,Unknown
@@ -19,7 +19,7 @@ def run(u,r=None,delete=False):
     b=write_paul(u,p,s,complete=p.complete,delete=p.complete if delete else frozenset())
     return p,b,s
 
-def sessions(u):return read(u.storage,'timetable-WS2026-27',u.storage.root/'data/WS2026-27/allgemein/stundenplan.json').cal_events
+def sessions(u):return read(u.storage,'timetable-WS2026-27',u.storage.root/'data/WS2026-27/general/timetable.json').cal_events
 
 
 def test_readonly_prepare_c_time_model_ids_and_locations(d_environment):
@@ -37,8 +37,13 @@ def test_readonly_prepare_c_time_model_ids_and_locations(d_environment):
 @pytest.mark.parametrize('count,attribution',[(0,'open'),(1,'safe'),(2,'open')])
 def test_lv_only_unique_from_shortname(d_environment,count,attribution):
     u=d_environment;prepare(u)
+    s=load(u.storage)  # RD23: assignment through manifest.courses
     for n in range(count):
-        p=u.storage.root/f'data/WS2026-27/Kurs{n}/kurs.json';p.parent.mkdir(parents=True);p.write_text(json.dumps(dict(id=980001+n,shortname='L.999.00001.WS2627',fullname='Gleicher Titel')))
+        s.manifest['courses'][str(980001+n)]={'path':f'data/WS2026-27/Kurs{n}','semester':'WS2026-27','shortname':'L.999.00001.WS2627',
+            'fullname':'Gleicher Titel','url':f'https://panda.uni-paderborn.de/course/view.php?id={980001+n}'}
+    s.manifest['courses']['980090']={'path':'data/SS2027/Andere','semester':'SS2027','shortname':'L.999.00001.SS27',
+        'fullname':'Anderes Semester','url':'https://panda.uni-paderborn.de/course/view.php?id=980090'}
+    save(u.storage,s)
     run(u)
     ts=[t for t in cal_events(u) if t.paul_course_number=='L.999.00001'];assert ts and all(t.attribution==attribution for t in ts)
     assert all((t.course==980001) if count==1 else t.course is None for t in ts)
@@ -81,7 +86,7 @@ def test_separate_runs_t2_complete_new(d_environment):
 @pytest.mark.parametrize('variant',['changed','geloescht','state_kaputt'])
 def test_c_state_authoritative_blocked_stays(d_environment,variant):
     u=d_environment;prepare(u);run(u)
-    p=u.storage.root/'data/WS2026-27/allgemein/stundenplan.json';s=u.storage.root/'state/events/timetable-WS2026-27.json';original=s.read_bytes()
+    p=u.storage.root/'data/WS2026-27/general/timetable.json';s=u.storage.root/'state/events/timetable-WS2026-27.json';original=s.read_bytes()
     if variant=='geloescht':p.unlink()
     elif variant=='changed':p.write_text('lokal')
     else:s.write_text('{"version":1,"termine":[{}]}')
@@ -116,9 +121,9 @@ def test_past_month_and_semester_are_not_covered(d_environment):
     from upb_sync_core.events.model import Date
     u=d_environment;prepare(u);run(u)
     old=replace(sessions(u)[0],id='paul:session:999000000000099',time=Date(date(2026,9,20),date(2026,9,20)))
-    p=u.storage.root/'data/WS2026-27/allgemein/stundenplan.json'
+    p=u.storage.root/'data/WS2026-27/general/timetable.json'
     write(u.storage,u.register,'timetable-WS2026-27',p,(*sessions(u),old))
-    old_sem=u.storage.root/'data/SS2026/allgemein/termine.json'
+    old_sem=u.storage.root/'data/SS2026/general/events.json'
     old_event=replace(next(t for t in cal_events(u) if t.type=='exam'),time=Date(date(2026,5,20),date(2026,5,20)))
     write(u.storage,u.register,'general-SS2026',old_sem,(old_event,))
     old_bytes=old_sem.read_bytes()

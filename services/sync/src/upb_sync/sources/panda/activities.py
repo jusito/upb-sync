@@ -15,6 +15,8 @@ from upb_sync.sources.panda.pages import PandaError, date_lines, read
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 from upb_sync_core.events.panda import Page
 
+MY_SUBMISSION = 'my-submission'
+
 
 @dataclass(frozen=True)
 class ActivityPage:
@@ -25,7 +27,7 @@ class ActivityPage:
     status: dict | None = None
 
 
-def media_links(html, environment, *, rule, course, dir, cmid=None):
+def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None):
     soup = BeautifulSoup(html, 'html.parser')
     result = {}
     for node in soup.select('a[href], img[src], source[src], video[src], iframe[src]'):
@@ -63,7 +65,7 @@ def media_links(html, environment, *, rule, course, dir, cmid=None):
         environment.context.remember_link(url, Origin(rule=rule, course=course))
         before = result.get(url)
         if before is None or kind == Kind.VIDEO:
-            result[url] = MediaLink(kind, url, course, Path(dir), cmid)
+            result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner)
     return tuple(result.values())
 
 
@@ -86,7 +88,7 @@ def read_activity(session, activity, course, dir):
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
                 html = '<a href="'+destination.url.replace('&', '&amp;').replace('"', '&quot;')+'">Ziel</a>'
-                links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid) if video_id(destination.url) else ()
+                links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name) if video_id(destination.url) else ()
                 return ActivityPage(html, links)
             destination = urljoin(url, reply.head.get('location', ''))
             parts = urlsplit(destination)
@@ -109,10 +111,11 @@ def read_activity(session, activity, course, dir):
         if intro is None or status is None:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
         own = main.select_one('.fileuploadsubmission')
-        own_links = media_links(str(own or ''), u, rule='P5', course=course, dir=Path(dir)/'eigene_abgabe', cmid=cmid)
+        own_links = media_links(str(own or ''), u, rule='P5', course=course, dir=Path(dir)/MY_SUBMISSION, cmid=cmid,
+                                owner=activity.name)
         if own and own.select('a[href]') and not own_links:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
-        links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid)+own_links
+        links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)+own_links
         payload = date_lines(main, cmid, type, activity.name, Page.ASSIGNMENT)
         status_values = {}
         for row in status.select('tr'):
@@ -130,7 +133,7 @@ def read_activity(session, activity, course, dir):
         content = main
     if content is None:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-    links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid)
+    links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)
     if type in ('resource', 'vimp') and not links:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     return ActivityPage(str(content), links)

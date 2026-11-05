@@ -1,3 +1,4 @@
+from upb_sync_core.storage.state import load
 from helpers.panda_routes import HOST, PandaScenario
 from upb_sync_core.run import exit_code
 from upb_sync.sources.panda import PandaSource
@@ -28,7 +29,8 @@ def test_quiz_workshop_only_metadata_and_no_lang_requests(panda, net, monkeypatc
     assert exit_code(PandaSource(now=NOW).sync(u))==0
     forbidden=('/mod/quiz/','/mod/workshop/','/comment/')
     assert not any(a.path.startswith(forbidden) or any(x in a.path for x in ('lang=','action=','userview','assignfeedback_')) for a in net.server.requests)
-    assert any(p.name=='bewertung.json' for p in (u.storage.root/'data').rglob('*__m9900003/*'))
+    assert any(i.get('cmid')==9900003 and i['values'].get('grade')=='10'
+               for i in load(u.storage).manifest['grade_items']['980011'].values())
     # Plan ops-diagnostics OD16: an intentional skip is info with its reason in comparison, never an error code.
     skipped = [z for z in net.log_lines() if z.get('step')=='activity_skipped']
     assert {(z['comparison'], tuple(z['ids'])) for z in skipped}=={('blocked_d42',(9900003,)),('blocked_n27',(9900004,))}
@@ -59,4 +61,4 @@ def test_course_list_abort_no_silent_completeness(panda, net, monkeypatch):
     result=PandaSource(now=NOW).sync(u)
     assert next(b for b in result if b.name=='panda:course-list').error.value=='course_list_incomplete'
     assert exit_code(result)==1
-    assert len(list((u.storage.root/'data').rglob('kurs.json')))==2
+    assert len(load(u.storage).manifest['courses'])==2

@@ -12,4 +12,4 @@ def test_priority_override_abbreviation_start_date():
     k = CourseEntry(980011, 'Langzeitkurs', 'Kurs', int(datetime(2026, 9, 20, tzinfo=UTC).timestamp()), True)
     assert attribution(k) == 'SS2026'
     assert attribution(k, boundaries=(SemesterBoundary('WS2026-27', date(2026,9,1), date(2027,3,31)),)) == 'WS2026-27'
-    assert attribution(CourseEntry(980011, 'Kurs', 'Kurs', 0, False)) == 'unzugeordnet'
+    assert attribution(CourseEntry(980011, 'Kurs', 'Kurs', 0, False)) == 'unassigned'
