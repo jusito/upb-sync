@@ -91,6 +91,9 @@ class PandaScenario:
         self.course_page_editmode = set()
         self.news = {}
         self.updates = {}
+        self.activity_dates = {}  # cmid → inner HTML of `.activity-dates` on the course page (default: „Fällig“)
+        self.grade_cells = {}  # cmid → extra cells of its P13 row (e.g. range, rank, weight)
+        self.feedback = {}  # cmid → feedback of its P13 row instead of „Feedback“
         for kid in self.courses:
             cms = [('page',9900001),('assign',9900023),('quiz',9900003),('workshop',9900004),('label',9900061)] if kid == 980011 else [('page',9900045)]
             if kid not in (980011,980013):
@@ -123,7 +126,7 @@ class PandaScenario:
             html = '<p>Zugriff unbekannt</p>'
         else:
             html = '<table class="user-grade">'+''.join(
-                f'<tr><th class="column-itemname" id="row_{int(c["id"]) + 1000}_77"><a href="{PANDA}/mod/{c["module"]}/view.php?id={c["id"]}">Aktivität</a></th><td class="column-grade">{self.grade_value if int(c["id"]) in self.graded else "-"}</td><td class="column-feedback">{"Feedback" if int(c["id"]) in self.graded else ""}</td></tr>'
+                f'<tr><th class="column-itemname" id="row_{int(c["id"]) + 1000}_77"><a href="{PANDA}/mod/{c["module"]}/view.php?id={c["id"]}">Aktivität</a></th><td class="column-grade">{self.grade_value if int(c["id"]) in self.graded else "-"}</td><td class="column-feedback">{self.feedback.get(int(c["id"]), "Feedback") if int(c["id"]) in self.graded else ""}</td>{self.grade_cells.get(int(c["id"]), "")}</tr>'
                 for c in self.statuses[kid]['cm'] if c['module'] in ('assign','quiz'))+'</table>'
         return self.r.html(page('grade',kid,content=html))
 
@@ -143,7 +146,8 @@ class PandaScenario:
                 if cm['module']=='label':
                     html += '<div class="activity-altcontent"><p>Labeltext</p></div>'
                 if cm['module'] in ('quiz','workshop','assign'):
-                    html += '<div class="activity-dates"><div><strong>Fällig:</strong> Montag, 19. Oktober 2026, 11:00</div></div>'
+                    dates = self.activity_dates.get(int(cmid), '<div><strong>Fällig:</strong> Montag, 19. Oktober 2026, 11:00</div>')
+                    html += f'<div class="activity-dates">{dates}</div>'
                 html += '</li>'
             html += '</li>'
         return self.r.html(page('course',kid,content=html))

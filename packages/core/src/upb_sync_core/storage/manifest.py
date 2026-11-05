@@ -1,6 +1,8 @@
 """Manifest in `state/state.json` (plan readability §4, D82): source ID → path, plus the former adapter files.
 
-`reviews` (plan quiz-submissions §4.3): attempt ID → course, cmid, number `k` and path of `review-<k>.md`.
+`reviews` (plan quiz-submissions §4.3, user-decisions §4.2): attempt ID → course, cmid, number `k` and path of
+`review-<k>.md`; after a load also the phase, `finished`, the close used, the grade digest and the SHA-256 of the
+written file (D155). An entry without them counts as changed.
 
 Keys are Moodle IDs as decimal strings. Paths are relative to the root, below `data/` or `submissions/`,
 without `.`, `..` or empty parts; no path occurs twice. `title` and `name` are the source values.
@@ -16,6 +18,9 @@ GRADE_COLUMNS = frozenset({"grade", "range", "percentage", "lettergrade", "rank"
 _ID = re.compile(r"[1-9][0-9]{0,17}")
 _GRADE_KEY = re.compile(r"(item|category|cm)-[1-9][0-9]{0,17}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+REVIEW_PHASES = frozenset({"immediately_after", "later_while_open", "after_close"})
 
 
 def empty() -> dict:
@@ -48,6 +53,14 @@ def _id(value) -> bool:
 
 def _text(value) -> bool:
     return isinstance(value, str)
+
+
+def _stamp(value) -> bool:
+    return isinstance(value, str) and _STAMP.fullmatch(value) is not None
+
+
+def _hex64(value) -> bool:
+    return isinstance(value, str) and _HEX64.fullmatch(value) is not None
 
 
 def _entry(entry, required: dict, optional: dict = {}) -> None:
@@ -98,7 +111,9 @@ def check(manifest) -> None:
     for entry in manifest["reviews"].values():  # plan quiz-submissions §4.3, D143
         _entry(entry, {"course": _id, "cmid": _id, "number": _id,
                        "path": lambda v: data(v) and isinstance(entry.get("number"), int)
-                       and v.rpartition("/")[2] == f"review-{entry['number']}.md"})
+                       and v.rpartition("/")[2] == f"review-{entry['number']}.md"},
+               {"phase": lambda v: isinstance(v, str) and v in REVIEW_PHASES, "finished": _stamp, "close": _stamp,
+                "grade": lambda v: v is None or _hex64(v), "sha256": _hex64})
         _check((entry["cmid"], entry["number"]) not in numbers, "manifest review number twice")
         numbers.add((entry["cmid"], entry["number"]))
     found = paths(manifest)

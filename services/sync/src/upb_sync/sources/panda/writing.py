@@ -4,6 +4,7 @@ Names without source IDs; the manifest in state.json is the identity. Folders fo
 elements through renames that never replace (§5.4); unchanged bytes are not rewritten.
 """
 
+import hashlib
 import os
 import re
 from dataclasses import dataclass, replace
@@ -600,9 +601,11 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
         for attempt, review in found.reviews.items():
             path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
-            drafts.append((path, render_review(review, names[cmid], cmid, numbers[attempt], u.register)))
+            text = render_review(review, names[cmid], cmid, numbers[attempt], u.register)
+            drafts.append((path, text))
             review_entries[str(attempt)] = {"course": course.id, "cmid": cmid, "number": numbers[attempt],
-                                            "path": _rel(root, path)}
+                                            "path": _rel(root, path), **found.loaded.get(attempt, {}),
+                                            "sha256": hashlib.sha256(text.encode()).hexdigest()}
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))

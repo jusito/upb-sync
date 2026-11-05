@@ -122,3 +122,32 @@ def test_carry_moves_every_path_below(storage):
         "data/SS2027/RWCE/x.mp4", "data/WS2026-27/Real World Crypto Engineering 2/x.mp4"]
     assert s.manifest["submission_courses"]["72243"].startswith("submissions/")
     assert s.manifest["reviews"]["4959675"]["path"] == "data/SS2027/RWCE/02 03 TLS/06 Test 01/review-2.md"
+
+
+# UD5 (plan user-decisions §4.2, D155): phase, finished, close, grade and sha256 of a loaded review
+
+REVIEW_FIELDS = {"phase": "after_close", "finished": "2026-10-24T17:13:00Z", "close": "2026-11-02T22:59:00Z",
+                 "grade": "a" * 64, "sha256": "b" * 64}
+
+
+@pytest.mark.parametrize("fields", [REVIEW_FIELDS, {**REVIEW_FIELDS, "grade": None},
+                                    {"phase": "immediately_after", "grade": None, "sha256": "c" * 64},
+                                    {"phase": "later_while_open"}, {}])
+def test_review_fields_valid(storage, fields):
+    m = example()
+    m["reviews"]["4959675"].update(fields)
+    manifest.check(m)
+    state.save(storage, state.State(manifest=m))
+    assert state.load(storage).manifest["reviews"]["4959675"] == {**example()["reviews"]["4959675"], **fields}
+
+
+@pytest.mark.parametrize("change", [
+    {"phase": "during"}, {"phase": None}, {"grade": "A" * 64}, {"grade": "a" * 63}, {"grade": 1},
+    {"sha256": None}, {"sha256": "g" * 64}, {"finished": "2026-10-24T17:13:00"}, {"finished": "2026-10-24T17:13:05Z"},
+    {"close": "2026-11-02 22:59"}, {"close": None}, {"unknown": 1},
+])
+def test_review_fields_invalid(storage, change):
+    m = example()
+    m["reviews"]["4959675"].update({**REVIEW_FIELDS, **change})
+    with pytest.raises(ValueError):
+        manifest.check(m)

@@ -40,10 +40,19 @@ class Testserver:
         self.routes: dict[tuple[str, str, str], Route] = {}
         self.paused = threading.Event()
         self._stopped = threading.Event()
+        self.date = None  # callable → value of the `Date` header; None: the real clock; a route's own Date wins
         server = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.0"
+            _own_date = False
+
+            def send_response(self, code, message=None):
+                self.log_request(code)
+                self.send_response_only(code, message)
+                self.send_header("Server", self.version_string())
+                if not self._own_date:
+                    self.send_header("Date", server.date() if server.date is not None else self.date_time_string())
 
             def _process(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -60,6 +69,7 @@ class Testserver:
                     time.sleep(route.delay)
                 if route.chunked:
                     self.protocol_version = "HTTP/1.1"
+                self._own_date = any(k.lower() == "date" for k in route.header)
                 self.send_response(route.status)
                 for name, val in route.header.items():
                     for w in val if isinstance(val, list) else [val]:

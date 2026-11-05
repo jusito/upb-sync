@@ -733,8 +733,10 @@ def test_reviews_numbered_by_attempt_and_kept(panda, net):
     stamps = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in quiz.glob('review-*.md')}
     metric = [z for z in net.log_lines() if z.get('metric') == 'reviews_written']
     assert metric and metric[-1]['value'] == 3 and metric[-1]['ids'] == [980011]
-    # second run: one P12 per attempt again; equal bytes stay untouched, changed content is overwritten (D142, D40)
+    # second run after a new grade: one P12 per attempt again (D155); equal bytes stay untouched, changed content is
+    # overwritten (D40)
     scenario.replies[990012] = _review_html(status='Beendet (neu bewertet)')
+    scenario.graded.add(QUIZ)
     before = len(review_requests(net))
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
     assert len(review_requests(net)) == before + 3
@@ -746,7 +748,8 @@ def test_reviews_numbered_by_attempt_and_kept(panda, net):
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
     assert (quiz/'review-1.md').read_bytes() == stamps['review-1.md'][0]
     assert {k: v['number'] for k, v in reviews_of(u).items()} == {'990011':1, '990012':2, '990013':3, '990014':4}
-    assert not any('990011' in q.path for q in review_requests(net)[before + 3:])
+    assert [q.path for q in review_requests(net)[before + 3:]] == [
+        f'/mod/quiz/review.php?attempt=990014&cmid={QUIZ}&showall=1']  # only the new attempt (D155)
 
 
 def test_first_number_is_position_then_next_free(panda, net):
@@ -778,15 +781,21 @@ def test_redirect_keeps_existing_review_byte_identical_exit_0(panda, net, reply)
     target = {'attempt_open': '/mod/quiz/attempt.php?attempt=990031&cmid=9900003',
               'review_not_allowed': '/mod/quiz/view.php?id=9900003', 'redirect': '/my/'}[reply]
     scenario.replies[990031] = Route(status=303, header={'Location': 'https://panda.uni-paderborn.de' + target})
+    scenario.graded.add(QUIZ)  # a new grade: the review is fetched again (D155)
+    entry = reviews_of(u)['990031']
     count = len(net.server.requests)
     result = PandaSource(now=NOW).sync(fresh_run(u,net))
     assert exit_code(result) == 0
     assert (review.read_bytes(), review.stat().st_mtime_ns) == before
-    assert reviews_of(u)['990031']['number'] == 1
+    assert reviews_of(u)['990031'] == entry  # the entry stays as it was (D40)
     sent = [q.path.split('?')[0] for q in net.server.requests[count:]]
     assert sent.count('/mod/quiz/review.php') == 1
     assert not any(p in sent for p in ('/mod/quiz/attempt.php', '/mod/quiz/view.php', '/my/'))
     assert not any(target.split('?')[0] in str(z) for z in net.log_lines())
+    # the change is still pending: the next run asks again (UD4)
+    count = len(net.server.requests)
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u,net))) == 0
+    assert [q.path.split('?')[0] for q in net.server.requests[count:]].count('/mod/quiz/review.php') == 1
 
 
 @pytest.mark.parametrize('reply', ['no_features', 'status_500'])
@@ -800,6 +809,7 @@ def test_unknown_review_course_incomplete_reviews_stay(panda, net, reply):
     review = folder(u,'activities',QUIZ)/'review-1.md'
     before = (review.read_bytes(), review.stat().st_mtime_ns)
     scenario.replies[990041] = page('quiz', 980011, QUIZ, '<p>x</p>') if reply == 'no_features' else Route(status=500)
+    scenario.graded.add(QUIZ)  # a new grade: the review is fetched again (D155)
     result = PandaSource(now=NOW).sync(fresh_run(u,net))
     assert exit_code(result) == 1
     assert next(b for b in result if b.name == 'panda:course:980011').error == ErrorCode.REVIEW_UNKNOWN
@@ -843,8 +853,8 @@ def test_attempts_per_instance_warning_none_and_invalid(panda, net):
 
 
 def test_renamed_quiz_moves_its_reviews_without_extra_requests(panda, net):
-    """QS7: renaming the quiz moves the folder with its reviews; the run sends the same requests as before (one P12
-    per attempt), nothing is loaded again."""
+    """QS7, UD8: renaming the quiz moves the folder with its reviews; the run sends the same requests as before
+    without the P12 (nothing changed, D155), nothing is loaded again; the heading keeps the name of the last load."""
     u,r = panda
     scenario = quiz_scenario(r, [990061, 990062])
     assert exit_code(PandaSource(now=NOW).sync(u)) == 0
@@ -858,9 +868,9 @@ def test_renamed_quiz_moves_its_reviews_without_extra_requests(panda, net):
     new = folder(u,'activities',QUIZ)
     assert new != old and not old.exists() and new.name.endswith('Umbenannter Test')
     assert {p.name: p.read_text().split('\n', 1)[1] for p in new.glob('review-*.md')} == body
-    assert (new/'review-1.md').read_text().startswith('# Umbenannter Test – Versuch 1\n')
+    assert (new/'review-1.md').read_text().startswith('# Aktivität 3 – Versuch 1\n')
     assert all(v['path'].startswith(new.relative_to(u.storage.root).as_posix() + '/') for v in reviews_of(u).values())
-    assert sorted(second) == sorted(first)
+    assert sorted(second) == sorted(q for q in first if not q.startswith('/mod/quiz/'))
 
 
 def test_secret_in_review_text_is_written_nowhere(panda, net):
@@ -966,6 +976,7 @@ def test_unknown_review_skips_only_its_quiz_and_the_course_is_written(panda, net
     kept = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in first.glob('review-*.md')}
     scenario.replies[990081] = Route(status=500)
     scenario.replies[990083] = _review_html(9900006, status='Beendet (neu)')
+    scenario.graded |= {QUIZ, 9900006}  # a new grade in both quizzes: their reviews are fetched again (D155)
     scenario.statuses[980011]['cm'][0]['name'] = 'Umbenannte Seite'  # proves that the course is written
     count = len(net.server.requests)
     result = PandaSource(now=NOW).sync(fresh_run(u,net))
@@ -1032,3 +1043,223 @@ def test_own_file_named_like_an_old_attachment_gets_its_clean_name(panda, net):
     target = u.storage.root/load(u.storage).manifest['submissions'][str(ASSIGN)]['path']
     names = sorted(p.name for p in target.iterdir() if p.name.startswith('Loesung Teil 1'))
     assert names == ['Loesung Teil 1.pdf'] and (target/'Loesung Teil 1.pdf').read_bytes() == b'Teil 1'
+
+
+# Reload only after a change (plan user-decisions §4, D155; UD4)
+
+class Clock:
+    """Local clock of the run; the mock's Date header follows it, offset by `skew` (PANDA's clock minus the local)."""
+
+    def __init__(self, net, t, skew=None):
+        from datetime import timedelta
+        self.t, self.skew = t, skew or timedelta(0)
+        net.server.date = lambda: (self.t + self.skew).strftime('%a, %d %b %Y %H:%M:%S GMT')
+
+    def __call__(self):
+        return self.t
+
+
+FINISHED = datetime(2026, 10, 19, 8, 42, tzinfo=UTC)  # „Abgeschlossen Montag, 19. Oktober 2026, 10:42“ of the fixture
+CLOSE = datetime(2026, 11, 2, 22, 59, tzinfo=UTC)  # „Schließt: Montag, 2. November 2026, 23:59“
+
+
+def run(u, net, clock, fresh=True):
+    return exit_code(PandaSource(now=NOW, clock=clock).sync(fresh_run(u, net) if fresh else u))
+
+
+def p12(net, since):
+    return [q.path for q in net.server.requests[since:] if q.path.startswith('/mod/quiz/review.php')]
+
+
+def unchanged_lines(net, since=0):
+    return [tuple(z['ids']) for z in net.log_lines()[since:] if z.get('comparison') == 'review_unchanged']
+
+
+def test_second_run_without_change_sends_no_p12(panda, net):
+    from datetime import timedelta
+    u, r = panda
+    quiz_scenario(r, [990101, 990102], second_quiz=(9900006, [990103]))
+    clock = Clock(net, FINISHED + timedelta(days=2))
+    assert run(u, net, clock, fresh=False) == 0
+    files = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in u.storage.root.rglob('review-*.md')}
+    assert len(files) == 3
+    entries = load(u.storage).manifest['reviews']
+    assert {k: (v['phase'], v['finished'], v.get('close')) for k, v in entries.items()} == {
+        k: ('later_while_open', '2026-10-19T08:42:00Z', None) for k in ('990101', '990102', '990103')}
+    lines = len(net.log_lines())
+    count = len(net.server.requests)
+    clock.t += timedelta(days=1)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []
+    assert sorted(unchanged_lines(net, lines)) == [(QUIZ, 990101), (QUIZ, 990102), (9900006, 990103)]
+    assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in u.storage.root.rglob('review-*.md')} == files
+    metric = [z for z in net.log_lines()[lines:] if z.get('metric') in ('reviews_written', 'reviews_unchanged')]
+    assert [(z['metric'], z['value']) for z in metric] == [('reviews_written', 0), ('reviews_unchanged', 3)]
+
+
+def _two_quizzes(panda, net, clock_at, **kw):
+    u, r = panda
+    scenario = quiz_scenario(r, [990111], second_quiz=(9900006, [990112]), **kw)
+    clock = Clock(net, clock_at)
+    assert run(u, net, clock, fresh=False) == 0
+    return u, scenario, clock
+
+
+def test_new_attempt_loads_only_that_attempt(panda, net):
+    from datetime import timedelta
+    u, scenario, clock = _two_quizzes(panda, net, FINISHED + timedelta(days=1))
+    scenario.updates[QUIZ] = [{'name': 'attempts', 'itemids': [990111, 990113]}]
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == [f'/mod/quiz/review.php?attempt=990113&cmid={QUIZ}&showall=1']
+    assert reviews_of(u)['990113']['number'] == 2
+
+
+def test_phase_change_after_close_loads_once(panda, net):
+    """Clock over close + 120 s → one P12 per attempt of that quiz only; then unchanged again."""
+    from datetime import timedelta
+    u, r = panda
+    scenario = quiz_scenario(r, [990121], second_quiz=(9900006, [990122]))
+    scenario.activity_dates[QUIZ] = '<div><strong>Geschlossen:</strong> Montag, 2. November 2026, 23:59</div>'  # „Schließt“: see bugs.md
+    clock = Clock(net, CLOSE - timedelta(days=1))
+    assert run(u, net, clock, fresh=False) == 0
+    assert reviews_of(u)['990121']['close'] == '2026-11-02T22:59:00Z'
+    clock.t = CLOSE + timedelta(seconds=119)
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []
+    clock.t = CLOSE + timedelta(seconds=120)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == [f'/mod/quiz/review.php?attempt=990121&cmid={QUIZ}&showall=1']
+    assert reviews_of(u)['990121']['phase'] == 'after_close'
+    count = len(net.server.requests)
+    clock.t += timedelta(days=3)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []
+
+
+def test_clock_skew_follows_the_date_header(panda, net):
+    """F4: the local clock runs 10 min behind PANDA; the phase follows PANDA's Date."""
+    from datetime import timedelta
+    u, r = panda
+    scenario = quiz_scenario(r, [990125])
+    scenario.activity_dates[QUIZ] = '<div><strong>Geschlossen:</strong> Montag, 2. November 2026, 23:59</div>'  # „Schließt“: see bugs.md
+    clock = Clock(net, CLOSE - timedelta(days=1), skew=timedelta(minutes=10))
+    assert run(u, net, clock, fresh=False) == 0
+    clock.t = CLOSE - timedelta(minutes=8)  # PANDA: close + 2 min
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == [f'/mod/quiz/review.php?attempt=990125&cmid={QUIZ}&showall=1']
+    assert reviews_of(u)['990125']['phase'] == 'after_close'
+
+
+def test_phase_change_after_the_first_minutes_loads_once(panda, net):
+    """Clock over finished + 180 s → one P12; the review loaded directly after finishing is loaded again."""
+    from datetime import timedelta
+    u, r = panda
+    quiz_scenario(r, [990131])
+    clock = Clock(net, FINISHED + timedelta(seconds=60))
+    assert run(u, net, clock, fresh=False) == 0
+    assert reviews_of(u)['990131']['phase'] == 'immediately_after'
+    clock.t = FINISHED + timedelta(seconds=179)
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []
+    clock.t = FINISHED + timedelta(seconds=180)
+    assert run(u, net, clock) == 0
+    assert len(p12(net, count)) == 1 and reviews_of(u)['990131']['phase'] == 'later_while_open'
+
+
+@pytest.mark.parametrize('change,loads', [
+    ('grade', 1), ('feedback', 1), ('row_new', 1), ('row_gone', 1), ('range', 1),
+    ('rank', 0), ('weight', 0), ('contribution', 0), ('percentage', 0), ('letter', 0),
+])
+def test_grade_row_change(panda, net, change, loads):
+    """UD4, F3: grade, range or feedback of the P13 row load the review again; rank, weight, contribution,
+    percentage and letter do not; a row that appears or goes changes the digest."""
+    from datetime import timedelta
+    u, r = panda
+    scenario = quiz_scenario(r, [990141], second_quiz=(9900006, [990142]))
+    cells = {'range': '0–10', 'rank': '3/40', 'weight': '10 %', 'contributiontocoursetotal': '5 %',
+             'percentage': '80 %', 'lettergrade': 'B'}
+    scenario.grade_cells[QUIZ] = ''.join(f'<td class="column-{k}">{v}</td>' for k, v in cells.items())
+    if change != 'row_new':
+        scenario.graded |= {QUIZ, 9900006}
+    clock = Clock(net, FINISHED + timedelta(days=1))
+    assert run(u, net, clock, fresh=False) == 0
+    column = {'rank': 'rank', 'weight': 'weight', 'contribution': 'contributiontocoursetotal',
+              'percentage': 'percentage', 'letter': 'lettergrade', 'range': 'range'}
+    if change == 'grade':
+        scenario.grade_value = '9'
+    elif change == 'feedback':
+        scenario.feedback[QUIZ] = 'Neues Feedback'
+    elif change == 'row_new':
+        scenario.graded |= {QUIZ, 9900006}
+        scenario.graded.discard(9900006)
+    elif change == 'row_gone':
+        scenario.graded.discard(QUIZ)
+    else:
+        cells[column[change]] = 'anders'
+        scenario.grade_cells[QUIZ] = ''.join(f'<td class="column-{k}">{v}</td>' for k, v in cells.items())
+    count = len(net.server.requests)
+    clock.t += timedelta(hours=1)
+    assert run(u, net, clock) == 0
+    sent = p12(net, count)
+    if change == 'grade':  # the grade value is the same for both quizzes in the mock
+        assert sorted(sent) == sorted([f'/mod/quiz/review.php?attempt=990141&cmid={QUIZ}&showall=1',
+                                       '/mod/quiz/review.php?attempt=990142&cmid=9900006&showall=1'])
+    else:
+        assert sent == [f'/mod/quiz/review.php?attempt=990141&cmid={QUIZ}&showall=1'] * loads
+
+
+@pytest.mark.parametrize('local', ['deleted', 'changed', 'folder', 'old_entry'])
+def test_local_review_file_or_old_entry_loads_once(panda, net, local):
+    """Assumption iii and R3: a missing or changed review-<k>.md, or an entry from package 5 without the new fields,
+    loads the review once; the next run is unchanged again."""
+    from datetime import timedelta
+    from upb_sync_core.storage.state import save
+    u, r = panda
+    quiz_scenario(r, [990151], second_quiz=(9900006, [990152]))
+    clock = Clock(net, FINISHED + timedelta(days=1))
+    assert run(u, net, clock, fresh=False) == 0
+    review = folder(u, 'activities', QUIZ)/'review-1.md'
+    original = review.read_bytes()
+    if local == 'deleted':
+        review.unlink()
+    elif local == 'changed':
+        review.write_bytes(original + b'Notiz')
+    elif local == 'folder':
+        review.unlink()
+        review.mkdir()
+    else:
+        state = load(u.storage)
+        for key in ('phase', 'finished', 'grade', 'sha256'):
+            state.manifest['reviews']['990151'].pop(key, None)
+        save(u.storage, state)
+    count = len(net.server.requests)
+    result = PandaSource(now=NOW, clock=clock).sync(fresh_run(u, net))
+    assert p12(net, count) == [f'/mod/quiz/review.php?attempt=990151&cmid={QUIZ}&showall=1']
+    if local == 'folder':  # a folder is never replaced: the course is incomplete, the next run asks again
+        assert exit_code(result) == 1 and review.is_dir()
+        return
+    assert exit_code(result) == 0
+    assert review.read_bytes() == original
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []
+
+
+def test_open_attempt_is_asked_every_run(panda, net):
+    """Assumption iv: an attempt without a loaded review (open, not released) is asked every run; the redirect
+    writes no entry."""
+    from datetime import timedelta
+    from helpers.testserver import Route
+    u, r = panda
+    open_attempt = Route(status=303, header={'Location': 'https://panda.uni-paderborn.de/mod/quiz/attempt.php?attempt=990161'})
+    quiz_scenario(r, [990161], replies={990161: open_attempt})
+    clock = Clock(net, FINISHED + timedelta(days=1))
+    for fresh in (False, True, True):
+        count = len(net.server.requests)
+        assert run(u, net, clock, fresh=fresh) == 0
+        assert len(p12(net, count)) == 1
+    assert not reviews_of(u)

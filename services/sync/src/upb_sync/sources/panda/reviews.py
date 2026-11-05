@@ -1,12 +1,18 @@
-"""Quiz reviews P12 (plan quiz-submissions §4, D141–D143): one GET per attempt, a redirect is the result.
+"""Quiz reviews P12 (plan quiz-submissions §4, D141–D143, plan user-decisions §4, D155): one GET per attempt only
+when the review may have changed, a redirect is the result.
 
 The review page is read only after positive proof (body, course, cmid, summary table, questions). A 3xx reply ends
 the fetch: the target is classified by its path and never requested. Links in the review stay links (no P7,
 ViMP or yt-dlp origin, D143); `markdown()` drops forms and inputs, so answers become text before that.
 """
 
+import hashlib
+import json
+import os
 import re
-from dataclasses import dataclass
+import stat
+from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -16,6 +22,7 @@ from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output.markdown import markdown
 from upb_sync.sources.panda.pages import PandaError
+from upb_sync.sources.panda.review_phase import close_time, current_phase, finished_time, margin, phase_at, stamp
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 
 STEP = 'quiz_review'
@@ -50,41 +57,111 @@ class Review:
 
 @dataclass(frozen=True)
 class QuizReviews:
-    """The attempt IDs of a quiz from P11 in this run (ascending) and the reviews read for them."""
+    """The attempt IDs of a quiz from P11 in this run (ascending), the reviews read for them and, per read review,
+    the manifest fields of D155 (`phase`, `finished`, `close`, `grade`); `unchanged`: attempts without a P12."""
     ids: tuple[int, ...]
     reviews: dict[int, Review]
+    loaded: dict[int, dict] = field(default_factory=dict)
+    unchanged: frozenset[int] = frozenset()
 
 
-def quiz_reviews(session, course, cmid, role) -> QuizReviews | None:
-    """§4.1: P12 for every attempt ID of this quiz from the P11 reply, in ascending order (D142: every run)."""
+def grade_digest(rows, cmid) -> str | None:
+    """SHA-256 over grade, range and feedback of the P13 row of the quiz (plan user-decisions §4.2, F3); None
+    without a row. Rank, weight, contribution, percentage and letter change with other people, not with the review."""
+    row = next((r for r in rows if r.cmid == cmid), None)
+    if row is None:
+        return None
+    payload = {'grade': row.values.get('grade'), 'range': row.values.get('range'), 'feedback': row.feedback or None}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _sha256(path: Path) -> str | None:
+    """SHA-256 of a regular file reached without a symlink, else None."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        digest = hashlib.sha256()
+        while chunk := os.read(fd, 1 << 20):
+            digest.update(chunk)
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def review_files(state, entry) -> list:
+    """File entries below `review-<k>/` beside the review of a manifest entry (plan user-decisions §5.2)."""
+    folder = entry['path'].removesuffix('.md')
+    return [f for f in state.files if f.local_path.rpartition('/')[0] == folder]
+
+
+def _changed(session, state, entry, close, grade) -> bool:
+    """§4.3 step 2: phase now, grade digest, the local review file and its files under `review-<k>/`."""
+    if not {'phase', 'grade', 'sha256'} <= set(entry):
+        return True
+    if current_phase(entry, close, *session.server_now()) != entry['phase'] or grade != entry['grade']:
+        return True
+    root = session.u.storage.root
+    if _sha256(root / entry['path']) != entry['sha256']:
+        return True
+    return any(_sha256(root / f.local_path) != f.sha256 for f in review_files(state, entry))
+
+
+def quiz_reviews(session, course, cmid, role, state, payload=(), events=()) -> QuizReviews | None:
+    """§4.1: P12 for every attempt ID of this quiz from the P11 reply, in ascending order, but only when the review
+    may have changed (D155): a new attempt, another phase, another grade, a missing or changed local file."""
     u = session.u
     if cmid in role.attempts_skipped or cmid not in role.attempts:
         u.log.event(level='info', source='panda', step=STEP, ids=[cmid],
                     comparison='attempts_skipped' if cmid in role.attempts_skipped else 'attempts_none')
         return None
     ids = role.attempts[cmid]
-    found = {}
+    close = close_time(cmid, payload, events, session.profile_timezone)
+    grade = grade_digest(role.rows, cmid)
+    entries = state.manifest['reviews']
+    found, loaded, unchanged = {}, {}, set()
     for attempt in ids:
+        entry = entries.get(str(attempt))
+        if entry is not None and entry['cmid'] == cmid and not _changed(session, state, entry, close, grade):
+            u.log.event(level='info', source='panda', step=STEP, ids=[cmid, attempt], comparison='review_unchanged')
+            unchanged.add(attempt)
+            continue
         try:
-            review = fetch_review(session, course, cmid, attempt)
+            review, time, has_date = _fetch(session, course, cmid, attempt)
         except PandaError as exc:
             if exc.error == ErrorCode.REVIEW_UNKNOWN:  # the caller skips this quiz (review round 1, F3)
                 u.log.event(level='error', source='panda', step=STEP, error=exc.error, ids=[cmid, attempt])
             raise
         if review is not None:
             found[attempt] = review
-    return QuizReviews(ids, found)
+            finished = finished_time(review, session.profile_timezone)
+            fields = {'phase': phase_at(time, close, finished, entry is None, margin(has_date)), 'grade': grade}
+            if finished is not None:
+                fields['finished'] = stamp(finished)
+            if close is not None:
+                fields['close'] = stamp(close)
+            loaded[attempt] = fields
+    return QuizReviews(ids, found, loaded, frozenset(unchanged))
 
 
 def fetch_review(session, course, cmid, attempt) -> Review | None:
     """One GET P12. None: no review (redirect or popup close page, logged as `info`); PandaError otherwise."""
+    return _fetch(session, course, cmid, attempt)[0]
+
+
+def _fetch(session, course, cmid, attempt):
+    """`fetch_review` with the time of the reply: (review or None, time, whether the reply had a readable Date)."""
     u = session.u
     url = f'{PANDA}/mod/quiz/review.php?attempt={attempt}&cmid={cmid}&showall=1'
     with u.client.send('GET', url, course=course) as reply:
+        time, has_date = session.note_reply(reply)
         session.check_redirect(reply)
         if reply.status in _REDIRECT:
             _no_review(u, cmid, attempt, _target_class(reply))
-            return None
+            return None, time, has_date
         if reply.status != 200:
             raise PandaError(ErrorCode.REVIEW_UNKNOWN)
         unparsed = reply.content(HTML_LIMIT)
@@ -99,11 +176,11 @@ def fetch_review(session, course, cmid, attempt) -> Review | None:
     if soup.select_one('table.quizreviewsummary') is None:
         if any(_POPUP_CLOSE in script.get_text() for script in soup.select('script')):
             _no_review(u, cmid, attempt, 'review_not_allowed')
-            return None
+            return None, time, has_date
         raise PandaError(ErrorCode.REVIEW_UNKNOWN)
     if not soup.select('div.que'):
         raise PandaError(ErrorCode.REVIEW_UNKNOWN)
-    return read_review(soup)
+    return read_review(soup), time, has_date
 
 
 def _target_class(reply) -> str:

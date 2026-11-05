@@ -55,8 +55,9 @@ class PandaSource:
     name = "panda"
     needs_credentials = True
 
-    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None):
+    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None, clock=None):
         self.course = course
+        self.clock = clock  # local clock of the review phase (D155); None: the system clock
         self.course_options = course_options or {}
         self.boundaries = tuple(boundaries)
         self.now = now
@@ -68,7 +69,7 @@ class PandaSource:
     def sync(self, environment):
         u = environment
         now = self.now or datetime.now(UTC)
-        s = Session(u)
+        s = Session(u, self.clock)
         self.confirmed_files = {}
         self.pending_files = {}
         self._texts = {}
@@ -198,6 +199,8 @@ class PandaSource:
             review_error = ErrorCode.REVIEW_UNKNOWN
             u.log.event(level='error', source='panda', step=REVIEW_STEP, error=review_error,
                         comparison='attempts_unknown', ids=[course.id])
+        inventory = read_inventory(u.storage, f'course-{course.id}', destinations.course/events.EVENTS)
+        known_events = inventory.events if inventory.status == 'valid' else ()
         for a in structure.activities:
             if a.module == 'label':
                 continue
@@ -212,7 +215,7 @@ class PandaSource:
             pages[a.id] = result
             if a.module == 'quiz' and attempts_valid:
                 try:
-                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
+                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role, state, payload, known_events)
                 except PandaError as exc:
                     # an unknown review page skips this quiz only; the course is written but incomplete (F3)
                     if exc.error != ErrorCode.REVIEW_UNKNOWN:
@@ -227,6 +230,8 @@ class PandaSource:
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
+            u.log.event(level='info', source='panda', metric='reviews_unchanged',
+                        value=sum(len(q.unchanged) for q in reviews.values() if q is not None), ids=[course.id])
         if not u.dry_run:
             status.save(u.storage, state)
         # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
