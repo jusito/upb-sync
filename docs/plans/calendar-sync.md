@@ -873,7 +873,10 @@ Schnappschuss liest genau diese Teile mit dem strengen Leser (`events.model.from
 | 6ed8cce | Befund der Radicale-Abnahme `fix(calendar): write one reconcile_end line for a round without change` |
 | c828592 | 11 `test(calendar): add the throwaway Docker acceptance with Radicale` |
 | 785ee5e | 10 `docs: describe the calendar setup` |
-| dieser Commit | Abschluss |
+| d105923 | Abschluss (vor Review-Runde 1) |
+| 56b8a28 | Review-Runde 1 `fix(calendar): address code review round 1` (F1–F4) |
+| 480a71d | Review-Runde 1, Abnahme-Skript `test(calendar): start check C of the Radicale acceptance without containers of check B` |
+| dieser Commit | Abschluss mit Review-Runde 1 |
 
 ### Rot/Grün je Schritt (beobachtet)
 
@@ -982,4 +985,23 @@ MKCALENDAR 201, PROPFIND `Depth: 1` mit `getetag`, starke ETags auf PUT, Basic �
 
 ### Review-Runden
 
-ausstehend
+**Runde 1** (Codex, Urteil „freigabefähig“; Befunde `.local/agents/reviews/calendar-sync-r1.json`), alle behoben in
+56b8a28, Tests jeweils zuerst (rot auf d105923: 13 failed / 52 passed in `test_acceptance_harness.py`,
+`test_dav.py`, `test_round.py`):
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| F1 | medium | `env-gate` überschrieb Wegwerf-Images nur für vier Dienste; `compose build`, `up -d` und `down --rmi all` bauten und löschten damit den Produktionstag `upb-sync-calendar-sync:local` | `throwaway_overrides` leitet je Dienst mit `build:` (aus `docker compose config`) einen Wegwerf-Tag ab, auch für künftige Dienste; `check_throwaway` bricht vor jedem Build ab, wenn ein gebauter Dienst noch einen Produktionstag hätte. Tests: alle Dienste mit `build:`, Zusatz-Images des Modus `radicale`, Abbruch, neuer Dienst (6 Tests). Folge des Befunds: Die Läufe auf 785ee5e bauten und entfernten `upb-sync-calendar-sync:local`; diesen Tag gab es vor dem Paket nicht (Liste bei Arbeitsbeginn ohne `upb-sync*`), Nutzer-Images waren nicht betroffen |
+| F2 | low | MKCALENDAR nach einem 404 hinter einer Umleitung der Kalender-URL möglich | K1 auf `<home>upb-sync/` muss ohne Umleitung antworten, sonst `dav_discovery_failed`; erst ein 404 auf genau dieser URL erlaubt K2. Test mit Umleitung auf einen 404-Pfad: kein MKCALENDAR |
+| F3 | low | `isdigit()` vor `int()` in `retry_after` und der Statuszeile | nur ASCII-Ziffern (`[0-9]{1,10}` bzw. `[1-5][0-9]{2}`). Tests mit `²`, `١٢`, `٢٠٠`, `2000` |
+| F4 | low | Fremde Namen außerhalb der Pfadregel wurden zum DELETE geplant, von der Policy abgelehnt und lösten ab drei KH4 in jeder Runde aus | `policy.dav_path_valid` (Pfadregel §1.3 allein); solche fremden Ressourcen plant die Runde nicht, sie zählen nicht für KH4; je Runde eine Warnzeile `step=foreign_unremovable` mit `count`. Test: drei solche Namen und ein löschbarer, zwei Runden `complete`, nur der löschbare gelöscht, je Runde eine Warnung mit `count=3` |
+
+Grün: Suite 3085 passed (56b8a28; danach nur Testname und Wortliste geändert), `check` 0, `check-contracts` 0,
+`uv lock --offline --check` 0. Abnahme erneut: `env-gate` auf 56b8a28 54 passed, 0 failed; `radicale` auf 56b8a28
+26 passed, 1 failed: Prüfung C sah den beendeten Container `initialize-storage` aus Prüfung B; das Skript entfernt
+seitdem alle Container von B (480a71d), danach `radicale` auf 480a71d 27 passed, 0 failed. Alle Builds der Läufe
+heißen `upbcsaccept<id>-<dienst>:throwaway`; Liste der Images `upb-sync*`/`panda-sync*` vor und nach den Läufen
+gleich (`panda-sync:local`, drei `panda-sync:ap-*`), keine Volumes `panda_*`/`upb-sync_*` berührt, danach 0
+Container, Volumes, Netze und Images `upbcsaccept*`.
+
+Runde 2: ausstehend.
