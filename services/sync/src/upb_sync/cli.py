@@ -227,10 +227,10 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             log.event(level="error", error=ErrorCode.STORAGE_WRITE_ERROR, step="placement_recovery")
             return EXIT_USAGE
         log.event(step="placement_recovered")
-    # D159 (7): journaled `.tmp-<8 hex>` that a kill or power loss during a write left in data/ move into
-    # state/temp-quarantine/ (warning `temp_quarantine` with the count); every writer to data/ holds the storage lock
-    # (the sync the whole run, the encoding service its takeover), so none belongs to a living writer.
-    Storage(root, register, log).quarantine_temp_leftovers()
+    # D159 (7): journaled `.tmp-<8 hex>` that a kill or power loss during a write left in data/ go (`temp_cleanup`
+    # with the count); every writer to data/ holds the storage lock (the sync the whole run, the encoding service its
+    # takeover), so none belongs to a living writer.
+    Storage(root, register, log).remove_temp_leftovers()
 
     credentials = None
     if any(q.needs_credentials for q in sources):

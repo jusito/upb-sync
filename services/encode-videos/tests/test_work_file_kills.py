@@ -76,7 +76,7 @@ def finish(creation: Creation):
             break
         d.tick()
         creation.time_of_day.now += timedelta(hours=1)  # past any spacing
-    creation.storage.quarantine_temp_leftovers()
+    creation.storage.remove_temp_leftovers()
     assert not [p for p in (creation.root / "data").rglob(".tmp-*")]
 
 

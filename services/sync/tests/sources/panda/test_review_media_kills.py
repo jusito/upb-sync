@@ -204,7 +204,7 @@ def _matrix(setup, monkeypatch, cases):
             continue
         check_visible(root, old_md, new_md, error)
         # one clean run (plan §8), after the cleanup of `.tmp-<8 hex>` that the CLI does at the start (D159 d)
-        Storage(root, mock.net.register, mock.net.log).quarantine_temp_leftovers()
+        Storage(root, mock.net.register, mock.net.log).remove_temp_leftovers()
         mock.run(root)
         if picture(root) != expected:
             failures.append((at, torn, error, injector.kinds[at - 1] if at <= len(injector.kinds) else '?'))
@@ -405,7 +405,7 @@ def test_real_sigkill_per_phase_then_clean_runs(setup, tmp_path):
             assert any(n.startswith('.tmp-') for n in names)
         else:
             assert 'Loesung Teil 1.pdf' not in names
-        Storage(root, mock.net.register, mock.net.log).quarantine_temp_leftovers()  # the CLI at the start (D159 d)
+        Storage(root, mock.net.register, mock.net.log).remove_temp_leftovers()  # the CLI at the start (D159 d)
         mock.run(root)
         mock.run(root)
         assert picture(root) == expected, phase

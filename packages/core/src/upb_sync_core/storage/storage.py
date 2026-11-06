@@ -32,7 +32,6 @@ WORK_FOLDER = "encoding-work"  # below state/: the output of ffmpeg (plan user-d
 _WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
 _TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
 TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (code review round 1, UD-R1)
-QUARANTINE = "temp-quarantine"  # below state/: journaled leftovers, never deleted (code review round 2, UD-R1)
 _JOURNAL_ENTRY = re.compile(r"[0-9a-f]{16}")
 _MAX_ENTRY = 8192  # bytes of one journal entry (UD-R5)
 
@@ -111,8 +110,8 @@ class Storage:
 
     def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> None:
         """Atomic: temp file `.tmp-<8 hex>` beside the target, fsync, `os.replace`, fsync of the folder. A temp file
-        in data/ is journaled first (`state/temp-journal/`, code review rounds 1 and 2, UD-R1), so that after a kill
-        only journaled paths are touched, and then only moved into the quarantine, never destroyed."""
+        in data/ is journaled first (`state/temp-journal/`, code review round 1, UD-R1), so that after a kill the
+        cleanup touches only journaled paths, never a look-alike of the user (D159 (7))."""
         parts = self._parts(path, (DATA, STATE))
         destination = Path(path)
         while True:  # a free name: the journal entry must never name an existing file
@@ -155,11 +154,10 @@ class Storage:
         if entry is not None:
             os.unlink(entry)
 
-    # Journal of temp files in data/ (code review rounds 1 and 2, UD-R1): one entry per temp file below
+    # Journal of temp files in data/ (code review rounds 1 to 3, UD-R1, D159 (7)): one entry per temp file below
     # state/temp-journal/, `<temp path relative to the root>\n`, written and synced before the temp file exists and
-    # removed after the rename. After a kill the start of the next sync moves whatever lies at a journaled path into
-    # state/temp-quarantine/: device and inode are no proof of ownership (the file system reuses them), so nothing
-    # is ever deleted there.
+    # removed after the rename. After a kill the start of the next sync deletes the regular file at a journaled path;
+    # temp data is synced again (user, 2026-11-06).
 
     def _fsync_folder(self, folder: Path) -> None:
         directory = os.open(folder, os.O_RDONLY)
@@ -205,45 +203,6 @@ class Storage:
         except PathInvalid:
             return None
         return path if _TEMP_FILE.fullmatch(parts[-1]) else None
-
-    def _quarantine(self, path: Path) -> bool:
-        """Move `path` into state/temp-quarantine/ beside a note with its former path; never replaces, never deletes
-        there. data/ and state/ are separate volumes: on EXDEV copy, fsync, then unlink. True for a copy."""
-        folder = self.root / STATE / QUARANTINE
-        self._parts(folder / "x", (STATE,))
-        if folder.is_symlink():
-            raise PathInvalid
-        self._create_dir(folder)
-        target = folder / f"{secrets.token_hex(8)}{path.name}"
-        note = os.open(folder / f"{target.name}.path", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                       | os.O_CLOEXEC, 0o600)
-        try:
-            _write_all(note, (path.relative_to(self.root).as_posix() + "\n").encode())
-            os.fsync(note)
-        finally:
-            os.close(note)
-        copied = False
-        try:
-            os.rename(path, target)
-        except OSError as exc:
-            if exc.errno != errno.EXDEV:
-                raise
-            source = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-            try:
-                out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-                try:
-                    while chunk := os.read(source, 1 << 20):
-                        _write_all(out, chunk)
-                    os.fsync(out)
-                finally:
-                    os.close(out)
-            finally:
-                os.close(source)
-            self._fsync_folder(folder)
-            os.unlink(path)
-            copied = True
-        self._fsync_folder(folder)
-        return copied
 
     def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
         """Persist only released bytes; on resume rebuild the whole checker state."""
@@ -420,17 +379,17 @@ class Storage:
             self._log.event(level="warning", step="encoding_work_foreign", count=foreign)
         return removed
 
-    def quarantine_temp_leftovers(self) -> int:
-        """Temp files of `write_stream` that a kill or power loss left in data/ (D159 (7), code review rounds 1 and 2,
-        UD-R1, UD-R5): whatever regular file lies at a journaled path moves into state/temp-quarantine/, never
-        deleted, so that even a file of the user at such a path stays recoverable; nothing without a journal entry is
-        touched. Only under the storage lock, which every writer to data/ holds. Logs a warning with the count; an
-        OSError is a warning and the entry stays; a torn or corrupt entry goes with a warning. Returns the number
-        moved."""
+    def remove_temp_leftovers(self) -> int:
+        """Temp files of `write_stream` that a kill or power loss left in data/ (D159 (7), code review rounds 1 to 3,
+        UD-R1, UD-R5): only a regular file at a journaled path goes, never a folder, never through a symlink; nothing
+        without a journal entry is touched. Temp data is synced again; a file the user puts at exactly a journaled
+        path after a crash would go with it (the residual the user accepted, 2026-11-06). Only under the storage lock,
+        which every writer to data/ holds. An OSError is a warning and the entry stays; a torn or corrupt entry goes
+        with a warning. Returns the number removed."""
         folder = self._journal_folder()
         if not folder.is_dir():
             return 0
-        moved = copied = invalid = 0
+        removed = invalid = 0
         for item in sorted(os.scandir(folder), key=lambda e: e.name):
             if not _JOURNAL_ENTRY.fullmatch(item.name) or not item.is_file(follow_symlinks=False):
                 continue  # not ours
@@ -440,17 +399,16 @@ class Storage:
                 if path is None:
                     invalid += 1
                 elif (status := _lstat(path)) is not None and stat.S_ISREG(status.st_mode):
-                    copied += self._quarantine(path)
-                    moved += 1
+                    os.unlink(path)
+                    removed += 1
                 os.unlink(entry)
             except (OSError, PathInvalid):
                 self._log.event(level="warning", step="temp_cleanup", error=ErrorCode.OS_ERROR)
         if invalid:
             self._log.event(level="warning", step="temp_cleanup", comparison="journal_invalid", count=invalid)
-        if moved:
-            self._log.event(level="warning", step="temp_quarantine", count=moved,
-                            comparison="copied" if copied else None)
-        return moved
+        if removed:
+            self._log.event(step="temp_cleanup", count=removed)
+        return removed
 
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""

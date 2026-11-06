@@ -706,9 +706,9 @@ def test_run_start_has_no_comparison_and_storage_no_dry_run_ud17(root, monkeypat
     assert "dry_run" not in Environment.__dataclass_fields__
 
 
-def test_sync_quarantines_journaled_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypatch):
-    """D159 (7): every run moves journaled `.tmp-<8 hex>` below data/ into the quarantine under the storage lock,
-    before the sources; a look-alike without an entry stays."""
+def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypatch):
+    """D159 (7): every run deletes journaled `.tmp-<8 hex>` below data/ under the storage lock, before the sources; a
+    look-alike without an entry stays."""
     from upb_sync_core.storage import lock as lock_module
     leftover = root / "data" / "Kurs" / ".tmp-0123abcd"
     leftover.parent.mkdir()
@@ -731,7 +731,6 @@ def test_sync_quarantines_journaled_temp_leftovers_under_the_lock_at_start_ud20(
     assert cli.main(["--source", "uni-web"]) == 0
     assert seen == [False] and held and not leftover.exists() and not list(journal.iterdir())
     assert look_alike.read_bytes() == b"Nutzerdatei"
-    (moved,) = [q for q in (root / "state" / "temp-quarantine").iterdir() if not q.name.endswith(".path")]
-    assert moved.read_bytes() == b"halb"  # moved, never deleted (D159 (7), UD-R1)
-    (line,) = [z for z in _log(root) if z.get("step") == "temp_quarantine"]
-    assert line["count"] == 1 and line["level"] == "warning"
+    assert not (root / "state" / "temp-quarantine").exists()
+    (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
+    assert line["count"] == 1
