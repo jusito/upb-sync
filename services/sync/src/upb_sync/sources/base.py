@@ -20,7 +20,6 @@ class Environment:
     storage: Storage
     log: Log
     register: SecretRegister  # Adapters register sesskey, tokens and the PAUL session on receipt
-    dry_run: bool
     credentials: Credentials | None = None
 
 

@@ -17,8 +17,8 @@ from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import (copy_submissions, course_dirs, drop_not_own_files, paths_for,
-                                            write_activity_texts, write_course)
+from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, paths_for,
+                                            review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution
 from upb_sync.sources.panda.session import NET_ERROR, Session
@@ -55,8 +55,9 @@ class PandaSource:
     name = "panda"
     needs_credentials = True
 
-    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None):
+    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None, clock=None):
         self.course = course
+        self.clock = clock  # local clock of the review phase (D155); None: the system clock
         self.course_options = course_options or {}
         self.boundaries = tuple(boundaries)
         self.now = now
@@ -68,7 +69,7 @@ class PandaSource:
     def sync(self, environment):
         u = environment
         now = self.now or datetime.now(UTC)
-        s = Session(u)
+        s = Session(u, self.clock)
         self.confirmed_files = {}
         self.pending_files = {}
         self._texts = {}
@@ -120,11 +121,10 @@ class PandaSource:
                     self._unparsed[course.id] = replace(self._unparsed[course.id], complete=False)
                 u.log.event(level='error', source='panda', error=code, ids=[course.id])
                 areas.extend(_area(f'panda:{part}:{course.id}', code) for part in ('course', 'grades', 'announcements'))
-            if not u.dry_run:
-                # E persists its own file state; do not overwrite its changes.
-                current = status.load(u.storage)
-                current.courses.update(state.courses)
-                state = current
+            # E persists its own file state; do not overwrite its changes.
+            current = status.load(u.storage)
+            current.courses.update(state.courses)
+            state = current
         ics, months = self._calendar(s, state, now)
         # Encoding happens in the encoding service; here only queue, service and reports of the evaluated courses.
         areas.append(encoding.encoding_state(u, set(self.confirmed_files), pilot=self.course is not None))
@@ -133,12 +133,11 @@ class PandaSource:
         if self.course is not None:
             # Discarded foreign course events are still unread in the later full run.
             plan = replace(plan, fetches={k:v for k,v in plan.fetches.items() if k != 'panda-month-view'})
-        current = status.load(u.storage) if not u.dry_run else state
+        current = status.load(u.storage)
         current.courses.update(state.courses)
         areas.extend(events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
         self._activity_texts(u, current, destinations)
-        if not u.dry_run:
-            status.save(u.storage, current)
+        status.save(u.storage, current)
         return areas
 
     def _activity_texts(self, u, state, destinations):
@@ -198,6 +197,8 @@ class PandaSource:
             review_error = ErrorCode.REVIEW_UNKNOWN
             u.log.event(level='error', source='panda', step=REVIEW_STEP, error=review_error,
                         comparison='attempts_unknown', ids=[course.id])
+        inventory = read_inventory(u.storage, f'course-{course.id}', destinations.course/events.EVENTS)
+        known_events = inventory.events if inventory.status == 'valid' else ()
         for a in structure.activities:
             if a.module == 'label':
                 continue
@@ -212,7 +213,7 @@ class PandaSource:
             pages[a.id] = result
             if a.module == 'quiz' and attempts_valid:
                 try:
-                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role)
+                    reviews[a.id] = quiz_reviews(s, course.id, a.id, role, state, payload, known_events)
                 except PandaError as exc:
                     # an unknown review page skips this quiz only; the course is written but incomplete (F3)
                     if exc.error != ErrorCode.REVIEW_UNKNOWN:
@@ -222,21 +223,21 @@ class PandaSource:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state, reviews)
+                                                     role.rows, tuple(announcements), state)
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
-        if not u.dry_run:
-            status.save(u.storage, state)
+            u.log.event(level='info', source='panda', metric='reviews_unchanged',
+                        value=sum(len(q.unchanged) for q in reviews.values() if q is not None), ids=[course.id])
+        status.save(u.storage, state)
         # D151: before the downloads, so that an own file of the same name gets its clean name (review round 2, F10)
         drop_not_own_files(u, state, course.id, frozenset(i for i, page in pages.items() if page.assignment_page))
-        result = media.process(links, u)
+        result = media.process((*links, *review_links), u)
+        write_reviews(u, drafts, result.files)  # after the downloads: links to the files of this run (D156)
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
-        if any(a.module == 'assign' for a in structure.activities):  # after the downloads are confirmed (D145)
-            copies = copy_submissions(u, status.load(u.storage) if not u.dry_run else state, course.id)
-            u.log.event(level='info', source='panda', metric='submission_copies', value=copies, ids=[course.id])
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
         code = code or review_error

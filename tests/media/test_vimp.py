@@ -80,7 +80,7 @@ def test_vimp_end_to_end_cookie_limits_and_state_without_key(net, tmp_path, clip
     net.server.routes[("GET", "videos.uni-paderborn.de", urlsplit(v3).path)] = range_route(
         clips["aac"].read_bytes(), etag=None
     )
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     variants = set().union(*(_variants(s) for s in (key, token, cookie, panda_cookie)))
     with Scanner(tmp_path, variants) as scanner:
         r = process([MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / "data/kurs", 106)], u)
@@ -141,7 +141,7 @@ def test_foreign_host_in_v1_src_is_from_productive_client_with_delta0_rejected(n
         return original(method, destination, **kw)
 
     monkeypatch.setattr(net.client, "send", observe)
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     r = process([MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / "data/kurs", 106)], u)
     assert not r.complete and len(deltas) == 1 and deltas[0][0] == deltas[0][1]
     assert not (tmp_path / "data").exists()

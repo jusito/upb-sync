@@ -4,20 +4,22 @@ Names without source IDs; the manifest in state.json is the identity. Folders fo
 elements through renames that never replace (§5.4); unchanged bytes are not rewritten.
 """
 
+import hashlib
 import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage import paths
-from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, SourceChanged
-from upb_sync_core.media.download import sha256 as file_sha256
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
+from upb_sync.media.job import Kind, MediaLink
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.session import PANDA
@@ -48,7 +50,7 @@ def _rel(root, path) -> str:
 
 
 def _units(root, path) -> int:
-    """Length of a path below data/ or submissions/, in UTF-16 units (§5.6)."""
+    """Length of a path below data/, in UTF-16 units (§5.6)."""
     rel = Path(path).relative_to(root).parts[1:]
     return paths.units("/".join(rel))
 
@@ -134,8 +136,7 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None) -
 # §5.4 finding and renaming
 
 def _carry(u, state, old, new):
-    if not u.dry_run:
-        manifest_schema.carry(state, _rel(u.storage.root, old), _rel(u.storage.root, new))
+    manifest_schema.carry(state, _rel(u.storage.root, old), _rel(u.storage.root, new))
 
 
 def _holder(manifest, rel):
@@ -247,7 +248,7 @@ class _Journal:
         self.u, self.state, self.course_id, self.written = u, state, course_id, False
 
     def ensure(self) -> None:
-        if self.written or self.u.dry_run:
+        if self.written:
             return
         root = self.u.storage.root
         entries = []
@@ -279,7 +280,7 @@ def recover_placement(storage, state) -> None:
     the moves. Then the journal goes."""
     root = storage.root
     path = root / "state" / PLACEMENT
-    if storage.dry_run or not path.exists():
+    if not path.exists():
         return
     journal = migration.read_json(path)
     entries = journal.get("entries", []) if isinstance(journal, dict) else []
@@ -365,35 +366,6 @@ def _place_announcements(u, state, stems, journal=None) -> None:
         _move(u, state, moves, journal=journal)
 
 
-# Submission folders (§7, D13, D87): only `mkdir`; existing folders keep their names
-
-def _submissions(u, state, course, semester, structure) -> None:
-    storage, root = u.storage, u.storage.root
-    m = state.manifest
-    for a in sorted((a for a in structure.activities if a.module == "assign"), key=lambda a: a.id):
-        entry = m["submissions"].get(str(a.id))
-        if entry is not None:
-            if not (root / entry["path"]).is_dir():
-                storage.submission_dir(root / entry["path"])
-            continue
-        course_rel = m["submission_courses"].get(str(course.id))
-        if course_rel is None:
-            sem_dir = root / "submissions" / paths.safe_name(semester)
-            held = {p.rpartition("/")[2] for p in m["submission_courses"].values()
-                    if p.rpartition("/")[0] == _rel(root, sem_dir)}
-            name = _name(root, sem_dir, [(course.id, paths.course_name(course.fullname, course.shortname))],
-                         held | _non_folders(sem_dir), levels_below=None)[course.id]
-            course_rel = _rel(root, sem_dir / name)
-            m["submission_courses"][str(course.id)] = course_rel
-        course_dir = root / course_rel
-        held = {e["path"].rpartition("/")[2] for e in m["submissions"].values()
-                if e["path"].rpartition("/")[0] == course_rel}
-        name = _name(root, course_dir, [(a.id, paths.safe_name(a.name))], held | _non_folders(course_dir),
-                     levels_below=None)[a.id]
-        storage.submission_dir(course_dir / name)
-        m["submissions"][str(a.id)] = {"course": course.id, "path": _rel(root, course_dir / name)}
-
-
 # Plugin areas of the own submission (plan quiz-submissions §5.1, D144); other files in my-submission/ are not own
 _OWN_COMPONENTS = frozenset({"assignsubmission_file", "assignsubmission_onlinetext"})
 
@@ -422,49 +394,9 @@ def drop_not_own_files(u, state, course_id, read) -> None:
             continue
         for f in drop:
             u.storage.delete(u.storage.root / f.local_path)
-        if not u.dry_run:
-            state.files = [f for f in state.files if f not in drop]
-            status.save(u.storage, state)
+        state.files = [f for f in state.files if f not in drop]
+        status.save(u.storage, state)
         u.log.event(level="info", source="panda", step="my_submission_cleanup", count=len(drop), ids=[course_id, cmid])
-
-
-def copy_submissions(u, state, course_id) -> int:
-    """Plan quiz-submissions §5.2 (D145): every confirmed file of a submission plugin directly in `my-submission/` of
-    an assignment of the course (SHA-256 from state/) and its `online-text.md` are added to the assignment's folder
-    below submissions/, only adding. First the own `.tmp-copy-*` leftovers of an interrupted run go. Returns the
-    number of new copies."""
-    root = u.storage.root
-    added = 0
-    for cmid, entry in sorted(state.manifest["submissions"].items(), key=lambda e: int(e[0])):
-        activity = state.manifest["activities"].get(cmid)
-        if entry["course"] != course_id or activity is None:
-            continue
-        own = Path(activity["path"]) / MY_SUBMISSION
-        entries = [f for f in state.files if Path(f.local_path).parent == own]
-        target = root / entry["path"]
-        if not target.is_dir() or target.is_symlink():
-            continue
-        u.storage.remove_copy_leftovers(target)
-        sources = sorted((root / f.local_path, f.sha256) for f in entries if _own_source(f.source_path))
-        text = root / own / ONLINE_TEXT
-        if text.is_file() and not text.is_symlink():
-            sources.append((text, file_sha256(text)))
-        for source, digest in sources:
-            if not source.is_file() or source.is_symlink():
-                continue
-            try:
-                if u.storage.add_submission_copy(target, source.name, source, digest) is not None:
-                    added += 1
-            except SourceChanged:  # the file in data/ is not the confirmed one: no copy, retried next run
-                u.log.event(level="warning", source="panda", step="submission_copy", comparison="source_changed",
-                            ids=[course_id, int(cmid)])
-    return added
-
-
-def _non_folders(directory) -> set[str]:
-    if not directory.is_dir():
-        return set()
-    return {p.name for p in directory.iterdir() if p.is_symlink() or not p.is_dir()}
 
 
 # Grade items (§4): every named P13 row; a value is only replaced by a value other than empty or "-"
@@ -525,11 +457,11 @@ def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
     return numbers
 
 
-def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
-                 reviews=None):
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
-    `grades`: the P13 rows of the course (GradeRow). `reviews`: cmid → QuizReviews or None (plan quiz-submissions §4).
+    `grades`: the P13 rows of the course (GradeRow). Quiz reviews: `review_drafts` before, `write_reviews` after the
+    downloads (plan user-decisions §5.2).
     """
     root = u.storage.root
     drafts = []
@@ -580,10 +512,11 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
                                   a.module in PAGE_DESCRIPTIONS and page is None))
-        if page is not None and page.online_text is not None:  # plan quiz-submissions §5.1; never removed (D40)
-            text = views.online_text_md(replace_links(a.name, u.register), md(page.online_text))
-            if text is not None:
-                drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
+        if page is not None and page.assignment_page:  # plan quiz-submissions §5.1, user-decisions §3.3 (D154)
+            # a generated file like every other (D86): a completely read page without online text removes it
+            text = None if page.online_text is None else views.online_text_md(replace_links(a.name, u.register),
+                                                                               md(page.online_text))
+            drafts.append((dir/MY_SUBMISSION/ONLINE_TEXT, text))
         grade = by_cmid.get(a.id)
         if grade and md(grade.feedback).strip():
             drafts.append((dir/FEEDBACK, md(grade.feedback)))
@@ -592,26 +525,15 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
-    review_entries = {}
-    names = {a.id: a.name for a in structure.activities}
-    for cmid, found in (reviews or {}).items():
-        if found is None:
-            continue
-        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
-        for attempt, review in found.reviews.items():
-            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
-            drafts.append((path, render_review(review, names[cmid], cmid, numbers[attempt], u.register)))
-            review_entries[str(attempt)] = {"course": course.id, "cmid": cmid, "number": numbers[attempt],
-                                            "path": _rel(root, path)}
     entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
-    # Check all text outputs, paths and manifest values before the first folder move, also in dry-run.
+    # Check all text outputs, paths and manifest values before the first folder move.
     for path, content in [*drafts, *((t.path, t.description) for t in texts)]:
         u.storage._parts(path, ('data',))
         if u.register.contains(str(path)) or (content is not None and u.register.contains(content.encode())):
             raise SecretInOutput
-    if u.register.contains_structure([entries, review_entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
+    if u.register.contains_structure([entries, state.manifest['grade_items'].get(str(course.id), {})]) or any(
             u.register.contains(str(p)) for p in _all_paths(destinations)):
         raise SecretInOutput
     journal = _Journal(u, state, course.id)
@@ -619,19 +541,111 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         place(u, state, course, destinations, journal)
         _place_announcements(u, state, stems, journal)
     finally:
-        if not u.dry_run:
-            status.save(u.storage, state)  # renames already done stay recorded
-            journal.done()
+        status.save(u.storage, state)  # renames already done stay recorded
+        journal.done()
     for kind, values in entries.items():
         for key, entry in values.items():
             state.manifest[kind][key] = entry
-    state.manifest["reviews"].update(review_entries)
     for path, content in drafts:
         put(u.storage, path, content)
     for dir in destinations.sections.values():
         put(u.storage, dir/INSTRUCTIONS, None)  # sections get no file of their own (§6.3)
-    _submissions(u, state, course, semester, structure)
     return tuple(links), tuple(texts)
+
+
+# Quiz reviews and their files (plan quiz-submissions §4, user-decisions §5, D155, D156)
+
+@dataclass(frozen=True)
+class ReviewDraft:
+    """A review read in this run: `review-<k>.md` at `path` with its files in `review-<k>/`."""
+    course: int
+    cmid: int
+    attempt: int
+    number: int
+    path: Path
+    name: str
+    review: object
+    fields: dict  # phase, finished, close, grade (D155)
+
+    @property
+    def folder(self) -> Path:
+        return self.path.with_suffix("")
+
+
+def review_drafts(u, state, course, structure, destinations, reviews):
+    """Numbers, paths and media links of the reviews read in this run; every text, path and value is checked for
+    secrets before the first folder move (as in `write_course`). Returns (drafts, links)."""
+    names = {a.id: a.name for a in structure.activities}
+    drafts, links = [], []
+    for cmid, found in (reviews or {}).items():
+        if found is None:
+            continue
+        numbers = review_numbers(state.manifest, cmid, found.ids, found.reviews)
+        for attempt, review in found.reviews.items():
+            path = destinations.activities[cmid] / f"review-{numbers[attempt]}.md"
+            draft = ReviewDraft(course.id, cmid, attempt, numbers[attempt], path, names[cmid], review,
+                                found.loaded.get(attempt, {}))
+            u.storage._parts(path, ("data",))
+            text = render_review(review, draft.name, cmid, draft.number, u.register)
+            if u.register.contains(str(path)) or u.register.contains(text.encode()) \
+                    or u.register.contains_structure(draft.fields):
+                raise SecretInOutput
+            drafts.append(draft)
+            links.extend(MediaLink(Kind.FILE, url, course.id, draft.folder, cmid, None, attempt) for url in review.files)
+    return drafts, tuple(links)
+
+
+def _review_file(state, root, draft, url):
+    """The state entry of a review file in `review-<k>/`, by its source path."""
+    source_path = urlsplit(url).path
+    folder = _rel(root, draft.folder)
+    return next((f for f in state.files if f.source_path == source_path and f.local_path.rpartition("/")[0] == folder),
+                None)
+
+
+def write_reviews(u, drafts, confirmed) -> None:
+    """After the downloads of the course: `review-<k>.md` with relative links to the files confirmed or intact in
+    this run (`confirmed`: paths), else canonical links; then the manifest entry. Files with a state entry that the
+    new review no longer names go, only when every named file is confirmed (§5.3, guarantee 5): the file first
+    (`delete_file`, regular files only), then its state entry.
+
+    The entry gets the SHA-256 of the written file only after that cleanup: until then (a failed download, an error or
+    a kill in between) it counts as changed, so the next run loads the review again and finishes the work (D155)."""
+    if not drafts:
+        return
+    root = u.storage.root
+    state = status.load(u.storage)
+    for draft in drafts:
+        local, named, complete = {}, set(), True
+        for url in draft.review.files:
+            entry = _review_file(state, root, draft, url)
+            if entry is not None and root / entry.local_path in confirmed:
+                named.add(entry.local_path)
+                local[PANDA + urlsplit(url).path] = quote(f"{draft.folder.name}/{entry.local_path.rpartition('/')[2]}")
+            else:
+                complete = False
+        text = render_review(draft.review, draft.name, draft.cmid, draft.number, u.register, local)
+        put(u.storage, draft.path, text)
+        entry = {"course": draft.course, "cmid": draft.cmid, "number": draft.number, "path": _rel(root, draft.path),
+                 **draft.fields}
+        state.manifest["reviews"][str(draft.attempt)] = entry
+        status.save(u.storage, state)
+        if complete:
+            _drop_review_files(u, state, draft, named)
+            entry["sha256"] = hashlib.sha256(text.encode()).hexdigest()
+            status.save(u.storage, state)
+
+
+def _drop_review_files(u, state, draft, named) -> None:
+    root = u.storage.root
+    folder = _rel(root, draft.folder)
+    for f in [f for f in state.files if f.local_path.rpartition("/")[0] == folder and f.local_path not in named]:
+        if not u.storage.delete_file(root / f.local_path):
+            u.log.event(level="warning", source="panda", step="review_files", comparison="not_regular",
+                        ids=[draft.cmid, draft.attempt])
+        state.files = [e for e in state.files if e is not f]
+        status.save(u.storage, state)
+    u.storage.remove_empty_folder(draft.folder)
 
 
 def _plain(markdown_text: str) -> str:

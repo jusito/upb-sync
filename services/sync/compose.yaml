@@ -33,11 +33,6 @@ services:
       IMT_PASS: "${IMT_PASS:-}"
       SYNC_SOURCE: "${SYNC_SOURCE:-}"
       PANDA_COURSE: "${PANDA_COURSE:-}"
-      # nur erkennen, nie verwenden (D77): upb-sync-start bricht mit env_renamed ab
-      PANDA_QUELLE: "${PANDA_QUELLE:-}"
-      PANDA_KURS: "${PANDA_KURS:-}"
-      SYNC_DRY_RUN: "${SYNC_DRY_RUN:-false}"
-      VIDEO_MAX_MIB: "${VIDEO_MAX_MIB:-2048}"
       SYNC_CREDENTIALS_FORMAT: env
       SYNC_UID: "${SYNC_UID:-1000}"
       SYNC_GID: "${SYNC_GID:-1000}"
@@ -47,9 +42,6 @@ services:
       - type: volume
         source: data
         target: /srv/upb-sync/data
-      - type: volume
-        source: submissions
-        target: /srv/upb-sync/submissions
       - type: volume
         source: logs
         target: /srv/upb-sync/logs
@@ -62,7 +54,6 @@ services:
 
 volumes:
   data:
-  submissions:
   logs:
   state:
 

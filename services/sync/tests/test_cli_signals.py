@@ -26,7 +26,7 @@ NAMES = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 @pytest.fixture
 def root(tmp_path):
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (tmp_path / name).mkdir()
     (tmp_path / "data/kurs").mkdir()
     (tmp_path / "data/kurs/Blatt 1.pdf").write_bytes(OLD)
@@ -123,12 +123,11 @@ def test_second_signal_while_ending_is_ignored(root, testserver):
     _assert_clean(root)
 
 
-@pytest.mark.parametrize("dry", [False, True])
-def test_signal_while_waiting_for_the_storage_lock(root, testserver, dry):
+def test_signal_while_waiting_for_the_storage_lock(root, testserver):
     _route(testserver, slow=False)
     held = lock.take(root)
     try:
-        process = _start(_sync(*(["--dry-run"] if dry else [])), root, testserver, SIGNAL_TEST_MARK_WAIT="1")
+        process = _start(_sync(), root, testserver, SIGNAL_TEST_MARK_WAIT="1")
         _wait_for((root / "waiting").exists)
         process.send_signal(signal.SIGTERM)
         out, err = process.communicate(timeout=20)

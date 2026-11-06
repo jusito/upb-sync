@@ -152,3 +152,24 @@ def test_p12_is_no_origin_for_ytdlp():
     assert k.current_call is None
     k.remember_link(YT_FROM_P12, Origin(rule="P5", course=1))
     assert k.start_ytdlp(YT_FROM_P12, 1).video == "QrStUvWxYz1"
+
+
+def test_review_link_is_no_origin_for_ytdlp_or_general_links():
+    """UD2, D156: a link remembered as a file of a quiz review starts no yt-dlp call and is no origin of the general
+    rules (V1, general P7); it is known only for exactly its course, cmid and attempt."""
+    from helpers.policy_cases import RQ_TEXT, YT_FROM_P12
+
+    k = Context()
+    base(k)
+    k.remember_review(1, 109, 5, 5485013, (1, 2))
+    k.remember_review_link(YT_FROM_P12, 1, 109, 5)
+    k.remember_review_link(RQ_TEXT, 1, 109, 5)
+    with pytest.raises(YtDlpRejected):
+        k.start_ytdlp(YT_FROM_P12, 1)
+    assert k.current_call is None
+    assert k.origins(YT_FROM_P12) == () and k.origins(RQ_TEXT) == ()
+    assert k.review_link_known(RQ_TEXT, 1, 109, 5)
+    assert not k.review_link_known(RQ_TEXT, 1, 109, 6) and not k.review_link_known(RQ_TEXT, 2, 109, 5)
+    assert k.review_usage(1, 109, 5) == (5485013, frozenset({1, 2}))
+    assert k.review_usage(1, 109, 6) is None
+    assert Context().review_usage(1, 109, 5) is None and not Context().review_link_known(RQ_TEXT, 1, 109, 5)

@@ -1,8 +1,10 @@
 # Plan user-decisions: Nutzerentscheidungen vom 2026-11-05 umsetzen
 
-Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D154 (5), D155 (i)–(iv), D156
-(Lesart, enge Regel), D158 (Lesart) und D159 (Ordner, Platzregeln, `.stignore`, Aufräumen in `data/`) provisorisch,
-nachträglich beim Nutzer zu bestätigen · Spec-Paket:
+Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D155 (i)–(iv), D156 (Lesart, enge
+Regel), D158 (Lesart), D159 (Ordner, Platzregeln, `.stignore`, Aufräumen in `data/`) und D160 vom Nutzer bestätigt
+(2026-11-06: „I approve your suggestions.“); D159 (7) vom Nutzer entschieden (2026-11-06,
+Löschen); D154 (5) provisorisch ·
+Spec-Paket:
 [user-decisions-spec](user-decisions-spec.md) · Grundlage: [decisions.md](../decisions.md) D153–D159
 (Nutzerentscheidungen 2026-11-05 mit Zitaten), bestätigt D146–D149 und D151; [intent.md](../intent.md) (Nachtrag
 Paket 5 freigegeben, Randbedingung „Eigene Abgaben“ ersetzt); [spec.md](../spec.md) §2, §3.2, §4, §5.1, §5.2, §5.4,
@@ -558,10 +560,13 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 ## 12. Entschiedene und offene Fragen
 
 - Entschieden (Nutzer 2026-11-05): D153–D159 im Grundsatz; D146–D149, D151; D152 auf `main` schon entschieden.
-- Provisorisch (Root-Annahme, Nutzer bestätigt nachträglich). Je Annahme die Optionen für die Rückfrage; die
-  Empfehlung ist zugleich die umgesetzte Annahme (Review-Runde 1, F6):
+- Root-Annahmen. Je Annahme die Optionen für die Rückfrage; die Empfehlung ist zugleich die umgesetzte Annahme
+  (Review-Runde 1, F6). **Bestätigt** (Nutzer 2026-11-06: „I approve your suggestions.“): Option A für D155 (i)–(iv),
+  D156 (a), (b), D158 und D159 (a)–(d), dazu D160; D159 (d) in der Fassung nach Code-Review Runde 1 (UD-R1: nur
+  journalisierte eigene Temp-Dateien). D159 (7) entschied der Nutzer nach Code-Review Runde 3 (2026-11-06): Reste
+  löschen, keine Quarantäne. **Weiter provisorisch:** D154 (5).
 
-| Annahme | Option A (empfohlen, umgesetzt) | Option B | Grund für A |
+| Annahme | Option A (empfohlen, umgesetzt; außer D154 (5) bestätigt 2026-11-06) | Option B | Grund für A |
 |---|---|---|---|
 | D154 (5) altes Mount-Ziel `/srv/upb-sync/submissions` | wirkungslos, kein Fehler | Exit 4 wie `old_mount_path`, bis der Eintrag aus dem Override entfernt ist | nichts liest oder schreibt dort; ein Abbruch würde nur den Sync stoppen |
 | D155 (i) Schließtermin fehlt auf der Kursseite | Termin `closes` aus `events.json` (ICS/Monatsansicht), sonst kein Schließtermin | dann jeden Lauf neu laden, bis ein Termin bekannt ist | B kostet je Versuch und Lauf ein `attempt_reviewed`, das der Nutzer gerade vermeiden will |
@@ -574,6 +579,253 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 | D159 (a) Ort der Arbeitsdatei, Lesart „sync folder“ | `state/encoding-work/` (nicht gespiegelt, auf dem Volume `state`) | außerhalb der ganzen Ablage, z. B. ein `tmpfs` im Container | B liegt im RAM und braucht wieder eine Größengrenze, also das, was der Nutzer abschaffen wollte; A ist nur durch den Platz auf dem Volume begrenzt; Reste nach einem Absturz räumt der Start auf |
 | D159 (b) voller Platz | `state_full` mit Abstand, ohne Zählen nach D63, nie verwerfen (Abweichung von D63) | wie jeder I/O-Fehler nach D63, nach drei Fehlschlägen verwerfen | B lädt das Original neu in dasselbe volle `state/` (F5) |
 | D159 (c) sichtbare `.tmp-<8 hex>` in `data/` | README empfiehlt `.stignore` `(?d).tmp-*` | Temp-Datei außerhalb von `data/` und Kopie per Umbenennen | B ist zwischen den Volumes `data` und `state` nicht atomar (`EXDEV`) |
-| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync entfernt sie unter der Ablagesperre | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
+| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync löscht sie unter der Ablagesperre, nur reguläre Dateien an Pfaden mit Journal-Eintrag (UD-R1; D159 (7), vom Nutzer entschieden 2026-11-06) | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
 
 - Offen: O16, O19, O22 (Live-Check).
+
+## Abschluss
+
+### Auftrag
+
+Nutzerentscheidungen vom 2026-11-05 (D153–D159, Zitate in decisions.md) nach diesem Plan, Schritte 1–10, Tests
+UD1–UD22; provisorische Annahmen nach §12 jeweils Option A. Umgesetzt ab Plan-Commit `82fcfca` (Spec-Paket
+`user-decisions-spec`, gemergt in `6ef1512`). Auftrag des Root: Test zuerst mit Rot/Grün je Schritt, systematische
+Fehlerinjektion an jedem Kill-Punkt jedes Löschens und Verschiebens (Review-Medienordner, Arbeitsdatei und Übernahme
+nach `data/`, Aufräumen der `.tmp-`), Policy-Tests für P12 → P7, Docker-Abnahme nach dem Muster des Kalender-Harness.
+
+### Basis und Commits
+
+Basis `6ef1512` (`pkg/user-decisions/start`, leichter Tag), Branch `feat/user-decisions`.
+
+| Commit | Schritt | Inhalt |
+|---|---|---|
+| `057a385` | 1 | `feat(net)`: P7 aus P12 (`FromReview`, zweite P7-Zeile), UD1, UD2 |
+| `91c72f0` | 2 | `feat(panda)`: Review nur bei Änderung (`review_phase.py`, Manifest-Felder), UD3–UD5 |
+| `33c893a` | 3 | `feat(panda)`: Review-Dateien in `review-<k>/`, UD6–UD8, UD15, Kill-Matrix |
+| `918ee6d` | 4 | `refactor(storage)!`: `submissions/` entfernt, UD9, UD10, UD12, UD16 |
+| `6dc9586` | 5 | `fix(panda)`: `online-text.md` wie jede erzeugte Datei, UD11 |
+| `d85b150` | 6 | `revert`: Umstiegssperren aus D77 entfernt, UD14 |
+| `b204350` | 7 | `refactor!`: kein Dry-run, UD17 |
+| `80a868b` | 8 | `feat(encode-videos)!`: Arbeitsdatei unter `state/`, UD18–UD22, Kill-Matrix |
+| `a3901ff` | 9 | `docs`: README, D160, Logwerte (UD13) |
+| (dieser) | 10 | `docs(user-decisions)`: Abschluss |
+
+### Abnahme (beobachtet)
+
+Rot wurde je Schritt vor der Umsetzung gemessen (Schritte 2 und 3 zusätzlich mit den neuen Tests gegen den
+Code des Vorschritts in einem Wegwerf-Worktree).
+
+| Schritt | Rot | Grün |
+|---|---|---|
+| Basis | – | Suite 3257 passed (262 s) |
+| 1 | `packages/core/tests/net`: 689 failed, 253 passed (`check()` kennt `review` nicht) | net + Policy: 943 passed |
+| 2 | Phase: Sammelfehler (Modul fehlt); `test_run_panda.py`, `test_manifest.py`: 26 failed, 87 passed | panda, storage, net, contract docs: 1543 passed |
+| 3 | 11 failed, 6 errors, 178 passed (Leser, Ablage, Kill-Datei) | Kill-Datei 10 passed (437 s); Bereich 2309 passed |
+| 4 | UD9/UD10/UD12: 5 failed, 1 passed; Vollauf mit Abgabeordner: 1 failed | Suite ohne Review-Kill-Datei 3409 passed |
+| 5 | UD11: 2 failed, 1 passed | panda: 283 passed |
+| 6 | UD14: 7 failed | Suite ohne Review-Kill-Datei 3407 passed |
+| 7 | UD17: 8 failed | Suite ohne Review-Kill-Datei 3393 passed |
+| 8 | UD18–UD22 und Aufräumen: 19 failed, 5 passed | Suite ohne Review-Kill-Datei 3408 passed; Kodier-Kill-Datei 4 passed |
+| 9 | Logwerte sofort grün (Prüfer kennt das Muster) | contract docs, layout, log: 73 passed |
+
+Endstand auf `a3901ff`: volle Suite **3419 passed in 801 s** (mit beiden Kill-Matrizen). `rename_to_english.py
+check` 0 Befunde, `check-contracts` 0 Befunde, `uv lock --offline --check` ohne Änderung, `git diff --check` sauber.
+Die Suite ist um rund 9 min länger; davon tragen die Review-Kill-Matrix gut 7 min und die Kodier-Matrix wenige
+Sekunden. Den größten Teil der Laufzeit kostet `SecretRegister.contains` (Profil), das Paket `secret-check-speed`
+verkürzt sie.
+
+**Fehlerinjektion** (`tests/helpers/kills.py`): Jede mutierende Dateioperation des Moduls
+`upb_sync_core.storage.storage` (anlegen/öffnen zum Schreiben, `write`, `fsync`, `ftruncate`, `os.replace`,
+`RENAME_NOREPLACE`, `unlink` auch über `Path.unlink`, `mkdir`, `rmdir`, `rmtree`) ist ein nummerierter Punkt. Ein Kill
+lässt danach nichts mehr auf die Platte (auch keine Aufräumpfade); `torn` schreibt die Hälfte; `OSError` wirkt einmal.
+
+| Bereich | Punkte | Fälle | Prüfung nach dem Fall | Ergebnis |
+|---|---|---|---|---|
+| Review-Medien (UD7): Download, Ersetzen, Löschen in `review-1/`, State-Speichern, `rmdir` | 134 (44 write, 40 fsync, 22 create, 18 rename, 9 unlink, 1 rmdir) | Kill an jedem Punkt, torn an jedem `write`, `OSError` EACCES/ENOSPC/EIO an jedem Punkt: 580 | jede Datei in `review-1/` eine vollständige alte oder neue Fassung, `review-1.md` alt oder neu (nach Fehler vollständig mit kanonischem Link); nach Aufräumen der `.tmp-` und einem sauberen Lauf exakt der Stand ohne Kill (`data/` ohne `.tmp-`, Manifest-Eintrag, Dateieinträge) | 0 Befunde |
+| Review-Medien, echter SIGKILL | 2 Phasen | vor `os.replace` einer Review-Datei, nach dem Löschen einer entfallenen | nach Aufräumen und zwei Läufen = Referenz | grün |
+| Umzug mit `review-<k>.md` und `review-<k>/` (UD8) | je Szenario alle Umbenennungen, Saves, Journal | 7 Szenarien | nach zwei Läufen = Lauf ohne Kill | grün |
+| Kodierauftrag (UD18): Arbeitsdatei, Dienststand, Kopie nach `.tmp-` neben dem Ziel, `fsync`, `os.replace`, State-Commit, Löschen von Rohdatei und Arbeitsdatei | 32 (12 write, 8 fsync, 5 create, 4 rename, 2 unlink, 1 mkdir) | Kill, torn, `OSError` ×3: 140 | Ziel alt oder neu vollständig, nie halb; Neustart: keine `ffmpeg-*.mp4`; Auftrag fertig wie ohne Kill; danach keine `.tmp-` in `data/` | 0 Befunde; an 2 Punkten (nach dem Commit: `fsync`, `unlink` der Rohdatei) bleibt eine unreferenzierte Rohdatei, siehe unten |
+| Kodierauftrag, echter SIGKILL | 3 Phasen | während `ffmpeg` schreibt (Ersatz schreibt halb und hängt), während der Kopie, nach `os.replace` | Neustart und nächster Sync = Referenz | grün |
+| Aufräumen `.tmp-<8 hex>` (UD20) und Arbeitsreste | Einzelfälle | Muster, Symlink, Ordner, Großbuchstaben, 9 Hex, Endung, `.stignore`, `OSError` | nur reguläre Dateien mit genau dem Muster | grün |
+
+### Docker-Abnahme
+
+Auf `a3901ff` mit einem Wegwerf-Harness (`.local/agents/scratch/user-decisions/docker_acceptance.py`, nicht
+versioniert): `git clone --no-hardlinks` in `/tmp`, eigenes Compose-Projekt `upbudaccept<hex>`, Wegwerf-Tags für
+jedes gebaute Image (Abbruch, falls ein Dienst ein Produktions-Tag nutzen würde), nur projekteigene Volumes, kein
+Bind-Mount, `sync` mit `network_mode: none`, synthetische `.env` und Eingaben. Ergebnis: **32 passed, 0 failed**
+(Lauf `upbudaccept56436512`); danach 0 Container, 0 Volumes, 0 Images des Projekts übrig.
+
+- Build aller fünf Dienst-Images mit Wegwerf-Tags: Exit 0.
+- `docker compose config`: 0 Treffer für `submissions`, die zwei alten Auswahlvariablen aus D77, `SYNC_DRY_RUN`,
+  `VIDEO_MAX_MIB`; Volumes genau `data`, `logs`, `state`.
+- `initialize-storage` mit drei frischen Volumes: Exit 0, genau drei Volumes.
+- `docker run --rm <sync-Image> --help`: Exit 0, ohne `--dry-run` und ohne `submissions`.
+- Wurzel mit `submissions/` und altem Abgabe-Wurzelordner (je Dateien, schreibgeschützter Ordner, Symlink; zwei
+  zusätzliche Projekt-Volumes): Sync-Lauf Exit 1 (Netz gesperrt, erwartet), kein Exit 4; alle 12 Einträge mit Namen,
+  Modus, mtime und Bytes unverändert.
+- `encode-videos` (Root-Dateisystem schreibgeschützt, getrennte Volumes `data` und `state`) kodiert einen
+  synthetischen 120-s-Auftrag: die Deskriptoren des laufenden `ffmpeg` unter der Wurzel zeigen nur auf
+  `state/encoding-work/ffmpeg-*.mp4` und die Rohdatei, nie auf `data/`; Übernahme nach `data/` (≈ 25 MB); danach keine
+  Arbeitsdatei und keine `.tmp-` mehr.
+- `docker kill` während `ffmpeg` schreibt: die Arbeitsdatei bleibt liegen; nach `up -d` ist sie weg, der Auftrag wird
+  fertig.
+- `docker kill` während der Übernahme (Testhaken im echten Dienstcode pausiert nach dem ersten Stück in
+  `.tmp-<8 hex>`): nach dem Neustart ist der Auftrag fertig, keine Arbeitsdatei; die `.tmp-` liegt bis zum nächsten
+  Sync in `data/`; der nächste Sync entfernt sie (`step=temp_cleanup`, `count` 1), 0 Netzantworten.
+
+Ein erster Lauf (`upbudaccept197bc0fd`) hatte 4 FAIL durch Fehler im Harness (Sonde in einem fremden Container sah
+die Prozesse von `encode-videos` nicht; falsche erwartete Eintragszahl 10 statt 12); nach der Korrektur der zweite
+Lauf wie oben.
+
+### Abweichungen und Ausformungen
+
+- **D160 (Root-Annahme, vom Nutzer bestätigt 2026-11-06):** Ein neu geladenes Review erhält `sha256` erst, wenn alle genannten Dateien
+  bestätigt sind und `review-<k>/` aufgeräumt ist; bis dahin gilt es als geändert, und der nächste Lauf lädt es neu
+  (ein weiterer `attempt_reviewed` je Lauf, solange ein Download scheitert). Sonst würde eine gescheiterte Datei nie
+  nachgeholt. Deckt auch Abbruch und Fehler zwischen Schreiben und Aufräumen ab.
+- **Symlink am Pfad eines Review-Dateieintrags (UD7, F7):** Der Plan erwartet „Eintrag entfällt, `not_regular`“. Ein
+  Symlink an einem verfolgten Pfad stoppt aber schon vorher alle Downloads des Kurses (bestehende Regel: Symlinks
+  in verfolgten Pfaden sind `path_invalid`, `media/sync.py` `_index`). Folge: Nichts wird verfolgt oder gelöscht,
+  Ziel unberührt, der Eintrag bleibt, der Kurs ist unvollständig, bis der Nutzer den Link entfernt. Für einen
+  Ordner am Pfad gilt die Planregel (Eintrag entfällt, `not_regular`). Der Test hält beides fest.
+- **Umbenannter Test:** Ein Review wird nicht neu geladen, nur weil der Test umbenannt wurde (kein Auslöser nach
+  D155); die Überschrift von `review-<k>.md` behält den Namen des letzten Ladens. README nennt das.
+- **`state_full` nach `ffmpeg`:** gilt für jedes `ffmpeg_error` bei weniger als 256 MiB frei, auch für eine
+  ungültige Ausgabe mit Exit 0 (gleicher Fehlercode, eine abgeschnittene Ausgabe bei vollem Platz ist dort
+  wahrscheinlich). Plan: „Exit ≠ 0“.
+- **`temp_cleanup`** wird nur bei `count > 0` geloggt. **`state_full`** loggt als `step=job_retry`.
+- **Katalog und F-Bericht in spec §7.3** änderten sich in den Schritten 4, 6, 7 und 8 statt in Schritt 9, weil EC4
+  sie gegen den Code prüft. Zahl im Titel 129 → 124.
+- **Tests in eigenen Dateien:** Kill-Matrizen in `test_review_media_kills.py` (wie geplant) und
+  `services/encode-videos/tests/test_work_file_kills.py` (Plan: in `test_encoding_service.py`); `test_memfd.py` ist
+  durch `packages/core/tests/media/test_work_file.py` ersetzt. Der Test-Server setzt `Date` jetzt über
+  `Testserver.date` (eigene Route gewinnt); `PandaScenario` kennt `activity_dates`, `grade_cells` und `feedback`; der
+  Ersatz-`ffmpeg` kennt den Modus `halb` und `running()`.
+- **Golden** `storage-readability.json` mit `GOLDEN_WRITE=1` neu geschrieben (UD16): `submissions` weg,
+  `review-1/skizze.png` und die Review-Felder dazu, sonst unverändert.
+- **`english_words.toml`:** neue englische Wörter in einer eigenen Zeile am Ende der Liste (Konflikt mit
+  `perf/secret-check-speed` löst der Root bei der Integration).
+- **Gefundene Fehler außerhalb des Pakets** (in `.local/agents/bugs.md`): (1) „Schließt:“ auf der Kursseite wird nie
+  erkannt (`casefold()` macht aus ß ss; `review_phase` liest das Label deshalb mit `lower()`, die Integrationstests
+  nutzen „Geschlossen:“); (2) eine Rohdatei bleibt unreferenziert liegen, wenn der Kodierdienst nach dem
+  State-Commit und vor dem Löschen der Rohdatei stirbt (besteht seit Medien-zweistufig; die Matrix prüft, dass es nur
+  diese zwei Punkte sind).
+
+### Annahmen und Bestätigung
+
+D155 (i)–(iv), D156 (a) und (b), D158 (Lesart), D159 (a)–(d) jeweils Option A aus §12 und D160: vom Nutzer bestätigt
+(2026-11-06, Zitat: „I approve your suggestions.“; gezeigt waren die Vorschläge, sie wie umgesetzt zu behalten, D159
+(d) in der Fassung nach UD-R1). decisions.md D155, D156, D158, D159 und D160 stehen auf „entschieden (Nutzer
+2026-11-06)“, spec, request-policy, README und §12 sind nachgezogen. D157 war schon entschieden. Weiter provisorisch:
+D154 (5) (altes Mount-Ziel `/srv/upb-sync/submissions` wirkungslos statt Exit 4) und, neu nach Code-Review
+Runde 2, D159 (7) als Quarantäne; der Nutzer entschied es nach Runde 3 anders (2026-11-06, löschen, siehe
+Review-Runden).
+
+### Nutzerentscheidungen
+
+D153–D159 (2026-11-05). Keine neue Rückfrage während der Umsetzung.
+
+### Live-Check und Aufräumen durch den Nutzer
+
+L1′, L2′, L3 und das Aufräumen der Volumes `upb-sync_submissions` (und des alten Abgabe-Volumes aus D130) stehen im
+README („Test-Reviews und eigene Abgaben“, „Aufräumen nach dem Update“). Der erste Lauf nach dem Update lädt jedes
+vorhandene Review einmal (R3).
+
+### Integration von `main`
+
+`main` 2b63202 per `git merge --no-ff` in den Branch (`d40a89f`, `chore(user-decisions): merge main into
+feat/user-decisions`): `secret-check-speed` (080a7c9: `register.py`, Tests, `english_words.toml`),
+`operator-config-spec` (2013a1c, nur Doku, D170–D176) und `download-passes-spec` (2b63202, nur Doku, D180–D182).
+Konflikte: `scripts/dev/english_words.toml` (beide Wortlisten behalten, das doppelte „margin“ einmal) und
+`docs/decisions.md` (D160 vor D170–D176 und D180–D182, D160 einmalig); `docs/spec.md` ohne Konflikt. `main` änderte
+keine Compose- oder Docker-Datei, daher keine neue Docker-Abnahme. Nach der Integration (Baum von `d40a89f`): volle
+Suite **3597 passed in 584 s** (vorher 3419 in 801 s; die schnellere Secret-Prüfung verkürzt vor allem die
+Kill-Matrizen), `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde, `uv lock --offline --check` ohne
+Änderung. `git merge-base --is-ancestor main feat/user-decisions` gilt.
+
+### Review-Runden
+
+**Runde 1 (Codex, 2026-11-06): „nicht freigabefähig“**, Befunde in `.local/agents/reviews/user-decisions-r1.json`
+(Request-Sicherheit, Regel P12 → P7 und Secret-Schutz als tragfähig beurteilt). Alle drei Befunde test-first
+behoben:
+
+| Befund | Schwere | Rot (vor der Änderung) | Behebung | Grün |
+|---|---|---|---|---|
+| UD-R1: Aufräumen löscht jede `.tmp-<8 hex>` in `data/` nur nach dem Namen, auch eine Datei des Nutzers (Codex: `removed=1`) | high | `test_storage.py` `-k 'ud_r1 or ud20'`: 6 failed | Journal `state/temp-journal/`: je Temp-Datei in `data/` ein Eintrag mit Temp- und Zielpfad (vor dem Anlegen, `O_EXCL`, `fsync` von Datei und Ordner), danach Gerät und Inode; Eintrag weg nach Umbenennen bzw. Abbruch. Das Aufräumen entfernt nur die eingetragene Temp-Datei mit dem eingetragenen Inode, solange das Ziel diesen Inode nicht trägt (sonst ist die Umbenennung geschehen und der Eintrag nur veraltet), ohne Inode-Zeile nur eine leere Datei (Kill zwischen Anlegen und Inode-Eintrag), sonst nichts; ein Name ohne Eintrag wird nie berührt. Zusätzlich: `write_stream` wählt einen freien Namen und entfernt im Fehlerfall nur eine selbst angelegte Temp-Datei (vorher hätte `open(…, "xb")` mit `FileExistsError` eine gleichnamige Datei des Nutzers gelöscht). D159 (7), spec §5.2, README nachgetragen | 43 passed |
+| UD-R2: Speichern nach dem Neuladen nutzt `phase_at()` statt der monotonen Regel; `after_close` fällt zurück, ein bekannter Schließtermin geht verloren | medium | `test_review_phase.py`, `test_run_panda.py` `-k ud_r2`: 2 failed (`ImportError`, `KeyError: 'close'`) | `review_phase.stored_phase()`: dieselbe Regel wie `current_phase()`; fehlt der Termin in diesem Lauf, bleibt der gespeicherte | 140 passed (panda Phase, Lauf, Reviews) |
+| UD-R3: `ENOSPC` beim Öffnen der Arbeitsdatei nach der Versuchsmarke und außerhalb der Fehlerbehandlung; der nächste Tick zählt `encoding_crash` nach D63 | medium | `test_encoding_service.py` `-k ud_r3`: 2 failed (`OSError` aus `tick`) | Arbeitsdatei vor der Versuchsmarke öffnen; ein Fehler ist wie `state_full` (Abstand, keine D63-Zählung, nie verwerfen), `comparison=state_full` bei ENOSPC/EDQUOT, sonst `work_file` | 2 passed (drei Fehlschläge und ein Neustart verwerfen nicht) |
+
+**Fehlerinjektion nach Runde 1:** Das Injektionsmodell zählt jetzt auch `os.ftruncate` in `ffmpeg_stream` und die
+Journalschritte. Review-Medien: 158 Punkte (50 write, 49 fsync, 28 create, 18 rename, 12 unlink, 1 rmdir), 682 Fälle;
+Kodierauftrag: 41 Punkte (14 write, 11 fsync, 7 create, 4 rename, 3 unlink, 1 mkdir, 1 truncate), 178 Fälle; neu ein
+Schreibvorgang nach `data/` für sich (alle Punkte, torn, EACCES/ENOSPC/EIO) mit einer gleichnamigen Datei des
+Nutzers daneben: danach alte oder neue Fassung, kein Rest, kein Journal-Eintrag, Nutzerdatei bytegleich. Alle ohne
+Befund; die beiden bekannten Punkte der unreferenzierten Rohdatei (bugs.md) bleiben. **Grenze des Modells:** Die
+Schreibzugriffe des `ffmpeg`-Kindprozesses sind keine einzelnen Punkte (dafür der echte SIGKILL während `ffmpeg`
+schreibt), `shutil.rmtree` ist ein Punkt (die Review-Medien benutzen es nie, `delete_file` löscht nur reguläre
+Dateien).
+
+**Nach Runde 1** (Commits `67f76f9` fix, `9468991` docs) wurde `main` 0e80fad (`json-surrogate-check`: `register.py`,
+Secret-Tests, `sources/panda/session.py`) per `git merge --no-ff` integriert (`6a86e50`, ohne Konflikt; `session.py`
+mit `note_reply` sauber zusammengeführt). Auf dem Baum von `6a86e50`: volle Suite **3678 passed in 668 s** (parallel zur
+Docker-Abnahme gelaufen), `rename_to_english.py check` 0, `check-contracts` 0, `uv lock --offline --check` ohne
+Änderung. Weil UD-R1 das Schreiben nach `data/` im Image ändert, lief die Docker-Abnahme erneut (Harness wie oben,
+Projekt `upbudacceptb8451f5c`): **32 passed, 0 failed**, darunter Kill während der Übernahme → der nächste Sync
+entfernt die journalisierte `.tmp-` (`temp_cleanup` count 1); danach keine Projektreste.
+`git merge-base --is-ancestor main feat/user-decisions` gilt.
+
+**Runde 2 (Codex, 2026-11-06): „nicht freigabefähig“**, Befunde in `.local/agents/reviews/user-decisions-r2.json`;
+UD-R2 und UD-R3 als behoben bestätigt. Behoben test-first in `7f80e97` (Code) und `3b5e96d` (Doku):
+
+| Befund | Schwere | Rot (vor der Änderung) | Behebung | Grün |
+|---|---|---|---|---|
+| UD-R1 (weiter offen): Gerät und Inode sind kein Eigentumsnachweis; Codex legte an einem eingetragenen Pfad eine Nutzerdatei an, das Dateisystem vergab den Inode neu, das Aufräumen löschte sie; ebenso eine leere Nutzerdatei ohne Inode-Zeile | high | `test_storage.py` `-k 'ud_r1 or ud_r5 or ud20'`: 15 failed, 3 passed (u. a. Codex-Repro, leere Datei, EXDEV-Kopie, Quarantäne-Kill-Matrix) | Kein Löschen mehr: Was an einem eingetragenen Pfad liegt, verschiebt der Sync nach `state/temp-quarantine/` (Umbenennen; zwischen den Volumes Kopie, `fsync`, dann Löschen der Quelle, `comparison=copied`), mit Notiz `<name>.path`; Warnung `temp_quarantine` mit `count`; aus der Quarantäne löscht kein Dienst. Journal-Einträge sind nur noch eine Zeile (Temp-Pfad). D159 (7) mit Optionen (a) Quarantäne (umgesetzt), (b) Löschen mit Inode-Nachweis (verworfen), (c) nie aufräumen, als provisorische Root-Annahme; README nennt das Restrisiko und wie der Operator die Quarantäne ansieht, zurückholt und leert. 128-Bit-Namen: nicht umgesetzt (die Quarantäne zerstört nichts; das Format `.tmp-<8 hex>` steht in spec, README und `.stignore`-Empfehlung) | `test_storage.py` 55 passed |
+| UD-R4: Versuchsmarke, ihr Speichern und `job_start` vor dem schützenden `try/finally`; ENOSPC beim Speichern ließ Arbeitsdatei und Deskriptor zurück | medium | `test_encoding_service.py` `-k ud_r4`: 1 failed (Arbeitsdatei bleibt) | Marke, Speichern und Logzeile innerhalb des `try/finally`, das die Arbeitsdatei immer schließt und entfernt | `services/encode-videos/tests` 125 passed |
+| UD-R5: Ziffern von Gerät und Inode ohne Längengrenze außerhalb der Fehlerbehandlung (5000 Ziffern → `ValueError`) | medium | in der UD-R1-Rotzahl enthalten (8 Fälle `test_invalid_journal_entries_touch_no_file_ud_r5`) | Eintrag begrenzt (8192 Bytes) und streng gelesen (genau eine Zeile UTF-8, Pfad unter `data/` mit Namen `.tmp-<8 hex>`); ein zerrissener, kaputter oder fremder Eintrag fasst keine Datei an und geht mit Warnung `comparison=journal_invalid` | wie UD-R1 |
+
+**Fehlerinjektion nach Runde 2:** Review-Medien 149 Punkte (47 write, 46 fsync, 25 create, 18 rename, 12 unlink, 1
+rmdir), 643 Fälle; Kodierauftrag 38 Punkte (13 write, 10 fsync, 6 create, 4 rename, 3 unlink, 1 mkdir, 1 truncate), 165
+Fälle; ein Schreibvorgang nach `data/` mit Nutzerdatei daneben 11 Punkte, 47 Fälle (in der Quarantäne nur Bytes des
+eigenen Schreibens); das Verschieben in die Quarantäne selbst 7 Punkte (Umbenennen) bzw. 12 Punkte (EXDEV-Kopie), 28
+bzw. 48 Fälle (nach einem zweiten Aufräumen kein Rest in `data/`, kein Eintrag, die Bytes mindestens einmal vollständig in
+der Quarantäne, Nutzerdatei unberührt). Alle ohne Befund.
+
+**Abnahme nach Runde 2** (Baum von `7f80e97`, Doku `3b5e96d`): volle Suite **3691 passed in 650 s**,
+`rename_to_english.py check` 0, `check-contracts` 0, `uv lock --offline --check` ohne Änderung. Docker-Abnahme erneut,
+weil sich das Aufräumen geändert hat (Projekt `upbudacceptdcebc5da`, Commit `3b5e96d`): **33 passed, 0 failed**, neu
+geprüft: Warnung `temp_quarantine` count 1 mit `comparison=copied` (getrennte Volumes `data` und `state`), die
+verschobene Datei samt Notiz liegt in der Quarantäne, das Journal ist leer; danach keine Projektreste.
+
+**Runde 3 (Codex, 2026-11-06):** UD-R1 bis UD-R5 als behoben bestätigt; zwei neue Verlustwege in der Quarantäne:
+UD-R6 (medium, `os.rename` in die Quarantäne ersetzt eine vorhandene Datei ohne Notiz) und UD-R7 (high, auf dem
+EXDEV-Weg wird nach der Kopie der Quellpfad gelöscht; hat ein fremder Schreiber die Datei dazwischen ersetzt, geht die
+neue Datei verloren), dazu unbegrenzt wachsende Teilkopien. Eine test-first begonnene Behebung (Übernahme per Umbenennen
+in `data/` auf einen eingetragenen Namen, `rename_noreplace`, `.partial`) war grün (Suite 3695 passed), wurde aber nicht
+committet und verworfen, weil der Nutzer die Richtung änderte.
+
+**Nutzerentscheidung D159 (7) (2026-11-06):** „Ich verstehe das Problem nicht? Temp files können gelöscht werden, weil
+wir es ja einfach noch mal syncen können.“ Damit entfällt die Quarantäne: Zu Beginn jedes Laufs löscht der Sync die
+reguläre Datei an jedem eingetragenen Pfad, nie einen Ordner, nie über einen Symlink; was keinen Eintrag hat, bleibt.
+Behalten: das Journal (nur eingetragene Pfade), das begrenzte und strenge Lesen der Einträge (UD-R5) und der Schutz der
+Arbeitsdatei (UD-R4). UD-R6 und UD-R7 sind gegenstandslos, weil es kein Umbenennen in die Quarantäne und keine
+EXDEV-Kopie mehr gibt. Restrisiko, vom Nutzer angenommen: Liegt nach einem Abbruch genau an einem eingetragenen, zufällig
+gewählten Temp-Pfad eine Datei des Nutzers, wird sie mitgelöscht (eigener Test
+`test_user_file_at_exactly_a_journaled_path_is_deleted_accepted_residual_d159_7`). decisions.md D159 (7) mit Zitat,
+Optionen (a) Quarantäne (vom Nutzer verworfen) und (b) Löschen (gewählt) und Status „entschieden (Nutzer 2026-11-06)“;
+README, spec §5.2 und §12 nachgezogen, die Quarantäne-Abschnitte entfernt.
+
+| Schritt | Rot (vor der Änderung, Baum `f107745` mit Quarantäne) | Grün |
+|---|---|---|
+| Aufräumen löscht statt verschiebt (`a4a20b6`) | `test_storage.py`: 20 failed, 37 passed (Methode `remove_temp_leftovers`, Löschen, nur reguläre Dateien, Symlink-Ordner, UD-R5-Fälle mit neuer Logzeile, Kill-Matrizen) | `test_storage.py`, `test_cli.py`, Kodier-Kill-Datei: 141 passed |
+
+**Fehlerinjektion nach Runde 3:** Schreibvorgang nach `data/` mit Nutzerdatei daneben 11 Punkte, 47 Fälle; das Aufräumen
+selbst 2 Punkte (Löschen der Datei, Löschen des Eintrags), Kill und EACCES/ENOSPC/EIO, 8 Fälle; Review-Medien 149 Punkte,
+643 Fälle; Kodierauftrag 38 Punkte, 165 Fälle. Alle ohne Befund.
+
+**Abnahme nach Runde 3** (Baum von `e6b93f0`): volle Suite **3693 passed in 609 s**, `rename_to_english.py check` 0,
+`check-contracts` 0, `uv lock --offline --check` ohne Änderung. Docker-Abnahme (Projekt `upbudaccept0c49c91f`, Commit
+`e6b93f0`): **33 passed, 0 failed**; Kill während der Übernahme → der nächste Sync löscht die eingetragene `.tmp-`
+(`temp_cleanup` count 1), Journal leer, keine Quarantäne; danach keine Projektreste.
+
+Runde 4: ausstehend.

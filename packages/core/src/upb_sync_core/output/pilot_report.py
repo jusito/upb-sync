@@ -159,9 +159,11 @@ def evaluate(path: Path | None, *, source: str, course: int | None = None, run: 
                     if z.get('step') == 'run_start':
                         if start is not None or z.get('source') != source or z.get('ids', []) != report['ids']:
                             raise ValueError
-                        if z.get('comparison') not in ('dry_run', 'writing'):
+                        # Logs before D158: `writing` is ignored; a dry run wrote nothing and is no evidence
+                        if z.get('comparison') == 'dry_run':
+                            error.add(ErrorCode.LOG_FIELD_INADMISSIBLE.value)
+                        elif z.get('comparison', 'writing') != 'writing':
                             raise ValueError
-                        report['mode'] = z['comparison']
                         for key in ('version', 'commit'):  # plan ops-diagnostics §4.2 (D65)
                             if key in z:
                                 report[key] = z[key]

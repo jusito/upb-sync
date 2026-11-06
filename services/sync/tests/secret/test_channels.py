@@ -31,7 +31,7 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     all = [user, user_password, cookie, logintoken, sesskey, paul_session, special]
 
     root = tmp_path / "panda"
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (root / name).mkdir(parents=True)
     credentials = tmp_path / "secret" / "uni_credentials"
     credentials.parent.mkdir()

@@ -116,7 +116,7 @@ class Project:
 def base_env(**overrides) -> list[str]:
     values = {"IMT_USER": encode("synthetic-user-" + secrets.token_hex(3)),
               "IMT_PASS": encode("synthetic-pass-" + secrets.token_hex(6)),
-              "SYNC_SOURCE": "uni-web", "PANDA_COURSE": "", "SYNC_DRY_RUN": "false", "VIDEO_MAX_MIB": "2048",
+              "SYNC_SOURCE": "uni-web", "PANDA_COURSE": "",
               "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000", "SYNC_GID": "1000"}
     values.update(overrides)
     return [f"{k}={v}" for k, v in values.items() if v is not None]
@@ -290,8 +290,7 @@ def seed_payload() -> dict:
     manifest = {"courses": {"72243": {"path": "data/WS2026-27/Krypto Grundlagen", "semester": "WS2026-27",
                                       "shortname": "L.1", "fullname": "Krypto Grundlagen",
                                       "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
-                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}, "submissions": {},
-                "submission_courses": {}}
+                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}}
     course = [
         event(1, "Übung 1, Abgabe", {"kind": "time-point", "start": "2026-11-20T23:59:00+01:00"}),
         event(2, "Vorlesung", {"kind": "time-point", "start": "2026-11-23T10:00:00+01:00",

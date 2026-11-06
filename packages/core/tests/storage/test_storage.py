@@ -8,7 +8,7 @@ import secrets
 
 import pytest
 
-from upb_sync_core.storage.storage import Storage, SubmissionsProtected, PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import Storage, PathInvalid, SecretInOutput
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import MAX_PENDING, SecretInStream, SecretRegister
@@ -21,7 +21,7 @@ def register():
 
 @pytest.fixture
 def root(tmp_path):
-    for name in ("data", "submissions", "state", "logs"):
+    for name in ("data", "state", "logs"):
         (tmp_path / name).mkdir()
     return tmp_path
 
@@ -36,17 +36,6 @@ def log(root, register):
 @pytest.fixture
 def storage(root, register, log):
     return Storage(root, register, log)
-
-
-def _tree(path):
-    h = hashlib.sha256()
-    for root, dir, files in sorted(os.walk(path)):
-        dir.sort()
-        h.update(os.path.relpath(root, path).encode())
-        for d in sorted(files):
-            h.update(d.encode())
-            h.update((os.path.join(root, d) and open(os.path.join(root, d), "rb").read()))
-    return h.hexdigest()
 
 
 def _no_temp(root):
@@ -179,57 +168,15 @@ def test_rename_moves_and_never_replaces(storage, root, monkeypatch):
 
 
 def test_rename_and_mkdir_not_outside_data_and_state(storage, root):
-    (root / "submissions" / "a").mkdir()
-    with pytest.raises(SubmissionsProtected):
+    (root / "submissions" / "a").mkdir(parents=True)
+    with pytest.raises(PathInvalid):
         storage.move(root / "submissions" / "a", root / "submissions" / "b")
-    with pytest.raises(SubmissionsProtected):
+    with pytest.raises(PathInvalid):
         storage.move(root / "data" / "x", root / "submissions" / "x")
-    with pytest.raises(SubmissionsProtected):
+    with pytest.raises(PathInvalid):
         storage.create_folder(root / "submissions" / "x")
     with pytest.raises(PathInvalid):
         storage.create_folder(root / "logs" / "x")
-
-
-def test_submission_dir_and_protection(storage, root):
-    """RD22: below submissions/ only `mkdir`; everything else raises SubmissionsProtected."""
-    submissions = root / "submissions"
-    dir = submissions / "WS2026-27" / "Analysis" / "Blatt 1"
-    assert storage.submission_dir(dir) == dir
-    assert dir.is_dir()
-    (dir / "meine_loesung.pdf").write_bytes(b"eigene Arbeit")  # by the user
-    before = _tree(submissions)
-    assert storage.submission_dir(dir) == dir
-    for attempt in (
-        lambda: storage.write(dir / "meine_loesung.pdf", b"x"),
-        lambda: storage.write(dir / "neu.txt", b"x"),
-        lambda: storage.write_stream(dir / "neu.bin", iter([b"x"])),
-        lambda: storage.delete(dir / "meine_loesung.pdf"),
-        lambda: storage.delete(dir),
-        lambda: storage.move(dir, submissions / "WS2026-27" / "Analysis" / "Umbenannt"),
-        lambda: storage.move(dir / "meine_loesung.pdf", root / "data" / "x.pdf"),
-    ):
-        with pytest.raises(SubmissionsProtected):
-            attempt()
-    assert _tree(submissions) == before
-    with pytest.raises(PathInvalid):
-        storage.submission_dir(root / "data" / "x")
-    (submissions / "datei").write_bytes(b"x")
-    with pytest.raises(PathInvalid):
-        storage.submission_dir(submissions / "datei" / "unter")
-
-
-def test_dry_run_writes_nothing(root, register, log):
-    storage = Storage(root, register, log, dry_run=True)
-    storage.write(root / "data" / "k" / "a.txt", b"x")
-    storage.write_stream(root / "data" / "k" / "b.bin", iter([b"x"]))
-    (root / "data" / "alt").mkdir()
-    storage.move(root / "data" / "alt", root / "data" / "neu")
-    storage.create_folder(root / "data" / "m")
-    storage.submission_dir(root / "submissions" / "WS2026-27" / "K" / "A")
-    storage.delete(root / "data" / "alt")
-    assert [o for o, _ in storage.planned] == ["write", "write", "rename", "mkdir", "submission-dir", "delete"]
-    assert sorted(p.name for p in (root / "data").iterdir()) == ["alt"]
-    assert list((root / "submissions").iterdir()) == []
 
 
 def test_write_json_checks_values_before_the_serialization(storage, root, register):
@@ -364,3 +311,302 @@ def test_legacy_output_exception_and_unknown_diagnosis(comparison):
     assert exc.comparison is None
     assert exc.args == ()
     assert "synthetic-private" not in repr(exc)
+
+
+def test_no_write_path_below_submissions_ud12(storage, root):
+    """UD12 (D154): below <root>/submissions every write path is PathInvalid like any foreign path; the storage has no
+    submission operations any more."""
+    old = root / "submissions"
+    old.mkdir(exist_ok=True)
+    (old / "a").mkdir()
+    (old / "a" / "f.txt").write_bytes(b"x")
+    for call in (lambda: storage.put(old / "a" / "g.txt", b"y"), lambda: storage.put(old / "a" / "f.txt", None),
+                 lambda: storage.move(old / "a", old / "b"), lambda: storage.move(root / "data" / "x", old / "x"),
+                 lambda: storage.create_folder(old / "x"), lambda: storage.delete(old / "a"),
+                 lambda: storage.write(old / "w.txt", b"w"), lambda: storage.delete_file(old / "a" / "f.txt")):
+        with pytest.raises(PathInvalid):
+            call()
+    assert (old / "a" / "f.txt").read_bytes() == b"x" and sorted(p.name for p in old.iterdir()) == ["a"]
+    for name in ("submission_dir", "add_submission_copy", "remove_copy_leftovers"):
+        assert not hasattr(Storage, name)
+    import upb_sync_core.storage.storage as module
+    assert not hasattr(module, "SUBMISSIONS") and not hasattr(module, "SubmissionsProtected")
+
+
+# Leftovers `.tmp-<8 hex>` of write_stream in data/ (plan user-decisions §6b, D159 (7); UD20; code review rounds 1 to 3,
+# UD-R1, UD-R5): only journaled paths are touched; a journaled leftover is deleted (temp data is synced again, user
+# 2026-11-06), only a regular file, never a folder, never through a symlink.
+
+def _killed_write(storage, monkeypatch, destination, payload, point):
+    """A write_stream into data/ killed `before_rename` (temp file complete) or `after_temp_create` (temp file
+    empty); returns the temp files left."""
+    from helpers.kills import Injector, Killed, injected
+    storage.write(destination, payload)  # folders and journal folder exist: the counted run equals the killed one
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        storage.write(destination, payload)
+    kinds = counter.kinds
+    if point == "before_rename":
+        at = kinds.index("rename") + 1
+    else:
+        at = [i for i, k in enumerate(kinds) if k == "create"][1] + 2
+    destination.unlink()
+    before = {p.name for p in destination.parent.iterdir()}
+    injector = Injector(at)
+    with monkeypatch.context() as m, injected(m, injector):
+        with pytest.raises(Killed):
+            storage.write(destination, payload)
+    return [p for p in destination.parent.iterdir() if p.name.startswith(".tmp-") and p.name not in before]
+
+
+def _journal(root):
+    folder = root / "state" / "temp-journal"
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def _lines(log_path, step):
+    import json
+    return [json.loads(z) for z in log_path.read_text().splitlines() if f'"step": "{step}"' in z]
+
+
+def test_user_look_alikes_are_never_touched_ud_r1(storage, root, tmp_path):
+    """UD-R1: a file of the user named exactly `.tmp-<8 hex>` has no journal entry and stays, like every other
+    look-alike, a symlink and a folder of that name; `data/.stignore` stays."""
+    folder = root / "data" / "WS2026-27" / "Kurs" / "01 Abschnitt"
+    folder.mkdir(parents=True)
+    keep = {".tmp-0123abcd": b"Nutzerdatei", ".tmp-move-1": b"m", ".tmp-abc": b"a", "x.tmp-0123abcd": b"x",
+            ".tmp-0123ABCD": b"G", ".tmp-0123abcde": b"9", ".tmp-0123abcd.pdf": b"p"}
+    for name, payload in keep.items():
+        (folder / name).write_bytes(payload)
+    (root / "data" / ".tmp-fedcba98").write_bytes(b"")
+    (folder / ".tmp-11111111").mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"Ziel")
+    (folder / ".tmp-22222222").symlink_to(outside)
+    (root / "data" / ".stignore").write_bytes(b"(?d).tmp-*\n")
+    assert storage.remove_temp_leftovers() == 0
+    assert {n: (folder / n).read_bytes() for n in keep} == keep
+    assert (root / "data" / ".tmp-fedcba98").exists() and (folder / ".tmp-11111111").is_dir()
+    assert (folder / ".tmp-22222222").is_symlink() and outside.read_bytes() == b"Ziel"
+    assert (root / "data" / ".stignore").read_bytes() == b"(?d).tmp-*\n"
+    assert not (root / "state" / "temp-quarantine").exists()
+
+
+def test_journaled_leftover_is_deleted_beside_a_user_look_alike_d159_7(storage, root, monkeypatch, log):
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (folder / ".tmp-0123abcd").write_bytes(b"Nutzerdatei")
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    assert storage.remove_temp_leftovers() == 1
+    assert not left.exists() and _journal(root) == [] and not (root / "state" / "temp-quarantine").exists()
+    assert (folder / ".tmp-0123abcd").read_bytes() == b"Nutzerdatei"
+    log.close()
+    (line,) = _lines(next((root / "logs").iterdir()), "temp_cleanup")
+    assert line["count"] == 1
+
+
+def test_user_file_at_exactly_a_journaled_path_is_deleted_accepted_residual_d159_7(storage, root, monkeypatch):
+    """The residual the user accepted (D159 (7), 2026-11-06): after a crash, a file created at exactly a journaled
+    random temp path is deleted with the leftover, even when the file system reuses the inode."""
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    left.unlink()
+    left.write_bytes(b"vom Nutzer")
+    assert storage.remove_temp_leftovers() == 1 and not left.exists() and _journal(root) == []
+
+
+def test_empty_leftover_without_content_is_deleted_d159_7(storage, root, monkeypatch):
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu", "after_temp_create")
+    assert left.stat().st_size == 0
+    assert storage.remove_temp_leftovers() == 1 and not left.exists() and _journal(root) == []
+
+
+@pytest.mark.parametrize("kind", ["folder", "symlink_file", "symlink_folder"])
+def test_only_regular_files_go_never_a_folder_never_through_a_symlink_d159_7(storage, root, monkeypatch, tmp_path, kind):
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    left.unlink()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x").write_bytes(b"Ziel")
+    if kind == "folder":
+        left.mkdir()
+        (left / "inhalt").write_bytes(b"i")
+    elif kind == "symlink_file":
+        left.symlink_to(outside / "x")
+    else:
+        left.symlink_to(outside)
+    assert storage.remove_temp_leftovers() == 0
+    assert os.path.lexists(left) and (outside / "x").read_bytes() == b"Ziel" and _journal(root) == []
+    if kind == "folder":
+        assert (left / "inhalt").read_bytes() == b"i"
+
+
+def test_symlinked_folder_on_the_journaled_path_is_never_followed_d159_7(storage, root, monkeypatch, tmp_path):
+    """A folder of the journaled path replaced by a symlink: the entry is rejected as invalid, nothing is followed."""
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / left.name).write_bytes(b"fremd")
+    moved = root / "data" / "Kurs-alt"
+    folder.rename(moved)
+    folder.symlink_to(elsewhere)
+    assert storage.remove_temp_leftovers() == 0
+    assert (elsewhere / left.name).read_bytes() == b"fremd" and (moved / left.name).exists()
+
+
+def test_stale_entry_after_the_rename_touches_nothing_else_d159_7(storage, root, monkeypatch):
+    """A kill after the rename, before the entry went: the temp path is free, the target holds the new version; the
+    cleanup only drops the entry."""
+    from helpers.kills import Injector, Killed, injected
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    storage.write(folder / "a.pdf", b"alt")
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        storage.write(folder / "a.pdf", b"neu" * 100)
+    with monkeypatch.context() as m, injected(m, Injector(counter.kinds.index("rename") + 2)):
+        with pytest.raises(Killed):
+            storage.write(folder / "a.pdf", b"neuer" * 100)
+    assert _journal(root)
+    assert storage.remove_temp_leftovers() == 0
+    assert (folder / "a.pdf").read_bytes() == b"neuer" * 100 and _journal(root) == []
+
+
+@pytest.mark.parametrize("text", [
+    "data/Kurs/.tmp-0123abcd",  # torn: no newline
+    "data/Kurs/.tmp-0123abcd\n" + "9" * 5000 + " " + "9" * 5000 + "\n",  # UD-R5: digits without limit
+    "../outside/.tmp-0123abcd\n", "data/Kurs/../Kurs/.tmp-0123abcd\n", "data/Kurs/Lösung.pdf\n",
+    "state/.tmp-0123abcd\n", "\x00\xff\n", "",
+], ids=["torn", "digits", "outside", "dotdot", "name", "state", "binary", "empty"])
+def test_invalid_journal_entries_touch_no_file_ud_r5(storage, root, text, log):
+    """UD-R5: a corrupt or foreign entry never touches a file and never raises; it goes with a warning."""
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    for name in (".tmp-0123abcd", "Lösung.pdf"):
+        (folder / name).write_bytes(b"Nutzer")
+    (root / "state" / ".tmp-0123abcd").write_bytes(b"Zustand")
+    journal = root / "state" / "temp-journal"
+    journal.mkdir()
+    (journal / "0123456789abcdef").write_bytes(text.encode("utf-8", "surrogateescape") if text != "\x00\xff\n"
+                                               else b"\x00\xff\n")
+    assert storage.remove_temp_leftovers() == 0
+    assert all((folder / n).read_bytes() == b"Nutzer" for n in (".tmp-0123abcd", "Lösung.pdf"))
+    assert (root / "state" / ".tmp-0123abcd").read_bytes() == b"Zustand"
+    assert _journal(root) == []
+    log.close()
+    assert [z.get("comparison") for z in _lines(next((root / "logs").iterdir()), "temp_cleanup")] == ["journal_invalid"]
+
+
+def test_temp_leftover_removal_error_is_a_warning_and_goes_on_ud20(storage, root, monkeypatch, log):
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    lefts = [*_killed_write(storage, monkeypatch, folder / "a.pdf", b"a" * 10, "before_rename"),
+             *_killed_write(storage, monkeypatch, folder / "b.pdf", b"b" * 10, "before_rename")]
+    assert len(lefts) == 2
+    from upb_sync_core.storage import storage as module
+    unlink = module.os.unlink
+
+    def failing(path, *a, **kw):
+        if str(path) == str(lefts[0]):
+            raise PermissionError(13, "denied")
+        return unlink(path, *a, **kw)
+
+    monkeypatch.setattr(module.os, "unlink", failing)
+    assert storage.remove_temp_leftovers() == 1
+    assert lefts[0].exists() and not lefts[1].exists()
+    assert len(_journal(root)) == 1  # the entry stays for the next run
+    monkeypatch.setattr(module.os, "unlink", unlink)
+    assert storage.remove_temp_leftovers() == 1 and _journal(root) == []
+
+
+def _fresh(tmp_path, name):
+    r = tmp_path / name
+    for d in ("data/Kurs", "state", "logs"):
+        (r / d).mkdir(parents=True)
+    (r / "data/Kurs/.tmp-0123abcd").write_bytes(b"Nutzerdatei")
+    reg = SecretRegister()
+    s = Storage(r, reg, Log.only_stderr(reg, strict=False, stderr=io.StringIO()))
+    s.write(r / "data/Kurs/a.pdf", b"alt")
+    return r, s
+
+
+def test_kill_and_error_at_every_point_of_a_data_write_then_cleanup_ud_r1(tmp_path, monkeypatch):
+    """Every mutating operation of a write into data/ (journal entry, temp file, fsync, rename, entry removal) is a
+    kill point, writes also torn, plus EACCES/ENOSPC/EIO: afterwards the target is the old or the new version, never
+    half; the cleanup leaves no temp file and no journal entry; the user's look-alike stays byte-identical."""
+    import errno
+    import shutil
+    from helpers.kills import Injector, Killed, injected
+
+    new = b"neu" * 50000
+    root0, s0 = _fresh(tmp_path, "count")
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        s0.write(root0 / "data/Kurs/a.pdf", new)
+    kinds = counter.kinds
+    assert {"create", "write", "fsync", "rename", "unlink"} <= set(kinds), kinds
+    cases = [(at, False, None) for at in range(1, len(kinds) + 1)]
+    cases += [(at, True, None) for at, k in enumerate(kinds, 1) if k == "write"]
+    cases += [(at, False, e) for e in (errno.EACCES, errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
+    failures = []
+    for at, torn, error in cases:
+        r, s = _fresh(tmp_path, f"c-{at}-{torn}-{error}")
+        with monkeypatch.context() as m, injected(m, Injector(at, torn=torn, error=error)):
+            try:
+                s.write(r / "data/Kurs/a.pdf", new)
+            except (Killed, OSError):
+                pass
+        if (r / "data/Kurs/a.pdf").read_bytes() not in (b"alt", new):
+            failures.append((at, torn, error, "half"))
+        s.remove_temp_leftovers()
+        names = sorted(p.name for p in (r / "data/Kurs").iterdir())
+        if names != [".tmp-0123abcd", "a.pdf"] or _journal(r):
+            failures.append((at, torn, error, kinds[at - 1], names, _journal(r)))
+        if (r / "data/Kurs/.tmp-0123abcd").read_bytes() != b"Nutzerdatei":
+            failures.append((at, torn, error, "user file"))
+        shutil.rmtree(r)
+    assert not failures, (kinds, failures)
+
+
+def test_kill_and_error_at_every_point_of_the_cleanup_d159_7(tmp_path, monkeypatch):
+    """The cleanup itself (delete the leftover, drop the entry) at every point, kill and EACCES/ENOSPC/EIO: a second
+    cleanup ends with no leftover and no entry; the target and the user's look-alike stay."""
+    import errno
+    import shutil
+    from helpers.kills import Injector, Killed, injected
+
+    def leftover(name):
+        r, s = _fresh(tmp_path, name)
+        _killed_write(s, monkeypatch, r / "data/Kurs/b.pdf", b"neu" * 1000, "before_rename")
+        return r, s
+
+    r0, s0 = leftover("count")
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        s0.remove_temp_leftovers()
+    kinds = counter.kinds
+    assert kinds == ["unlink", "unlink"], kinds
+    failures = []
+    for at, error in [(at, e) for e in (None, errno.EACCES, errno.ENOSPC, errno.EIO) for at in (1, 2)]:
+        r, s = leftover(f"m-{at}-{error}")
+        with monkeypatch.context() as m, injected(m, Injector(at, error=error)):
+            try:
+                s.remove_temp_leftovers()
+            except Killed:
+                pass
+        s.remove_temp_leftovers()
+        names = sorted(p.name for p in (r / "data/Kurs").iterdir())
+        if names != [".tmp-0123abcd", "a.pdf"] or _journal(r):
+            failures.append((at, error, names, _journal(r)))
+        if (r / "data/Kurs/.tmp-0123abcd").read_bytes() != b"Nutzerdatei" or \
+                (r / "data/Kurs/a.pdf").read_bytes() != b"alt":
+            failures.append((at, error, "touched"))
+        shutil.rmtree(r)
+    assert not failures, failures

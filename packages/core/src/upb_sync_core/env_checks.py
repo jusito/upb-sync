@@ -65,14 +65,6 @@ def panda_course(env):
     return None
 
 
-def sync_dry_run(env):
-    return None if env.get("SYNC_DRY_RUN", "false") in ("true", "false") else "must be true or false"
-
-
-def video_max_mib(env):
-    return None if _NUMBER.fullmatch(env.get("VIDEO_MAX_MIB", "2048")) else "must be a positive number"
-
-
 def video_preset(env):
     return None if env.get("VIDEO_PRESET", "") in ("", "veryslow", "medium") else "must be veryslow or medium"
 
@@ -87,13 +79,6 @@ def _id(name):
         if _NUMBER.fullmatch(value) is None or int(value) > 4294967294:
             return "must be a number from 1 to 4294967294"
         return None
-    check.__name__ = name.lower()
-    return check
-
-
-def _renamed(name, new):
-    def check(env):  # D77: recognized, never used; ends with D88
-        return f"is no longer read; use {new}" if env.get(name) else None
     check.__name__ = name.lower()
     return check
 
@@ -195,14 +180,10 @@ CHECKS: dict[str, Check] = {
     "IMT_PASS": imt_pass,
     "SYNC_SOURCE": sync_source,
     "PANDA_COURSE": panda_course,
-    "SYNC_DRY_RUN": sync_dry_run,
-    "VIDEO_MAX_MIB": video_max_mib,
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),
     "SYNC_GID": _id("SYNC_GID"),
-    "PANDA_QUELLE": _renamed("PANDA_QUELLE", "SYNC_SOURCE"),
-    "PANDA_KURS": _renamed("PANDA_KURS", "PANDA_COURSE"),
     "DAV_SERVER": dav_server,
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,

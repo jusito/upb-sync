@@ -48,7 +48,7 @@ def test_report_keys_match_evaluate(tmp_path):
     report = evaluate(full_evidence(tmp_path), source="panda", course=980011)
     assert report["complete"] is True
     spans = set(SPAN.findall(_block("**F-Bericht**", "\n\n")))
-    values = {"upb-sync-live-check", "not_measured", "dry_run", "writing", '{"complete": false, "errors": [...]}'}
+    values = {"upb-sync-live-check", "not_measured", '{"complete": false, "errors": [...]}'}
     optional = {"error"}  # areas[].error only for incomplete areas
     assert spans - values == _keys(report) | optional
 

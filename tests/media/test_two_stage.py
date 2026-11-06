@@ -30,8 +30,7 @@ def _sha(payload: bytes) -> str:
 
 @pytest.fixture
 def environment(net, tmp_path):
-    return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register,
-                    False)
+    return Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
 
 
 def route(net, url, payload, **kw):
@@ -248,25 +247,6 @@ def test_after_encoding_error_next_sync_reloads_and_queues(net, environment, cli
     assert len(load(environment.storage).encoding_jobs) == 1
     fake_ffmpeg.configure()
     assert encode_jobs(environment.storage).files == {dir / "Blatt 1.mp4"}
-
-
-def test_dry_run_no_raw_file_no_job_state_byte_identical(net, environment, clips):
-    """M17: planned download/encode, nothing else."""
-    (environment.storage.root / "state").mkdir()
-    (environment.storage.root / "state/.storage.lock").write_bytes(b"")
-    route(net, P7_URL, clips["aac"].read_bytes())
-    vimp_page(net, clips["aac"].read_bytes())
-    youtube_replay(net, clips)
-    environment.dry_run = environment.storage.dry_run = True
-    dir = environment.storage.root / "data/kurs"
-    before = {p.name: p.read_bytes() for p in (environment.storage.root / "state").iterdir()}
-    r = process([MediaLink(Kind.VIDEO, P7_URL, 1, dir), MediaLink(Kind.VIMP, V1_URL, 1, dir / "v", 106),
-                    MediaLink(Kind.YOUTUBE, YT_LINK, 1, dir)], environment)
-    assert r.complete
-    assert {p.name: p.read_bytes() for p in (environment.storage.root / "state").iterdir()} == before
-    assert not (environment.storage.root / "data").exists()
-    kinds = [a for a, _ in environment.storage.planned]
-    assert kinds.count("download") == 3 and kinds.count("encode") == 3
 
 
 def test_integrity_is_over_job_and_service_restored(net, environment, clips, fake_ffmpeg):

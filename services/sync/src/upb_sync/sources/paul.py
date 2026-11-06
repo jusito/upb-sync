@@ -170,5 +170,5 @@ class PaulSource:
             return [Area('paul:login',AreaStatus.INCOMPLETE,exc.error)]
         plan=prepare_paul(environment,unparsed,now=now)
         areas=write_paul(environment,plan,state,complete=plan.complete)
-        if not environment.storage.dry_run:state_module.save(environment.storage,state)
+        state_module.save(environment.storage,state)
         return areas

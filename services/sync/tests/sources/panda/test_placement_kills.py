@@ -151,7 +151,7 @@ def events(monkeypatch, u, kill_at):
 
 
 def root_for(u, path):
-    for name in ('data', 'submissions', 'state'):
+    for name in ('data', 'state'):
         (path / name).mkdir(parents=True)
     return replace(u, storage=Storage(path, u.register, u.log))
 
@@ -185,5 +185,76 @@ def test_hard_kill_at_every_placement_point_ends_like_no_kill(panda, monkeypatch
             continue
         got = picture(v)
         if got != expected:
+            failures.append((k, points[k - 1], 'layout'))
+    assert not failures, (scenario, len(points), failures)
+
+
+def prepare_with_reviews(u, before):
+    """`prepare`, and per activity a `review-1.md` with a manifest entry and `review-1/bild.png` with a state entry
+    (plan user-decisions §5.3, UD8)."""
+    prepare(u, before)
+    state = status_module.load(u.storage)
+    root = u.storage.root
+    for n, (key, entry) in enumerate(sorted(state.manifest['activities'].items()), 1):
+        folder = root / entry['path']
+        (folder / 'review-1.md').write_bytes(f'Review {key}'.encode())
+        (folder / 'review-1').mkdir()
+        payload = f'Bild {key}'.encode()
+        (folder / 'review-1' / 'bild.png').write_bytes(payload)
+        state.manifest['reviews'][str(990000 + n)] = {'course': COURSE.id, 'cmid': int(key), 'number': 1,
+                                                       'path': f"{entry['path']}/review-1.md"}
+        state.files.append(FileEntry(f'/pluginfile.php/9/question/questiontext/1/1/{key}/bild.png', None,
+                                     len(payload), None, hashlib.sha256(payload).hexdigest(),
+                                     f"{entry['path']}/review-1/bild.png"))
+    status_module.save(u.storage, state)
+
+
+def review_picture(u):
+    """Each review entry → (its path, the bytes there, the bytes of review-1/bild.png beside it)."""
+    root = u.storage.root
+    state = status_module.load(u.storage)
+    reviews = {}
+    for key, entry in state.manifest['reviews'].items():
+        md = root / entry['path']
+        image = md.parent / 'review-1' / 'bild.png'
+        reviews[key] = (entry['path'], md.read_bytes() if md.exists() else None,
+                        image.read_bytes() if image.exists() else None)
+    return reviews
+
+
+@pytest.mark.parametrize('scenario', list(SCENARIOS))
+def test_reviews_and_their_files_move_with_the_activity_at_every_kill_point(panda, monkeypatch, tmp_path, scenario):
+    """UD8: `review-<k>.md` and `review-<k>/` move with their activity folder; manifest reviews and state files follow;
+    a kill at every point of the move ends, after two runs, like the run without a kill."""
+    u, _ = panda
+    before, after = SCENARIOS[scenario]
+    clean = root_for(u, tmp_path / 'clean')
+    prepare_with_reviews(clean, before)
+    with monkeypatch.context() as m:
+        points = events(m, clean, None)
+        sync(clean, after)
+    expected = (picture(clean), review_picture(clean))
+    manifest = status_module.load(clean.storage).manifest
+    for key, (path, md, image) in expected[1].items():
+        cmid = manifest['reviews'][key]['cmid']
+        assert path == manifest['activities'][str(cmid)]['path'] + '/review-1.md'
+        assert md == f'Review {cmid}'.encode() and image == f'Bild {cmid}'.encode(), key
+    failures = []
+    for k in range(1, len(points) + 1):
+        v = root_for(u, tmp_path / f'k{k}')
+        prepare_with_reviews(v, before)
+        with monkeypatch.context() as m:
+            events(m, v, k)
+            try:
+                sync(v, after)
+            except Kill:
+                pass
+        try:
+            sync(v, after)
+            sync(v, after)
+        except Exception as exc:  # noqa: BLE001 - every escaping exception is a finding
+            failures.append((k, points[k - 1], type(exc).__name__))
+            continue
+        if (picture(v), review_picture(v)) != expected:
             failures.append((k, points[k - 1], 'layout'))
     assert not failures, (scenario, len(points), failures)

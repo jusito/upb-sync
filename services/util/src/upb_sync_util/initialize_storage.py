@@ -11,13 +11,13 @@ from pathlib import Path
 DESCRIPTION = 'Initialize fresh, empty data volumes for the non-root runtime.'
 EPILOG = '''\
 Environment:
-  none; the volume roots data, submissions, logs and state below /srv/upb-sync are fixed.
+  none; the volume roots data, logs and state below /srv/upb-sync are fixed.
 
 Exit codes:
   0  every root is prepared or already belongs to the runtime with mode 0750
   4  invalid call, a root is not a mount point, not empty, or has a foreign owner or mode
 '''
-PATHS = tuple(Path('/srv/upb-sync')/name for name in ('data', 'submissions', 'logs', 'state'))
+PATHS = tuple(Path('/srv/upb-sync')/name for name in ('data', 'logs', 'state'))
 
 
 class _Parser(argparse.ArgumentParser):

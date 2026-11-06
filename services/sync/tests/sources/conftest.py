@@ -18,7 +18,7 @@ def d_environment(testserver,tmp_path):
     context=Context();client=PolicyClient(context,log,register,Transport(RedirectingTransport(testserver.port)))
     credentials=Credentials(secrets.token_urlsafe(16),secrets.token_urlsafe(24))
     register.remember(credentials.user);register.remember(credentials.user_password)
-    u=Environment(client,context,Storage(tmp_path,register,log),log,register,False,credentials)
+    u=Environment(client,context,Storage(tmp_path,register,log),log,register,credentials)
     yield u
     client.close();log.close()
 

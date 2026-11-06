@@ -8,7 +8,7 @@ import pytest
 from helpers.policy_cases import CASES, BLOCKED_IDS, build_request, context_for
 from helpers.paths import ROOT
 from upb_sync_core.net import policy
-from upb_sync_core.net.rules import RULES
+from upb_sync_core.net.rules import NO_ORIGIN_RULES, RULES
 
 POLICY_MD = ROOT / "docs" / "request-policy.md"
 
@@ -17,7 +17,8 @@ POLICY_MD = ROOT / "docs" / "request-policy.md"
 def test_case(case):
     context = context_for(case)
     result = policy.check(
-        build_request(case), context, course=case.course, provenance=case.provenance, input_url=case.url
+        build_request(case), context, course=case.course, provenance=case.provenance, input_url=case.url,
+        review=case.review,
     )
     if case.allowed:
         assert isinstance(result, policy.Allowed), result
@@ -72,3 +73,15 @@ def test_streaming_body_is_rejected():
     result = policy.check(request, Context())
     assert isinstance(result, policy.Rejected)
     assert result.error == ErrorCode.BODY_INVALID
+
+
+def test_review_files_are_allowed_only_by_the_review_line():
+    """UD1: every allowed review file comes from the P7 line with origin P12 (its own evidence), never the general one."""
+    cases = [c for c in CASES if c.allowed and c.review is not None]
+    assert len(cases) >= 17
+    for case in cases:
+        result = policy.check(build_request(case), context_for(case), course=case.course, input_url=case.url,
+                              review=case.review)
+        assert result.rule.evidence == "request-policy.md §2.1 P7 (Herkunft P12, D156)", case.name
+    p7 = [r for r in RULES if r.id == "P7"]
+    assert len(p7) == 2 and NO_ORIGIN_RULES == {"P12"}

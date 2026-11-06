@@ -105,7 +105,8 @@ class PolicyClient:
         )
 
     def send(self, method: str, url: str, *, query=None, form=None, json=None, content=None,
-               headers=None, range=None, course=None, provenance: Provenance | None = None, timeout=None) -> Reply:
+               headers=None, range=None, course=None, provenance: Provenance | None = None, timeout=None,
+               review: tuple[int, int] | None = None) -> Reply:
         method = method.upper()
         head = dict(headers or {})
         host = None
@@ -133,7 +134,7 @@ class PolicyClient:
         call = self._context.current_call
         redirect = self._context._y3_redirect
         result = policy.check(request, self._context, course=course, provenance=provenance, input_url=url,
-                                _client=self._y3_client)
+                                review=review, _client=self._y3_client)
         if isinstance(result, policy.Rejected):
             self._log_event(method=method, host=host, level="warning", rule=result.rule,
                                 error=result.error)

@@ -1,4 +1,4 @@
-"""The only write path for data/, submissions/ and state/ (plan §2.3, §2.4).
+"""The only write path for data/ and state/ (plan §2.3, §2.4).
 
 Checked before the first byte: every path component (also temp names),
 text and JSON content, for streams every piece with overlap. A match
@@ -7,43 +7,33 @@ target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
-- `state/`: write atomically only.
-- `submissions/`: only `submission_dir` creates folders, `add_submission_copy` adds new files without ever
-  replacing one and `remove_copy_leftovers` removes its own interrupted temp files; everything else raises
-  `SubmissionsProtected` (D13, D33, D145).
-- Symlinks in roots and paths are rejected. `--dry-run` collects the
-  planned operations instead of executing them.
+- `state/`: write atomically only; the work file of `ffmpeg` in `state/encoding-work/` (D159).
+- Any other path below the root, also a leftover `submissions/` (D154), is `PathInvalid`.
+- Symlinks in roots and paths are rejected.
 """
 
 import ctypes
 import errno
-import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import STREAM_REASONS, SecretInStream, SecretRegister
-from upb_sync_core.storage import paths
 
-DATA, SUBMISSIONS, STATE = "data", "submissions", "state"
-COPY_PREFIX = ".tmp-copy-"
-_COPY_LEFTOVER = re.compile(r"\.tmp-copy-[0-9a-f]{16}")  # exactly the temp names add_submission_copy creates
-_COPY_CHUNK = 1 << 20
-_MAX_COPY_CANDIDATES = 1000
-
-
-class SubmissionsProtected(Exception):
-    """Writing, deleting or renaming below submissions/."""
-
-
-class SourceChanged(Exception):
-    """The source of a submission copy no longer has its confirmed SHA-256; nothing was added."""
+DATA, STATE = "data", "state"
+WORK_FOLDER = "encoding-work"  # below state/: the output of ffmpeg (plan user-decisions §6b, D159)
+_WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
+_TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
+TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (code review round 1, UD-R1)
+_JOURNAL_ENTRY = re.compile(r"[0-9a-f]{16}")
+_MAX_ENTRY = 8192  # bytes of one journal entry (UD-R5)
 
 
 class PathInvalid(Exception):
@@ -60,12 +50,10 @@ class SecretInOutput(Exception):
 
 
 class Storage:
-    def __init__(self, root: Path, register: SecretRegister, log: Log, *, dry_run: bool = False) -> None:
+    def __init__(self, root: Path, register: SecretRegister, log: Log) -> None:
         self.root = Path(root).absolute()
         self._register = register
         self._log = log
-        self.dry_run = dry_run
-        self.planned: list[tuple[str, Path]] = []
 
     # Checks
 
@@ -79,8 +67,6 @@ class Storage:
             raise PathInvalid from None
         if len(parts) < 2 or any(t in ("", ".", "..") for t in parts):
             raise PathInvalid
-        if parts[0] == SUBMISSIONS and SUBMISSIONS not in allowed:
-            raise SubmissionsProtected
         if parts[0] not in allowed:
             raise PathInvalid
         current = self.root
@@ -123,18 +109,24 @@ class Storage:
         self.write_stream(path, [unparsed])
 
     def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> None:
+        """Atomic: temp file `.tmp-<8 hex>` beside the target, fsync, `os.replace`, fsync of the folder. A temp file
+        in data/ is journaled first (`state/temp-journal/`, code review round 1, UD-R1), so that after a kill the
+        cleanup touches only journaled paths, never a look-alike of the user (D159 (7))."""
         parts = self._parts(path, (DATA, STATE))
-        temp_name = f".tmp-{secrets.token_hex(4)}"
-        self._check_names(*parts, temp_name)
-        if self.dry_run:
-            self.planned.append(("write", Path(path)))
-            return
         destination = Path(path)
+        while True:  # a free name: the journal entry must never name an existing file
+            temp_name = f".tmp-{secrets.token_hex(4)}"
+            if not os.path.lexists(destination.parent / temp_name):
+                break
+        self._check_names(*parts, temp_name)
         self._create_dir(destination.parent)
         temp = destination.parent / temp_name
+        entry = self._journal_temp(temp) if parts[0] == DATA else None
         checker = self._register.stream_checker()
+        created = False
         try:
             with open(temp, "xb") as file:
+                created = True
                 for chunk in chunks:
                     try:
                         free = checker.release(chunk)  # only checked bytes; open encodings stay withheld
@@ -153,13 +145,64 @@ class Storage:
                 before_replace(temp)
             os.replace(temp, destination)
         except BaseException:
-            temp.unlink(missing_ok=True)
+            if created:  # never a file this call did not create
+                temp.unlink(missing_ok=True)
+            if entry is not None:
+                entry.unlink(missing_ok=True)
             raise
-        directory = os.open(destination.parent, os.O_RDONLY)
+        self._fsync_folder(destination.parent)
+        if entry is not None:
+            os.unlink(entry)
+
+    # Journal of temp files in data/ (code review rounds 1 to 3, UD-R1, D159 (7)): one entry per temp file below
+    # state/temp-journal/, `<temp path relative to the root>\n`, written and synced before the temp file exists and
+    # removed after the rename. After a kill the start of the next sync deletes the regular file at a journaled path;
+    # temp data is synced again (user, 2026-11-06).
+
+    def _fsync_folder(self, folder: Path) -> None:
+        directory = os.open(folder, os.O_RDONLY)
         try:
             os.fsync(directory)
         finally:
             os.close(directory)
+
+    def _journal_folder(self) -> Path:
+        folder = self.root / STATE / TEMP_JOURNAL
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink():
+            raise PathInvalid
+        return folder
+
+    def _journal_temp(self, temp: Path) -> Path:
+        folder = self._journal_folder()
+        self._create_dir(folder)
+        entry = folder / secrets.token_hex(8)
+        fd = os.open(entry, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            _write_all(fd, (temp.relative_to(self.root).as_posix() + "\n").encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        self._fsync_folder(folder)
+        return entry
+
+    def _journaled(self, entry: Path) -> Path | None:
+        """The temp path of a complete entry: one line, a path below data/ named `.tmp-<8 hex>` (UD-R5: bounded,
+        strict); None for a torn, corrupt or foreign one, which never touches a file."""
+        try:
+            with open(entry, "rb") as file:
+                raw = file.read(_MAX_ENTRY + 1)
+            text = raw.decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+        if len(raw) > _MAX_ENTRY or not text.endswith("\n") or text.count("\n") != 1 or "\x00" in text:
+            return None
+        path = self.root / text[:-1]
+        try:
+            parts = self._parts(path, (DATA,))
+        except PathInvalid:
+            return None
+        return path if _TEMP_FILE.fullmatch(parts[-1]) else None
 
     def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
         """Persist only released bytes; on resume rebuild the whole checker state."""
@@ -167,9 +210,6 @@ class Storage:
         if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
         self._check_names(*parts)
-        if self.dry_run:
-            self.planned.append(("part", Path(path)))
-            return 0
         self._create_dir(path.parent)
         checker = self._register.stream_checker()
         pending = 0
@@ -220,8 +260,7 @@ class Storage:
         parts = self._parts(path, (STATE,))
         if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
-        if not self.dry_run:
-            path.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
 
     # Folders in data/ (plan readability §5.4)
 
@@ -229,9 +268,6 @@ class Storage:
         """Create a folder and its missing parents below data/."""
         segments = self._parts(path, (DATA,))
         self._check_names(*segments)
-        if self.dry_run:
-            self.planned.append(("mkdir", Path(path)))
-            return Path(path)
         self._create_dir(Path(path))
         return Path(path)
 
@@ -245,9 +281,6 @@ class Storage:
         if Path(source).is_symlink():
             raise PathInvalid
         self._check_names(*segments)
-        if self.dry_run:
-            self.planned.append(("rename", Path(destination)))
-            return
         self._create_dir(Path(destination).parent)
         rename_noreplace(Path(source), Path(destination))
 
@@ -269,167 +302,122 @@ class Storage:
         path = Path(path)
         if not path.exists():
             return
-        if self.dry_run:
-            self.planned.append(("delete", path))
-            return
         if path.is_dir():
             shutil.rmtree(path)
         else:
             os.unlink(path)
 
+    def delete_file(self, path: Path) -> bool:
+        """Only a regular file below data/ (plan user-decisions §5.3, F7): a folder, a symlink or anything else stays
+        and the result is False; a missing path is True. Never `rmtree`, never through a symlink."""
+        self._parts(path, (DATA,))
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            return True
+        if not stat.S_ISREG(mode):
+            return False
+        os.unlink(path)
+        return True
+
+    def remove_empty_folder(self, path: Path) -> bool:
+        """`rmdir` of a folder below data/ only when it is empty and no symlink; True when it is gone."""
+        self._parts(path, (DATA,))
+        path = Path(path)
+        if path.is_symlink() or not path.is_dir():
+            return not os.path.lexists(path)
+        try:
+            os.rmdir(path)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                return False
+            raise
+        return True
+
+    # Work file of ffmpeg (plan user-decisions §6b, D159): never in data/, no size limit, removed after each job
+
+    def open_work_file(self) -> tuple[Path, int]:
+        """A new empty `state/encoding-work/ffmpeg-<16 hex>.mp4`, mode 0600, opened read-write; the folder is created
+        when missing and is never a symlink."""
+        folder = self.root / STATE / WORK_FOLDER
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink():
+            raise PathInvalid
+        self._create_dir(folder)
+        path = folder / f"ffmpeg-{secrets.token_hex(8)}.mp4"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        return path, fd
+
+    def _work_file(self, path: Path) -> Path:
+        path = Path(path)
+        parts = self._parts(path, (STATE,))
+        if parts[1:-1] != (WORK_FOLDER,) or _WORK_FILE.fullmatch(parts[-1]) is None:
+            raise PathInvalid
+        return path
+
+    def remove_work_file(self, path: Path) -> None:
+        """Exactly this work file; a missing one is no error."""
+        path = self._work_file(path)
+        if path.is_file() and not path.is_symlink():
+            os.unlink(path)
+
+    def remove_work_leftovers(self) -> int:
+        """At the start of the encoding service (one service at a time): every regular work file of an ended run goes;
+        other entries and symlinks stay and are counted (`encoding_work_foreign`). Returns the number removed."""
+        folder = self.root / STATE / WORK_FOLDER
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink() or not folder.is_dir():
+            return 0
+        removed = foreign = 0
+        for entry in os.scandir(folder):
+            if _WORK_FILE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                os.unlink(entry.path)
+                removed += 1
+            else:
+                foreign += 1
+        if foreign:
+            self._log.event(level="warning", step="encoding_work_foreign", count=foreign)
+        return removed
+
+    def remove_temp_leftovers(self) -> int:
+        """Temp files of `write_stream` that a kill or power loss left in data/ (D159 (7), code review rounds 1 to 3,
+        UD-R1, UD-R5): only a regular file at a journaled path goes, never a folder, never through a symlink; nothing
+        without a journal entry is touched. Temp data is synced again; a file the user puts at exactly a journaled
+        path after a crash would go with it (the residual the user accepted, 2026-11-06). Only under the storage lock,
+        which every writer to data/ holds. An OSError is a warning and the entry stays; a torn or corrupt entry goes
+        with a warning. Returns the number removed."""
+        folder = self._journal_folder()
+        if not folder.is_dir():
+            return 0
+        removed = invalid = 0
+        for item in sorted(os.scandir(folder), key=lambda e: e.name):
+            if not _JOURNAL_ENTRY.fullmatch(item.name) or not item.is_file(follow_symlinks=False):
+                continue  # not ours
+            entry = Path(item.path)
+            path = self._journaled(entry)
+            try:
+                if path is None:
+                    invalid += 1
+                elif (status := _lstat(path)) is not None and stat.S_ISREG(status.st_mode):
+                    os.unlink(path)
+                    removed += 1
+                os.unlink(entry)
+            except (OSError, PathInvalid):
+                self._log.event(level="warning", step="temp_cleanup", error=ErrorCode.OS_ERROR)
+        if invalid:
+            self._log.event(level="warning", step="temp_cleanup", comparison="journal_invalid", count=invalid)
+        if removed:
+            self._log.event(step="temp_cleanup", count=removed)
+        return removed
+
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""
         self._parts(path, (STATE,))
         path = Path(path)
-        if self.dry_run:
-            self.planned.append(("delete", path))
-            return
         if path.is_dir() and not path.is_symlink():
             os.rmdir(path)
         elif os.path.lexists(path):
             os.unlink(path)
-
-    # submissions/ (D13, D33)
-
-    def submission_dir(self, path: Path) -> Path:
-        """The only operation below submissions/: create a folder and its missing parents (plan readability §7)."""
-        submissions = self.root / SUBMISSIONS
-        segments = self._parts(path, (SUBMISSIONS,))
-        if submissions.is_symlink() or not submissions.is_dir() or segments[0] != SUBMISSIONS:
-            raise PathInvalid
-        self._check_names(*segments)
-        current = submissions
-        for part in segments[1:]:
-            current = current / part
-            if current.is_symlink() or (current.exists() and not current.is_dir()):
-                raise PathInvalid
-        if self.dry_run:
-            self.planned.append(("submission-dir", Path(path)))
-            return Path(path)
-        self._create_dir(Path(path))
-        return Path(path)
-
-
-    def _submission_folder(self, folder: Path) -> tuple[str, ...]:
-        """An existing folder below submissions/, reached without a symlink."""
-        segments = self._parts(folder, (SUBMISSIONS,))
-        if segments[0] != SUBMISSIONS or (self.root / SUBMISSIONS).is_symlink() or Path(folder).is_symlink() \
-                or not Path(folder).is_dir():
-            raise PathInvalid
-        return segments
-
-    def add_submission_copy(self, folder: Path, name: str, source: Path, sha256: str) -> Path | None:
-        """Add a copy of `source` (a file below data/ with the confirmed SHA-256 `sha256`) to the submission folder
-        `folder`, never replacing anything (plan quiz-submissions §5.2, D145).
-
-        Candidates `name`, `<stem> (2)<ext>`, … (D81, shortened after D90): a regular file of the candidate name
-        (also equal after case folding) with the same SHA-256 ends the copy (None); any other path of that name
-        means the next candidate; a free name gets the copy through a temp file `.tmp-copy-<16 hex>` in the folder,
-        fsync and a rename that never replaces. If the name appears in between (EEXIST), it is checked again.
-        Returns the new path. A kill leaves at most the temp file; `remove_copy_leftovers` removes it.
-        """
-        segments = self._submission_folder(folder)
-        folder = Path(folder)
-        self._parts(source, (DATA,))
-        if not isinstance(name, str) or name != paths.safe_name(name, file=True):
-            raise PathInvalid
-        budget = paths.file_budget(paths.units("/".join(segments[1:])))
-        temp = folder / f"{COPY_PREFIX}{secrets.token_hex(8)}"
-        self._check_names(*segments, name, temp.name)
-        written = False
-        try:
-            for n in range(1, _MAX_COPY_CANDIDATES + 1):
-                candidate = paths.shorten(paths.with_counter(name, n, file=True), budget, file=True)
-                if candidate is None:
-                    raise PathInvalid
-                self._check_names(candidate)
-                found = self._copy_candidate(folder, candidate, sha256)
-                if found == "equal":
-                    return None
-                if found == "taken":
-                    continue
-                if self.dry_run:
-                    self.planned.append(("submission-copy", folder / candidate))
-                    return folder / candidate
-                if not written:
-                    written = True
-                    self._write_copy(temp, source, sha256)
-                try:
-                    rename_noreplace(temp, folder / candidate)
-                except PathInvalid:  # the name appeared since the check: never replaced, checked again
-                    if self._copy_candidate(folder, candidate, sha256) == "equal":
-                        return None
-                    continue
-                written = False
-                self._fsync_folder(folder)
-                return folder / candidate
-            raise PathInvalid
-        finally:
-            if written:
-                try:
-                    os.unlink(temp)
-                except FileNotFoundError:
-                    pass
-
-    def _copy_candidate(self, folder: Path, candidate: str, sha256: str) -> str:
-        """`free`, `equal` (a regular file of this name with this SHA-256) or `taken`."""
-        key = paths.fold(candidate)
-        found = [e for e in os.scandir(folder) if paths.fold(e.name) == key]
-        if not found:
-            return "free"
-        if any(e.is_file(follow_symlinks=False) and _file_sha256(e.path) == sha256 for e in found):
-            return "equal"
-        return "taken"
-
-    def _write_copy(self, temp: Path, source: Path, sha256: str) -> None:
-        """Only checked bytes reach the temp file; a source that no longer has `sha256` raises SourceChanged."""
-        checker = self._register.stream_checker()
-        digest = hashlib.sha256()
-        out = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
-        try:
-            source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-            try:
-                while chunk := os.read(source_fd, _COPY_CHUNK):
-                    digest.update(chunk)
-                    try:
-                        free = checker.release(chunk)
-                    except SecretInStream as exc:
-                        self._secret_found("secret_stream", comparison=exc.comparison)
-                    _write_all(out, free)
-                try:
-                    free = checker.finalize()
-                except SecretInStream as exc:
-                    self._secret_found("secret_stream_completion", comparison=exc.comparison)
-                _write_all(out, free)
-            finally:
-                os.close(source_fd)
-            if digest.hexdigest() != sha256:
-                raise SourceChanged
-            os.fsync(out)
-        finally:
-            os.close(out)
-
-    def _fsync_folder(self, folder: Path) -> None:
-        directory = os.open(folder, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-
-    def remove_copy_leftovers(self, folder: Path) -> int:
-        """The only deletion below submissions/: regular files named exactly like the temp files of
-        `add_submission_copy` (`.tmp-copy-<16 hex>`), left by an interrupted copy (D145). Returns their number."""
-        self._submission_folder(folder)
-        leftovers = [Path(e.path) for e in os.scandir(folder)
-                     if _COPY_LEFTOVER.fullmatch(e.name) and e.is_file(follow_symlinks=False)]
-        for path in leftovers:
-            if self.dry_run:
-                self.planned.append(("delete", path))
-            else:
-                os.unlink(path)
-        if leftovers and not self.dry_run:
-            self._fsync_folder(Path(folder))
-        return len(leftovers)
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -438,15 +426,11 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-def _file_sha256(path) -> str:
-    digest = hashlib.sha256()
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+def _lstat(path: Path):
     try:
-        while chunk := os.read(fd, _COPY_CHUNK):
-            digest.update(chunk)
-    finally:
-        os.close(fd)
-    return digest.hexdigest()
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
 
 
 # RENAME_NOREPLACE through renameat2 from the glibc; None without the symbol.

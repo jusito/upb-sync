@@ -24,7 +24,7 @@ def bind(net, url, data, **kwargs):
 @pytest.mark.parametrize("kind", [Kind.FILE, Kind.VIDEO])
 def test_distinct_video_filenames_survive(net, tmp_path, clips, kind):
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     urls = [P + "/pluginfile.php/55/mod_folder/content/0/lecture." + ext for ext in ("avi", "mov")]
     for url, clip in zip(urls, ("aac", "still")):
         bind(net, url, clips[clip].read_bytes(), **{"Content-Type": "video/mp4"})
@@ -94,7 +94,7 @@ def test_complete_source_reuse_is_bound_to_source(net, tmp_path):
 
 def test_source_switch_through_public_api(net, tmp_path):
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     old = P + "/pluginfile.php/55/mod_resource/content/0/file.pdf"
     new = P + "/pluginfile.php/66/mod_resource/content/0/file.pdf"
     bind(net, old, b"a" * 200000, abort_after=100000)
@@ -172,7 +172,7 @@ def test_download_preserves_adapter_metadata_namespace(net, tmp_path):
             ]
         ),
     )
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     url = P + "/pluginfile.php/55/mod_resource/content/0/aktivitaet.json"
     bind(net, url, b"attachment-content")
     result = process([MediaLink(Kind.FILE, url, 1, target.parent)], env)
@@ -218,7 +218,7 @@ def test_source_binding_over_persisted_loader_runs(net, tmp_path, complete, chan
 @pytest.mark.parametrize("change", [False, True])
 def test_source_binding_over_persisted_media_runs(net, tmp_path, complete, change):
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     old = P + "/pluginfile.php/55/mod_resource/content/0/file.pdf"
     new = P + f"/pluginfile.php/{66 if change else 55}/mod_resource/content/0/file.pdf"
     bind(net, old, b"a" * 200000, abort_after=None if complete else 100000)
@@ -257,7 +257,7 @@ def test_mp4_collisions_stay_in_follow_up_run_and_reversed_order_stable(
     from upb_sync_encode_videos.mp4info import inspect
 
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     urls = [P + "/pluginfile.php/55/mod_folder/content/0/lecture." + ext for ext in ("avi", "mov")]
     links = []
     for url, clip in zip(urls, ("aac", "still")):
@@ -314,7 +314,7 @@ def test_adapter_namespace_is_reserved_before_download(net, tmp_path, name, pres
         a.write(destination, b"adapter-metadaten")
         before = FileEntry("panda/adapter/101", None, 17, None, sha256(destination), str(destination.relative_to(tmp_path)))
         save(a, State(files=[before]))
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     url = P + "/pluginfile.php/55/mod_resource/content/0/" + name
     bind(net, url, b"download")
     r = process([MediaLink(Kind.FILE, url, 1, destination.parent)], env)
@@ -332,7 +332,7 @@ def test_adapter_namespace_is_reserved_before_download(net, tmp_path, name, pres
 
 def test_normal_filename_in_adapter_dir_stays_unchanged(net, tmp_path):
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     url = P + "/pluginfile.php/55/mod_resource/content/0/notizen.json"
     bind(net, url, b"download")
     destination = tmp_path / "data/kurs/notizen.json"
@@ -458,7 +458,7 @@ def test_existing_adapter_state_protects_also_not_fixed_names(net, tmp_path):
     a.write(destination, b"metadaten")
     old = FileEntry("panda/adapter/101", None, 9, None, sha256(destination), str(destination.relative_to(tmp_path)))
     save(a, State(files=[old]))
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     url = P + "/pluginfile.php/55/mod_resource/content/0/adapter-export.txt"
     bind(net, url, b"download")
     r = process([MediaLink(Kind.FILE, url, 1, destination.parent)], env)
@@ -477,7 +477,7 @@ def test_unchanged_raw_mp4_is_on_video_classification_encoded(
     from upb_sync_encode_videos import encoding_service
 
     a = Storage(tmp_path, net.register, net.log)
-    env = Environment(net.client, net.context, a, net.log, net.register, False)
+    env = Environment(net.client, net.context, a, net.log, net.register)
     url = P + "/pluginfile.php/55/mod_resource/content/0/lecture.mp4"
     original = clips["aac"].read_bytes()
     bind(net, url, original)

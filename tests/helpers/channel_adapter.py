@@ -120,8 +120,14 @@ class ChannelAdapter:
         # Subprocess: fake ffmpeg writes the secret to stdout and stderr
         a.write(course / "ein.mp4", b"\x00" * 16)
         roots = (a.root / "data",)
-        with execute(call("ffmpeg", str(course / "ein.mp4"), reg, roots), log, reg, roots) as stream_ffmpeg:
-            list(stream_ffmpeg)
+        work, fd = a.open_work_file()  # the work file below state/encoding-work/ (D159)
+        try:
+            with execute(call("ffmpeg", str(course / "ein.mp4"), reg, roots), log, reg, roots,
+                         work_fd=fd) as stream_ffmpeg:
+                list(stream_ffmpeg)
+        finally:
+            os.close(fd)
+            a.remove_work_file(work)
 
         # Abort in the middle of write_stream (slow, so that the scan sees the temp file)
         def stream():

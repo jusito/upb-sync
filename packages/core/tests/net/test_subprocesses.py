@@ -1,4 +1,4 @@
-"""Fixed memfd contract, also for direct or subsequently modified calls."""
+"""Fixed ffmpeg contract with the work file of the caller (D159), also for direct or subsequently modified calls."""
 
 import io
 import pytest
@@ -13,6 +13,14 @@ def environment(tmp_path):
     log = Log.open_in(tmp_path / "logs", r, strict=True, stderr=io.StringIO())
     yield r, log, tmp_path
     log.close()
+
+
+@pytest.fixture
+def work_fd(tmp_path):
+    import os
+    fd = os.open(tmp_path / "work.mp4", os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+    yield fd
+    os.close(fd)
 
 
 def test_fixed_arguments_and_second_input(environment):
@@ -74,7 +82,7 @@ def test_one_thread_for_filters_decoders_and_encoder(environment, audio_input):
 
 @pytest.mark.parametrize("field,val", [("preset", "slow"), ("preset", "Medium"), ("threads", "2"),
                                        ("threads", "0"), ("threads", 1), ("preset", None)])
-def test_other_preset_or_threads_rejected_without_process(environment, monkeypatch, field, val):
+def test_other_preset_or_threads_rejected_without_process(environment, work_fd, monkeypatch, field, val):
     r, log, p = environment
     with pytest.raises(u.SubprocessRejected):
         u.call("ffmpeg", str(p / "ein"), r, (p,), **{field: val})
@@ -86,7 +94,7 @@ def test_other_preset_or_threads_rejected_without_process(environment, monkeypat
 
     monkeypatch.setattr(u.subprocess, "Popen", forbidden)
     with pytest.raises(u.SubprocessRejected):
-        with u.ffmpeg_stream(a, log, r, (p,)):
+        with u.ffmpeg_stream(a, log, r, (p,), work_fd=work_fd):
             pass
 
 
@@ -123,7 +131,7 @@ def test_inputs_only_local_without_protocols_or_pattern(environment, path, secon
 @pytest.mark.parametrize(
     "field,val", [("input", "https://example.org/x"), ("audio_input", "/etc/passwd"), ("audio", "-f")]
 )
-def test_recheck_immediately_before_start(environment, monkeypatch, field, val):
+def test_recheck_immediately_before_start(environment, work_fd, monkeypatch, field, val):
     r, log, p = environment
     a = u.call("ffmpeg", str(p / "ein"), r, (p,))
     object.__setattr__(a, field, val)
@@ -133,11 +141,11 @@ def test_recheck_immediately_before_start(environment, monkeypatch, field, val):
 
     monkeypatch.setattr(u.subprocess, "Popen", forbidden)
     with pytest.raises(u.SubprocessRejected):
-        with u.ffmpeg_stream(a, log, r, (p,)):
+        with u.ffmpeg_stream(a, log, r, (p,), work_fd=work_fd):
             pass
 
 
-def test_same_inputs_secret_symlink_and_subclass(environment):
+def test_same_inputs_secret_symlink_and_subclass(environment, work_fd):
     r, log, p = environment
     r.remember("syntheticsecret")
     (p / "link").symlink_to("/etc/passwd")
@@ -153,7 +161,7 @@ def test_same_inputs_secret_symlink_and_subclass(environment):
         pass
 
     with pytest.raises(u.SubprocessRejected):
-        with u.ffmpeg_stream(Different(str(p / "ein")), log, r, (p,)):
+        with u.ffmpeg_stream(Different(str(p / "ein")), log, r, (p,), work_fd=work_fd):
             pass
 
 
@@ -164,7 +172,7 @@ def test_no_free_output_in_the_interface(environment, output):
         u.FfmpegCall(input=str(p / "ein"), output=output)
 
 
-def test_ffmpeg_gets_only_path_never_credentials_cs17(environment, monkeypatch):
+def test_ffmpeg_gets_only_path_never_credentials_cs17(environment, work_fd, monkeypatch):
     """Plan calendar-sync CS17 (D114): credentials stand in the environment; ffmpeg must not inherit them."""
     r, log, p = environment
     for name in ("IMT_USER", "IMT_PASS", "DAV_PASSWORD", "SYNC_SOURCE"):
@@ -181,6 +189,6 @@ def test_ffmpeg_gets_only_path_never_credentials_cs17(environment, monkeypatch):
     monkeypatch.setattr(u.subprocess, "Popen", spy)
     a = u.call("ffmpeg", str(p / "ein"), r, (p,))
     with pytest.raises(Stop):
-        with u.ffmpeg_stream(a, log, r, (p,)):
+        with u.ffmpeg_stream(a, log, r, (p,), work_fd=work_fd):
             pass
     assert seen == [{"PATH": u.os.environ["PATH"]}]

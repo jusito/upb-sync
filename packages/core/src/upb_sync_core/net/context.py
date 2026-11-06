@@ -113,6 +113,8 @@ class Context:
         self._attempts: dict[tuple[int, int], frozenset[int]] = {}
         self._preference_ok = False
         self._links: dict[str, set[Origin]] = {}
+        self._review_links: dict[str, set[tuple[int, int, int]]] = {}
+        self._review_usage: dict[tuple[int, int, int], tuple[int | None, frozenset[int]]] = {}
         self._paul_session: str | None = None
         self._a4_destination: str | None = None
         self._call: Call | None = None
@@ -185,6 +187,24 @@ class Context:
             return tuple(self._links.get(normalize(url), ()))
         except httpx.InvalidURL:
             return ()
+
+    # Files of a quiz review (request-policy §2.1 P7 with origin P12, D156): separate from `remember_link`, so that a
+    # P12 reply is never an origin for the general P7 line, V1 or yt-dlp
+    def remember_review(self, course: int, cmid: int, attempt: int, usage: int | None, slots) -> None:
+        """The usage ID (None: none or several) and the slots that the P12 reply of this attempt shows."""
+        self._review_usage[(course, cmid, attempt)] = (usage, frozenset(slots))
+
+    def review_usage(self, course: int, cmid: int, attempt: int) -> tuple[int | None, frozenset[int]] | None:
+        return self._review_usage.get((course, cmid, attempt))
+
+    def remember_review_link(self, url: str, course: int, cmid: int, attempt: int) -> None:
+        self._review_links.setdefault(normalize(url), set()).add((course, cmid, attempt))
+
+    def review_link_known(self, url: str, course: int, cmid: int, attempt: int) -> bool:
+        try:
+            return (course, cmid, attempt) in self._review_links.get(normalize(url), ())
+        except httpx.InvalidURL:
+            return False
 
     # PAUL
     def set_paul_session(self, number: str) -> None:

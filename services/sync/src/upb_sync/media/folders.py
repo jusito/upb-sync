@@ -20,7 +20,8 @@ RESERVED_NAMES = frozenset(
         "timetable.json",
     }
 )
-_REVIEW = re.compile(r"review-[0-9]+\.md")  # quiz reviews in the activity folder (plan quiz-submissions §4.3)
+# quiz reviews and their files in the activity folder (plan quiz-submissions §4.3, user-decisions §5.2)
+_REVIEW = re.compile(r"review-[0-9]+(\.md)?")
 _ONLINE_TEXT = "online-text.md"  # the own online text in my-submission/ (§5.1)
 _MY_SUBMISSION = "my-submission"
 

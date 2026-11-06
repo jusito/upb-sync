@@ -48,7 +48,6 @@ def _parser():
         description='Exactly one source run with a safe JSON report; live permission is needed separately.')
     parser.add_argument('--source', required=True, choices=('panda', 'paul', 'uni-web'))
     parser.add_argument('--course', type=_course, help='positive course ID; required for PANDA, not allowed otherwise')
-    parser.add_argument('--dry-run', action='store_true', help='reading network run without changing the inventory')
     parser.add_argument('--report', type=Path, help='evaluate this existing JSONL log only, no network or secret')
     return parser
 
@@ -65,8 +64,6 @@ def _source_run(arguments, root, run):
     command = ['upb-sync-start', '--source', arguments.source]
     if arguments.course is not None:
         command.extend(['--course', str(arguments.course)])
-    if arguments.dry_run:
-        command.append('--dry-run')
     # Handlers are installed before the start: even a signal during Popen stays with our own child.
     received, process = [], None
     def forward(number, frame):
@@ -94,7 +91,7 @@ def _source_run(arguments, root, run):
 def main(argv=None):
     try:
         a = _parser().parse_args(argv)
-        if (a.source == 'panda') != (a.course is not None) or (a.report is not None and a.dry_run):
+        if (a.source == 'panda') != (a.course is not None):
             raise _CallError
     except (_CallError, ValueError):
         print(json.dumps({'complete': False, 'errors': [ErrorCode.INVALID_CALL.value]}))

@@ -58,7 +58,7 @@ def test_cache_after_encoder_error_in_old_format_is_queued(net, tmp_path, clips,
 
     monkeypatch.setattr(Reply, "stream", count)
     page()
-    u = Environment(net.client, net.context, a, net.log, net.register, False)
+    u = Environment(net.client, net.context, a, net.log, net.register)
     r = process([MediaLink(Kind.VIMP, V1_URL, 1, destination.parent, 106)], u)
     assert r.complete and r.pending == {destination}
     assert was_read == []  # no ViMP body

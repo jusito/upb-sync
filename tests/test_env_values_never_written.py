@@ -1,7 +1,7 @@
 """CS19 (plan calendar-sync §3a; D114): no value from the environment appears in any output of any entry point.
 
 Every variable of plan §3b gets an unmistakable synthetic value where it is freely choosable (hosts, paths,
-user names, both passwords). Each entry point runs as a subprocess; logs/, state/, data/, submissions/, stdout
+user names, both passwords). Each entry point runs as a subprocess; logs/, state/, data/, stdout
 and stderr are scanned for the values raw, Base64, hex and URL-encoded (helpers.secret_scan).
 """
 
@@ -28,16 +28,16 @@ VALUES = {
 # Only the freely choosable parts count as findings; fixed words such as "https" or "panda" are no value.
 FINDINGS = [VALUES["IMT_USER"], VALUES["IMT_PASS"], f"dav-{TOKEN}.example.org", f"synthetic-path-{TOKEN}",
             VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN]
-ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "", "SYNC_DRY_RUN": "false",
-               "VIDEO_MAX_MIB": "2048", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
-               "SYNC_UID": "1000", "SYNC_GID": "1000", "PANDA_QUELLE": "", "PANDA_KURS": ""}
+ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "",
+               "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
+               "SYNC_UID": "1000", "SYNC_GID": "1000"}
 VARIANTS = set().union(*(_variants(v) for v in FINDINGS))
 
 
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "root"
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (root / name).mkdir(parents=True)
     return root
 
@@ -73,7 +73,6 @@ def test_start_adapter_and_sync_against_the_mock_then_the_report(root, testserve
             "start = importlib.util.module_from_spec(spec); spec.loader.exec_module(start); "
             "original = transport.Transport.__init__; port = int(os.environ['TESTSERVER_PORT']); "
             "transport.Transport.__init__ = lambda self, base=None: original(self, RedirectingTransport(port)); "
-            "assert not start.renamed_environment(os.environ); "
             "sys.exit(cli.main(start.arguments([], os.environ)))")
     returncode, _, _ = _run(root, code, {"SYNC_CREDENTIALS_FORMAT": "env", "TESTSERVER_PORT": str(testserver.port)})
     assert returncode == 1

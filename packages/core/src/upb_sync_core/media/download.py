@@ -332,6 +332,7 @@ class Loader:
         source_path: str | None = None,
         resumption: bool = True,
         destination_choose=None,
+        review: tuple[int, int] | None = None,
     ) -> Download:
         uri_identity = _source_identity(url)
         is_vimp = _vimp_resource(url, course, source_path) is not None
@@ -349,7 +350,7 @@ class Loader:
         html_source = extension(source_path or urlsplit(url).path) in HTML_EXTENSIONS
         for attempt in range(2):
             with self.client.send(
-                "GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=(start, None)
+                "GET", url, course=course, headers={"Accept-Encoding": "identity"}, range=(start, None), review=review
             ) as reply:
                 if is_vimp and reply.rule != "V3":
                     raise MediaError(ErrorCode.DOWNLOAD_REPLY, comparison="rule")
@@ -389,7 +390,8 @@ class Loader:
                         if start:
                             # The type change has also changed the local part key.
                             reply.close()
-                            return self.load(url, course, final_destination, source_path=source_path, resumption=resumption)
+                            return self.load(url, course, final_destination, source_path=source_path,
+                                             resumption=resumption, review=review)
                         destination = final_destination
                         key, part, before, _ = self._part_state(destination, identity, **binding)
                         old = self.entry(destination)
@@ -412,13 +414,9 @@ class Loader:
                          or (legacy is not None and old.source_identity == legacy))
                     and same_version(old, version)
                 ):
-                    if (legacy is not None and old.source_identity == legacy and old.encoded
-                            and not self.storage.dry_run):
+                    if legacy is not None and old.source_identity == legacy and old.encoded:
                         self._save(file=replace(old, source_identity=identity))
                     r.unchanged = True
-                    return r
-                if self.storage.dry_run:
-                    self.storage.planned.append(("download", destination))
                     return r
                 identities = (identity,) if legacy is None else (identity, legacy)
                 match = self.job_match(destination, r.source_path, identities, version)
@@ -527,41 +525,37 @@ class Loader:
 
     def _prepare_reencoding(self, r: Download, destination: Path):
         """A confirmed, still raw local inventory is the source for the required encoding."""
-        if not self.storage.dry_run:
-            raw_hash = self.entry(destination).sha256 if r.vimp else None
-            if r.entry_key in self.state.parts:
-                # Before overwriting, no older cache proof may describe the new bytes.
-                self.state.parts.pop(r.entry_key)
-                self._save(part_key=r.entry_key)
-            try:
-                length = self.storage.write_part(r.part, read(destination))
-                copy_hash = sha256(r.part)
-                if r.vimp and copy_hash != raw_hash:
-                    raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-            except BaseException:
-                self.storage.delete_part(r.part)
-                raise
-            self.state.parts[r.entry_key] = {
-                "source_identity": r.source_identity,
-                "source_path": r.source_path,
-                "target": str(destination.relative_to(self.storage.root)),
-                "etag": r.version["etag"],
-                "total": r.version["size"],
-                "length": length,
-                "complete": True,
-                "version": r.version,
-                "sha256": copy_hash,
-            }
+        raw_hash = self.entry(destination).sha256 if r.vimp else None
+        if r.entry_key in self.state.parts:
+            # Before overwriting, no older cache proof may describe the new bytes.
+            self.state.parts.pop(r.entry_key)
             self._save(part_key=r.entry_key)
-            if r.vimp:
-                r.source_content_sha256 = self.state.parts[r.entry_key]["sha256"]
+        try:
+            length = self.storage.write_part(r.part, read(destination))
+            copy_hash = sha256(r.part)
+            if r.vimp and copy_hash != raw_hash:
+                raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
+        except BaseException:
+            self.storage.delete_part(r.part)
+            raise
+        self.state.parts[r.entry_key] = {
+            "source_identity": r.source_identity,
+            "source_path": r.source_path,
+            "target": str(destination.relative_to(self.storage.root)),
+            "etag": r.version["etag"],
+            "total": r.version["size"],
+            "length": length,
+            "complete": True,
+            "version": r.version,
+            "sha256": copy_hash,
+        }
+        self._save(part_key=r.entry_key)
+        if r.vimp:
+            r.source_content_sha256 = self.state.parts[r.entry_key]["sha256"]
         r.unchanged = False
 
     def confirm(self, r: Download, destination: Path, *, encoded: bool = False, tracks=None):
         if r.unchanged:
-            return
-        if self.storage.dry_run:
-            self.storage.planned.append(("write", destination))
             return
         if not encoded:
             # Do not replace identical bytes without a validator again.
@@ -759,9 +753,6 @@ class Loader:
                 and all(equal(a, b) for a, b in zip(old.tracks, versions))
             ):
                 return [], versions, True
-            if self.storage.dry_run:
-                self.storage.planned.append(("download", destination))
-                return [], versions, False
             downloads = []
             for nr, (track, v, terminal) in enumerate(zip(tracks, versions, destinations)):
                 step = "youtube_part_state"

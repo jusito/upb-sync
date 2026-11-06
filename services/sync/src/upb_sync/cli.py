@@ -35,14 +35,13 @@ from upb_sync.sources.paul import PaulSource
 from upb_sync.sources.uni_web import UniWebSource
 
 SOURCES = {"panda": PandaSource, "paul": PaulSource, "uni-web": UniWebSource}
-WRITABLE = ("data", "submissions", "logs", "state")
+WRITABLE = ("data", "logs", "state")
 READABLE = ("config",)
-OLD_SUBMISSIONS = "abgaben"  # recognized, never used (plan english-contracts §4.2, D77)
 SIGNALS = {signal.SIGTERM: "sigterm", signal.SIGINT: "sigint"}
 
 EPILOG = """\
 Environment:
-  SYNC_ROOT              root with data/, submissions/, logs/, state/, config/ (default: .)
+  SYNC_ROOT              root with data/, logs/, state/, config/ (default: .)
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
   SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
@@ -51,9 +50,8 @@ Exit codes:
   0  all areas complete
   1  error, or an area incomplete
   2  complete, but deletions deferred
-  4  invalid call, missing secret, directories not prepared, renamed variables or
-     directory (env_renamed, directory_renamed), storage lock busy for more than 10 min,
-     or a storage migration pending (--dry-run) or failed (migration_pending, migration_failed)
+  4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
+     or a failed storage migration (migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
 """
 
@@ -83,7 +81,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--source", choices=list(SOURCES), help="this source only (default: all)")
     parser.add_argument("--course", type=_course_id, help="positive course ID, with --source panda only")
-    parser.add_argument("--dry-run", action="store_true", help="log planned changes, write nothing")
     return parser
 
 
@@ -193,11 +190,6 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     """Check write/read permissions before any request: exit 4, not an internal error."""
     message = Log.only_stderr(register, strict=False)
     ready = True
-    old = root / OLD_SUBMISSIONS
-    if old.is_symlink() or old.exists():  # plan english-contracts §4.2 (D77): old override target or root
-        message.event(level="error", step="check_submissions", error=ErrorCode.DIRECTORY_RENAMED,
-                      comparison=OLD_SUBMISSIONS)
-        ready = False
     for name in (*WRITABLE, *READABLE):
         path = root / name
         if path.is_symlink() or not path.is_dir():
@@ -219,16 +211,15 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     else:
         sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
-                 comparison="dry_run" if arguments.dry_run else "writing", version=build_info.version(),
-                 commit=build_info.commit())
+                 version=build_info.version(), commit=build_info.commit())
 
     # Plan readability §8.1: a storage of version 1 is migrated before credentials and requests.
-    stop = migration.run(root, register, log, dry_run=arguments.dry_run)
+    stop = migration.run(root, register, log)
     if stop is not None:
         return stop
-    # Review N7: a placement journal left by a hard kill is recovered on every writing run, before credentials,
-    # login and whatever the source selection; until then the encoding service waits (placement_pending).
-    if not arguments.dry_run and (root / "state" / state.PLACEMENT_FILE).exists():
+    # Review N7: a placement journal left by a hard kill is recovered on every run, before credentials, login and
+    # whatever the source selection; until then the encoding service waits (placement_pending).
+    if (root / "state" / state.PLACEMENT_FILE).exists():
         try:
             storage = Storage(root, register, log)
             recover_placement(storage, state.load(storage))
@@ -236,6 +227,10 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             log.event(level="error", error=ErrorCode.STORAGE_WRITE_ERROR, step="placement_recovery")
             return EXIT_USAGE
         log.event(step="placement_recovered")
+    # D159 (7): journaled `.tmp-<8 hex>` that a kill or power loss during a write left in data/ go (`temp_cleanup`
+    # with the count); every writer to data/ holds the storage lock (the sync the whole run, the encoding service its
+    # takeover), so none belongs to a living writer.
+    Storage(root, register, log).remove_temp_leftovers()
 
     credentials = None
     if any(q.needs_credentials for q in sources):
@@ -247,12 +242,12 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             return EXIT_USAGE
 
     context = Context()
-    storage = Storage(root, register, log, dry_run=arguments.dry_run)
+    storage = Storage(root, register, log)
     transport = Transport()
     try:
         for source in sources:
             client = PolicyClient(context, log, register, transport, source=source.name)
-            environment = Environment(client, context, storage, log, register, arguments.dry_run, credentials)
+            environment = Environment(client, context, storage, log, register, credentials)
             try:
                 new_items = source.sync(environment)
             except Exception as exception:
@@ -272,9 +267,8 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
         log.event(level="error", error=context.aborted)
     code = exit_code(areas, error=context.aborted is not None)
     _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
-    if not arguments.dry_run:
-        # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
-        scope = "partial" if arguments.source or arguments.course is not None else "full"
-        state.record_run(storage, exit_code=code, scope=scope)
+    # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
+    scope = "partial" if arguments.source or arguments.course is not None else "full"
+    state.record_run(storage, exit_code=code, scope=scope)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))
     return code

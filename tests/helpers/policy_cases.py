@@ -39,6 +39,13 @@ P12_URL = f"{P}/mod/quiz/review.php"
 P7_URL_FROM_P12 = f"{P}/pluginfile.php/90/question/questiontext/0/bild.png"
 V1_URL_FROM_P12 = f"{V}/media/embed?key={secrets.token_hex(16)}"
 YT_FROM_P12 = f"{YT}/watch?v=QrStUvWxYz1"
+# Files of a quiz review (D156): usage ID and slots that the review's `div.que` show, attempt 5 of quiz 109 in course 1
+USAGE = 5485013
+REVIEW = (109, 5)
+RQ_TEXT = f"{P}/pluginfile.php/90/question/questiontext/{USAGE}/1/4711/bild.png"
+RQ_ANSWER = f"{P}/pluginfile.php/90/question/answerfeedback/{USAGE}/2/815/hinweis.png"
+RQ_ATTACHMENT = f"{P}/pluginfile.php/90/question/response_attachments/{USAGE}/1/9001/abgabe.pdf"
+RQ_OVERALL = f"{P}/pluginfile.php/91/mod_quiz/feedback/12/gesamt.pdf"
 P7_URL_FROM_P3 = f"{P}/pluginfile.php/88/course/overviewfiles/kursbild.png"
 P7_URL_ORIGIN_CHECK = f"{P}/pluginfile.php/89/course/section/0/pruefung.pdf"
 V2_URL = f"{V}/media/playercomm?action=mediaview&context=embeded&id=4711&token={secrets.token_hex(16)}"
@@ -105,6 +112,7 @@ class Case:
     headers: dict = field(default_factory=dict)
     course: int | None = None
     provenance: Provenance | None = None
+    review: tuple[int, int] | None = None  # (cmid, attempt) of the quiz review a P7 request is bound to (D156)
     preparation: Callable[[Context], object] | None = None
     error: F | None = None
 
@@ -143,6 +151,16 @@ def ytdlp_with_medium(video=VIDEO_A, stop=False, restart=False):
             k.stop_ytdlp(call)
         if restart:
             k.start_ytdlp(YT_LINK, course=1)
+
+    return preparation
+
+
+def from_review(*urls, course=1, cmid=109, attempt=5, usage=USAGE, slots=(1, 2)):
+    """The P12 reply of (course, cmid, attempt) in this run showed `urls`, one usage ID and these slots (D156)."""
+    def preparation(k: Context):
+        k.remember_review(course, cmid, attempt, usage, slots)
+        for url in urls:
+            k.remember_review_link(url, course, cmid, attempt)
 
     return preparation
 
@@ -470,6 +488,62 @@ CASES: list[Case] = [
          preparation=lambda k: k.remember_link(P7_URL_FROM_P12, Origin(rule="P12", course=1))),
     no("P12 nicht als Herkunft für V1", "V1", F.ORIGIN_MISSING, "GET", V1_URL_FROM_P12, course=1,
          preparation=lambda k: k.remember_link(V1_URL_FROM_P12, Origin(rule="P12", course=1))),
+    # P7 with origin P12 (UD1, D156): only files of that review, bound to course, cmid, attempt, usage and slot
+    *[
+        ok(f"P7 aus P12 {name}{query}{' mit Range' if rng else ''}", "P7", "GET", url + query, course=1, review=REVIEW,
+           headers={"Range": "bytes=0-"} if rng else {}, preparation=from_review(url + query))
+        for name, url in (("Fragetext", RQ_TEXT), ("Antwortfeedback", RQ_ANSWER), ("Anhang", RQ_ATTACHMENT),
+                          ("Gesamtfeedback", RQ_OVERALL))
+        for query in ("", "?forcedownload=1")
+        for rng in (False, True)
+    ],
+    ok("P7 aus P12 Gesamtfeedback bei zwei Nutzungs-IDs", "P7", "GET", RQ_OVERALL, course=1, review=REVIEW,
+       preparation=from_review(RQ_OVERALL, usage=None)),
+    # UD2: everything else stays rejected
+    no("P7 aus P12 an Versuch B gebunden", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=1, review=(109, 6),
+         preparation=from_review(RQ_TEXT)),
+    no("P7 aus P12 mit anderer cmid", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=1, review=(105, 5),
+         preparation=from_review(RQ_TEXT)),
+    no("P7 aus P12 in anderem Kurs", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=5, review=REVIEW,
+         preparation=lambda k: (k.set_role(5, Role.STUDENT), from_review(RQ_TEXT)(k))),
+    no("P7 aus P12 ohne Bindung", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=1, preparation=from_review(RQ_TEXT)),
+    no("P7 aus P12 ohne Bindung und Kurs", "P7", F.COURSE_ATTRIBUTION, "GET", RQ_TEXT, preparation=from_review(RQ_TEXT)),
+    no("P7 aus P12 URL nicht in der Antwort", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT.replace("bild", "anders"),
+         course=1, review=REVIEW, preparation=from_review(RQ_TEXT)),
+    no("P7 aus P12 neuer Lauf ohne P12", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=1, review=REVIEW),
+    no("P7 aus P12 Rolle lehrend", "P7", F.ROLE_MISSING, "GET", RQ_TEXT, course=2, review=REVIEW,
+         preparation=from_review(RQ_TEXT, course=2)),
+    no("P7 aus P12 andere Nutzungs-ID", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT.replace(str(USAGE), "5485014"),
+         course=1, review=REVIEW, preparation=from_review(RQ_TEXT.replace(str(USAGE), "5485014"))),
+    no("P7 aus P12 Slot nicht gezeigt", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT.replace(f"{USAGE}/1/", f"{USAGE}/3/"),
+         course=1, review=REVIEW, preparation=from_review(RQ_TEXT.replace(f"{USAGE}/1/", f"{USAGE}/3/"))),
+    no("P7 aus P12 zwei Nutzungs-IDs", "P7", F.ORIGIN_MISSING, "GET", RQ_TEXT, course=1, review=REVIEW,
+         preparation=from_review(RQ_TEXT, usage=None)),
+    *[
+        no(f"P7 aus P12 {name}", "P7", error, "GET", url, course=1, review=REVIEW, preparation=from_review(url))
+        for name, error, url in (
+            ("question/export", F.ORIGIN_MISSING, f"{P}/pluginfile.php/90/question/export/{USAGE}/1/fragen.xml"),
+            ("preview", F.ORIGIN_MISSING, f"{P}/pluginfile.php/90/question/questiontext/preview/1/4711/bild.png"),
+            ("qubaid nicht numerisch", F.ORIGIN_MISSING, f"{P}/pluginfile.php/90/question/questiontext/abc/1/4711/bild.png"),
+            ("slot nicht numerisch", F.ORIGIN_MISSING, f"{P}/pluginfile.php/90/question/questiontext/{USAGE}/x/4711/bild.png"),
+            ("qtype_ddimageortext", F.POLICY_PATH, f"{P}/pluginfile.php/90/qtype_ddimageortext/bgimage/{USAGE}/1/bild.png"),
+            ("qtype_ddimageortext ohne Nutzung", F.POLICY_PATH, f"{P}/pluginfile.php/90/qtype_ddimageortext/bgimage/77/bild.png"),
+            ("mod_resource", F.ORIGIN_MISSING, f"{P}/pluginfile.php/55/mod_resource/content/0/folien.pdf"),
+            ("course", F.ORIGIN_MISSING, f"{P}/pluginfile.php/77/course/overviewfiles/bild.png"),
+            ("mod_quiz anderer Bereich", F.ORIGIN_MISSING, f"{P}/pluginfile.php/91/mod_quiz/intro/0/x.pdf"),
+            ("mod_quiz/feedback ohne Zahl", F.ORIGIN_MISSING, f"{P}/pluginfile.php/91/mod_quiz/feedback/x/gesamt.pdf"),
+            ("assignfeedback_editpdf", F.POLICY_PATH, f"{P}/pluginfile.php/55/assignfeedback_editpdf/stamps/0/s.png"),
+        )
+    ],
+    *[
+        no(f"P7 aus P12 Query {query}", "P7", error, "GET", RQ_TEXT + query, course=1, review=REVIEW,
+           preparation=from_review(RQ_TEXT + query))
+        for query, error in (("?preview=thumb", F.PARAMETER_UNKNOWN), ("?time=1", F.PARAMETER_UNKNOWN),
+                             ("?forcedownload=0", F.PARAMETER_VALUE),
+                             ("?forcedownload=1&forcedownload=1", F.PARAMETER_DUPLICATE))
+    ],
+    no("V1 aus P12 nicht als Review-Datei", "V1", F.ORIGIN_MISSING, "GET", V1_URL_FROM_P12, course=1, review=REVIEW,
+         preparation=from_review(V1_URL_FROM_P12)),
     # C6 blocked
     no("C6 gesperrt", "C6", F.BLOCKED_O6, "GET", paul("COURSEDETAILS", "000434")),
     # P13, S6

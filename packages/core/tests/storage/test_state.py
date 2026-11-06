@@ -18,7 +18,7 @@ from upb_sync_core.secret.register import SecretRegister
 
 @pytest.fixture
 def environment(tmp_path):
-    for name in ("data", "submissions", "state", "logs"):
+    for name in ("data", "state", "logs"):
         (tmp_path / name).mkdir()
     register = SecretRegister()
     log = Log.open_in(tmp_path / "logs", register, strict=True, stderr=io.StringIO())

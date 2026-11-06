@@ -17,9 +17,9 @@ from events.test_panda import NOW, course_raw, month, line
 from events.test_store import storage_for
 
 
-def environment(tmp_path, *, dry_run=False):
-    a,r,l,s = storage_for(tmp_path,dry_run=dry_run)
-    return SimpleNamespace(storage=a,register=r,log=l,dry_run=dry_run),s
+def environment(tmp_path):
+    a,r,l,s = storage_for(tmp_path)
+    return SimpleNamespace(storage=a,register=r,log=l),s
 
 
 def destinations(tmp_path):
@@ -334,14 +334,9 @@ def test_mutual_destination_change_write_abort_and_repair(tmp_path,monkeypatch,e
     assert [t.id for t in inventory(env,targets,980002)] == ['panda:event:9000001']
 
 
-def test_dry_run_and_second_run(tmp_path):
-    env,_ = environment(tmp_path,dry_run=True)
+def test_second_run(tmp_path):
+    env,_ = environment(tmp_path)
     targets = destinations(tmp_path)
-    state = State()
-    run(env,unparsed(events=[moodle_event()]),targets,state=state)
-    assert not hash_files(tmp_path) and not state.fetches
-    assert {p.name for _,p in env.storage.planned} >= {'events.json','course-980001.json'}
-    env.dry_run = env.storage.dry_run = False
     run(env,unparsed(events=[moodle_event()]),targets)
     before = inventory(env,targets)[0]
     run(env,unparsed(events=[moodle_event()],now=NOW+timedelta(days=1)),targets)

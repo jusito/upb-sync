@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D154–D156, D158 und D159 provisorisch; Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -151,7 +151,7 @@ Exporte bleiben dann (D40).
   `pluginfile.php` lädt der Lauf nach `review-<k>/` (§4), nur über P7 mit der engen Herkunftsregel aus
   request-policy.md §2.1 P7 (Komponente `question` bzw. `mod_quiz/feedback`, gebunden an den Versuch; bei `question`
   nur die Nutzungs-ID und die Slots, die dieselbe Antwort in ihren `div.que`-IDs zeigt). Andere Links, auch Dateien
-  von Fragetypen `qtype_*` (D156 b, provisorisch), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
+  von Fragetypen `qtype_*` (D156 b), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
 - **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
   leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
@@ -399,11 +399,12 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Zielnamen. Kein Umbenennen von `state/` nach `data/` (eigene Volumes). Die temporäre Datei unter `state/`
   entfällt nach jedem Auftrag; Reste nach Absturz oder Signal entfernt der Dienst beim Start. Voller Platz unter
   `state/` ist ein I/O-Fehler mit Abstand (`storage_write_error`, `comparison=state_full`), kein Kodierfehler; abweichend
-  von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159, provisorisch). Befund: Während des Kopierens
+  von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
   Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
-  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) entfernt der Sync zu Beginn
-  jedes Laufs unter der Ablagesperre, nur reguläre Dateien mit genau diesem Namen (D159, beides provisorisch).
+  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) löscht der Sync zu Beginn
+  jedes Laufs unter der Ablagesperre, nur an Pfaden, die das Journal `state/temp-journal/` vor dem Anlegen eingetragen
+  hat, und nur reguläre Dateien (kein Ordner, kein Symlink); eine Datei ohne Eintrag bleibt (D159 (3), (7)).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
@@ -968,21 +969,21 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (129 Codes):
+**Fehlerkatalog** (124 Codes):
 
 | Gruppe | Codes |
 |---|---|
-| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `run_aborted`, `login_failed`, `password_expired`, `forum_preference`, `env_renamed`, `directory_renamed`, `old_mount_path` |
+| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `run_aborted`, `login_failed`, `password_expired`, `forum_preference`, `old_mount_path` |
 | Log und Secrets | `secret_filtered`, `secret_in_output`, `secret_too_short`, `log_field_inadmissible`, `library_log`, `python_warning` |
 | Policy, allgemeine Regeln | `policy_url`, `policy_schema`, `policy_port`, `policy_host`, `policy_method`, `policy_path`, `policy_no_rule`, `policy_forbidden`, `parameter_unknown`, `parameter_duplicate`, `parameter_missing`, `parameter_value`, `parameter_conflict`, `sesskey_inadmissible`, `lang_inadmissible`, `body_invalid`, `batch_invalid`, `header_inadmissible` |
 | Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |
 | Umleitungen | `redirect_destination_rejected`, `redirect_limit` |
 | Netz | `net_timeout`, `net_error`, `response_too_large` |
-| Ablage | `submissions_protected`, `path_invalid`, `migration_pending`, `migration_failed` |
+| Ablage | `path_invalid`, `migration_failed` |
 | Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
 | PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
 | PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown`, `review_unknown` |
-| Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `video_too_large`, `subprocess_rejected` |
+| Medien und Unterprozesse | `download_incomplete`, `download_reply`, `os_error`, `vimp_structure`, `youtube_extraction`, `youtube_no_format`, `youtube_version`, `lock_missing`, `subprocess_blocked`, `ffmpeg_error`, `ffmpeg_timeout`, `subprocess_rejected` |
 | Zweistufige Medien | `storage_blocked`, `storage_write_error`, `raw_source_changed`, `encoding_crash`, `job_discarded`, `job_retry`, `encoding_service_missing`, `encoding_service_silent` |
 | Kalender | `dav_config_invalid`, `dav_auth_failed`, `dav_discovery_failed`, `dav_calendar_invalid`, `dav_calendar_create_failed`, `dav_status`, `dav_precondition_failed`, `dav_item_rejected`, `dav_response_invalid`, `calendar_snapshot_invalid`, `calendar_deletion_deferred` |
 
@@ -997,7 +998,7 @@ Umsetzungsschritt, weil EC4 sie gegen den Code prüft.
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
-Messung `not_measured`), `errors`, dazu je nach Log `mode` (`dry_run` \| `writing`), `exit_code`,
+Messung `not_measured`), `errors`, dazu je nach Log `exit_code`,
 `wall_time_ms`, `run`, `version` und `commit` (aus der Startzeile des Laufs, D65) und bei PANDA `encoding` (`open`, `discarded`, `service`). Ungültiger Aufruf:
 `{"complete": false, "errors": [...]}`.
 

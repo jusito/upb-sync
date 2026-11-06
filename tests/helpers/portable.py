@@ -1,4 +1,4 @@
-"""Checker for platform-safe names below data/ and submissions/ (plan readability §5, RD1, RD3, RD28)."""
+"""Checker for platform-safe names below data/ (plan readability §5, RD1, RD3, RD28)."""
 
 import re
 import unicodedata
@@ -35,7 +35,7 @@ def segment_problems(segment: str, *, folder: bool = False) -> list[str]:
 
 
 def tree_problems(base: Path, *, keep: frozenset[Path] = frozenset()) -> list[str]:
-    """Every entry below `base` (data/ or submissions/); paths in `keep` and below are skipped."""
+    """Every entry below `base` (data/); paths in `keep` and below are skipped."""
     found = []
     for path in sorted(base.rglob("*")):
         if any(path == k or path.is_relative_to(k) for k in keep):

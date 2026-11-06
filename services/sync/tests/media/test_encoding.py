@@ -28,7 +28,7 @@ K1 = hashlib.sha256((REL + "#2").encode()).hexdigest()[:16]
 
 @pytest.fixture
 def environment(net, tmp_path, monkeypatch):
-    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False)
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
     original = Storage.delete_part
     referenced = []
 

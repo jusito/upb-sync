@@ -6,8 +6,8 @@ from upb_sync_core import env_checks
 from upb_sync_util import validate_env
 
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
-         'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
-         'SYNC_UID': '1000', 'SYNC_GID': '1000', 'PANDA_QUELLE': '', 'PANDA_KURS': '',
+         'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
 
 
@@ -59,7 +59,7 @@ def test_partly_set_dav_stops_with_one_line_per_missing_variable(capsys, set_, m
 
 def test_defaults_of_the_compose_expressions_pass(capsys):
     """A variable with a Compose default arrives as the default when the .env leaves it empty (§3a)."""
-    env = {**VALID, 'SYNC_DRY_RUN': 'false', 'VIDEO_MAX_MIB': '2048', 'VIDEO_PRESET': 'veryslow',
+    env = {**VALID, 'VIDEO_PRESET': 'veryslow',
            'VIDEO_THREADS': 'auto', 'SYNC_UID': '1000', 'SYNC_GID': '1000'}
     assert run(capsys, env)[0] == 0
 
@@ -75,3 +75,9 @@ def test_reads_os_environ_by_default(monkeypatch, capsys):
     monkeypatch.setenv('IMT_USER', '')
     assert validate_env.main([]) == 4
     assert '[validate-env] ERROR IMT_USER: must not be empty' in capsys.readouterr().err
+
+
+def test_old_selection_variables_set_pass_ud14(capsys):
+    """D157: set old selection variables are ignored; validate-env passes and names neither."""
+    code, lines = run(capsys, {**VALID, 'PANDA_QUELLE': 'panda', 'PANDA_KURS': '980011'})
+    assert code == 0 and not any('PANDA_QUELLE' in l or 'PANDA_KURS' in l for l in lines)

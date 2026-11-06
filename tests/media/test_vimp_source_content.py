@@ -32,7 +32,7 @@ def film(net, tmp_path, clips, monkeypatch):
         bytes=0, starts=0, hook=None, after_encoding=None, destination=tmp_path/'data/kurs/video.mp4')
     f.a = Storage(tmp_path, net.register, net.log)
     f.link = MediaLink(Kind.VIMP, V1_URL, 1, f.destination.parent, 106)
-    f.base = Environment(net.client, net.context, f.a, net.log, net.register, False)
+    f.base = Environment(net.client, net.context, f.a, net.log, net.register)
     template = (Path(__file__).parents[1]/'fixtures/vimp/embed.html').read_text()
     stream, encode_video = Reply.stream, encoding_service.encode_stream
 
@@ -323,16 +323,6 @@ def test_source_hash_replaces_no_current_policy(film, fraction):
     else: f.n.context._links.clear()
     assert not f.download().complete and f.bytes == 0 and f.starts == 0
     assert load(f.a).files[0] == old
-
-
-def test_dry_run_no_body_or_source_hash_upgrade(film):
-    f = film
-    first_run(f)
-    before = {p:p.read_bytes() for p in f.a.root.rglob('*') if p.is_file() and 'logs' not in p.parts}
-    f.a.dry_run = f.base.dry_run = True
-    f.query = '&1001='
-    assert f.download().complete and f.bytes == 0 and f.starts == 0
-    assert all(p.read_bytes()==b for p,b in before.items())
 
 
 @pytest.mark.parametrize('channel', ['body','cache'])

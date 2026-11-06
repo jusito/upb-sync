@@ -1,4 +1,4 @@
-"""CLI: help, call errors, empty adapters, missing secret, exceptions, abort, --dry-run."""
+"""CLI: help, call errors, empty adapters, missing secret, exceptions, abort."""
 
 from helpers.credentials_file import credentials_text
 from helpers.help_words import GERMAN_HELP_WORDS
@@ -18,7 +18,7 @@ from upb_sync_core.run import Area, AreaStatus
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    for name in ("data", "submissions", "logs", "state", "config"):
+    for name in ("data", "logs", "state", "config"):
         (tmp_path / name).mkdir()
     monkeypatch.setenv("SYNC_ROOT", str(tmp_path))
     monkeypatch.setenv("SYNC_CREDENTIALS_FILE", "/dev/null")
@@ -41,7 +41,7 @@ def test_help_exit_0():
     result = _cli("--help")
     assert result.returncode == 0
     assert "--source {panda,paul,uni-web}" in result.stdout
-    assert "--dry-run" in result.stdout
+    assert "--dry-run" not in result.stdout
 
 
 def test_unknown_option_exit_4_without_echo(root):
@@ -141,20 +141,7 @@ def test_abort_exit_1_with_error_code(root, monkeypatch, error):
     assert any(z.get("error") == error for z in _log(root))
 
 
-def test_dry_run_writes_nothing(root, monkeypatch):
-    def writes(environment):
-        environment.storage.write(environment.storage.root / "data" / "x.txt", b"x")
-        return [Area("uni-web", AreaStatus.COMPLETE)]
-
-    _set_source(monkeypatch, writes)
-    (root / "state" / ".storage.lock").write_bytes(b"")  # storage lock created beforehand (plan Medien-zweistufig M17)
-    assert cli.main(["--source", "uni-web", "--dry-run"]) == 0
-    assert list((root / "data").iterdir()) == []
-    assert [p.name for p in (root / "state").iterdir()] == [".storage.lock"]
-    assert (root / "state" / ".storage.lock").read_bytes() == b""
-
-
-@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state", "config"])
+@pytest.mark.parametrize("name", ["data", "logs", "state", "config"])
 def test_missing_directory_is_preparation_error_4(root, capsys, name):
     (root / name).rmdir()
     assert cli.main(["--source", "uni-web"]) == 4
@@ -164,7 +151,7 @@ def test_missing_directory_is_preparation_error_4(root, capsys, name):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignoriert Dateirechte")
-@pytest.mark.parametrize("name", ["data", "submissions", "logs", "state"])
+@pytest.mark.parametrize("name", ["data", "logs", "state"])
 def test_not_writable_directory_is_preparation_error_4(root, capsys, name):
     (root / name).chmod(0o555)
     try:
@@ -268,8 +255,7 @@ def _tree(root):
     return {str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None) for p in sorted(root.rglob("*"))}
 
 
-@pytest.mark.parametrize("dry", [False, True])
-def test_occupied_storage_lock_exit_4_after_ten_minutes_before_log_and_request(root, monkeypatch, capsys, dry):
+def test_occupied_storage_lock_exit_4_after_ten_minutes_before_log_and_request(root, monkeypatch, capsys):
     from upb_sync_core.storage import lock
 
     time_of_day = {"jetzt": 0.0, "schlaefe": 0}
@@ -290,7 +276,7 @@ def test_occupied_storage_lock_exit_4_after_ten_minutes_before_log_and_request(r
     holder = lock.take(root)
     before = _tree(root)
     try:
-        assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 4
+        assert cli.main(["--source", "uni-web"]) == 4
     finally:
         holder.release()
     assert time_of_day["jetzt"] == 600 and time_of_day["schlaefe"] == 600
@@ -316,8 +302,7 @@ def test_sync_waits_only_the_duration_one_takeover(root, monkeypatch):
     assert time_of_day["jetzt"] == 3
 
 
-@pytest.mark.parametrize("dry", [False, True])
-def test_run_holds_storage_lock_until_end(root, monkeypatch, dry):
+def test_run_holds_storage_lock_until_end(root, monkeypatch):
     from upb_sync_core.storage import lock
 
     held = []
@@ -329,7 +314,7 @@ def test_run_holds_storage_lock_until_end(root, monkeypatch, dry):
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, check)
-    assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 0
+    assert cli.main(["--source", "uni-web"]) == 0
     assert held == [True]
     lock.take(root, wait_time=0).release()  # released after the run
 
@@ -392,25 +377,6 @@ def test_paul_or_uniweb_run_lets_reported_marker_byte_identical(root, monkeypatc
     assert not any(z.get("step") in ("encoding_state", "encoding_report") for z in _log(root))
 
 
-@pytest.mark.parametrize("kind", ["dir", "file", "symlink"])
-def test_old_submissions_directory_stops_before_log_ec9(root, capsys, kind):
-    """Plan english-contracts §4.2 (D77): an entry with the old name under the root -> exit 4, no log."""
-    old = root / OLD_SUBMISSIONS
-    if kind == "dir":
-        old.mkdir()
-    elif kind == "file":
-        old.write_text("x")
-    else:
-        old.symlink_to(root / "submissions")
-    assert cli.main(["--source", "uni-web"]) == 4
-    error = capsys.readouterr().err
-    assert "step=check_submissions error=directory_renamed comparison=abgaben" in error
-    assert not list((root / "logs").iterdir())
-
-
-OLD_SUBMISSIONS = "abgaben"
-
-
 def test_help_is_english_ec6():
     """Plan english-contracts EC6 (D80)."""
     result = _cli("--help")
@@ -427,16 +393,15 @@ def test_old_options_are_invalid_calls_ec6(root, capsys, args):
     assert not list((root / "logs").iterdir())
 
 
-@pytest.mark.parametrize("dry", [False, True])
-def test_run_start_names_version_and_commit_od9(root, monkeypatch, tmp_path_factory, dry):
-    """Plan ops-diagnostics OD9 (D65): version and commit of the image at the start, also with --dry-run."""
+def test_run_start_names_version_and_commit_od9(root, monkeypatch, tmp_path_factory):
+    """Plan ops-diagnostics OD9 (D65): version and commit of the image at the start."""
     from upb_sync_core import build_info
 
     commit_file = tmp_path_factory.mktemp("image") / "build-commit"
     commit_file.write_text("0123456789abcdef0123456789abcdef01234567\n")
     monkeypatch.setattr(build_info, "COMMIT_FILE", commit_file)
     _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
-    assert cli.main(["--source", "uni-web", *(["--dry-run"] if dry else [])]) == 0
+    assert cli.main(["--source", "uni-web"]) == 0
     start = _log(root)[0]
     assert start["step"] == "run_start"
     assert (start["version"], start["commit"]) == (build_info.version(), "0123456789abcdef0123456789abcdef01234567")
@@ -575,24 +540,12 @@ def test_without_old_mount_path_the_run_starts(root, monkeypatch, old_mount):
     assert cli.main(['--source', 'uni-web']) == 0
 
 
-# Plan readability §8.1 (RD14): migration before credentials and requests; dry-run only plans
+# Plan readability §8.1 (RD14): migration before credentials and requests (without a dry run, D158)
 
 def _tree(root):
     import hashlib
     return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None)
             for p in sorted(root.rglob("*")) if not p.relative_to(root).as_posix().startswith(("logs", "state/.storage.lock"))}
-
-
-def test_dry_run_with_pending_migration_exit_4_nothing_changed(root):
-    from helpers.legacy_storage import build
-    build(root)
-    before = _tree(root)
-    assert cli.main(["--dry-run", "--source", "panda"]) == 4
-    assert _tree(root) == before
-    lines = _log(root)
-    assert any(z.get("error") == "migration_pending" for z in lines)
-    assert next(z for z in lines if z.get("step") == "migration_plan")["metric"] == "migration_operations"
-    assert not any(z.get("method") for z in lines)  # no request
 
 
 def test_writing_run_migrates_before_credentials(root, monkeypatch):
@@ -659,7 +612,7 @@ def test_placement_recovery_failure_is_reported(root):
 # Plan calendar-sync §7 (CS7, D117): the run records its scope; full only without source and course selection.
 
 @pytest.mark.parametrize('arguments, scope', [
-    ([], 'full'), (['--dry-run'], None), (['--source', 'uni-web'], 'partial'), (['--source', 'panda'], 'partial'),
+    ([], 'full'), (['--source', 'uni-web'], 'partial'), (['--source', 'panda'], 'partial'),
     (['--source', 'panda', '--course', '980011'], 'partial'),
 ])
 def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
@@ -675,3 +628,109 @@ def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
     path = root / 'state' / 'state.json'
     runs = json.loads(path.read_text(encoding='utf-8'))['runs'] if path.exists() else []
     assert [r['scope'] for r in runs] == ([scope] if scope else [])
+
+
+# No submissions/ (plan user-decisions §3, D154; UD9)
+
+def test_writable_roots_without_submissions_ud9():
+    assert cli.WRITABLE == ("data", "logs", "state")
+    assert "submissions" not in cli.EPILOG
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_root_with_or_without_submissions_runs_alike_ud9(root, monkeypatch, present):
+    """A root without submissions/ is no error; one with a leftover submissions/ (files, a read-only folder, a
+    symlink) runs the same and the tree there stays byte-identical with its mtimes, never touched."""
+    import shutil
+    shutil.rmtree(root / "submissions", ignore_errors=True)
+    if present:
+        old = root / "submissions" / "WS2026-27" / "Kurs" / "Aufgabe"
+        old.mkdir(parents=True)
+        (old / "Loesung.pdf").write_bytes(b"Kopie")
+        (old.parent / "gesperrt").mkdir()
+        (old.parent / "gesperrt").chmod(0o555)
+        (old / "link").symlink_to(root / "data")
+    before = {p: (p.lstat().st_mtime_ns, None if p.is_dir() or p.is_symlink() else p.read_bytes())
+              for p in (root / "submissions").rglob("*")} if present else {}
+
+    def writes(environment):
+        environment.storage.write(environment.storage.root / "data" / "x.txt", b"x")
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    _set_source(monkeypatch, writes)
+    try:
+        assert cli.main(["--source", "uni-web"]) == 0
+        after = {p: (p.lstat().st_mtime_ns, None if p.is_dir() or p.is_symlink() else p.read_bytes())
+                 for p in (root / "submissions").rglob("*")} if present else {}
+        assert after == before
+        assert not any(z.get("error") for z in _log(root))
+    finally:
+        if present:
+            (root / "submissions" / "WS2026-27" / "Kurs" / "gesperrt").chmod(0o755)
+
+
+@pytest.mark.parametrize("kind", ["dir", "file", "symlink"])
+def test_old_submission_root_name_is_ignored_ud14(root, monkeypatch, kind):
+    """D157: an entry with the old submission root name under the root no longer stops the run; it stays untouched."""
+    old = root / "abg" "aben"
+    if kind == "dir":
+        old.mkdir()
+        (old / "x.pdf").write_bytes(b"x")
+    elif kind == "file":
+        old.write_text("x")
+    else:
+        old.symlink_to(root / "data")
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert os.path.lexists(old) and (kind != "dir" or (old / "x.pdf").read_bytes() == b"x")
+    assert not hasattr(cli, "OLD_SUBMISSIONS") and not any(z.get("error") for z in _log(root))
+
+
+# No dry run (plan user-decisions §6a, D158; UD17)
+
+def test_dry_run_option_is_an_invalid_call_ud17(root, capsys):
+    assert cli.main(["--source", "uni-web", "--dry-run"]) == 4
+    assert "error=invalid_call" in capsys.readouterr().err
+    assert "--dry-run" not in cli._parser().format_help()
+
+
+def test_run_start_has_no_comparison_and_storage_no_dry_run_ud17(root, monkeypatch):
+    from upb_sync_core.storage.storage import Storage
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    start = next(z for z in _log(root) if z.get("step") == "run_start")
+    assert "comparison" not in start
+    import inspect
+    assert "dry_run" not in inspect.signature(Storage).parameters and not hasattr(Storage, "planned")
+    from upb_sync.sources.base import Environment
+    assert "dry_run" not in Environment.__dataclass_fields__
+
+
+def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypatch):
+    """D159 (7): every run deletes journaled `.tmp-<8 hex>` below data/ under the storage lock, before the sources; a
+    look-alike without an entry stays."""
+    from upb_sync_core.storage import lock as lock_module
+    leftover = root / "data" / "Kurs" / ".tmp-0123abcd"
+    leftover.parent.mkdir()
+    leftover.write_bytes(b"halb")
+    journal = root / "state" / "temp-journal"
+    journal.mkdir()
+    (journal / "0123456789abcdef").write_text("data/Kurs/.tmp-0123abcd\n")
+    look_alike = root / "data" / "Kurs" / ".tmp-fedcba98"  # the user's own file: no journal entry (UD-R1)
+    look_alike.write_bytes(b"Nutzerdatei")
+    seen = []
+
+    def check(u):
+        seen.append(leftover.exists())
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    original = lock_module.take
+    held = []
+    monkeypatch.setattr(lock_module, "take", lambda *a, **kw: held.append(1) or original(*a, **kw))
+    _set_source(monkeypatch, check)
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert seen == [False] and held and not leftover.exists() and not list(journal.iterdir())
+    assert look_alike.read_bytes() == b"Nutzerdatei"
+    assert not (root / "state" / "temp-quarantine").exists()
+    (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
+    assert line["count"] == 1

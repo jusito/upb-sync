@@ -86,7 +86,7 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['pull_policy']==init['pull_policy']=='build'
     assert 'env_file' not in sync and 'secrets' not in sync and c['secrets']=={}
     assert all(m['type']=='volume' for m in sync['volumes'])
-    assert {m['target'] for m in sync['volumes']}=={'/srv/upb-sync/'+n for n in ('data','submissions','logs','state')}
+    assert {m['target'] for m in sync['volumes']}=={'/srv/upb-sync/'+n for n in ('data','logs','state')}
     assert sync['configs'][0]['target']=='/srv/upb-sync/config/deadline-rules.yaml'
 
 
@@ -102,7 +102,7 @@ def test_bind_opt_in_touches_no_initializer_mounts():
     assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # the same host paths (V3)
 
 
-def test_encoding_service_without_net_secrets_and_submissions():
+def test_encoding_service_without_net_and_secrets():
     """Plan Medien-zweistufig §9 (M16)."""
     c=_project()
     sync,service=c['services']['sync'],c['services']['encode-videos']
@@ -112,8 +112,7 @@ def test_encoding_service_without_net_secrets_and_submissions():
     assert service['read_only'] is True and service['cap_drop']==['ALL'] and 'cap_add' not in service
     assert service['security_opt']==['no-new-privileges:true'] and service['init'] is True
     assert service['user']==sync['user']
-    assert service['environment']=={'VIDEO_MAX_MIB':'${VIDEO_MAX_MIB:-2048}',
-                                    'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
+    assert service['environment']=={'VIDEO_PRESET':'${VIDEO_PRESET:-veryslow}',
                                     'VIDEO_THREADS':'${VIDEO_THREADS:-auto}'}
     assert not {'secrets','configs','env_file','ports'} & service.keys()
     assert service['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
@@ -123,30 +122,25 @@ def test_encoding_service_without_net_secrets_and_submissions():
         (n,'/srv/upb-sync/'+n) for n in ('data','logs','state')]
 
 
-def test_contract_names_and_transition_lock_ec5():
-    """Plan english-contracts EC5: new names, plus the two old variables only for the lock (D77)."""
+def test_contract_names_ec5():
+    """Plan english-contracts EC5: the new names (the transition lock of D77 is gone, D157)."""
     c=_project()
     sync=c['services']['sync']
     env=sync['environment']
     assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
-    assert env['PANDA_QUELLE']=='${PANDA_QUELLE:-}' and env['PANDA_KURS']=='${PANDA_KURS:-}'
     assert env['SYNC_CREDENTIALS_FORMAT']=='env'
     assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
-    assert set(c['volumes'])=={'data','submissions','logs','state'}
-    bind=_load(OVERRIDE)
-    sources={m['target']:m['source'] for m in bind['services']['sync']['volumes']}
-    assert sources['/srv/upb-sync/submissions']=='./.local/export/abgaben'
+    assert set(c['volumes'])=={'data','logs','state'}
 
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
     """Plan ops-diagnostics OD6: the sync never gets the encoder settings; the template names both with their default.
-    VIDEO_MAX_MIB (renamed by D129) is no encoder setting: the sync checks it as before. validate-env checks every
-    variable (plan calendar-sync §3b)."""
+    VIDEO_MAX_MIB is gone (D159). validate-env checks every variable (plan calendar-sync §3b)."""
     c=_project()
     for name,service in c['services'].items():
         if name not in ('encode-videos','validate-env'):
-            assert not any(k.startswith('VIDEO_') and k!='VIDEO_MAX_MIB' for k in (service.get('environment') or {})), name
+            assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
     assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
 
@@ -158,14 +152,14 @@ def test_new_environment_names_only_rl12():
     """Plan repo-layout RL12 (D129, D133): Compose passes no old name on; the template names only the new ones."""
     c=_project()
     sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
-    assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and sync['SYNC_DRY_RUN']=='${SYNC_DRY_RUN:-false}'
-    assert sync['VIDEO_MAX_MIB']==service['VIDEO_MAX_MIB']=='${VIDEO_MAX_MIB:-2048}'
+    assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}'
+    assert 'VIDEO_MAX_MIB' not in sync and 'VIDEO_MAX_MIB' not in service  # D159
     assert sync['SYNC_CREDENTIALS_FORMAT']=='env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
     for name,definition in c['services'].items():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('SYNC_SOURCE=','SYNC_DRY_RUN=false','VIDEO_MAX_MIB=2048','PANDA_COURSE='):
+    for line in ('SYNC_SOURCE=','PANDA_COURSE='):
         assert line in template.splitlines()
 
 
@@ -184,10 +178,10 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
-DEFAULTS={'SYNC_DRY_RUN':'false','VIDEO_MAX_MIB':'2048','VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
+DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_DRY_RUN','VIDEO_MAX_MIB','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','PANDA_QUELLE','PANDA_KURS','DAV_SERVER','DAV_USER','DAV_PASSWORD')
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_PRESET',
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
 def _expression(name):
@@ -271,3 +265,28 @@ def test_bind_override_binds_two_paths_for_the_calendar_cs15():
     sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
     assert all(m['type']=='bind' and m['bind']['create_host_path'] is False and sources[m['target']]==m['source']
                for m in service['volumes'])
+
+
+def test_no_submissions_anywhere_ud9():
+    """UD9 (D154): no service, volume or template mounts or names submissions."""
+    c=_project()
+    assert 'submissions' not in c['volumes']
+    for name, service in c['services'].items():
+        assert all('submissions' not in str(m.get('source', '')) + str(m.get('target', ''))
+                   for m in service.get('volumes', [])), name
+    sync=_load(OVERRIDE)['services']['sync']
+    assert [m['target'] for m in sync['volumes']]==['/srv/upb-sync/'+n for n in ('data','logs','state')]
+
+
+def test_without_the_old_selection_variables_ud14():
+    """D157: no service passes the two old selection variables through."""
+    for service in _project()['services'].values():
+        assert not {'PANDA_QUELLE','PANDA_KURS'} & set(service.get('environment') or {})
+
+
+def test_without_sync_dry_run_ud17():
+    """D158: no service, template or validate-env knows SYNC_DRY_RUN."""
+    from upb_sync_core.env_checks import CHECKS
+    for service in _project()['services'].values():
+        assert 'SYNC_DRY_RUN' not in (service.get('environment') or {})
+    assert 'SYNC_DRY_RUN' not in (ROOT / 'template.env').read_text() and 'SYNC_DRY_RUN' not in CHECKS

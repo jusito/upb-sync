@@ -98,5 +98,10 @@
   "quelle": "synthetisch nach mod/assign/classes/output/renderer.php (MOODLE_405_STABLE: Abgabetabelle, Plugin-Kurz- und Vollfassung, Dateibaum) und dem Aufbau der Fixture assign.html, weil kein Sample einer abgegebenen Aufgabe existiert (O13): Aufgabenanhang im Intro, 6 eigene Dateien (Kurzfassung nur Zahl), Online-Text über 140 Zeichen mit eingebettetem Bild und externem Link, Kommentarkasten mit Anhang; alle Texte, Namen und IDs erfunden",
   "synthetisch": true,
   "datum": "2026-11-05"
+ },
+ "html/quiz_review_media.html": {
+  "quelle": "synthetisch aus html/quiz_review.html (Plan user-decisions UD6): Gesamtfeedback mit mod_quiz/feedback in der Zusammenfassung, Datei im Feedback von Slot 2 (question/answerfeedback, forcedownload=1), zweite skizze.png in Slot 3, Bild aus mod_resource, Bild einer fremden Nutzungs-ID und eine qtype_ddimageortext-Datei; alle Namen, IDs und Inhalte erfunden",
+  "synthetisch": true,
+  "datum": "2026-11-05"
  }
 }

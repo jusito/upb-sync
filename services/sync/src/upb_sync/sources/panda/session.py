@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -11,6 +12,7 @@ from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net.response import ResponseTooLarge, ReplyWithheld, NetError
 from upb_sync_core.net.client import ChainEnded, PolicyRejected
 from upb_sync.sources.panda.pages import PandaError, read
+from upb_sync.sources.panda.review_phase import reply_time
 
 PANDA = "https://panda.uni-paderborn.de"
 HTML_LIMIT = 8 * 1024 * 1024
@@ -19,11 +21,28 @@ NET_ERROR = (NetError, ResponseTooLarge, ReplyWithheld, PolicyRejected)
 
 
 class Session:
-    def __init__(self, environment):
+    def __init__(self, environment, clock=None):
         self.u = environment
         self.sesskey = None
         self.profile_timezone = ""
         self._attempted = False
+        self.clock = clock or (lambda: datetime.now(UTC))
+        self._offset = None  # server minus local time of the last PANDA reply with a readable Date (D155)
+
+    def note_reply(self, reply) -> tuple[datetime, bool]:
+        """Time of a reply (its Date, else the local receive time) and whether it had a readable Date; a readable
+        Date sets the offset between the PANDA clock and the local one."""
+        received = self.clock()
+        time, has_date = reply_time(reply.head, received)
+        if has_date:
+            self._offset = time - received
+        return time, has_date
+
+    def server_now(self) -> tuple[datetime, bool]:
+        """PANDA's clock now: the local clock plus the offset of the last reply with a readable Date (plan
+        user-decisions §4.1); without one the local clock, marked as without Date."""
+        now = self.clock()
+        return (now + self._offset, True) if self._offset is not None else (now, False)
 
     def abort(self, error):
         self.u.context.abort(error)
@@ -108,6 +127,7 @@ class Session:
 
     def page(self, path, type, *, course=None, cmid=None):
         with self.u.client.send("GET", urljoin(PANDA, path), course=course) as reply:
+            self.note_reply(reply)
             self.check_redirect(reply)
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
@@ -122,6 +142,7 @@ class Session:
         body = [{"index": n, "methodname": name, "args": args} for n, (name, args) in enumerate(calls)]
         query = {"sesskey": self.sesskey, "info": ",".join(n for n, _ in calls)}
         with self.u.client.send("POST", PANDA+"/lib/ajax/service.php", query=query, json=body, course=course) as reply:
+            self.note_reply(reply)
             self.check_redirect(reply)
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)

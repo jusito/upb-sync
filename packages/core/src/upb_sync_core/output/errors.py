@@ -67,9 +67,7 @@ class ErrorCode(StrEnum):
     NET_ERROR = "net_error"
     RESPONSE_TOO_LARGE = "response_too_large"
     # Storage
-    SUBMISSIONS_PROTECTED = "submissions_protected"
     PATH_INVALID = "path_invalid"
-    MIGRATION_PENDING = "migration_pending"
     MIGRATION_FAILED = "migration_failed"
     # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_invalid"
@@ -124,7 +122,6 @@ class ErrorCode(StrEnum):
     SUBPROCESS_BLOCKED = "subprocess_blocked"
     FFMPEG_ERROR = "ffmpeg_error"
     FFMPEG_TIMEOUT = "ffmpeg_timeout"
-    VIDEO_TOO_LARGE = "video_too_large"
     SUBPROCESS_REJECTED = "subprocess_rejected"
     # Two-stage media (plan Medien-zweistufig §5–§7)
     STORAGE_BLOCKED = "storage_blocked"
@@ -135,8 +132,6 @@ class ErrorCode(StrEnum):
     JOB_RETRY = "job_retry"
     ENCODING_SERVICE_MISSING = "encoding_service_missing"
     ENCODING_SERVICE_SILENT = "encoding_service_silent"
-    ENV_RENAMED = "env_renamed"
-    DIRECTORY_RENAMED = "directory_renamed"
     # Plan repo-layout §9.3 (D131)
     OLD_MOUNT_PATH = "old_mount_path"
     # Calendar (plan calendar-sync §11, D107)

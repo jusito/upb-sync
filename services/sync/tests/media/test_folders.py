@@ -122,3 +122,16 @@ def test_review_and_online_text_names_are_reserved(dir, name, reserved):
     got = destination_name(f"https://panda.uni-paderborn.de/pluginfile.php/55/mod_resource/content/0/{name}", o, {})
     assert (got.name != name) is reserved
     assert got.suffix == ".md"
+
+
+def test_review_folder_and_file_names_are_reserved(tmp_path):
+    """UD6: `review-<n>` and `review-<n>.md` in an activity folder are taken by the reviews; a download of that name
+    gets the collision suffix."""
+    from upb_sync.media.folders import reserve
+
+    occupied = {}
+    for name in ("review-1", "review-12.md", "Review-3"):
+        got = reserve(tmp_path / name, f"/pluginfile.php/1/mod_resource/content/0/{name}", occupied)
+        assert got.name != name and got.name.startswith(name.split(".")[0]) and "~" in got.name
+    assert reserve(tmp_path / "review.pdf", "/pluginfile.php/1/mod_resource/content/0/review.pdf", occupied).name \
+        == "review.pdf"

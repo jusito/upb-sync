@@ -13,8 +13,7 @@ from urllib.parse import urlsplit
 @pytest.fixture
 def environment(net, tmp_path):
     return Environment(
-        net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register, False
-    )
+        net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
 
 
 def test_sync_file_and_error(net, environment):
@@ -52,17 +51,6 @@ def test_youtube_complete_replay(net, environment, clips):
     assert all(z.get("rule") in ("Y1", "Y2", "Y3", None) for z in net.log_lines())
     assert not any(z.get("method") and z.get("error") for z in net.log_lines())
     assert all("Cookie" not in a.header for a in net.server.requests)
-
-
-def test_dry_run_nothing_persisted(net, environment):
-    u = urlsplit(P7_URL)
-    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"datei")
-    environment.dry_run = True
-    environment.storage.dry_run = True
-    r = process([MediaLink(Kind.FILE, P7_URL, 1, environment.storage.root / "data/kurs")], environment)
-    assert r.complete
-    assert not (environment.storage.root / "data").exists()
-    assert not (environment.storage.root / "state").exists()
 
 
 @pytest.mark.parametrize("change", ["unveraendert", "etag", "lokal", "geloescht"])
@@ -197,7 +185,7 @@ def test_remaining_files_after_status_error_further(net, environment):
     assert (dir / "2.pdf").read_bytes() == b"2"
 
 
-def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkeypatch):
+def test_encoding_error_per_video_rest_runs_further(net, environment, clips, monkeypatch):
     from contextlib import contextmanager
     from upb_sync_encode_videos import encoding_service
     from upb_sync_core.net.subprocesses import FfmpegError
@@ -217,7 +205,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         nonlocal nr
         nr += 1
         if nr == 1:
-            raise FfmpegError(ErrorCode.VIDEO_TOO_LARGE)
+            raise FfmpegError(ErrorCode.FFMPEG_ERROR)
         with original(*a, **kw) as stream:
             yield stream
 
@@ -226,7 +214,7 @@ def test_upper_limit_per_video_rest_runs_further(net, environment, clips, monkey
         [MediaLink(Kind.VIDEO, url, 1, environment.storage.root / "data/kurs") for url in urls], environment
     ).complete
     e = encode_jobs(environment.storage)
-    assert e.discarded == ["video_too_large"] and len(e.files) == 1
+    assert e.discarded == ["ffmpeg_error"] and len(e.files) == 1
     assert nr == 2
 
 
@@ -267,27 +255,6 @@ def test_collision_names_stay_on_reversed_order_stable(net, environment):
     assert r.complete and len(before) == 2
     r = process(reversed(links), replace(environment))
     assert r.complete and {p: p.read_bytes() for p in r.files} == before
-
-
-def test_dry_run_changed_inventory_stays_byte_identical(net, environment):
-    from upb_sync_core.storage.state import save, State, FileEntry
-    from upb_sync_core.media.download import sha256
-
-    destination = environment.storage.root / "data/kurs/Blatt 1.pdf"
-    environment.storage.write(destination, b"alt")
-    state = State(
-        files=[FileEntry(urlsplit(P7_URL).path, '"alt"', 3, None, sha256(destination), "data/kurs/Blatt 1.pdf")]
-    )
-    save(environment.storage, state)
-    state_path = environment.storage.root / "state/state.json"
-    before = state_path.read_bytes()
-    u = urlsplit(P7_URL)
-    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"neu", etag='"neu"')
-    environment.dry_run = True
-    environment.storage.dry_run = True
-    r = process([MediaLink(Kind.FILE, P7_URL, 1, destination.parent)], environment)
-    assert r.complete and destination.read_bytes() == b"alt" and state_path.read_bytes() == before
-    assert environment.storage.planned and not (environment.storage.root / "state/parts").exists()
 
 
 def test_youtube_role_teaching_starts_no_request(net, environment):

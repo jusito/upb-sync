@@ -9,11 +9,6 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ./.local/export/abgaben
-        target: /srv/upb-sync/submissions
-        bind:
-          create_host_path: false
-      - type: bind
         source: ./.local/export/logs
         target: /srv/upb-sync/logs
         bind:

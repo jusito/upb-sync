@@ -20,7 +20,9 @@
    "WS2026-27/Beispielkurs/01 Abschnitt/02 Aktivität 2/my-submission/online-text.md",
    "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3",
    "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/instructions.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/review-1",
    "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/review-1.md",
+   "WS2026-27/Beispielkurs/01 Abschnitt/03 Aktivität 3/review-1/skizze.png",
    "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4",
    "WS2026-27/Beispielkurs/01 Abschnitt/04 Aktivität 4/instructions.md",
    "WS2026-27/Beispielkurs/01 Abschnitt/06 Ankündigungen",
@@ -497,8 +499,12 @@
     "manifest.reviews.990001",
     "manifest.reviews.990001.cmid",
     "manifest.reviews.990001.course",
+    "manifest.reviews.990001.finished",
+    "manifest.reviews.990001.grade",
     "manifest.reviews.990001.number",
     "manifest.reviews.990001.path",
+    "manifest.reviews.990001.phase",
+    "manifest.reviews.990001.sha256",
     "manifest.sections",
     "manifest.sections.10680021",
     "manifest.sections.10680021.course",
@@ -512,30 +518,11 @@
     "manifest.sections.10680023.path",
     "manifest.sections.10680023.position",
     "manifest.sections.10680023.title",
-    "manifest.submission_courses",
-    "manifest.submission_courses.980011",
-    "manifest.submissions",
-    "manifest.submissions.9900023",
-    "manifest.submissions.9900023.course",
-    "manifest.submissions.9900023.path",
     "parts",
     "runs",
     "version"
    ]
-  },
-  "submissions": [
-   "WS2026-27",
-   "WS2026-27/Beispielkurs",
-   "WS2026-27/Beispielkurs/Aktivität 2",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 1.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 2.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 3.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 4.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 5.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Loesung Teil 6.pdf",
-   "WS2026-27/Beispielkurs/Aktivität 2/Skizze.png",
-   "WS2026-27/Beispielkurs/Aktivität 2/online-text.md"
-  ]
+  }
  },
  "paul+uni-web": {
   "data": [
@@ -1552,8 +1539,6 @@
     "manifest.grade_items",
     "manifest.reviews",
     "manifest.sections",
-    "manifest.submission_courses",
-    "manifest.submissions",
     "parts",
     "runs",
     "runs[].exit_code",
@@ -1561,7 +1546,6 @@
     "runs[].time",
     "version"
    ]
-  },
-  "submissions": []
+  }
  }
 }

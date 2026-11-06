@@ -182,9 +182,8 @@ def _write(environment,plan,state,*,complete,delete):
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source=plan.name,error=ErrorCode.INTERNAL_ERROR,location='upb_sync.sources.uni_web:_write')
         return [*areas,Area(plan.name+':write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
-    if not environment.storage.dry_run:
-        for key,(subsource,payload,files) in plan.fetches.items():
-            if subsource in complete and all(plan.files[k].inventory.status!='locked' for k in files):state.fetches[key]=dict(payload)
+    for key,(subsource,payload,files) in plan.fetches.items():
+        if subsource in complete and all(plan.files[k].inventory.status!='locked' for k in files):state.fetches[key]=dict(payload)
     for key,val in plan.metrics.items():environment.log.event(level='info',source=plan.name,metric=key,value=val)
     return areas
 
@@ -210,5 +209,5 @@ class UniWebSource:
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         plan=prepare_uni_web(environment,UniWebRaw(*payload),now=now)
         areas=write_uni_web(environment,plan,state,complete=plan.complete)
-        if not environment.storage.dry_run:state_module.save(environment.storage,state)
+        state_module.save(environment.storage,state)
         return areas

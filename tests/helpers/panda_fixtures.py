@@ -10,11 +10,11 @@ from upb_sync.sources.base import Environment
 
 @pytest.fixture
 def panda(net, tmp_path):
-    for name in ("data", "submissions", "state"):
+    for name in ("data", "state"):
         (tmp_path / name).mkdir()
     credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
     for val in (credentials.user, credentials.user_password):
         net.register.remember(val)
     u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log),
-                 net.log, net.register, False, credentials)
+                 net.log, net.register, credentials)
     return u, PandaRoutes(net.server)

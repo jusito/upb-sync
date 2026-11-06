@@ -1,13 +1,15 @@
 """Encoding service `encode-videos` (plan Medien-zweistufig §4.3, §5, §6; D58–D63).
 
 Without network and without secrets (empty register, §8), strictly serial: at most one `ffmpeg` (D60). Selects
-without the lock from a snapshot of `state.json`, encodes into a memfd and takes over under the storage lock only
-if job and raw source are still valid. Errors per D63: discard encoding errors immediately, retry interruptions
-immediately, I/O and takeover errors with spacing; discard after three consecutive failures. The next sync
-reloads a discarded original.
+without the lock from a snapshot of `state.json`, encodes into a work file below `state/encoding-work/` (D159) and
+takes over under the storage lock only if job and raw source are still valid. Errors per D63: discard encoding errors
+immediately, retry interruptions immediately, I/O and takeover errors with spacing; discard after three consecutive
+failures. The next sync reloads a discarded original. Too little room below state/ (`state_full`) only waits with
+spacing: it never counts and never discards (plan user-decisions §6b, F5).
 """
 
 import copy
+import errno
 import os
 import signal
 import sys
@@ -17,7 +19,7 @@ import warnings
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from upb_sync_core import build_info, env_checks, run
+from upb_sync_core import build_info, run
 from upb_sync_core.storage import lock, migration
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import Storage, PathInvalid
@@ -41,6 +43,7 @@ MAX_TAKEOVERS = 3
 MAX_DISCARDED = 1000
 EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 4
 DIRECTORIES = ("data", "logs", "state")
+STATE_RESERVE = 256 * 1024 * 1024  # free bytes below state/ beside the raw files of a job (plan user-decisions §6b)
 
 
 def spacing(count: int) -> int:
@@ -104,6 +107,7 @@ class Service:
         self._heartbeat = None
         self._not_before: dict[str, tuple[str, datetime]] = {}
         self._ended = False
+        self._state_full: dict[str, int] = {}  # job → consecutive `state_full` (never a D63 count)
         self._migration_reported = False
         self._placement_reported = False
 
@@ -124,6 +128,7 @@ class Service:
         self._service_lock = lock.take(self.root, lock.SERVICE, wait_time=None, tick=LOCK_INTERVAL,
                                          on_wait=wait)
         self._migrate_service_state(wait)
+        self.storage.remove_work_leftovers()  # one service at a time: every work file is from an ended run
         self.state_now = Snapshot(self.storage, status.load_service_state(self.storage) or status.newer_service_state())
         self.progress()
         self.state_now.save()
@@ -267,6 +272,9 @@ class Service:
         for k in list(self._not_before):
             if k not in jobs:
                 del self._not_before[k]
+        for k in list(self._state_full):
+            if k not in jobs:
+                del self._state_full[k]
         if displaced:
             self.log.event(level="error", step="service_error", comparison="reports_displaced",
                               count=displaced)
@@ -349,6 +357,24 @@ class Service:
 
     # Processing
 
+    def _free(self) -> int:
+        result = os.statvfs(self.root / "state")
+        return result.f_bavail * result.f_frsize
+
+    def _full(self, k: str, job: dict, comparison: str = "state_full") -> None:
+        """Too little room below state/ (or no work file, `work_file`): wait with spacing 1, 2, 4 … 60 min, logged once
+        per level; no D63 count, never a discard (a discard would load the original again into the same full state/,
+        F5)."""
+        count = self._state_full.get(k, 0) + 1
+        self._state_full[k] = count
+        with self.state_now as d:
+            d["attempt"] = None
+        self.state_now.save()
+        self._not_before[k] = (job["since"], self.time_of_day() + timedelta(seconds=spacing(count)))
+        if count == 1 or spacing(count) != spacing(count - 1):
+            self.log.event(level="warning", step="job_retry", error=ErrorCode.STORAGE_WRITE_ERROR,
+                           comparison=comparison, count=count, ids=_ids(job))
+
     def _process(self, k: str, job: dict, snapshot) -> None:
         try:
             inputs = self._inputs(job, snapshot)
@@ -356,14 +382,23 @@ class Service:
         except _Failure as f:
             self._failure(k, job, f)
             return
-        with self.state_now as d:
-            d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
-                            "started": timestamp(self.time_of_day()), "interrupted": None}
-        self.state_now.save()
-        self.log.event(step="job_start", ids=_ids(job))
-        try:
+        if self._free() < sum(p.stat().st_size for p in inputs) + STATE_RESERVE:
+            self._full(k, job)
+            return
+        try:  # before the attempt marker: a failed open is no crash and no D63 failure (review round 1, UD-R3)
+            work, fd = self.storage.open_work_file()
+        except (OSError, PathInvalid) as exc:
+            full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+            self._full(k, job, comparison="state_full" if full else "work_file")
+            return
+        try:  # from here on the work file always goes, whatever fails (code review round 2, UD-R4)
+            with self.state_now as d:
+                d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
+                                "started": timestamp(self.time_of_day()), "interrupted": None}
+            self.state_now.save()
+            self.log.event(step="job_start", ids=_ids(job))
             try:
-                with encode_stream(inputs[0], self.root, self.register, self.log,
+                with encode_stream(inputs[0], self.root, self.register, self.log, work_fd=fd,
                                    audio_input=inputs[1] if len(inputs) == 2 else None,
                                    audio=job["audio"], duration=job["duration"],
                                    progress=self.progress, preset=self.settings.preset,
@@ -374,7 +409,9 @@ class Service:
             except _Failure as f:
                 self._failure(k, job, f)
             except FfmpegError as exc:
-                if exc.signal:
+                if exc.error == ErrorCode.FFMPEG_ERROR and not exc.signal and self._free() < STATE_RESERVE:
+                    self._full(k, job)  # measured before the work file is cut or removed
+                elif exc.signal:
                     self._failure(k, job, _Failure(exc.error, "interruption", comparison="signal"))
                 elif not self._unchanged(job, snapshot):
                     self._failure(k, job, _Failure(ErrorCode.RAW_SOURCE_CHANGED, "io"))
@@ -393,6 +430,9 @@ class Service:
                 d["attempt"] = None
             self.state_now.save()
             raise
+        finally:
+            os.close(fd)
+            self.storage.remove_work_file(work)
 
     def _take_over(self, k: str, job: dict, stream) -> bool:
         """At most three takeover attempts with the same output, spacing 1 and 2 min."""
@@ -473,6 +513,7 @@ class Service:
             d["retries"].pop(k, None)
         self.state_now.save()
         self._not_before.pop(k, None)
+        self._state_full.pop(k, None)
         self.log.event(step="job_taken_over", ids=_ids(job))
 
     def _failure(self, k: str, job: dict, f: _Failure) -> None:
@@ -567,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
-    if argv or env_checks.failures(os.environ, ("VIDEO_MAX_MIB",)):
+    if argv:
         message.event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
     if run.old_mount_present():  # old override mount target (D131): stop before lock and log

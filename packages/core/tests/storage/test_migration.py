@@ -36,12 +36,12 @@ def root(tmp_path):
     return tmp_path
 
 
-def migrate(root, *, dry_run=False):
+def migrate(root):
     register = SecretRegister()
     stderr = io.StringIO()
     log = Log.open_in(root / "logs", register, strict=True, stderr=stderr)
     try:
-        return migration.run(root, register, log, dry_run=dry_run), stderr.getvalue()
+        return migration.run(root, register, log), stderr.getvalue()
     finally:
         log.close()
 
@@ -114,8 +114,8 @@ def test_migration_probe(root):
     assert m["courses"]["980011"]["path"] == NEW_COURSE and m["courses"]["980013"]["semester"] == "unassigned"
     assert m["activities"]["9900001"]["status"] == {"Abgabestatus": "Keine Abgabe"}
     assert m["grade_items"]["980011"]["cm-9900001"]["values"] == {"grade": "8,50", "range": "0–10"}
-    assert m["submissions"]["9900001"]["path"] == f"submissions/{SEM}/L.999.00001.WS2627__980011/Blatt 1.__m9900001"
-    for kind in ("courses", "sections", "activities", "announcements", "submissions"):
+    assert "submissions" not in m and "submission_courses" not in m  # UD10 (D154): the old folder is never read
+    for kind in ("courses", "sections", "activities", "announcements"):
         assert all((root / e["path"]).exists() for e in m[kind].values()), kind
     assert all((root / e.local_path).is_file() for e in s.files)
     job = s.encoding_jobs["a" * 16]
@@ -139,7 +139,7 @@ def test_migration_probe(root):
         "paul:session:999000000000001"
     assert json.loads((root / "state/events/course-980011.json").read_text()) == events
     assert (root / f"state/events/general-{SEM}.json").is_file()
-    # submissions only read; the service state is the service's own (§8.4)
+    # the old submission root stays untouched (D154); the service state is the service's own (§8.4)
     assert tree_hash(root / "submissions") == submissions
     assert (root / "state/kodierdienst.json").is_file()
     # the next run loads nothing again: every file entry is intact (0 downloads, 0 new jobs)
@@ -348,15 +348,14 @@ def test_changed_device_number_between_abort_and_resume(root, monkeypatch):
     assert (root / NEW_SECTION / "01 Blatt 1" / "Blatt - 1.pdf").is_file()
 
 
-# RD14: conflicts and dry-run
+# RD14: conflicts; without a dry run (D158) the first run migrates
 
-def test_dry_run_plans_only(root):
-    before = tree_hash(root)
-    code, stderr = migrate(root, dry_run=True)
-    assert code == 4 and "migration_pending" in stderr
-    assert tree_hash(root) == before
+def test_first_run_migrates_and_logs_the_plan_ud17(root):
+    code, stderr = migrate(root)
+    assert code is None and "migration_pending" not in stderr
     plan = next(z for z in lines(root) if z.get("step") == "migration_plan")
     assert plan["metric"] == "migration_operations" and plan["value"] > 0 and plan["count"] >= 1
+    assert any(z.get("step") == "migration_end" for z in lines(root))
 
 
 @pytest.mark.parametrize("payload", [{"version": 3}, {"version": 1, "dateien": "kaputt"}])

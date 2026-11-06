@@ -74,7 +74,7 @@ def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr
     variants = set().union(*(_variants(s) for s in (key, token, head, error)))
     stderr = io.StringIO()
     with Scanner(tmp_path, variants) as scanner:
-        u = Environment(net.client, net.context, a, net.log, net.register, False)
+        u = Environment(net.client, net.context, a, net.log, net.register)
         r = process([MediaLink(Kind.VIMP, V1_URL, 1, tmp_path / "data/kurs", 106),
                         MediaLink(Kind.VIDEO, with_head, 1, tmp_path / "data/kurs"),
                         MediaLink(Kind.VIDEO, with_error, 1, tmp_path / "data/kurs")], u)

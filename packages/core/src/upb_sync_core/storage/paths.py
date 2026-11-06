@@ -21,11 +21,11 @@ def collision(name: str, source_path: str) -> str:
 
 # Plan readability §5: platform-safe names without IDs (D81, D83, D90, D93)
 
-FILE_LIMIT = 200  # UTF-16 units of a file path relative to data/ or submissions/
+FILE_LIMIT = 200  # UTF-16 units of a file path relative to data/
 FOLDER_LIMIT = 160
 SEGMENT_LIMIT = 64  # folder segment
 LEVEL_RESERVE = 17  # per PANDA folder level that can still follow
-SUBMISSION_RESERVE = len("/my-submission")
+SUBMISSION_RESERVE = len("/my-submission")  # also `/review-<k>` up to k = 999999 (plan user-decisions §5.2)
 MIN_FOLDER = 16
 UNNAMED = "unnamed"
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,16}$")
@@ -153,11 +153,11 @@ def shorten(name: str, budget: int, *, file: bool = False) -> str | None:
 
 
 def folder_budget(parent_units: int, *, levels_below: int | None) -> int:
-    """Budget of a folder segment below a parent path of `parent_units` (relative to data/ or submissions/).
+    """Budget of a folder segment below a parent path of `parent_units` (relative to data/).
 
     `levels_below`: PANDA folder levels that can still follow (course 3, section 2, subsection 1, activity 0);
     each reserves 17 units, and every PANDA level up to the activity 14 more for `/my-submission`. None:
-    no PANDA level (announcements, mod_folder subfolders, submissions).
+    no PANDA level (announcements, mod_folder subfolders).
     """
     reserve = 0 if levels_below is None else LEVEL_RESERVE * levels_below + SUBMISSION_RESERVE
     return min(SEGMENT_LIMIT, FOLDER_LIMIT - parent_units - 1 - reserve)

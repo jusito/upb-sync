@@ -33,10 +33,9 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     from upb_sync_core import env_checks
     from upb_sync_encode_videos import encoding_service
     asked = []
-    for name in ("VIDEO_MAX_MIB", "VIDEO_PRESET", "VIDEO_THREADS"):
+    for name in ("VIDEO_PRESET", "VIDEO_THREADS"):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     assert encoder_settings.read({"VIDEO_PRESET": "anything"}) == encoder_settings.EncoderSettings("anything")
     assert asked == ["VIDEO_PRESET", "VIDEO_THREADS"]
-    monkeypatch.setitem(env_checks.CHECKS, "VIDEO_MAX_MIB", lambda env: "rule")
-    monkeypatch.setenv("VIDEO_MAX_MIB", "2048")
+    monkeypatch.setitem(env_checks.CHECKS, "VIDEO_PRESET", lambda env: "rule")
     assert encoding_service.main([]) == 4

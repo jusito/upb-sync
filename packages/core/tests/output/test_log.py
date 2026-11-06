@@ -218,9 +218,20 @@ def test_quiz_submission_values_fit_the_allowlist():
     from upb_sync_core.output.log import CHECKER
 
     for value in ("attempt_open", "review_not_allowed", "redirect", "attempts_skipped", "attempts_none",
-                  "attempts_unknown", "source_changed"):
+                  "attempts_unknown"):
         assert CHECKER["comparison"](value), value
-    for value in ("quiz_review", "submission_copy", "my_submission_cleanup"):
+    for value in ("quiz_review", "my_submission_cleanup"):
         assert CHECKER["step"](value), value
-    for value in ("reviews_written", "submission_copies"):
-        assert CHECKER["metric"](value), value
+    assert CHECKER["metric"]("reviews_written")
+
+
+def test_user_decisions_values_fit_the_allowlist():
+    """Plan user-decisions UD13 (D155, D156, D159): the new step, comparison and metric values pass the field
+    checker."""
+    from upb_sync_core.output.log import CHECKER
+
+    for value in ("review_unchanged", "not_regular", "state_full"):
+        assert CHECKER["comparison"](value), value
+    for value in ("review_files", "temp_cleanup", "encoding_work_foreign"):
+        assert CHECKER["step"](value), value
+    assert CHECKER["metric"]("reviews_unchanged")

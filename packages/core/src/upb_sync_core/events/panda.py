@@ -526,10 +526,9 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
         environment.log.event(level='error',source='panda',error=ErrorCode.INTERNAL_ERROR,
                              location='upb_sync_core.events.panda:write_panda')
         return [*areas,Area('panda:events-write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
-    if not environment.storage.dry_run:
-        for key,(subsource,fetch) in plan.fetches.items():
-            if subsource in complete:
-                state.fetches[key] = dict(fetch)
+    for key,(subsource,fetch) in plan.fetches.items():
+        if subsource in complete:
+            state.fetches[key] = dict(fetch)
     for subsource,val in plan.metrics.items():
         environment.log.event(level='info',source='panda',metric=_METRICS[subsource],value=val)
     return areas
