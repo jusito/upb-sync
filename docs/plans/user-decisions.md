@@ -761,4 +761,13 @@ Schreibzugriffe des `ffmpeg`-Kindprozesses sind keine einzelnen Punkte (dafür d
 schreibt), `shutil.rmtree` ist ein Punkt (die Review-Medien benutzen es nie, `delete_file` löscht nur reguläre
 Dateien).
 
+**Nach Runde 1** (Commits `67f76f9` fix, `9468991` docs) wurde `main` 0e80fad (`json-surrogate-check`: `register.py`,
+Secret-Tests, `sources/panda/session.py`) per `git merge --no-ff` integriert (`6a86e50`, ohne Konflikt; `session.py`
+mit `note_reply` sauber zusammengeführt). Auf dem Baum von `6a86e50`: volle Suite **3678 passed in 668 s** (parallel zur
+Docker-Abnahme gelaufen), `rename_to_english.py check` 0, `check-contracts` 0, `uv lock --offline --check` ohne
+Änderung. Weil UD-R1 das Schreiben nach `data/` im Image ändert, lief die Docker-Abnahme erneut (Harness wie oben,
+Projekt `upbudacceptb8451f5c`): **32 passed, 0 failed**, darunter Kill während der Übernahme → der nächste Sync
+entfernt die journalisierte `.tmp-` (`temp_cleanup` count 1); danach keine Projektreste.
+`git merge-base --is-ancestor main feat/user-decisions` gilt.
+
 Runde 2: ausstehend.
