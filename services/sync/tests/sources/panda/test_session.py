@@ -118,7 +118,7 @@ def test_unknown_export_token_stops_before_p10(panda, net):
 
 @pytest.mark.parametrize("sesskey", ["[116, 111, 107, 237, 160, 189, 237, 184, 128]", "9", "1.5", "true", "null",
                                      '{"a": 1}'])
-def test_sesskey_that_is_no_string_is_never_registered(panda, net, sesskey):
+def test_sesskey_no_string_is_never_registered(panda, net, sesskey):
     """Review json-surrogate-check JSR-1: `M.cfg` is JSON; a sesskey that is no string ends the login and never
     reaches the register (as bytes it could avoid the JSON view's surrogate pair decoding)."""
     u, r = panda

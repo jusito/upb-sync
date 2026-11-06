@@ -113,6 +113,24 @@ class OldJsonStreamChecker(ReferenceStreamChecker):
                   for v in module._VIEWS)
 
 
+def _round_one_open_json(payload: bytes) -> int:
+    """`_open_json` of round 1 of json-surrogate-check: `$` instead of `\\Z` (also matches before a final newline)."""
+    match = _OLD_JSON_OPEN.search(payload)
+    count = len(payload) - match.start() if module._escape_at(payload, match) else 0
+    end = len(payload) - count
+    start = _ROUND_ONE_PAIR_START.search(payload, max(0, end - 6), end)
+    return count + 6 if module._escape_at(payload, start) else count
+
+
+_ROUND_ONE_PAIR_START = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}$")
+
+
+class RoundOneStreamChecker(ReferenceStreamChecker):
+    """Full search with the current json view, but holding back as with `$` (JSR-2): same hits expected."""
+
+    views = tuple(v._replace(withhold=_round_one_open_json) if v.name == "json" else v for v in module._VIEWS)
+
+
 # Driving both checkers
 
 
@@ -317,7 +335,7 @@ def test_json_view_keeps_back_a_pair_split_at_every_position():
 
 @pytest.mark.parametrize("payload,count", [(b"x\\uD800\\uDE0\n", 0), (b"x\\uDE0\n", 0), (b"x\\\n", 0),
                                            (b"x\\uD800\\uDE0", 11), (b"x\\uD800\n", 0)])
-def test_json_view_keeps_back_at_most_11_bytes_and_nothing_before_a_final_newline(payload, count):
+def test_json_view_keeps_back_at_most_11_bytes_and_nothing_before_a_final_line_end(payload, count):
     """Review json-surrogate-check JSR-2: `$` also matched before a final newline, which is no part of an escape."""
     assert module._open_json(payload) == count
 
@@ -544,6 +562,7 @@ def test_differential_fuzz(seed):
         growth = {rng.randint(0, len(chunks)): late} if late else {}
         trace = _same(secrets_, chunks, growth)
         old = _hit(_release_trace(OldJsonStreamChecker, secrets_, chunks, growth))
+        assert _hit(_release_trace(RoundOneStreamChecker, secrets_, chunks, growth)) == _hit(trace)  # JSR-2
         assert _hit(trace) or not old  # strictly safer: every hit of the old json view is still a hit
         old_hits += old
         new_only += _hit(trace) and not old

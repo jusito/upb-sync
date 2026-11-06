@@ -79,8 +79,8 @@ _JSON_ESCAPE = re.compile(rb'\\(u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-
 _JSON_SIMPLE = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r",
                  b"t": b"\t"}
 _HTML_OPEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
-_JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
-_JSON_PAIR_START = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}$")
+_JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?\Z")
+_JSON_PAIR_START = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}\Z")
 MAX_PENDING = 64 * 1024  # longer incomplete encoding at the chunk end: fail closed
 STREAM_REASONS = frozenset(("variant_finding", "open_encoding_boundary", "variant_finding_and_encoding_boundary"))
 
@@ -404,7 +404,14 @@ class SecretRegister:
         self._lock = threading.Lock()  # remember() and memo writes; readers take a reference to `_variants`
 
     def remember(self, val: str | bytes) -> None:
-        unparsed = val.encode("utf-8") if isinstance(val, str) else bytes(val)
+        """Learns a secret given as str (UTF-8) or bytes; anything else raises TypeError without a value.
+
+        Bytes are for byte secrets only: one that is not UTF-8 is not found in an escaped surrogate pair of the
+        json view (plan json-surrogate-check). All callers outside the tests pass str.
+        """
+        if not isinstance(val, (str, bytes)):
+            raise TypeError("secret must be str or bytes")
+        unparsed = val.encode("utf-8") if isinstance(val, str) else val
         if not unparsed:
             return
         if len(unparsed) < MIN_LENGTH:

@@ -153,7 +153,7 @@ def test_single_or_invalid_surrogate_is_no_hit_and_no_crash(payload):
 
 @pytest.mark.parametrize("val", [[116, 111, 107, 237, 160, 189, 237, 184, 128], 9, 1.5, True, None,
                                  bytearray(b"abcdef"), memoryview(b"abcdef")])
-def test_secret_that_is_neither_str_nor_bytes_is_rejected(val):
+def test_secret_neither_str_nor_bytes_is_rejected(val):
     """Review json-surrogate-check JSR-1: no conversion with `bytes()` (a list or an int would become a byte secret)."""
     r = SecretRegister()
     with pytest.raises(TypeError):

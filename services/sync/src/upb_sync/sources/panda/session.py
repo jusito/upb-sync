@@ -66,8 +66,8 @@ class Session:
                 if match:
                     cfg = json.loads(match[1])
                     break
-            if not isinstance(cfg, dict) or cfg.get("wwwroot") != PANDA:
-                self.abort(ErrorCode.LOGIN_FAILED)
+            if not isinstance(cfg, dict) or cfg.get("wwwroot") != PANDA or not isinstance(cfg.get("sesskey"), str):
+                self.abort(ErrorCode.LOGIN_FAILED)  # a sesskey that is no string never reaches the register
             self.sesskey = cfg["sesskey"]
             self.u.register.remember(self.sesskey)
             self.profile_timezone = str(cfg.get("usertimezone", ""))
