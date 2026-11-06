@@ -100,7 +100,7 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
-| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Journal der Temp-Dateien in `data/` unter `temp-journal/` (siehe Lesbare Ablage), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
@@ -534,15 +534,17 @@ als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf ein
 zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
 wieder, große Dateien werden in der Regel nicht erneut übertragen.
 
-**Temp-Dateien und `.stignore` (D159, provisorisch):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
+**Temp-Dateien und `.stignore` (D159):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
 Zielordner, dann umbenannt. Während des Schreibens ist diese Temp-Datei in `data/` sichtbar. Im
 Syncthing-Ordner auf dem Server eine Datei `.stignore` mit der Zeile `(?d).tmp-*` anlegen: Syncthing überträgt
 solche Dateien dann nie und darf sie löschen, wenn sie das Löschen eines Ordners blockieren. Die Ablage legt
 keine `.stignore` an (consumer-unabhängig); eine vom Nutzer angelegte `data/.stignore` liest, ändert und löscht
-kein Dienst. Bleibt nach einem harten Abbruch eine `.tmp-<8 Hex>` liegen, entfernt sie der nächste Sync zu
-Beginn unter der Ablagesperre (`step=temp_cleanup`, `count`), nur reguläre Dateien mit genau diesem Namen
-(`.tmp-` und acht kleine Hex-Zeichen), nie einem Symlink folgend. Eine eigene Datei mit genau so einem Namen
-in `data/` würde dabei mit entfernt.
+kein Dienst. Bevor ein Dienst eine `.tmp-<8 Hex>` in `data/` anlegt, trägt er ihren Pfad in ein Journal unter
+`state/temp-journal/` ein (danach Gerät und Inode) und entfernt den Eintrag nach dem Umbenennen. Bleibt nach einem
+harten Abbruch eine solche Datei liegen, entfernt sie der nächste Sync zu Beginn unter der Ablagesperre
+(`step=temp_cleanup`, `count`), aber nur, wenn das Journal sie als eigene ausweist (gleicher Inode, oder leer, wenn
+der Abbruch vor dem Inode-Eintrag kam). Eine eigene Datei mit genau so einem Namen hat keinen Eintrag und bleibt
+(D159 (7)).
 
 **Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
 (neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester), schreibt er vor der ersten Umbenennung die
@@ -584,12 +586,12 @@ Lauf legte Ordner und Dateien doppelt an. Einen alten Abgabe-Wurzelordner liest 
 - ein neuer Versuch oder ein Versuch, für den noch kein Review geladen ist (etwa offen oder nicht freigegeben);
 - eine andere Review-Phase: direkt nach dem Abschluss (die ersten 2 min), später solange der Test offen ist, nach
   dem Schließtermin. Den Schließtermin liest der Lauf aus den Aktivitätsdaten der Kursseite, sonst aus dem
-  gespeicherten Terminbestand; ohne Termin gibt es die Phase „nach dem Schließen“ nicht (provisorisch). Die Uhr
+  gespeicherten Terminbestand; ohne Termin gibt es die Phase „nach dem Schließen“ nicht. Die Uhr
   ist die von PANDA (`Date` der Antworten); ohne sie gilt die lokale Uhr mit 5 min Marge. Die Phase sinkt nie,
   außer ein später liegender Schließtermin ist bekannt (z. B. eine Verlängerung);
 - eine geänderte Bewertungszeile des Tests (Bewertung, Bereich oder Feedback; Rang, Gewichtung, Prozent und
   Buchstabe zählen nicht);
-- eine fehlende oder geänderte `review-<k>.md` oder Datei in `review-<k>/` (provisorisch). Wer ein Review neu laden
+- eine fehlende oder geänderte `review-<k>.md` oder Datei in `review-<k>/`. Wer ein Review neu laden
   will, löscht `review-<k>.md`.
 
 Sonst schreibt das Log je Versuch `step=quiz_review` mit `comparison=review_unchanged` (Stufe `info`), und die
@@ -607,7 +609,7 @@ bleibt danach fest.
 Komponente `question` derselben Nutzung und der gezeigten Fragen sowie das Gesamtfeedback `mod_quiz/feedback`),
 lädt der Lauf nach `review-<k>/` neben `review-<k>.md` (Regel P7 mit Herkunft P12) und verlinkt sie relativ. Alles
 andere bleibt ein Link: YouTube, ViMP, Dateien anderer Kurse oder Aktivitäten und Dateien von Fragetypen
-(`qtype_*`, provisorisch). Scheitert ein Download, bleibt der Link kanonisch, der Kurs ist unvollständig und der
+(`qtype_*`). Scheitert ein Download, bleibt der Link kanonisch, der Kurs ist unvollständig und der
 nächste Lauf lädt das Review erneut. Lädt der Lauf ein Review neu, entfernt er Dateien in `review-<k>/`, die es nicht
 mehr nennt, aber nur solche, die er selbst angelegt hat, und nur, wenn alle genannten Dateien vorliegen. Eigene
 Dateien, Unterordner und Symlinks dort bleiben; ein leerer `review-<k>/` entfällt.

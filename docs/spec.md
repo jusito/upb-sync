@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D154–D156, D158 und D159 provisorisch; Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -151,7 +151,7 @@ Exporte bleiben dann (D40).
   `pluginfile.php` lädt der Lauf nach `review-<k>/` (§4), nur über P7 mit der engen Herkunftsregel aus
   request-policy.md §2.1 P7 (Komponente `question` bzw. `mod_quiz/feedback`, gebunden an den Versuch; bei `question`
   nur die Nutzungs-ID und die Slots, die dieselbe Antwort in ihren `div.que`-IDs zeigt). Andere Links, auch Dateien
-  von Fragetypen `qtype_*` (D156 b, provisorisch), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
+  von Fragetypen `qtype_*` (D156 b), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
 - **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
   leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
@@ -399,11 +399,12 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Zielnamen. Kein Umbenennen von `state/` nach `data/` (eigene Volumes). Die temporäre Datei unter `state/`
   entfällt nach jedem Auftrag; Reste nach Absturz oder Signal entfernt der Dienst beim Start. Voller Platz unter
   `state/` ist ein I/O-Fehler mit Abstand (`storage_write_error`, `comparison=state_full`), kein Kodierfehler; abweichend
-  von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159, provisorisch). Befund: Während des Kopierens
+  von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
   Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
   `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) entfernt der Sync zu Beginn
-  jedes Laufs unter der Ablagesperre, nur reguläre Dateien mit genau diesem Namen (D159, beides provisorisch).
+  jedes Laufs unter der Ablagesperre, nur solche, die das Journal `state/temp-journal/` als eigene ausweist (Pfad vor
+  dem Anlegen, Inode danach); eine gleichnamige Datei des Nutzers bleibt (D159 (3), (7)).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;

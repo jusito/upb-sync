@@ -1,8 +1,8 @@
 # Plan user-decisions: Nutzerentscheidungen vom 2026-11-05 umsetzen
 
-Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D154 (5), D155 (i)–(iv), D156
-(Lesart, enge Regel), D158 (Lesart) und D159 (Ordner, Platzregeln, `.stignore`, Aufräumen in `data/`) provisorisch,
-nachträglich beim Nutzer zu bestätigen · Spec-Paket:
+Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D155 (i)–(iv), D156 (Lesart, enge
+Regel), D158 (Lesart), D159 (Ordner, Platzregeln, `.stignore`, Aufräumen in `data/`) und D160 vom Nutzer bestätigt
+(2026-11-06: „I approve your suggestions.“); D154 (5) weiter provisorisch · Spec-Paket:
 [user-decisions-spec](user-decisions-spec.md) · Grundlage: [decisions.md](../decisions.md) D153–D159
 (Nutzerentscheidungen 2026-11-05 mit Zitaten), bestätigt D146–D149 und D151; [intent.md](../intent.md) (Nachtrag
 Paket 5 freigegeben, Randbedingung „Eigene Abgaben“ ersetzt); [spec.md](../spec.md) §2, §3.2, §4, §5.1, §5.2, §5.4,
@@ -558,10 +558,12 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 ## 12. Entschiedene und offene Fragen
 
 - Entschieden (Nutzer 2026-11-05): D153–D159 im Grundsatz; D146–D149, D151; D152 auf `main` schon entschieden.
-- Provisorisch (Root-Annahme, Nutzer bestätigt nachträglich). Je Annahme die Optionen für die Rückfrage; die
-  Empfehlung ist zugleich die umgesetzte Annahme (Review-Runde 1, F6):
+- Root-Annahmen. Je Annahme die Optionen für die Rückfrage; die Empfehlung ist zugleich die umgesetzte Annahme
+  (Review-Runde 1, F6). **Bestätigt** (Nutzer 2026-11-06: „I approve your suggestions.“): Option A für D155 (i)–(iv),
+  D156 (a), (b), D158 und D159 (a)–(d), dazu D160; D159 (d) in der Fassung nach Code-Review Runde 1 (UD-R1: nur
+  journalisierte eigene Temp-Dateien). **Weiter provisorisch:** D154 (5).
 
-| Annahme | Option A (empfohlen, umgesetzt) | Option B | Grund für A |
+| Annahme | Option A (empfohlen, umgesetzt; außer D154 (5) bestätigt 2026-11-06) | Option B | Grund für A |
 |---|---|---|---|
 | D154 (5) altes Mount-Ziel `/srv/upb-sync/submissions` | wirkungslos, kein Fehler | Exit 4 wie `old_mount_path`, bis der Eintrag aus dem Override entfernt ist | nichts liest oder schreibt dort; ein Abbruch würde nur den Sync stoppen |
 | D155 (i) Schließtermin fehlt auf der Kursseite | Termin `closes` aus `events.json` (ICS/Monatsansicht), sonst kein Schließtermin | dann jeden Lauf neu laden, bis ein Termin bekannt ist | B kostet je Versuch und Lauf ein `attempt_reviewed`, das der Nutzer gerade vermeiden will |
@@ -574,7 +576,7 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 | D159 (a) Ort der Arbeitsdatei, Lesart „sync folder“ | `state/encoding-work/` (nicht gespiegelt, auf dem Volume `state`) | außerhalb der ganzen Ablage, z. B. ein `tmpfs` im Container | B liegt im RAM und braucht wieder eine Größengrenze, also das, was der Nutzer abschaffen wollte; A ist nur durch den Platz auf dem Volume begrenzt; Reste nach einem Absturz räumt der Start auf |
 | D159 (b) voller Platz | `state_full` mit Abstand, ohne Zählen nach D63, nie verwerfen (Abweichung von D63) | wie jeder I/O-Fehler nach D63, nach drei Fehlschlägen verwerfen | B lädt das Original neu in dasselbe volle `state/` (F5) |
 | D159 (c) sichtbare `.tmp-<8 hex>` in `data/` | README empfiehlt `.stignore` `(?d).tmp-*` | Temp-Datei außerhalb von `data/` und Kopie per Umbenennen | B ist zwischen den Volumes `data` und `state` nicht atomar (`EXDEV`) |
-| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync entfernt sie unter der Ablagesperre | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
+| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync entfernt sie unter der Ablagesperre, nur solche mit Journal-Eintrag (UD-R1) | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
 
 - Offen: O16, O19, O22 (Live-Check).
 
@@ -675,7 +677,7 @@ Lauf wie oben.
 
 ### Abweichungen und Ausformungen
 
-- **D160 (provisorisch, Root-Annahme):** Ein neu geladenes Review erhält `sha256` erst, wenn alle genannten Dateien
+- **D160 (Root-Annahme, vom Nutzer bestätigt 2026-11-06):** Ein neu geladenes Review erhält `sha256` erst, wenn alle genannten Dateien
   bestätigt sind und `review-<k>/` aufgeräumt ist; bis dahin gilt es als geändert, und der nächste Lauf lädt es neu
   (ein weiterer `attempt_reviewed` je Lauf, solange ein Download scheitert). Sonst würde eine gescheiterte Datei nie
   nachgeholt. Deckt auch Abbruch und Fehler zwischen Schreiben und Aufräumen ab.
@@ -707,9 +709,13 @@ Lauf wie oben.
   State-Commit und vor dem Löschen der Rohdatei stirbt (besteht seit Medien-zweistufig; die Matrix prüft, dass es nur
   diese zwei Punkte sind).
 
-### Provisorische Annahmen (nachträglich beim Nutzer zu bestätigen)
+### Annahmen und Bestätigung
 
-D154 (5), D155 (i)–(iv), D156 (a) und (b), D158 (Lesart), D159 (a)–(d) jeweils Option A aus §12; neu D160.
+D155 (i)–(iv), D156 (a) und (b), D158 (Lesart), D159 (a)–(d) jeweils Option A aus §12 und D160: vom Nutzer bestätigt
+(2026-11-06, Zitat: „I approve your suggestions.“; gezeigt waren die Vorschläge, sie wie umgesetzt zu behalten, D159
+(d) in der Fassung nach UD-R1). decisions.md D155, D156, D158, D159 und D160 stehen auf „entschieden (Nutzer
+2026-11-06)“, spec, request-policy, README und §12 sind nachgezogen. D157 war schon entschieden. Weiter provisorisch:
+D154 (5) (altes Mount-Ziel `/srv/upb-sync/submissions` wirkungslos statt Exit 4).
 
 ### Nutzerentscheidungen
 
@@ -735,4 +741,24 @@ Kill-Matrizen), `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befu
 
 ### Review-Runden
 
-ausstehend
+**Runde 1 (Codex, 2026-11-06): „nicht freigabefähig“**, Befunde in `.local/agents/reviews/user-decisions-r1.json`
+(Request-Sicherheit, Regel P12 → P7 und Secret-Schutz als tragfähig beurteilt). Alle drei Befunde test-first
+behoben:
+
+| Befund | Schwere | Rot (vor der Änderung) | Behebung | Grün |
+|---|---|---|---|---|
+| UD-R1: Aufräumen löscht jede `.tmp-<8 hex>` in `data/` nur nach dem Namen, auch eine Datei des Nutzers (Codex: `removed=1`) | high | `test_storage.py` `-k 'ud_r1 or ud20'`: 6 failed | Journal `state/temp-journal/`: je Temp-Datei in `data/` ein Eintrag mit Temp- und Zielpfad (vor dem Anlegen, `O_EXCL`, `fsync` von Datei und Ordner), danach Gerät und Inode; Eintrag weg nach Umbenennen bzw. Abbruch. Das Aufräumen entfernt nur die eingetragene Temp-Datei mit dem eingetragenen Inode, solange das Ziel diesen Inode nicht trägt (sonst ist die Umbenennung geschehen und der Eintrag nur veraltet), ohne Inode-Zeile nur eine leere Datei (Kill zwischen Anlegen und Inode-Eintrag), sonst nichts; ein Name ohne Eintrag wird nie berührt. Zusätzlich: `write_stream` wählt einen freien Namen und entfernt im Fehlerfall nur eine selbst angelegte Temp-Datei (vorher hätte `open(…, "xb")` mit `FileExistsError` eine gleichnamige Datei des Nutzers gelöscht). D159 (7), spec §5.2, README nachgetragen | 43 passed |
+| UD-R2: Speichern nach dem Neuladen nutzt `phase_at()` statt der monotonen Regel; `after_close` fällt zurück, ein bekannter Schließtermin geht verloren | medium | `test_review_phase.py`, `test_run_panda.py` `-k ud_r2`: 2 failed (`ImportError`, `KeyError: 'close'`) | `review_phase.stored_phase()`: dieselbe Regel wie `current_phase()`; fehlt der Termin in diesem Lauf, bleibt der gespeicherte | 140 passed (panda Phase, Lauf, Reviews) |
+| UD-R3: `ENOSPC` beim Öffnen der Arbeitsdatei nach der Versuchsmarke und außerhalb der Fehlerbehandlung; der nächste Tick zählt `encoding_crash` nach D63 | medium | `test_encoding_service.py` `-k ud_r3`: 2 failed (`OSError` aus `tick`) | Arbeitsdatei vor der Versuchsmarke öffnen; ein Fehler ist wie `state_full` (Abstand, keine D63-Zählung, nie verwerfen), `comparison=state_full` bei ENOSPC/EDQUOT, sonst `work_file` | 2 passed (drei Fehlschläge und ein Neustart verwerfen nicht) |
+
+**Fehlerinjektion nach Runde 1:** Das Injektionsmodell zählt jetzt auch `os.ftruncate` in `ffmpeg_stream` und die
+Journalschritte. Review-Medien: 158 Punkte (50 write, 49 fsync, 28 create, 18 rename, 12 unlink, 1 rmdir), 682 Fälle;
+Kodierauftrag: 41 Punkte (14 write, 11 fsync, 7 create, 4 rename, 3 unlink, 1 mkdir, 1 truncate), 178 Fälle; neu ein
+Schreibvorgang nach `data/` für sich (alle Punkte, torn, EACCES/ENOSPC/EIO) mit einer gleichnamigen Datei des
+Nutzers daneben: danach alte oder neue Fassung, kein Rest, kein Journal-Eintrag, Nutzerdatei bytegleich. Alle ohne
+Befund; die beiden bekannten Punkte der unreferenzierten Rohdatei (bugs.md) bleiben. **Grenze des Modells:** Die
+Schreibzugriffe des `ffmpeg`-Kindprozesses sind keine einzelnen Punkte (dafür der echte SIGKILL während `ffmpeg`
+schreibt), `shutil.rmtree` ist ein Punkt (die Review-Medien benutzen es nie, `delete_file` löscht nur reguläre
+Dateien).
+
+Runde 2: ausstehend.
