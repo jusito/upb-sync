@@ -315,6 +315,13 @@ def test_json_view_keeps_back_a_pair_split_at_every_position():
             == module._json_decoded(encoded), cut
 
 
+@pytest.mark.parametrize("payload,count", [(b"x\\uD800\\uDE0\n", 0), (b"x\\uDE0\n", 0), (b"x\\\n", 0),
+                                           (b"x\\uD800\\uDE0", 11), (b"x\\uD800\n", 0)])
+def test_json_view_keeps_back_at_most_11_bytes_and_nothing_before_a_final_newline(payload, count):
+    """Review json-surrogate-check JSR-2: `$` also matched before a final newline, which is no part of an escape."""
+    assert module._open_json(payload) == count
+
+
 def test_non_utf8_bytes_secret_on_surrogate_bytes_is_the_boundary():
     """Documented boundary (plan json-surrogate-check): a secret given as bytes that are not UTF-8 and contain
     the UTF-8 bytes of a surrogate (CESU-8) matched the old per-half decoding of an escaped pair; the json view now
@@ -415,7 +422,7 @@ def test_all_html5_entity_names_start_with_two_ascii_letters():
 def test_site_decoding_with_surrogate_pairs():
     rng = random.Random(105)
     parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\udc00", rb"\u0041", b"\\", rb"\n", b"\\u", b"\\uD", b"x",
-              "\u00e4".encode(), b"\xed\xa0\xbd"]
+              "\u00e4".encode(), b"\xed\xa0\xbd", b"\n"]
     for _ in range(20_000):
         payload = b"".join(rng.choice(parts) for _ in range(rng.randint(0, 12)))
         decoded, spans = module._sites_json(payload)
@@ -436,7 +443,11 @@ def test_site_decoding_with_surrogate_pairs():
                 continue
             assert part in decoded, (payload, part)
         withheld = module._open_json(payload)
-        assert withheld >= _old_open_json(payload)
+        assert withheld <= 11
+        assert module._json_decoded(payload[: len(payload) - withheld]) \
+            + module._json_decoded(payload[len(payload) - withheld:]) == decoded
+        if not payload.endswith(b"\n"):  # `$` of the old view also matched before a final newline (JSR-2)
+            assert withheld >= _old_open_json(payload)
 
 
 @pytest.mark.parametrize("i", [1, 2, 4, 5])
@@ -489,7 +500,7 @@ def _fragment(rng: random.Random, secrets_) -> bytes:
     if roll < 0.5:
         return bytes(rng.choice(b"&#%;\\u0041xXamplt+ /\"") for _ in range(rng.randint(1, 40)))
     if roll < 0.55:  # surrogate halves, pairs and their parts (json-surrogate-check)
-        parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\uDFFF", rb"\u", b"\\", rb"\ud8", b"x"]
+        parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\uDFFF", rb"\u", b"\\", rb"\ud8", b"x", b"\n"]
         return b"".join(rng.choice(parts) for _ in range(rng.randint(1, 8)))
     secret = rng.choice(secrets_)
     encoded = rng.choice(list(_encodings(secret).values()))
