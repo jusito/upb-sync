@@ -774,4 +774,26 @@ Projekt `upbudacceptb8451f5c`): **32 passed, 0 failed**, darunter Kill während 
 entfernt die journalisierte `.tmp-` (`temp_cleanup` count 1); danach keine Projektreste.
 `git merge-base --is-ancestor main feat/user-decisions` gilt.
 
-Runde 2: ausstehend.
+**Runde 2 (Codex, 2026-11-06): „nicht freigabefähig“**, Befunde in `.local/agents/reviews/user-decisions-r2.json`;
+UD-R2 und UD-R3 als behoben bestätigt. Behoben test-first in `7f80e97` (Code) und `3b5e96d` (Doku):
+
+| Befund | Schwere | Rot (vor der Änderung) | Behebung | Grün |
+|---|---|---|---|---|
+| UD-R1 (weiter offen): Gerät und Inode sind kein Eigentumsnachweis; Codex legte an einem eingetragenen Pfad eine Nutzerdatei an, das Dateisystem vergab den Inode neu, das Aufräumen löschte sie; ebenso eine leere Nutzerdatei ohne Inode-Zeile | high | `test_storage.py` `-k 'ud_r1 or ud_r5 or ud20'`: 15 failed, 3 passed (u. a. Codex-Repro, leere Datei, EXDEV-Kopie, Quarantäne-Kill-Matrix) | Kein Löschen mehr: Was an einem eingetragenen Pfad liegt, verschiebt der Sync nach `state/temp-quarantine/` (Umbenennen; zwischen den Volumes Kopie, `fsync`, dann Löschen der Quelle, `comparison=copied`), mit Notiz `<name>.path`; Warnung `temp_quarantine` mit `count`; aus der Quarantäne löscht kein Dienst. Journal-Einträge sind nur noch eine Zeile (Temp-Pfad). D159 (7) mit Optionen (a) Quarantäne (umgesetzt), (b) Löschen mit Inode-Nachweis (verworfen), (c) nie aufräumen, als provisorische Root-Annahme; README nennt das Restrisiko und wie der Operator die Quarantäne ansieht, zurückholt und leert. 128-Bit-Namen: nicht umgesetzt (die Quarantäne zerstört nichts; das Format `.tmp-<8 hex>` steht in spec, README und `.stignore`-Empfehlung) | `test_storage.py` 55 passed |
+| UD-R4: Versuchsmarke, ihr Speichern und `job_start` vor dem schützenden `try/finally`; ENOSPC beim Speichern ließ Arbeitsdatei und Deskriptor zurück | medium | `test_encoding_service.py` `-k ud_r4`: 1 failed (Arbeitsdatei bleibt) | Marke, Speichern und Logzeile innerhalb des `try/finally`, das die Arbeitsdatei immer schließt und entfernt | `services/encode-videos/tests` 125 passed |
+| UD-R5: Ziffern von Gerät und Inode ohne Längengrenze außerhalb der Fehlerbehandlung (5000 Ziffern → `ValueError`) | medium | in der UD-R1-Rotzahl enthalten (8 Fälle `test_invalid_journal_entries_touch_no_file_ud_r5`) | Eintrag begrenzt (8192 Bytes) und streng gelesen (genau eine Zeile UTF-8, Pfad unter `data/` mit Namen `.tmp-<8 hex>`); ein zerrissener, kaputter oder fremder Eintrag fasst keine Datei an und geht mit Warnung `comparison=journal_invalid` | wie UD-R1 |
+
+**Fehlerinjektion nach Runde 2:** Review-Medien 149 Punkte (47 write, 46 fsync, 25 create, 18 rename, 12 unlink, 1
+rmdir), 643 Fälle; Kodierauftrag 38 Punkte (13 write, 10 fsync, 6 create, 4 rename, 3 unlink, 1 mkdir, 1 truncate), 165
+Fälle; ein Schreibvorgang nach `data/` mit Nutzerdatei daneben 11 Punkte, 47 Fälle (in der Quarantäne nur Bytes des
+eigenen Schreibens); das Verschieben in die Quarantäne selbst 7 Punkte (Umbenennen) bzw. 12 Punkte (EXDEV-Kopie), 28
+bzw. 48 Fälle (nach einem zweiten Aufräumen kein Rest in `data/`, kein Eintrag, die Bytes mindestens einmal vollständig in
+der Quarantäne, Nutzerdatei unberührt). Alle ohne Befund.
+
+**Abnahme nach Runde 2** (Baum von `7f80e97`, Doku `3b5e96d`): volle Suite **3691 passed in 650 s**,
+`rename_to_english.py check` 0, `check-contracts` 0, `uv lock --offline --check` ohne Änderung. Docker-Abnahme erneut,
+weil sich das Aufräumen geändert hat (Projekt `upbudacceptdcebc5da`, Commit `3b5e96d`): **33 passed, 0 failed**, neu
+geprüft: Warnung `temp_quarantine` count 1 mit `comparison=copied` (getrennte Volumes `data` und `state`), die
+verschobene Datei samt Notiz liegt in der Quarantäne, das Journal ist leer; danach keine Projektreste.
+
+Runde 3: ausstehend.
