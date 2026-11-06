@@ -179,8 +179,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_PRESET',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -290,3 +290,14 @@ def test_without_sync_dry_run_ud17():
     for service in _project()['services'].values():
         assert 'SYNC_DRY_RUN' not in (service.get('environment') or {})
     assert 'SYNC_DRY_RUN' not in (ROOT / 'template.env').read_text() and 'SYNC_DRY_RUN' not in CHECKS
+
+
+def test_window_variables_only_for_sync_and_validate_env_oc16():
+    """OC16 (plan operator-config §3.1): SYNC_SEMESTERS and SYNC_EXTRA_COURSES with the same expression, nowhere else."""
+    c=_project()
+    for name,service in c['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_SEMESTERS']=='${SYNC_SEMESTERS:-1}' and env['SYNC_EXTRA_COURSES']=='${SYNC_EXTRA_COURSES:-}', name
+        else:
+            assert not {'SYNC_SEMESTERS','SYNC_EXTRA_COURSES'}&set(env), name

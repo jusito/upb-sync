@@ -55,8 +55,11 @@ class PandaSource:
     name = "panda"
     needs_credentials = True
 
-    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None, clock=None):
+    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None, clock=None,
+                 semesters=1, extra=frozenset()):
         self.course = course
+        self.semesters = semesters  # semester window and extra courses without a course (plan operator-config §3.2)
+        self.extra = frozenset(extra)
         self.clock = clock  # local clock of the review phase (D155); None: the system clock
         self.course_options = course_options or {}
         self.boundaries = tuple(boundaries)

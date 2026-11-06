@@ -81,3 +81,19 @@ def test_old_selection_variables_set_pass_ud14(capsys):
     """D157: set old selection variables are ignored; validate-env passes and names neither."""
     code, lines = run(capsys, {**VALID, 'PANDA_QUELLE': 'panda', 'PANDA_KURS': '980011'})
     assert code == 0 and not any('PANDA_QUELLE' in l or 'PANDA_KURS' in l for l in lines)
+
+
+@pytest.mark.parametrize('name, bad, rule', [
+    ('SYNC_SEMESTERS', '0', 'must be a number from 1 to 99'),
+    ('SYNC_EXTRA_COURSES', '12,12', 'must be empty or up to 50 different positive course IDs separated by commas'),
+])
+def test_semester_window_and_extra_courses_oc2(capsys, name, bad, rule):
+    """OC2 (plan operator-config §3.1): both variables are checked like every other one, without their value."""
+    code, lines = run(capsys, {**VALID, 'SYNC_SEMESTERS': '2', 'SYNC_EXTRA_COURSES': '12,345'})
+    assert code == 0
+    assert '[validate-env] OK SYNC_SEMESTERS' in lines and '[validate-env] OK SYNC_EXTRA_COURSES' in lines
+    code, lines = run(capsys, {**VALID, name: bad})
+    assert code == 4
+    assert lines.count(f'[validate-env] ERROR {name}: {rule}') == 2  # the line and the summary
+    assert '[validate-env] 1 error(s):' in lines
+    assert not any(bad in line.split(': ', 1)[-1] for line in lines if ' ERROR ' in line)

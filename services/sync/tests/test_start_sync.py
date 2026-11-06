@@ -93,10 +93,10 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     from upb_sync_core import env_checks
     start = load()
     asked = []
-    for name in ('SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE'):
+    for name in ('SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_SOURCE', 'PANDA_COURSE'):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     assert start.arguments([], {}) == []
-    assert asked == ['SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE']
+    assert asked == ['SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_SOURCE', 'PANDA_COURSE']
     monkeypatch.setitem(env_checks.CHECKS, 'PANDA_COURSE', lambda env: 'rule')
     with pytest.raises(ValueError):
         start.arguments([], {})
@@ -120,3 +120,25 @@ def test_sync_dry_run_has_no_effect_ud17():
     start = load()
     assert start.arguments([], {'SYNC_DRY_RUN': 'true'}) == []
     assert start.arguments([], {'SYNC_DRY_RUN': 'yes'}) == []
+
+
+@pytest.mark.parametrize('env', [{'SYNC_SEMESTERS': '0'}, {'SYNC_SEMESTERS': ''},
+                                 {'SYNC_EXTRA_COURSES': 'synthetic-invalid-secret'}, {'SYNC_EXTRA_COURSES': '7,7'}])
+@pytest.mark.parametrize('args', [[], ['--source', 'panda'], ['--source', 'panda', '--course', '980011']])
+def test_window_variables_are_checked_also_with_explicit_arguments_oc3(monkeypatch, capsys, env, args):
+    """OC3 (plan operator-config §3.1): second line in upb-sync-start, whether arguments are given or not."""
+    start = load()
+    with pytest.raises(ValueError):
+        start.arguments(args, env)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(start.os, 'execvp', lambda *a: pytest.fail('CLI despite an invalid window'))
+    assert start.main(args) == 4
+    captured = capsys.readouterr()
+    assert 'synthetic-invalid-secret' not in captured.out + captured.err and 'invalid_call' in captured.err
+
+
+def test_valid_window_variables_pass_oc3():
+    start = load()
+    env = {'SYNC_SEMESTERS': '3', 'SYNC_EXTRA_COURSES': '12,345'}
+    assert start.arguments([], env) == [] and start.arguments(['--source', 'uni-web'], env) == ['--source', 'uni-web']

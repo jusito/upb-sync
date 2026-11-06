@@ -24,6 +24,8 @@ FORBIDDEN_DAV_DOMAINS = ("uni-paderborn.de", "upb.de", "youtube.com", "youtu.be"
 _NUMBER = re.compile(r"[1-9][0-9]*")
 _DAV_USER = re.compile(r"[A-Za-z0-9._@-]{1,128}")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_SEMESTERS = re.compile(r"[1-9][0-9]?", re.ASCII)
+_EXTRA_COURSES = re.compile(r"[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17}){0,49}", re.ASCII)
 
 
 def has_control(value: str) -> bool:
@@ -63,6 +65,25 @@ def panda_course(env):
     if env.get("SYNC_SOURCE", "") != "panda":
         return "is only allowed with SYNC_SOURCE=panda"
     return None
+
+
+def sync_semesters(env):
+    return None if _SEMESTERS.fullmatch(env.get("SYNC_SEMESTERS", "1")) else "must be a number from 1 to 99"
+
+
+def sync_extra_courses(env):
+    value = env.get("SYNC_EXTRA_COURSES", "")
+    if value and (_EXTRA_COURSES.fullmatch(value) is None or len(set(value.split(","))) != value.count(",") + 1):
+        return "must be empty or up to 50 different positive course IDs separated by commas"
+    return None
+
+
+def course_selection(env) -> tuple[int, frozenset[int]]:
+    """The checked semester window and extra courses (plan operator-config §3.1); ValueError without a value."""
+    if sync_semesters(env) is not None or sync_extra_courses(env) is not None:
+        raise ValueError
+    extra = env.get("SYNC_EXTRA_COURSES", "")
+    return int(env.get("SYNC_SEMESTERS", "1")), frozenset(int(i) for i in extra.split(",") if i)
 
 
 def video_preset(env):
@@ -180,6 +201,8 @@ CHECKS: dict[str, Check] = {
     "IMT_PASS": imt_pass,
     "SYNC_SOURCE": sync_source,
     "PANDA_COURSE": panda_course,
+    "SYNC_SEMESTERS": sync_semesters,
+    "SYNC_EXTRA_COURSES": sync_extra_courses,
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),

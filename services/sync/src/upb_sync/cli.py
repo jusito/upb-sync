@@ -14,7 +14,7 @@ import threading
 import warnings
 from pathlib import Path
 
-from upb_sync_core import build_info
+from upb_sync_core import build_info, env_checks
 from upb_sync_core.storage import lock, migration, state
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, Storage
 from upb_sync.sources.panda.writing import recover_placement
@@ -45,6 +45,8 @@ Environment:
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
   SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
+  SYNC_SEMESTERS         PANDA: number of semesters to sync, the current one and those before (1-99, default: 1)
+  SYNC_EXTRA_COURSES     PANDA: further course IDs from other semesters, separated by commas (default: none)
 
 Exit codes:
   0  all areas complete
@@ -127,7 +129,8 @@ def _main(argv: list[str] | None) -> int:
             raise _CallError
         if arguments.course is not None and arguments.source != "panda":
             raise _CallError
-    except _CallError:
+        semesters, extra = env_checks.course_selection(os.environ)
+    except (_CallError, ValueError):
         Log.only_stderr(register, strict=False).event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
     except SystemExit as finish:  # --help
@@ -151,12 +154,12 @@ def _main(argv: list[str] | None) -> int:
         )
         return EXIT_ERROR
     try:
-        return _with_lock(arguments, root, register, run_id)
+        return _with_lock(arguments, root, register, run_id, {"semesters": semesters, "extra": extra})
     finally:
         storage_lock.release()
 
 
-def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | None) -> int:
+def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | None, window: dict) -> int:
     try:
         log = Log.open_in(root / "logs", register, strict=False, run=run_id)
     except OSError:
@@ -170,7 +173,7 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
     try:
         install_error_channels(log)
         tame_libraries(log)
-        return _run(arguments, root, register, log, areas)
+        return _run(arguments, root, register, log, areas, window)
     except RunAborted as aborted:  # no record, no deletion, no health evaluation (D72)
         _log_aborted(log, aborted)
         log.event(step="run_end", metric="exit_code", value=128 + aborted.signum, count=len(areas))
@@ -205,11 +208,13 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     return ready
 
 
-def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area]) -> int:
+def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area], window: dict) -> int:
+    """`window`: semester window and extra courses of the PANDA run without a course (plan operator-config §3.2)."""
     if arguments.course is not None:
         sources = [SOURCES["panda"](course=arguments.course)]
     else:
-        sources = [SOURCES[arguments.source]()] if arguments.source else [q() for q in SOURCES.values()]
+        names = [arguments.source] if arguments.source else list(SOURCES)
+        sources = [SOURCES[n](**window) if n == "panda" else SOURCES[n]() for n in names]
     log.event(step="run_start", source=arguments.source, ids=[arguments.course] if arguments.course else None,
                  version=build_info.version(), commit=build_info.commit())
 

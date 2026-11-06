@@ -230,6 +230,8 @@ def test_env_mode_loads_exact_values_and_removes_them_cs17(root, monkeypatch):
     class Source:
         name='panda'
         needs_credentials=True
+        def __init__(self,**window):
+            pass
         def sync(self,u):
             assert u.credentials.user=='synthetic-user'
             assert u.credentials.user_password=='synthetic-$-"pass\\ #\'=ü'
@@ -326,7 +328,7 @@ def test_pending_files_per_course_logged(root, monkeypatch):
         name = "panda"
         needs_credentials = False
 
-        def __init__(self):
+        def __init__(self, **window):
             self.confirmed_files = {}
             self.pending_files = {}
 
@@ -485,6 +487,9 @@ def test_new_environment_names_for_root_run_id_and_credentials(root, monkeypatch
         name = 'panda'
         needs_credentials = True
 
+        def __init__(self, **window):
+            pass
+
         def sync(self, u):
             assert u.credentials.user == 'synthetic-user'
             return [Area('panda', AreaStatus.COMPLETE)]
@@ -617,7 +622,7 @@ def test_placement_recovery_failure_is_reported(root):
 ])
 def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
     class Stub(_Source):
-        def __init__(self, course=None):
+        def __init__(self, course=None, **window):
             super().__init__(lambda u: [Area(self.name, AreaStatus.COMPLETE)])
 
     class Panda(Stub):
@@ -734,3 +739,71 @@ def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root
     assert not (root / "state" / "temp-quarantine").exists()
     (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
     assert line["count"] == 1
+
+
+# OC3 (plan operator-config §3.1; D170, D171): upb-sync reads the semester window and the extra courses itself.
+
+@pytest.mark.parametrize("env", [{"SYNC_SEMESTERS": "0"}, {"SYNC_SEMESTERS": "100"}, {"SYNC_SEMESTERS": ""},
+                                 {"SYNC_EXTRA_COURSES": "synthetic-invalid-secret"}, {"SYNC_EXTRA_COURSES": "7,7"}])
+@pytest.mark.parametrize("arguments", [[], ["--source", "panda"], ["--source", "panda", "--course", "980011"]])
+def test_invalid_window_exit_4_before_log_and_request_oc3(root, monkeypatch, capsys, env, arguments):
+    def forbidden(*a, **kw):
+        raise AssertionError("an invalid call must end before side effects")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cli, "_directories_ready", forbidden)
+    monkeypatch.setattr(cli, "load_credentials", forbidden)
+    monkeypatch.setattr(cli.Transport, "send", forbidden)
+    assert cli.main(arguments) == 4
+    err = capsys.readouterr().err
+    assert "error=invalid_call" in err and "synthetic-invalid-secret" not in err
+    assert list((root / "logs").iterdir()) == []
+
+
+@pytest.mark.parametrize("arguments", [[], ["--source", "panda"]])
+def test_valid_window_arrives_at_the_panda_adapter_oc3(root, monkeypatch, arguments):
+    seen = []
+
+    class Panda:
+        name = "panda"
+        needs_credentials = False
+
+        def __init__(self, **options):
+            seen.append(options)
+
+        def sync(self, u):
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
+    monkeypatch.setitem(cli.SOURCES, "panda", Panda)
+    for name in ("paul", "uni-web"):
+        monkeypatch.setitem(cli.SOURCES, name, type(name, (), {
+            "name": name, "needs_credentials": False, "sync": lambda self, u, name=name: [Area(name, AreaStatus.COMPLETE)]}))
+    monkeypatch.setenv("SYNC_SEMESTERS", "3")
+    monkeypatch.setenv("SYNC_EXTRA_COURSES", "12,345")
+    assert cli.main(arguments) == 0
+    assert seen == [{"semesters": 3, "extra": frozenset({12, 345})}]
+
+
+def test_window_defaults_without_variables_oc3(root, monkeypatch):
+    seen = []
+
+    class Panda:
+        name = "panda"
+        needs_credentials = False
+
+        def __init__(self, **options):
+            seen.append(options)
+
+        def sync(self, u):
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
+    monkeypatch.setitem(cli.SOURCES, "panda", Panda)
+    monkeypatch.delenv("SYNC_SEMESTERS", raising=False)
+    monkeypatch.delenv("SYNC_EXTRA_COURSES", raising=False)
+    assert cli.main(["--source", "panda"]) == 0
+    assert cli.main(["--source", "panda", "--course", "980011"]) == 0
+    assert seen == [{"semesters": 1, "extra": frozenset()}, {"course": 980011}]  # the pilot ignores the window
+
+
+def test_help_names_the_window_variables_oc3():
+    result = _cli("--help")
+    assert result.returncode == 0
+    assert "SYNC_SEMESTERS" in result.stdout and "SYNC_EXTRA_COURSES" in result.stdout

@@ -33,6 +33,9 @@ class ChannelAdapter:
     name = "panda"
     needs_credentials = True
 
+    def __init__(self, *, semesters=1, extra=frozenset()):
+        pass
+
     def sync(self, u):
         from upb_sync_core.storage import state
         from upb_sync_core.storage.storage import SecretInOutput
