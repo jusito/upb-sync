@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahmen in D170–D172, D174 und D175 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -188,6 +188,7 @@ data/<semester>/                            z. B. WS2026-27, SS2027
     announcements/<datum> <titel>.md  [<datum> <titel>/<anhänge>]
     NN <abschnitt>/[NN <unterabschnitt>/]
       NN <aktivität>/  [instructions.md]  <dateien>  [<aktivität>.mp4]
+      NN <aktivität>.<endung>               Aktivität mit genau einer Datei, ohne Anweisungen (D217)
         [review-<k>.md  [review-<k>/<dateien>] …]  [feedback.md  my-submission/[online-text.md]]
 data/unassigned/<kursname>/                 ohne sichere Semesterzuordnung (§5.4)
 logs/  state/                               state/state.json mit Manifest
@@ -209,19 +210,42 @@ logs/  state/                               state/state.json mit Manifest
   anderer Manifest-Einträge gelten als belegt und werden nie übernommen, gleichnamige
   Downloads das bestehende Quellhash-Suffix `~<8 hex>`. Adapterdateinamen und `announcements/` bleiben im
   Zielordner reserviert. PAUL-Dateinamen kommen nie aus der Quelle. Regeln im Detail: Plan readability §5.
-  **Eigene Nummerierung (Nachtrag 2026-11-05, D174, provisorisch):** Elemente, die im selben Elternordner einen
-  Ordner `NN <name>` erhielten (Abschnitte auf Kursebene; Unterabschnitte und Aktivitäten in einem Abschnitt), bilden
-  eine Gruppe. Nummeriert ist ein Element, wenn sein bereinigter Name auf `\A[0-9]{1,3}(?:[ ._\-–]|\Z)` passt (nur
-  ASCII-Ziffern). Auf Kursebene zählt der erste Abschnitt (Position 1, Moodles Abschnitt 0) nicht mit, wenn er nicht
-  nummeriert ist. Gibt es mindestens zwei zählende Elemente und sind alle nummeriert, heißen alle Ordner der Gruppe
-  ohne `NN ` nur nach ihrem bereinigten Namen; sonst gilt `NN <name>`. Kollisionen und Kürzen wie oben. Die Regel
+  **Eigene Nummerierung (Nachtrag 2026-11-05, D174; entschieden 2026-11-06, D210; Erkennung erweitert, D216,
+  provisorisch):** Elemente, die im selben Elternordner einen Ordner `NN <name>` oder eine flache Datei
+  `NN <name>.<endung>` (D217) erhielten (Abschnitte auf Kursebene; Unterabschnitte und Aktivitäten in einem
+  Abschnitt), bilden eine Gruppe. Nummeriert ist ein Element, wenn sein bereinigter Name ohne Endung auf
+  `\A(?:[A-Za-z]{1,2})?[0-9]{1,3}(?:[ ._\-–]|\Z)` passt (`re.ASCII`: höchstens zwei ASCII-Buchstaben unmittelbar vor
+  einer bis drei ASCII-Ziffern, danach Trenner oder Ende; ja: `L1 Intro`, `00 Intro`, `03 TLS`, `W2-Übung`; nein:
+  `Lecture 1`, `TLS`, `General`, `ABC1`, `KW 12`; Liste in D216). Auf Kursebene zählt der erste Abschnitt
+  (Position 1, Moodles Abschnitt 0) nicht mit, wenn er nicht nummeriert ist. Gibt es mindestens zwei zählende
+  Elemente und sind alle nummeriert, heißen alle Elemente der Gruppe ohne `NN ` nur nach ihrem bereinigten Namen
+  (flache Dateien mit Endung); sonst gilt `NN <name>`. Kollisionen und Kürzen wie oben. Die Regel
   gilt jeden Lauf neu; ein Wechsel verschiebt die Ordner der Gruppe über das Manifest wie jede Umbenennung (unten).
+- **Einzeldatei-Aktivitäten (Nachtrag 2026-11-06, D217, provisorisch):** Eine Aktivität der Art `resource` mit genau
+  einem Medienlink in diesem Lauf, der eine PANDA-Datei ist (`pluginfile`, Datei oder Video), und ohne Anweisungen
+  (ihre `instructions.md` wäre nach „Lesbare Dateien“ leer, mit den Terminen des gültigen Bestands beim Lesen der
+  Kursseite) erhält keinen Ordner, sondern liegt als Datei im Abschnittsordner: Basisname wie ihr Ordner (`NN <name>`
+  bzw. ohne `NN` nach der eigenen Nummerierung), dazu die Endung der vorhandenen Datei dieser Quelle, sonst die der
+  Quelldatei, bei einem Video `.mp4`. Beispiel:
+  `02 Lectures/01 Lecture 1 - Introduction.pdf`. `folder` und alle anderen Arten bleiben Ordner. Eindeutig ist der
+  volle Name samt Endung; Zähler ` (2)` vor der Endung; Adapterdateinamen sind im Abschnittsordner belegt; Länge und
+  Kürzen wie für Dateien (D90). Bekommt die Aktivität eine zweite Datei oder Anweisungen, wird sie wieder ein Ordner
+  (Ausklappen); fallen sie weg, wird sie wieder flach (Einklappen). Beide Wechsel verschieben über Manifest und
+  Platzierungsjournal, ohne Neudownload; Teile und Kodieraufträge folgen. Einklappen entfernt danach eine
+  `instructions.md` und den leeren Ordner; enthält der Ordner noch anderes, bleibt die Aktivität in diesem Lauf ein
+  Ordner (`step=flatten_deferred`), und nichts wird gelöscht. Ausklappen bestimmt den inneren Dateinamen vor dem
+  ersten Verschieben so, dass jeder Zwischenpfad die Grenzen aus D90 einhält. Die Medienverarbeitung findet eine
+  flache Datei über Abschnittsordner, Quellpfad und Aktivität; zwei flache Aktivitäten mit derselben Quelle haben je
+  eine eigene Datei. Legt erst der Download den endgültigen Namen fest (Video → `.mp4`, Kollision), wird dieser
+  verbindlich in den Aktivitätseintrag übernommen. Die Entscheidung fällt jeden Lauf neu.
 - **Manifest** (D82): Abschnitt `manifest` in `state/state.json`. Er ordnet jede Kurs-, Abschnitts-,
   Aktivitäts- und Ankündigungs-ID ihrem Pfad zu und hält Kurs- und Aktivitätsdaten (Name, Art,
   Link, Abgabestatus) sowie jede Zeile der Bewertungsübersicht mit Werten und Feedback, geschlüsselt über ihre
   Posten-ID ohne Nutzer-ID; nichts davon liegt als Maschinendatei in der Ablage. Ein
   Ordner wird über das Manifest gefunden; bei neuem Namen, neuer Reihenfolge (`NN`), anderem Abschnitt oder
   Semester wird er in `data/` verschoben, nicht neu geladen, und alle Pfade in `state/` werden nachgetragen.
+  Eine flache Einzeldatei (D217) hält im Aktivitätseintrag ihren tatsächlichen Dateipfad und `file: true`; sie wird
+  wie ein Ordner über das Manifest gefunden und verschoben.
   Videos werden über Ordner und Quellpfad gefunden und bei neuem Namen umbenannt; offene Kodieraufträge folgen.
   Unterabschnitte liegen im Elternabschnitt an der Stelle ihrer Aktivität. Ohne State gilt Garantie 6.
   **Reviews (Nachtrag 2026-11-04, D143):** `manifest.reviews.<attemptid>` hält Kurs, cmid, die Nummer `k` und den
@@ -447,7 +471,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 
 ### 5.4 Semester und Aufbewahrung
 
-**Zuordnung** in dieser Reihenfolge: `semester` in `config/kurse.yaml` → Semesterkürzel im
+**Zuordnung** in dieser Reihenfolge (eine Datei `config/kurse.yaml` gibt es nicht, D213): Semesterkürzel im
 Kurznamen (beobachtet `.WS2627`; Form für das SS offen, O7) → `startdate` in einem bekannten
 Semester. Ohne Treffer kommt der Kurs nach `unassigned/`. Die Zuordnung wird jeden Lauf neu
 bestimmt; ändert sie sich, wird der Ordner verschoben.
@@ -458,11 +482,11 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 |---|---|---|
 | 1 | Kursliste dieses Laufs unvollständig | nichts löschen; bekannte Kurse wie bisher |
 | 1a | Lehrenden- oder Tutorrolle, oder Rolle unklar (§3.2) | nicht synchronisieren, nicht löschen; Meldung im Log |
-| 2 | `behalten_bis` ≥ heute in `config/kurse.yaml` | behalten; synchronisieren, solange er in der Kursliste steht, sonst unverändert lassen |
+| 2 | entfällt (Nachtrag 2026-11-06, D213: keine Ausnahme je Kurs per Datum; Nummern der Zeilen bleiben) | — |
 | 3 | in der Kursliste als `inprogress` | synchronisieren, nicht löschen |
 | 4 | in der Kursliste, Semester im Fenster (D170) oder später, oder Zusatzkurs (D171) | synchronisieren |
 | 5 | in `unassigned/` | synchronisieren, solange er in der Kursliste steht; nie automatisch löschen |
-| 6 | sicher einem Semester vor dem Fenster zugeordnet und kein Zusatzkurs, oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen (D172) |
+| 6 | sicher einem Semester vor dem Fenster zugeordnet und kein Zusatzkurs, oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen, ohne Rückfrage (D172, D212) |
 
 ### 5.5 Kalender (Nachtrag 2026-11-04, D96–D108; Vertragsänderung zu Garantie 1 und 2)
 
@@ -598,7 +622,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   keine Vollständigkeit aller Kurse und keine Löschfreigabe. Der globale Monatskalender-
   Abrufstand bleibt im ausgewählten Pilot unverändert, damit spätere Gesamtläufe fremde
   Kurstermine nachlesen.
-- **Semesterfenster und Zusatzkurse (Nachtrag 2026-11-05, D170–D172, provisorisch):**
+- **Semesterfenster und Zusatzkurse (Nachtrag 2026-11-05, D170–D172; entschieden 2026-11-06, D212, D214, D215):**
   - `SYNC_SEMESTERS` (Standard `1`, ganze Zahl 1–99): Das Fenster umfasst das aktuelle Semester (`semester_of` beim
     Laufstart, Datum Europe/Berlin, Grenzen wie §5.3) und die N−1 Semester unmittelbar davor in der Folge
     … SS2026 < WS2026-27 < SS2027 …. `1` ist D11.
@@ -609,7 +633,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Zusatzkurse. Jeden anderen Kurs ruft er nicht ab; dazu je Kurs eine Zeile `info`, `step=course_skipped`,
     `comparison=outside_window`. Seine Termine aus ICS und Monatsansicht verwirft der Lauf wie die eines
     ausgeschlossenen Kurses; sein Terminbestand bleibt unverändert. Bis zur Löschsteuerung (AP G) bleibt auch sein
-    Ordner unverändert; danach gilt §5.4 Zeile 6 (D172).
+    Ordner unverändert; danach gilt §5.4 Zeile 6 (D172): Löschen ohne Rückfrage (D212).
   - Eine Zusatz-ID, die nicht in der vollständig gelesenen Kursliste steht, ergibt je ID eine Zeile `warning`,
     `error=course_unknown`, `step=extra_course`, `ids=[<id>]`; kein Bereich, Exit-Code und Löschfreigaben bleiben.
   - `PANDA_COURSE` bzw. `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen; beide sind dann
@@ -850,7 +874,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Stufe `info` ohne `error`, der Grund steht in `comparison`. Ein Abbruch per Signal schreibt `run_aborted`
   (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
-- **Konsolendatei (Nachtrag 2026-11-05, D175, D176; D175 provisorisch):** Jede Zeile, die `sync`
+- **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
   derselben Prüfung (Positivliste, Register) mit UTC-Zeitstempel auch in `logs/<dienst>/console-<JJJJ-MM-TT>.log`
   (UTC-Datum; Anhängen, eine Schreiboperation je Zeile). Es gibt keine ungeprüfte Kopie der Prozessausgabe.
@@ -1016,10 +1040,10 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); aus einer P12-Antwort nur P7 auf `question`/`mod_quiz/feedback` desselben Versuchs, nie andere P7-Pfade, V1 oder `yt-dlp` (D156); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
-| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt; bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
+| E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt, auch beim Wechsel zwischen Aktivitätsordner und Einzeldatei (D217); bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |
 | E3 | vollständige Termine | jeder PANDA-Termin mit Typ und Aktivität oder `attribution: open`; nachträglich angelegter Termin im angebrochenen Monat erfasst |
 | E4 | Zeit, PAUL, Regeln | Fälle aus §4.3 inkl. Zeitumstellung; Stundenplan mit `ort`; Beispieldaten (Notizen §7); Prüfungsabmeldung als `datum` mit Vorbehalt |
-| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4, auch bei verschwundenem Kurs mit `behalten_bis`; H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
+| E5 | Aufbewahrung, Videos | Entscheidung nach §5.4 (ohne `behalten_bis`, D213); H.264, CRF 27, `veryslow` als Standard; MP4 mit `faststart`, Dauer, Keyframes und synchronem Ton (`ffprobe` an einer synthetischen Datei von 120 s), kodiert vom Kodierdienst |
 | E6 | Tests und Assignments | Bewertung und Feedback-Text aus der Übersicht; Aufgabe, Anhänge und eigene Abgabe vor der Bewertung erfasst, danach keine Aufgabenseite mehr; vorhandene Exporte bleiben bis zur Kurslöschung, auch bei Neubewertung und Verschwinden |
 | E18 | Test-Reviews und eigene Abgaben (D140–D144, D151, D154–D156) | je beendetem Versuch `review-<k>.md` mit Zusammenfassung und Fragen; Umleitung auf `attempt.php` oder `view.php` → kein Folge-Request, kein Fehler, vorhandenes Review bleibt; unbekannte Seite → `review_unknown`, Kurs unvollständig; Nummer `k` stabil über Läufe; P12 nur für neue Versuche, nach einem Phasenwechsel, bei geänderter P13-Zeile oder fehlender bzw. geänderter lokaler Review-Datei, sonst kein P12; Dateien aus `question`/`mod_quiz/feedback` in `review-<k>/`, Links darauf relativ, andere Links und YouTube nur als Link; Dateien eines ersetzten Reviews entfallen nur nach vollständigem Laden; eigene Abgabe nur aus den Plugin-Feldern, Aufgabenanhang nie in `my-submission/`; Online-Text vollständig auch über 140 Zeichen, mehr als 5 Dateien vollständig; kein `submissions/`, keine Kopie, `my-submission/` ohne Sonderschutz ([Plan](plans/quiz-submissions.md) §8, QS1–QS14; [Plan](plans/user-decisions.md) §8, UD1–UD12, UD15, UD16) |
 | E19 | Ohne Dry-run, Kodierausgabe außerhalb von `data/` (D158, D159) | kein `--dry-run`, kein `SYNC_DRY_RUN`, kein `VIDEO_MAX_MIB` in CLI, Compose, Vorlage und `validate-env`; Umstellung und Wiederaufnahme der Platzierung laufen im ersten Lauf; `ffmpeg` schreibt nur unter `state/`, `data/` sieht höchstens `.tmp-<8 hex>` im Zielordner und dann die geprüfte Datei; Kill an jedem Punkt von Kodieren, Prüfen, Kopieren und Umbenennen → `data/` hat die alte oder die neue Fassung, nie eine halbe, Reste unter `state/` entfernt der nächste Start; voller Platz unter `state/` → `storage_write_error` mit Abstand, keine Verwerfung ([Plan](plans/user-decisions.md) §8, UD17–UD22) |

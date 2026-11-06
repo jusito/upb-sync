@@ -1,10 +1,12 @@
 # Plan operator-config: Semesterfenster, Vorlage, eigene Nummerierung und Konsolendatei
 
-Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D170–D172, D174 und D175
-provisorisch, nachträglich beim Nutzer zu bestätigen · Spec-Paket: [operator-config-spec](operator-config-spec.md) ·
-Grundlage: [decisions.md](../decisions.md) D170–D176 (Nutzerwünsche vom 2026-11-05 mit Zitaten);
-[spec.md](../spec.md) §4 (Namen), §5.4, §6, §7.1 · setzt [user-decisions](user-decisions.md) voraus (Branch
-`feat/user-decisions`, noch nicht auf `main`).
+Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; D170–D172, D174 und D175 vom Nutzer entschieden
+2026-11-06 (D210–D215); Nachtrag 2026-11-06 (D213, D216, D217, §5a) mit Root-Annahmen in D213 (Wegfall der
+Semesterüberschreibung), D216 und D217, provisorisch, nachträglich beim Nutzer zu bestätigen · Spec-Pakete:
+[operator-config-spec](operator-config-spec.md), [operator-config-addendum-spec](operator-config-addendum-spec.md) ·
+Grundlage: [decisions.md](../decisions.md) D170–D176, D210–D217 (Nutzerwünsche und -antworten vom 2026-11-05 und
+2026-11-06 mit Zitaten); [spec.md](../spec.md) §4 (Namen, Einzeldatei-Aktivitäten, Manifest), §5.4, §6, §7.1 ·
+setzt [user-decisions](user-decisions.md) voraus (seit 7688da5 auf `main`).
 
 **Namensstand und Reihenfolge:** Code und Tests auf `main` 080a7c9. Die Umsetzung beginnt erst, wenn
 `feat/user-decisions` auf `main` ist, weil beide Pakete dieselben Module ändern (`sources/panda/writing.py`,
@@ -22,17 +24,22 @@ und sind nach dem Merge neu zu suchen.
    nimmt einzelne Kurse dazu (D170, D171).
 2. `template.env` zeigt Pflicht (einkommentiert, leer) und Optionales (auskommentiert mit Standard); ein Test hält
    Vorlage, Compose und `validate-env` gleich (D173).
-3. Ordner, deren Elemente selbst nummeriert sind, erhalten kein `NN ` (D174, B).
+3. Ordner, deren Elemente selbst nummeriert sind, erhalten kein `NN ` (D174, B, D210); nummeriert heißt auch mit
+   Buchstabenpräfix wie `L1` (D216).
 4. Jeder Dienst schreibt seine geprüfte Konsolenausgabe automatisch nach `logs/<dienst>/console-<datum>.log`; kein
    Einstieg gibt über Pythons Fehler-, Warn- und `logging`-Kanäle einen ungeprüften Traceback, `repr()` oder Namen
    aus (D175 B, D176); rohe Schreibwege fremden Codes bleiben ein dokumentierter Rest nur in `docker logs`.
+5. Eine Datei-Aktivität (`resource`) mit genau einer Datei und ohne Anweisungen liegt als Datei
+   `NN <aktivität>.<endung>` im Abschnittsordner; Wechsel in beide Richtungen ohne Neudownload (D217).
+6. `config/kurse.yaml` entfällt samt Datumsausnahme und Semesterüberschreibung (D213).
 
 **Nicht in diesem Paket:**
 
 - Löschen von Kursen außerhalb des Fensters (D172): gehört zur Löschsteuerung AP G. Hier wird ein solcher Kurs nur
   nicht mehr abgerufen; Ordner, State, Terminbestand und Kalendertermine bleiben unverändert.
-- `config/kurse.yaml` (`semester`, `behalten_bis`, spec §5.4 Zeile 2): heute ohne Datei und ohne Leser
-  (`course_options` wird nie befüllt); bleibt unverändert offen (§11).
+- Ein Ersatz für `config/kurse.yaml`: entfällt ganz (D213); was außerhalb des Fensters bleiben soll, steht in
+  `SYNC_EXTRA_COURSES`.
+- Einzeldatei für `folder`, `url`, `vimp` und andere Arten (D217 (1)): bleiben Ordner.
 - Docker-eigene Ereignisse (Neustart, OOM-Kill) in der Konsolendatei; Rotation der Lauf- und Dienstlogs
   `logs/<zeitstempel>.log`, `encoding-…`, `calendar-…` (bleiben wie bisher ohne Rotation).
 - Wrapper-Prozess je Dienst (D175 A, A′): nicht gewählt.
@@ -110,6 +117,9 @@ Code `main` 080a7c9; Sample nur als geschwärzte Kopie unter `.local/agents/samp
   `step=extra_course`, `error=course_unknown`, `ids=[<id>]`; kein Bereich. Ist sie unvollständig, keine solche Zeile.
 - Mit `self.course` (Pilot) bleibt alles wie heute: genau dieser Kurs, auch außerhalb des Fensters; Fenster und
   Zusatzkurse wirken nicht.
+- `config/kurse.yaml` entfällt (D213): `PandaSource.course_options` (nie befüllt) und der Parameter `override` von
+  `semester.attribution` samt Zweig `override["semester"]` entfallen; Aufrufer und Tests, die eine Überschreibung
+  übergeben, werden angepasst. Zuordnung danach: Kürzel → `startdate` → `unassigned`.
 
 ### 3.3 Termine, Kalender, Umfang
 
@@ -198,10 +208,11 @@ compose_texts) -> list[str]`, damit sich die Prüfung selbst testen lässt):
 Bestehende Prüfungen, die feste Vorlagenzeilen erwarten (`test_compose_contract.py` OD6, RL12), werden auf die neue
 Form umgestellt.
 
-## 5. Eigene Nummerierung (D174, B)
+## 5. Eigene Nummerierung (D174, B; D210, D216)
 
-- `storage/paths.py`: `NUMBERED = re.compile(r"[0-9]{1,3}(?:[ ._\-–]|\Z)", re.ASCII)` und
-  `numbered(name) -> bool` (Treffer am Anfang des bereinigten Namens, `match`, nicht `search`).
+- `storage/paths.py`: `NUMBERED = re.compile(r"(?:[A-Za-z]{1,2})?[0-9]{1,3}(?:[ ._\-–]|\Z)", re.ASCII)` (D216) und
+  `numbered(name) -> bool` (Treffer am Anfang des bereinigten Namens, `match`, nicht `search`; bei einer flachen
+  Datei der Name ohne Endung, also `safe_name(titel)`).
 - `writing.paths_for`: Die Kinder je Elternordner werden wie heute gesammelt, aber zuerst ohne Präfix als
   `(kind, id, position, safe_name)`. Danach je Gruppe:
   - zählende Elemente = alle, außer auf Kursebene (`parents is None`) dem Abschnitt mit `position == 1`, wenn er nicht
@@ -214,6 +225,114 @@ Form umgestellt.
   Position (Manifest, `_move` in zwei Phasen, Journal). Videos (`<besitzer>.mp4`) heißen nach dem Namen ohne `NN`
   wie bisher; offene Kodieraufträge folgen über `carry`.
 - Budget: `LEVEL_RESERVE` bleibt (ein Name ohne Präfix ist kürzer).
+- Flache Dateien (§5a) sind Elemente ihrer Gruppe wie Aktivitätsordner; gezählt und geprüft wird `safe_name(titel)`.
+
+## 5a. Einzeldatei-Aktivitäten (D217)
+
+Code `main` 7688da5. Befunde: B10 `read_activity` liefert für `resource` bei Umleitung genau einen `MediaLink`
+(Art Datei), sonst die Links aus `#region-main`; `write_course` sammelt dazu die Links des Kurstexts
+(`.activity-altcontent`, P4) mit `dir` = Aktivitätsordner. B11 Den Dateinamen im Ordner bildet `media.process` aus
+dem Quellpfad (`folders.raw_destination`, Video `as_video`); eine bekannte Datei findet es über
+`run.destinations[(ordner, quellpfad)]` und benennt sie mit `_follow` um. B12 `activity_instructions` liefert `None`,
+wenn außer dem Rahmen nichts bleibt (`views._join`). B13 Der Kalenderdienst liest aus dem Manifest nur Kurspfade und
+Aktivitätslinks (`calendar-sync` `snapshot.py`), parst `state.json` aber streng mit demselben Schema
+(`status.parse`).
+
+### 5a.1 Entscheidung
+
+- Ort: `write_course`, nach dem Sammeln der Links und vor der Prüfung aller Ausgaben („before the first folder
+  move“). Neue reine Funktion `writing.single_files(structure, pages, links, texts, known_events, grades) ->
+  dict[int, MediaLink]` (cmid → der eine Link). Wahr für eine Aktivität, wenn:
+  - `module == "resource"`;
+  - die Links mit dieser cmid (Seite und Kurstext, je URL einmal) genau einer sind und seine Art `Kind.FILE` oder
+    `Kind.VIDEO` ist;
+  - `views.activity_instructions(...)` mit Beschreibung, Bewertung, Status und den Terminen der cmid aus
+    `known_events` (gültiger Bestand beim Lesen der Kursseite, wie in `_course`) `None` liefert.
+- Aufschub: Hält das Manifest die Aktivität als Ordner (Eintrag ohne `file`) und liegt dort ein Ordner, der etwas
+  anderes enthält als die Datei dieser Quelle (`state.files`, gleicher `source_path`, Elternordner = Ordner) und
+  `instructions.md` (auch Unterordner, fremde Dateien, Reste `.tmp-*`), bleibt die Aktivität in diesem Lauf ein
+  Ordner: eine Zeile `info`, `source=panda`, `step=flatten_deferred`, `ids=[<kurs>, <cmid>]`.
+- Danach `paths_for(..., flat={cmid: endung})` neu (5a.2) und die Links der flachen Aktivitäten mit `dir` =
+  Abschnittsordner und `name` = flacher Name (5a.3). `texts` enthält für flache Aktivitäten keinen Eintrag; ihr
+  Abschnittsordner erhält keine `instructions.md` (wie bisher).
+- Termin erst in diesem Lauf (D217 (3)): Die Aktivität bleibt flach; `write_activity_texts` schreibt für sie nichts;
+  der nächste Lauf liest den Termin aus dem Bestand und klappt aus.
+
+### 5a.2 Name
+
+- Endung, in dieser Reihenfolge (Codex-Review Runde 1, OCAS-R2): (a) hat die Aktivität einen Eintrag mit
+  `file: true` und liegt an dessen Pfad eine Datei, ein Teil oder ein Auftragsziel derselben Quelle, dessen Endung
+  (gebundener Pfad, 5a.3); (b) liegt im Aktivitätsordner eine Datei, ein Teil oder ein Auftragsziel derselben
+  Quelle (Einklappen), dessen Endung; (c) sonst `paths.split_extension(folders.raw_destination(url, dir).name,
+  file=True)[1]`, bei `Kind.VIDEO` `.mp4`; ohne Endung leer. Erkennt erst der Download ein Video oder löst `reserve`
+  eine Kollision, gilt die Bindung aus 5a.3; der nächste Lauf findet die Endung über (a).
+- `paths_for`: Ein flaches Element trägt Basisname (wie §5: `NN <name>` oder `<name>`) und Endung. `_name` erhält
+  je Eintrag ein Dateikennzeichen: Eindeutigkeit über `basis + endung` nach `paths.fold`, Zähler über
+  `paths.with_counter(..., file=True)` vor der Endung, in Reihenfolge der ID wie bisher. Im Abschnittsordner gelten
+  zusätzlich `folders.RESERVED_NAMES` als belegt. Kürzen mit `paths.file_budget(parent_units)` und
+  `paths.shorten(..., file=True)`; Prüfung auf Hash-Kollision nach dem Kürzen wie bisher.
+- `CoursePaths` erhält `files: frozenset[int]` (flache cmids); `activities[cmid]` ist dann der Dateipfad.
+
+### 5a.3 Medien
+
+- `MediaLink` erhält `name: str | None = None` (Zielname im `dir`). `media.process`: mit `name` ist
+  `original = link.dir / link.name` statt `raw_destination(...)`.
+- Identität (OCAS-R1): Der Schlüssel von `run.destinations` wird `(ordner, quellpfad, besitzer)`. `besitzer` ist bei
+  einem Link mit `name` seine cmid, sonst `None`. `_index` vergibt `besitzer = cmid` für jeden Eintrag aus
+  `state.files`, `state.parts` und `copies[].target`, dessen Pfad gleich dem `path` eines Aktivitätseintrags mit
+  `file: true` ist (das Manifest steht im geladenen State), sonst `None`. Damit findet und verschiebt `_follow` nur
+  die Datei der eigenen Aktivität; zwei flache Aktivitäten mit derselben Quelle laden je ihre eigene Datei (wie
+  heute zwei Aktivitätsordner mit demselben Link). `run.occupied` markiert zusätzlich jeden Manifest-Pfad im Ordner
+  als belegt, außer dem Pfad der Aktivität des Links selbst, sodass `reserve` nie den Pfad eines anderen Elements
+  vergibt.
+- Bindung (OCAS-R2): Bei einem Link mit `name` setzt `media.process` nach `reserve` bzw. `choose_destination` den
+  `path` des Aktivitätseintrags (`loader.state.manifest["activities"][cmid]`) auf das endgültige Ziel, bevor der
+  Loader das erste Mal mit diesem Ziel speichert (Teil, Auftrag oder Datei); beides steht so im selben
+  State-Speichern. Ändert `_follow` den Pfad später, trägt `carry` den Eintrag mit (gleicher Pfad). Spätere
+  Speicherstände des Kurses laden den State neu (wie heute nach der Medienverarbeitung) und behalten die Bindung.
+  `_entries` des nächsten Laufs schreibt den Wunschpfad erst nach `place`, das eine Abweichung vom gebundenen Pfad
+  als gewöhnliche Umbenennung ausführt.
+- Sonst unverändert: `reserve`, `choose_destination`, `loader.load`, `encoding.enqueue`.
+- Kodierdienst: keine Änderung; das Ziel steht in `copies[].target` und folgt jedem Wechsel über `carry`.
+
+### 5a.4 Platzierung und Wechsel
+
+- `place`: flache Aktivitäten mit Buchstabe `r`, Wunsch = Dateipfad. `_current` für einen flachen Wunsch, in dieser
+  Reihenfolge: eigener Rest `.tmp-move-r<cmid>` (reguläre Datei, kein Symlink) im Wunschordner oder neben dem
+  Manifest-Pfad; der Manifest-Pfad, wenn er eine reguläre Datei ist und der Eintrag `file: true` hat; ist der
+  Manifest-Pfad ein Ordner (Einklappen), die Datei der Quelle darin (B11, nach `state.files`); der Wunschpfad als
+  reguläre Datei, wenn ihn niemand hält (Übernahme). `_move` verschiebt Dateien wie Ordner (`storage.move`),
+  `_departing` gilt auch für sie.
+- Einklappen (Ordner → Datei): (1) `journal.ensure()`; (2) Datei → `<abschnitt>/.tmp-move-r<cmid>`, `carry`;
+  (3) → Wunschpfad, `carry`; Ziele von Teilen und Kodieraufträgen dieser Quelle im alten Ordner per `carry` auf den
+  Wunschpfad; (4) State speichern (wie heute im `finally`); (5) im alten Ordner `instructions.md` löschen
+  (`delete_file`, nur reguläre Datei) und den Ordner mit `remove_empty_folder` entfernen; (6) `journal.done()`.
+  Liegt keine Datei vor (nur Teil oder Auftrag), entfallen (2) und (3) bis auf `carry`.
+- Ausklappen (Datei → Ordner): (0) innerer Name (OCAS-R3): `inner = shorten(name, file_budget(max(units(temp),
+  units(wunsch))), file=True)` mit `name` = Name nach `folders.raw_destination(url, wunsch)` und der Endung der
+  vorhandenen Datei (`.mp4` bleibt `.mp4`), Kollision mit `RESERVED_NAMES` bzw. `review-<k>` → `paths.collision`;
+  `temp` = `<abschnitt>/.tmp-move-m<cmid>`. So liegen `<temp>/<inner>` und `<wunsch>/<inner>` je höchstens bei 200
+  Einheiten, `temp` und `wunsch` bei höchstens 160; (1) `journal.ensure()` mit dem Dateieintrag samt `inner`;
+  (2) `temp` anlegen, wenn kein eigener Rest vorhanden ist; (3) liegt die Datei noch am flachen Pfad, nach
+  `<temp>/<inner>`, `carry`; liegt sie schon in `temp` unter einem Namen, der zum aktuellen Wunschordner nicht mehr passt
+  (Wiederaufnahme mit längerem Wunschordnernamen), zuerst dort auf `inner` umbenennen (dann kürzer, der Pfad wird
+  nicht länger); ein passender vorhandener Name bleibt; (4) zweite Phase wie jeder Ordner (→ Wunschordner, `carry`); (5) State speichern,
+  `journal.done()`. `media.process` findet die Datei danach unter `(wunsch, quellpfad, None)`; ist `inner` kürzer
+  als ihr Wunschname, benennt `_follow` sie im Wunschordner um (Ergebnis ≤ 200 nach `raw_destination`). Fehlt die
+  flache Datei, wird nur der State nachgetragen; die Wiederherstellung folgt §5.2 der Spec. Prüfung: Jeder
+  `storage.move` und jedes `create_folder` der Platzierung prüft vor dem Aufruf die Grenzen aus D90 für das Ziel und
+  meldet sonst `PathInvalid` (kein Schreiben).
+- Manifest: `_entries` schreibt für flache Aktivitäten `path` = Dateipfad und `file: True`, sonst kein `file`.
+- Journal `state/placement.json` (Version bleibt 1, neue optionale Felder): Einträge `{"kind": "file", "path",
+  "ino"}` (beim Ausklappen dazu `"inner"`) für jede Datei, die die Platzierung über Ordnergrenzen verschiebt, und `"leave": [<ordnerpfad>, …]` für
+  (5). `recover_placement`: Die Bedingung „State unverändert“ prüft Dateieinträge gegen `state.files`; Dateien
+  folgen per Inode wie Ordner (`os.walk` sieht Dateien schon); danach, ob der State schon gespeichert war oder nicht,
+  für jeden `leave`-Ordner Schritt (5), aber nur, wenn er außer `instructions.md` nichts enthält, sonst bleibt er.
+- `manifest.check`: Aktivitäten erhalten das optionale Feld `file` (nur `True`). Keine neue State-Version.
+
+### 5a.5 Logs und Doku
+
+- `step=flatten_deferred` (`info`, nur `ids`); README „Ablage“ und „Logs“ (Schritt 7).
 
 ## 6. Konsolendatei (D175, B) und frühe Fehlerkanäle (D176)
 
@@ -321,8 +440,8 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
 | OC5 | Lauf | `services/sync/tests/sources/panda/test_run_panda.py` (Mock zählt Requests) | Kurs außerhalb: kein `core_courseformat_get_state`, keine Kursseite, keine Datei-Requests, je Kurs eine `outside_window`-Zeile; Zusatzkurs aus altem Semester wird abgerufen und liegt unter seinem Semester; unbekannte Zusatz-ID → eine `course_unknown`-Zeile mit `step=extra_course`, Exit 0, Bereiche wie ohne sie; unvollständige Kursliste → keine solche Zeile; Pilot (`--course`) auf Kurs außerhalb → abgerufen, Zusatzkurse nicht; Zusatzkurs mit Lehrendenrolle → übersprungen wie bisher; `runs[-1].scope == "full"` ohne Auswahl |
 | OC6 | Bestand bleibt | wie OC5 | zweiter Lauf, in dem ein vorher abgerufener Kurs aus dem Fenster fällt (Uhr verstellt bzw. N verkleinert): Kursordner, `state.json`-Einträge des Kurses, `state/events/course-<id>.json`, `events.json` byte- und mtime-gleich; ICS-Termin dieses Kurses nirgends geschrieben; nichts gelöscht |
 | OC7 | Vorlage | `tests/test_template_env.py` | `template_findings` auf echter Vorlage und Compose → leer; Pflichtmenge `{IMT_USER, IMT_PASS}`; Selbsttests mit veränderten Kopien je Befundart: fehlende Variable, verwaiste Variable, optionale einkommentiert, Pflicht auskommentiert, falscher Standard, zwei Standards in Compose, Zuweisung ohne Erklärung, Variable nur in `user:` oder `command:`, Ausdruck ohne Standard; abweichender, aber gültiger Standard (OC-R2): Compose `${VIDEO_THREADS:-1}` bzw. `${SYNC_UID:-1001}` bei unveränderter Vorlage, Vorlage `# VIDEO_PRESET=medium`, `DEFAULTS["SYNC_SEMESTERS"] = "2"` (monkeypatch) → je ein Befund. Dazu `packages/core/tests/test_env_checks.py`: jede Prüfung und jeder Dienstleser liefert für fehlende Variable und für `DEFAULTS[NAME]` dasselbe Ergebnis bzw. denselben Wert |
-| OC8 | Erkennung | `packages/core/tests/storage/test_paths.py` | ja: `00 Intro`, `01_Certificates2`, `03-TLS`, `1. Einführung`, `7`, `12–Teil`; nein: `3D-Druck`, `2026 Rückblick`, `Exercise 04`, `١ Intro` (nicht ASCII) |
-| OC9 | Gruppenregel | `services/sync/tests/sources/panda/test_writing.py` | Struktur nach B6 → Kursordner `General`, `03 TLS`, `02 Certificates`, `01 Certificates`, `00 Intro & Intro Crypto`; gemischte Aktivitäten behalten `NN `; Abschnitt 0 nummeriert → zählt mit; Ausnahme nur auf Kursebene und nur für Position 1; Unterabschnitt-Gruppe; genau ein zählendes Element → mit Präfix; Labels zählen nicht; zwei gleiche Namen `01 Slides` → `01 Slides`, `01 Slides (2)` nach ID; Gleichheit nach Casefold/NFC; von fremdem Manifest-Eintrag gehaltener Name → nächster Zähler; Kürzen mit Grenze 64 unverändert |
+| OC8 | Erkennung (D216) | `packages/core/tests/storage/test_paths.py` | ja: `00 Intro`, `01_Certificates2`, `03-TLS`, `03 TLS`, `1. Einführung`, `7`, `12–Teil`, `L1 Intro`, `L1`, `W2-Übung`, `V01`, `T01_Intro`, `KW12 Plan`, dazu die dokumentierten Fehltreffer `MP3 Player`, `H2 Database`; nein: `Lecture 1`, `TLS`, `General`, `ABC1`, `Lab1`, `KW 12`, `L 1 Intro`, `L1a Intro`, `L1234 x`, `Ü1 Intro`, `3D-Druck`, `2026 Rückblick`, `WS2026-27 Intro`, `Exercise 04`, `١ Intro` (nicht ASCII), `L١ Intro` |
+| OC9 | Gruppenregel | `services/sync/tests/sources/panda/test_writing.py` | Struktur nach B6 → Kursordner `General`, `03 TLS`, `02 Certificates`, `01 Certificates`, `00 Intro & Intro Crypto`; gemischte Aktivitäten behalten `NN `; Abschnitt 0 nummeriert → zählt mit; Ausnahme nur auf Kursebene und nur für Position 1; Unterabschnitt-Gruppe; genau ein zählendes Element → mit Präfix; Labels zählen nicht; zwei gleiche Namen `01 Slides` → `01 Slides`, `01 Slides (2)` nach ID; Gleichheit nach Casefold/NFC; von fremdem Manifest-Eintrag gehaltener Name → nächster Zähler; Kürzen mit Grenze 64 unverändert; Abschnitte `L1 Intro`, `L2 Basics`, `L3 Features` → ohne Präfix; `L1 Intro`, `Lecture 2` → mit Präfix; flache Datei `L1 Intro.pdf` zählt mit wie ein Ordner |
 | OC10 | Wechsel ohne Neuladen | `test_writing.py`, `test_run_panda.py` | Lauf 1 mit Präfix, Lauf 2 alle nummeriert → Ordner umbenannt, 0 Downloads, SHA-256 gleich, `state.files`, `manifest`, `manifest.reviews` nachgetragen, `review-<k>/` und `my-submission/` mitgezogen, offener Kodierauftrag folgt; Lauf 3 mit neuem Element ohne Nummer → zurück; Kettentausch: Element Y heißt jetzt `02 Intro`, den Namen hielt bisher X (`02 Intro` mit Präfix) |
 | OC11 | Kill beim Wechsel | `services/sync/tests/sources/panda/test_placement_kills.py` | Szenarien aus OC10 (beide Richtungen, Kettentausch, Unterabschnitt): Kill an jedem Rename, jedem State-Speichern, beim Schreiben und Entfernen von `placement.json` → zwei Folgeläufe; Endstand wie ohne Kill, keine `.tmp-move-*`, kein Journal, kein `path_invalid`, keine Datei verloren, kein P7 |
 | OC12 | Golden | `services/sync/tests/test_storage_golden.py` | bestehender Snapshot unverändert (Fixtures ohne Eigennummerierung); neuer Fall mit B6-Struktur |
@@ -330,19 +449,28 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
 | OC14 | Gleich stderr | `services/sync/tests/test_cli.py`, `test_start_sync.py`, `services/encode-videos/tests/test_encoding_service_process.py`, `services/calendar-sync/tests/test_service_process.py`, `services/util/tests/test_validate_env.py` | je Einstieg als Unterprozess, auch Startfehler vor dem Log, `calendar_disabled`, Signal vor dem Log: Zeilen der Konsolendatei ohne Zeitstempel == stderr-Zeilen; `initialize-storage` legt nichts unter `logs/` an |
 | OC15 | Secrets in Konsole | `services/sync/tests/secret/test_channels.py`, `services/calendar-sync/tests/test_channels.py`, `tests/test_env_values_never_written.py`, neu `tests/test_console_secrets.py` | synthetische Secrets (Passwort, Cookie, `sesskey`, Export-`authtoken` in URL-Query, `DAV_PASSWORD`) in: Ausnahme in `upb-sync-start` vor jedem Log, in `upb-sync` vor dem Öffnen des Logs, in einem Thread, in `__del__` (unraisable) mit einem `httpx.Request` mit Secret-Query als Objekt, beim Beenden des Interpreters; `warnings.warn` mit Secret vor und nach `install_error_channels`; `ResourceWarning` einer offenen Datei, deren Pfad das Secret enthält; `logging.warning`/`logging.getLogger("httpx").error` mit dem Secret in Nachricht und Argumenten vor dem Lauf, während des Laufs, nach `untame_libraries` und in einer `atexit`-Funktion beim Beenden, auch nach `logging.lastResort = None` und ohne vorherigen Handler (Reproduktion OC-R1: nur Kanäle ersetzt → Fund; mit `install_guards` → nur `library_log`); Root-Logger hat nach dem Lauf genau den `_GuardHandler`; Secret im Loggernamen (`logging.getLogger("httpx.<secret>")`, `getLogger("<secret>")`), in Name und `__module__` einer eigenen Warnungsklasse und im `__name__` der Globals einer Funktion, die eine Ausnahme wirft (`exec` mit gefälschtem `__name__`); Reproduktion Runde 3: `exec("def SYNTHETIC_EXCEPTION_SECRET():\n raise ValueError()", {"__name__": "upb_sync_core.output.log"})` mit Aufruf über Hook-Kanal und über eine Fangstelle → in beiden Fällen `upb_sync_core:exception` (nur das bekannte erste Segment), nie der Funktionsname; mit `__name__` = `<secret>.x` → `other:exception`; Runde 4: `name = "upb_sync_core.SYNTHETIC_MODULE_SECRET"`, `sys.modules[name] = types.ModuleType(name)`, `exec("def fail():\n raise ValueError()", vars(module))`, Aufruf über Hook-Kanal und über eine Fangstelle → in beiden Fällen `upb_sync_core:exception`, weder `SYNTHETIC_MODULE_SECRET` noch `fail`; dasselbe mit einem Modulnamen, der ein gelistetes Modul ersetzt, und einer nicht gelisteten Funktion → `upb_sync_core:exception`; jede Ausgabe von `location_of` liegt in `KNOWN_LOCATIONS` ∪ {`<segment>:exception`, `other:exception`} (Eigenschaftstest über zufällige Namen); auch nicht `upb_sync_core.output.log:…`; Gegenprobe: echte Ausnahme in einer gelisteten Funktion eines eigenen Moduls → im Hook-Kanal nur `<erstes Segment>:exception` (z. B. `upb_sync_core:exception`, kein Modulpfad), an der Fangstelle das gelistete Paar `<modul>:<funktion>` aus `KNOWN_LOCATIONS`; gefälschter Name außerhalb der Wurzeln (`upb_sync_x.y`, `upb_syncx`) → nicht validiert, je vor dem Laden der Zugangsdaten (leeres Register) und im Lauf → nur `other:log`, `other:warning`, `other:exception` bzw. die gekürzte bekannte Form (OC-R4, Probe `location=httpx.SYNTHETIC_LOGGER_SECRET:log`); Architekturtest nach §6.3 mit einer Positiv- und einer Negativdatei; Secret als Wert eines Logfelds → in stdout, stderr und allen Dateien unter `logs/` keine Variante, stattdessen `internal_error`, `python_warning` bzw. `secret_filtered`; `validate-env` mit `IMT_PASS` = `IMT_PASS…` (Name als Teil des Werts) → Zeilen gefiltert, kein Wert, Exit-Code wie ohne Filter |
 | OC16 | Compose | `tests/test_compose_contract.py`, `services/util/tests/test_validate_env.py` | `validate-env` hat genau das Volume `logs`, `user` gleich dem Ausdruck von `sync` und sonst wie CS18; als root bzw. mit fremdem Eigentümer von `logs/` keine Datei, `console_unavailable`, Exit-Code unverändert; Override-Vorlage bindet `logs/` für `validate-env`; `initialize-storage` unverändert; `SYNC_SEMESTERS`, `SYNC_EXTRA_COURSES` nur bei `sync` und `validate-env`, mit gleichem Ausdruck; Util-Image setzt `SYNC_ROOT` |
+| OC17 | Entscheidung flach (D217) | `services/sync/tests/sources/panda/test_writing.py` | flach: `resource` mit Umleitung auf eine Datei, ohne Kurstext, ohne Termin, ohne Bewertung; `resource` mit HTML-Seite und genau einem `pluginfile`-Link. Ordner: mit Kurstext; mit Termin der cmid im gültigen Bestand; zwei Links (Seite + Bild im Kurstext); YouTube- bzw. ViMP-Link; `folder` mit einer Datei; `vimp`, `url`, `page`, `assign`; Aufschub: alter Ordner mit zusätzlicher Datei, Unterordner oder `.tmp-*` → Ordner, eine `flatten_deferred`-Zeile, nichts gelöscht; Termin erst in diesem Lauf → flach, keine `instructions.md`, nächster Lauf klappt aus |
+| OC18 | Name flach | `test_writing.py` | `01 Lecture 1 - Introduction.pdf` aus Quelle `Lecture 01 - Introduction.pdf`; Quelle `slides.pdf` → Name der Aktivität; Gruppe ohne `NN` → `L1 Intro.pdf`; ohne Endung → ohne Zusatz; `Kind.VIDEO` → `.mp4`; Inhaltserkennung Video (Quelle `lecture.bin`) → Manifest-`path`, Auftragsziel und spätere Datei sind dieselbe `01 Lecture.mp4`, kein `01 Lecture.bin` im State; Kollision mit vorhandener `.mp4` → `~<8 hex>` ebenso im Manifest; Folgelauf: kein Download, kein Verschieben bzw. genau eine Umbenennung auf den Wunschnamen mit `.mp4`, Manifest danach gleich dem Dateipfad; danach Ausklappen findet die Datei über den gebundenen Pfad und verschiebt sie ohne Download (OCAS-R2); zwei gleichnamige flache Aktivitäten → `… (2).pdf` nach ID; Ordner `03 TLS` neben Datei `03 TLS.pdf`; `A.PDF` neben `a.pdf` → Zähler (Casefold); Aktivität `instructions` mit `.md` → nicht `instructions.md`; Dateipfad > 200 Einheiten → gekürzt auf Anfang + `~` + 8 Hex + Endung, Ergebnis ≤ 200 |
+| OC19 | Wechsel ohne Neuladen | `services/sync/tests/sources/panda/test_run_panda.py` (Mock zählt Requests) | Lauf 1 Ordner mit Kurstext → Lauf 2 ohne Kurstext: flach, 0 Datei-Requests, SHA-256 gleich, `state.files` und Manifest (`file: true`) nachgetragen, alter Ordner samt `instructions.md` weg → Lauf 3 zweite Datei: Ordner, die erste Datei ohne Download darin unter ihrem Quellnamen, `file` entfernt; offener Kodierauftrag einer Video-Ressource folgt in beide Richtungen, und der Kodierdienst übernimmt an den nachgetragenen Pfad; Teil in `state/parts/` folgt; vom Nutzer gelöschte flache Datei → wiederhergestellt am flachen Pfad; Kettentausch: flacher Name wird frei, weil der bisherige Halter weiterwandert; Lauf mit D174-Wechsel und Einklappen zugleich |
+| OC20 | Kill beim Ein- und Ausklappen | `services/sync/tests/sources/panda/test_placement_kills.py` | Szenarien aus OC19, OC23 und OC24 (beide Richtungen, mit offenem Auftrag, Kettentausch, gleiche Quelle, Pfadgrenze): Kill beim Schreiben des Journals, an jedem `move`, beim Anlegen von `.tmp-move-m<cmid>`, an jedem State-Speichern, beim Löschen von `instructions.md`, beim Entfernen des Ordners, beim Entfernen des Journals und am `_follow` der Medienverarbeitung → zwei Folgeläufe; Endstand wie ohne Kill, keine `.tmp-move-*`, kein Journal, kein verwaister Ordner, keine Datei verloren, kein Neudownload, kein `path_invalid` |
+| OC21 | Schema | `packages/core/tests/storage/test_manifest.py`, `services/calendar-sync/tests/test_snapshot.py` | `file: true` bei Aktivitäten gültig; `file: false`, `"true"`, `file` bei Abschnitten → `ValueError`; State ohne `file` unverändert gültig; `calendar-sync` liest einen State mit flacher Aktivität, Termine und Digest wie ohne `file` |
+| OC22 | Golden | `services/sync/tests/test_storage_golden.py` | neuer Fall mit flachen Aktivitäten (PDF, Video, Gruppe ohne `NN`) |
+| OC23 | Gleiche Quelle, zwei flache Aktivitäten (OCAS-R1) | `test_run_panda.py`, `test_placement_kills.py`, `services/sync/tests/media/test_sync.py` | zwei `resource` im selben Abschnitt mit demselben `pluginfile`-Link, Links in beiden Reihenfolgen (cmid aufsteigend und absteigend): je eine eigene Datei, `manifest.check` ohne `ValueError`, Manifest-Pfade verschieden und gleich den Dateipfaden; Folgelauf ohne Download und ohne Verschieben; Umbenennen, Ein- und Ausklappen der einen Aktivität lässt Datei, State-Eintrag und Manifest der anderen byte- und pfadgleich; dasselbe mit einer flachen Aktivität und einem Aktivitätsordner mit derselben Quelle; Kill an jedem `move`, jedem State-Speichern und am `_follow` → zwei Folgeläufe, Endstand wie ohne Kill |
+| OC24 | Pfadgrenzen beim Ausklappen (OCAS-R3) | `test_writing.py`, `test_placement_kills.py` | flacher Pfad 188 Einheiten, Wunschordner nahe 64 Einheiten, langer Quellname: jeder Pfad, den die Platzierung anlegt oder als Ziel von `move` benutzt, ist höchstens 200 (Datei) bzw. 160 (Ordner) Einheiten (Storage-Spion zeichnet alle Ziele auf); `inner` steht im Journal; Kill nach dem Anlegen von `temp`, nach dem Verschieben hinein und vor der zweiten Phase; Wiederaufnahme mit inzwischen längerem Wunschordnernamen → Umbenennung in `temp` vor der zweiten Phase, Grenzen auch dann eingehalten; Endstand wie ohne Kill, kein `path_invalid`, kein Download |
 
 ## 8. Schritte (Test zuerst; je Schritt ein Conventional Commit)
 
 | # | Schritt | Prüfung → erwartet |
 |---|---|---|
-| 0 | Dieses Doku-Delta (Paket `operator-config-spec`) → unabhängiges Review (Codex, D71) → Freigabe nach D71; Merge von `feat/user-decisions` abwarten, Basis neu setzen | Review ohne high/critical |
+| 0 | Dieses Doku-Delta (Paket `operator-config-spec`) und sein Nachtrag (Paket `operator-config-addendum-spec`) → unabhängiges Review (Codex, D71) → Freigabe nach D71; Merge von `feat/user-decisions` abwarten (erledigt, 7688da5), Basis neu setzen | Review ohne high/critical |
 | 1 | `feat(config): check SYNC_SEMESTERS and SYNC_EXTRA_COURSES` (§3.1; OC1–OC3, OC16 Teil) | `uv run pytest packages/core/tests/test_env_checks.py services/util/tests services/sync/tests/test_cli.py services/sync/tests/test_start_sync.py tests/test_compose_contract.py tests/test_env_values_never_written.py -q` grün |
 | 2 | `feat(panda): sync only the semester window and the extra courses` (§3.2–§3.4; OC4–OC6) | `uv run pytest services/sync/tests/sources -q` grün |
 | 3 | `docs(config)!: mark required and optional variables in template.env` (§4; OC7) | `uv run pytest tests -q` grün |
 | 4 | `feat(storage): drop the NN prefix in folders with their own numbering` (§5; OC8–OC12) | `uv run pytest packages/core/tests/storage services/sync/tests -q` grün |
+| 4a | `feat(storage): store a single-file resource as a file in its section folder` (§5a; OC17–OC24) | `uv run pytest packages/core/tests/storage services/sync/tests services/calendar-sync/tests -q` grün |
 | 5 | `fix(output): route every error channel through the allowlist from the first line` (§6.3; OC15 Teil Kanäle) | `uv run pytest packages/core/tests/output services/sync/tests/secret services/calendar-sync/tests -q` grün |
 | 6 | `feat(output): mirror the checked console output to logs/<service>/` (§6.1, §6.2; OC13–OC16) | `uv run pytest -q` grün |
-| 7 | `docs: describe the semester window, the template layout, own numbering and console files` (README: Betrieb, Ablage, Logs; spec-Status) | `check-contracts` 0; `tests/test_contract_docs.py` grün |
+| 7 | `docs: describe the semester window, the template layout, own numbering, single-file activities and console files` (README: Betrieb, Ablage, Logs; „Behalten-bis“ im README-Abschnitt zu Volumes entfällt, D213; spec-Status) | `check-contracts` 0; `tests/test_contract_docs.py` grün |
 | 8 | Abnahme: volle Suite, Docker-Abnahme durch einen Subagenten (§10), unabhängiges Codereview (D71) | §10 |
 
 ## 9. Risiken
@@ -353,16 +481,19 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
 | R2 | Falsche Semesterzuordnung (SS-Kürzel offen, O7; `startdate` außerhalb) legt einen laufenden Kurs vor das Fenster | `inprogress` bleibt drin; je Kurs eine `outside_window`-Zeile; Zusatzkurs als Ausweg |
 | R3 | Ein später wieder aufgenommener Kurs erhält vergangene Monatsansicht-Daten nicht nachträglich | wie eine neue Einschreibung heute; ICS (−5 bis +365 Tage) und HTML-Daten der Kursseite decken das Wesentliche |
 | R4 | Ein Gruppenwechsel benennt viele Ordner um; Syncthing sieht Verschiebungen | Mindestzahl 2, Ausnahme Abschnitt 0; Verschieben statt Neuladen; Journal (OC11) |
-| R5 | Ein Titel mit führender Zahl ohne Nummerierungsabsicht (`10 Tipps`) | wirkt nur, wenn alle Elemente der Gruppe so beginnen |
+| R5 | Ein Titel mit führender Zahl ohne Nummerierungsabsicht (`10 Tipps`) oder eine Abkürzung mit Ziffer (`MP3 Player`, D216) | wirkt nur, wenn alle Elemente der Gruppe so beginnen |
 | R6 | Konsolendateien füllen das Volume `logs` | 4 MiB je Datei, 14 Tage, vier Dienste: höchstens etwa 224 MiB |
 | R7 | `validate-env` kann beim ersten Start vor der Initialisierung nicht schreiben; ein unbrauchbarer `SYNC_UID`/`SYNC_GID` lässt Docker schon den Start des Containers abbrechen, ohne Zeile von `validate-env`, und Docker gibt den ungeprüften Wert womöglich wieder (OC-R5) | `console_unavailable` nur auf stderr, Exit-Code unverändert; Rest nach D175 (4): nur in Dockers Ausgabe beim Operator, die Anwendung speichert nichts, setzt Fehlkonfiguration voraus; README „nur Zahlen“; Docker-Abnahme mit Markerwert hält fest, was Docker ausgibt |
 | R8 | Die neuen Kanäle verbergen Details echter Fehler | wie heute `internal_error` mit `location`; Tests zeigen die Stelle |
 | R9 | Ein späteres AP G löscht durch ein verkleinertes Fenster viele Kurse auf einmal | Vorgaben aus D172 (Schutzregel nach H2, nur nach vollständiger Kursliste ohne Auswahl) |
 | R10 | Konflikte mit `feat/user-decisions` | Umsetzung erst nach dessen Merge, Basis neu |
+| R11 | Eine Ressource wechselt oft zwischen flach und Ordner (Kurstext kommt und geht); Syncthing sieht Verschiebungen | nur `resource`; Verschieben statt Neuladen; Journal (OC20) |
+| R12 | Ein Termin, der erst in diesem Lauf entsteht, fehlt einen Lauf lang in der `instructions.md` der flachen Aktivität | Termin steht in `events.json`, `events.md` und im Kalender; der nächste Lauf klappt aus |
+| R13 | Eine ersetzte Datei (neue Quellversion mit neuem Pfad) bleibt im alten Ordner und verhindert das Einklappen bis AP G | `flatten_deferred`, nichts verloren; bei einer flachen Aktivität bekommt die neue Version bis dahin `~<8 hex>` (wie heute im Ordner) |
 
 ## 10. Definition of Done
 
-- `uv run pytest -q` grün ohne Netz; jede Zeile OC1–OC16 hat einen Test; `check-contracts` 0.
+- `uv run pytest -q` grün ohne Netz; jede Zeile OC1–OC24 hat einen Test; `check-contracts` 0.
 - Docker-Abnahme durch einen Subagenten, Root nimmt ab, ohne Uni-Verkehr (Docker-outside-of-Docker: keine
   Bind-Mounts von Containerpfaden, nur benannte Volumes eines eigenen Compose-Projekts, kein globales Prune):
   - frische Volumes, synthetische `.env` aus der Vorlage mit nur `IMT_USER`/`IMT_PASS` einkommentiert: `validate-env`
@@ -390,18 +521,23 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
 - Live-Check durch den Nutzer (Anleitung im Abschluss): L-OC1 Lauf mit Standard → nur Kurse des aktuellen Semesters
   (plus `inprogress`) im Log abgerufen, ältere mit `outside_window`; L-OC2 ein Zusatzkurs → abgerufen; L-OC3
   „Real World Crypto Engineering“ → Abschnittsordner ohne `NN `; L-OC4 nach dem Lauf liegen alle Dienstausgaben unter
-  `logs/<dienst>/`, ohne Export.
+  `logs/<dienst>/`, ohne Export; L-OC5 „Machine Learning for Biometrics“ (Zusatzkurs, WS2025-26) → Elemente `L1`,
+  `L2`, `L3` ohne `NN `, sofern alle zählenden Elemente der Gruppe nummeriert sind; L-OC6 eine Vorlesungsfolie ohne
+  Kurstext liegt als `NN <aktivität>.pdf` im Abschnittsordner, ohne erneuten Download beim Wechsel.
 - Unabhängiges Codereview (D71) ohne high/critical.
 
 ## 11. Entschiedene und offene Fragen
 
 - Entschieden (Nutzer 2026-11-05): die Regel der Vorlage (D173); Wünsche in D170, D171, D175 im Grundsatz.
-- Provisorisch (Root, nachträglich vorzulegen): Namen und Semantik von D170 und D171, darunter „unbekannte
-  Zusatz-ID nur Warnung“; D172 Empfehlung A; D174 B samt Ausnahme Abschnitt 0 und Mindestzahl 2; D175 B statt
-  Wrapper samt Grenzen 4 MiB und 14 Tage.
-- Offen: Braucht der Intent einen Nachtrag („Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum“ →
-  Fenster und Zusatzkurse)? Bleibt `config/kurse.yaml` mit `behalten_bis` (spec §5.4 Zeile 2) neben
-  `SYNC_EXTRA_COURSES` nötig, obwohl es heute weder Datei noch Leser gibt?
+- Entschieden (Nutzer 2026-11-06): D174 B samt Ausnahme Abschnitt 0 und Mindestzahl 2 (D210); D175 B mit nur
+  geprüften Zeilen, 4 MiB, 14 Tage (D211); D172 A ohne Rückfrage (D212); keine Datumsausnahme (D213); unbekannte
+  Zusatz-ID nur Warnung (D214); Intent-Nachtrag Semesterfenster (D215); Wunsch Buchstabenpräfix (D216);
+  Einzeldatei-Aktivitäten im Grundsatz („A!“, D217).
+- Provisorisch (Root, nachträglich vorzulegen): Wegfall der Semesterüberschreibung mit `config/kurse.yaml` (D213);
+  Ausdruck und Grenzfälle der Erkennung, „KW 12“ nicht nummeriert (D216); Ausformung (1)–(9) von D217, darunter nur
+  `resource`, Termine aus dem Bestand beim Lesen der Kursseite, Aufschub statt Löschen.
+- Offen beim Nutzer (gefragt 2026-11-06): die vier Fragen im Abschluss von
+  [operator-config-addendum-spec](operator-config-addendum-spec.md).
 
 ## Abschluss
 

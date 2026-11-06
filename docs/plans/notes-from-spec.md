@@ -213,7 +213,7 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
 | T-16 | Integrität | zweiter Lauf, neuer `ETag`, lokale Datei geändert oder gelöscht | kein unnötiger Download; Datei wiederhergestellt |
 | T-17 | Wiederaufnahme | 206 passend; anderer `ETag`; 200; falsches `Content-Range`; kein `ETag` | nach §3 dieser Datei |
 | T-18 | Löschen, Health | Timeout, Login-Seite statt Inhalt, Einbruch um 60 %, Nullbestand erkannt und nicht erkannt, Erstlauf | kein Datenverlust; Exit-Codes nach spec.md §6 |
-| T-19 | Semester | Override, Kürzel, `startdate`, fehlendes Datum, `inprogress`-Langzeitkurs, verschwundener Kurs mit gültigem `behalten_bis` | Entscheidung nach spec.md §5.4; der Kurs mit Override bleibt |
+| T-19 | Semester | Kürzel, `startdate`, fehlendes Datum, `inprogress`-Langzeitkurs (Override und `behalten_bis` entfallen, D213) | Entscheidung nach spec.md §5.4 |
 | T-20 | Video | kurzes MP4 | H.264, x264-Parameter CRF 27 und `veryslow`; `ffmpeg` ohne Netzwerk |
 | T-21 | Rolle | `check_updates`-Antworten in echter AJAX-Formatierung (leere Bereiche unterdrückt, getrennte Gruppen); Tutor ohne Abgaben und ohne Bearbeiten-Schalter; P13 im Studierenden-, Nullzustands-, Gruppen- und Fehlerzweig; Kursseite mit Bearbeiten-Schalter | nur der Kurs mit positivem Nachweis (`table.user-grade` ohne `zero-state`/`user-navigation`) wird synchronisiert; der Tutor und alle anderen werden übersprungen, gemeldet und nicht gelöscht |
 | T-22 | Tests gesperrt | Kurs mit bewertetem, geschlossenem Test | kein Request an `mod/quiz/view.php` oder `review.php`; Test nur mit Kursseitendaten und Terminen; ein vorhandenes Review bleibt |
