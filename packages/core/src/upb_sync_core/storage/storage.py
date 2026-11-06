@@ -31,8 +31,10 @@ DATA, STATE = "data", "state"
 WORK_FOLDER = "encoding-work"  # below state/: the output of ffmpeg (plan user-decisions §6b, D159)
 _WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
 _TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
-TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (review round 1, UD-R1)
+TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (code review round 1, UD-R1)
+QUARANTINE = "temp-quarantine"  # below state/: journaled leftovers, never deleted (code review round 2, UD-R1)
 _JOURNAL_ENTRY = re.compile(r"[0-9a-f]{16}")
+_MAX_ENTRY = 8192  # bytes of one journal entry (UD-R5)
 
 
 class PathInvalid(Exception):
@@ -109,8 +111,8 @@ class Storage:
 
     def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> None:
         """Atomic: temp file `.tmp-<8 hex>` beside the target, fsync, `os.replace`, fsync of the folder. A temp file
-        in data/ is journaled first (`state/temp-journal/`, review round 1, UD-R1), so that the cleanup after a kill
-        removes only our own temp files, never a look-alike of the user."""
+        in data/ is journaled first (`state/temp-journal/`, code review rounds 1 and 2, UD-R1), so that after a kill
+        only journaled paths are touched, and then only moved into the quarantine, never destroyed."""
         parts = self._parts(path, (DATA, STATE))
         destination = Path(path)
         while True:  # a free name: the journal entry must never name an existing file
@@ -120,14 +122,12 @@ class Storage:
         self._check_names(*parts, temp_name)
         self._create_dir(destination.parent)
         temp = destination.parent / temp_name
-        entry = self._journal_temp(temp, destination) if parts[0] == DATA else None
+        entry = self._journal_temp(temp) if parts[0] == DATA else None
         checker = self._register.stream_checker()
         created = False
         try:
             with open(temp, "xb") as file:
                 created = True
-                if entry is not None:
-                    self._journal_inode(entry, os.fstat(file.fileno()))
                 for chunk in chunks:
                     try:
                         free = checker.release(chunk)  # only checked bytes; open encodings stay withheld
@@ -155,9 +155,11 @@ class Storage:
         if entry is not None:
             os.unlink(entry)
 
-    # Journal of temp files in data/ (review round 1, UD-R1): one entry per temp file below state/temp-journal/,
-    # `<temp path>\n<target path>\n` (relative to the root) before the temp file exists, then `<dev> <inode>\n` right
-    # after its creation.
+    # Journal of temp files in data/ (code review rounds 1 and 2, UD-R1): one entry per temp file below
+    # state/temp-journal/, `<temp path relative to the root>\n`, written and synced before the temp file exists and
+    # removed after the rename. After a kill the start of the next sync moves whatever lies at a journaled path into
+    # state/temp-quarantine/: device and inode are no proof of ownership (the file system reuses them), so nothing
+    # is ever deleted there.
 
     def _fsync_folder(self, folder: Path) -> None:
         directory = os.open(folder, os.O_RDONLY)
@@ -173,50 +175,75 @@ class Storage:
             raise PathInvalid
         return folder
 
-    def _journal_temp(self, temp: Path, destination: Path) -> Path:
+    def _journal_temp(self, temp: Path) -> Path:
         folder = self._journal_folder()
         self._create_dir(folder)
         entry = folder / secrets.token_hex(8)
         fd = os.open(entry, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         try:
-            os.write(fd, (temp.relative_to(self.root).as_posix() + "\n"
-                          + destination.relative_to(self.root).as_posix() + "\n").encode())
+            _write_all(fd, (temp.relative_to(self.root).as_posix() + "\n").encode())
             os.fsync(fd)
         finally:
             os.close(fd)
         self._fsync_folder(folder)
         return entry
 
-    def _journal_inode(self, entry: Path, status) -> None:
-        fd = os.open(entry, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
+    def _journaled(self, entry: Path) -> Path | None:
+        """The temp path of a complete entry: one line, a path below data/ named `.tmp-<8 hex>` (UD-R5: bounded,
+        strict); None for a torn, corrupt or foreign one, which never touches a file."""
         try:
-            os.write(fd, f"{status.st_dev} {status.st_ino}\n".encode())
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def _journaled(self, entry: Path) -> tuple[Path, Path, tuple[int, int] | None] | None:
-        """(temp path, target path, (dev, inode) or None) of a complete entry; None for a torn or foreign one."""
-        try:
-            text = entry.read_text(encoding="utf-8")
+            with open(entry, "rb") as file:
+                raw = file.read(_MAX_ENTRY + 1)
+            text = raw.decode("utf-8")
         except (OSError, UnicodeError):
             return None
-        lines = text.split("\n")
-        if len(lines) < 3 or not lines[0] or not lines[1]:
+        if len(raw) > _MAX_ENTRY or not text.endswith("\n") or text.count("\n") != 1 or "\x00" in text:
             return None
-        path, target = self.root / lines[0], self.root / lines[1]
+        path = self.root / text[:-1]
         try:
             parts = self._parts(path, (DATA,))
-            self._parts(target, (DATA,))
         except PathInvalid:
             return None
-        if _TEMP_FILE.fullmatch(parts[-1]) is None or target.parent != path.parent:
-            return None
-        inode = None
-        if len(lines) >= 4 and re.fullmatch(r"[0-9]+ [0-9]+", lines[2]):
-            dev, ino = lines[2].split()
-            inode = (int(dev), int(ino))
-        return path, target, inode
+        return path if _TEMP_FILE.fullmatch(parts[-1]) else None
+
+    def _quarantine(self, path: Path) -> bool:
+        """Move `path` into state/temp-quarantine/ beside a note with its former path; never replaces, never deletes
+        there. data/ and state/ are separate volumes: on EXDEV copy, fsync, then unlink. True for a copy."""
+        folder = self.root / STATE / QUARANTINE
+        self._parts(folder / "x", (STATE,))
+        if folder.is_symlink():
+            raise PathInvalid
+        self._create_dir(folder)
+        target = folder / f"{secrets.token_hex(8)}{path.name}"
+        note = os.open(folder / f"{target.name}.path", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                       | os.O_CLOEXEC, 0o600)
+        try:
+            _write_all(note, (path.relative_to(self.root).as_posix() + "\n").encode())
+            os.fsync(note)
+        finally:
+            os.close(note)
+        copied = False
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            source = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                try:
+                    while chunk := os.read(source, 1 << 20):
+                        _write_all(out, chunk)
+                    os.fsync(out)
+                finally:
+                    os.close(out)
+            finally:
+                os.close(source)
+            self._fsync_folder(folder)
+            os.unlink(path)
+            copied = True
+        self._fsync_folder(folder)
+        return copied
 
     def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
         """Persist only released bytes; on resume rebuild the whole checker state."""
@@ -393,36 +420,37 @@ class Storage:
             self._log.event(level="warning", step="encoding_work_foreign", count=foreign)
         return removed
 
-    def remove_temp_leftovers(self) -> int:
-        """Temp files of `write_stream` in data/ that a kill or power loss left (D159 d, review round 1, UD-R1): only
-        the ones the journal proves to be ours, i.e. a regular file at the journaled path with the journaled inode
-        while the target does not hold that inode (else the rename happened and the entry is only stale), or an empty
-        one when the kill came before the inode record. A file of the user, even with exactly such a name, has
-        no entry and stays. Only under the storage lock, which every writer to data/ holds. An OSError is a warning,
-        the entry stays for the next run. Returns the number removed."""
+    def quarantine_temp_leftovers(self) -> int:
+        """Temp files of `write_stream` that a kill or power loss left in data/ (D159 (7), code review rounds 1 and 2,
+        UD-R1, UD-R5): whatever regular file lies at a journaled path moves into state/temp-quarantine/, never
+        deleted, so that even a file of the user at such a path stays recoverable; nothing without a journal entry is
+        touched. Only under the storage lock, which every writer to data/ holds. Logs a warning with the count; an
+        OSError is a warning and the entry stays; a torn or corrupt entry goes with a warning. Returns the number
+        moved."""
         folder = self._journal_folder()
         if not folder.is_dir():
             return 0
-        removed = 0
+        moved = copied = invalid = 0
         for item in sorted(os.scandir(folder), key=lambda e: e.name):
             if not _JOURNAL_ENTRY.fullmatch(item.name) or not item.is_file(follow_symlinks=False):
                 continue  # not ours
             entry = Path(item.path)
-            found = self._journaled(entry)
+            path = self._journaled(entry)
             try:
-                if found is not None:
-                    path, target, inode = found
-                    status, renamed = _lstat(path), _lstat(target)
-                    if status is not None and stat.S_ISREG(status.st_mode) and (
-                            (inode is not None and (status.st_dev, status.st_ino) == inode
-                             and (renamed is None or (renamed.st_dev, renamed.st_ino) != inode))
-                            or (inode is None and status.st_size == 0)):
-                        os.unlink(path)
-                        removed += 1
+                if path is None:
+                    invalid += 1
+                elif (status := _lstat(path)) is not None and stat.S_ISREG(status.st_mode):
+                    copied += self._quarantine(path)
+                    moved += 1
                 os.unlink(entry)
-            except OSError:
+            except (OSError, PathInvalid):
                 self._log.event(level="warning", step="temp_cleanup", error=ErrorCode.OS_ERROR)
-        return removed
+        if invalid:
+            self._log.event(level="warning", step="temp_cleanup", comparison="journal_invalid", count=invalid)
+        if moved:
+            self._log.event(level="warning", step="temp_quarantine", count=moved,
+                            comparison="copied" if copied else None)
+        return moved
 
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""
@@ -432,6 +460,12 @@ class Storage:
             os.rmdir(path)
         elif os.path.lexists(path):
             os.unlink(path)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
 
 
 def _lstat(path: Path):

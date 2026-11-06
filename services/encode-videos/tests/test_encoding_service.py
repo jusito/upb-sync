@@ -1382,3 +1382,24 @@ def test_work_file_open_failure_never_counts_toward_d63_ud_r3(creation, monkeypa
     fail[0] = False
     creation.time_of_day.now += timedelta(hours=1)
     assert d2.tick() == 0 and k not in creation.state().encoding_jobs
+
+
+def test_marker_save_failure_after_the_open_leaks_no_work_file_ud_r4(creation, monkeypatch):
+    """Code review round 2, UD-R4: ENOSPC while saving the attempt marker right after the work file opened: the work
+    file goes and its descriptor is closed (the error itself ends the tick as a service error)."""
+    creation.job()
+    d = creation.service()
+    save = d.state_now.save
+
+    def failing():
+        with d.state_now as payload:
+            marked = payload["attempt"] is not None
+        if marked:
+            raise OSError(errno.ENOSPC, "synthetisch")
+        return save()
+
+    monkeypatch.setattr(d.state_now, "save", failing)
+    with pytest.raises(OSError):
+        d.tick()
+    assert _work_files(creation) == [] and creation.fake.starts() == []
+    assert not any("/encoding-work/" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())

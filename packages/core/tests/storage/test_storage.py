@@ -333,12 +333,12 @@ def test_no_write_path_below_submissions_ud12(storage, root):
     assert not hasattr(module, "SUBMISSIONS") and not hasattr(module, "SubmissionsProtected")
 
 
-# Leftovers `.tmp-<8 hex>` of write_stream in data/ (plan user-decisions §6b, D159 d; UD20; review round 1, UD-R1):
-# only temp files the journal below state/temp-journal/ proves to be ours go; a look-alike of the user stays.
+# Leftovers `.tmp-<8 hex>` of write_stream in data/ (plan user-decisions §6b, D159 (7); UD20; code review rounds 1 and 2,
+# UD-R1, UD-R5): only journaled paths are touched, and never destroyed: they move into state/temp-quarantine/.
 
 def _killed_write(storage, monkeypatch, destination, payload, point):
-    """A write_stream into data/ killed `before_rename` (temp file complete, journal entry with its inode) or
-    `after_temp_create` (temp file empty, the entry has no inode yet); returns the temp files left."""
+    """A write_stream into data/ killed `before_rename` (temp file complete) or `after_temp_create` (temp file
+    empty); returns the temp files left."""
     from helpers.kills import Injector, Killed, injected
     storage.write(destination, payload)  # folders and journal folder exist: the counted run equals the killed one
     counter = Injector()
@@ -363,6 +363,20 @@ def _journal(root):
     return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
 
 
+def _quarantine(root):
+    """Quarantined file → (bytes, original path from its `.path` note or None)."""
+    folder = root / "state" / "temp-quarantine"
+    if not folder.exists():
+        return {}
+    notes = {p.name.removesuffix(".path"): p.read_text().strip() for p in folder.glob("*.path")}
+    return {p.name: (p.read_bytes(), notes.get(p.name)) for p in folder.iterdir() if not p.name.endswith(".path")}
+
+
+def _warnings(log_path, step):
+    import json
+    return [json.loads(z) for z in log_path.read_text().splitlines() if f'"step": "{step}"' in z]
+
+
 def test_user_look_alikes_are_never_touched_ud_r1(storage, root, tmp_path):
     """UD-R1: a file of the user named exactly `.tmp-<8 hex>` has no journal entry and stays, like every other
     look-alike, a symlink and a folder of that name; `data/.stignore` stays."""
@@ -378,27 +392,55 @@ def test_user_look_alikes_are_never_touched_ud_r1(storage, root, tmp_path):
     outside.write_bytes(b"Ziel")
     (folder / ".tmp-22222222").symlink_to(outside)
     (root / "data" / ".stignore").write_bytes(b"(?d).tmp-*\n")
-    assert storage.remove_temp_leftovers() == 0
+    assert storage.quarantine_temp_leftovers() == 0
     assert {n: (folder / n).read_bytes() for n in keep} == keep
     assert (root / "data" / ".tmp-fedcba98").exists() and (folder / ".tmp-11111111").is_dir()
     assert (folder / ".tmp-22222222").is_symlink() and outside.read_bytes() == b"Ziel"
-    assert (root / "data" / ".stignore").read_bytes() == b"(?d).tmp-*\n"
+    assert (root / "data" / ".stignore").read_bytes() == b"(?d).tmp-*\n" and _quarantine(root) == {}
 
 
-def test_journaled_leftover_goes_beside_a_user_look_alike_ud_r1(storage, root, monkeypatch):
+def test_journaled_leftover_moves_into_quarantine_never_deleted_ud_r1(storage, root, monkeypatch):
     folder = root / "data" / "Kurs"
     folder.mkdir()
     (folder / ".tmp-0123abcd").write_bytes(b"Nutzerdatei")
     (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
-    assert left.exists() and _journal(root)
-    assert storage.remove_temp_leftovers() == 1
+    assert storage.quarantine_temp_leftovers() == 1
     assert not left.exists() and _journal(root) == []
+    assert list(_quarantine(root).values()) == [(b"neu" * 100, left.relative_to(root).as_posix())]
     assert (folder / ".tmp-0123abcd").read_bytes() == b"Nutzerdatei"
+    storage._log.close()
+    (line,) = _warnings(next((root / "logs").iterdir()), "temp_quarantine")
+    assert line["level"] == "warning" and line["count"] == 1
+    assert storage.quarantine_temp_leftovers() == 0 and len(_quarantine(root)) == 1  # the quarantine is never emptied
 
 
-def test_stale_entry_after_the_rename_never_removes_a_later_user_file_ud_r1(storage, root, monkeypatch):
-    """A kill after the rename, before the entry went: the target holds the journaled inode, so the entry is stale; a
-    file the user later puts at the temp path stays."""
+def test_inode_reuse_at_the_journaled_path_moves_the_user_file_never_destroys_it_ud_r1(storage, root, monkeypatch):
+    """Codex round 2: our temp file goes, the user creates a file at the same journaled path (the file system may
+    reuse the inode). The cleanup cannot tell: it moves the file into the quarantine, never destroys it."""
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    left.unlink()
+    left.write_bytes(b"vom Nutzer")
+    assert storage.quarantine_temp_leftovers() == 1
+    assert not left.exists()
+    assert list(_quarantine(root).values()) == [(b"vom Nutzer", left.relative_to(root).as_posix())]
+
+
+def test_empty_file_at_a_journaled_path_is_moved_not_deleted_ud_r1(storage, root, monkeypatch):
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu", "after_temp_create")
+    assert left.stat().st_size == 0
+    left.unlink()
+    left.write_bytes(b"")  # an empty file of the user at that path
+    assert storage.quarantine_temp_leftovers() == 1
+    assert list(_quarantine(root).values()) == [(b"", left.relative_to(root).as_posix())]
+
+
+def test_stale_entry_after_the_rename_touches_nothing_else_ud_r1(storage, root, monkeypatch):
+    """A kill after the rename, before the entry went: the temp path is free, the target holds the new version; the
+    cleanup only drops the entry."""
     from helpers.kills import Injector, Killed, injected
     folder = root / "data" / "Kurs"
     folder.mkdir()
@@ -409,71 +451,103 @@ def test_stale_entry_after_the_rename_never_removes_a_later_user_file_ud_r1(stor
     with monkeypatch.context() as m, injected(m, Injector(counter.kinds.index("rename") + 2)):
         with pytest.raises(Killed):
             storage.write(folder / "a.pdf", b"neuer" * 100)
-    assert (folder / "a.pdf").read_bytes() == b"neuer" * 100
-    (entry,) = (root / "state" / "temp-journal").iterdir()
-    temp = root / entry.read_text().splitlines()[0]
-    assert not temp.exists()
-    temp.write_bytes(b"spaeter vom Nutzer")
-    assert storage.remove_temp_leftovers() == 0
-    assert temp.read_bytes() == b"spaeter vom Nutzer" and _journal(root) == []
+    assert _journal(root)
+    assert storage.quarantine_temp_leftovers() == 0
+    assert (folder / "a.pdf").read_bytes() == b"neuer" * 100 and _journal(root) == [] and _quarantine(root) == {}
 
 
-def test_entry_without_inode_removes_only_an_empty_file_ud_r1(storage, root, monkeypatch):
-    """A kill between the temp file's creation and the inode record: our temp file can only be empty then; a
-    non-empty file at that path is not provably ours and stays."""
+def test_moving_across_volumes_copies_fsyncs_then_unlinks_ud_r1(storage, root, monkeypatch, log):
+    """data/ and state/ are separate volumes: the rename fails with EXDEV, the file is copied, synced, then unlinked;
+    the log records the copy."""
+    import errno
+    from upb_sync_core.storage import storage as module
     folder = root / "data" / "Kurs"
     folder.mkdir()
-    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu", "after_temp_create")
-    assert left.stat().st_size == 0
-    assert storage.remove_temp_leftovers() == 1 and not left.exists() and _journal(root) == []
-    (left,) = _killed_write(storage, monkeypatch, folder / "b.pdf", b"neu", "after_temp_create")
-    left.write_bytes(b"nicht leer")
-    assert storage.remove_temp_leftovers() == 0
-    assert left.read_bytes() == b"nicht leer" and _journal(root) == []
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100000, "before_rename")
+    rename = module.os.rename
+
+    def exdev(src, dst, *a, **kw):
+        if "temp-quarantine" in str(dst):
+            raise OSError(errno.EXDEV, "cross-device")
+        return rename(src, dst, *a, **kw)
+
+    monkeypatch.setattr(module.os, "rename", exdev)
+    assert storage.quarantine_temp_leftovers() == 1
+    assert not left.exists() and list(_quarantine(root).values()) == [(b"neu" * 100000, left.relative_to(root).as_posix())]
+    log.close()
+    lines = _warnings(next((root / "logs").iterdir()), "temp_quarantine")
+    assert [(z["count"], z.get("comparison")) for z in lines] == [(1, "copied")]
 
 
-def test_temp_leftover_removal_error_is_a_warning_and_goes_on_ud20(storage, root, monkeypatch, log):
+@pytest.mark.parametrize("text", [
+    "data/Kurs/.tmp-0123abcd",  # torn: no newline
+    "data/Kurs/.tmp-0123abcd\n" + "9" * 5000 + " " + "9" * 5000 + "\n",  # UD-R5: digits without limit
+    "../outside/.tmp-0123abcd\n", "data/Kurs/../Kurs/.tmp-0123abcd\n", "data/Kurs/Lösung.pdf\n",
+    "state/.tmp-0123abcd\n", "\x00\xff\n", "",
+], ids=["torn", "digits", "outside", "dotdot", "name", "state", "binary", "empty"])
+def test_invalid_journal_entries_touch_no_file_ud_r5(storage, root, text, log):
+    """UD-R5: a corrupt or foreign entry never touches a file and never raises; it goes with a warning."""
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    for name in (".tmp-0123abcd", "Lösung.pdf"):
+        (folder / name).write_bytes(b"Nutzer")
+    (root / "state" / ".tmp-0123abcd").write_bytes(b"Zustand")
+    journal = root / "state" / "temp-journal"
+    journal.mkdir()
+    (journal / "0123456789abcdef").write_bytes(text.encode("utf-8", "surrogateescape") if text != "\x00\xff\n"
+                                               else b"\x00\xff\n")
+    assert storage.quarantine_temp_leftovers() == 0
+    assert all((folder / n).read_bytes() == b"Nutzer" for n in (".tmp-0123abcd", "Lösung.pdf"))
+    assert (root / "state" / ".tmp-0123abcd").read_bytes() == b"Zustand" and _quarantine(root) == {}
+    assert _journal(root) == []
+    log.close()
+    assert [z.get("comparison") for z in _warnings(next((root / "logs").iterdir()), "temp_cleanup")] == ["journal_invalid"]
+
+
+def test_temp_leftover_move_error_is_a_warning_and_goes_on_ud20(storage, root, monkeypatch, log):
     folder = root / "data" / "Kurs"
     folder.mkdir()
     lefts = [*_killed_write(storage, monkeypatch, folder / "a.pdf", b"a" * 10, "before_rename"),
              *_killed_write(storage, monkeypatch, folder / "b.pdf", b"b" * 10, "before_rename")]
     assert len(lefts) == 2
     from upb_sync_core.storage import storage as module
-    unlink = os.unlink
+    rename = module.os.rename
 
-    def failing(path, *a, **kw):
-        if str(path) == str(lefts[0]):
+    def failing(src, dst, *a, **kw):
+        if str(src) == str(lefts[0]):
             raise PermissionError(13, "denied")
-        return unlink(path, *a, **kw)
+        return rename(src, dst, *a, **kw)
 
-    monkeypatch.setattr(module.os, "unlink", failing)
-    assert storage.remove_temp_leftovers() == 1
+    monkeypatch.setattr(module.os, "rename", failing)
+    assert storage.quarantine_temp_leftovers() == 1
     assert lefts[0].exists() and not lefts[1].exists()
     assert len(_journal(root)) == 1  # the entry stays for the next run
-    monkeypatch.setattr(module.os, "unlink", unlink)
-    assert storage.remove_temp_leftovers() == 1 and _journal(root) == []
+    monkeypatch.setattr(module.os, "rename", rename)
+    assert storage.quarantine_temp_leftovers() == 1 and _journal(root) == [] and len(_quarantine(root)) == 2
+
+
+def _fresh(tmp_path, name):
+    r = tmp_path / name
+    for d in ("data/Kurs", "state", "logs"):
+        (r / d).mkdir(parents=True)
+    (r / "data/Kurs/.tmp-0123abcd").write_bytes(b"Nutzerdatei")
+    reg = SecretRegister()
+    s = Storage(r, reg, Log.only_stderr(reg, strict=False, stderr=io.StringIO()))
+    s.write(r / "data/Kurs/a.pdf", b"alt")
+    return r, s
 
 
 def test_kill_and_error_at_every_point_of_a_data_write_then_cleanup_ud_r1(tmp_path, monkeypatch):
     """Every mutating operation of a write into data/ (journal entry, temp file, fsync, rename, entry removal) is a
     kill point, writes also torn, plus EACCES/ENOSPC/EIO: afterwards the target is the old or the new version, never
-    half; the cleanup leaves no temp file and no journal entry; the user's look-alike stays byte-identical."""
+    half; the cleanup leaves no temp file and no journal entry in data/, quarantines only bytes of our own write;
+    the user's look-alike stays byte-identical."""
     import errno
     import shutil
     from helpers.kills import Injector, Killed, injected
 
-    def fresh(name):
-        r = tmp_path / name
-        for d in ("data/Kurs", "state", "logs"):
-            (r / d).mkdir(parents=True)
-        (r / "data/Kurs/.tmp-0123abcd").write_bytes(b"Nutzerdatei")
-        reg = SecretRegister()
-        s = Storage(r, reg, Log.only_stderr(reg, strict=False, stderr=io.StringIO()))
-        s.write(r / "data/Kurs/a.pdf", b"alt")
-        return r, s
-
     new = b"neu" * 50000
-    root0, s0 = fresh("count")
+    root0, s0 = _fresh(tmp_path, "count")
     counter = Injector()
     with monkeypatch.context() as m, injected(m, counter):
         s0.write(root0 / "data/Kurs/a.pdf", new)
@@ -484,7 +558,7 @@ def test_kill_and_error_at_every_point_of_a_data_write_then_cleanup_ud_r1(tmp_pa
     cases += [(at, False, e) for e in (errno.EACCES, errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
     failures = []
     for at, torn, error in cases:
-        r, s = fresh(f"c-{at}-{torn}-{error}")
+        r, s = _fresh(tmp_path, f"c-{at}-{torn}-{error}")
         with monkeypatch.context() as m, injected(m, Injector(at, torn=torn, error=error)):
             try:
                 s.write(r / "data/Kurs/a.pdf", new)
@@ -492,11 +566,71 @@ def test_kill_and_error_at_every_point_of_a_data_write_then_cleanup_ud_r1(tmp_pa
                 pass
         if (r / "data/Kurs/a.pdf").read_bytes() not in (b"alt", new):
             failures.append((at, torn, error, "half"))
-        s.remove_temp_leftovers()
+        s.quarantine_temp_leftovers()
         names = sorted(p.name for p in (r / "data/Kurs").iterdir())
         if names != [".tmp-0123abcd", "a.pdf"] or _journal(r):
             failures.append((at, torn, error, kinds[at - 1], names, _journal(r)))
         if (r / "data/Kurs/.tmp-0123abcd").read_bytes() != b"Nutzerdatei":
             failures.append((at, torn, error, "user file"))
+        if any(not new.startswith(data) for data, _ in _quarantine(r).values()):
+            failures.append((at, torn, error, "foreign bytes quarantined"))
+        shutil.rmtree(r)
+    assert not failures, (kinds, failures)
+
+
+@pytest.mark.parametrize("exdev", [False, True])
+def test_kill_and_error_at_every_point_of_the_quarantine_move_ud_r1(tmp_path, monkeypatch, exdev):
+    """The move itself (note, rename or copy, fsync, unlink, entry removal) at every point: a second cleanup ends with
+    no leftover in data/, no entry, and the leftover's bytes complete in the quarantine at least once; nothing of the
+    user is touched."""
+    import errno
+    import shutil
+    from helpers.kills import Injector, Killed, injected
+    from upb_sync_core.storage import storage as module
+
+    def leftover(name):
+        r, s = _fresh(tmp_path, name)
+        (left,) = _killed_write(s, monkeypatch, r / "data/Kurs/b.pdf", b"neu" * 1000, "before_rename")
+        return r, s, left
+
+    real_rename = module.os.rename
+
+    def exdev_rename(src, dst, *a, **kw):
+        if "temp-quarantine" in str(dst):
+            raise OSError(errno.EXDEV, "cross-device")
+        return real_rename(src, dst, *a, **kw)
+
+    def patched(m):
+        if exdev:
+            m.setattr(module.os, "rename", exdev_rename)
+
+    r0, s0, _ = leftover("count")
+    counter = Injector()
+    with monkeypatch.context() as m:
+        patched(m)
+        with injected(m, counter):
+            s0.quarantine_temp_leftovers()
+    kinds = counter.kinds
+    cases = [(at, None) for at in range(1, len(kinds) + 1)]
+    cases += [(at, e) for e in (errno.EACCES, errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
+    failures = []
+    for at, error in cases:
+        r, s, left = leftover(f"m-{at}-{error}")
+        with monkeypatch.context() as m:
+            patched(m)
+            with injected(m, Injector(at, error=error)):
+                try:
+                    s.quarantine_temp_leftovers()
+                except Killed:
+                    pass
+        with monkeypatch.context() as m:
+            patched(m)
+            s.quarantine_temp_leftovers()
+        names = sorted(p.name for p in (r / "data/Kurs").iterdir())
+        quarantined = [data for data, _ in _quarantine(r).values()]
+        if names != [".tmp-0123abcd", "a.pdf"] or _journal(r) or b"neu" * 1000 not in quarantined:
+            failures.append((at, error, kinds[at - 1], names, _journal(r), len(quarantined)))
+        if (r / "data/Kurs/.tmp-0123abcd").read_bytes() != b"Nutzerdatei":
+            failures.append((at, error, "user file"))
         shutil.rmtree(r)
     assert not failures, (kinds, failures)

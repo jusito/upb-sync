@@ -391,12 +391,12 @@ class Service:
             full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
             self._full(k, job, comparison="state_full" if full else "work_file")
             return
-        with self.state_now as d:
-            d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
-                            "started": timestamp(self.time_of_day()), "interrupted": None}
-        self.state_now.save()
-        self.log.event(step="job_start", ids=_ids(job))
-        try:
+        try:  # from here on the work file always goes, whatever fails (code review round 2, UD-R4)
+            with self.state_now as d:
+                d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
+                                "started": timestamp(self.time_of_day()), "interrupted": None}
+            self.state_now.save()
+            self.log.event(step="job_start", ids=_ids(job))
             try:
                 with encode_stream(inputs[0], self.root, self.register, self.log, work_fd=fd,
                                    audio_input=inputs[1] if len(inputs) == 2 else None,
