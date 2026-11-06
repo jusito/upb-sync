@@ -112,3 +112,22 @@ def current_phase(entry: dict, close: datetime | None, now: datetime, has_date: 
     if close is not None and stored_close is not None and close > stored_close:
         return phase_at(now, close, finished, False, timedelta(0))
     return stored
+
+
+def stored_phase(entry: dict | None, close: datetime | None, time: datetime, has_date: bool,
+                 finished: datetime | None) -> tuple[str, datetime | None]:
+    """Phase and close to store after a load at `time` (code review round 1, UD-R2): the same monotonic rule as
+    `current_phase`. A close known before stays when this run knows none (missing information never lowers);
+    the phase never falls below the stored one unless this run knows a later close."""
+    if entry is None:
+        return phase_at(time, close, finished, True, margin(has_date)), close
+    stored_close = from_stamp(entry.get('close'))
+    known = close if close is not None else stored_close
+    phase = phase_at(time, known, finished, False, margin(has_date))
+    stored = entry.get('phase')
+    if stored in _ORDER and _ORDER[phase] < _ORDER[stored]:
+        if close is not None and stored_close is not None and close > stored_close:
+            phase = phase_at(time, close, finished, False, timedelta(0))
+        else:
+            phase = stored
+    return phase, known

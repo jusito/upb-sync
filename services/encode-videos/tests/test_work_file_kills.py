@@ -44,7 +44,8 @@ def picture(root: Path):
     files = sorted((e.local_path, e.sha256, e.encoded) for e in s.files)
     parts = sorted((root / "state" / "parts").glob("*.part")) if (root / "state" / "parts").exists() else []
     referenced = [p.name for p in parts if p.name.removesuffix(".part") in s.parts]
-    return snapshot(root, "data", skip=_tmp), files, sorted(s.encoding_jobs), sorted(s.parts), referenced
+    journal = sorted(p.name for p in (root / "state" / "temp-journal").glob("*"))
+    return snapshot(root, "data", skip=_tmp), files, sorted(s.encoding_jobs), sorted(s.parts), referenced, journal
 
 
 def orphans(root: Path) -> list[str]:

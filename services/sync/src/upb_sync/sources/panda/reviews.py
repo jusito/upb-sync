@@ -26,7 +26,7 @@ from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output.markdown import markdown
 from upb_sync.sources.panda.pages import PandaError
-from upb_sync.sources.panda.review_phase import close_time, current_phase, finished_time, margin, phase_at, stamp
+from upb_sync.sources.panda.review_phase import close_time, current_phase, finished_time, stamp, stored_phase
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 
 STEP = 'quiz_review'
@@ -138,11 +138,13 @@ def quiz_reviews(session, course, cmid, role, state, payload=(), events=()) -> Q
         if review is not None:
             found[attempt] = review
             finished = finished_time(review, session.profile_timezone)
-            fields = {'phase': phase_at(time, close, finished, entry is None, margin(has_date)), 'grade': grade}
+            phase, known_close = stored_phase(entry if entry is not None and entry['cmid'] == cmid else None, close,
+                                              time, has_date, finished)
+            fields = {'phase': phase, 'grade': grade}
             if finished is not None:
                 fields['finished'] = stamp(finished)
-            if close is not None:
-                fields['close'] = stamp(close)
+            if known_close is not None:
+                fields['close'] = stamp(known_close)
             loaded[attempt] = fields
     return QuizReviews(ids, found, loaded, frozenset(unchanged))
 

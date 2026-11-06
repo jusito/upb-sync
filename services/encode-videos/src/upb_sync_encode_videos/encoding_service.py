@@ -9,6 +9,7 @@ spacing: it never counts and never discards (plan user-decisions §6b, F5).
 """
 
 import copy
+import errno
 import os
 import signal
 import sys
@@ -360,9 +361,10 @@ class Service:
         result = os.statvfs(self.root / "state")
         return result.f_bavail * result.f_frsize
 
-    def _full(self, k: str, job: dict) -> None:
-        """Too little room below state/: wait with spacing 1, 2, 4 … 60 min, logged once per level; no D63 count, never
-        a discard (a discard would load the original again into the same full state/, F5)."""
+    def _full(self, k: str, job: dict, comparison: str = "state_full") -> None:
+        """Too little room below state/ (or no work file, `work_file`): wait with spacing 1, 2, 4 … 60 min, logged once
+        per level; no D63 count, never a discard (a discard would load the original again into the same full state/,
+        F5)."""
         count = self._state_full.get(k, 0) + 1
         self._state_full[k] = count
         with self.state_now as d:
@@ -371,7 +373,7 @@ class Service:
         self._not_before[k] = (job["since"], self.time_of_day() + timedelta(seconds=spacing(count)))
         if count == 1 or spacing(count) != spacing(count - 1):
             self.log.event(level="warning", step="job_retry", error=ErrorCode.STORAGE_WRITE_ERROR,
-                           comparison="state_full", count=count, ids=_ids(job))
+                           comparison=comparison, count=count, ids=_ids(job))
 
     def _process(self, k: str, job: dict, snapshot) -> None:
         try:
@@ -383,12 +385,17 @@ class Service:
         if self._free() < sum(p.stat().st_size for p in inputs) + STATE_RESERVE:
             self._full(k, job)
             return
+        try:  # before the attempt marker: a failed open is no crash and no D63 failure (review round 1, UD-R3)
+            work, fd = self.storage.open_work_file()
+        except (OSError, PathInvalid) as exc:
+            full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+            self._full(k, job, comparison="state_full" if full else "work_file")
+            return
         with self.state_now as d:
             d["attempt"] = {"job": k, "source_content_sha256": job["source_content_sha256"],
                             "started": timestamp(self.time_of_day()), "interrupted": None}
         self.state_now.save()
         self.log.event(step="job_start", ids=_ids(job))
-        work, fd = self.storage.open_work_file()
         try:
             try:
                 with encode_stream(inputs[0], self.root, self.register, self.log, work_fd=fd,

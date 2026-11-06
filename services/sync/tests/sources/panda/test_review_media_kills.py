@@ -127,7 +127,8 @@ def picture(root: Path):
     state = load(Storage(root, None, None))
     entry = state.manifest['reviews'].get(str(ATTEMPT))
     files = sorted((f.source_path, f.local_path, f.sha256) for f in state.files if '/review-' in f.local_path)
-    return snapshot(root, 'data'), entry, files  # no `.tmp-<8 hex>` either (D159 d)
+    journal = sorted(p.name for p in (root / 'state' / 'temp-journal').glob('*'))
+    return snapshot(root, 'data'), entry, files, journal  # no `.tmp-<8 hex>` and no journal entry (D159 d, UD-R1)
 
 
 def prepare(mock, template: Path, root: Path):
@@ -172,7 +173,8 @@ def check_visible(root: Path, old_md: bytes, new_md: bytes, error=None):
 
 def test_reference_drops_c_replaces_b_adds_e(setup):
     mock, template, expected, tmp_path = setup
-    data, entry, files = expected
+    data, entry, files, journal = expected
+    assert journal == []
     folder = next(k for k in data if k.endswith('/review-1'))
     names = {k.rpartition('/')[2]: v for k, v in data.items() if k.startswith(folder + '/')}
     assert set(names) == {'Gesamtfeedback.pdf', 'skizze.png', next(n for n in names if n.startswith('skizze~')), 'neu.png'}

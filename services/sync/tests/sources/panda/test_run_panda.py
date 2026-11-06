@@ -1407,3 +1407,30 @@ def test_online_text_removal_error_then_next_run_removes_it_ud11(panda, net, mon
     assert text.is_file()
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
     assert not text.exists()
+
+
+def test_reload_without_close_keeps_after_close_and_the_close_ud_r2(panda, net):
+    """Code review round 1, UD-R2 (Codex repro): after close the review is stored `after_close`; a later reload (new
+    grade) in a run whose course page shows no close keeps `after_close` and the close; the next run with the close
+    again sends no P12."""
+    from datetime import timedelta
+    u, r = panda
+    scenario = quiz_scenario(r, [990171])
+    dates = '<div><strong>Geschlossen:</strong> Montag, 2. November 2026, 23:59</div>'  # „Schließt“: see bugs.md
+    scenario.activity_dates[QUIZ] = dates
+    clock = Clock(net, CLOSE + timedelta(days=1))
+    assert run(u, net, clock, fresh=False) == 0
+    assert (reviews_of(u)['990171']['phase'], reviews_of(u)['990171']['close']) == ('after_close', '2026-11-02T22:59:00Z')
+    scenario.activity_dates[QUIZ] = ''
+    for events in (u.storage.root/'state/events/course-980011.json', folder(u, 'courses', 980011)/'events.json'):
+        events.unlink()  # no close from the stored events either: this run knows none
+    scenario.graded.add(QUIZ)
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert len(p12(net, count)) == 1
+    entry = reviews_of(u)['990171']
+    assert (entry['phase'], entry['close']) == ('after_close', '2026-11-02T22:59:00Z')
+    scenario.activity_dates[QUIZ] = dates
+    count = len(net.server.requests)
+    assert run(u, net, clock) == 0
+    assert p12(net, count) == []

@@ -712,6 +712,13 @@ def test_sync_removes_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypa
     leftover = root / "data" / "Kurs" / ".tmp-0123abcd"
     leftover.parent.mkdir()
     leftover.write_bytes(b"halb")
+    status = leftover.stat()
+    journal = root / "state" / "temp-journal"
+    journal.mkdir()
+    (journal / "0123456789abcdef").write_text(
+        f"data/Kurs/.tmp-0123abcd\ndata/Kurs/a.pdf\n{status.st_dev} {status.st_ino}\n")
+    look_alike = root / "data" / "Kurs" / ".tmp-fedcba98"  # the user's own file: no journal entry (UD-R1)
+    look_alike.write_bytes(b"Nutzerdatei")
     seen = []
 
     def check(u):
@@ -723,6 +730,7 @@ def test_sync_removes_temp_leftovers_under_the_lock_at_start_ud20(root, monkeypa
     monkeypatch.setattr(lock_module, "take", lambda *a, **kw: held.append(1) or original(*a, **kw))
     _set_source(monkeypatch, check)
     assert cli.main(["--source", "uni-web"]) == 0
-    assert seen == [False] and held and not leftover.exists()
+    assert seen == [False] and held and not leftover.exists() and not list(journal.iterdir())
+    assert look_alike.read_bytes() == b"Nutzerdatei"
     (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
     assert line["count"] == 1

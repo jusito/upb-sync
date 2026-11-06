@@ -1,7 +1,9 @@
 """Systematic fault injection for every mutating file operation of the storage layer (plan user-decisions §8).
 
 Every mutating operation that `upb_sync_core.storage.storage` performs below the root — create or open for
-writing, write, fsync, truncate, rename (also RENAME_NOREPLACE), unlink, mkdir, rmdir — is a numbered point. An
+writing, write, fsync, truncate, rename (also RENAME_NOREPLACE), unlink, mkdir, rmdir — and the `ftruncate` of the
+work file in `upb_sync_core.net.subprocesses` is a numbered point. Not individual points: the writes of the `ffmpeg`
+child process (covered by a real SIGKILL while it writes) and the inner steps of `shutil.rmtree` (one point). An
 `Injector` with `at=n` acts at point n:
 
 - `Killed` (default): the process dies before the operation; every later operation raises `Killed` again, so neither
@@ -16,6 +18,7 @@ import os
 import pathlib
 from contextlib import contextmanager
 
+from upb_sync_core.net import subprocesses as subprocesses_module
 from upb_sync_core.storage import storage as storage_module
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
@@ -178,6 +181,7 @@ def injected(monkeypatch, injector: Injector):
 
     with monkeypatch.context() as m:
         m.setattr(storage_module, "os", _Os(injector))
+        m.setattr(subprocesses_module, "os", _Os(injector))  # `ftruncate` of the work file in `ffmpeg_stream`
         m.setattr(storage_module, "shutil", _Shutil(injector))
         m.setattr(storage_module, "open", opener, raising=False)
         m.setattr(storage_module, "rename_noreplace", rename)

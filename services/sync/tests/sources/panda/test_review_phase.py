@@ -175,3 +175,23 @@ def test_phase_rises_when_the_clock_passes_close():
 
 def test_stamp_is_minute_precision_utc():
     assert stamp(datetime(2026, 11, 2, 23, 59, 59, tzinfo=UTC)) == '2026-11-02T23:59:00Z'
+
+
+# Storing after a reload (code review round 1, UD-R2): monotonic like `current_phase`, a known close stays
+
+def test_stored_phase_never_falls_below_and_keeps_a_known_close_ud_r2():
+    from upb_sync.sources.panda.review_phase import stored_phase
+    old = entry(AFTER_CLOSE)
+    t = CLOSE + timedelta(days=2)
+    # this run knows no close (course page without dates): the stored phase and close stay
+    assert stored_phase(old, None, t, True, FINISHED) == (AFTER_CLOSE, CLOSE)
+    # without Date, close + 2 min + 5 min margin not yet reached: no fall back either
+    assert stored_phase(old, CLOSE, CLOSE + 150 * S, False, FINISHED) == (AFTER_CLOSE, CLOSE)
+    # an earlier close never lowers
+    assert stored_phase(old, CLOSE - timedelta(days=1), t, True, FINISHED)[0] == AFTER_CLOSE
+    # a later close (new override) lowers with margin 0 and is stored
+    later = CLOSE + timedelta(days=7)
+    assert stored_phase(old, later, t, False, FINISHED) == (LATER_WHILE_OPEN, later)
+    # first load: as before
+    assert stored_phase(None, None, FINISHED + 60 * S, True, FINISHED) == (IMMEDIATELY_AFTER, None)
+    assert stored_phase(None, None, FINISHED + 60 * S, True, None) == (IMMEDIATELY_AFTER, None)

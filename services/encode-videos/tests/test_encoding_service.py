@@ -1347,3 +1347,38 @@ def test_service_state_with_video_too_large_starts_a_new_epoch_ud22(creation):
     creation.service()
     assert creation.state_now()["epoch"] != epoch and creation.state_now()["discarded"] == []
     assert k in creation.state().encoding_jobs
+
+
+@pytest.mark.parametrize("error", [errno.ENOSPC, errno.EACCES])
+def test_work_file_open_failure_never_counts_toward_d63_ud_r3(creation, monkeypatch, error):
+    """Code review round 1, UD-R3 (Codex repro): opening the work file fails three times in a row. That is no crash
+    and no D63 failure: no attempt marker stays open, the job is not discarded, the next start succeeds."""
+    k = creation.job()
+    d = creation.service()
+    calls, fail = [], [True]
+    real = d.storage.open_work_file
+
+    def failing():
+        calls.append(1)
+        if fail[0]:
+            raise OSError(error, os.strerror(error))
+        return real()
+
+    monkeypatch.setattr(d.storage, "open_work_file", failing)
+    for _ in range(3):
+        d.tick()
+        assert creation.state_now()["attempt"] is None
+        creation.time_of_day.now += timedelta(hours=1)
+    crash(creation, d)
+    d2 = creation.service()  # a restart reads the saved state: no open attempt → no encoding_crash
+    monkeypatch.setattr(d2.storage, "open_work_file", failing)
+    d2.tick()
+    assert len(calls) == 4 and creation.fake.starts() == []
+    assert k in creation.state().encoding_jobs and not creation.steps("job_discarded")
+    assert creation.state_now()["failures"] == {} and not any(
+        z.get("error") == "encoding_crash" for z in creation.log_lines())
+    comparison = "state_full" if error == errno.ENOSPC else "work_file"
+    assert [z["comparison"] for z in creation.log_lines() if z.get("error") == "storage_write_error"][:1] == [comparison]
+    fail[0] = False
+    creation.time_of_day.now += timedelta(hours=1)
+    assert d2.tick() == 0 and k not in creation.state().encoding_jobs
