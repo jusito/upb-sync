@@ -100,7 +100,7 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
 | `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
-| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Journal der Temp-Dateien in `data/` unter `temp-journal/` und deren Quarantäne `temp-quarantine/` (siehe Lesbare Ablage), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
+| `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Journal der Temp-Dateien in `data/` unter `temp-journal/` (siehe Lesbare Ablage), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
 Die Volumes bleiben beim Beenden, erneuten Starten und Rebuild erhalten. `docker compose down`
@@ -541,15 +541,11 @@ solche Dateien dann nie und darf sie löschen, wenn sie das Löschen eines Ordne
 keine `.stignore` an (consumer-unabhängig); eine vom Nutzer angelegte `data/.stignore` liest, ändert und löscht
 kein Dienst. Bevor ein Dienst eine `.tmp-<8 Hex>` in `data/` anlegt, trägt er ihren Pfad in ein Journal unter
 `state/temp-journal/` ein und entfernt den Eintrag nach dem Umbenennen. Bleibt nach einem harten Abbruch eine solche
-Datei liegen, verschiebt der nächste Sync zu Beginn unter der Ablagesperre, was an einem eingetragenen Pfad liegt, nach
-`state/temp-quarantine/` (Warnung `step=temp_quarantine` mit `count`; `comparison=copied`, wenn zwischen den Volumes
-kopiert wurde). Er löscht nichts: Neben jeder verschobenen Datei liegt eine Notiz `<name>.path` mit ihrem früheren
-Pfad in `data/`. Eine eigene Datei mit genau so einem Namen hat keinen Eintrag und bleibt, wo sie ist. Nur wenn nach
-einem Abbruch zufällig eine Datei des Nutzers genau an einem eingetragenen Pfad liegt, wird sie mit verschoben und bleibt
-in der Quarantäne erhalten (D159 (7), provisorisch). Die Quarantäne leert nur der Operator, z. B. nach Ansehen der
-Notizen (`docker compose run --rm --no-deps --entrypoint sh sync -c 'ls -la /srv/upb-sync/state/temp-quarantine'`) mit
-`docker compose run --rm --no-deps --entrypoint sh sync -c 'rm -f /srv/upb-sync/state/temp-quarantine/*'`; eine Datei
-zurückholen heißt, sie an den Pfad aus ihrer Notiz zu kopieren.
+Datei liegen, löscht der nächste Sync zu Beginn unter der Ablagesperre die reguläre Datei an jedem eingetragenen Pfad
+(`step=temp_cleanup` mit `count`); einen Ordner oder Symlink dort fasst er nicht an und folgt keinem Symlink. Die Inhalte
+lädt der Sync bei Bedarf einfach neu. Eine eigene Datei mit genau so einem Namen hat keinen Eintrag und bleibt. Nur wenn
+nach einem Abbruch zufällig eine Datei des Nutzers genau an einem eingetragenen, zufällig gewählten Temp-Pfad liegt, wird
+sie mit gelöscht; dieses Restrisiko hat der Nutzer angenommen (D159 (7)).
 
 **Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
 (neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester), schreibt er vor der ersten Umbenennung die

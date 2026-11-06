@@ -2,7 +2,8 @@
 
 Status: Entwurf 2026-11-05, Freigabe von Spec und Plan nach D71; Root-Annahmen in D155 (i)–(iv), D156 (Lesart, enge
 Regel), D158 (Lesart), D159 (Ordner, Platzregeln, `.stignore`, Aufräumen in `data/`) und D160 vom Nutzer bestätigt
-(2026-11-06: „I approve your suggestions.“); D154 (5) und D159 (7) (Quarantäne, Code-Review Runde 2) provisorisch ·
+(2026-11-06: „I approve your suggestions.“); D159 (7) vom Nutzer entschieden (2026-11-06,
+Löschen); D154 (5) provisorisch ·
 Spec-Paket:
 [user-decisions-spec](user-decisions-spec.md) · Grundlage: [decisions.md](../decisions.md) D153–D159
 (Nutzerentscheidungen 2026-11-05 mit Zitaten), bestätigt D146–D149 und D151; [intent.md](../intent.md) (Nachtrag
@@ -562,8 +563,8 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 - Root-Annahmen. Je Annahme die Optionen für die Rückfrage; die Empfehlung ist zugleich die umgesetzte Annahme
   (Review-Runde 1, F6). **Bestätigt** (Nutzer 2026-11-06: „I approve your suggestions.“): Option A für D155 (i)–(iv),
   D156 (a), (b), D158 und D159 (a)–(d), dazu D160; D159 (d) in der Fassung nach Code-Review Runde 1 (UD-R1: nur
-  journalisierte eigene Temp-Dateien). **Weiter provisorisch:** D154 (5) und D159 (7) in der Fassung nach Code-Review
-  Runde 2 (verschieben in die Quarantäne statt löschen, Optionen in decisions.md).
+  journalisierte eigene Temp-Dateien). D159 (7) entschied der Nutzer nach Code-Review Runde 3 (2026-11-06): Reste
+  löschen, keine Quarantäne. **Weiter provisorisch:** D154 (5).
 
 | Annahme | Option A (empfohlen, umgesetzt; außer D154 (5) bestätigt 2026-11-06) | Option B | Grund für A |
 |---|---|---|---|
@@ -578,7 +579,7 @@ erreichen. Dazu je Phase ein echter SIGKILL. `OSError`-Injektion (EACCES, ENOSPC
 | D159 (a) Ort der Arbeitsdatei, Lesart „sync folder“ | `state/encoding-work/` (nicht gespiegelt, auf dem Volume `state`) | außerhalb der ganzen Ablage, z. B. ein `tmpfs` im Container | B liegt im RAM und braucht wieder eine Größengrenze, also das, was der Nutzer abschaffen wollte; A ist nur durch den Platz auf dem Volume begrenzt; Reste nach einem Absturz räumt der Start auf |
 | D159 (b) voller Platz | `state_full` mit Abstand, ohne Zählen nach D63, nie verwerfen (Abweichung von D63) | wie jeder I/O-Fehler nach D63, nach drei Fehlschlägen verwerfen | B lädt das Original neu in dasselbe volle `state/` (F5) |
 | D159 (c) sichtbare `.tmp-<8 hex>` in `data/` | README empfiehlt `.stignore` `(?d).tmp-*` | Temp-Datei außerhalb von `data/` und Kopie per Umbenennen | B ist zwischen den Volumes `data` und `state` nicht atomar (`EXDEV`) |
-| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync entfernt sie unter der Ablagesperre, nur solche mit Journal-Eintrag (UD-R1); seit Code-Review Runde 2 verschiebt er sie nach `state/temp-quarantine/` statt zu löschen (D159 (7), provisorisch) | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
+| D159 (d) Reste `.tmp-<8 hex>` in `data/` | der Sync löscht sie unter der Ablagesperre, nur reguläre Dateien an Pfaden mit Journal-Eintrag (UD-R1; D159 (7), vom Nutzer entschieden 2026-11-06) | liegen lassen, Nutzer räumt auf | sonst wandern halbe Dateien dauerhaft über Syncthing |
 
 - Offen: O16, O19, O22 (Live-Check).
 
@@ -718,8 +719,8 @@ D155 (i)–(iv), D156 (a) und (b), D158 (Lesart), D159 (a)–(d) jeweils Option 
 (d) in der Fassung nach UD-R1). decisions.md D155, D156, D158, D159 und D160 stehen auf „entschieden (Nutzer
 2026-11-06)“, spec, request-policy, README und §12 sind nachgezogen. D157 war schon entschieden. Weiter provisorisch:
 D154 (5) (altes Mount-Ziel `/srv/upb-sync/submissions` wirkungslos statt Exit 4) und, neu nach Code-Review
-Runde 2, D159 (7): Reste in die Quarantäne verschieben statt löschen (Optionen (a) Quarantäne, (b) Löschen mit
-Inode-Nachweis, verworfen, (c) nie aufräumen).
+Runde 2, D159 (7) als Quarantäne; der Nutzer entschied es nach Runde 3 anders (2026-11-06, löschen, siehe
+Review-Runden).
 
 ### Nutzerentscheidungen
 
