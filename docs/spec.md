@@ -402,9 +402,10 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
   Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
-  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) entfernt der Sync zu Beginn
-  jedes Laufs unter der Ablagesperre, nur solche, die das Journal `state/temp-journal/` als eigene ausweist (Pfad vor
-  dem Anlegen, Inode danach); eine gleichnamige Datei des Nutzers bleibt (D159 (3), (7)).
+  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) verschiebt der Sync zu Beginn
+  jedes Laufs unter der Ablagesperre nach `state/temp-quarantine/`, nur an Pfaden, die das Journal `state/temp-journal/`
+  vor dem Anlegen eingetragen hat; er löscht dort nie etwas, und eine Datei ohne Eintrag bleibt (D159 (3), (7); (7)
+  provisorisch).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
   erkannt. Ein unveränderter Quellvalidator ersetzt keinen fehlenden Kodiernachweis, auch wenn eine
   vorhandene rohe Datei erst später als Video erkannt wird. Audio wird nur kopiert, wenn alle ausgegebenen Tonspuren nachweislich AAC sind;
