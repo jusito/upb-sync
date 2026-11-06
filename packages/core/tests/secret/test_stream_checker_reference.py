@@ -1,8 +1,11 @@
 """The fast StreamChecker returns the same results as the previous one (plan secret-check-speed, A).
 
-`ReferenceStreamChecker` is the StreamChecker of main 6529f6d, kept here unchanged as the oracle. Every test
+`ReferenceStreamChecker` is the StreamChecker of main 6529f6d, kept here unchanged as the oracle: a full search of
+every view in `module._VIEWS` (since json-surrogate-check with the json view that joins surrogate pairs). Every test
 drives both checkers with the same register, chunks and register growth and compares the complete trace:
 `release` returns, `finalize`, exceptions with `comparison`, and the `check`/`finish` results (also after a hit).
+`OldJsonStreamChecker` is the same full search with the json view before json-surrogate-check; every hit it reports
+must also be reported with the current views (strictly safer).
 """
 
 import base64
@@ -20,13 +23,16 @@ from upb_sync_core.secret.register import MAX_PENDING, SecretInStream, SecretReg
 
 
 class ReferenceStreamChecker:
-    """StreamChecker of main 6529f6d (oracle), unchanged apart from the name and the named `_VIEWS` fields."""
+    """StreamChecker of main 6529f6d (oracle), unchanged apart from the name, the named `_VIEWS` fields and the
+    `views` hook for the json view before json-surrogate-check."""
+
+    views = module._VIEWS
 
     def __init__(self, register: "SecretRegister") -> None:
         self._register = register
         self._overlap = max(register.longest_variant - 1, 0)
-        self._open = [b""] * len(module._VIEWS)
-        self._rest = [b""] * len(module._VIEWS)
+        self._open = [b""] * len(self.views)
+        self._rest = [b""] * len(self.views)
         self._withheld = b""
         self._reasons: set[str] = set()
 
@@ -36,7 +42,7 @@ class ReferenceStreamChecker:
         return next(iter(self._reasons), None)
 
     def _view(self, i: int, payload: bytes, end: bool) -> bool:
-        withhold, decode = module._VIEWS[i].withhold, module._VIEWS[i].decode
+        withhold, decode = self.views[i].withhold, self.views[i].decode
         payload = self._open[i] + payload
         count = 0 if end else withhold(payload)
         if count > MAX_PENDING:
@@ -54,13 +60,13 @@ class ReferenceStreamChecker:
         self._reasons.clear()
         if not self._register._variants:
             return False
-        return any([self._view(i, bytes(chunk), False) for i in range(len(module._VIEWS))])
+        return any([self._view(i, bytes(chunk), False) for i in range(len(self.views))])
 
     def finish(self) -> bool:
         self._reasons.clear()
         if not self._register._variants:
             return False
-        return any([self._view(i, b"", True) for i in range(len(module._VIEWS))])
+        return any([self._view(i, b"", True) for i in range(len(self.views))])
 
     def release(self, chunk: bytes) -> bytes:
         chunk = bytes(chunk)
@@ -77,6 +83,52 @@ class ReferenceStreamChecker:
             raise SecretInStream(comparison=self._comparison())
         free, self._withheld = self._withheld, b""
         return free
+
+
+# The json view of main 2b63202, before json-surrogate-check: every `\\uXXXX` half decoded on its own.
+_OLD_JSON_ESCAPE = re.compile(rb'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])')
+_OLD_JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
+
+
+def _old_json_decoded(payload: bytes) -> bytes:
+    def replacement(part: bytes) -> bytes:
+        if part.startswith(b"u"):
+            return chr(int(part[1:], 16)).encode("utf-8", "surrogatepass")
+        return module._JSON_SIMPLE[part]
+    return _OLD_JSON_ESCAPE.sub(lambda m: replacement(m.group(1)), payload)
+
+
+def _old_open_json(payload: bytes) -> int:
+    match = _OLD_JSON_OPEN.search(payload)
+    if match is None:
+        return 0
+    before = len(payload[: match.start()]) - len(payload[: match.start()].rstrip(b"\\"))
+    return len(payload) - match.start() if before % 2 == 0 else 0
+
+
+class OldJsonStreamChecker(ReferenceStreamChecker):
+    """Full search with the json view before json-surrogate-check."""
+
+    views = tuple(v._replace(withhold=_old_open_json, decode=_old_json_decoded) if v.name == "json" else v
+                  for v in module._VIEWS)
+
+
+def _round_one_open_json(payload: bytes) -> int:
+    """`_open_json` of round 1 of json-surrogate-check: `$` instead of `\\Z` (also matches before a final newline)."""
+    match = _OLD_JSON_OPEN.search(payload)
+    count = len(payload) - match.start() if module._escape_at(payload, match) else 0
+    end = len(payload) - count
+    start = _ROUND_ONE_PAIR_START.search(payload, max(0, end - 6), end)
+    return count + 6 if module._escape_at(payload, start) else count
+
+
+_ROUND_ONE_PAIR_START = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}$")
+
+
+class RoundOneStreamChecker(ReferenceStreamChecker):
+    """Full search with the current json view, but holding back as with `$` (JSR-2): same hits expected."""
+
+    views = tuple(v._replace(withhold=_round_one_open_json) if v.name == "json" else v for v in module._VIEWS)
 
 
 # Driving both checkers
@@ -141,6 +193,14 @@ def _hit(trace) -> bool:
 # Encodings of a secret as they can appear in a stream
 
 
+def _json_pair(z: str, first_case: str, second_case: str) -> str:
+    """`z` as JSON `\\u` escape, a character outside the BMP as surrogate pair; case of the hex digits per half."""
+    if ord(z) < 0x10000:
+        return f"\\u{ord(z):04{first_case}}"
+    first, second = (ord(z) - 0x10000) // 0x400, (ord(z) - 0x10000) % 0x400
+    return f"\\u{0xD800 + first:04{first_case}}\\u{0xDC00 + second:04{second_case}}"
+
+
 def _encodings(secret: str) -> dict[str, bytes]:
     b = secret.encode()
     return {
@@ -154,8 +214,16 @@ def _encodings(secret: str) -> dict[str, bytes]:
         "html_hex_no_semicolon": "".join(f"&#x{ord(z):X}" for z in secret).encode() + b" ",
         "html_named": secret.replace("&", "&amp;").replace("<", "&lt").encode(),
         "json_ascii": json.dumps(secret)[1:-1].encode(),
-        # characters outside the BMP stay literal: see test_non_bmp_json_surrogate_pair_is_unchanged
         "json_unicode_all": "".join(f"\\u{ord(z):04x}" if ord(z) < 0x10000 else z for z in secret).encode(),
+        # characters outside the BMP as an escaped surrogate pair (json-surrogate-check)
+        "json_pair_upper": "".join(_json_pair(z, "X", "X") if ord(z) >= 0x10000
+                                   else json.dumps(z, ensure_ascii=False)[1:-1] for z in secret).encode(),
+        "json_pair_mixed": "".join(_json_pair(z, "X", "x") if ord(z) >= 0x10000 else json.dumps(z)[1:-1]
+                                   for z in secret).encode(),
+        "json_pair_first_escaped": (_json_pair(secret[0], "x", "x") + "".join(
+            _json_pair(z, "x", "x") if ord(z) >= 0x10000 else json.dumps(z, ensure_ascii=False)[1:-1]
+            for z in secret[1:])).encode(),
+        "json_unicode_all_upper": "".join(_json_pair(z, "X", "X") for z in secret).encode(),
         "json_slash": json.dumps(secret, ensure_ascii=False)[1:-1].replace("/", "\\/").encode(),
         "hex": b.hex().encode(),
         "base64": base64.b64encode(b"xy" + b + b"z"),
@@ -209,13 +277,77 @@ def test_unicode_secret_split_inside_characters():
             assert _hit(_same([secret], chunks)), (kind, size)
 
 
-def test_non_bmp_json_surrogate_pair_is_unchanged():
-    """Existing limit of main 6529f6d, kept as is: the json view decodes `\\ud83d\\ude00` per half (surrogatepass),
-    so a secret whose non-BMP character appears only as an escaped surrogate pair next to other escaped
-    characters is not found. Same result in both checkers."""
+NON_BMP = "tok\U0001F600-abcdef"
+NON_BMP_FORMS = [  # bugs.md "JSON view: escaped surrogate pair hides a non-BMP character"
+    rb"tok\uD83D\uDE00-abcdef",
+    rb"tok\uD83D\ude00-abcdef",
+    rb"\u0074ok\ud83d\ude00-abcdef",
+    "".join(_json_pair(z, "x", "x") for z in NON_BMP).encode(),
+    "".join(_json_pair(z, "X", "X") for z in NON_BMP).encode(),
+]
+
+
+@pytest.mark.parametrize("encoded", NON_BMP_FORMS, ids=["upper_pair", "mixed_pair", "one_ascii_escaped",
+                                                        "all_escaped_lower", "all_escaped_upper"])
+def test_non_bmp_json_surrogate_pair_is_found(encoded):
+    """Every split, also inside the pair, and the byte-wise stream; same result as the full search."""
+    assert _hit(_same([NON_BMP], [encoded]))
+    for parts in _all_splits(encoded):
+        assert _hit(_same([NON_BMP], parts)), parts
+    assert _hit(_same([NON_BMP], [encoded[i:i + 1] for i in range(len(encoded))]))
+
+
+def test_non_bmp_json_surrogate_pair_of_the_mixed_secret_is_found():
     secret = SECRETS[3]
     encoded = "".join(json.dumps(z)[1:-1] if ord(z) >= 0x10000 else f"\\u{ord(z):04x}" for z in secret).encode()
-    assert not _hit(_same([secret], [encoded]))
+    assert _hit(_same([secret], [encoded]))
+    assert _hit(_same([secret], [encoded.upper().replace(b"\\U", b"\\u")]))
+
+
+SINGLE_OR_INVALID = [rb"\uD83D", rb"\uDE00", rb"\uDE00\uD83D", rb"\uD83D\uD83D", rb"\uD83D\u0041", rb"\uD83D\uDE0",
+                   rb"\uD83D\\uDE00", rb"\\uD83D\uDE00", rb"\uD83D\n\uDE00", rb"\uDBFF\uDFFF", rb"\uD800\uDC00"]
+
+
+@pytest.mark.parametrize("form", SINGLE_OR_INVALID)
+def test_single_or_invalid_surrogate_is_deterministic(form):
+    """Only D800-DBFF directly followed by DC00-DFFF is joined; everything else decodes as before."""
+    payload = b"tok" + form + b"-abcdef"
+    if form in (rb"\uDBFF\uDFFF", rb"\uD800\uDC00"):
+        assert module._json_decoded(payload) == json.loads(b'"' + payload + b'"').encode("utf-8")
+    else:
+        assert module._json_decoded(payload) == _old_json_decoded(payload)
+    assert not _hit(_same([NON_BMP], [payload]))
+    for parts in _all_splits(payload):
+        assert not _hit(_same([NON_BMP], parts))
+
+
+def test_json_view_keeps_back_a_pair_split_at_every_position():
+    encoded = rb"x\uD83D\uDE00y"
+    for cut in range(1, len(encoded)):
+        head = encoded[:cut]
+        count = module._open_json(head)
+        if 2 <= cut <= 12:  # inside the pair or right after its first escape
+            assert count == cut - 1, cut
+        assert module._json_decoded(head[: len(head) - count]) + module._json_decoded(head[len(head) - count:]
+                                                                                       + encoded[cut:]) \
+            == module._json_decoded(encoded), cut
+
+
+@pytest.mark.parametrize("payload,count", [(b"x\\uD800\\uDE0\n", 0), (b"x\\uDE0\n", 0), (b"x\\\n", 0),
+                                           (b"x\\uD800\\uDE0", 11), (b"x\\uD800\n", 0)])
+def test_json_view_keeps_back_at_most_11_bytes_and_nothing_before_a_final_line_end(payload, count):
+    """Review json-surrogate-check JSR-2: `$` also matched before a final newline, which is no part of an escape."""
+    assert module._open_json(payload) == count
+
+
+def test_non_utf8_bytes_secret_on_surrogate_bytes_is_the_boundary():
+    """Documented boundary (plan json-surrogate-check): a secret given as bytes that are not UTF-8 and contain
+    the UTF-8 bytes of a surrogate (CESU-8) matched the old per-half decoding of an escaped pair; the json view now
+    joins the pair. Every secret given as str is UTF-8 and keeps all its earlier hits."""
+    surrogate_bytes = "\ud83d\ude00".encode("utf-8", "surrogatepass")
+    chunks = [rb"tok\uD83D\uDE00-abcdef"]
+    assert _hit(_release_trace(OldJsonStreamChecker, [b"tok" + surrogate_bytes], chunks, {}))
+    assert not _hit(_same([b"tok" + surrogate_bytes], chunks))
 
 
 def test_dense_text_without_secret():
@@ -305,6 +437,37 @@ def test_all_html5_entity_names_start_with_two_ascii_letters():
     assert all(re.match(r"[A-Za-z]{2}", name) for name in html.entities.html5)
 
 
+def test_site_decoding_with_surrogate_pairs():
+    rng = random.Random(105)
+    parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\udc00", rb"\u0041", b"\\", rb"\n", b"\\u", b"\\uD", b"x",
+              "\u00e4".encode(), b"\xed\xa0\xbd", b"\n"]
+    for _ in range(20_000):
+        payload = b"".join(rng.choice(parts) for _ in range(rng.randint(0, 12)))
+        decoded, spans = module._sites_json(payload)
+        assert decoded == module._json_decoded(payload), payload
+        changed = [False] * len(decoded)
+        for a, b in spans:
+            assert 0 <= a <= b <= len(decoded)
+            changed[a:b] = [True] * (b - a)
+        assert bytes(c for c, f in zip(decoded, changed) if not f) in _subsequences_of(payload)
+        # strictly safer: every UTF-8 part of the old decoding stays in the new one
+        old = _old_json_decoded(payload)
+        for _ in range(4):
+            a = rng.randrange(len(old) + 1)
+            part = old[a:a + rng.randint(1, 16)]
+            try:
+                part.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            assert part in decoded, (payload, part)
+        withheld = module._open_json(payload)
+        assert withheld <= 11
+        assert module._json_decoded(payload[: len(payload) - withheld]) \
+            + module._json_decoded(payload[len(payload) - withheld:]) == decoded
+        if not payload.endswith(b"\n"):  # `$` of the old view also matched before a final newline (JSR-2)
+            assert withheld >= _old_open_json(payload)
+
+
 @pytest.mark.parametrize("i", [1, 2, 4, 5])
 def test_site_decoding_equals_view_decoding(i):
     rng = random.Random(100 + i)
@@ -352,8 +515,11 @@ def _fragment(rng: random.Random, secrets_) -> bytes:
     roll = rng.random()
     if roll < 0.35:
         return rng.randbytes(rng.choice([1, 5, 50, 500, 5000]))
-    if roll < 0.55:
+    if roll < 0.5:
         return bytes(rng.choice(b"&#%;\\u0041xXamplt+ /\"") for _ in range(rng.randint(1, 40)))
+    if roll < 0.55:  # surrogate halves, pairs and their parts (json-surrogate-check)
+        parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\uDFFF", rb"\u", b"\\", rb"\ud8", b"x", b"\n"]
+        return b"".join(rng.choice(parts) for _ in range(rng.randint(1, 8)))
     secret = rng.choice(secrets_)
     encoded = rng.choice(list(_encodings(secret).values()))
     if roll < 0.7:  # near miss: one byte dropped or changed
@@ -384,7 +550,7 @@ FUZZ_ROUNDS = 400
 @pytest.mark.parametrize("seed", FUZZ_SEEDS)
 def test_differential_fuzz(seed):
     rng = random.Random(seed)
-    hits = grown = grown_hits = 0
+    hits = grown = grown_hits = old_hits = new_only = 0
     for _ in range(FUZZ_ROUNDS):
         secrets_ = [_secret(rng) for _ in range(rng.randint(1, 4))]
         late = [_secret(rng)] if rng.random() < 0.35 else []
@@ -395,12 +561,18 @@ def test_differential_fuzz(seed):
         chunks = _chunks(rng, stream)
         growth = {rng.randint(0, len(chunks)): late} if late else {}
         trace = _same(secrets_, chunks, growth)
+        old = _hit(_release_trace(OldJsonStreamChecker, secrets_, chunks, growth))
+        assert _hit(_release_trace(RoundOneStreamChecker, secrets_, chunks, growth)) == _hit(trace)  # JSR-2
+        assert _hit(trace) or not old  # strictly safer: every hit of the old json view is still a hit
+        old_hits += old
+        new_only += _hit(trace) and not old
         hits += _hit(trace)
         grown += bool(late)
         grown_hits += bool(late) and _hit(trace)
     assert hits > FUZZ_ROUNDS // 5
     assert grown_hits > 10
-    print(f"seed {seed}: {FUZZ_ROUNDS} rounds, {hits} with a hit, {grown} with growth ({grown_hits} hits), 0 mismatches")
+    print(f"seed {seed}: {FUZZ_ROUNDS} rounds, {hits} with a hit, {grown} with growth ({grown_hits} hits), "
+          f"0 mismatches, old json view {old_hits} hits, {new_only} hits only with joined pairs")
 
 
 # The register grows during a call (review round 1, SCS-R1): another thread may call remember() between views.
