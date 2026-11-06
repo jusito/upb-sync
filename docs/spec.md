@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -173,6 +173,37 @@ Exporte bleiben dann (D40).
 - **Nebenwirkungen (D44–D46, request-policy.md §3.5):** Workshops werden nicht abgerufen,
   weil der Abruf den Kurs für alle ändern kann; ihre Anleitung und Dateien fehlen.
 
+### 3.3 Moodle-Abdeckung (Nachtrag 2026-11-06, D230–D245; Vertragsänderung)
+
+Grundlage: Recherche `moodle-coverage` (Moodle 4.5, Code `MOODLE_405_STABLE`), Nutzerentscheidungen D230–D233
+(„Approved all suggestions“, 2026-11-07), sonst Annahmen des Root (D234–D245, provisorisch). Umsetzung: [Plan
+moodle-coverage](plans/moodle-coverage.md).
+
+- **Kursseite und Formate (D235, D236, D240):** Die Kursseite gilt für jedes Format (`body#page-course-view-<format>`).
+  Jedes `#module-<id>` auf Kurs- und Abschnittsseiten muss ein cm aus `get_state` sein, auch ein eingeschränktes
+  (`uservisible: false`); sonst `structure_deviation`. Fehlen sichtbare cms auf der Kursseite (Layout „ein Abschnitt
+  pro Seite“, Fremdformate), lädt der Lauf je betroffenem Abschnitt einmal `course/section.php?id=<sectionid>` und
+  nimmt Texte und Datumszeilen von dort. Leitet die Kursseite auf eine Aktivität des Kurses um (Format
+  „Einzelaktivität“), gibt es keine Kursseitentexte; der Rollennachweis bleibt P13. Eingeschränkte Aktivitäten erhalten
+  keinen Ordner und keine Requests, sondern eine Zeile `- <Name> (gesperrt): <Verfügbarkeitstext>` in der
+  Kurs-`instructions.md`. Ein cm ohne eigene Seite (kein `url` in `get_state`, z. B. Ordner „auf Kursseite anzeigen“)
+  erhält kein P5; Inhalt und Dateien kommen aus der Kurs- bzw. Abschnittsseite.
+- **Aktivitäten:** Gelesen werden `resource`, `folder`, `page`, `url`, `vimp`, `assign` (mit A1), `book` (D243, über
+  die Druckansicht, nur die Kapitel, als Beschreibung in `instructions.md`), Test-Reviews (§3.2), das Nachrichtenforum
+  und Labels. `resource` und `url` immer mit `redirect=1`, damit jede Anzeige (eingebettet, Frame, Popup) direkt zum Ziel
+  führt (D241). Jede andere Aktivität, auch Foren anderer Art (D230) und Wikis (D233), wird nicht abgerufen; ihre
+  `instructions.md` trägt den Abschnitt „Hinweis“ mit „<Art>: nicht gespiegelt (nur in PANDA).“ (D244), das Log eine
+  Zeile `info` mit `step=activity_unsupported`.
+- **Eingebettete Inhalte (D231, D237–D239, D242):** ViMP-Iframes aus Kurs- und Abschnittsseite, Aktivitätsseiten und
+  Ankündigungen werden geladen (Quell-ID `vimp/k<16 hex>` aus dem Schlüssel, §5.2); Links auf ViMP-Seiten bleiben
+  Beschriftung mit „(ViMP-Video, nur online)“. YouTube auch als `youtube-nocookie.com/embed/<id>` und
+  `youtube.com/shorts/<id>`, immer über `watch?v=<id>`; Vimeo und andere Dienste bleiben Links. Audio
+  (`<audio>` bzw. Audioendung außerhalb von `<video>`) wird als Datei geladen, nicht kodiert. Dateien aus
+  `mod_<x>/intro` und `mod_book/chapter` sind erlaubt; Links auf andere, nicht erlaubte Komponenten bleiben Links ohne
+  Download und ohne Fehler (`metric=file_links_not_loaded`). H5P im Text erscheint als „[H5P-Inhalt – nur in PANDA]“.
+- **Nie abgerufen** (Nebenwirkung oder Daten Dritter, request-policy §2.1): Wiki-Seiten (Aufrufzähler), Lektionen
+  (starten einen Versuch), SCORM-Player, externe Tools (LTI), Chats, `h5p/embed.php`, Seiten mit `action` und `sesskey`.
+
 ## 4. Ablage
 
 **Nachtrag 2026-11-04 (Paket 4, D69, D81–D93):** Dieser Abschnitt beschreibt das Layout seit der Umsetzung
@@ -271,6 +302,9 @@ logs/  state/                               state/state.json mit Manifest
   Leerraum und Überschriften nichts enthält; der erzeugte Rahmen (Titel, Art, Link) zählt nicht. Wird eine
   erzeugte Datei leer, entfernt sie ein vollständiger Lauf des Kurses; `feedback.md` bleibt nach D40. Eine
   Zeile, die nur „[Link entfernt]“ enthielte, entfällt (§7.1 bleibt sonst gleich).
+  **Nachtrag 2026-11-06 (D235, D243, D244):** Die Kurs-`instructions.md` nennt eingeschränkte Aktivitäten unter
+  ihrem Abschnitt (`- <Name> (gesperrt): <Verfügbarkeitstext>`). Die Beschreibung eines Buchs sind seine Kapitel. Eine
+  nicht gespiegelte Aktivität hat immer eine `instructions.md` mit dem Abschnitt „Hinweis“; er zählt als Inhalt.
 - **Keine Abgabeordner (Nachtrag 2026-11-05, D154; Vertragsänderung, ersetzt D33, D87, D145, D150):** Es gibt
   kein `submissions/`, keine Abgabeordner und keine Kopien. Einen vorhandenen Ordner `submissions/` unter der
   Wurzel liest, ändert und löscht der Lauf nicht; aufräumen kann ihn nur der Nutzer ([Plan
@@ -345,6 +379,17 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   H4 greift (§7.2).
 - Gelöscht wird nur in vollständig gelesenen Bereichen, ohne Zurückstellung nach H2/H3,
   und erst, wenn alle Bereiche gelesen sind. Sonst bleibt der Bestand. Einen Dry-run gibt es nicht (D158).
+- **Robustheit (Nachtrag 2026-11-06, D234, provisorisch):** Ein Element, das der Lauf nicht erkennt (Aktivitätsseite
+  samt Dateien, Text der Kurs- oder Abschnittsseite, Datumszeilen einer Aktivität, eingebettetes Medium,
+  Ankündigungsforum, Test-Review, Datei), überspringt nur sich selbst: keine Folge-Requests, sein bisheriger Stand in
+  `data/` bleibt, eine erzeugte Datei, in die es eingeht, wird in diesem Lauf weder geschrieben noch entfernt (bei
+  einer Aktivitäts-`instructions.md` bleibt nur die Beschreibung, wie bei A1). Log je Element `warning`,
+  `step=element_skipped`, `error=<Ursache>`, `comparison=<Elementklasse>`. Der Kurs wird mit allen anderen Elementen
+  geschrieben, sein Bereich ist unvollständig (Exit 1, kein Löschen); ein übersprungenes Ankündigungsforum macht nur
+  `panda:announcements:<id>` unvollständig. Absichtlich nicht gespiegelte Inhalte (§3.3) sind kein solches Element.
+  Der ganze Kurs scheitert nur, wenn `get_state` ungültig ist, die Kursseite nicht erkannt wird (außer
+  Einzelaktivität) oder ein `#module-<id>` zeigt, das `get_state` nicht kennt, wenn ein Secret im Spiel ist (Schlüssel
+  nicht merkbar, Secret in Text, Pfad oder Manifestwert) oder wenn Namen und Pfade des Kurses nicht bildbar sind.
 - **Eigene Abgabe (Nachtrag 2026-11-05, D154):** `my-submission/` hat keine eigene Regel. Ihr Bestand ist die
   Abgabetabelle der Aufgabenseite; vollständig gelesen ist er nur, wenn der Lauf diese Seite vollständig gelesen
   hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert.
@@ -386,6 +431,10 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Aktuelle Quellenbindung/Validatoren erst nach allen Guards bestätigen, Zielbytes/mtime erhalten.
   Ressourcenidentitäten und deren Cachegrenzen bleiben streng; ein notwendiger Medienbody bleibt
   ein Download. Legacy-/Reader-/Rollbackgrenzen und Commitreihenfolge: AP-E §2.4, Quellinhaltshash.
+- **ViMP aus Texten (Nachtrag 2026-11-06, D237, provisorisch):** Ein ViMP-Video, das nicht die ViMP-Aktivität selbst
+  ist (Iframe in Kurs-, Abschnitts- oder Aktivitätsseite oder Ankündigung), hat die Quell-ID `vimp/k<16 hex>`: die
+  ersten 16 Hexziffern von SHA-256 über `vimp-key-v1`, ein Nullbyte und den Wert von `key`. Für sie gelten dieselben
+  Regeln wie für `vimp/m<cmid>` (Inhaltsidentität, Kodierausgabe oben). Der Schlüssel selbst steht nie in `state/`.
 - **Y3-Redirects (Nachtrag 2026-10-28):** Nur nach dem gebundenen
   Redirectnachweis aus request-policy.md §2.6 folgen. Bei Redirects bindet die Quellidentität
   ursprüngliche und terminale URI einschließlich Query; ein Terminalwechsel erlaubt auch bei gleichem
@@ -443,6 +492,9 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   (bisher AP-E E-5) entfällt. Nach einem Kodierfehler verwirft der Dienst Auftrag und Rohdateien; die alte
   Fassung bleibt, und der nächste Sync lädt das Original neu (D63). State, Sperren, Fehlerklassen:
   [Plan Medien-zweistufig](plans/Medien-zweistufig.md) §4–§7.
+  **Audio (Nachtrag 2026-11-06, D239, provisorisch):** Eingebettetes Audio (`<audio>`, oder Audioendung nach der
+  Moodle-Gruppe `audio` außerhalb von `<video>`) ist kein Video: Es wird als normale Datei unverändert geladen, ohne
+  Kodierauftrag.
 - **Kodier-Settings (Nachtrag 2026-11-03, D64; Vertragsänderung zu D12):** `VIDEO_PRESET` (`veryslow` oder
   `medium`) wählt das x264-Preset, `VIDEO_THREADS` (`auto` oder `1`) die Threads; `1` begrenzt Dekoder,
   Filter und Encoder auf je einen Thread. Ohne Wert gelten `veryslow` und `auto`, also der bisherige
@@ -902,6 +954,14 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   `mod/<typ>/view.php?id=<n>`, `mod/forum/discuss.php?d=<n>`, `pluginfile.php/…` ohne Query
   oder ein relativer Pfad zur geladenen Datei. Alle anderen Links dorthin, auch PAUL und ViMP,
   werden zu „[Link entfernt]“. Links auf andere Hosts bleiben, außer sie enthalten ein Secret.
+  **Nachtrag 2026-11-06 (D232; Vertragsänderung, Ausformung A provisorisch bis Frage 13):** Ein Link auf einen
+  öffentlichen Uni-Webserver aus der festen Liste in D232 (zunächst `www.uni-paderborn.de`, `uni-paderborn.de`,
+  `www.upb.de`, `upb.de`) mit Schema `http` oder `https` und ohne Zugangsdaten wird zu Text aus Beschriftung und
+  bloßem Host, z. B. „Vorlesungsverzeichnis (www.uni-paderborn.de)“, ohne Link; Pfad, Query und Fragment erscheinen in
+  keiner Ausgabe. Jeder andere Uni-Host außer kanonischem PANDA, auch PAUL und ViMP, bleibt „[Link entfernt]“. Ein Link auf
+  eine ViMP-Seite bleibt Beschriftung mit dem Zusatz „(ViMP-Video, nur online)“ (D237). Ein H5P-Iframe
+  (`/h5p/embed.php`) wird zu „[H5P-Inhalt – nur in PANDA]“ (D242). **Optional (D245):** Links und Bilder, deren
+  Datei in diesem Lauf bestätigt oder intakt ist, zeigen relativ auf die lokale Kopie, Bilder als `![alt](pfad)`.
 - **Kodierdienst (Nachtrag 2026-11-03; Vertragsänderung D58):** Der Dienst kennt kein Laufsecret, hat
   kein Netz und ein leeres `SecretRegister`. Für seine Ausgaben entfallen deshalb die Registerprüfung der
   kodierten Datei vor `data/`, die des neuen Dateieintrags und die zweite Linie für sein Log und seinen
@@ -1019,6 +1079,11 @@ nimmt der F-Bericht an und ignoriert das Feld; mit `comparison=dry_run` ist er `
 (`log_field_inadmissible`). Katalog und F-Bericht ändern sich im
 Umsetzungsschritt, weil EC4 sie gegen den Code prüft.
 
+**Nachtrag 2026-11-06 (D234, D238, D244):** Keine neuen Fehlercodes. Neue Werte in vorhandenen Feldern:
+`step=element_skipped` (Stufe `warning`, `error` aus dem Katalog, `comparison` ∈ `activity_page`, `course_page_text`,
+`section_page`, `activity_dates`, `embedded_media`, `announcements`, `book`), `step=activity_unsupported` (Stufe `info`,
+`comparison` = Modulname aus fester Liste oder `other`) und `metric=file_links_not_loaded`.
+
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
@@ -1058,6 +1123,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar ([Plan](plans/readability.md) §10, RD1–RD29; der Fall `--dry-run` entfällt mit D158) |
 | E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16) |
 | E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
+| E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -1103,3 +1169,6 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
 | O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
 | O22 | Zeigt PANDA auf jeder Kursseite die Aktivitätsdaten (`showactivitydates`, `course/format/classes/output/local/content/cm.php` Z. 222–233)? Nur sie enthalten den Schließtermin eines Tests mit Overrides [V] | Ersatz aus `events.json` (O19), sonst kein Schließtermin; ein verpasster Phasenwechsel lässt das Review auf dem Stand vor Testende (D155 Annahme i) | Live-Check: Kursseiten der eingeschriebenen Kurse mit Test |
+| O23 | Liefern Fremdformate wie Tiles oder Grid auf PANDA eine Kursseite `page-course-view-<format>` mit `#module-<id>` bzw. eine Abschnittsseite `course/section.php`? [V] | Kursseite für jedes Format; fehlende cms über Abschnittsseiten, sonst fehlen nur deren Kursseitenteile (D234, D240) | Live-Beobachtung, sobald ein solcher Kurs vorkommt; bisher nur `format-topics` beobachtet |
+| O24 | Welche Form haben Links auf ViMP-Videoseiten in PANDA-Texten, und welche Parameter trägt ein `atto_vimp`-Iframe? [V] | Links nur Beschriftung; Iframe mit Parametern außerhalb von V1 → nur dieses Medium übersprungen (D237) | geschwärzte Kopie einer Seite mit ViMP im Text |
+| O25 | Ist das Druckwerkzeug für Bücher (`booktool_print`) auf PANDA aktiv? [V] | Druckansicht; sonst nur dieses Buch übersprungen (D243) | Live-Check an einem Kurs mit Buch |
