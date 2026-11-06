@@ -144,7 +144,7 @@ def test_json_escaped_surrogate_pair(payload):
     r"tok\uD83D-abcdef", r"tok\uDE00-abcdef", r"tok\uDE00\uD83D-abcdef", r"tok\uD83D\uD83D-abcdef",
     r"tok\uD83D\u0041-abcdef", r"tok\uD83D\uDE0-abcdef", r"tok\uD83D\\uDE00-abcdef", r"tok\uD83Z\uDE00-abcdef",
 ])
-def test_lone_or_invalid_surrogate_is_no_hit_and_no_crash(payload):
+def test_single_or_invalid_surrogate_is_no_hit_and_no_crash(payload):
     r = SecretRegister()
     r.remember(NON_BMP)
     assert r.contains(payload) is False

@@ -175,12 +175,12 @@ def _hit(trace) -> bool:
 # Encodings of a secret as they can appear in a stream
 
 
-def _json_pair(z: str, high_case: str, low_case: str) -> str:
+def _json_pair(z: str, first_case: str, second_case: str) -> str:
     """`z` as JSON `\\u` escape, a character outside the BMP as surrogate pair; case of the hex digits per half."""
     if ord(z) < 0x10000:
-        return f"\\u{ord(z):04{high_case}}"
-    high, low = divmod(ord(z) - 0x10000, 0x400)
-    return f"\\u{0xD800 + high:04{high_case}}\\u{0xDC00 + low:04{low_case}}"
+        return f"\\u{ord(z):04{first_case}}"
+    first, second = (ord(z) - 0x10000) // 0x400, (ord(z) - 0x10000) % 0x400
+    return f"\\u{0xD800 + first:04{first_case}}\\u{0xDC00 + second:04{second_case}}"
 
 
 def _encodings(secret: str) -> dict[str, bytes]:
@@ -286,13 +286,13 @@ def test_non_bmp_json_surrogate_pair_of_the_mixed_secret_is_found():
     assert _hit(_same([secret], [encoded.upper().replace(b"\\U", b"\\u")]))
 
 
-LONE_OR_INVALID = [rb"\uD83D", rb"\uDE00", rb"\uDE00\uD83D", rb"\uD83D\uD83D", rb"\uD83D\u0041", rb"\uD83D\uDE0",
+SINGLE_OR_INVALID = [rb"\uD83D", rb"\uDE00", rb"\uDE00\uD83D", rb"\uD83D\uD83D", rb"\uD83D\u0041", rb"\uD83D\uDE0",
                    rb"\uD83D\\uDE00", rb"\\uD83D\uDE00", rb"\uD83D\n\uDE00", rb"\uDBFF\uDFFF", rb"\uD800\uDC00"]
 
 
-@pytest.mark.parametrize("form", LONE_OR_INVALID)
-def test_lone_or_invalid_surrogate_is_deterministic(form):
-    """Only a high half directly followed by a low half is joined; everything else decodes as before."""
+@pytest.mark.parametrize("form", SINGLE_OR_INVALID)
+def test_single_or_invalid_surrogate_is_deterministic(form):
+    """Only D800-DBFF directly followed by DC00-DFFF is joined; everything else decodes as before."""
     payload = b"tok" + form + b"-abcdef"
     if form in (rb"\uDBFF\uDFFF", rb"\uD800\uDC00"):
         assert module._json_decoded(payload) == json.loads(b'"' + payload + b'"').encode("utf-8")
@@ -303,26 +303,26 @@ def test_lone_or_invalid_surrogate_is_deterministic(form):
         assert not _hit(_same([NON_BMP], parts))
 
 
-def test_json_view_withholds_a_pair_split_at_every_position():
+def test_json_view_keeps_back_a_pair_split_at_every_position():
     encoded = rb"x\uD83D\uDE00y"
     for cut in range(1, len(encoded)):
         head = encoded[:cut]
         count = module._open_json(head)
-        if 2 <= cut <= 12:  # inside the pair or right after its high half
+        if 2 <= cut <= 12:  # inside the pair or right after its first escape
             assert count == cut - 1, cut
         assert module._json_decoded(head[: len(head) - count]) + module._json_decoded(head[len(head) - count:]
                                                                                        + encoded[cut:]) \
             == module._json_decoded(encoded), cut
 
 
-def test_non_utf8_bytes_secret_on_cesu_bytes_is_the_boundary():
+def test_non_utf8_bytes_secret_on_surrogate_bytes_is_the_boundary():
     """Documented boundary (plan json-surrogate-check): a secret given as bytes that are not UTF-8 and contain
-    the CESU bytes of a surrogate half matched the old per-half decoding of an escaped pair; the json view now
+    the UTF-8 bytes of a surrogate (CESU-8) matched the old per-half decoding of an escaped pair; the json view now
     joins the pair. Every secret given as str is UTF-8 and keeps all its earlier hits."""
-    cesu = "\ud83d\ude00".encode("utf-8", "surrogatepass")
+    surrogate_bytes = "\ud83d\ude00".encode("utf-8", "surrogatepass")
     chunks = [rb"tok\uD83D\uDE00-abcdef"]
-    assert _hit(_release_trace(OldJsonStreamChecker, [b"tok" + cesu], chunks, {}))
-    assert not _hit(_same([b"tok" + cesu], chunks))
+    assert _hit(_release_trace(OldJsonStreamChecker, [b"tok" + surrogate_bytes], chunks, {}))
+    assert not _hit(_same([b"tok" + surrogate_bytes], chunks))
 
 
 def test_dense_text_without_secret():
@@ -414,10 +414,10 @@ def test_all_html5_entity_names_start_with_two_ascii_letters():
 
 def test_site_decoding_with_surrogate_pairs():
     rng = random.Random(105)
-    tokens = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\udc00", rb"\u0041", b"\\", rb"\n", b"\\u", b"\\uD", b"x",
+    parts = [rb"\uD83D", rb"\ude00", rb"\uDBFF", rb"\udc00", rb"\u0041", b"\\", rb"\n", b"\\u", b"\\uD", b"x",
               "\u00e4".encode(), b"\xed\xa0\xbd"]
     for _ in range(20_000):
-        payload = b"".join(rng.choice(tokens) for _ in range(rng.randint(0, 12)))
+        payload = b"".join(rng.choice(parts) for _ in range(rng.randint(0, 12)))
         decoded, spans = module._sites_json(payload)
         assert decoded == module._json_decoded(payload), payload
         changed = [False] * len(decoded)

@@ -71,16 +71,24 @@ def _variants(unparsed: bytes) -> set[bytes]:
     return {v for v in variants if len(v) >= MIN_LENGTH}
 
 
-_JSON_ESCAPE = re.compile(rb'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])')
+# An escaped surrogate pair (D800-DBFF directly followed by DC00-DFFF, any case of the hex digits) is one
+# character, like `json.loads`; any other surrogate escape still decodes on its own with `surrogatepass`
+# (plan json-surrogate-check).
+_JSON_ESCAPE = re.compile(rb'\\(u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}'
+                          rb'|u[0-9a-fA-F]{4}|["\\/bfnrt])')
 _JSON_SIMPLE = {b'"': b'"', b"\\": b"\\", b"/": b"/", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r",
                  b"t": b"\t"}
 _HTML_OPEN = re.compile(rb"&(?:#[0-9]*|#[xX][0-9a-fA-F]*|[A-Za-z][A-Za-z0-9]{0,31})?")
 _JSON_OPEN = re.compile(rb"\\(?:u[0-9a-fA-F]{0,3})?$")
+_JSON_PAIR_START = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}$")
 MAX_PENDING = 64 * 1024  # longer incomplete encoding at the chunk end: fail closed
 STREAM_REASONS = frozenset(("variant_finding", "open_encoding_boundary", "variant_finding_and_encoding_boundary"))
 
 
 def _json_replacement(part: bytes) -> bytes:
+    if len(part) > 5:  # surrogate pair: `u`, D800-DBFF, backslash, `u`, DC00-DFFF
+        first, second = int(part[1:5], 16), int(part[7:], 16)
+        return chr(0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)).encode("utf-8")
     if part.startswith(b"u"):
         return chr(int(part[1:], 16)).encode("utf-8", "surrogatepass")
     return _JSON_SIMPLE[part]
@@ -107,12 +115,20 @@ def _open_html(payload: bytes) -> int:
     return len(payload) - range_start if range_start >= 0 and _HTML_OPEN.fullmatch(payload, range_start) else 0
 
 
-def _open_json(payload: bytes) -> int:
-    match = _JSON_OPEN.search(payload)
+def _escape_at(payload: bytes, match: re.Match | None) -> bool:
+    """The match starts a JSON escape: an even number of backslashes precedes it."""
     if match is None:
-        return 0
-    before = len(payload[: match.start()]) - len(payload[: match.start()].rstrip(b"\\"))
-    return len(payload) - match.start() if before % 2 == 0 else 0
+        return False
+    return (match.start() - len(payload[: match.start()].rstrip(b"\\"))) % 2 == 0
+
+
+def _open_json(payload: bytes) -> int:
+    """An incomplete escape at the end, together with a complete D800-DBFF escape right before it (or at the end),
+    so that a surrogate pair split across chunks is decoded as one character."""
+    match = _JSON_OPEN.search(payload)
+    count = len(payload) - match.start() if _escape_at(payload, match) else 0
+    end = len(payload) - count
+    return count + 6 if _escape_at(payload, _JSON_PAIR_START.search(payload, max(0, end - 6), end)) else count
 
 
 # Site decoders: the same result as the view's decoding plus the spans of the decoded output that differ from
