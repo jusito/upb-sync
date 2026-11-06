@@ -797,4 +797,35 @@ weil sich das Aufräumen geändert hat (Projekt `upbudacceptdcebc5da`, Commit `3
 geprüft: Warnung `temp_quarantine` count 1 mit `comparison=copied` (getrennte Volumes `data` und `state`), die
 verschobene Datei samt Notiz liegt in der Quarantäne, das Journal ist leer; danach keine Projektreste.
 
-Runde 3: ausstehend.
+**Runde 3 (Codex, 2026-11-06):** UD-R1 bis UD-R5 als behoben bestätigt; zwei neue Verlustwege in der Quarantäne:
+UD-R6 (medium, `os.rename` in die Quarantäne ersetzt eine vorhandene Datei ohne Notiz) und UD-R7 (high, auf dem
+EXDEV-Weg wird nach der Kopie der Quellpfad gelöscht; hat ein fremder Schreiber die Datei dazwischen ersetzt, geht die
+neue Datei verloren), dazu unbegrenzt wachsende Teilkopien. Eine test-first begonnene Behebung (Übernahme per Umbenennen
+in `data/` auf einen eingetragenen Namen, `rename_noreplace`, `.partial`) war grün (Suite 3695 passed), wurde aber nicht
+committet und verworfen, weil der Nutzer die Richtung änderte.
+
+**Nutzerentscheidung D159 (7) (2026-11-06):** „Ich verstehe das Problem nicht? Temp files können gelöscht werden, weil
+wir es ja einfach noch mal syncen können.“ Damit entfällt die Quarantäne: Zu Beginn jedes Laufs löscht der Sync die
+reguläre Datei an jedem eingetragenen Pfad, nie einen Ordner, nie über einen Symlink; was keinen Eintrag hat, bleibt.
+Behalten: das Journal (nur eingetragene Pfade), das begrenzte und strenge Lesen der Einträge (UD-R5) und der Schutz der
+Arbeitsdatei (UD-R4). UD-R6 und UD-R7 sind gegenstandslos, weil es kein Umbenennen in die Quarantäne und keine
+EXDEV-Kopie mehr gibt. Restrisiko, vom Nutzer angenommen: Liegt nach einem Abbruch genau an einem eingetragenen, zufällig
+gewählten Temp-Pfad eine Datei des Nutzers, wird sie mitgelöscht (eigener Test
+`test_user_file_at_exactly_a_journaled_path_is_deleted_accepted_residual_d159_7`). decisions.md D159 (7) mit Zitat,
+Optionen (a) Quarantäne (vom Nutzer verworfen) und (b) Löschen (gewählt) und Status „entschieden (Nutzer 2026-11-06)“;
+README, spec §5.2 und §12 nachgezogen, die Quarantäne-Abschnitte entfernt.
+
+| Schritt | Rot (vor der Änderung, Baum `f107745` mit Quarantäne) | Grün |
+|---|---|---|
+| Aufräumen löscht statt verschiebt (`a4a20b6`) | `test_storage.py`: 20 failed, 37 passed (Methode `remove_temp_leftovers`, Löschen, nur reguläre Dateien, Symlink-Ordner, UD-R5-Fälle mit neuer Logzeile, Kill-Matrizen) | `test_storage.py`, `test_cli.py`, Kodier-Kill-Datei: 141 passed |
+
+**Fehlerinjektion nach Runde 3:** Schreibvorgang nach `data/` mit Nutzerdatei daneben 11 Punkte, 47 Fälle; das Aufräumen
+selbst 2 Punkte (Löschen der Datei, Löschen des Eintrags), Kill und EACCES/ENOSPC/EIO, 8 Fälle; Review-Medien 149 Punkte,
+643 Fälle; Kodierauftrag 38 Punkte, 165 Fälle. Alle ohne Befund.
+
+**Abnahme nach Runde 3** (Baum von `e6b93f0`): volle Suite **3693 passed in 609 s**, `rename_to_english.py check` 0,
+`check-contracts` 0, `uv lock --offline --check` ohne Änderung. Docker-Abnahme (Projekt `upbudaccept0c49c91f`, Commit
+`e6b93f0`): **33 passed, 0 failed**; Kill während der Übernahme → der nächste Sync löscht die eingetragene `.tmp-`
+(`temp_cleanup` count 1), Journal leer, keine Quarantäne; danach keine Projektreste.
+
+Runde 4: ausstehend.
