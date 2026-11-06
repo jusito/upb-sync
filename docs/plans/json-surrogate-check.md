@@ -66,3 +66,53 @@ falls die Umbenennungsprüfung sie verlangt. Kein Merge, kein Done-Tag.
 - Messung vorher und nachher mit `scripts/dev/time_secret_check.py`, je drei Läufe, Median.
 
 ## Abschluss
+
+- **Auftrag:** siehe oben (Root 2026-11-05, Handoff freigegeben mit: Schreibweisen wörtlich aus `bugs.md`; zusätzliche
+  Ansicht nur falls nötig und markiert; Schwelle 10 % auf den Median; rote Tests in eigenem Commit). Umgesetzt ab
+  Plan-Commit `ea4b163`.
+- **Basis:** `main` 2b63202 (Tag `pkg/json-surrogate-check/start`), Branch `fix/json-surrogate-check`.
+- **Commits:** `ea4b163` Plan · `3928513` rote Tests · `654873c` Fix · Abschluss (dieser Commit).
+- **Rot vor dem Fix** (`3928513`, nur `packages/core/tests/secret`): 19 failed, 301 passed. Rot: die fünf Formen in
+  `contains()` (`test_json_escaped_surrogate_pair`, fünf Fälle) und im Stream-Prüfer
+  (`test_non_bmp_json_surrogate_pair_is_found`, fünf Fälle, jede Teilung und byteweise), die Paar-Formen in
+  `test_every_split_of_every_encoding` für `Grüße-ß€` + U+1F600 + `-x` (vier Fälle),
+  `test_non_bmp_json_surrogate_pair_of_the_mixed_secret_is_found`, zwei gültige Grenzpaare (D800/DC00, DBFF/DFFF)
+  im Determinismus-Test, das Zurückhalten eines geteilten Paars und der Grenzfall unten. Einzelne, vertauschte und
+  ungültige Surrogate waren schon vorher deterministisch (Wächter, grün).
+- **Grün nach dem Fix** (`654873c`): `packages/core/tests/secret` 320 passed; volle Suite 3491 passed (289 s);
+  `rename_to_english.py check` 0 und `check-contracts` 0 Befunde; `uv sync --offline --frozen` und
+  `uv lock --offline --check` ohne Fehler.
+- **Fuzz** (`test_differential_fuzz`, Seeds 1–8 × 400 Runden = 3200, neu mit Paar-Fragmenten und je Runde dem alten
+  JSON-Dekodierer als zweiter Referenz): 0 Abweichungen zwischen Fenstersuche und Vollsuche; 1512 Runden mit
+  Treffer, 1150 mit Registerwachstum (510 davon mit Treffer); alter JSON-Dekodierer 1496 Treffer, jeder davon auch
+  neu; 16 Treffer nur mit zusammengesetzten Paaren. Dazu `test_site_decoding_with_surrogate_pairs`: 20 000
+  Zufallseingaben aus Paar-Bausteinen, Site-Dekodierung gleich View-Dekodierung, jeder gültige UTF-8-Teil der alten
+  Dekodierung steht in der neuen, das Zurückhalten ist nie kürzer als vorher.
+- **Messung** (`scripts/dev/time_secret_check.py --entries 1000`, je drei Läufe, Median):
+
+  | Messgröße | vorher (2b63202) | nachher (654873c) |
+  |---|---|---|
+  | Strom Zufallsbytes 64 MB | 45,8 MB/s (46,2 / 45,2 / 45,8) | 45,7 MB/s (45,7 / 46,5 / 45,1) |
+  | Strom dichter Text 16 MB | 7,8 MB/s (7,8 / 7,8 / 7,8) | 7,8 MB/s (7,8 / 7,7 / 7,8) |
+  | `state.save` 1000 Einträge, erstes Speichern | 454 ms | 450 ms |
+  | `state.save`, folgende Speicherungen | 44–49 ms | 43–50 ms |
+
+  Zwischenstand vor der Endfassung: Die Suche nach dem D800–DBFF-Escape am Chunkende lief zunächst über den ganzen
+  Chunk; Zufallsbytes fielen auf 41,7 MB/s (−9 %). Jetzt sucht sie nur in den letzten 6 Bytes vor dem offenen Rest.
+- **Abweichungen:**
+  1. *Grenze von „strikt sicherer“:* Bewiesen und getestet für jedes Secret, dessen Bytes gültiges UTF-8 sind; das
+     sind alle als `str` übergebenen Secrets und damit alle Aufrufer in `packages/` und `services/` (Stand 2b63202).
+     Ein als `bytes` übergebenes Secret, das kein gültiges UTF-8 ist und die CESU-8-Bytes eines Surrogats enthält
+     (oder mit einem Teil davon beginnt oder endet), traf früher die einzeln dekodierten Hälften eines escapten Paars
+     und trifft es jetzt nicht mehr (`test_non_utf8_bytes_secret_on_surrogate_bytes_is_the_boundary`). Die
+     freigegebene Alternative, eine zusätzliche Ansicht mit der alten Dekodierung, wurde nicht gebaut: Allein ihre
+     Dekodierung kostet auf dichtem Text 0,26–0,40 s je 16 MB bei 2,05 s Gesamtzeit (13–20 %, über der Schwelle). Die
+     Entscheidung, ob diese Grenze bleibt, liegt beim Root.
+  2. Die Bezeichner der neuen Tests wurden im Fix-Commit umbenannt (z. B. `lone` → `single`, `cesu` →
+     `surrogate_bytes`), weil `rename_to_english.py check` diese Wörter nicht kennt; so blieb das Glossar
+     unberührt (keine Überschneidung mit `feat/user-decisions`).
+  3. Werkzeughinweis für Folgeagenten: Ein `\u`-Escape-Paar im Text eines Werkzeugaufrufs kam als fertiges Zeichen
+     in der Datei an (auch einzelne BMP-Escapes); Testdaten deshalb mit verdoppeltem Backslash oder getrennten
+     Literalen schreiben und Dateien mit `od -c` prüfen.
+- **Review-Runden:** ausstehend.
+- **Nutzerentscheidungen:** keine neuen.
