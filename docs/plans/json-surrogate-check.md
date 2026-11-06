@@ -71,7 +71,8 @@ falls die Umbenennungsprüfung sie verlangt. Kein Merge, kein Done-Tag.
   Ansicht nur falls nötig und markiert; Schwelle 10 % auf den Median; rote Tests in eigenem Commit). Umgesetzt ab
   Plan-Commit `ea4b163`.
 - **Basis:** `main` 2b63202 (Tag `pkg/json-surrogate-check/start`), Branch `fix/json-surrogate-check`.
-- **Commits:** `ea4b163` Plan · `3928513` rote Tests · `654873c` Fix · Abschluss (dieser Commit).
+- **Commits:** `ea4b163` Plan · `3928513` rote Tests · `654873c` Fix · `bf55e29` Abschluss · Runde 1:
+  `c22e96a` rote Tests JSR-1/JSR-2 · `c7cc3eb` Fix · Abschluss-Nachtrag (dieser Commit).
 - **Rot vor dem Fix** (`3928513`, nur `packages/core/tests/secret`): 19 failed, 301 passed. Rot: die fünf Formen in
   `contains()` (`test_json_escaped_surrogate_pair`, fünf Fälle) und im Stream-Prüfer
   (`test_non_bmp_json_surrogate_pair_is_found`, fünf Fälle, jede Teilung und byteweise), die Paar-Formen in
@@ -102,6 +103,11 @@ falls die Umbenennungsprüfung sie verlangt. Kein Merge, kein Done-Tag.
 - **Abweichungen:**
   1. *Grenze von „strikt sicherer“:* Bewiesen und getestet für jedes Secret, dessen Bytes gültiges UTF-8 sind; das
      sind alle als `str` übergebenen Secrets und damit alle Aufrufer in `packages/` und `services/` (Stand 2b63202).
+     Seit Runde 1 (JSR-1) erzwungen statt nur beobachtet: `remember()` nimmt nur `str` oder `bytes` und wirft sonst
+     `TypeError` (vorher machte `bytes(val)` aus einer Liste oder einer Zahl ein Byte-Secret); der einzige Aufrufer mit
+     ungeprüftem JSON-Wert, `sesskey` aus `M.cfg` in `services/sync/src/upb_sync/sources/panda/session.py`, bricht bei
+     einem Nicht-String mit `LOGIN_FAILED` ab, bevor er das Register erreicht. Alle übrigen Aufrufer geben `str` aus
+     `parse_qs`, `urlsplit`, HTML-Attributen, Cookie-Headern oder der Umgebung weiter; `bytes` übergeben nur Tests.
      Ein als `bytes` übergebenes Secret, das kein gültiges UTF-8 ist und die CESU-8-Bytes eines Surrogats enthält
      (oder mit einem Teil davon beginnt oder endet), traf früher die einzeln dekodierten Hälften eines escapten Paars
      und trifft es jetzt nicht mehr (`test_non_utf8_bytes_secret_on_surrogate_bytes_is_the_boundary`). Die
@@ -114,5 +120,29 @@ falls die Umbenennungsprüfung sie verlangt. Kein Merge, kein Done-Tag.
   3. Werkzeughinweis für Folgeagenten: Ein `\u`-Escape-Paar im Text eines Werkzeugaufrufs kam als fertiges Zeichen
      in der Datei an (auch einzelne BMP-Escapes); Testdaten deshalb mit verdoppeltem Backslash oder getrennten
      Literalen schreiben und Dateien mit `od -c` prüfen.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Runde 1 (Codex, vom Root übermittelt 2026-11-06): „freigabefähig“; kein Verlust von str-Treffern (129k
+    Dekodierer-Vergleiche, 5k Zufallsfälle, 10k Stresstest mit D800–DBFF-Escapes). Zwei Befunde, beide behoben, Test
+    zuerst:
+    - JSR-1 (medium): „alle Aufrufer übergeben str“ war nicht garantiert; `cfg["sesskey"]` kam ungeprüft aus JSON,
+      `remember()` wandelte Nicht-Strings mit `bytes(val)` um (Codex: Ganzzahlliste mit CESU-8-Bytes, alt Treffer,
+      neu keiner). Fix: Typprüfung in `session.py` (bestehender Code `LOGIN_FAILED`, wie die übrigen
+      `M.cfg`-Prüfungen dort) und `TypeError` in `remember()` für alles außer `str` und `bytes`. Umfang dafür auf
+      `session.py` und `services/sync/tests/sources/panda/test_session.py` erweitert (Auftrag des Roots).
+    - JSR-2 (low): `$` passte auch vor einem abschließenden Zeilenumbruch; `_open_json(b"\\uD800\\uDE0\n")` hielt
+      12 statt höchstens 11 Bytes zurück. Fix: `\Z` in `_JSON_OPEN` und `_JSON_PAIR_START`. Verhaltensneutral für
+      Treffer: Der Fuzz vergleicht je Runde zusätzlich mit dem Zurückhalten per `$` (`RoundOneStreamChecker`), gleiche
+      Treffer in allen 3200 Runden; Fragmente enthalten jetzt auch Zeilenumbrüche.
+    - Rot (`c22e96a`, `packages/core/tests/secret` und `test_session.py`): 14 failed, 338 passed (6 sesskey-Fälle,
+      5 `remember()`-Typen, 3 Zurückhalte-Fälle). Grün (`c7cc3eb`): 352 passed; volle Suite 3509 passed (288 s);
+      `rename_to_english.py check` 0, `check-contracts` 0; `uv sync --offline --frozen` und
+      `uv lock --offline --check` ohne Fehler.
+    - Fuzz nach Runde 1 (Seeds 1–8 × 400, mit Zeilenumbrüchen): 0 Abweichungen; 1525 Runden mit Treffer, 1143 mit
+      Wachstum (553 mit Treffer); alter Dekodierer 1502 Treffer, alle auch neu; 23 nur mit zusammengesetzten Paaren.
+    - Messung nach Runde 1, alle Stände gleich geladen (Kopie per `PYTHONPATH`, abwechselnd, je vier Läufe, Median):
+      Zufallsbytes 2b63202 42,9 · bf55e29 45,8 · c7cc3eb 45,4 MB/s; dichter Text 7,8 · 7,7 · 7,7 MB/s;
+      `state.save` 1000 Einträge erstes Speichern 469 · 449 · 458 ms. Derselbe Stand c7cc3eb lief über die
+      Editable-Installation des Worktrees in denselben Durchgängen nur mit 33–42 MB/s; die Ursache liegt nicht im
+      Code (gleiche Datei), sie wurde nicht weiter untersucht.
+  - Runde 2: ausstehend.
 - **Nutzerentscheidungen:** keine neuen.
