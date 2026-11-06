@@ -6,6 +6,8 @@ Nachtrag Preset (D64) vom Nutzer freigegeben 2026-11-03.
 Nachtrag Kalender 2026-11-04 vom Nutzer freigegeben 2026-11-04 („Freigeben“, D111).
 Nachtrag Test-Reviews und eigene Abgaben 2026-11-04 (D140): vom Nutzer freigegeben 2026-11-05 („Approve (Recommended)“, D153).
 Nachtrag eigene Abgaben 2026-11-05 (D154): vom Nutzer freigegeben 2026-11-05 („Approve“, D154).
+Nachtrag Semesterfenster 2026-11-06 (D170, D171, D213; ersetzt „Behalten wird das aktuelle Semester; Ausnahme je
+Kurs per Datum.“): vom Nutzer freigegeben 2026-11-06 („Ja korrekt erfasst.“, D215).
 
 ## Problem
 
@@ -52,7 +54,8 @@ wird nur, was beim Ansehen nichts verändert; einen laufenden Testversuch öffne
 - Der Mobile-Webservice von PANDA ist abgeschaltet; Zugang über die normale
   Web-Session.
 - Die Quellen sind Einwegquelle: Änderungen dort überschreiben lokal.
-  Behalten wird das aktuelle Semester; Ausnahme je Kurs per Datum. Nachtrag 2026-11-05 (Nutzer, D154; vom Nutzer
+  Synchronisiert und behalten werden die letzten `SYNC_SEMESTERS` Semester (Standard 1) und die Kurse aus
+  `SYNC_EXTRA_COURSES`; Kurse außerhalb davon werden wie andere Inhalte gelöscht. Nachtrag 2026-11-05 (Nutzer, D154; vom Nutzer
   freigegeben 2026-11-05 („Approve“, D154); ersetzt
   „Eigene Abgaben werden nie gelöscht.“): Eigene Abgaben werden gespiegelt wie andere Dateien und wie sie
   gelöscht; das Projekt spiegelt, es sichert nicht.
