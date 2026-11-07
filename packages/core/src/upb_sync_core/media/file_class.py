@@ -2,6 +2,10 @@
 
 from urllib.parse import unquote
 
+# Moodle group `audio` (`lib/classes/filetypes.php`): an embedded source with such an extension outside <video> is a
+# file, not a video (plan moodle-coverage §6.3, D239)
+AUDIO_EXTENSIONS = frozenset({"aac", "aif", "aiff", "aifc", "au", "flac", "m3u", "mp3", "m4a", "oga", "ogg", "wav",
+                              "wma"})
 CLASSES = {
     "pdf": ("pdf",),
     "html": ("html", "htm", "xhtml"),

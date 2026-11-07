@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from upb_sync_core.media.file_class import AUDIO_EXTENSIONS, extension
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync.media.job import Kind, MediaLink
@@ -69,7 +70,7 @@ def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, 
     of a ViMP activity, whose video keeps the source ID `vimp/m<cmid>`."""
     soup = BeautifulSoup(html, 'html.parser')
     result = {}
-    for node in soup.select('a[href], img[src], source[src], video[src], iframe[src]'):
+    for node in soup.select('a[href], img[src], source[src], video[src], audio[src], iframe[src]'):
         try:
             found = _media_node(node, environment, rule, cmid if vimp_activity else None)
         except ELEMENT_ERRORS as exc:
@@ -85,6 +86,13 @@ def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, 
         if before is None or kind == Kind.VIDEO:
             result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner, source=source)
     return tuple(result.values())
+
+
+def _audio(node, path) -> bool:
+    """Plan moodle-coverage §6.3 (D239): in <audio>, or not in <video> with an audio extension."""
+    if node.name == 'audio' or node.find_parent('audio') is not None:
+        return True
+    return node.find_parent('video') is None and extension(path) in AUDIO_EXTENSIONS
 
 
 def _media_node(node, environment, rule, activity=None):
@@ -104,6 +112,8 @@ def _media_node(node, environment, rule, activity=None):
         if '/assignfeedback_' in parts.path:
             return None
         kind = Kind.VIDEO if node.name in ('video', 'source') or 'mediafallbacklink' in node.get('class', []) else Kind.FILE
+        if kind == Kind.VIDEO and _audio(node, parts.path):
+            kind = Kind.FILE
     elif parts.hostname == 'videos.uni-paderborn.de' and parts.path == '/media/embed':
         for key in ('key', 'token'):
             for secret in query.get(key, []):

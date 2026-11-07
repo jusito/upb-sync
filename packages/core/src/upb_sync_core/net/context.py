@@ -79,17 +79,31 @@ def normalize(url: str) -> str:
     return str(httpx.URL(url).copy_with(fragment=None))
 
 
+# Plan moodle-coverage §6.2 (D231): embeds without cookies; never requested, only the video ID counts
+_HOSTS_NOCOOKIE = ("www.youtube-nocookie.com", "youtube-nocookie.com")
+
+
+def watch_url(video: str) -> str:
+    """The only start address of `yt-dlp` for a video, whatever form its link had."""
+    return f"https://www.youtube.com/watch?v={video}"
+
+
 def video_id(url: str) -> str | None:
-    """Video ID of a single-video link (`watch?v=`, `/embed/<id>`, `youtu.be/<id>`)."""
+    """Video ID of a single-video link (`watch?v=`, `/embed/<id>`, `youtu.be/<id>`, `/shorts/<id>`, and
+    `/embed/<id>` on `youtube-nocookie.com`)."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return None
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or host not in rules.HOSTS_YOUTUBE:
+    if parts.scheme != "https" or host not in (*rules.HOSTS_YOUTUBE, *_HOSTS_NOCOOKIE):
         return None
-    if host == "youtu.be":
+    if host in _HOSTS_NOCOOKIE:
+        candidate = parts.path.removeprefix("/embed/") if parts.path.startswith("/embed/") else ""
+    elif host == "youtu.be":
         candidate = parts.path.removeprefix("/")
+    elif parts.path.startswith("/shorts/"):
+        candidate = parts.path.removeprefix("/shorts/")
     elif parts.path == "/watch":
         values = parse_qs(parts.query).get("v", [])
         candidate = values[0] if len(values) == 1 else ""
@@ -245,7 +259,7 @@ class Context:
             raise YtDlpRejected
         if not any(h.course == course and h.rule in _PANDA_RULES for h in self.origins(start_url)):
             raise YtDlpRejected
-        self._call = Call(next(self._call_ids), video, course, f"https://www.youtube.com/watch?v={video}")
+        self._call = Call(next(self._call_ids), video, course, watch_url(video))
         return self._call
 
     def stop_ytdlp(self, call: Call) -> None:

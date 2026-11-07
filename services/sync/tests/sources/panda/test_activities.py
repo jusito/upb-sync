@@ -215,3 +215,36 @@ def test_empty_book_mc16(panda, net):
     u, s = _book(panda, html)
     result = read_activity(s, Activity(9900406, 'Skript', 'book', 9700402, 5), 980013, u.storage.root/'data/skript')
     assert result.html == '' and result.links == ()
+
+
+# Plan moodle-coverage §6.2, §6.3 (D231, D239; MC24, MC25)
+
+AUDIO = 'https://panda.uni-paderborn.de/pluginfile.php/960001/mod_page/content/0/'
+
+
+@pytest.mark.parametrize('html,kind', [
+    (f'<audio controls><source src="{AUDIO}vortrag.mp3" type="audio/mpeg"></audio>', Kind.FILE),
+    (f'<audio src="{AUDIO}vortrag.ogg"></audio>', Kind.FILE),
+    (f'<a class="mediafallbacklink" href="{AUDIO}vortrag.m4a">Vortrag</a>', Kind.FILE),
+    (f'<audio><a class="mediafallbacklink" href="{AUDIO}vortrag.mp4">Vortrag</a></audio>', Kind.FILE),
+    (f'<a href="{AUDIO}lied.WAV">Lied</a>', Kind.FILE),
+    (f'<video><source src="{AUDIO}film.mp4"></video>', Kind.VIDEO),
+    (f'<video><source src="{AUDIO}nur-ton.mp3"></video>', Kind.VIDEO),  # known limit: a sound track in <video>
+    (f'<video><a class="mediafallbacklink" href="{AUDIO}film.mp4">Film</a></video>', Kind.VIDEO),
+], ids=['audio_source', 'audio_src', 'fallback_m4a', 'fallback_in_audio', 'link_wav', 'video', 'video_mp3',
+        'video_fallback'])
+def test_audio_is_a_file_mc25(panda, html, kind):
+    u, r = panda
+    (link,) = media_links(html, u, rule='P5', course=980011, dir=u.storage.root/'data/x', cmid=9900001)
+    assert link.kind == kind
+
+
+def test_youtube_variants_in_texts_mc24(panda):
+    u, r = panda
+    html = ('<iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk"></iframe>'
+            '<a href="https://youtube.com/shorts/lmnopqrstuv">Kurz</a>'
+            '<a href="https://www.youtube.com/live/zyxwvutsrqp">Live</a><iframe src="https://player.vimeo.com/video/1234"></iframe>')
+    links = media_links(html, u, rule='P4', course=980011, dir=u.storage.root/'data/x')
+    assert [(l.kind, l.url) for l in links] == [
+        (Kind.YOUTUBE, 'https://www.youtube-nocookie.com/embed/abcdefghijk'),
+        (Kind.YOUTUBE, 'https://youtube.com/shorts/lmnopqrstuv')]

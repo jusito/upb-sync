@@ -431,3 +431,18 @@ def test_new_source_of_a_flat_activity_never_overwrites_the_old_file_ocr_r6(net,
     new = paths[u.path]
     assert new.startswith("data/kurs/A~") and new.endswith(".pdf") and (root / new).read_bytes() == b"NEW VERSION"
     assert state.manifest["activities"]["7"]["path"] == new
+
+
+@pytest.mark.parametrize("name", ["vortrag.mp3", "vortrag.m4a"])
+def test_audio_is_loaded_as_a_file_without_encoding_mc25(net, environment, clips, name):
+    """Plan moodle-coverage §6.3 (D239): original name and extension, no encoding job."""
+    from upb_sync.sources.panda.activities import media_links
+    url = P7_URL.replace("Blatt%201.pdf", name)
+    net.server.routes[("GET", urlsplit(url).hostname, urlsplit(url).path)] = range_route(
+        clips["aac"].read_bytes(), **{"Content-Type": "audio/mpeg"})
+    (link,) = media_links(f'<audio controls><source src="{url}"></audio>', environment, rule="P5", course=1,
+                          dir=environment.storage.root / "data/kurs", cmid=103)
+    r = process([link], environment)
+    assert r.complete, r.error
+    assert [p.name for p in r.files] == [name] and not r.pending
+    assert not load(environment.storage).encoding_jobs
