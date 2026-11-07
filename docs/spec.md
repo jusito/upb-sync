@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D190–D195 provisorisch, Halt bei abgewiesener Anmeldung (D193) Entscheidung des Nutzers ausstehend; Delta Löschsteuerung AP G (D280–D292, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D292 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D190–D195 provisorisch, Halt bei abgewiesener Anmeldung (D193) Entscheidung des Nutzers ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -545,7 +545,7 @@ bestimmt; ändert sie sich, wird der Ordner verschoben.
 | 6 | sicher einem Semester vor dem Fenster zugeordnet und kein Zusatzkurs, oder aus der Kursliste verschwunden | nicht mehr abrufen; in `data/` löschen, ohne Rückfrage (D172, D212) |
 
 Nachtrag 2026-11-07 (D287, D288, provisorisch): Zeile 6 löscht nur ein Lauf mit `scope: full` nach vollständiger
-Kursliste, mit dem Fensterschutz aus §5.6; mit dem letzten Kurs eines Semesters vor dem Fenster entfällt auch dessen
+Kursliste mit Basis, mit dem Fensterschutz aus §5.6; `inprogress` gilt nur aus der Kursliste dieses Laufs; mit dem letzten Kurs eines Semesters vor dem Fenster entfällt auch dessen
 allgemeiner Teil. Zeile 5 gilt auch für einen Kurs, der aus der Kursliste verschwindet.
 
 ### 5.5 Kalender (Nachtrag 2026-11-04, D96–D108; Vertragsänderung zu Garantie 1 und 2)
@@ -592,7 +592,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   für den Einbruch um ≥ 50 %. Die Regel „ohne Lauf mit Exit 0 und `scope: full` keine Löschung“, die Regeln zu
   ungültigem Bestand und Schreibfehlern sowie `If-Match` gelten unverändert. Fehlt das Feld, ist es leer.
 
-### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D292; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
+### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D293; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
 
 Gilt ab der Umsetzung des [Plans deletion](plans/deletion.md). Bis dahin löscht der Sync in `data/` nichts, was eine
 Quelle entfernt hat (D195). Leitsatz: Das Projekt spiegelt, es sichert nicht (D154); gelöscht wird nur, was in einem
@@ -606,18 +606,19 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
 - **Nur Eigenes (D281):** Eigen sind Dateien mit Eintrag in `state.files`, Pfade von Manifest-Einträgen, erzeugte
   Dateien mit reserviertem Adapternamen in Ordnern des Manifests oder des allgemeinen Teils eines Semesters und die
   Terminbestände samt Kopie in `data/`. Alles andere (Dateien des Nutzers, `.stignore`, Dateien von Syncthing) liest,
-  ändert und löscht die Löschphase nie. Gelöscht wird nur eine reguläre Datei, nie über einen Symlink; Ordner
+  ändert und löscht die Löschphase nie; ein Ordner mit solchem Inhalt bleibt (provisorisch, empfohlen, Nutzer
+  nachträglich gefragt 2026-11-07, F-DEL2). Gelöscht wird nur eine reguläre Datei, nie über einen Symlink; Ordner
   entfallen nur per `rmdir`, wenn sie leer sind. Was so stehen bleibt, meldet eine Zeile `step=deletion_skipped`.
 - **Verschwunden (D282, D283):**
 
   | Art | verschwunden, wenn … | es entfallen |
   |---|---|---|
-  | Datei (Download, Video, Datei aus Text, Anhang, Review-Datei, eigene Abgabe) | der vollständig gelesene Kurs ihre Quelle weder bestätigt noch neu lädt, als Teil hält oder als Ziel eines offenen Kodierauftrags führt | Datei, Eintrag, Teile und Auftragskopien mit diesem Ziel |
+  | Datei (Download, Video, Datei aus Text, Anhang, Review-Datei, eigene Abgabe) | ein Ziel aus `state.files`, Teilen oder Kopien offener Kodieraufträge, das kein Link des vollständig gelesenen Kurses bestätigt, neu lädt, als Teil fortsetzt oder als Auftrag erzeugt bzw. bestätigt; ein offener Teil oder Auftrag allein schützt nicht | Datei (falls vorhanden), Eintrag, Teile und Auftragskopien mit diesem Ziel |
   | Aktivität | `get_state` des vollständig gelesenen Kurses sie nicht mehr nennt | eigener Inhalt von Ordner bzw. flacher Datei, Eintrag; `review-<k>.md`, `review-<k>/` und `feedback.md` bleiben samt Eintrag bis zur Kurslöschung (D40) |
   | Abschnitt, Unterabschnitt | `get_state` ihn nicht mehr nennt | Eintrag; Ordner, wenn leer |
   | Ankündigung | das vollständig gelesene Nachrichtenforum sie nicht mehr zeigt | `.md`, Anhangordner, Eintrag |
   | Termin | §5.3 (Intervall vollständig gelesen, keine Teilquelle liefert ihn) und die Teilquelle ist freigegeben | Termin im Bestand und in `events.json`/`timetable.json` |
-  | Kurs | §5.4 Zeile 6, Kursliste vollständig (D287) | eigener Inhalt des Kursordners samt D40-Inhalt, alle Einträge des Kurses in Manifest und `state/`, Bestand `course-<id>` |
+  | Kurs | §5.4 Zeile 6, Kursliste vollständig und mit Basis (D287); `inprogress` und Semester nur aus der Kursliste dieses Laufs; einen nicht mehr gelisteten Kurs schützen nur `unassigned/` und die zuletzt festgestellte Rolle lehrend oder unklar | eigener Inhalt des Kursordners samt D40-Inhalt, alle Einträge des Kurses in Manifest und `state/`, Bestand `course-<id>` |
   | allgemeiner Teil eines Semesters | Semester vor dem Fenster und kein Kursordner dieses Semesters mehr (D288) | `data/<sem>/general/`, Bestände `general-<sem>` und `timetable-<sem>`; `data/<sem>/`, wenn leer |
 
   Unverändert bleiben absichtlich nicht gelesene Teilbestände: `my-submission/` einer Aufgabe, deren Seite der Lauf nicht
@@ -627,19 +628,27 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
 - **Ältere Fassungen (D291):** Eine Datei, die unter neuem Quellpfad ersetzt wurde, ist eine verschwundene Datei. Im
   nächsten Lauf erhält die neue Fassung ihren Namen ohne `~<8 hex>` (Umbenennen über das Manifest, ohne Neudownload),
   und eine dann einklappbare Aktivität wird eingeklappt (D217). Ein `~<8 hex>` aus dem Kürzen (D90) bleibt.
-- **Schutz (D284, D287):** H2 und H3 wie §7.2 je Kennzahl gegen die Basis; dazu **M**: Erreichen die Löschungen eines
-  Bereichs ≥ 50 % und ≥ 3 seines eigenen lokalen Bestands derselben Art, wird zurückgestellt. Für Kurse und Semesterteile
-  (Fensterschutz) gilt M über alle vorhandenen Kurse mit Ordner und allgemeinen Teile zusammen; zurückgestellt wird
-  dann jede solche Löschung des Laufs. Zurückgestellt heißt: nichts löschen, Bereich `deferred`, Name in
-  `state.deferred`, Basis unverändert, Exit 2, wenn kein Bereich unvollständig ist. Ein späterer Lauf mit `scope:
-  full`, der den Bereich vollständig liest, bestätigt: Er führt die dann fälligen Löschungen aus, auch wenn H2, H3
-  oder M weiter zutreffen. Niemand wird gefragt (D212).
-- **Erstlauf (D286):** Ein Bereich ohne Basis löscht nichts und setzt nur die Basis.
+- **Schutz (D284, D287):** H2 und H3 wie §7.2 je Kennzahl gegen die Basis; dazu **M**: Erreichen die neuen
+  Löschkandidaten eines Bereichs ≥ 50 % und ≥ 3 seines eigenen lokalen Bestands derselben Art, wird zurückgestellt. Für
+  Kurse und Semesterteile (Fensterschutz) gilt M über alle vorhandenen Kurse mit Ordner und allgemeinen Teile zusammen.
+  Zurückgestellt heißt: die neuen Kandidaten nicht löschen, Bereich `deferred`, die Kandidaten selbst (stabile
+  Schlüssel je Datei, Element, Termin, Kurs oder Semester) mit Regel und Zeitpunkt in `state.deferred`, Basis
+  unverändert, Exit 2, wenn kein Bereich unvollständig ist. Ein späterer Lauf mit `scope: full`, der den Bereich
+  vollständig liest, bestätigt nur diese Kandidaten, soweit sie weiter fällig sind, auch wenn H2, H3 oder M weiter
+  zutreffen; neue Kandidaten durchlaufen den Schutz erneut, nicht mehr fällige entfallen. Niemand wird gefragt (D212).
+- **Erstlauf (D286):** Ein Bereich ohne Basis löscht nichts und setzt nur die Basis; das gilt auch für die Kursliste.
+  Nach dem Umstieg oder einem State-Verlust löscht also der erste Gesamtlauf nichts, auch nicht wegen des Fensters; der
+  zweite löscht oder stellt zurück, der dritte bestätigt.
 - **Abbruch und Fehler (D290):** Erst wird gelöscht, dann speichert ein State-Speichern das Vergessen. Nach einem Kill
-  leitet der nächste Gesamtlauf dieselben Löschungen neu ab; eine fehlende Datei gilt als gelöscht. `OSError` beim
-  Löschen: Datei und Eintrag bleiben, `os_error` mit `step=delete`, Bereich unvollständig.
+  leitet der nächste Gesamtlauf dieselben Löschungen neu ab; eine fehlende Datei gilt als gelöscht. Jede Löschung ist
+  unabhängig; vergessen wird nur, was gelang. `OSError` beim Löschen: Datei und Eintrag bleiben samt der Einträge, die
+  sie halten (Element, Abschnitt, Kurs in Manifest und `state.courses`), `os_error` mit `step=delete`, Bereich
+  unvollständig; ein bestätigter Kandidat bleibt in `state.deferred`, bis seine Löschung gelang. Ein teilweise
+  gelöschter Kurs bleibt so im Manifest und ist im nächsten Gesamtlauf wieder fällig.
 - **Kalender (D289):** Der Sync trägt jeden Bestand, den er bewusst entfernt, mit Zeitpunkt in `retired_stores` ein
   (höchstens 500, ohne neue State-Version) und entfernt den Schlüssel, sobald er den Bestand wieder schreibt; §5.5.
+  Eine Bestätigung je Bestand statt nach einem Lauf mit Exit 0 für andere Zurückstellungen des Kalenders folgt in
+  einem eigenen Paket nach AP G (D293; provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07, F-DEL1).
 - **Temp-Dateien:** unverändert nach D159 (Aufräumen nur journalisierter `.tmp-<8 hex>` zu Beginn jedes Laufs).
 - **Log und Exit (D292):** `step=deleted` je Bereich und Art mit `count`; `step=deletion_deferred` (`warning`,
   `error=deletion_deferred`, `comparison` `h2`, `h3`, `mass` oder `window`); `step=deletion_confirmed`;
@@ -1173,8 +1182,8 @@ Teilquelle; PAUL-Prüfungen und Sitzungen je Monat; Uni-Web-Zeilen.
   ausgeführt. **Legitimer Nullbestand:** Die Seite ist als ihr Typ erkannt und ausdrücklich
   leer. Das ist kein H1-Fall; der Übergang von > 0 auf 0 fällt aber unter H3.
 - **Nachtrag 2026-11-07 (D284–D286, provisorisch):** Basis je Kennzahl ist der Wert des letzten Laufs, in dem der Bereich
-  vollständig war und nichts zurückgestellt wurde (`state.health`); zurückgestellte Bereiche stehen in `state.deferred`;
-  bestätigen kann nur ein Lauf mit `scope: full`. H4 zählt Netzfehler und Status 429 oder ≥ 500 gesendeter Requests;
+  vollständig war und nichts zurückgestellt wurde (`state.health`); zurückgestellte Löschkandidaten stehen je Bereich in
+  `state.deferred`; bestätigen kann nur ein Lauf mit `scope: full`, und nur diese Kandidaten (§5.6). H4 zählt Netzfehler und Status 429 oder ≥ 500 gesendeter Requests;
   Code `request_failure_rate`. Ein Bereich ohne Basis löscht nichts; unter dem Mindestbestand ist er unvollständig
   (`course_list_incomplete` bzw. `uniweb_table_unknown`, je `comparison=minimum`).
 - **Erstlauf:** Es gelten nur H1, H4 und ein Mindestbestand (PANDA ≥ 1 Kurs, Uni-Web
