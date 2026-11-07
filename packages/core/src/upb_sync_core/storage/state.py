@@ -217,14 +217,78 @@ class State:
     courses: dict[str, dict] = field(default_factory=dict)
     fetches: dict[str, dict] = field(default_factory=dict)
     health: dict[str, float] = field(default_factory=dict)
-    deferred: list[str] = field(default_factory=list)
+    deferred: dict[str, dict] = field(default_factory=dict)
     runs: list[Run] = field(default_factory=list)
     encoding_jobs: dict[str, dict] = field(default_factory=dict)
     encoding_reports: dict[str, dict] = field(default_factory=dict)
     manifest: dict = field(default_factory=manifest_schema.empty)
+    retired_stores: dict[str, str] = field(default_factory=dict)
 
 
 _FIELDS = {f.name for f in fields(State)}
+
+# Plan deletion §4.1, §4.5, §6 (D284, D289): health baselines `<area>:<metric>`, deferred deletion candidates per area
+# and the event stores the sync removed on purpose (for the calendar service).
+EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+_SUBSOURCES = r"panda-ics|panda-month-view|panda-html|panda-assignment-page|paul-ics|paul-exams|uni-web|rules"
+AREA = re.compile(r"panda:course-list|panda:(?:course|announcements):[1-9][0-9]{0,17}|uni-web:table|events:(?:"
+                  + EVENTS_KEY.pattern + ")")
+_HEALTH_KEY = re.compile(r"(?:panda:course-list:courses|panda:course:[1-9][0-9]{0,17}:(?:sections|activities|files)"
+                         r"|panda:announcements:[1-9][0-9]{0,17}:announcements|uni-web:table:rows"
+                         r"|events:(?:" + EVENTS_KEY.pattern + r"):(?:" + _SUBSOURCES + r"):events)")
+DEFERRAL_RULES = ("h2", "h3", "mass", "window")
+CANDIDATE_KINDS = ("file", "activity", "section", "announcement", "event", "course", "semester")
+_RETIRED_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+MAX_RETIRED = 500
+
+
+def is_health_key(key) -> bool:
+    return isinstance(key, str) and _HEALTH_KEY.fullmatch(key) is not None
+
+
+def _check_health(health) -> dict:
+    """Numbers only; keys outside the pattern (version 1 leftovers) load and are dropped by `save`."""
+    _check(isinstance(health, dict) and all(isinstance(k, str) and type(v) in (int, float) and math.isfinite(v)
+                                            for k, v in health.items()), "health schema")
+    return dict(health)
+
+
+def _is_candidate(key) -> bool:
+    kind, _, rest = key.partition(":") if isinstance(key, str) else ("", "", "")
+    return kind in CANDIDATE_KINDS and rest != "" and "\x00" not in rest
+
+
+def _check_deferred(deferred) -> dict:
+    """An object per area; the never written list of older states counts as empty only when it is empty."""
+    if isinstance(deferred, list):
+        _check(not deferred, "deferred schema")
+        return {}
+    _check(isinstance(deferred, dict), "deferred schema")
+    for area, entry in deferred.items():
+        _check(isinstance(area, str) and area != "" and isinstance(entry, dict)
+               and set(entry) == {"since", "rule", "candidates"} and _is_time(entry["since"])
+               and entry["rule"] in DEFERRAL_RULES and isinstance(entry["candidates"], list) and entry["candidates"]
+               and all(_is_candidate(k) for k in entry["candidates"])
+               and len(set(entry["candidates"])) == len(entry["candidates"]), "deferred schema")
+    return {area: {**entry, "candidates": sorted(entry["candidates"])} for area, entry in deferred.items()}
+
+
+def _check_retired(retired, *, bounded=True) -> dict:
+    _check(isinstance(retired, dict) and all(
+        isinstance(k, str) and EVENTS_KEY.fullmatch(k) is not None and isinstance(v, str)
+        and _RETIRED_TIME.fullmatch(v) is not None and _is_time(v) for k, v in retired.items()), "retired stores")
+    _check(not bounded or len(retired) <= MAX_RETIRED, "retired stores")
+    return dict(retired)
+
+
+def _newest(retired: dict) -> dict:
+    return dict(sorted(retired.items(), key=lambda item: (item[1], item[0]))[-MAX_RETIRED:])
+
+
+def retire_store(state: "State", key: str, time: str) -> None:
+    """The sync removed the event store `key` on purpose (D289); at most 500 entries, the oldest go."""
+    state.retired_stores[key] = time
+    state.retired_stores = _newest(state.retired_stores)
 
 
 def load(storage: Storage) -> State:
@@ -250,12 +314,13 @@ def parse(unparsed) -> State:
         parts=dict(unparsed.get("parts", {})),
         courses=dict(unparsed.get("courses", {})),
         fetches=dict(unparsed.get("fetches", {})),
-        health=dict(unparsed.get("health", {})),
-        deferred=list(unparsed.get("deferred", [])),
+        health=_check_health(unparsed.get("health", {})),
+        deferred=_check_deferred(unparsed.get("deferred", {})),
         runs=[_run(l) for l in unparsed.get("runs", [])],
         encoding_jobs=dict(unparsed.get("encoding_jobs", {})),
         encoding_reports=dict(unparsed.get("encoding_reports", {})),
         manifest=manifest,
+        retired_stores=_check_retired(unparsed.get("retired_stores", {})),
     )
 
 
@@ -266,7 +331,14 @@ def save(storage: Storage, state: State) -> None:
     _check_encoding(state.encoding_jobs)
     _check_reports(state.encoding_reports)
     manifest_schema.check(state.manifest)
-    payload = {"version": VERSION, **asdict(state)}
+    health = {k: v for k, v in _check_health(state.health).items() if is_health_key(k)}
+    deferred = _check_deferred(state.deferred)
+    retired = _newest(_check_retired(state.retired_stores, bounded=False))
+    payload = {"version": VERSION, **asdict(state), "health": health, "deferred": deferred}
+    if retired:
+        payload["retired_stores"] = retired
+    else:
+        del payload["retired_stores"]
     for entry in payload["files"]:
         if entry["source_content_sha256"] is None:
             del entry["source_content_sha256"]
