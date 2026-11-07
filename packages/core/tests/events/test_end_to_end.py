@@ -599,3 +599,41 @@ def test_locked_target_store_keeps_the_event_in_the_old_one_ds_r9_del10(tmp_path
     resolution, _ = resolve_panda(plan, plan.complete)
     assert 'general-WS2026-27' not in resolution
     assert 'panda:event:9000005' in {t.id for t in resolution['course-980001'].final}
+
+
+# CC2 (plan calendar-confirmation §3.1, D326): every reason to leave a store leaves a tombstone, in that store only
+
+def _tombstones(tmp_path):
+    from upb_sync_core.events import tombstones
+    p = tmp_path / 'state' / tombstones.FILE
+    return {k: set(v) for k, v in json.loads(p.read_text())['removed'].items()} if p.exists() else {}
+
+
+def test_supersession_leaves_a_tombstone_of_the_old_id_cc2(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    run(env, unparsed(courses=[course_raw(line())]), targets, delete=frozenset())
+    (old,) = inventory(env, targets)
+    assert _tombstones(tmp_path) == {}
+    plan = prepare_panda(env, unparsed(events=[moodle_event()], courses=[course_raw(line())]), targets, now=NOW)
+    write_panda(env, plan, State(), complete=plan.complete, delete=frozenset())
+    write_panda(env, _again(env, plan), State(), complete=plan.complete, delete=plan.complete,
+                executable={k: frozenset() for k in plan.files})
+    assert _tombstones(tmp_path) == {'course-980001': {old.id}}
+
+
+def test_move_leaves_a_tombstone_only_in_the_old_store_cc2(tmp_path):
+    env, targets, plan = _moving(tmp_path)
+    write_panda(env, plan, State(), complete=plan.complete, delete=plan.complete,
+                executable={k: frozenset() for k in plan.files})
+    assert _tombstones(tmp_path) == {'course-980001': {'panda:event:9000005'}}
+    assert [t.id for t in read(env.storage, 'general-WS2026-27', tmp_path / 'data/WS2026-27/general/events.json')
+            .events] == ['panda:event:9000005']
+
+
+def test_write_without_release_and_first_write_leave_no_tombstone_cc2(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    run(env, unparsed(events=[moodle_event(id=9000001), moodle_event(id=9000002, cmid=9900002)]), targets)
+    run(env, unparsed(events=[moodle_event(id=9000001)]), targets, delete=frozenset())  # pilot or single source
+    assert len(inventory(env, targets)) == 2 and _tombstones(tmp_path) == {}

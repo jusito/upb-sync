@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from upb_sync_core.output import links, views
 from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.events import tombstones
 from upb_sync_core.events.model import Event, from_json, to_json
 from upb_sync_core.events.times import sort_key
 
@@ -41,7 +42,22 @@ def read(storage, entry_key, path):
         return Inventory('locked')
 
 
-def write(storage, register, entry_key, path, events):
+def _predecessor(storage, entry_key):
+    """The state copy before the write, or None (missing or invalid: no predecessor, plan calendar-confirmation
+    §3.1); the copy in `data/` never counts."""
+    state = state_path(storage,entry_key)
+    try:
+        storage._parts(state,('state',))
+        if state.is_symlink() or not state.is_file():
+            return None
+        with open(state,encoding='utf-8') as file:
+            return from_json(json.load(file))
+    except (ValueError,TypeError,OSError,UnicodeError,RecursionError):
+        return None
+
+
+def write(storage, register, entry_key, path, events, *, now=None):
+    """Tombstones (D326): step 1 before the store files, step 3 after them; `now` is the time of the tombstones."""
     clean = []
     for event in events:
         payload = {f:links.replace_links(getattr(event,f),register)
@@ -55,12 +71,18 @@ def write(storage, register, entry_key, path, events):
     unparsed = json.dumps(payload,ensure_ascii=False,indent=1,sort_keys=True).encode('utf-8')
     if storage._register.contains_structure(payload) or storage._register.contains(unparsed):
         storage._secret_found()
+    now = now or tombstones.now()
+    previous = _predecessor(storage,entry_key)
+    written = {t.id for t in clean}
+    tombstones.before_write(storage,entry_key,previous,written,now)
     # State first: even after a subsequent error, the next restoration stays possible.
     for destination in (state_path(storage,entry_key),path):
         parts = storage._parts(destination,('state','data'))
         storage._check_names(*parts)
         if not destination.exists() or destination.read_bytes() != unparsed:
             storage.write_json(destination,payload)
+    if previous is not None:
+        tombstones.after_write(storage,entry_key,[t for t in previous if t.id not in written],now)
     if entry_key.startswith('general-'):
         # Readable copy beside events.json, with the same completeness (D91, plan readability §6.4).
         text = views.general_events_md(entry_key.removeprefix('general-'),sorted(clean,key=sort_key))

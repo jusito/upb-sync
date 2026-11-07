@@ -515,3 +515,32 @@ def test_old_inventory_fixture_converts(tmp_path):
     new = migration.events_v2(payload)
     (event,) = events_model.from_json(new)
     assert event.source == "rules" and event.scope == "general" and event.caveats == {"cutoff-date-unclear"}
+
+
+# CC26 (plan calendar-confirmation §3.1, D326): the migration writes stores without tombstones and removes a
+# tombstone file before its first store write; the first run afterwards records only IDs it removes
+
+def test_migration_removes_a_tombstone_file_before_the_first_store_write_cc26(root, monkeypatch):
+    from upb_sync_core.events import store, tombstones
+    book = root / "state" / tombstones.FILE
+    book.write_text(json.dumps({"version": 1, "removed": {"course-980011": {"panda:cm:9900001:submission": {
+        "at": "2026-11-07T10:00:00Z", "activity": 9900001, "type": "submission"}}}}))
+    seen = []
+    original = Storage.write_json
+
+    def spy(self, path, payload):
+        if "/state/events/" in path.as_posix():
+            seen.append(book.exists())
+        return original(self, path, payload)
+    monkeypatch.setattr(Storage, "write_json", spy)
+    code, _ = migrate(root)
+    monkeypatch.setattr(Storage, "write_json", original)
+    assert code is None and seen and not any(seen) and not book.exists()
+    register = SecretRegister()
+    storage = Storage(root, register, Log.only_stderr(register, strict=True, stderr=io.StringIO()))
+    key = "course-980011"
+    (kept,) = store.read(storage, key, root / "data/x/events.json").events
+    store.write(storage, register, key, root / f"{NEW_COURSE}/events.json", [kept], now="2026-11-07T10:00:00Z")
+    assert not book.exists()  # nothing removed: no tombstone
+    store.write(storage, register, key, root / f"{NEW_COURSE}/events.json", [], now="2026-11-07T10:00:00Z")
+    assert set(json.loads(book.read_text())["removed"][key]) == {kept.id}

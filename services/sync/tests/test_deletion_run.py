@@ -720,6 +720,24 @@ def test_a_small_removal_is_executed_at_once_del10(world):
     assert _store(world, 980001) == {f"panda:event:{i}" for i in eight[:7]}
 
 
+def _tombstones(world, key="course-980001"):
+    from upb_sync_core.events import tombstones
+    path = world.root / "state" / tombstones.FILE
+    return set(json.loads(path.read_text())["removed"].get(key, {})) if path.exists() else set()
+
+
+def test_released_deletion_leaves_a_tombstone_deferred_and_first_run_none_cc2(world):
+    eight = _ids(*"ABCDEFGH")
+    _panda_events(world, {980001: eight})  # first run: baselines only
+    assert _tombstones(world) == set()
+    _panda_events(world, {980001: _ids(*"FGH")})  # five missing: deferred (H2)
+    assert _tombstones(world) == set() and status.load(world.storage).deferred
+    _panda_events(world, {980001: _ids(*"FGH")})  # confirmed: removed with tombstones
+    assert _tombstones(world) == {f"panda:event:{i}" for i in _ids(*"ABCDE")}
+    _panda_events(world, {980001: _ids(*"AFGH")})  # A comes back: its tombstone goes
+    assert _tombstones(world) == {f"panda:event:{i}" for i in _ids(*"BCDE")}
+
+
 # DEL15–DEL17, DEL22 (DS-R2): courses outside the window and semester parts (plan §5)
 
 from upb_sync.deletion import CourseListing  # noqa: E402
@@ -781,8 +799,12 @@ def test_course_of_row_6_goes_with_everything_and_its_store_is_retired_del15(wor
     _without_course_section(world)
     folder = _course(world, 1, files=2)
     world.save()
+    book = {"version": 1, "removed": {k: {"panda:event:1": {"at": NOW, "activity": None, "type": "other"}}
+                                      for k in ("course-1", "course-2")}}
+    (world.root / "state/event-tombstones.json").write_text(json.dumps(book))
     areas = _course_list_run(world, _listing(listed={1}))
     assert exit_code(areas) == 0
+    assert set(json.loads((world.root / "state/event-tombstones.json").read_text())["removed"]) == {"course-2"}  # CC3
     assert not world.exists(folder) and not world.exists(f"data/{OLD}")
     s = world.state
     assert s.manifest["courses"] == {} and s.manifest["sections"] == {} and s.manifest["activities"] == {}

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from upb_sync_core.events import model as events_model
+from upb_sync_core.events import tombstones
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.views import is_empty
 from upb_sync_core.storage import manifest as manifest_schema
@@ -735,6 +736,10 @@ def execute(storage, result: Plan) -> None:
                 _rename(storage, root, op["tmp"], op["to"], i)
                 statuses[i] = DONE
     _checkpoint("step 2")
+    # Plan calendar-confirmation §3.1 (D326): the migrated stores have no predecessor and no tombstones; a tombstone
+    # file cannot exist before version 2, the rule only closes the case.
+    if os.path.lexists(root / STATE / tombstones.FILE):
+        storage.delete_state(root / STATE / tombstones.FILE)
     for i, op in enumerate(operations):
         if op["kind"] == "rewrite":
             try:  # done when the target is a valid version 2

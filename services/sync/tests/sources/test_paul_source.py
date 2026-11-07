@@ -56,6 +56,10 @@ def test_sessions_deletion_release_month_outer(d_environment,release):
     events=list(re.finditer(r'BEGIN:VEVENT.*?END:VEVENT\r\n',text,re.S));small=text[:events[-2].start()]+text[events[-1].end():]
     run(u,raw(months={(2026,10):small.encode('utf-16-le')}),delete=release)
     assert len(sessions(u))==(10 if release else 12)
+    # CC2 (plan calendar-confirmation §3.1): the replaced month leaves a tombstone per removed session
+    book=u.storage.root/'state/event-tombstones.json'
+    removed=json.loads(book.read_text())['removed'].get('timetable-WS2026-27',{}) if book.exists() else {}
+    assert len(removed)==(2 if release else 0) and all(t['type']=='course-event' for t in removed.values())
 
 @pytest.mark.parametrize('variant',['null','fremde_zeilen','template'])
 def test_unoccupied_empty_list_keeps_exams_and_t2(d_environment,variant):
