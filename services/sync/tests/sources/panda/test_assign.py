@@ -116,3 +116,28 @@ def test_without_submission_no_own_links_and_no_online_text(panda):
         node.decompose()
     result = _read(panda, str(soup))
     assert not [l for l in result.links if l.dir.name == OWN] and result.online_text is None
+
+
+# CC19 (plan calendar-confirmation §6.3, D323): the own submission from the class of the status cell, independent of
+# the language of the profile
+
+@pytest.mark.parametrize('cell, submitted', [
+    ('<td class="submissionstatussubmitted cell c1 lastcol">Zur Bewertung abgegeben</td>', True),
+    ('<td class="submissionstatussubmitted cell c1 lastcol">Submitted for grading</td>', True),
+    ('<td class="submissionstatusnew cell c1 lastcol">Keine Abgabe</td>', False),
+    ('<td class="submissionstatusdraft cell c1 lastcol">Entwurf</td>', False),
+    ('<td class="submissionstatusreopened cell c1 lastcol">Wieder geöffnet</td>', False),
+    ('<td class="cell c1 lastcol">Zur Bewertung abgegeben</td>', False),
+], ids=['submitted', 'english', 'new', 'draft', 'reopened', 'without_class'])
+def test_own_submission_from_the_class_of_the_status_cell_cc19(panda, cell, submitted):
+    html = SUBMITTED.replace('<td class="submissionstatussubmitted cell c1 lastcol">Zur Bewertung abgegeben</td>', cell)
+    assert _read(panda, html).submitted is submitted
+
+
+def test_group_submission_counts_cc19(panda):
+    """Moodle 4.5 renders the group status with the same class (`renderer.php` line 748)."""
+    html = SUBMITTED.replace(
+        '<td class="submissionstatussubmitted cell c1 lastcol">Zur Bewertung abgegeben</td>',
+        '<td class="cell c1 lastcol">Gruppe A</td></tr><tr><th class="cell c0">Status der Gruppenabgabe</th>'
+        '<td class="submissionstatussubmitted cell c1 lastcol">Abgegeben</td>')
+    assert _read(panda, html).submitted is True

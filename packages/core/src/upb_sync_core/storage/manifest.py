@@ -102,7 +102,8 @@ def check(manifest) -> None:
         _entry(entry, {"course": _id, "section": _id, "position": lambda v: type(v) is int, "name": _text,
                        "module": _text, "url": _text, "path": data},
                {"status": lambda v: isinstance(v, dict) and all(_text(k) and _text(x) for k, x in v.items()),
-                "file": lambda v: v is True})  # a single-file activity is a file (plan operator-config §5a, D217)
+                "file": lambda v: v is True,  # a single-file activity is a file (plan operator-config §5a, D217)
+                "submitted": _stamp})  # the own submission seen first (plan calendar-confirmation §6.3, D323)
     for entry in manifest["announcements"].values():
         _entry(entry, {"course": _id, "date": lambda v: _text(v) and _DATE.fullmatch(v) is not None, "title": _text,
                        "path": lambda v: data(v) and v.endswith(".md")})

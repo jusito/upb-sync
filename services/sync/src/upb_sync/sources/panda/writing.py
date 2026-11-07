@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -24,6 +25,7 @@ from upb_sync_core.output.markdown import markdown
 from upb_sync.media.folders import RESERVED_NAMES, raw_destination
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
+from upb_sync.sources.panda.review_phase import stamp
 from upb_sync.sources.panda.reviews import render_review
 from upb_sync.sources.panda.skips import Skips
 from upb_sync.sources.panda.session import PANDA
@@ -919,7 +921,7 @@ def _restricted_line(u, course_page, restricted) -> str:
 
 
 def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
-                 skips=None):
+                 skips=None, now=None):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
     `grades`: the P13 rows of the course (GradeRow). Quiz reviews: `review_drafts` before, `write_reviews` after the
@@ -997,7 +999,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
-    entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements)
+    entries = _entries(u, state, course, semester, structure, destinations, pages, stems, announcements,
+                       now or datetime.now(UTC))
     _grade_items(u, state, course, grades)
     drafts.append((destinations.course/GRADES, _grades_text(state, course, grades, entries)))
     # Check all text outputs, paths and manifest values before the first folder move.
@@ -1178,7 +1181,18 @@ def _status(u, state, cmid, page):
     return None
 
 
-def _entries(u, state, course, semester, structure, destinations, pages, stems, announcements) -> dict:
+def _submitted(state, cmid, page, now):
+    """Plan calendar-confirmation §6.3 (D323): the first time a read page showed the own submission as submitted;
+    gone when a read page shows another status; the stored one while the page is not read (A1 gate)."""
+    stored = state.manifest["activities"].get(str(cmid), {}).get("submitted")
+    if page is None:
+        return stored
+    if not page.assignment_page or not page.submitted:
+        return None
+    return stored or stamp(now)
+
+
+def _entries(u, state, course, semester, structure, destinations, pages, stems, announcements, now) -> dict:
     root = u.storage.root
     clean = lambda v: replace_links(v, u.register)
     entries = {"courses": {str(course.id): {
@@ -1199,6 +1213,9 @@ def _entries(u, state, course, semester, structure, destinations, pages, stems, 
         status = _status(u, state, a.id, pages.get(a.id))
         if status is not None:
             entry["status"] = status
+        submitted = _submitted(state, a.id, pages.get(a.id), now)
+        if submitted is not None:
+            entry["submitted"] = submitted
         entries["activities"][str(a.id)] = entry
     for a in announcements or ():
         stem = stems[a.id]

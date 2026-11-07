@@ -317,6 +317,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.panda.writing:_restricted_line',
     'upb_sync.sources.panda.writing:_review_file',
     'upb_sync.sources.panda.writing:_status',
+    'upb_sync.sources.panda.writing:_submitted',
     'upb_sync.sources.panda.writing:_targets',
     'upb_sync.sources.panda.writing:_temp',
     'upb_sync.sources.panda.writing:_unchanged',

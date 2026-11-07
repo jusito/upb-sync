@@ -194,3 +194,21 @@ def test_flat_activity_invalid_forms_oc21(change):
     change(m)
     with pytest.raises(ValueError):
         manifest.check(m)
+
+
+# CC19 (plan calendar-confirmation §6.3, D323): optional `submitted` at an activity, UTC to the minute
+
+def test_submitted_stamp_valid_cc19(storage):
+    m = example()
+    m["activities"]["3516727"]["submitted"] = "2026-11-07T10:12:00Z"
+    manifest.check(m)
+    state.save(storage, state.State(manifest=m))
+    assert state.load(storage).manifest["activities"]["3516727"]["submitted"] == "2026-11-07T10:12:00Z"
+
+
+@pytest.mark.parametrize("value", ["2026-11-07T10:12:30Z", "2026-11-07T10:12:00+00:00", "", None, 1, True])
+def test_submitted_stamp_invalid_cc19(value):
+    m = example()
+    m["activities"]["3516727"]["submitted"] = value
+    with pytest.raises(ValueError):
+        manifest.check(m)
