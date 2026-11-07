@@ -121,3 +121,33 @@ def test_general_events_md_written_with_events_json(d_environment):
         text=(u.storage.root/f'data/{sem}/general/events.md').read_text()
         assert text.startswith(f'# Termine – Allgemein {sem}\n') and '| Vorlesungszeit |' in text
     assert not (u.storage.root/'data/WS2026-27/general/timetable.md').exists()
+
+
+# Plan deletion §3.5 (DEL10): `resolve_sources` and `executable` for Uni-Web (and PAUL, same writer)
+
+def test_vanished_row_is_a_candidate_and_goes_only_when_executable_del10(d_environment):
+    from upb_sync_core.events.merge import candidates
+    from upb_sync.sources.uni_web import resolve_sources
+
+    u=d_environment;prepare(u);run(u)
+    gone='uni-web:WS2026-27:lecture-period'
+    raw=unparsed();html=raw.events
+    import re
+    rows=re.findall(r'<tr>.*?</tr>',html,re.S)
+    row=next(r for r in rows if 'Vorlesungszeit' in r and ('2026' in r and '2027' in r))
+    p=prepare_uni_web(u,replace(raw,events=html.replace(row,'')),now=NOW)
+    write_uni_web(u,p,State(),complete=p.complete)  # the source writes first, without release
+    resolution=resolve_sources(p,p.complete)
+    found=candidates(p,resolution)
+    assert gone in found['general-WS2026-27']
+    executable={k:frozenset() for k in p.files}
+    write_uni_web(u,p,State(),complete=p.complete,delete=p.complete,executable=executable)
+    assert any(t.id==gone for t in events(u))
+    executable['general-WS2026-27']=frozenset({gone})
+    p2=replace(p,files={k:replace(d,inventory=read(u.storage,k,d.path)) for k,d in p.files.items()})
+    state=State(retired_stores={'general-WS2026-27':'2026-11-01T10:00:00Z','course-1':'2026-11-01T10:00:00Z'})
+    write_uni_web(u,p2,state,complete=p.complete,delete=p.complete,executable=executable)
+    assert not any(t.id==gone for t in events(u))
+    assert state.retired_stores=={'course-1':'2026-11-01T10:00:00Z'}  # written again: no longer retired
+    with pytest.raises(ValueError):
+        write_uni_web(u,p2,State(),complete=p.complete,delete=p.complete,executable={})
