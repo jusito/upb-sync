@@ -565,7 +565,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Garantie 6). `time-point` mit `TZID=Europe/Berlin` und fester `VTIMEZONE`; eine mehrdeutige Ortszeit meint wie in
   §4.3 das erste Auftreten (RFC 5545 §3.3.5). `date` ganztägig mit `DTEND` = `end` + 1 Tag. Text nur aus `title`,
   `location`, `url` und Namen und Links aus dem Manifest, also aus Feldern, die der Sync unter dem Register und mit
-  der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen. Links nur kanonisch nach §7.1.
+  der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen; ab calendar-confirmation zusätzlich
+  der Bestandsschlüssel als `X-UPB-SYNC-STORE` (D325). Links nur kanonisch nach §7.1.
 - **Abgleich (D105):** Liste per PROPFIND `Depth: 1` mit `getetag`; Anlegen mit `If-None-Match: *`, Ändern und
   Löschen nur mit `If-Match` des Listen-ETags; 412 führt zu einer neuen Runde. Gleicher Inhalt → kein Request.
 - **Vollständigkeit (D106; die Unterpunkte zu Exit 0, Zurückstellung und Bestätigung gelten nur bis zur Umsetzung
@@ -596,26 +597,30 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   ungültigem Bestand und Schreibfehlern sowie `If-Match` gelten unverändert. Fehlt das Feld, ist es leer. Ab der
   Umsetzung des Plans calendar-confirmation gilt die Löschung ohne Zurückstellung unverändert, die übrigen Regeln
   ersetzt „Bestätigung je Bestand“.
-- **Bestätigung je Bestand (Nachtrag 2026-11-07, D310 entschieden, D317, D318, D320 provisorisch; gilt ab der
+- **Bestätigung je Bestand (Nachtrag 2026-11-07, D310 entschieden, D317, D318, D320, D325 provisorisch; gilt ab der
   Umsetzung des [Plans calendar-confirmation](plans/calendar-confirmation.md); ersetzt die Regeln zu Exit 0,
   Einbruch, fehlendem und leerem Bestand oben):** Nutzer: „nur wenn klar ist das die Termine korrekt extrahiert wurden
   sollten sie auch lokal aktualisiert werden“.
   - Ein Termin verlässt einen Bestand nur in der Löschphase eines Gesamtlaufs (§5.6). Jeder `runs`-Eintrag mit
-    `scope: full` nennt in `stores` die Bestände, die dieser Lauf **bestätigt** hat: Die Löschphase hat über den
-    Bereich `events:<bestand>` mit Basis entschieden, der Bestand wurde nicht entfernt, jede freigegebene Löschung und
-    das Schreiben gelangen. Der Exit-Code spielt keine Rolle; ein Kurs mit übersprungenem Element (D234) bestätigt
-    seinen Bestand, wenn eine seiner Teilquellen vollständig gelesen war. Abbruch: `stores: []`; Teillauf: kein Feld;
-    Eintrag ohne Feld: leer.
-  - Maßgeblich ist der neueste Eintrag mit `scope: full`. Den Bestand einer eigenen Ressource kennt der Dienst aus
-    seinem Dienststand, sonst durch Nachrechnen ihres Namens aus Schlüssel und ID jedes vorhandenen gültigen Bestands.
-    Eine solche Ressource löscht er nur, wenn ihr Bestand bestätigt ist oder fehlt und in `retired_stores` steht. Ein
-    nicht bestätigter, ein fehlender (nicht in `retired_stores`) und ein ungültiger Bestand bleiben im Kalender
-    unverändert stehen; nur der ungültige macht die Runde unvollständig. Fremde Ressourcen löscht er nur, wenn
-    mindestens ein Bestand bestätigt und keiner ungültig ist; eigene, die er keinem Bestand zuordnen kann (Dienststand
-    verloren), zusätzlich nur, wenn kein Bestand fehlt, den der Sync noch kennt (Kurs in `manifest.courses`, Basis oder
-    Zurückstellung in `state.health` bzw. `state.deferred`, nicht in `retired_stores`; Review-Runde 1, CCS-R1). Ohne
-    Gesamtlauf mit bestätigtem Bestand (Erstlauf, verlorener State, nur Pilot- oder Einzelquellenläufe) löscht er also
-    nichts.
+    `scope: full` nennt in `stores` die Bestände, die dieser Lauf **bestätigt** hat: Jede Teilquelle, die eine
+    schreibende Quelle für den Bestand liefern kann (bei einem Kurs ICS, Monatsansicht und das HTML dieses Kurses),
+    war in diesem Lauf vollständig gelesen; die Löschphase hat über den Bereich `events:<bestand>` mit Basis
+    entschieden; der Bestand wurde nicht entfernt; jede freigegebene Löschung und das Schreiben gelangen. Der Exit-Code
+    spielt keine Rolle; ein Kurs mit übersprungenem Element (D234) bestätigt seinen Bestand, solange das Element nicht
+    seine Datumszeilen oder seine Kursseite betrifft. Ein nach Verlust nur teilweise neu aufgebauter Bestand ist erst
+    bestätigt, wenn ein Gesamtlauf mit Basis alle seine Teilquellen gelesen hat (Review-Runde 2, CCS-R1). Abbruch:
+    `stores: []`; Teillauf: kein Feld; Eintrag ohne Feld: leer.
+  - Jede Ressource, die der Dienst schreibt, trägt ihren Bestandsschlüssel als `X-UPB-SYNC-STORE:<bestand>` (RFC 5545
+    §3.8.8.2). Den Bestand einer eigenen Ressource kennt der Dienst aus seinem Dienststand, sonst (nach dessen
+    Verlust) aus dieser Eigenschaft, gelesen per REPORT `calendar-multiget` (RFC 4791 §7.9, Regel K6) nur für eigene
+    Löschkandidaten ohne Eintrag.
+  - Maßgeblich ist der neueste Eintrag mit `scope: full`. Eine eigene Ressource löscht der Dienst nur, wenn ihr
+    Bestand bestätigt ist oder fehlt und in `retired_stores` steht; die Bestätigung eines anderen Bestands genügt nie.
+    Ein nicht bestätigter, ein fehlender (nicht in `retired_stores`) und ein ungültiger Bestand bleiben im Kalender
+    unverändert stehen; nur der ungültige macht die Runde unvollständig. Eine eigene Ressource ohne bekannten Bestand
+    (älter als dieses Paket, Dienststand verloren) löscht er nie; der Operator kann sie von Hand löschen. Fremde
+    Ressourcen löscht er nur, wenn mindestens ein Bestand bestätigt und keiner ungültig ist. Ohne Gesamtlauf mit
+    bestätigtem Bestand (Erstlauf, verlorener State, nur Pilot- oder Einzelquellenläufe) löscht er also nichts.
   - Anlegen und Ändern laufen für jeden gültigen Bestand in jeder Runde, unabhängig von der Bestätigung.
   - Es entfallen: die eigene Zurückstellung bei einem Einbruch um ≥ 50 % (der Sync schützt jeden Bestand mit M, H2,
     H3, §5.6), die Zurückstellung bei fehlendem oder leerem Bestand und leerer Soll-Menge, die Bestätigung über einen
@@ -1354,8 +1359,8 @@ weil EC4 sie gegen den Code prüft. Neue Werte in vorhandenen Feldern: `step=del
 Im F-Bericht kann ein Bereich den Status `deferred` haben.
 
 **Nachtrag 2026-11-07 (D321, provisorisch; Plan calendar-confirmation §7):** Keine neuen Fehlercodes und Felder. Neue
-Werte im Kalenderdienst: `comparison` ∈ `unconfirmed`, `missing`, `invalid` für `calendar_deletion_deferred` (statt
-`kh0`, `kh1a`, `kh2`, `kh3`); `step=tasks_created`, `step=tasks_adopted`; `metric` ∈ `items_marked`, `tasks_events`,
+Werte im Kalenderdienst: `comparison` ∈ `unconfirmed`, `missing`, `invalid`, `unattributed` für `calendar_deletion_deferred` (statt
+`kh0`, `kh1a`, `kh2`, `kh3`); `step=tasks_created`, `step=tasks_adopted`; `metric` ∈ `items_marked`, `items_adopted_by_store`, `tasks_adopted_by_store`, `tasks_events`,
 `tasks_created`, `tasks_updated`, `tasks_deleted`, `tasks_unchanged`, `tasks_skipped`, `tasks_failed`,
 `tasks_deferred`, `tasks_kept_by_user`, `tasks_marked`, `tasks_completed`.
 
@@ -1400,7 +1405,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
 | E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
-| E22 | Bestätigung je Bestand, Markierung, Aufgabenliste (D310–D324) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; ohne Gesamtlauf mit bestätigtem Bestand, bei fehlendem Bestand ohne `retired_stores` und bei ungültigem Bestand bleibt dessen Stand im Kalender, andere Bestände gleichen weiter ab; nach Verlust von `state/` löscht der erste Gesamtlauf nichts; nach Verlust des Dienststands bleiben die Ressourcen eines fehlenden, noch bekannten Bestands; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zur bestätigten Löschung; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Laufende und Runde → Folgeläufe = Lauf ohne Kill ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC24) |
+| E22 | Bestätigung je Bestand, Markierung, Aufgabenliste (D310–D324) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; ohne Gesamtlauf mit bestätigtem Bestand, bei fehlendem Bestand ohne `retired_stores` und bei ungültigem Bestand bleibt dessen Stand im Kalender, andere Bestände gleichen weiter ab; nach Verlust von `state/` löscht der erste Gesamtlauf nichts; nach Verlust des Dienststands ordnet `X-UPB-SYNC-STORE` jede eigene Ressource ihrem Bestand zu, und ein fehlender oder teilweise neu aufgebauter Bestand bleibt unverändert, bis er vollständig gelesen und bestätigt ist; eine Ressource ohne die Eigenschaft wird nie automatisch gelöscht; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zur bestätigten Löschung; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Laufende und Runde → Folgeläufe = Lauf ohne Kill ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC24) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video

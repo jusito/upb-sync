@@ -2,7 +2,7 @@
 
 Status: Spec-Phase 2026-11-07, Freigabe nach D71 · Umsetzung: [calendar-confirmation](calendar-confirmation.md) ·
 Grundlage: [decisions.md](../decisions.md) D310–D315 (Nutzer, entschieden), D316 (provisorisch, Nutzer gefragt),
-D317–D324 (provisorisch — Annahme des Root); Code `main` 13b7d76.
+D317–D325 (provisorisch — Annahme des Root); Code `main` 13b7d76.
 
 ## Auftrag
 
@@ -58,8 +58,8 @@ Abnahmekriterien der Spec-Phase:
   Bestand eingeengt, KH4 gilt je Collection (D318). Der Sync vermerkt bestätigte Bestände in `runs[].stores` (D317) und
   am Aufgabeneintrag `submitted` (D323). Abweichung vom Zielbild des Root: Anlegen und Ändern bleiben unabhängig von der
   Bestätigung (D320, Frage F-CC1).
-- **Neue Entscheidungen:** D310–D315 entschieden (Nutzer), D316 provisorisch (Nutzer gefragt), D317–D324
-  provisorisch; Statusnotizen an D106, D149, D289, D293, D308. Neue Vertragsänderung request-policy §2.7 (Nachtrag
+- **Neue Entscheidungen:** D310–D315 entschieden (Nutzer), D316 provisorisch (Nutzer gefragt), D317–D325
+  provisorisch (D325 seit Runde 2); Statusnotizen an D106, D149, D289, D293, D308. Neue Vertragsänderung request-policy §2.7 (Nachtrag
   Aufgabenliste, reviewpflichtig).
 - **Fragen an den Nutzer:** F-CC1 (PUTs unabhängig von der Bestätigung), F-CC2 (ganze Kurse markieren), F-CC3
   (Schreibweise `CANCELED`), F-CC4 (alte, nie abgegebene Aufgaben), D316 (Beginn A/B/C); alle provisorisch mit der
@@ -68,7 +68,7 @@ Abnahmekriterien der Spec-Phase:
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher ebenso); `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py` 26 passed; `tests/test_architecture.py`,
   `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed. Nach der
-  Integration von `main` und nach Runde 1: sauber, je 0 Befunde, dieselben Tests samt
+  Integration von `main`, nach Runde 1 und nach Runde 2: sauber, je 0 Befunde, dieselben Tests samt
   `packages/core/tests/output/test_pilot_report.py` 203 passed.
 - **Integration:** `main` eb381fc (small-follow-ups, D309) per `git merge --no-ff main` in den Branch; Konflikt am
   Ende der Entscheidungstabelle gelöst (D308 mit Statusnotiz, D309 aus `main`, danach D310–D324).
@@ -92,5 +92,23 @@ Abnahmekriterien der Spec-Phase:
       Bestätigung; das Manifest liefert nur Aktivitätsname (sonst Titel des Termins) und `submitted` (sonst offen).
       Plan §6.1–§6.3, §7, CC3, CC18 (Aktivität entfernt, Termin zurückgestellt → Aufgabe bleibt markiert; erst die
       bestätigte Terminlöschung → DELETE); spec §5.5, E22; D322 (Optionen C und D).
-  - Runde 2 ausstehend.
+  - Runde 2 (Codex über den Root, 2026-11-07, auf Commit 126ddac): CCS-R2 behoben; CCS-R1 bleibt high. Eingearbeitet:
+    - CCS-R1 (high, Restfall) Dienststand und Bestand A verloren, A noch bekannt; ein Pilot oder Einzelquellenlauf baut
+      A wegen einer ausfallenden Teilquelle nur teilweise neu auf; ein künftiger Termin X dieser Teilquelle fehlt in A,
+      ist nicht nachrechenbar, und weil kein bekannter Bestand mehr fehlt, hätte L7 X nach der Bestätigung von B
+      gelöscht. Die Begründung „beim Neuaufbau fehlen nur alte Termine“ hielt bei ausfallender Teilquelle nicht.
+      Jetzt (Vorschlag des Root, ausgeformt): (1) Jede Ressource trägt `X-UPB-SYNC-STORE:<bestand>`; ohne Dienststand
+      liest der Dienst die Eigenschaft der eigenen Löschkandidaten per REPORT `calendar-multiget` (neue Regel K6,
+      höchstens 100 `href` je Request, nur nach Verlust) und merkt sie in `items`. Damit fällt jede eigene Ressource
+      unter L1–L5 ihres eigenen Bestands; L7 betrifft nur noch Altbestand ohne Eigenschaft und löscht nie. Nachrechnen
+      und „bekannte Bestände“ aus Runde 1 entfallen. (2) Zusätzlich gilt ein Bestand nur als bestätigt, wenn alle
+      seine Teilquellen in diesem Lauf vollständig gelesen sind (D317); sonst würde ein teilweise neu aufgebauter
+      Bestand nach dem zweiten Gesamtlauf bestätigt und X dann über L1 gelöscht, obwohl die Teilquelle weiter ausfällt.
+      Folge für Szenario 3: Kurs A bleibt bestätigt, solange sein übersprungenes Element nicht seine Datumszeilen oder
+      Kursseite betrifft. Die Eigenschaft geht in den Inhalts-Hash ein (einmaliger PUT je Soll-Ressource nach dem
+      Update); kein Digest-Sonderweg nötig. Plan §2 B13, §3.1, §4.1–§4.3, §5.2, §6.2, §6.6, §7 (K6), CC1, CC4, CC10
+      (Übergang fehlt → teilweise neu, nicht bestätigt → bestätigt, beide Collections), CC11, CC25 (Altbestand),
+      CC26 (K6), KF8, KF9, KK6, Docker H8, R5, R5a; spec §5.5, §7.3, E22; request-policy §2.7 K6; D317, D318, D325
+      (neu).
+  - Runde 3 ausstehend.
 - **Nutzerentscheidungen nach dem Review:** ausstehend.

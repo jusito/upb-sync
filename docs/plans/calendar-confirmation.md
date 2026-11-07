@@ -2,7 +2,7 @@
 
 Status: Entwurf 2026-11-07, Freigabe von Spec und Plan nach D71 · Spec-Paket:
 [calendar-confirmation-spec](calendar-confirmation-spec.md) · Grundlage: [decisions.md](../decisions.md) D310–D315
-(Nutzer, entschieden), D316 (provisorisch, Nutzer gefragt), D317–D324 (provisorisch — Annahme des Root, nachträglich
+(Nutzer, entschieden), D316 (provisorisch, Nutzer gefragt), D317–D325 (provisorisch — Annahme des Root, nachträglich
 zu bestätigen), D293 (F-DEL1), D98, D103, D106, D149, D284, D289, D308; [spec.md](../spec.md) §5.5, §5.6, §7.3, §8
 E16, E22; [request-policy.md](../request-policy.md) §2.7 · setzt die Pakete [calendar-sync](calendar-sync.md) und
 [deletion](deletion.md) voraus (beide auf `main`).
@@ -25,7 +25,8 @@ synchronisieren, nicht klug sein.
 als Aufgaben (`VTODO`) in einer eigenen Aufgabenliste „UPB Sync Aufgaben“, mit Beginn und Fälligkeit, automatisch
 erledigt nach eigener Abgabe bzw. beendetem Testversuch. Die Termine im Kalender bleiben unverändert.
 
-**Nicht in diesem Paket:** neue Request-Arten (K1–K5 bleiben, nur ein zweites Ziel), Änderungen an den Schutzregeln
+**Nicht in diesem Paket:** weitere Request-Arten (K1–K5 bleiben mit einem zweiten Ziel; neu ist nur K6, ein lesender
+REPORT nach Verlust des Dienststands, D325), Änderungen an den Schutzregeln
 des Syncs (H2, H3, M, Fenster), `retired_stores` (D289, unverändert), Erinnerungen, Farben, GET auf Ressourcen,
 Rückschreiben vom Kalender in die Ablage. **Mögliche Erweiterung (D313, nicht umgesetzt):** An- und Abmeldephasen aus
 PAUL und Uni-Web als Aufgaben.
@@ -75,6 +76,9 @@ PAUL und Uni-Web als Aufgaben.
   beschriftete Texte (`writing.py:1172–1201`), also sprachabhängig. Moodle 4.5 setzt an die Statuszelle die Klasse
   `submissionstatus<status>` (`mod/assign/classes/output/renderer.php:714`, Gruppenabgabe `:748`, Branch
   `MOODLE_405_STABLE`); `<status>` ∈ `new`, `reopened`, `draft`, `submitted` (`mod/assign/locallib.php:30–33`).
+- B13 (Review-Runde 2) RFC 5545 §3.8.8.2: Eigenschaften mit Präfix `X-` sind in jeder Komponente erlaubt. RFC 4791
+  §7.9 (abgerufen 2026-11-07): `calendar-multiget` REPORT ist für CalDAV-Server Pflicht („Support … is REQUIRED“),
+  nimmt eine Liste von `DAV:href` und liefert `calendar-data` je Ressource; `Depth` „SHOULD NOT be sent“.
   Beendete Testversuche stehen in `manifest.reviews` mit `cmid` und optional `finished` (`storage/manifest.py`
   `check`). Für Workshops liest der Sync keine eigene Abgabe.
 
@@ -86,17 +90,31 @@ PAUL und Uni-Web als Aufgaben.
   Lauf **bestätigt** hat. Einträge mit `scope: partial` tragen das Feld nie. Ein Eintrag mit `scope: full` ohne Feld
   (vor diesem Paket geschrieben) gilt als `stores: []`.
 - **Bestätigt** ist ein Bestand `<key>`, wenn die Löschphase dieses Laufs über seinen Bereich `events:<key>`
-  entschieden hat und alle vier Bedingungen gelten:
-  1. der Bereich hatte eine Basis (`verdict.rule != "first"`, D286);
-  2. der Bestand wurde in diesem Lauf nicht entfernt (Bereich nicht in `phase.forgotten`; dann gilt
+  entschieden hat und alle fünf Bedingungen gelten:
+  1. der Bestand ist **vollständig gelesen** (Review-Runde 2, CCS-R1): Jede Teilquelle, die eine in diesem Lauf
+     schreibende Quelle für diesen Bestand liefern kann, ist in diesem Lauf für ihn freigegeben (`_released`, nach
+     H4). Für einen Kursbestand sind das ICS, Monatsansicht und das HTML dieses Kurses samt Aufgabenseiten (die
+     HTML-Abdeckung des Kurses steht im Plan, `events/panda.py:391–400`); für `general-<sem>` ICS und Monatsansicht
+     bzw. Uni-Web und Regeln; für `timetable-<sem>` die PAUL-Teilquellen. Welche Teilquellen eine Quelle je
+     Bestandsart liefern kann, steht als feste Tabelle im Code (Test CC1);
+  2. der Bereich hatte eine Basis (`verdict.rule != "first"`, D286);
+  3. der Bestand wurde in diesem Lauf nicht entfernt (Bereich nicht in `phase.forgotten`; dann gilt
      `retired_stores`);
-  3. jede freigegebene Löschung des Bereichs gelang (`area.failed` leer);
-  4. das zweite Schreiben seiner Quelle meldete kein Problem (`_write_events` ohne `*:write`-Bereich dieser Quelle),
+  4. jede freigegebene Löschung des Bereichs gelang (`area.failed` leer);
+  5. das zweite Schreiben seiner Quelle meldete kein Problem (`_write_events` ohne `*:write`-Bereich dieser Quelle),
      und das State-Speichern der Löschphase gelang.
-- In einfachen Worten: Bestätigt ist ein Bestand, wenn der Sync in diesem Gesamtlauf mit allem Schutz entschieden
-  hat, was ihm fehlt. Was ihm danach fehlt, fehlt nach vollständigem Lesen der Teilquellen (spec §5.3) und nach H2,
-  H3 und M. Ein Kurs mit unbekanntem Element (D234) bestätigt seinen Bestand trotzdem, wenn ICS oder Monatsansicht
-  vollständig waren; Termine aus seinem nicht vollständig gelesenen HTML bleiben ohnehin im Bestand (B3).
+- In einfachen Worten: Bestätigt ist ein Bestand, wenn der Sync ihn in diesem Gesamtlauf aus allen seinen Teilquellen
+  vollständig gelesen und mit allem Schutz (H2, H3, M) entschieden hat, was ihm fehlt. Das entspricht wörtlich D310
+  („nur wenn klar ist das die Termine korrekt extrahiert wurden“). Ein Kurs mit übersprungenem Element (D234)
+  bestätigt seinen Bestand, solange das Element nicht die Datumszeilen oder die Kursseite betrifft (dann ist sein HTML
+  vollständig); sonst bleibt sein Bestand im Kalender unverändert, bis er wieder vollständig gelesen wird. Der Kurs B
+  aus Szenario 3 ist davon unberührt.
+- **Neuaufbau (CCS-R1, Runde 2):** Nach Verlust eines Bestands baut der Sync ihn nur aus den Teilquellen neu auf, die
+  er liest; die Termine einer ausfallenden Teilquelle fehlen dann, ohne dass eine Löschphase sie entfernt hätte.
+  Bedingung 1 hält die Bestätigung zurück, solange eine Teilquelle des Bestands ausfällt, Bedingung 2 den ersten
+  Gesamtlauf danach. Bestätigt wird er erst, wenn ein Gesamtlauf mit Basis alle Teilquellen gelesen hat; dann stehen
+  ihre künftigen Termine wieder im Bestand. Was danach fehlt, sind nur Termine außerhalb der gelesenen Intervalle
+  (vergangene, R3).
 - Ein Lauf mit `context.aborted` hat keine Löschphase und vermerkt `stores: []`; ein Teillauf vermerkt kein `stores`.
 - Höchstens 500 Schlüssel je Eintrag (wie `retired_stores`); Schlüssel nach `EVENTS_KEY`, eindeutig, sortiert.
 
@@ -111,22 +129,26 @@ PAUL und Uni-Web als Aufgaben.
   Ergebnisobjekts); `cli.py` übergibt sie an `record_run`. Bei `scope != full`, Abbruch oder gescheitertem
   State-Speichern der Löschphase ist sie leer. Kein neues Log-Feld im Sync.
 
-## 4. Kalender und Aufgabenliste: Löschregeln je Bestand (D318, D315)
+## 4. Kalender und Aufgabenliste: Löschregeln je Bestand (D318, D315, D325)
 
 ### 4.1 Begriffe
 
 - **Neuester Gesamtlauf:** der letzte Eintrag in `runs` mit `scope: full`. **Bestätigte Bestände** sind seine
   `stores`; ohne solchen Eintrag ist die Menge leer.
-- **Zuordenbar** ist eine eigene Ressource, wenn ihr Bestand feststeht (Review-Runde 1, CCS-R1): (1) aus dem
-  Dienststand der Collection (`items[name].key`), sonst (2) durch Nachrechnen: Der Name ist
-  `sha256(Domäne, Schlüssel, ID)` (calendar-sync §5, §6.2 hier), also bildet der Dienst für jeden vorhandenen gültigen
-  Bestand des Schnappschusses die Namen aller seiner Termin-IDs (auch Termine ohne Ressource, z. B. `unknown`) bzw.
-  aller seiner Aktivitäten mit Fälligkeitstermin (Aufgaben) und ordnet einen passenden Namen diesem Bestand zu. Eine
-  Aufgabe gehört zum Bestand ihres Kurses (`course-<id>`).
-- **Bekannte Bestände** sind die Schlüssel, die der Sync noch kennt: `course-<id>` für jeden Kurs in
-  `manifest.courses`, jeder Bestand mit Basis in `state.health` (`events:<schlüssel>:…`) oder Zurückstellung in
-  `state.deferred` (`events:<schlüssel>`) und jeder vorhandene Bestand, jeweils ohne die Schlüssel in
-  `retired_stores`. Ein bekannter Bestand **fehlt**, wenn es seine Datei unter `state/events/` nicht gibt.
+- **Bestandsschlüssel in der Ressource (D325, Review-Runde 2, CCS-R1):** Jede Ressource, die der Dienst schreibt
+  (`VEVENT` und `VTODO`), trägt die Eigenschaft `X-UPB-SYNC-STORE:<schlüssel>` (RFC 5545 §3.8.8.2 erlaubt
+  X-Eigenschaften). Der Wert ist der Bestandsschlüssel nach `EVENTS_KEY`, keine Termin-ID (calendar-sync §5: keine
+  Quell-IDs im Text). Die Zeile geht in den Inhalts-Hash ein; nach dem Update schreibt die erste Runde daher jede
+  Soll-Ressource einmal neu (PUT mit `If-Match`), und ein Altbestand ohne Eigenschaft bleibt nur bei Ressourcen, die
+  nicht mehr Soll sind.
+- **Zuordenbar** ist eine eigene Ressource (`<32 hex>.ics`), wenn ihr Bestand feststeht: (1) aus dem Dienststand der
+  Collection (`items[name].key`); sonst (2) aus ihrer Eigenschaft `X-UPB-SYNC-STORE`. Für (2) liest der Dienst nur die
+  eigenen Löschkandidaten ohne Dienststandeintrag, mit REPORT `calendar-multiget` (RFC 4791 §7.9, Regel K6) in
+  Gruppen zu höchstens 100 `href`, und merkt das Ergebnis als `items`-Eintrag (`key`, `sha256` des gelesenen Bodys,
+  `etag` aus der Antwort). Das geschieht praktisch nur nach Verlust oder Wechsel von `calendar-sync.json`; Kosten:
+  ⌈n / 100⌉ REPORTs einmalig. Nicht zuordenbar ist eine eigene Ressource nur, wenn auch die Eigenschaft fehlt oder
+  ungültig ist (Altbestand vor diesem Paket) oder ihr REPORT scheitert.
+- Eine Aufgabe gehört zum Bestand ihres Kurses (`course-<id>`).
 - **Löschkandidat** wie bisher: ein Kind der Collection, das nicht Soll ist, keine Collection und mit `getetag`.
 - Die Regeln gelten je Collection (Kalender `<kal>`, Aufgabenliste `<auf>`) gleich.
 
@@ -140,7 +162,7 @@ PAUL und Uni-Web als Aufgaben.
 | L4 | zuordenbar, Bestand fehlt, nicht in `retired_stores` | bleibt; `comparison=missing` |
 | L5 | zuordenbar, Bestand ungültig (`events_inventory_invalid`) | bleibt; `comparison=invalid`; Runde `incomplete` |
 | L6 | fremd (Name nicht `<32 hex>.ics`) | DELETE mit `If-Match`, wenn mindestens ein Bestand bestätigt ist und kein Bestand des Schnappschusses ungültig ist; sonst bleibt (`comparison=unconfirmed` bzw. `invalid`) |
-| L7 | eigen (`<32 hex>.ics`), aber nicht zuordenbar (Dienststand verloren, Termin nicht mehr in einem vorhandenen Bestand) | DELETE mit `If-Match` nur, wenn mindestens ein Bestand bestätigt ist, kein Bestand ungültig ist und **kein bekannter Bestand fehlt**; sonst bleibt (`comparison=missing`, `unconfirmed` bzw. `invalid`) |
+| L7 | eigen, aber nicht zuordenbar (Altbestand ohne `X-UPB-SYNC-STORE` nach Verlust des Dienststands, REPORT gescheitert) | bleibt, nie automatisch gelöscht; `comparison=unattributed`; der Operator kann sie von Hand löschen (README, R5) |
 
 - **PUTs** (Anlegen, Ändern, Markieren, Erledigen) laufen für jeden gültigen Bestand in jeder Runde, unabhängig von
   der Bestätigung (D320). Ein ungültiger Bestand liefert kein Soll; seine Ressourcen bleiben nach L5 unverändert.
@@ -148,33 +170,29 @@ PAUL und Uni-Web als Aufgaben.
   `If-Match`/`If-None-Match`, 412, Liste, die Fälle aus calendar-sync §6.2 (Ausnahme für Aufgaben: §6.4); die Spalte
   „nur nach §7“ verweist jetzt auf L1–L7. **KH4** gilt je Collection: Scheitern > 10 % der Schreib-Requests einer
   Collection (mindestens 3), endet deren Teil der Runde; die andere Collection läuft weiter (Grund: lehnt ein Server
-  `VTODO` ab, soll das den Kalender nicht stoppen).
-- **Warum L7 genügt (CCS-R1):** Eine nicht zuordenbare eigene Ressource gehört entweder zu einem vorhandenen Bestand,
-  aus dem der Termin verschwunden ist, oder zu einem Bestand, den es nicht mehr gibt. Aus einem vorhandenen Bestand
-  verschwindet ein Termin nur in der Löschphase eines Gesamtlaufs mit allem Schutz (B2) oder durch einen Neuaufbau
-  nach Verlust (dann fehlen nur alte Termine, R3). Gefährlich ist nur ein Bestand, der fehlt; L7 wartet daher, solange
-  ein bekannter Bestand fehlt (Beispiel: Dienststand und Bestand A verloren, A durch Ausfall der Quelle nicht neu
-  geschrieben, B bestätigt → A ist über `manifest.courses` bzw. seine Basis bekannt und fehlt → die Ressourcen von A
-  bleiben). Nicht verlangt wird, dass jeder vorhandene Bestand im neuesten Gesamtlauf bestätigt ist: Bestände
-  älterer Semester, die kein Lauf mehr liest (z. B. `timetable-<vorsemester>`), würden das Löschen sonst bis zu ihrer
-  Entfernung aus dem Fenster aufhalten. Rest: R5.
-- **Entfallen:** KH0 (ersetzt durch L1, L3, L6, L7: ohne Gesamtlauf mit bestätigtem Bestand wird nichts gelöscht), KH2
+  `VTODO` ab, soll das den Kalender nicht stoppen). REPORTs zählen nicht als Schreib-Requests.
+- **Warum das genügt (CCS-R1):** Jede eigene Ressource hat damit dauerhaft ihren Bestand, auch ohne Dienststand, und
+  fällt unter L1–L5; gelöscht wird sie nur, wenn ihr eigener Bestand vollständig gelesen und bestätigt ist oder bewusst
+  entfernt wurde. Die Bestätigung eines anderen Bestands (B) reicht nie. Ein teilweise neu aufgebauter Bestand ist nicht
+  bestätigt (§3.1 Bedingung 1). Das frühere Nachrechnen der Namen und die „bekannten Bestände“ aus Runde 1 entfallen.
+- **Entfallen:** KH0 (ersetzt durch L1, L3, L6: ohne Gesamtlauf mit bestätigtem Bestand wird nichts gelöscht), KH2
   (der Sync schützt jeden Bestand mit M, H2, H3; zurückgestellte Termine sind markiert statt verborgen), KH3
   (fehlender Bestand: L2/L4; leerer Bestand oder leeres Soll: nur nach Bestätigung, also nach H3 des Syncs), die
   Bestätigung über einen späteren Exit 0 und der Dienststandteil `deferred` (§7).
-- **Vorrang für das Log:** `invalid` vor `missing` vor `unconfirmed`; eine Zeile `calendar_deletion_deferred` je
-  Collection und Runde, `count` = zurückgehaltene Löschungen.
+- **Vorrang für das Log:** `invalid` vor `missing` vor `unattributed` vor `unconfirmed`; eine Zeile
+  `calendar_deletion_deferred` je Collection und Runde, `count` = zurückgehaltene Löschungen.
 
 ### 4.3 Warum diese Regeln sicher genug sind (Fälle)
 
 | Fall | heute | neu |
 |---|---|---|
-| Szenario 3: A dauerhaft Exit 1, B verliert 6 von 10 | Sync stellt zurück, löscht im nächsten Lauf; Kalender löscht, wenn KH2 nicht greift, sonst nie (kein Exit 0) | Lauf 1: Sync stellt zurück, Kalender markiert die 6. Lauf 2: Sync löscht, B bestätigt → Kalender löscht (L1) |
-| Erstlauf, nur Pilot oder Einzelquelle | KH0: nichts | kein Gesamtlauf → nichts bestätigt → L3, L6, L7: nichts |
-| `state/` ganz verloren (auch `calendar-sync.json`) | KH1 bis zum ersten Lauf; KH0 bis Exit 0; KH2 stellt zurück; Bestätigung nach weiterem Exit 0 | Pilot: nichts; Gesamtlauf 1: alle Bereiche ohne Basis → nichts bestätigt → nichts gelöscht, PUTs übernehmen die noch vorhandenen Termine; Gesamtlauf 2: bestätigt, kein bekannter Bestand fehlt → nicht zuordenbare eigene Ressourcen entfallen (L7) wie heute nach der KH2-Bestätigung (Rest wie calendar-sync R5) |
-| Dienststand und Bestand A verloren, Quelle von A fällt aus, B bestätigt (CCS-R1) | KH3 bzw. KH0 bis Exit 0 | Ressourcen von B: zuordenbar durch Nachrechnen bzw. Soll; Ressourcen von A: nicht zuordenbar, A bekannt (Kurs im Manifest, Basis) und fehlt → L7: bleiben, bis A wieder geschrieben ist |
-| nur `state.json` und Bestände verloren, `calendar-sync.json` da | wie oben | Bestände fehlen → L4; nach Neuaufbau ohne Basis → L3; Gesamtlauf 2 → L1 |
-| ein Bestand ungültig | keine DELETEs in der ganzen Runde, solange er ungültig ist | nur seine Ressourcen bleiben (L5); andere Bestände löschen weiter; Fremdes und nicht Zuordenbares bleibt (L6, L7) |
+| Szenario 3: A dauerhaft Exit 1, B verliert 6 von 10 | Sync stellt zurück, löscht im nächsten Lauf; Kalender löscht, wenn KH2 nicht greift, sonst nie (kein Exit 0) | Lauf 1: Sync stellt zurück, Kalender markiert die 6. Lauf 2: Sync löscht, B bestätigt → Kalender löscht (L1). A ist bestätigt, wenn sein HTML vollständig ist, sonst L3 |
+| Erstlauf, nur Pilot oder Einzelquelle | KH0: nichts | kein Gesamtlauf → nichts bestätigt → L3, L6: nichts |
+| `state/` ganz verloren (auch `calendar-sync.json`) | KH1 bis zum ersten Lauf; KH0 bis Exit 0; KH2 stellt zurück; Bestätigung nach weiterem Exit 0 | Ressourcen per REPORT ihrem Bestand zugeordnet. Pilot: nichts; Gesamtlauf 1: ohne Basen → nichts bestätigt; Gesamtlauf 2: Bestände, die vollständig gelesen sind, bestätigt → deren nicht mehr gelieferte Ressourcen entfallen (L1; nur vergangene, R3); Bestände mit ausfallender Teilquelle → L3; Bestände, die kein Lauf mehr schreibt → L4 |
+| Dienststand und Bestand A verloren, A per Pilot oder bei ausfallender Teilquelle nur teilweise neu aufgebaut, B bestätigt (CCS-R1, Runden 1 und 2) | KH3 bzw. KH0 bis Exit 0 | Ressourcen von A per `X-UPB-SYNC-STORE` A zugeordnet: A fehlt → L4; A teilweise neu → nicht bestätigt (Teilquelle fehlt bzw. keine Basis) → L3; erst wenn ein Gesamtlauf mit Basis A vollständig liest, gilt L1, und dann stehen die künftigen Termine wieder in A |
+| nur `state.json` und Bestände verloren, `calendar-sync.json` da | wie oben | Bestände fehlen → L4; nach Neuaufbau → L3, solange eine Teilquelle fehlt oder keine Basis da ist; danach L1 |
+| ein Bestand ungültig | keine DELETEs in der ganzen Runde, solange er ungültig ist | nur seine Ressourcen bleiben (L5); andere Bestände löschen weiter; Fremdes bleibt (L6) |
+| Altbestand ohne `X-UPB-SYNC-STORE`, Dienststand verloren | KH0/KH2 | L7: bleibt; Operator löscht von Hand (R5) |
 | Bestand von Hand gelöscht | KH3, nach Exit 0 gelöscht | L4: bleibt (Restrisiko R4) |
 | PANDA mit H4, PAUL nicht erreichbar | Exit 1, keine Bestätigung | deren Bestände nicht bestätigt → L3; die anderen löschen |
 | Kurs außerhalb des Fensters gelöscht | `retired_stores` → sofort (D289) | unverändert (L2), auch für seine Aufgaben |
@@ -203,7 +221,8 @@ Eine **Aufgabe** ist markiert, wenn ihr Fälligkeitstermin (§6.1) markiert ist.
   Aufgabe bleiben stehen.
 - `DESCRIPTION`: erste Zeile `CANCELED` (Schreibweise des Nutzers, D312), danach unverändert die übrigen Zeilen.
   Escaping und Faltung wie bisher; der Zeilenumbruch ist `\n` im TEXT-Wert.
-- Sonst ändert sich nichts. Ein unmarkierter Termin ergibt bytegleich den heutigen Body (Golden-Test CC6).
+- Sonst ändert sich nichts. Ein unmarkierter Termin ergibt bytegleich den heutigen Body bis auf die neue Zeile
+  `X-UPB-SYNC-STORE` (§4.1; Golden-Test CC6).
 - Die Markierung ändert `sha256`: Markieren und Entmarkieren ist ein PUT mit `If-Match`, ohne neue Fälle.
 
 ### 5.3 Ablauf
@@ -250,6 +269,7 @@ mit `id` = `activity` zählt; jede andere oder fehlende URL ergibt keine Aufgabe
 |---|---|
 | Ressourcenname, `UID` | `n = sha256("upb-sync-tasks-v1\0" + <key> + "\0" + <cmid>)`, 32 kleine Hexziffern; `<n>.ics`, `UID:<n>@upb-sync`. Stabil, solange Kurs und cmid bleiben (Garantie 6); andere Domäne als Termine, also nie dieselbe UID wie ein Termin |
 | `DTSTAMP`, `LAST-MODIFIED` | Zeitpunkt des PUT (nicht im Inhalts-Hash) |
+| `X-UPB-SYNC-STORE` | Schlüssel des Kursbestands (§4.1, D325) |
 | `DUE` | wie `DTSTART` eines Termins: `;TZID=Europe/Berlin:` bzw. `;VALUE=DATE:` (bei `date` das Ende `end`, inklusiv als Tag der Fälligkeit) |
 | `DTSTART` | Beginn nur, wenn er denselben Werttyp wie `DUE` hat und früher ist (RFC 5545 §3.8.2.3); sonst kein `DTSTART` |
 | `SUMMARY` | `<Kursname>: <Aktivitätsname>` mit dem Namen aus `manifest.activities.<cmid>.name`; fehlt der Eintrag, der `title` des Fälligkeitstermins; ohne Kursname nur dieser Name. Option B (D316): vor dem Beginn mit Präfix `[ab TT.MM.] ` |
@@ -316,7 +336,7 @@ Abweichung von calendar-sync §6.2 nur für die Aufgabenliste:
 - Policy request-policy §2.7: K1 auch auf `<auf>`, K2 auch auf `<auf>` mit festem Body (Anzeigename, nur `VTODO`,
   `calendar-timezone`), K3 auf `<kal>` oder `<auf>`, K4 auf `<kal><32 hex>.ics` oder `<auf><32 hex>.ics` (Body ein
   `VCALENDAR` mit genau einem `VEVENT` bzw. `VTODO`), K5 direktes Kind von `<kal>` oder `<auf>` aus dem letzten K3
-  derselben Collection. Keine neue Methode, kein neuer Header.
+  derselben Collection; dazu K6 (§7, D325) für beide Collections. Kein neuer Header.
 - **Fehler je Collection:** `dav_calendar_invalid` bzw. `dav_calendar_create_failed` für `<auf>` beenden nur den Teil
   der Aufgabenliste (Runde `incomplete`, Backoff wie bisher); der Kalender wird abgeglichen. Netz-, Anmelde- und
   Serverfehler beenden die ganze Runde wie bisher.
@@ -335,10 +355,17 @@ Abweichung von calendar-sync §6.2 nur für die Aufgabenliste:
   `items` und `last_round` bleiben, `deferred` wird verworfen, `tasks` ist `null`; geschrieben wird Version 2. Ältere
   Builds behandeln Version 2 als fehlend (je Termin einmal PUT mit `If-Match`); ein Rückweg ist wegen
   `runs[].stores` ohnehin ausgeschlossen (R7).
+- **K6 (D325, Policy request-policy §2.7):** REPORT `calendar-multiget` auf `<kal>` bzw. `<auf>`, ohne `Depth`, fester
+  Body (`DAV:getetag`, `C:calendar-data`) mit 1–100 `DAV:href`, nur direkte Kinder derselben Collection aus dem
+  letzten K3 mit eigenem Namen, die nicht Soll sind und keinen Dienststandeintrag haben; Antwort 207 höchstens 8 MiB,
+  `<!DOCTYPE`/`<!ENTITY` abgelehnt. Gelesen wird aus `calendar-data` nur die entfaltete Zeile `X-UPB-SYNC-STORE`;
+  der Wert muss `EVENTS_KEY` voll entsprechen, sonst gilt die Ressource als nicht zuordenbar. Der Body wird nie
+  geloggt oder gespeichert, nur sein Inhalts-Hash. Ein K6 mit 4xx oder einem Fehlerstatus je `href` lässt die
+  betroffenen Ressourcen in dieser Runde nicht zuordenbar (L7); Netz- und Serverfehler beenden die Runde wie bisher.
 - `last_round.status` unverändert: `deferred`, wenn Löschungen nach L3–L7 zurückgehalten wurden (ohne Backoff, D149);
   `incomplete` bei L5, KH4, 412, Signal, Netz-, Server- oder Collection-Fehler.
 - **Log:** `calendar_deletion_deferred` (Code unverändert, `warning`) mit `comparison` ∈ `unconfirmed`, `missing`,
-  `invalid`; `kh0`, `kh1a`, `kh2`, `kh3` entfallen. Zeilen der Aufgabenliste tragen `metric` mit Präfix `tasks_`
+  `invalid`, `unattributed`; Kennzahl `items_adopted_by_store` bzw. `tasks_adopted_by_store` (per K6 zugeordnet); `kh0`, `kh1a`, `kh2`, `kh3` entfallen. Zeilen der Aufgabenliste tragen `metric` mit Präfix `tasks_`
   (`tasks_events`, `tasks_created`, `tasks_updated`, `tasks_deleted`, `tasks_unchanged`, `tasks_skipped`,
   `tasks_failed`, `tasks_deferred`, `tasks_kept_by_user`); neu für beide `items_marked` bzw. `tasks_marked` und
   `tasks_completed`. Neue `step`-Werte `tasks_created`, `tasks_adopted` (wie `calendar_created`, `calendar_adopted`).
@@ -352,17 +379,17 @@ Schalter „VTODO abgelehnt“; End-to-End-Harness wie deletion §9 (`services/s
 
 | # | Pflicht | Test (Datei) | Erwartung |
 |---|---|---|---|
-| CC1 | Sync bestätigt je Bestand (D317) | `services/sync/tests/test_deletion.py`, `test_cli.py` | Gesamtlauf: `stores` = entschiedene Bereiche mit Basis; ohne Basis (`first`), entfernter Bestand, gescheiterte Löschung, Schreibproblem der Quelle, gescheitertes State-Speichern → nicht enthalten; Kurs mit unbekanntem Element, ICS vollständig → enthalten; H4 bei PANDA → kein PANDA-Bestand; Abbruch → `stores: []`; Pilot und Einzelquelle → kein Feld |
+| CC1 | Sync bestätigt je Bestand (D317) | `services/sync/tests/test_deletion.py`, `test_cli.py` | Gesamtlauf: `stores` = entschiedene Bereiche mit Basis, deren Teilquellen alle freigegeben sind (Tabelle je Bestandsart); ohne Basis (`first`), fehlende Teilquelle (HTML des Kurses unvollständig, H4, PAUL aus), entfernter Bestand, gescheiterte Löschung, Schreibproblem der Quelle, gescheitertes State-Speichern → nicht enthalten; Kurs mit unbekannter Aktivitätsseite, aber vollständigen Datumszeilen → enthalten; Abbruch → `stores: []`; Pilot und Einzelquelle → kein Feld; **Neuaufbau:** Bestand fehlt, Lauf baut ihn ohne eine Teilquelle neu auf → nicht enthalten, auch im nächsten Gesamtlauf mit Basis nicht, solange die Teilquelle ausfällt |
 | CC2 | Schema `runs[].stores` | `packages/core/tests/storage/test_state.py` | Rundlauf; fehlend = `[]`; bei `partial` abgelehnt; ungültiger Schlüssel, Dublette, > 500 → `ValueError`; State ohne Feld lädt und speichert bytegleich |
-| CC3 | Schnappschuss | `services/calendar-sync/tests/test_snapshot.py` | `confirmed` aus dem neuesten `full`-Eintrag (nicht aus älteren, nicht aus `partial`); `marked` aus `event:`, `course:`, `semester:`; IDs mit Doppelpunkten; unbekannte Bestände ignoriert; Digest ändert sich mit `marked`, `stores`, `submitted`, `finished`, `name`; bekannte Bestände aus `manifest.courses`, `state.health`, `state.deferred` und vorhandenen Dateien, ohne `retired_stores` |
-| CC4 | Regeln L1–L7 (D318) | `test_reconcile.py` | jede Zeile §4.2 positiv und negativ, für beide Collections; PUTs laufen in jeder Zeile; L6 und L7 ohne bestätigten Bestand bzw. mit ungültigem Bestand → bleibt; L7 mit fehlendem bekanntem Bestand → bleibt; Zuordnung durch Nachrechnen ohne Dienststand (Termin mit `unknown`, Aufgabe) → L1–L5 statt L7; Vorrang `invalid` > `missing` > `unconfirmed`; Status `deferred` bzw. `incomplete`; kein Wert `kh*` mehr |
+| CC3 | Schnappschuss | `services/calendar-sync/tests/test_snapshot.py` | `confirmed` aus dem neuesten `full`-Eintrag (nicht aus älteren, nicht aus `partial`); `marked` aus `event:`, `course:`, `semester:`; IDs mit Doppelpunkten; unbekannte Bestände ignoriert; Digest ändert sich mit `marked`, `stores`, `submitted`, `finished`, `name` |
+| CC4 | Regeln L1–L7 (D318, D325) | `test_reconcile.py` | jede Zeile §4.2 positiv und negativ, für beide Collections; PUTs laufen in jeder Zeile; L6 ohne bestätigten Bestand bzw. mit ungültigem Bestand → bleibt; L7 → nie DELETE; Zuordnung über Dienststand vor Eigenschaft; Vorrang `invalid` > `missing` > `unattributed` > `unconfirmed`; Status `deferred` bzw. `incomplete`; kein Wert `kh*` mehr |
 | CC5 | Szenario 3 (Reconcile) | `test_reconcile.py` | `runs` nur mit Exit 1, neuester `full` mit `stores` = [B] → 6 DELETEs für B; Ressourcen von A außerhalb des Solls bleiben, wenn A nicht bestätigt ist; 60 % eigene Löschungen → kein Zurückstellen mehr |
 | CC6 | Markierung im Body (D312) | `test_ical.py` | `STATUS:CANCELLED` genau einmal, auch bei `binding: false` und bei erledigter Aufgabe; `DESCRIPTION` beginnt mit `CANCELED\n`; Escaping, Faltung, CRLF; deterministisch; `sha256` markiert ≠ unmarkiert; unmarkierter Termin bytegleich zum Golden-Body vor dem Paket |
 | CC7 | Lebenslauf der Markierung (D311, D319) | `test_service.py` | zurückgestellt → genau ein PUT mit `If-Match`, markiert; Runde ohne Änderung → kein Schreib-Request; bestätigt → DELETE; Termin wieder da → PUT ohne Markierung; `course:<n>` → alle Termine und Aufgaben von `course-<n>` markiert, `semester:<sem>` → beide Bestände; danach `retired_stores` → DELETE (L2) |
 | CC8 | Fehlender Bestand | `test_reconcile.py`, `test_service.py` | nicht in `retired_stores` → 0 DELETE, `comparison=missing`, Status `deferred`, kein Backoff; in `retired_stores` → DELETE ohne Bestätigung (DEL18 bleibt grün) |
 | CC9 | Ungültiger Bestand | `test_reconcile.py`, `test_service.py` | seine Ressourcen ohne PUT und DELETE; anderer bestätigter Bestand löscht; Fremdes und nicht Zuordenbares bleibt; Status `incomplete`, `comparison=invalid` |
-| CC10 | Fremdes, nicht Zuordenbares, `state/` verloren | `test_service.py` | Kalender mit 40 eigenen und 1 fremden Ressource, `state/` leer: Pilot (Exit 0) → 0 DELETE; Gesamtlauf 1 ohne Basen → 0 DELETE, PUTs übernehmen vorhandene; Gesamtlauf 2 → fremde und nicht mehr gelieferte eigene gelöscht. **Gemischter Verlust (CCS-R1):** Ressourcen von A und B, `calendar-sync.json` und `state/events/course-A.json` verloren, Quelle von A fällt aus (A bleibt in `manifest.courses` und `state.health`), B bestätigt → 0 DELETE für Ressourcen von A (`comparison=missing`), Ressourcen von B nach L1; A wieder geschrieben und bestätigt → nicht mehr gelieferte von A gelöscht; ebenso für die Aufgabenliste |
-| CC11 | Nur `state.json` und Bestände verloren | `test_service.py` | `calendar-sync.json` bleibt: L4 bis zum Neuaufbau, L3 nach Gesamtlauf 1, L1 nach Gesamtlauf 2. Gemischt: Bestand A verloren, `calendar-sync.json` da, B bestätigt → Ressourcen von A nach L4 (bleiben), von B nach L1 |
+| CC10 | `state/` verloren, Zuordnung über `X-UPB-SYNC-STORE` (CCS-R1) | `test_service.py` | Kalender mit 40 eigenen Ressourcen aus A und B und 1 fremden, `state/` samt `calendar-sync.json` leer: Runde → K6 ordnet alle eigenen zu (je 100 `href` ein REPORT), `items` gemerkt, zweite Runde ohne K6; Pilot (Exit 0) → 0 DELETE; Gesamtlauf 1 ohne Basen → 0 DELETE, fremde bleibt. **Übergang je Bestand, für beide Collections:** A fehlt → L4; A per Pilot bzw. bei ausfallender Teilquelle teilweise neu, künftiger Termin X der ausgefallenen Teilquelle fehlt in A → X bleibt (L3), auch wenn B bestätigt ist und ein Gesamtlauf mit Basis folgt; Teilquelle wieder gelesen, A bestätigt → X ist wieder Soll (kein DELETE), nur nicht mehr gelieferte vergangene Termine gelöscht (L1); fremde nach dem ersten bestätigten Bestand gelöscht (L6) |
+| CC11 | Nur `state.json` und Bestände verloren | `test_service.py` | `calendar-sync.json` bleibt, kein K6: L4 bis zum Neuaufbau, L3 nach Gesamtlauf 1 und solange eine Teilquelle fehlt, L1 erst nach vollständigem Gesamtlauf mit Basis. Gemischt: Bestand A verloren, B bestätigt → Ressourcen von A nach L4, von B nach L1 |
 | CC12 | Dienststand Version 2 | `packages/core/tests/storage/test_calendar_state.py`, `test_service.py` | Schema §7; Version 1 mit `deferred` (`kh2`, `kh3`) gelesen, `items` bleiben (kein Neu-PUT nach dem Update), als Version 2 geschrieben; unbekanntes Feld → fehlend |
 | CC13 | Log | `test_service.py`, `tests/test_contract_docs.py` | `calendar_deletion_deferred` mit `unconfirmed`/`missing`/`invalid` je Collection; Kennzahlen §7; nur Positivliste; spec §7.3 gleich dem Code (EC4) |
 | CC14 | Ende zu Ende (Szenario 3) | `services/sync/tests/test_calendar_confirmation.py` (neu) | echter Sync mit Mock-Quellen, Kurs A mit unbekannter Aktivitätsseite (Exit 1), Kurs B verliert 6 von 10: Runde nach Lauf 1 → 6 markiert, 0 DELETE; nach Lauf 2 (wieder Exit 1) → 6 DELETE, A unverändert; Variante: Termine kommen in Lauf 2 zurück → Markierung weg, 0 DELETE |
@@ -376,6 +403,8 @@ Schalter „VTODO abgelehnt“; End-to-End-Harness wie deletion §9 (`services/s
 | CC22 | Beginn Option B (D316) | `test_tasks.py`, `test_service.py` | vor dem Beginn Präfix `[ab TT.MM.] `; Uhr über den Beginn gestellt → Digest ändert sich, nächster Takt → genau ein PUT ohne Präfix; danach kein weiterer PUT |
 | CC23 | Collection und Policy (D324) | `test_dav.py`, `net/test_policy_dav.py` | `<auf>` 404 → genau ein MKCALENDAR mit nur `VTODO` und Anzeigename; vorhanden mit `VTODO` → übernommen; nur `VEVENT` → `dav_calendar_invalid`, Kalender trotzdem abgeglichen; K1–K5 auf `<auf>` positiv, andere Pfade, `<home>` selbst, Kind einer anderen Collection → abgelehnt, Δ0 |
 | CC24 | KH4 je Collection | `test_service.py` | Server lehnt jeden `VTODO`-PUT ab → Teil Aufgabenliste endet nach KH4, Kalender schreibt und löscht weiter |
+| CC25 | Altbestand ohne Eigenschaft (D325) | `test_service.py`, `test_reconcile.py` | Ressource mit eigenem Namen ohne `X-UPB-SYNC-STORE` (Body eines Builds vor dem Paket), Dienststand verloren, nicht Soll → K6 liefert keine Eigenschaft → L7, nie DELETE, `comparison=unattributed`, über drei Runden; mit Dienststand (Version 1 gelesen) → nach `items` zugeordnet, L1–L5; Soll-Ressource ohne Eigenschaft → einmal PUT mit `If-Match`, danach mit Eigenschaft und kein weiterer PUT; ungültiger Wert (`course-0`, Text) → L7 |
+| CC26 | K6 und Eigenschaft (D325) | `test_ical.py`, `test_dav.py`, `net/test_policy_dav.py` | jeder Body (Termin, Aufgabe) mit genau einer Zeile `X-UPB-SYNC-STORE:<schlüssel>`, gefaltet nach RFC 5545; K6 nur auf `<kal>`/`<auf>`, ohne `Depth`, 1–100 `href` aus dem letzten K3 derselben Collection, nur eigene Namen ohne Dienststandeintrag; mehr als 100, fremdes `href`, andere Collection, `Depth` gesetzt, Methode auf ein Kind → abgelehnt, Δ0; 207 mit Fehlerstatus je `href` → nur diese L7; DOCTYPE → abgelehnt; `calendar-data` erscheint in keinem Log und keinem `state/` |
 
 ## 9. Fehlerinjektion
 
@@ -403,6 +432,7 @@ erledigen und markieren, DELETE in beiden Collections) und vor dem Speichern von
 | KK3 | nach DELETE | Ressource fehlt; `items`-Eintrag entfällt (Fall „nein/nein/Eintrag“); Collection = Referenz |
 | KK4 | während des Speicherns von `calendar-sync.json` | atomar: alter oder neuer Stand; beide Collections = Referenz |
 | KK5 | zwischen Kalender- und Aufgabenteil | Kalender fertig, Aufgabenliste alt; nächste Runde gleicht sie ab |
+| KK6 | nach K6, vor dem Speichern der Zuordnung | nächste Runde liest per K6 erneut; Ergebnis = Referenz |
 
 Für jede Zeile: kein DELETE ohne `If-Match`, keine Ressource gelöscht, die die Referenz behält, kein Häkchen des
 Nutzers überschrieben, das die Referenz behält.
@@ -418,6 +448,8 @@ Nutzers überschrieben, das die Referenz behält.
 | KF5 | > 10 % Schreibfehler einer Collection (mindestens 3) | KH4: deren Teil endet; die andere läuft (CC24) |
 | KF6 | `state.json` mit ungültigem `stores` oder `submitted` | strenger Reader → KH1, keine Runde (der Sync schreibt nie so) |
 | KF7 | MKCALENDAR auf `<auf>` scheitert | `dav_calendar_create_failed`, Aufgabenteil `incomplete`, Kalender abgeglichen |
+| KF8 | K6 mit 4xx, Fehlerstatus je `href`, ungültigem `calendar-data` oder Eigenschaft mit falschem Wert | betroffene Ressourcen L7 in dieser Runde, nie DELETE; nächste Runde versucht erneut |
+| KF9 | K6 mit 5xx, Netzfehler oder > 8 MiB | Runde endet `incomplete`, Backoff; kein DELETE eines nicht zugeordneten Namens |
 
 ## 10. Docker-Abnahme (durch einen Subagenten, Abnahme durch den Root)
 
@@ -442,7 +474,11 @@ synthetische `.env`, kein Uni-Verkehr). Seed per `compose run` bei gestopptem `c
    geändert → überschrieben.
 8. H6 Option B: Beginn in der Zukunft → `[ab TT.MM.] ` im Titel; Beginn in der Vergangenheit → ohne Präfix.
 9. H7 Zweiter Start ohne Änderung → nur K1 und K3 (je Collection).
-10. G (unverändert): read-only, nicht-root, keine Werte aus der Umgebung in Logs und `state/`.
+10. H8 Dienststand verloren: `calendar-sync.json` gelöscht, Bestand `general-WS2026-27` gelöscht ohne `retired_stores`
+    → K6 im Log, Ressource dieses Bestands bleibt (`missing`), Ressourcen von `course-72243` nach `items` gemerkt;
+    zweiter Start → kein K6. Eine von Hand ohne `X-UPB-SYNC-STORE` angelegte Ressource mit eigenem Namensmuster →
+    bleibt (`unattributed`).
+11. G (unverändert): read-only, nicht-root, keine Werte aus der Umgebung in Logs und `state/`.
 
 Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, wenn alle Punkte grün sind.
 
@@ -456,9 +492,9 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 | 3 | `feat(panda): remember when the own submission was submitted` (CC19 Sync-Teil, KS5) | `uv run pytest services/sync/tests packages/core/tests/storage -q` grün |
 | 4 | `feat(calendar-sync): mark deferred events as cancelled` (CC6) | `test_ical.py` grün |
 | 5 | `feat(calendar-sync): read confirmed stores, markers, activities and reviews` (CC3) | `test_snapshot.py` grün |
-| 6 | `feat(calendar-sync)!: delete per confirmed store instead of after exit 0` (CC4, CC5, CC7–CC12, CC17) | `uv run pytest services/calendar-sync/tests packages/core/tests/storage -q` grün |
-| 7 | `feat(net): allow the task list as a second DAV collection` (CC23 Policy) | `uv run pytest services/calendar-sync/tests packages/core/tests/net -q` grün |
-| 8 | `feat(calendar-sync): mirror assignments, tests and workshops as tasks` (CC18–CC24) | `uv run pytest services/calendar-sync/tests -q` grün |
+| 6 | `feat(calendar-sync)!: delete per confirmed store instead of after exit 0, map own resources by X-UPB-SYNC-STORE` (CC4, CC5, CC7–CC12, CC17, CC25) | `uv run pytest services/calendar-sync/tests packages/core/tests/storage -q` grün |
+| 7 | `feat(net): allow the task list as a second DAV collection and the multiget REPORT K6` (CC23, CC26 Policy) | `uv run pytest services/calendar-sync/tests packages/core/tests/net -q` grün |
+| 8 | `feat(calendar-sync): mirror assignments, tests and workshops as tasks` (CC18–CC24, CC26) | `uv run pytest services/calendar-sync/tests -q` grün |
 | 9 | `feat(calendar-sync): log withheld deletions, markers and tasks` (CC13); spec §7.3 Nachtrag gegen Code | `uv run pytest services/calendar-sync/tests tests/test_contract_docs.py -q` grün |
 | 10 | `test(sync): calendar confirmation end to end and kill matrices` (CC14–CC16) | `uv run pytest services/sync/tests services/calendar-sync/tests -q` grün |
 | 11 | `docs: describe confirmation, the cancelled marker and the task list` (README Kalender: Bestätigung je Bestand, Markierung, Aufgabenliste lesend und schreibend freigeben, damit Häkchen möglich sind) | Referenzsuche `kh0`, `KH0–KH3` in README → keine Treffer |
@@ -473,7 +509,8 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 | R2 | Der Kalender prüft Einbrüche nicht mehr selbst (KH2 entfällt): ein Fehler in den Schutzregeln des Syncs wirkt direkt | M, H2, H3 sind je Bestand getestet (deletion DEL11, DEL12); CC5, CC14; Nutzer: synchronisieren, nicht klug sein (D311) |
 | R3 | Nach Verlust von `state/` fehlen alte Termine im neu aufgebauten Bestand und entfallen im zweiten Gesamtlauf auch im Kalender | wie calendar-sync R5 (heute nach der KH2-Bestätigung); der erste Gesamtlauf löscht nichts (CC10) |
 | R4 | Ein Bestand fehlt ohne `retired_stores` (von Hand gelöscht; Kill im Semesterteil ohne Basis, D308): seine Termine bleiben dauerhaft | Warnung `comparison=missing` je Netzrunde; der Sync trägt jede eigene Bestandslöschung in `retired_stores` ein (D289), die Kill-Matrix der Löschung leitet sie nach (K6) |
-| R5 | Nach Verlust von ganz `state/` kennt der Sync einen Kurs, dessen Quelle seither dauerhaft ausfällt, nicht mehr (kein Manifest-Eintrag, keine Basis); L7 löscht dessen alte Ressourcen nach dem zweiten Gesamtlauf. Nach Verlust nur von `calendar-sync.json` bleibt jede Ressource eines fehlenden bekannten Bestands stehen (CCS-R1) | die künftigen Termine kommen mit dem nächsten erfolgreichen Lesen als PUT zurück, vergangene entfallen nach R3 ohnehin; ein vollständiger Schutz bräuchte den Bestandsschlüssel im Ressourcennamen (D318 Option D, verworfen: einmalige Neuanlage aller Ressourcen) |
+| R5 | Nicht zuordenbare eigene Ressourcen (Altbestand ohne `X-UPB-SYNC-STORE`, wenn der Dienststand verloren geht, bevor sie gelöscht sind) bleiben dauerhaft (L7). Nach Verlust von ganz `state/` (auch `retired_stores`) bleiben ebenso die Ressourcen von Beständen, die kein Lauf mehr schreibt (L4), z. B. eines Kurses außerhalb des Fensters | Warnung `comparison=unattributed` bzw. `missing` je Netzrunde; der Operator löscht sie von Hand im Kalenderprogramm oder auf dem Server (README); der Altbestand entsteht nur aus Ressourcen, die beim Update nicht mehr Soll waren, und verschwindet, sobald der Dienststand sie zuordnet und ihr Bestand bestätigt ist |
+| R5a | Erste Runde nach dem Update schreibt jede Soll-Ressource einmal neu (neue Zeile `X-UPB-SYNC-STORE`); Häkchen in der Aufgabenliste werden dabei einmal überschrieben | einmalig je Ressource ein PUT mit `If-Match`; README-Hinweis |
 | R6 | `runs` wird größer | ca. 15 Schlüssel je Gesamtlauf, höchstens 100 Einträge, unter 50 KiB; Grenze 500 je Eintrag |
 | R7 | Ältere Builds lehnen einen State mit `runs[].stores` oder `submitted` ab | wie `retired_stores` (D289, D85): kein Downgrade; Images von Sync und Kalender stammen aus demselben Commit |
 | R8 | aCalendar+ zeigt bei Aufgaben nur die Fälligkeit (Angabe des Nutzers über den Root) | Beginn zusätzlich in der Beschreibung (A) und vor dem Beginn im Titel (B, D316); Live-Prüfung L-CC2 |
@@ -485,7 +522,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 
 ## 13. Definition of Done
 
-- `uv run pytest -q` grün ohne Netz; jede Zeile CC1–CC24 hat einen Test, jede Zeile aus §9 ist abgedeckt.
+- `uv run pytest -q` grün ohne Netz; jede Zeile CC1–CC26 hat einen Test, jede Zeile aus §9 ist abgedeckt.
 - `rename_to_english.py check` und `check-contracts` je 0 Befunde; `tests/test_contract_docs.py` grün (spec §7.3
   Nachtrag gleich dem Code).
 - Docker-Abnahme §10 bestanden (Bericht nur „gleich“/Exit-Codes/Zahlen), durch einen Subagenten, vom Root abgenommen.
@@ -503,7 +540,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 ## 14. Annahmen und offene Fragen
 
 - Entschieden (Nutzer 2026-11-07): D310–D315.
-- Provisorisch — Annahme des Root, nachträglich zu bestätigen: D317, D318, D321, D323, D324.
+- Provisorisch — Annahme des Root, nachträglich zu bestätigen: D317, D318, D321, D323, D324, D325.
 - Provisorisch mit Empfehlung, Nutzer gefragt 2026-11-07 (Tabelle „Offene Fragen“ in decisions.md):
   - **Beginn (D316):** A, A+B oder A+C; Empfehlung und Entwurf A+B.
   - **F-CC1:** Änderungen und neue Termine eines nicht bestätigten Bestands sofort (D320, Empfehlung) oder erst nach
