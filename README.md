@@ -659,7 +659,10 @@ Datei liegen, löscht der nächste Sync zu Beginn unter der Ablagesperre die reg
 (`step=temp_cleanup` mit `count`); einen Ordner oder Symlink dort fasst er nicht an und folgt keinem Symlink. Die Inhalte
 lädt der Sync bei Bedarf einfach neu. Eine eigene Datei mit genau so einem Namen hat keinen Eintrag und bleibt. Nur wenn
 nach einem Abbruch zufällig eine Datei des Nutzers genau an einem eingetragenen, zufällig gewählten Temp-Pfad liegt, wird
-sie mit gelöscht; dieses Restrisiko hat der Nutzer angenommen (D159 (7)).
+sie mit gelöscht; dieses Restrisiko hat der Nutzer angenommen (D159 (7)). Ebenso löscht der Sync zu Beginn unter der
+Ablagesperre jede reguläre `state/parts/<16 Hex>.part`, die weder ein Eintrag in `parts` noch ein offener
+Kodierauftrag nennt, etwa nach einem harten Abbruch des Kodierdienstes zwischen seinem State-Commit und dem Löschen der
+Rohdatei (`step=part_cleanup` mit `count`); ist `state.json` nicht lesbar, bleibt alles liegen.
 
 **Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
 (neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester) oder wechselt eine Einzeldatei die Form, schreibt er vor

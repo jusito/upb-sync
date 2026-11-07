@@ -405,6 +405,37 @@ def test_journaled_leftover_is_deleted_beside_a_user_look_alike_d159_7(storage, 
     assert line["count"] == 1
 
 
+def test_part_leftovers_go_only_without_a_reference_kb2(storage, root, tmp_path, log):
+    """Plan known-bugs: a regular `<16 hex>.part` below state/parts/ without a reference goes; a referenced one, other
+    names, a folder and a symlink stay, and no symlink is followed."""
+    folder = root / "state" / "parts"
+    folder.mkdir()
+    keep = ["fedcba9876543210.part", "rest.part", "0123456789abcdef.part.x", "0123456789ABCDEF.part"]
+    for name in ["0123456789abcdef.part", *keep]:
+        (folder / name).write_bytes(b"roh")
+    (folder / "1111111111111111.part").mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"Ziel")
+    (folder / "2222222222222222.part").symlink_to(outside)
+    assert storage.remove_part_leftovers({"fedcba9876543210"}) == 1
+    assert sorted(p.name for p in folder.iterdir()) == sorted([*keep, "1111111111111111.part", "2222222222222222.part"])
+    assert outside.read_bytes() == b"Ziel"
+    assert storage.remove_part_leftovers({"fedcba9876543210"}) == 0
+    log.close()
+    (line,) = _lines(next((root / "logs").glob("*.log")), "part_cleanup")
+    assert line["count"] == 1
+
+
+def test_part_leftovers_without_folder_or_through_a_symlink_kb2(storage, root, tmp_path):
+    assert storage.remove_part_leftovers(set()) == 0
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "0123456789abcdef.part").write_bytes(b"roh")
+    (root / "state" / "parts").symlink_to(elsewhere)
+    assert storage.remove_part_leftovers(set()) == 0
+    assert (elsewhere / "0123456789abcdef.part").read_bytes() == b"roh"
+
+
 def test_user_file_at_exactly_a_journaled_path_is_deleted_accepted_residual_d159_7(storage, root, monkeypatch):
     """The residual the user accepted (D159 (7), 2026-11-06): after a crash, a file created at exactly a journaled
     random temp path is deleted with the leftover, even when the file system reuses the inode."""

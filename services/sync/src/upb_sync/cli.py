@@ -252,6 +252,13 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     # with the count); every writer to data/ holds the storage lock (the sync the whole run, the encoding service its
     # takeover), so none belongs to a living writer.
     Storage(root, register, log).remove_temp_leftovers()
+    # Plan known-bugs: raw files below state/parts/ that no state entry references (a kill in the encoding service
+    # between its state commit and the unlink) go under the same lock; every writer of state.parts and state/parts/
+    # holds it. Without a readable state.json nothing counts as unreferenced.
+    try:
+        state.remove_unreferenced_parts(Storage(root, register, log))
+    except (OSError, ValueError):
+        pass
 
     credentials = None
     if any(q.needs_credentials for q in sources):

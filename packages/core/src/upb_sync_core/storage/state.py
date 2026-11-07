@@ -284,6 +284,13 @@ def record_run(storage: Storage, *, exit_code: int, scope: str, time: str | None
     save(storage, state)
 
 
+def remove_unreferenced_parts(storage: Storage) -> int:
+    """Raw files that neither `parts` nor the input of an open job references (plan known-bugs); under the storage
+    lock."""
+    state = load(storage)
+    return storage.remove_part_leftovers({*state.parts, *(e for a in state.encoding_jobs.values() for e in a["inputs"])})
+
+
 # Service state state/encoding-service.json: written only by the encoding service, read by the sync (plan §4.3).
 
 _SERVICE_FIELDS = frozenset({"version", "epoch", "next_number", "heartbeat", "attempt", "failures",
