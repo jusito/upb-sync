@@ -8,6 +8,8 @@ import stat
 import sys
 from pathlib import Path
 
+from upb_sync_core.output.log import install_guards
+
 DESCRIPTION = 'Initialize fresh, empty data volumes for the non-root runtime.'
 EPILOG = '''\
 Environment:
@@ -46,6 +48,7 @@ def initialize(path, uid, gid):
 
 
 def main(argv=None):
+    install_guards()  # plan operator-config §6.3 (D176); no console file (§6.2)
     parser = _Parser(description=DESCRIPTION, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--uid', type=_id, required=True)
     parser.add_argument('--gid', type=_id, required=True)

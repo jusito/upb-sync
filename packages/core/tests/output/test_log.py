@@ -111,7 +111,7 @@ def test_library_logging_is_tamed(tmp_path, register, stderr):
     content = next(tmp_path.iterdir()).read_text(encoding="utf-8")
     assert secret not in content
     lines = _lines(next(tmp_path.iterdir()))
-    assert {z["location"] for z in lines} == {"httpx:log", "httpcore.connection:log"}
+    assert {z["location"] for z in lines} == {"httpx:log", "httpcore:log"}  # first segment only (OC-R4)
     assert all(z["error"] == ErrorCode.LIBRARY_LOG for z in lines)
 
 
@@ -137,14 +137,14 @@ def test_error_channels_log_only_class_and_location(tmp_path, register, stderr):
     assert secret not in content
     lines = _lines(next(tmp_path.iterdir()))
     assert lines[0]["error"] == ErrorCode.INTERNAL_ERROR
-    assert lines[0]["location"].endswith(":test_error_channels_log_only_class_and_location")
+    assert lines[0]["location"] == "other:exception"  # a test module is no own source (OC-R4)
     assert lines[1]["error"] == ErrorCode.PYTHON_WARNING
     assert lines[1]["location"] == "builtins:UserWarning"
 
 
 def test_contract_names_ec7(tmp_path, register, stderr):
     """Plan english-contracts EC7: field names, levels, compact line, strict mode, fallbacks."""
-    from upb_sync_core.output.errors import UNKNOWN
+    from upb_sync_core.output.errors import OTHER_EXCEPTION
 
     log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
     log.event(level="error", error=ErrorCode.INVALID_CALL)
@@ -160,7 +160,7 @@ def test_contract_names_ec7(tmp_path, register, stderr):
     assert all(set(z) <= allowed for z in lines)
     assert [z["level"] for z in lines] == ["error", "warning", "info"]
     assert stderr.getvalue().splitlines()[0] == "[upb-sync][ERROR] error=invalid_call"
-    assert UNKNOWN == "unknown:unknown"
+    assert OTHER_EXCEPTION == "other:exception"  # the fallback since plan operator-config §6.3 (was unknown:unknown)
     with pytest.raises(LogFieldInadmissible) as info:
         Log.only_stderr(register, strict=True, stderr=io.StringIO()).event(unbekannt=1)
     assert info.value.args == ("unknown",)
@@ -235,3 +235,100 @@ def test_user_decisions_values_fit_the_allowlist():
     for value in ("review_files", "temp_cleanup", "encoding_work_foreign"):
         assert CHECKER["step"](value), value
     assert CHECKER["metric"]("reviews_unchanged")
+
+
+
+# OC15 part (plan operator-config §6.3; D176, OC-R1): guards from the first line of every entry point.
+
+@pytest.fixture
+def guarded(capsys):
+    """install_guards, and afterwards every channel and the root logger as before."""
+    root = logging.getLogger()
+    old = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.lastResort,
+           list(root.handlers), root.level)
+    logmod.install_guards()
+    yield capsys
+    (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.lastResort,
+     handlers, level) = old
+    for h in list(root.handlers):
+        root.removeHandler(h)
+    for h in handlers:
+        root.addHandler(h)
+    root.setLevel(level)
+
+
+def _err(capsys):
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    return captured.err.splitlines()
+
+
+def test_guards_write_only_fixed_lines(guarded):
+    import httpx
+    secret = "SYNTHETIC-" + secrets.token_hex(10)
+    try:
+        raise ValueError(secret)
+    except ValueError:
+        sys.excepthook(*sys.exc_info())
+    try:
+        raise RuntimeError(secret)
+    except RuntimeError as exc:
+        threading.excepthook(threading.ExceptHookArgs((RuntimeError, exc, exc.__traceback__, None)))
+        request = httpx.Request("GET", f"https://panda.uni-paderborn.de/x?sesskey={secret}")
+        sys.unraisablehook(type("Args", (), {"exc_type": RuntimeError, "exc_value": exc,
+                                             "exc_traceback": exc.__traceback__, "err_msg": secret,
+                                             "object": request})())
+    warnings.showwarning(f"warnung {secret}", UserWarning, f"/tmp/{secret}.py", 1)
+    lines = _err(guarded)
+    assert lines == ["[upb-sync][ERROR] error=internal_error location=other:exception"] * 3 + [
+        "[upb-sync][WARN] error=python_warning location=builtins:UserWarning"]
+
+
+def test_guards_take_logging_without_a_handler_and_last_resort(guarded):
+    secret = "SYNTHETIC-" + secrets.token_hex(10)
+    root = logging.getLogger()
+    logmod.install_guards()  # again: pytest adds its capture handlers after the fixture
+    assert logging.lastResort is None and [type(h) for h in root.handlers] == [logmod._GuardHandler]
+    logging.warning("root %s", secret)
+    logging.getLogger("httpx").error("token " + secret)
+    logging.getLogger(f"httpx.{secret}").warning("x")
+    logging.getLogger(secret).warning("x")
+    try:
+        raise ValueError(secret)
+    except ValueError:
+        logging.getLogger("yt_dlp").exception("y %s", secret)
+    assert [type(h) for h in root.handlers] == [logmod._GuardHandler]  # basicConfig did not add a handler
+    assert _err(guarded) == [
+        "[upb-sync][WARN] error=library_log location=root:log",
+        "[upb-sync][ERROR] error=library_log location=httpx:log",
+        "[upb-sync][WARN] error=library_log location=httpx:log",
+        "[upb-sync][WARN] error=library_log location=other:log",
+        "[upb-sync][ERROR] error=library_log location=yt_dlp:log"]
+
+
+def test_tame_and_untame_keep_the_guard(guarded, tmp_path, register, stderr):
+    root = logging.getLogger()
+    logmod.install_guards()
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    try:
+        logmod.tame_libraries(log)
+        assert [type(h) for h in root.handlers] == [logmod._DiscardingHandler]
+        logging.getLogger("httpx").warning("im Lauf")
+    finally:
+        logmod.untame_libraries()
+        log.close()
+    assert [type(h) for h in root.handlers] == [logmod._GuardHandler] and logging.lastResort is None
+    logging.getLogger("httpx").warning("nach dem Lauf")
+    assert _err(guarded) == ["[upb-sync][WARN] error=library_log location=httpx:log"]
+    assert [z["location"] for z in _lines(next(tmp_path.iterdir()))] == ["httpx:log"]
+
+
+def test_run_channels_return_to_the_guards(guarded, tmp_path, register, stderr):
+    guards = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning)
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    old = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning)
+    logmod.install_error_channels(log)
+    assert sys.unraisablehook is logmod._unraisablehook
+    (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning) = old
+    log.close()
+    assert (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning) == guards

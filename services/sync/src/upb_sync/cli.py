@@ -19,7 +19,7 @@ from upb_sync_core.storage import lock, migration, state
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, Storage
 from upb_sync.sources.panda.writing import recover_placement
 from upb_sync_core.output.errors import ErrorCode, location_of
-from upb_sync_core.output.log import Log, untame_libraries, install_error_channels, tame_libraries
+from upb_sync_core.output.log import Log, install_error_channels, install_guards, tame_libraries, untame_libraries
 from upb_sync_core.output.pilot_report import log_areas
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.secret.credentials import DEFAULT_PATH, CredentialsMissing
@@ -102,6 +102,7 @@ def _log_aborted(log: Log, aborted: RunAborted) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    install_guards()  # plan operator-config §6.3: every channel checked from the first line (D176)
     old_handlers = {}
     try:
         # As the very first step, before the directory check and the lock wait (plan ops-diagnostics §4.6);
@@ -168,7 +169,7 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
         )
         return EXIT_ERROR
 
-    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    old_channels = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning)
     areas: list[Area] = []
     try:
         install_error_channels(log)
@@ -185,7 +186,7 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
     finally:
         _ignore_signals()  # final cleanup like the end section: a signal here keeps the computed code
         untame_libraries()
-        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning = old_channels
         log.close()
 
 

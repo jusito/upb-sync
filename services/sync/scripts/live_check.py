@@ -11,7 +11,7 @@ from pathlib import Path
 
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.pilot_report import evaluate
-from upb_sync_core.output.log import new_run_id
+from upb_sync_core.output.log import install_guards, new_run_id
 
 
 class _CallError(Exception):
@@ -89,6 +89,7 @@ def _source_run(arguments, root, run):
 
 
 def main(argv=None):
+    install_guards()  # plan operator-config §6.3 (D176)
     try:
         a = _parser().parse_args(argv)
         if (a.source == 'panda') != (a.course is not None):

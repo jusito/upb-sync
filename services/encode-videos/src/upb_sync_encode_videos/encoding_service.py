@@ -25,7 +25,7 @@ from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import Storage, PathInvalid
 from upb_sync_core.storage.state import SOURCE_CONTENT_PATH, FileEntry, is_data_path, timestamp
 from upb_sync_core.output.errors import ErrorCode, location_of
-from upb_sync_core.output.log import Log, untame_libraries, install_error_channels, tame_libraries
+from upb_sync_core.output.log import Log, install_error_channels, install_guards, tame_libraries, untame_libraries
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.media.download import read, sha256
 from upb_sync_core.media.encoding import source_content
@@ -605,6 +605,7 @@ def _state_ready(root: Path, message: Log) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     """`encode-videos` without arguments; start errors end with 4 before the log is opened, only on stderr."""
+    install_guards()  # plan operator-config §6.3 (D176)
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
@@ -628,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
         message.event(level="error", error=ErrorCode.INTERNAL_ERROR, location="upb_sync_encode_videos.encoding_service:main")
         return EXIT_ERROR
     service = Service(root, log, settings=settings)
-    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    old_channels = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning)
     old_signals = {s: signal.signal(s, lambda number, frame: service.stop.set())
                     for s in (signal.SIGTERM, signal.SIGINT)}
     try:
@@ -646,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     finally:
         untame_libraries()
-        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning = old_channels
         for s, handler in old_signals.items():
             signal.signal(s, handler)
         log.close()

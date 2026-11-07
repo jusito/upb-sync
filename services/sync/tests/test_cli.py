@@ -119,7 +119,8 @@ def test_exception_exit_1_only_class_and_location(root, monkeypatch, capsys):
     assert cli.main(["--source", "uni-web"]) == 1
     content = next((root / "logs").iterdir()).read_text(encoding="utf-8")
     assert secret not in content and secret not in capsys.readouterr().err
-    assert any(z.get("error") == ErrorCode.INTERNAL_ERROR and z["location"].endswith(":raises") for z in _log(root))
+    # a test function is no own source: only the fixed location leaves (plan operator-config §6.3, OC-R4)
+    assert any(z.get("error") == ErrorCode.INTERNAL_ERROR and z.get("location") == "other:exception" for z in _log(root))
 
 
 @pytest.mark.parametrize(

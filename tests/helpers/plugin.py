@@ -59,6 +59,28 @@ def signal_handlers():
 
 
 @pytest.fixture(autouse=True)
+def python_channels():
+    """Entry points install guards for the whole process (plan operator-config §6.3) and a console mirror (§6.2);
+    in-process tests get the channels, the root logger and no mirror back."""
+    import logging
+    import sys
+    import threading
+    import warnings
+
+    root = logging.getLogger()
+    before = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.lastResort,
+              list(root.handlers), root.level)
+    yield
+    (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning, logging.lastResort,
+     handlers, level) = before
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    for handler in handlers:
+        root.addHandler(handler)
+    root.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
 def net_block(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _blocked_connect_ex)
