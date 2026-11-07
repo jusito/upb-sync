@@ -882,6 +882,7 @@ class ActivityText:
 
 
 _DESCRIPTION = '\n## Beschreibung\n\n'
+_NOTE = '\n## Hinweis\n\n'
 
 
 def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
@@ -1152,13 +1153,15 @@ def write_activity_texts(u, state, texts, events) -> None:
             if item.get('cmid') is not None and (key.startswith('item-') or item['cmid'] not in items):
                 items[item['cmid']] = item
     for t in texts:
-        description = t.description
+        description, note = t.description, t.note
         if t.keep_description and t.path.is_file() and not t.path.is_symlink():
             old = t.path.read_text(encoding='utf-8')
             if _DESCRIPTION in old:
                 description = old.split(_DESCRIPTION, 1)[1]
+            if note is None and _NOTE in old:  # a skipped activity keeps its note, too (review round 1, MCR-R4)
+                note = old.split(_NOTE, 1)[1].split('\n\n## ', 1)[0].strip()
         content = views.activity_instructions(t.name, t.module, t.url, [e for e in events if e.activity == t.cmid],
-                                              items.get(t.cmid), t.status, description, note=t.note)
+                                              items.get(t.cmid), t.status, description, note=note)
         put(u.storage, t.path, content)
 
 

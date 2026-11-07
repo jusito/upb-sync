@@ -2555,3 +2555,18 @@ def test_missing_view_link_skips_the_activity_mcr_r2(panda, net, monkeypatch):
     assert not any('id=9900402' in q or 'id=9900409' in q for q in after)
     new = (folder(u, 'activities', 9900402) / 'instructions.md').read_text()
     assert new.startswith('# Organisation neu') and new.split('## Beschreibung')[1] == text.split('## Beschreibung')[1]
+    assert '## Hinweis\n\nForum: nicht gespiegelt' in (folder(u, 'activities', 9900409) / 'instructions.md').read_text()
+
+
+def test_failed_p6_of_a_general_forum_keeps_its_note_mcr_r4(panda, net, monkeypatch):
+    """Review round 1, MCR-R4 (D234 (2)): a forum whose P6 fails this run keeps its instructions.md with the note."""
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    path = folder(u, 'activities', 9900409) / 'instructions.md'
+    old = path.read_text()
+    assert '## Hinweis\n\nForum: nicht gespiegelt (nur in PANDA).' in old
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = lambda request: r.html(
+        page('page', 980013, 9900409, '<div>neu</div>'))
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert _area_of(result, 'panda:announcements:980013').error == ErrorCode.PAGE_UNRECOGNIZED
+    assert path.read_text() == old

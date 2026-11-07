@@ -294,6 +294,7 @@ class PandaSource:
                     found = read_forum(s, course.id, a.id, destinations.course, skips)
                 except ELEMENT_ERRORS as exc:
                     skips.skip('announcements', exc, a.id)
+                    skips.activities.add(a.id)  # MCR-R4: its instructions.md (a note of a general forum) stays
                     announcements = None  # unknown in this run: nothing of the announcements changes (§3.3)
                     continue
                 if not found.news:  # D230: another kind of forum is not mirrored
