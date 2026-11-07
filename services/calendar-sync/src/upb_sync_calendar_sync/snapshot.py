@@ -1,7 +1,7 @@
 """Snapshot of the store under the storage lock (plan calendar-sync §7 KH1, §8; D101, D106).
 
-Reads only `state/state.json` (`manifest.courses`, `manifest.activities`, `runs`) and the authoritative
-inventories `state/events/<key>.json`, never `data/`. The storage lock is held only while reading into memory
+Reads only `state/state.json` (`manifest.courses`, `manifest.activities`, `runs`, `retired_stores`) and the
+authoritative inventories `state/events/<key>.json`, never `data/`. The storage lock is held only while reading into memory
 and released before any DAV request; a sync waits at most this long.
 """
 
@@ -36,6 +36,7 @@ class Snapshot:
     inventories: dict[str, tuple[Event, ...]]
     invalid: list[str]  # keys of invalid inventories (KH1a)
     digest: str
+    retired: frozenset[str] = frozenset()  # `retired_stores` of state.json (plan deletion §6, D289)
 
     @property
     def present_keys(self) -> set[str]:
@@ -94,9 +95,12 @@ def read(root: Path, *, wait=None) -> Snapshot:
             inventories[key] = from_json(json.loads(payload.decode("utf-8")))
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
             invalid.append(key)
+    retired = frozenset(loaded.retired_stores)
     digest_input = ["calendar-input-v1",
                     [{"time": r.time, "exit_code": r.exit_code, "scope": r.scope} for r in runs],
                     courses, activities,
                     sorted([key, hashlib.sha256(payload).hexdigest()] for key, payload in files.items())]
+    if retired:  # the digest of a state without the field stays as it was
+        digest_input.append(sorted(retired))
     digest = hashlib.sha256(json.dumps(digest_input, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return Snapshot(runs, Names(courses, activities), inventories, sorted(invalid), digest)
+    return Snapshot(runs, Names(courses, activities), inventories, sorted(invalid), digest, retired)

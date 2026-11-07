@@ -334,6 +334,27 @@ def test_run_channels_return_to_the_guards(guarded, tmp_path, register, stderr):
     assert (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning) == guards
 
 
+def test_lines_of_the_deletion_phase_are_strictly_valid_del23(tmp_path):
+    """Plan deletion §8 (D292): every new line passes the strict allowlist; no path is a field."""
+    import io as _io
+    from upb_sync_core.output.log import Log as _Log
+    from upb_sync_core.secret.register import SecretRegister as _Register
+
+    log = _Log.open_in(tmp_path, _Register(), strict=True, stderr=_io.StringIO())
+    log.event(step="deleted", source="panda", ids=[980011], comparison="file", count=3)
+    log.event(step="deleted", ids=[], comparison="semester", count=1)
+    log.event(level="warning", step="deletion_deferred", error="deletion_deferred", source="panda", ids=[980011],
+              comparison="h2", metric="panda_ics_events", value=3, count=5)
+    log.event(step="deletion_confirmed", source="panda", ids=[980011], comparison="mass", count=5)
+    log.event(step="deletion_skipped", ids=[980011], comparison="foreign_content", count=1)
+    log.event(level="error", step="delete", error="os_error", ids=[980011])
+    log.event(level="error", source="panda", error="request_failure_rate", metric="failed_requests", value=3,
+              count=20)
+    log.close()
+    lines = next(tmp_path.iterdir()).read_text().splitlines()
+    assert len(lines) == 7 and "data/" not in "".join(lines)
+
+
 # SCH16 (plan scheduler §4.7): `at`, an UTC instant in seconds, after `count`.
 
 @pytest.mark.parametrize("value", ["2026-11-09T02:00:00Z", "1999-12-31T23:59:59Z"])

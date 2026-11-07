@@ -156,6 +156,36 @@ def test_signal_in_the_end_section_keeps_the_regular_end(root, testserver):
     assert [r["exit_code"] for r in _runs(root)] == [0]
 
 
+# DEL20 (plan deletion §3.1, D280): a signal before the deletion phase ends the run without deleting; from its
+# start on, signals are ignored like in the end section.
+
+def test_signal_before_the_deletion_phase_ends_without_deleting_del20(root, testserver):
+    _route(testserver, slow=True)
+    process = _start([sys.executable, str(DRIVER)], root, testserver, SIGNAL_TEST_MARK_DELETION="1")
+    assert testserver.paused.wait(20)
+    time.sleep(0.2)
+    process.send_signal(signal.SIGTERM)
+    process.communicate(timeout=20)
+    assert process.returncode == 143
+    _aborted(root, signal.SIGTERM)
+    assert not (root / "deletion_called").exists() and not _runs(root)
+
+
+def test_signal_during_the_deletion_phase_is_ignored_del20(root, testserver):
+    _route(testserver, slow=False)
+    process = _start([sys.executable, str(DRIVER)], root, testserver, SIGNAL_TEST_HOLD_DELETION="1")
+    _wait_for((root / "deleting").exists)
+    process.send_signal(signal.SIGTERM)
+    time.sleep(0.2)
+    (root / "go").touch()
+    process.communicate(timeout=20)
+    assert process.returncode == 0 and (root / "deletion_done").exists()
+    lines = _log(root)
+    assert lines[-1]["step"] == "run_end" and lines[-1]["value"] == 0
+    assert not any(z.get("error") == "run_aborted" for z in lines)
+    assert [(r["exit_code"], r["scope"]) for r in _runs(root)] == [(0, "full")]
+
+
 def _bin(tmp_path_factory):
     """`upb-sync-start` and `upb-sync` on PATH, as in the image; `upb-sync` is the test driver."""
     directory = tmp_path_factory.mktemp("bin")

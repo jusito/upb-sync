@@ -473,6 +473,17 @@ def test_inserted_stderr_write_is_reported(tmp_path, insertion, kind):
         assert any(f.startswith(f"{package.name}/{file}") and f.endswith(kind) for f in findings), findings
 
 
+def test_deletion_phase_removes_only_regular_files_and_empty_folders_del2():
+    """Plan deletion §3.2 (DEL2, D281): the deletion phase never calls `Storage.delete` (`rmtree`) and no other
+    removal than `delete_file`, `remove_empty_folder`, `delete_part` and `delete_state`."""
+    tree = ast.parse((SYNC / "deletion.py").read_text(encoding="utf-8"))
+    called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    assert not called & {"delete", "rmtree", "unlink", "remove", "rmdir", "removedirs", "rename", "replace"}
+    assert "shutil" not in names and "os" not in names
+    assert {"delete_file", "remove_empty_folder"} <= called
+
+
 # Plan scheduler §4.8 (SCH11): the scheduler signs in nowhere and starts nothing but `upb-sync-start`.
 
 SCHEDULER_MODULES = (SYNC / "scheduler.py", SYNC / "schedule_plan.py")

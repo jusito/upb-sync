@@ -532,5 +532,109 @@ Dazu echter SIGKILL in drei Phasen (nach dem ersten `unlink` eines Kurses, vor d
 
 ## Abschluss
 
-Wird von der Umsetzung vor der letzten Gate-Runde ausgefüllt: Auftrag (Plan-Commit), Basis-Commit, Commits,
-Review-Runden mit Befunden, Abnahme (Suite, Kill-Matrix mit Punktzahlen, Docker), Live-Check, Nutzerentscheidungen.
+Stand 2026-11-07, Umsetzung durch einen Subagenten des Root; letzte Gate-Runde und Merge hält `pkg/deletion/done` fest.
+
+**Auftrag.** Nutzer 2026-11-07: „andere prios bitte. Buf packet, AP G, Dauerdienst, eownload passes, dann moodle
+Abdeckung“ (AP G Priorität 2). Umgesetzt ab Plan-Commit 8ba125b (Spec und Plan nach D71 freigegeben), Schritte §12
+1–11, Abnahmekriterien §9 (DEL1–DEL25), §10 (K1–K10) und §14. Nutzerpositionen laut Auftrag: das Projekt spiegelt,
+sichert nicht; Kurse außerhalb des Fensters ohne Rückfrage (D212); Temp-Dateien dürfen einfach gelöscht werden;
+Schutzregeln entscheiden automatisch; F-DEL1 (b) und F-DEL2 (A) provisorisch wie empfohlen.
+
+**Basis-Commit.** 8ba125b (`pkg/deletion/start`), Branch `feat/deletion`.
+
+**Schritte (Test zuerst; rot → grün).**
+
+| # | Commit | rot | grün |
+|---|---|---|---|
+| 1 | 7874024 `feat(storage)` (DEL19) | `test_state.py` 15 failed | `packages/core/tests/storage` 398 passed |
+| 2 | f64e134 `feat(core)` health (DEL11, DEL12) | Sammelfehler (Modul fehlt) | `test_health.py` 24 passed |
+| 3 | 9416cec `feat(net)` H4, Katalog 126 (DEL13) | Sammelfehler `test_context.py`, `test_client.py` 7 failed, `test_cli.py` 1 failed | net 958, cli 3 passed |
+| 4 | a36bfa5 `feat(panda)` `CourseReading` | 2 failed | 2 passed; Quellen 511 passed |
+| 5 | 1ad0cdb `feat(sync)!` Löschphase (DEL1–DEL9, DEL12, DEL14, DEL20, DEL22–DEL24) | Sammelfehler gegen das Modul vor der Umsetzung (`Readings` fehlt) | `services/sync/tests` 859 passed |
+| 6a | 5c811b5 `refactor(events)` `resolve_panda`, `resolve_sources`, `executable` (DEL10) | ImportError, `merge` TypeError, Uni-Web ImportError | events 141, PAUL/Uni-Web/End-to-End/Golden/Panda 306 passed |
+| 6b | b99e534 `feat(sync)!` Termine je Bestand (DEL10) | 2 failed (Exit 0 statt 2) | 186 passed |
+| 7 | 227e29a `feat(sync)!` Kurse und Semesterteile (DEL14–DEL17, DEL22 DS-R2) | Sammelfehler (`CourseListing`), Quelle 3 failed, Uni-Web-Minimum 1 failed | `services/sync/tests` 885 passed |
+| 8 | 69d8da9 `feat(calendar-sync)` `retired_stores` (DEL18) | `reconcile` 3 TypeError, Dienst 1 failed | calendar-sync 214 passed |
+| 9 | 658f81e `test(sync)` Kill-Matrix, Golden (DEL21, DEL25) | erste Läufe der Matrix: 3 Befunde im Code (unten) | 67 passed |
+| 10 | 70fb8b1 `test(sync)` Testimporte; 74de4d2 `docs` README, Locations (DEL23) | DEL23-Tests ohne Codeänderung grün | Doku- und Vertragstests grün |
+| — | 20698ac `docs(deletion)` D300–D308 | — | — |
+
+DEL20 (Signale) entstand mit Schritt 5 ohne getrennten Rotlauf. Befunde der Kill-Matrix, in 658f81e behoben: (1) ein
+`rmdir` eines Zwischenordners mit `OSError` hinterließ einen leeren Ordner ohne Eintrag (K1); (2) ein Kill zwischen
+Löschen eines Semesterteils und State-Speichern verlor `retired_stores` der Bestände (K6); (3) ein gescheitertes
+`rmdir` von `data/<sem>/` vergaß den Semesterteil (K6). Regeln dazu in D308.
+
+**Kill-Matrix (`services/sync/tests/test_deletion_kills.py`).** Je Punkt Kill, `torn` an jedem `write`, EACCES, ENOSPC,
+EIO; danach zwei saubere Läufe = Referenz (Baum, State, Bestände, Rohdateien, Journal):
+
+| Bereich | Punkte | Fälle |
+|---|---|---|
+| K1 Datei, Teil, Auftragsempfänger (Kopie weg, Beförderung, alle weg) | 12 | 50 |
+| K2+K3 Aktivitäten (Ordner, flach, mit D40-Inhalt), Abschnitt, Unterabschnitt | 18 | 74 |
+| K4 Ankündigung | 10 | 42 |
+| K5 Termine: Umzug A → B samt Entfernung in A, beide Phasen (Quelle und Löschphase) | 76 | 326; dazu Invariante „E in A oder B“ nach Kill und EIO an jedem Punkt |
+| K6+K7 Kurs und Semesterteil, zusätzlich EACCES an jedem `unlink` gefolgt von Kill an jedem späteren Punkt | 25 | 329 |
+| K8 Kill in bestätigter Löschung → Folgelauf ohne neue Zurückstellung | 10 | 42 |
+| K9 ältere Fassung, Löschphase des Laufs mit neuer Fassung (Ordner / Einklappen), Kill und EACCES | je 7 | je 14 |
+| K10 Kalender-Runde nach Kill vor dem State-Speichern (KH3), zwei Läufe, Runde löscht | gezielter Test | — |
+
+Dazu echter SIGKILL in drei Phasen (nach dem ersten `unlink` eines Kurses, im State-Speichern, beim Ersetzen eines
+Bestands) → zwei Läufe = Referenz. Kodierdienst nach Kill (DEL3): Übernahme an das alte Hauptziel, nächster Lauf löscht
+es erneut (`test_encoding_service.py`).
+
+**Abnahme.**
+- Volle Suite (`.venv/bin` im PATH, `pytest -q`, ohne Netz) auf 20698ac: 4210 passed (12 min 40 s). Basis 8ba125b:
+  4048 passed, 1 failed nur durch Dateiänderungen während des Laufs (allein grün).
+- `rename_to_english.py check` 0, `check-contracts` 0, `generate_locations.py --check` 0 (in 74de4d2 neu erzeugt),
+  Doku- und Vertragstests grün, `uv lock --offline --check` ok.
+- Docker-Abnahme (Wegwerf-Klon in /tmp, Projekt `upbdelaccept<hex>`, Wegwerf-Tags, nur eigene benannte Volumes, keine
+  Bind-Mounts, `sync` mit `network_mode: none`, Harness `.local/agents/scratch/deletion/docker_acceptance.py` und
+  `inside.py`, Commit 20698ac): 17 passed, 0 failed — Build; Lauf 1 ohne Basen (Exit 0, 59 Basen, nichts gelöscht);
+  Lauf 2 (Exit 2, `window` für 4 Kurse; verschwundene Datei, Aktivität, Ankündigung weg; Notiz und `.stignore`
+  bleiben); `docker compose run --rm sync` ohne Netz Exit 1, Baum bytegleich; Lauf 3 (Exit 0, 4 Kurse gelöscht,
+  `retired_stores`); Kalenderrunde löscht 12 Termine ohne `calendar_deletion_deferred`; `docker kill -s KILL` in der
+  Löschphase, zwei Läufe danach = Referenz; Volumes und Ausgabe ohne Marker, alle Einträge 1000:1000, Wurzel
+  schreibgeschützt; keine Volumes oder Images übrig.
+
+**Abweichungen vom Plan.**
+- Annahmen D300–D308 (provisorisch, nachträglich zu bestätigen), u. a.: ganzer Ordner einer ungelesenen Aufgabe
+  bleibt (D300); `english_contracts.toml` erhält Identitätseinträge der zwei Codes (D305, Plan sagte „unverändert“);
+  keine Löschphase nach Abbruch (D306); Kennzahlen der Terminbereiche `<teilquelle>:events` statt eigener
+  PAUL-Monatsbereiche (D304).
+- DEL3-Tests gegen den Kodierdienst liegen in `test_encoding_service.py` (nicht `test_work_file_kills.py`).
+- K9 deckt die Löschphase des Laufs ab; Umbenennen und Einklappen der Folgeläufe decken die bestehenden OC20-Matrizen.
+  K10 ist ein gezielter Test, keine volle Matrix. DEL9 „Kürzungs-`~` bleibt“ hat keinen eigenen Test (Code dafür
+  unverändert).
+- Docker-Abnahme Kalender: Runde des echten Kalendercodes im Container (abgeleitet vom Image `calendar-sync`) gegen den
+  In-Process-`DavMock` auf demselben Volume, nicht gegen einen DAV-Server im Projektnetz.
+- Bekannte Grenze: Löscht die Löschphase einen Termin, zeigt die `instructions.md` der Aktivität die Frist erst nach
+  dem nächsten Lauf nicht mehr (die Texte entstehen im Quellschritt).
+- Für den Merge: `cli.py` (Laufende) und `sources/panda/__init__.py` überschneiden sich mit scheduler und
+  moodle-coverage (§11); wer später kommt, integriert und führt DEL4–DEL8 erneut aus.
+
+**Live-Check (Nutzer, nach dem Merge):** L-DEL1 erster Gesamtlauf → keine `deleted`-Zeile, nur Basen; L-DEL2 zweiter
+Gesamtlauf → `deleted`-Zeilen für Verschwundenes, Kurse außerhalb des Fensters gelöscht oder `deletion_deferred` mit
+`window` (Exit 2); L-DEL3 bei Zurückstellung dritter Gesamtlauf (Zeitplan oder `docker compose run --rm sync --once`) →
+`deletion_confirmed`, ältere Kurse weg; L-DEL4 Kalender ohne Termine gelöschter Kurse.
+
+**Integration von `main` 470f097 (scheduler, Auftrag des Root 2026-11-07).** Merge `chore(deletion): integrate main`:
+in `cli.py` läuft die Löschphase nach dem Ignorieren der Signale und vor `exit_code(…, refused=…)`, sodass Exit 3
+`login_refused` vor 1 und 2 bleibt und der Zeitplaner Exit 2 als `ok` wertet; Katalog 131 Codes; README nennt
+`--once` als Handlauf. Ein Lauf des Zeitplans und `--once` starten `upb-sync-start` ohne Argumente, also ohne Auswahl
+`scope: full` mit Löschphase (Test `test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1`).
+D-Nummern ohne Kollision (scheduler D260–D261, deletion D280–D308). Suite und Docker-Abnahme der Integration stehen im
+Bericht an den Root und im nächsten Review-Gate.
+
+**Review-Runden.**
+- Runde 1 (Codex, D71, auf dem integrierten Stand 57f55c3): freigabefähig mit einem Befund medium, der den Merge
+  sperrte. DEL-R1: `_delete_semester` entfernte die Basen der Bestände eines Semesterteils, das abschließende
+  `_remember` setzte sie für die im selben Lauf entschiedenen Terminbereiche wieder (z. B.
+  `events:general-SS2024:panda-ics:events`); der nächste Lauf hielt den Semesterteil über diese Basis für vorhanden und
+  meldete ihn erneut als gelöscht. Behebung: Bereiche entfernter Kurse und Bestände merkt sich die Phase
+  (`_Phase.forget`); `_remember` überspringt sie, und ihr Vergessen wird nach `_remember` erneut angewandt. Test zuerst:
+  `test_semester_part_removed_with_its_store_areas_is_no_candidate_again_del_r1` (rot: Basen
+  `events:general-SS2024:*` blieben; grün nach der Behebung).
+- Weitere Runden: ausstehend.
+
+**Nutzerentscheidungen.** Keine neuen; D300–D308 sind Annahmen des Root nach der Blocker-Regel, nachträglich
+vorzulegen.
