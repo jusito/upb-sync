@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D190–D195 provisorisch, Halt bei abgewiesener Anmeldung (D193) Entscheidung des Nutzers ausstehend · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -606,9 +606,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
   (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
   Compose; uv, Python, Hostskripte und ein separater Build sind keine Betriebsvoraussetzung.
-  Der Sync bleibt ein One-shot-Job ohne automatischen Neustart, bis der Nachtrag Zeitplan (unten, D190–D195)
-  umgesetzt ist. Weitere Läufe bis dahin: `docker compose run --rm sync` oder erneut `docker compose up -d`. Weil der
-  Kodierdienst dauerhaft läuft, endet `docker compose up` im Vordergrund nicht mehr von selbst (D59).
+  Der Sync läuft dauerhaft nach dem Zeitplan (Nachtrag Zeitplan unten, D190–D195); ein Handlauf ist
+  `docker compose run --rm sync --once`. Weil die Dienste dauerhaft laufen, endet `docker compose up` im Vordergrund
+  nicht von selbst (D59).
 - **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus eigenem
   Image `upb-sync-encode-videos:local` (§6.1) mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
   nicht-root mit der UID/GID des Syncs, mit schreibgeschütztem Root-Dateisystem und ohne Capabilities;
@@ -648,8 +648,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - Details: [Plan calendar-sync](plans/calendar-sync.md) §3, §10, §12.
 - **Zeitplan und Dauerbetrieb des Syncs (Nachtrag 2026-11-06, D190–D195; Standard, Halt nach 72 h, Form und
   PAUL-Zählung entschieden 2026-11-07, sonst provisorisch; ändert D59 im Teil
-  One-shot-Job):** Gilt ab der Umsetzung des [Plans scheduler](plans/scheduler.md); bis dahin bleibt der Sync ein
-  One-shot-Job wie oben.
+  One-shot-Job):** umgesetzt im Paket scheduler ([Plan](plans/scheduler.md), Abschluss dort).
   - **Compose:** `sync` läuft dauerhaft mit dem Einstieg `upb-sync-scheduler` und `restart: unless-stopped`. Rechte,
     Volumes, Netz und Environment bleiben, dazu `SYNC_SCHEDULE` (`${SYNC_SCHEDULE:-0 3 * * *}`, nur an `sync` und
     `validate-env`). Kodier- und Kalenderdienst bleiben unverändert.
@@ -742,7 +741,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     (Version, Commit), nächster Termin, Laufstart, Laufende (Exit-Code, Klasse, Dauer), übersprungene Termine, Halt,
     Fortsetzen, Ende. Zeilen zu einem Lauf tragen dessen Lauf-ID. Kein eigenes Dienstlog. Die Positivliste wächst um
     `at` (UTC-Zeitpunkt `JJJJ-MM-TTThh:mm:ssZ`), der Fehlerkatalog um `login_refused`, `login_blocked`,
-    `scheduler_halted`, `scheduler_busy` und `scheduler_state_invalid`; §7.3 wird mit der Umsetzung ergänzt.
+    `scheduler_halted`, `scheduler_busy` und `scheduler_state_invalid` (§7.3).
   - **Zugangsdaten (D191, Prüfung gegen D57 und D114):** Der Zeitplaner meldet sich nirgends an. `IMT_USER` und
     `IMT_PASS` bleiben in seiner Umgebung und gehen nur an das Kind `upb-sync-start`, nie in Argumente, Logs,
     State oder Konsole; er trägt beide in sein Register ein und startet keinen anderen Unterprozess. Die
@@ -885,7 +884,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt; ab dem Nachtrag Zeitplan `3` =
-  Anmeldung abgewiesen (`login_refused` oder `password_expired`, D194; bis dahin 1), vor 1 und 2.
+  Anmeldung abgewiesen (`login_refused` oder `password_expired`, D194), vor 1 und 2.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`storage_blocked`;
