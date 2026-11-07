@@ -17,7 +17,7 @@ class PaulMock:
         self.session_state=secrets.token_urlsafe(24);self.cookie=secrets.token_urlsafe(24)
         self.filetransfer='https://'+PAUL+'/scripts/filetransfer.exe?'+secrets.token_urlsafe(30)
         self.returnurl='/IdentityServer/connect/authorize/callback?'+urlencode({'request':secrets.token_urlsafe(24)})
-        self.a3_status=302;self.a3_delay=0;self.login_extra=False;self.session_wrong=False
+        self.a3_status=302;self.a3_delay=0;self.a3_body=b'form';self.login_extra=False;self.session_wrong=False
         self.c1_without_refresh=False;self.a1_status=302
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
@@ -39,7 +39,7 @@ class PaulMock:
                     s=self.fixture('login.html')
                     if self.login_extra:s=s.replace('</form>','<input name="extra" value="x"></form>')
                     return Route(body=s.encode())
-                return Route(self.a3_status,{'Location':self.returnurl},body=b'form',delay=self.a3_delay)
+                return Route(self.a3_status,{'Location':self.returnurl},body=self.a3_body,delay=self.a3_delay)
             if p.path.endswith('/callback'):
                 redirect='https://'+PAUL+DLL+'?'+urlencode(dict(APPNAME='CampusNet',PRGNAME='LOGINCHECK',ARGUMENTS='-N'+'0'*14+'1,ids_mode',ids_mode='Y',code=self.code,scope='openid DSF email',session_state=self.session_state))
                 return Route(302,{'Location':redirect})

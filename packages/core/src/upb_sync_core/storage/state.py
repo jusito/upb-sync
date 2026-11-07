@@ -15,6 +15,7 @@ import re
 import secrets
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
+from pathlib import Path
 
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage.storage import STATE, Storage
@@ -403,3 +404,78 @@ def calendar_state_for(payload: dict | None, calendar_sha256: str) -> dict:
     if payload is None or payload["calendar_sha256"] != calendar_sha256:
         return new_calendar_state(calendar_sha256)
     return payload
+
+
+# Scheduler state state/sync-scheduler.json (plan scheduler §4.6): written only by `upb-sync-scheduler`, every change
+# as read, change, write under the state lock. Allowlist; unlike the other service states an invalid file is not
+# treated as missing, because it can carry a halt or a login block (D193 (6)).
+
+SCHEDULER_FILE = "sync-scheduler.json"
+SCHEDULER_VERSION = 1
+OUTCOMES = ("ok", "error", "login_refused", "run_not_startable", "run_crashed", "aborted")
+CRITICAL = ("login_refused", "run_not_startable", "run_crashed")
+_SCHEDULER_FIELDS = frozenset({"version", "next_seq", "applied_seq", "last_run", "login_not_before", "streak",
+                               "halted"})
+_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+INVALID = object()  # `load_scheduler_state`: present, but not readable or not valid
+
+
+def _is_second(w) -> bool:
+    return isinstance(w, str) and _SECOND.fullmatch(w) is not None and _is_time(w)
+
+
+def _is_count(w, minimum) -> bool:
+    return type(w) is int and w >= minimum
+
+
+def new_scheduler_state() -> dict:
+    return {"version": SCHEDULER_VERSION, "next_seq": 1, "applied_seq": 0, "last_run": None,
+            "login_not_before": None, "streak": None, "halted": None}
+
+
+def check_scheduler_state(d) -> None:
+    _check(isinstance(d, dict) and set(d) == _SCHEDULER_FIELDS and type(d["version"]) is int
+           and d["version"] == SCHEDULER_VERSION and _is_count(d["next_seq"], 1)
+           and _is_count(d["applied_seq"], 0) and d["applied_seq"] < d["next_seq"], "scheduler state")
+    r = d["last_run"]
+    _check(r is None or (
+        isinstance(r, dict) and set(r) == {"seq", "start", "slot", "end", "exit_code", "outcome"}
+        and _is_count(r["seq"], 1) and r["seq"] < d["next_seq"] and _is_second(r["start"]) and _is_second(r["slot"])
+        and (r["end"] is None or _is_second(r["end"]))
+        and (r["exit_code"] is None or (type(r["exit_code"]) is int and -64 <= r["exit_code"] <= 255))
+        and (r["outcome"] is None or r["outcome"] in OUTCOMES)
+        and (r["end"] is None) == (r["exit_code"] is None) == (r["outcome"] is None)), "scheduler state last run")
+    _check(d["login_not_before"] is None or _is_second(d["login_not_before"]), "scheduler state login block")
+    s = d["streak"]
+    _check(s is None or (
+        isinstance(s, dict) and set(s) == {"outcome", "first", "last", "runs"} and s["outcome"] in CRITICAL
+        and _is_second(s["first"]) and _is_second(s["last"]) and s["first"] <= s["last"]
+        and _is_count(s["runs"], 1)), "scheduler state streak")
+    h = d["halted"]
+    _check(h is None or (isinstance(h, dict) and set(h) == {"outcome", "since"} and h["outcome"] in CRITICAL
+                         and _is_second(h["since"])), "scheduler state halt")
+
+
+def load_scheduler_state(root) -> dict | None | object:
+    """Missing → None; not readable or not valid → `INVALID`."""
+    try:
+        with open(Path(root) / STATE / SCHEDULER_FILE, encoding="utf-8") as file:
+            payload = json.load(file)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return INVALID
+    try:
+        check_scheduler_state(payload)
+    except (ValueError, TypeError, KeyError):
+        return INVALID
+    return payload
+
+
+def save_scheduler_state(storage: Storage, payload: dict) -> None:
+    check_scheduler_state(payload)
+    storage.write_json(storage.root / STATE / SCHEDULER_FILE, payload)
+
+
+def delete_scheduler_state(storage: Storage) -> None:
+    storage.delete_state(storage.root / STATE / SCHEDULER_FILE)

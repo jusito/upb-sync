@@ -1,4 +1,4 @@
-# UPB Sync: Sync als One-shot-Job, Kodier- und Kalenderdienst dauerhaft; je Dienst eine Datei unter services/.
+# UPB Sync: Sync dauerhaft nach SYNC_SCHEDULE, Kodier- und Kalenderdienst dauerhaft; je Dienst eine Datei unter services/.
 name: upb-sync
 include:
   - services/util/compose.yaml

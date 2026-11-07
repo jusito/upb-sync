@@ -29,6 +29,7 @@ _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _RULE = re.compile(r"[PVACWYK][0-9]{1,2}")
 _LOCATION = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,99}:[A-Za-z_<>][A-Za-z0-9_<>]{0,99}")
 _RUN = re.compile(r"[0-9a-f]{16}")
+_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")  # plan scheduler §4.7
 _METHODS = frozenset(("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS", "CONNECT", "TRACE", "PROPFIND",
                       "MKCALENDAR"))
 _SEVERITIES = frozenset(("info", "warning", "error"))
@@ -65,6 +66,7 @@ CHECKER = {
     "value": _number,
     "comparison": lambda w: isinstance(w, str) and _IDENTIFIER.fullmatch(w) is not None,
     "count": _integer,
+    "at": lambda w: isinstance(w, str) and _AT.fullmatch(w) is not None,
     "version": lambda w: isinstance(w, str) and VERSION.fullmatch(w) is not None,
     "commit": lambda w: isinstance(w, str) and (w == UNKNOWN or COMMIT.fullmatch(w) is not None),
     "video_preset": lambda w: w in ("veryslow", "medium"),

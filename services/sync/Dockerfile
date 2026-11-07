@@ -43,7 +43,7 @@ RUN --mount=type=bind,source=.,target=/context \
     set -eux; \
     read_build_commit.py /context /build-info/commit;
 
-# Sync als One-shot-Job ohne Healthcheck und ohne ffmpeg; Nutzer upb-sync (UID/GID 1000), Befehl upb-sync
+# Sync ohne Healthcheck und ohne ffmpeg; Nutzer upb-sync (UID/GID 1000), Befehl upb-sync (Compose: upb-sync-scheduler)
 FROM ${PYTHON_IMAGE} AS runtime
 RUN set -eux; \
     install -d -m 0755 /srv/upb-sync/config; \

@@ -102,6 +102,7 @@ def _real():
 def test_real_template_follows_the_rule_oc7():
     template, compose = _real()
     assert template_findings(template, compose) == []
+    assert "# SYNC_SCHEDULE=0 3 * * *\n" in template  # SCH4 (plan scheduler §3.2): daily 03:00
     assert required(compose_defaults(compose)[0]) == {"IMT_USER", "IMT_PASS"}
 
 

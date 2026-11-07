@@ -272,3 +272,17 @@ def test_old_log_with_writing_is_read_like_without_the_field_ud17(tmp_path):
 def test_old_log_of_a_dry_run_is_incomplete_ud17(tmp_path):
     report = evaluate(_with_start(tmp_path, 'dry_run'), source='panda', course=980011)
     assert report['complete'] is False and 'log_field_inadmissible' in report['errors']
+
+
+@pytest.mark.parametrize('code', [0, 1, 2, 3, 4, 130, 143])
+def test_run_end_with_every_process_code_sch12(tmp_path, code):
+    """Plan scheduler §5.2 (SCH12): run_end with exit 3 (login refused) is valid evidence."""
+    path = evidence(tmp_path)
+    lines = path.read_text().splitlines()
+    end = json.loads(lines[-1])
+    assert end['step'] == 'run_end'
+    end['value'] = code
+    path.write_text('\n'.join([*lines[:-1], json.dumps(end)]) + '\n')
+    report = evaluate(path, source='panda', course=980011)
+    assert report['exit_code'] == code
+    assert 'log_field_inadmissible' not in report['errors']

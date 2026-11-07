@@ -113,3 +113,26 @@ def test_calendar_service_against_the_dav_mock(root):
         server.stop()
     assert returncode == 0
     assert any(r.method == "MKCALENDAR" for r in mock.requests)  # the service reached the mock
+
+
+def test_scheduler_with_the_real_start_adapter_sch11(root, testserver, tmp_path):
+    """SCH11 (plan scheduler §4.8): the scheduler starts upb-sync-start → upb-sync against the local server and plans
+    the next slot; no value in any output, log, console file or state (also sync-scheduler.json)."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "upb-sync-start").write_text(
+        f"#!{sys.executable}\nimport importlib.util, os, sys\nsys.path.insert(0, {str(TESTS)!r})\n"
+        "from helpers.testserver import RedirectingTransport\nfrom upb_sync_core.net import transport\n"
+        "original = transport.Transport.__init__\nport = int(os.environ['TESTSERVER_PORT'])\n"
+        "transport.Transport.__init__ = lambda self, base=None: original(self, RedirectingTransport(port))\n"
+        f"spec = importlib.util.spec_from_file_location('start_sync', {str(SYNC_SCRIPTS / 'start_sync.py')!r})\n"
+        "start = importlib.util.module_from_spec(spec); spec.loader.exec_module(start)\n"
+        "from upb_sync import cli\nsys.exit(cli.main(start.arguments([], os.environ)))\n")
+    (bin_ / "upb-sync-start").chmod(0o755)
+    returncode, _, err = _run(root, "from upb_sync.scheduler import main; sys.exit(main())",
+                              {"SYNC_CREDENTIALS_FORMAT": "env", "TESTSERVER_PORT": str(testserver.port),
+                               "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}, stop_after=8)
+    assert returncode == 0
+    assert b"step=sync_run_end" in err and b"step=scheduler_stop" in err
+    assert any(r.host == "panda.uni-paderborn.de" for r in testserver.requests)  # the child reached the login
+    assert (root / "state" / "sync-scheduler.json").exists()

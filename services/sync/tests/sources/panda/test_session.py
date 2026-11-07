@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs
+
 import pytest
 
 from helpers.panda_routes import HOST, PANDA, page
@@ -130,3 +132,86 @@ def test_sesskey_no_string_is_never_registered(panda, net, sesskey):
         Session(u).login()
     assert e.value.error == ErrorCode.LOGIN_FAILED
     assert all(type(val) is str for val in remembered)
+
+
+# SCH12 (plan scheduler §5.2; D194): a refused login is login_refused, the cause stays open.
+
+REFUSED = PANDA + "/login/index.php?loginredirect=1"
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("location", [REFUSED, "/login/index.php?loginredirect=1", "/login/index.php", PANDA + "/login/index.php"])
+def test_p2_redirect_to_the_login_page_is_refused_without_follow_up(panda, net, status, location):
+    u, r = panda
+    r.login_reply = Route(status=status, header={"Location": location})
+    with pytest.raises(PandaError) as e:
+        Session(u).login()
+    assert e.value.error == ErrorCode.LOGIN_REFUSED
+    assert u.context.aborted == ErrorCode.LOGIN_REFUSED
+    assert len(net.server.requests) == 2  # P1 and P2, the redirect is never followed
+    assert "loginredirect" not in "".join(f.read_text() for f in net.log_dir.iterdir())  # Location never logged
+
+
+def _moodle(r, credentials, cause):
+    """Moodle 4.5 answers wrong password, invalid logintoken and a failed LDAP bind alike (D194)."""
+    def reply(request):
+        form = parse_qs(request.body.decode())
+        valid = (form.get("logintoken") == [r.secrets["LOGINTOKEN"]] and form.get("password") == [credentials[1]]
+                 and cause != "ldap_down")
+        return Route(status=303, header={"Location": PANDA + ("/login/index.php?testsession=999001" if valid else
+                                                              "/login/index.php?loginredirect=1")})
+    return reply
+
+
+@pytest.mark.parametrize("cause", ["wrong_password", "invalid_logintoken", "ldap_down"])
+def test_every_refusal_cause_gives_the_same_code_never_wrong_credentials(panda, net, cause):
+    u, r = panda
+    right = u.credentials.user_password if cause != "wrong_password" else "another-password"
+    if cause == "invalid_logintoken":
+        r.login_form = r.login_form.replace("<LOGINTOKEN>", "0" * 24)
+    r.server.routes[("POST", HOST, "/login/index.php")] = _moodle(r, (u.credentials.user, right), cause)
+    with pytest.raises(PandaError) as e:
+        Session(u).login()
+    assert e.value.error == ErrorCode.LOGIN_REFUSED
+    assert not any(c.value in ("credentials_wrong", "credentials_rejected") for c in ErrorCode)
+    assert len(net.server.requests) == 2
+
+
+def test_moodle_mock_accepts_the_right_login(panda, net):
+    u, r = panda
+    r.server.routes[("POST", HOST, "/login/index.php")] = _moodle(
+        r, (u.credentials.user, u.credentials.user_password), "none")
+    Session(u).login()
+    assert u.context.aborted is None
+
+
+@pytest.mark.parametrize("reply", [
+    Route(status=303, header={"Location": PANDA + "/login/other.php"}),
+    Route(status=303, header={"Location": PANDA + "/my/index.php?x=1"}),
+    Route(status=303, header={"Location": "https://www.uni-paderborn.de/login/index.php"}),
+    Route(status=303, header={"Location": "https://evil.example.org/login/index.php"}),
+    Route(status=500), Route(status=503), Route(status=303),
+])
+def test_other_p2_answers_stay_login_failed(panda, net, reply):
+    u, r = panda
+    r.login_reply = reply
+    with pytest.raises(PandaError) as e:
+        Session(u).login()
+    assert e.value.error == ErrorCode.LOGIN_FAILED
+
+
+@pytest.mark.parametrize("body", ['<p>Wartung</p>', '', '<form id="other"></form>'])
+def test_p2_unknown_page_stays_login_failed(panda, net, body):
+    u, r = panda
+    r.login_reply = r.html(page("login", content=body))
+    with pytest.raises(PandaError) as e:
+        Session(u).login()
+    assert e.value.error == ErrorCode.LOGIN_FAILED
+
+
+def test_p1_error_stays_login_failed(panda, net):
+    u, r = panda
+    r.server.routes[("GET", HOST, "/login/index.php")] = lambda request: Route(status=503)
+    with pytest.raises(PandaError) as e:
+        Session(u).login()
+    assert e.value.error == ErrorCode.LOGIN_FAILED

@@ -86,7 +86,7 @@ class _First(Exception):
     pass
 
 
-@pytest.mark.parametrize("entry", ["upb_sync.cli", "start_sync", "live_check", "upb_sync_encode_videos.encoding_service",
+@pytest.mark.parametrize("entry", ["upb_sync.cli", "upb_sync.scheduler", "start_sync", "live_check", "upb_sync_encode_videos.encoding_service",
                                    "upb_sync_calendar_sync.service", "upb_sync_util.validate_env",
                                    "upb_sync_util.initialize_storage"])
 def test_every_entry_point_installs_the_guards_first(monkeypatch, entry):
