@@ -409,9 +409,14 @@ steht in `tests/fixtures/panda/herkunft.json` mit `"synthetisch": true` und `"qu
 
 ## 15. Root-Annahmen und offene Fragen
 
-Alle Ausformungen D230–D232 und D234–D245 sind provisorisch nach der Regel des Nutzers vom 2026-11-04 (Zitat bei
-D142), mit Optionen in `decisions.md`. Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25
-(Druckwerkzeug).
+Nutzer (2026-11-07): „Deine Vorschläge passen so.“ Damit entschieden: D232 mit Ausformung A (Beschriftung und
+bloßer Host; Frage 13 beantwortet), D234 (Übersprung nur des Elements, Exit 1), D235 (eingeschränkte Aktivität als eine
+Zeile), D237 (ViMP in Texten, ViMP-Links nur als Beschriftung), D243 (Bücher über die Druckansicht), die
+Umsetzungsentscheidungen D250–D255 (D255 mit der Ausnahme für Ordner mit Dateibaum auf der Kursseite) sowie aus
+operator-config D216 („KW 12“, „Lab1“ ohne eigene Nummerierung) und D217 (Abflachen nur für `resource`, eine ältere
+Fassung im Ordner verhindert das Abflachen bis AP G). Weiter provisorisch nach der Regel des Nutzers vom 2026-11-04
+(Zitat bei D142), mit Optionen in `decisions.md`: die Ausformungen von D230 und D231 sowie D236, D238–D242, D244 und
+D245. Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 (Druckwerkzeug).
 
 ## Abschluss
 
