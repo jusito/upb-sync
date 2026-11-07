@@ -1955,5 +1955,6 @@ words = [
     "alive", "hooks", "locked", "owned", "prepared", "race", "recorder", "reused", "temps",
     "agrees", "atime", "changing", "fault", "racy", "samefile", "utime", "monkey", "scans", "ctime", "following", "getitem", "delitem",
     # calendar-confirmation
-    "age", "dropping", "fewer", "forgets", "predecessor", "pruned", "tombstone", "tombstones"
+    "age", "dropping", "fewer", "forgets", "predecessor", "pruned", "tombstone", "tombstones", "canceled", "cancelled",
+    "unmarked"
 ]

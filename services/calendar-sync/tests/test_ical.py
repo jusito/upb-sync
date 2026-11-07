@@ -178,3 +178,50 @@ def test_mkcalendar_body_names_vevent_and_the_timezone():
     k2 = ical.mkcalendar_body("UPB Sync").decode()
     assert "<D:displayname>UPB Sync</D:displayname>" in k2 and '<C:comp name="VEVENT"/>' in k2
     assert "TZID:Europe/Berlin" in k2 and "<C:calendar-timezone>" in k2
+
+
+# CC9 (plan calendar-confirmation §5.2; D311, D312): a deferred event carries STATUS:CANCELLED and the first
+# description line CANCELED; an unmarked event keeps the bytes of the body before the package
+
+GOLDEN = {
+    "plain": ({}, "93b8516e19a16e478ac0dd237a65c5f78609c4f36c495594b7cd5ad28479d530"),
+    "tentative": (dict(key="general-WS2026-27", id="rules:WS2026-27:lv-phase-1", source=Source.RULES,
+                       subsources=frozenset({Subsource.RULES}), type=EventType.REGISTRATION, binding=False),
+                  "8085083f614f44363c431a9222d8ca3509db56967d4ac78d7d7991e64ca78929"),
+    "date_location": (dict(time=Date(date(2026, 10, 12), date(2027, 2, 5)), location="H 1, Raum; 2",
+                           activity=3516727, course=72243),
+                      "1602d4557503be1dd8b5e5bb6574581ba40d4dd7f2c3826aa83c673cf3e64ea9"),
+    "caveats": (dict(key="general-WS2026-27", caveats=frozenset({Caveat.ID_PROVISIONAL}), title="Lange " * 30),
+                "79ff07f49b5d78982607027d9afee5be770140b21a7cf966f2db9cfaa5272906"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(GOLDEN))
+def test_unmarked_body_byte_equal_to_the_golden_body_cc9(case):
+    kw, digest = GOLDEN[case]
+    assert hashlib.sha256(body(**kw)).hexdigest() == digest
+    key = kw.pop("key", "course-72243")
+    assert ical.body(key, event(**kw), NAMES, SecretRegister(), NOW, marked=False) == body(key, **kw)
+
+
+@pytest.mark.parametrize("case", sorted(GOLDEN))
+def test_marked_body_status_cancelled_once_and_description_starts_with_canceled_cc9(case):
+    kw, _ = GOLDEN[case]
+    key = kw.pop("key", "course-72243")
+    plain = ical.body(key, event(**kw), NAMES, SecretRegister(), NOW)
+    marked = ical.body(key, event(**kw), NAMES, SecretRegister(), NOW, marked=True)
+    found = lines(marked)
+    assert [l for l in found if l.startswith("STATUS")] == ["STATUS:CANCELLED"]
+    v, before = vevent(marked), vevent(plain)
+    assert v["DESCRIPTION"] == "CANCELED\\n" + before["DESCRIPTION"]
+    assert {k: x for k, x in v.items() if k not in ("DESCRIPTION", "STATUS")} == {
+        k: x for k, x in before.items() if k not in ("DESCRIPTION", "STATUS")}
+    assert all(len(l.encode()) <= 75 for l in marked.decode().split("\r\n")) and b"\n" not in marked.replace(b"\r\n", b"")
+    assert marked == ical.body(key, event(**kw), NAMES, SecretRegister(), NOW, marked=True)  # deterministic
+    assert ical.content_sha256(marked) != ical.content_sha256(plain)
+
+
+def test_marked_item_carries_the_marker_cc9():
+    plain = ical.item("course-72243", event(), NAMES, SecretRegister(), NOW)
+    marked = ical.item("course-72243", event(), NAMES, SecretRegister(), NOW, marked=True)
+    assert marked.name == plain.name and marked.sha256 != plain.sha256 and b"STATUS:CANCELLED\r\n" in marked.body

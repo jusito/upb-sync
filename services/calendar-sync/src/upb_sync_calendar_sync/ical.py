@@ -40,6 +40,7 @@ TYPES = {
 }
 SOURCES = {Source.PANDA: "PANDA", Source.PAUL: "PAUL", Source.UNI_WEB: "Uni-Web", Source.RULES: "Regel (unverbindlich)"}
 CAVEATS = {"cutoff-date-unclear": "Stichtag unklar", "id-provisional": "ID vorläufig"}
+CANCELED = "CANCELED"  # the first description line of a marked resource, spelled as the user wrote it (D312, F-CC3)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
 _STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
 
@@ -133,8 +134,11 @@ def _course_id(key: str, event: Event) -> int | None:
     return int(m.group(1)) if m else event.course
 
 
-def body(key: str, event: Event, names: Names, register: SecretRegister, now: datetime) -> bytes | None:
-    """The resource body, or None when the event has no point in time (`unknown`) or exceeds 64 KiB."""
+def body(key: str, event: Event, names: Names, register: SecretRegister, now: datetime, *,
+         marked: bool = False) -> bytes | None:
+    """The resource body, or None when the event has no point in time (`unknown`) or exceeds 64 KiB. `marked`: the
+    sync defers its deletion (plan calendar-confirmation §5.2; D312): `STATUS:CANCELLED` instead of any other
+    status and the first description line `CANCELED`; an unmarked body stays byte-equal to the one before."""
     if isinstance(event.time, Unknown):
         return None
     name = item_name(key, event.id)
@@ -165,7 +169,8 @@ def body(key: str, event: Event, names: Names, register: SecretRegister, now: da
         lines.append(f"LOCATION:{escape(event.location)}")
     if url:
         lines.append(f"URL:{url}")
-    description = [f"Art: {TYPES[event.type]}"]
+    description = [CANCELED] if marked else []
+    description.append(f"Art: {TYPES[event.type]}")
     if course_name:
         description.append(f"Kurs: {course_name}")
     description.append(f"Quelle: {SOURCES[event.source]}")
@@ -175,7 +180,9 @@ def body(key: str, event: Event, names: Names, register: SecretRegister, now: da
     if url:
         description.append(f"Link: {url}")
     lines.append(f"DESCRIPTION:{escape(chr(10).join(description))}")
-    if not event.binding:
+    if marked:
+        lines.append("STATUS:CANCELLED")  # RFC 5545 §3.8.1.11, at most once per component
+    elif not event.binding:
         lines.append("STATUS:TENTATIVE")
     if isinstance(time, Date):
         lines.append("TRANSP:TRANSPARENT")
@@ -190,9 +197,10 @@ class SecretInBody(Exception):
     """The body contains a registered secret: no PUT (`secret_in_output`, plan §5)."""
 
 
-def item(key: str, event: Event, names: Names, register: SecretRegister, now: datetime) -> Item | None:
+def item(key: str, event: Event, names: Names, register: SecretRegister, now: datetime, *,
+         marked: bool = False) -> Item | None:
     """None: skipped (`items_skipped`); SecretInBody: never sent."""
-    payload = body(key, event, names, register, now)
+    payload = body(key, event, names, register, now, marked=marked)
     if payload is None:
         return None
     if register.contains(payload):
