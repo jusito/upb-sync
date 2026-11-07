@@ -679,12 +679,14 @@ def remembered(register):
 
 def test_write_part_returns_the_digest_of_the_written_bytes_dp1(storage, root, remembered):
     part = root / "state" / "parts" / ("a" * 16 + ".part")
-    data = os.urandom(3 * MIB + 12345)
-    proof = storage.write_part(part, _split(data, __import__("random").Random(1), 65536, 65536))
+    import random
+    data = random.Random(1).randbytes(3 * MIB + 12345)
+    proof = storage.write_part(part, _split(data, random.Random(1), 65536, 65536))
     assert part.read_bytes() == data
     assert proof.sha256 == _digest(data) and proof.length == len(data) == sum(n for n, _ in proof.blocks)
     assert _blocks_match(proof, data)
-    assert all(n >= MIB for n, _ in proof.blocks[:-1]) and len(proof.blocks) == 3
+    # each block ends at the first release boundary from 1 MiB on; withheld encodings may shift the boundaries
+    assert all(n >= MIB for n, _ in proof.blocks[:-1]) and len(proof.blocks) in (3, 4)
 
 
 @pytest.mark.parametrize("tail", [b"%2", b"&am", b"\\u00"])
@@ -729,7 +731,7 @@ def test_random_splits_and_resumes_dp1(storage, root, remembered, seed):
 def test_write_stream_returns_the_digest_it_gives_before_replace_dp1(storage, root, remembered):
     destination = root / "data" / "k" / "datei.bin"
     seen = []
-    data = os.urandom(200_000) + b"&am"
+    data = __import__("random").Random(2).randbytes(200_000) + b"&am"
     result = storage.write_stream(destination, [data[:70_000], data[70_000:]],
                                   before_replace=lambda temp, digest: seen.append((temp.read_bytes(), digest)))
     assert result == _digest(destination.read_bytes()) == _digest(data)

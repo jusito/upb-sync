@@ -400,6 +400,7 @@ def test_all_mapped_audio_tracks_are_provably_aac(net, tmp_path, clips, codecs):
 @pytest.mark.parametrize("confirmed", [False, True])
 def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path, change, confirmed, monkeypatch):
     from upb_sync_core.net.response import Reply
+    from upb_sync_core.media.download import sha256
     from helpers.policy_cases import YT_LINK
 
     a = Storage(tmp_path, net.register, net.log)
@@ -425,7 +426,7 @@ def test_youtube_generic_path_binds_query_resource_and_full_cache(net, tmp_path,
     )
     if confirmed:
         a.write(destination, b"kodiert")
-        loader.enter(ds[0], destination, encoded=True, tracks=versions)
+        loader.enter(ds[0], destination, sha256=sha256(destination), encoded=True, tracks=versions)
     net.context.stop_ytdlp(call)
     call = net.context.start_ytdlp(YT_LINK, 1)
     net.context.remember_link(new, Origin("Y2", call=call.id, video=call.video))

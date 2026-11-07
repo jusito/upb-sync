@@ -701,10 +701,10 @@ def test_oracle_compares_the_written_digests_dp2(net, loader, hash_oracle):
 
 
 def test_one_checker_over_the_file_bytes_of_a_new_file_dp3(net, loader, monkeypatch):
-    import os
+    import random
     l, a = loader
-    net.register.remember("geheim-" + os.urandom(8).hex())
-    payload = os.urandom(300_000)
+    net.register.remember("geheim-" + random.Random(3).randbytes(8).hex())
+    payload = random.Random(4).randbytes(300_000)
     destination = a.root / "data/x.pdf"
     route(net, header={"ETag": '"v1"'}, body=payload)
     count = _file_checkers(monkeypatch, payload)

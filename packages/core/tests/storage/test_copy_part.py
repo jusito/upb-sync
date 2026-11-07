@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import secrets
 from pathlib import Path
 
@@ -125,7 +126,7 @@ def test_remember_replaces_the_variant_set_never_in_place_dp10(register):
 
 def test_proof_of_another_storage_takes_the_full_path_dp10(storage, root, register, monkeypatch):
     other = Storage(root, register, storage._log)
-    data = os.urandom(2 * MIB)
+    data = random.Random(10).randbytes(2 * MIB)
     proof = other.write_part(_part(root), [data])
     made = _checkers(monkeypatch, register)
     destination = root / "data" / "k" / "x.bin"
@@ -135,7 +136,7 @@ def test_proof_of_another_storage_takes_the_full_path_dp10(storage, root, regist
 
 
 def test_copy_part_with_a_valid_proof_checks_nothing_again_dp10(storage, root, register, monkeypatch):
-    data = os.urandom(2 * MIB + 7)
+    data = random.Random(11).randbytes(2 * MIB + 7)
     proof = storage.write_part(_part(root), [data[i:i + 65536] for i in range(0, len(data), 65536)])
     made = _checkers(monkeypatch, register)
     destination = root / "data" / "k" / "x.bin"

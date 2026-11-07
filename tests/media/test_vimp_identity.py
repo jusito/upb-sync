@@ -69,7 +69,7 @@ def confirmed(f):
     l = loader(f)
     r = source(f, l)
     f.a.write(f.destination, b'benign encoded result')
-    l.enter(r, f.destination, encoded=True)
+    l.enter(r, f.destination, sha256=sha256(f.destination), encoded=True)
     l.remove(r)
     f.was_read = 0
     return load(f.a).files[0]

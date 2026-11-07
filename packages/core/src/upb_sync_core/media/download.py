@@ -467,7 +467,8 @@ class Loader:
                 if not start:
                     self.storage.delete_part(part)
                 try:
-                    length = self.storage.write_part(part, reply.stream(), append=bool(start))
+                    proof = self.storage.write_part(part, reply.stream(), append=bool(start))
+                    length = proof.length
                     if version["size"] is not None and length != version["size"]:
                         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
                     self.state.parts[key] = {
@@ -479,7 +480,7 @@ class Loader:
                         "length": length,
                         "complete": True,
                         "version": version,
-                        "sha256": sha256(part),
+                        "sha256": proof.sha256,
                     }
                 except BaseException:
                     if part.exists() and strong(version["etag"]):
@@ -546,8 +547,8 @@ class Loader:
             self.state.parts.pop(r.entry_key)
             self._save(part_key=r.entry_key)
         try:
-            length = self.storage.write_part(r.part, read(destination))
-            copy_hash = sha256(r.part)
+            proof = self.storage.write_part(r.part, read(destination))
+            length, copy_hash = proof.length, proof.sha256
             if r.vimp and copy_hash != raw_hash:
                 raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         except BaseException:
@@ -574,19 +575,23 @@ class Loader:
             return
         if not encoded:
             # Do not replace identical bytes without a validator again.
-            if not destination.exists() or sha256(destination) != sha256(r.part):
-                self.storage.write_stream(
-                    destination, read(r.part), before_replace=lambda temp: self.check_entry(r, destination, temp)
-                )
-        self.enter(r, destination, encoded=encoded, tracks=tracks)
+            digest = sha256(r.part)
+            if not destination.exists() or sha256(destination) != digest:
+                digest = self.storage.write_stream(
+                    destination, read(r.part),
+                    before_replace=lambda temp, written: self.check_entry(r, destination, written))
+        else:
+            digest = sha256(destination)
+        self.enter(r, destination, sha256=digest, encoded=encoded, tracks=tracks)
         self.remove(r)
 
-    def check_entry(self, r: Download, destination: Path, temp: Path, *, encoded=False, tracks=None):
+    def check_entry(self, r: Download, destination: Path, sha256: str, *, encoded=False, tracks=None):
+        """The file entry for `sha256`, the digest of the bytes about to replace `destination`, before the rename."""
         source_hash = self.check_source_content(r) if encoded else None
         e = FileEntry(
             r.source_path,
             **r.version,
-            sha256=sha256(temp),
+            sha256=sha256,
             local_path=str(destination.relative_to(self.storage.root)),
             encoded=encoded,
             tracks=tracks or [],
@@ -598,7 +603,8 @@ class Loader:
         if r.vimp and encoded:
             r._encoding_proof = e
 
-    def enter(self, r: Download, destination: Path, *, encoded=False, tracks=None):
+    def enter(self, r: Download, destination: Path, *, sha256: str, encoded=False, tracks=None):
+        """`sha256` comes from writing `destination` (or from the comparison that found the same bytes)."""
         e = r._encoding_proof if r.vimp and encoded else None
         if e is not None:
             if e.local_path != str(destination.relative_to(self.storage.root)):
@@ -607,7 +613,7 @@ class Loader:
             e = FileEntry(
                 r.source_path,
                 **r.version,
-                sha256=sha256(destination),
+                sha256=sha256,
                 local_path=str(destination.relative_to(self.storage.root)),
                 encoded=encoded,
                 tracks=tracks or [],
@@ -802,7 +808,7 @@ class Loader:
                     continue
                 self.storage.delete_part(part)
                 try:
-                    self.storage.write_part(part, self._pieces(track["url"], course, v, terminal))
+                    proof = self.storage.write_part(part, self._pieces(track["url"], course, v, terminal))
                 except BaseException:
                     self.storage.delete_part(part)
                     raise
@@ -815,7 +821,7 @@ class Loader:
                     "complete": True,
                     "length": part.stat().st_size,
                     "version": r.version,
-                    "sha256": sha256(part),
+                    "sha256": proof.sha256,
                 }
                 self._save(part_key=key)
             return downloads, versions, False

@@ -217,12 +217,13 @@ def _copy(run, u, source, destination):
         {k: getattr(entry, k) for k in ("etag", "size", "last_modified")},
         source_identity=entry.source_identity,
     )
-    u.storage.write_stream(
+    digest = u.storage.write_stream(
         destination,
         read(source),
-        before_replace=lambda temp: run.loader.check_entry(r, destination, temp, encoded=True, tracks=entry.tracks),
+        before_replace=lambda temp, written: run.loader.check_entry(r, destination, written, encoded=True,
+                                                                    tracks=entry.tracks),
     )
-    run.loader.enter(r, destination, encoded=True, tracks=entry.tracks)
+    run.loader.enter(r, destination, sha256=digest, encoded=True, tracks=entry.tracks)
 
 
 def process(links, environment) -> MediaResult:
