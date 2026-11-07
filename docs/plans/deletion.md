@@ -151,7 +151,7 @@ Kein eigener Code: Die alte Fassung fehlt in `seen` und ist damit fällig. Im n�
 ohne `~<8 hex>`, `_follow` benennt die neue Fassung um (B7), und `flatten_deferred` entfällt, wenn sonst nichts im
 Ordner liegt. DEL9 prüft die Folge über zwei Läufe.
 
-### 3.5 Termine (D282 (7); Review-Runde 2, DS-R6)
+### 3.5 Termine (D282 (7); Review-Runden 2 und 3, DS-R6, DS-R8)
 
 Die Quellen schreiben wie heute zuerst ohne Freigabe und behalten ihren `SourcesPlan` bis zum Laufende. In der
 Löschphase gilt je Terminbestand (`course-<id>`, `general-<sem>`, `timetable-<sem>`) als eigener Bereich
@@ -160,17 +160,39 @@ Löschphase gilt je Terminbestand (`course-<id>`, `general-<sem>`, `timetable-<s
 1. **Lesefreigabe (notwendige Bedingung, wie bisher):** `delete` = Teilquellen, deren Bereiche in diesem Lauf
    vollständig sind (bei `scope: full`). Abdeckung und Teilquelle entscheiden wie heute in `merge` (§5.3 der Spec),
    welcher fehlende Termin überhaupt löschbar wäre.
-2. **Kandidaten:** je Bestand ein Probelauf von `merge` mit dieser Freigabe ohne Schreiben; `deleted_ids` ohne
-   Ersetzungen (`superseded`) ergibt die Kandidaten `event:<bestand>:<id>`.
+2. **Eine Terminverarbeitung für Kandidaten und Schreiben (Review-Runde 3, DS-R8):** Befund (Code `main` a4595b9):
+   In `prepare_panda` enthält `FilePlan.new` nur ICS- und Monatstermine; die HTML-Termine stehen getrennt in
+   `FilePlan.html` (`events/panda.py` Z. 305–310, 424–437) und werden erst im Schreibweg von `_join_kept_events`
+   (Z. 447–458) mit den behaltenen Terminen verbunden; Ersetzungen (`superseded`, Phase 1) und Umzüge zwischen
+   Beständen (`protected` in Phase 1, `superseded` über Bestände in Phase 2) entstehen erst in `write_panda`
+   (Z. 495–522). Ein Probelauf von `merge` auf `inventory`, `new` und `coverage` hielte also aktuelle HTML-Termine
+   für verschwunden. Deshalb werden diese Schritte ohne Schreiben in eine reine Funktion gezogen, die Kandidaten und
+   Schreiben gemeinsam nutzen:
+   - `resolve_panda(plan, delete, executable) -> {bestand: Resolution}` in `events/panda.py`: HTML-Verbindung wie
+     `_join_kept_events` (deren innerer `merge` erhält dieselbe Freigabe und dasselbe `executable`), Phase 1 mit
+     `protected` und `superseded`, Phase 2 mit den Ersetzungen über Bestände. `Resolution` hält den Zielstand
+     `events` des Bestands sowie `replaced` (IDs aus `superseded` beider Phasen). Gesperrte Bestände (`locked`)
+     erscheinen nicht.
+   - `resolve_sources(plan, delete, executable)` in `sources/uni_web.py` für PAUL und Uni-Web: je Datei `merge` wie in
+     `_write`, mit denselben Feldern.
+   - `write_panda` bzw. `_write` rufen die Funktion auf und schreiben nur noch deren Zielstand (Bestand, Kopie in
+     `data/`, `events.md`, `state.fetches` wie heute); das Verhalten ohne `executable` ist byte-gleich mit heute
+     (Golden- und bestehende Termin-Tests).
+   **Kandidaten** eines Bestands sind die IDs, die vor dem Lauf im Bestand stehen und nach `resolve_*(plan, delete,
+   executable=None)` in **keinem** Zielstand irgendeines Bestands mehr vorkommen und nicht in `replaced` stehen.
+   Ein Termin, der nur in einen anderen Bestand umzieht, und eine Ersetzung sind also nie Entfernungskandidaten;
+   `superseded` bleibt von gewöhnlichen Entfernungen getrennt.
 3. **Health je Bestand** nach §4.2: H2/H3 über die Kennzahlen der Teilquellen des Bestands, M über die Termine des
    Bestands; ergibt `executable[<bestand>]` = bestätigte ∪ freigegebene neue Kandidaten.
-4. **Schreiben:** `write_panda`, `write_paul` und `write_uni_web` erhalten zusätzlich `executable` (Bestand → Menge
-   der Termin-IDs). `merge(inventory, new, coverage, superseded, executable=None)` erhält den neuen Parameter: Ein
-   fehlender Termin entfällt nur, wenn Abdeckung bzw. Ersetzung ihn freigeben **und** (bei `executable` ≠ `None`) seine
-   ID in `executable` steht; sonst bleibt er (`kept_ids`). `None` verhält sich wie heute (alle bestehenden Aufrufer und
-   Tests). Ersetzungen über `superseded` (eine `panda:cm:`-ID wird durch eine `panda:event:`-ID derselben Aktivität
-   und Art ersetzt, auch über Bestände in Phase 2 von `write_panda`) sind keine Kandidaten; sie gelten wie heute unter
-   der Lesefreigabe, weil sie den Termin ersetzen, nicht entfernen.
+4. **Schreiben:** `write_panda`, `write_paul` und `write_uni_web` erhalten `executable` (Bestand → Menge der
+   Termin-IDs) und rufen `resolve_*` damit auf. `merge(inventory, new, coverage, superseded, executable=None)` erhält den
+   Parameter: Ein fehlender Termin entfällt nur, wenn Abdeckung bzw. Teilquelle ihn freigeben **und** (bei
+   `executable` ≠ `None`) seine ID in `executable` steht; sonst bleibt er (`kept_ids`). Ersetzungen über `superseded`
+   prüft `merge` nicht gegen `executable`; sie gelten wie heute unter der Lesefreigabe. `None` heißt „wie heute“ und
+   bleibt den bestehenden Aufrufern und Tests vorbehalten. Die Löschphase übergibt immer ein ausdrückliches
+   `executable` mit einem Eintrag für **jeden** Bestand des Plans, auch die leere Menge (nichts entfernen); ein
+   fehlender Eintrag ist ein Programmfehler (`ValueError`), kein „wie heute“. Nach dem Schreiben gilt: entfernte IDs ⊆
+   `executable` (Prüfung im Test, DEL10).
 
 Beispiel (DEL10): `course-1` hat A–E zurückgestellt; im nächsten Lauf fehlen C–G. C–E sind bestätigt und entfallen;
 F–G sind neu, H2 trifft, sie bleiben im Bestand und kommen nach `deferred["events:course-1"]`. Zwei Bestände derselben
@@ -379,7 +401,7 @@ und `panda_routes.py`, `paul_mock.py`; Kalender über `dav_mock.py`. Fremde Date
 | DEL7 | Verträglich mit D151, D156 | `sources/panda/test_writing.py`, `test_review_media_kills.py` | bestehende Fälle grün; kein Doppel-Löschen, keine Fehlzeile |
 | DEL8 | Unvollständig hält nur sich | `test_deletion_run.py` | Kurs A mit übersprungenem Element (D234) bzw. Download-Fehler, Kurs B vollständig → A unverändert, B gelöscht; Exit 1 |
 | DEL9 | Ältere Fassung | `test_deletion_run.py`, `sources/panda/test_placement_kills.py` | Lauf 1: `x.pdf` alt, `x~<8 hex>.pdf` neu; Lauf 2: alt weg; Lauf 3: neu heißt `x.pdf`, kein P7, flache Aktivität eingeklappt; Kürzungs-`~` bleibt |
-| DEL10 | Termine | `packages/core/tests/events/test_merge.py`, `test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py`, `test_deletion_run.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt. DS-R6: `merge` mit `executable=None` = heutiges Verhalten (bestehende Fälle grün); ID in `executable`, aber nicht abgedeckt → bleibt; abgedeckt, aber nicht in `executable` → bleibt; Mischfall A–E zurückgestellt, dann C–G fehlend → C–E gelöscht, F–G bleiben und zurückgestellt, A–B nicht mehr zurückgestellt; zwei Bestände derselben Teilquelle (`course-1`, `course-2`, beide `panda-ics`) → einer zurückgestellt, der andere gelöscht; Ersetzung `panda:cm:` → `panda:event:` (auch über Bestände) geschieht trotz zurückgestellter Kandidaten im Bestand |
+| DEL10 | Termine | `packages/core/tests/events/test_merge.py`, `test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py`, `test_deletion_run.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt. DS-R6: `merge` mit `executable=None` = heutiges Verhalten (bestehende Fälle grün); ID in `executable`, aber nicht abgedeckt → bleibt; abgedeckt, aber nicht in `executable` → bleibt; Mischfall A–E zurückgestellt, dann C–G fehlend → C–E gelöscht, F–G bleiben und zurückgestellt, A–B nicht mehr zurückgestellt; zwei Bestände derselben Teilquelle (`course-1`, `course-2`, beide `panda-ics`) → einer zurückgestellt, der andere gelöscht; Ersetzung `panda:cm:` → `panda:event:` (auch über Bestände) geschieht trotz zurückgestellter Kandidaten im Bestand. DS-R8 (über `resolve_panda` gegen synthetische Kursseiten, ICS und Monatsansicht): (1) unveränderte HTML-Termine (6, nur aus `FilePlan.html`) → keine Kandidaten, kein `deletion_deferred`; (2) danach verschwinden 4 davon erstmals → normale Prüfung als neue Kandidaten (M → zurückgestellt), keine sofortige Bestätigung; im Folgelauf bestätigt; (3) Ersetzung `panda:cm:` → `panda:event:` und Umzug eines Termins von `course-<id>` nach `general-<sem>` → keine Entfernungskandidaten, Zielstand wie heute; `write_panda` ohne `executable` byte-gleich mit dem Stand vor der Änderung; fehlender Bestand in einem ausdrücklichen `executable` → `ValueError` |
 | DEL11 | Health rein | `packages/core/tests/test_health.py` (neu) | Tabelle für H3, H2 (Grenze 50 %/3: 6→3 ja, 5→3 nein, 4→2 nein), M (Grenze), `first`, `confirm`, `partial`; Reihenfolge der `comparison` |
 | DEL12 | Zurückstellen und bestätigen | `test_deletion_run.py`, `packages/core/tests/test_health.py` | Einbruch → Exit 2, nichts gelöscht, `deferred` mit genau den Kandidaten, Basis gleich; Folgelauf gleicher Stand → gelöscht, `deletion_confirmed`; Folgelauf mit erholtem Stand → nichts gelöscht, Zurückstellung weg; Folgelauf mit Bereich unvollständig → bleibt zurückgestellt; Pilot bestätigt nie. DS-R1, wechselnde Kandidaten bei gleicher Zahl: Lauf 1 vermisst A–E von 8 → zurückgestellt; Lauf 2 hat A–E, vermisst F–J → nichts gelöscht, `deferred` = F–J (`mass`); Lauf 3 vermisst F–J → gelöscht. Teilüberdeckung: zurückgestellt A–E, Lauf 2 vermisst C–G → C–E bestätigt und gelöscht, F–G neu gegen M geprüft |
 | DEL13 | H4 | `packages/core/tests/net/test_context.py`, `test_deletion_run.py` | 2 von 10 gescheitert (< 3) → nichts; 3 von 20 (15 %) → alle Bereiche der Quelle `request_failure_rate`, nichts gelöscht; 3 von 40 → nichts; Policy-Ablehnungen zählen nicht; 404 zählt nicht |
@@ -440,7 +462,7 @@ Dazu echter SIGKILL in drei Phasen (nach dem ersten `unlink` eines Kurses, vor d
 | 3 | `feat(net): mark a source incomplete above the request failure rate` (§4.3; DEL13, Katalog) | net, contract docs grün |
 | 4 | `feat(panda): report what each course read` (§3.3 `CourseReading`; Teil DEL4) | panda-Tests grün, keine Verhaltensänderung |
 | 5 | `feat(sync)!: delete vanished content in fully read areas` (§3.1–§3.4, §7, §8; DEL1–DEL9, DEL12, DEL14, DEL20, DEL22–DEL24) | `uv run pytest services/sync/tests -q` grün |
-| 6 | `feat(sync)!: release event deletion per store and candidate` (§3.5, `merge` mit `executable`; DEL10) | events, paul, uni-web grün |
+| 6 | `refactor(events): resolve the target state of every store in one function`, dann `feat(sync)!: release event deletion per store and candidate` (§3.5, `resolve_panda`, `resolve_sources`, `merge` mit `executable`; DEL10) | events, paul, uni-web grün |
 | 7 | `feat(sync)!: delete courses outside the window and old semesters` (§5; DEL15–DEL17) | sync grün |
 | 8 | `feat(calendar-sync): delete events of retired stores` (§6; DEL18) | calendar-sync grün |
 | 9 | Kill-Matrix (DEL21, §10) und Golden (DEL25) | `test_deletion_kills.py` grün, Zahl der Punkte notiert |

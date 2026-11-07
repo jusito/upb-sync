@@ -50,7 +50,7 @@ Abnahmekriterien der Spec-Phase:
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher 1: ein deutscher Platzhalter für die
   Kennzahl, auf `<area>:<metric>` geändert); `tests/test_contract_docs.py`, `tests/test_english_contracts.py`,
-  `tests/test_repository_layout.py` 26 passed. Nach Runde 1 und nach Runde 2 ebenso (sauber, je 0 Befunde, 26 passed).
+  `tests/test_repository_layout.py` 26 passed. Nach Runde 1, nach Runde 2 und nach Runde 3 ebenso (sauber, je 0 Befunde, 26 passed).
 - **Review-Runden:**
   - Runde 1 (Codex über den Root, 2026-11-07, auf Commit 7be82b9): nicht freigabefähig, 2 high, 3 medium. Eingearbeitet:
     - DS-R1 (high) Die Bestätigung merkte nur den Bereich; der nächste Gesamtlauf hätte neue Kandidaten ungeprüft
@@ -88,3 +88,14 @@ Abnahmekriterien der Spec-Phase:
       und erst nach dem State-Speichern (Reste räumt die Aufräumung aus known-bugs). Am Code von `encode-videos`
       geprüft: `_takeover` vergleicht nur `source_content_sha256` und `inputs` und liest Hauptziel und Kopien aus dem
       aktuellen State. D282 (1), D290 (1), spec §5.6, Plan §3.3, neu §3.6, §7, DEL3, K1.
+  - Runde 3 (Codex über den Root, 2026-11-07, auf Commit 798c6eb): DS-R1 bis DS-R7 behoben; 1 neue high. Eingearbeitet:
+    - DS-R8 (high) Der Probelauf von `merge` für Terminkandidaten war unterbestimmt: `FilePlan.new` enthält keine
+      HTML-Termine (sie stehen in `FilePlan.html` und kommen erst über `_join_kept_events` dazu), und Ersetzungen sowie
+      Umzüge zwischen Beständen entstehen erst in `write_panda`. Aktuelle HTML-Termine wären als verschwunden
+      zurückgestellt und später beim echten Verschwinden ohne Schutz bestätigt worden. Am Code geprüft
+      (`events/panda.py` Z. 305–310, 424–437, 447–458, 495–522; `sources/uni_web.py` `_write`). Jetzt bilden reine
+      Funktionen `resolve_panda` und `resolve_sources` den Zielstand je Bestand samt HTML-Verbindung, Ersetzungen und
+      Umzügen; Kandidaten und Schreiben nutzen sie gemeinsam; Kandidat ist nur, was in keinem Bestand mehr steht und
+      keine Ersetzung ist; die Löschphase übergibt `executable` für jeden Bestand ausdrücklich, auch leer; `None` bleibt
+      das heutige Verhalten. D282 (7), spec §5.6, Plan §3.5, §12 Schritt 6, DEL10 (unveränderte HTML-Termine,
+      erstmals verschwindende HTML-Termine, Ersetzung und Umzug).
