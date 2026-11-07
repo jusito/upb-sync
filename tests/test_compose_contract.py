@@ -179,8 +179,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','VIDEO_PRESET',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_SCHEDULE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -321,3 +321,14 @@ def test_validate_env_console_file_oc16():
     assert override['volumes'][0]['bind']['create_host_path'] is False
     dockerfile=(ROOT/'services/util/Dockerfile').read_text()
     assert 'SYNC_ROOT=/srv/upb-sync' in dockerfile
+
+
+def test_schedule_only_for_sync_and_validate_env_sch4():
+    """SCH4, SCH13 (plan scheduler §3.2): SYNC_SCHEDULE with the same expression for sync and validate-env only."""
+    c=_project()
+    for name,service in c['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_SCHEDULE']=='${SYNC_SCHEDULE:-0 3 * * *}', name
+        else:
+            assert 'SYNC_SCHEDULE' not in env, name
