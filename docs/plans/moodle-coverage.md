@@ -506,4 +506,25 @@ Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 
   `generate_locations.py --check` 0, `uv lock --offline --check` ohne Änderung, Doku-, Englisch-, Layout- und
   Ortstests 49 passed. Keine neue Docker-Abnahme (keine Compose- oder Docker-Datei geändert; der neue Code läuft in denselben
   Images wie in der Abnahme oben).
+- **Integration von `main`** (Auftrag des Root 2026-11-07, vor Codex-Runde 2): `main` `5683317` (known-bugs,
+  deletion-spec, scheduler, deletion AP G, download-passes) in `fb2d039` „chore(moodle-coverage): integrate main“
+  (`--no-ff`, Trailer `Package: moodle-coverage`). Konflikte: `decisions.md` (D234–D255 dieses Branches, D260–D308 von
+  `main`; keine doppelte Nummer), `locations.py` (neu erzeugt), Wortliste (beide Listen), angehängte Tests in
+  `test_client.py`, `test_context.py`, `test_run_panda.py`, `tests/media/test_sync.py` (beide behalten) und
+  `sources/panda/__init__.py`: Der Kursbereich trägt die erste Ursache eines übersprungenen Elements (D234) und
+  speist `CourseReading.complete`; die Löschphase entscheidet nur vollständige Bereiche, also löscht ein Bereich mit
+  übersprungenem Element nichts (auch nicht nach D255 oder bei einem Forum mit gescheitertem P6, MCR-R4);
+  `CourseReading.announcements` ist `None`, wenn das Nachrichtenforum übersprungen ist, sein Ordner bleibt geschützt;
+  übersprungene Aktivitäten stehen in `kept`. Ein Ordner auf der Kursseite (D236) gilt als gelesen (Eintrag in
+  `pages`), nicht als `kept`, damit seine verschwundenen Dateien wie bei jedem gelesenen Ordner fällig werden (Test in
+  MC8, vorher rot). Neuer Test `test_skipped_element_never_counts_as_vanished_moodle_coverage`
+  (`services/sync/tests/test_deletion_run.py`, unbekannte Seite und fehlendes `url`): drei volle Läufe mit Löschphase,
+  eine wirklich verschwundene Aktivität und alle Dateien bleiben, kein `deleted`; ohne die D234-Ursache im Bereich
+  (Mutation) rot. Abnahme: volle Suite **5006 passed in 851 s**; `rename_to_english.py check` 0, `check-contracts` 0,
+  `generate_locations.py --check` 0, `uv lock --offline --check` ohne Änderung, Doku-, Englisch-, Layout- und
+  Ortstests 49 passed. Docker (Harness wie oben, angepasst: `sync` ist seit dem scheduler-Paket ein Dauerdienst, die
+  Abnahme startet einen Lauf mit `docker compose run --rm --no-deps sync --once`; ein erster Versuch
+  `upbmcaccept17d130c4` hing an `up sync` und wurde nach Stopp seines Containers aufgeräumt) auf `fb2d039`, Projekt
+  `upbmcaccept82ae0983`: **18 passed, 0 failed**, `sync --once` ohne Netz Exit 1, danach 0 Volumes und 0 Images des
+  Projekts.
 - **Weitere Review-Runden:** ausstehend.
