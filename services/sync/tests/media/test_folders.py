@@ -1,11 +1,11 @@
 from pathlib import Path
 import pytest
-from upb_sync.media.folders import destination_name
+from upb_sync.media.folders import Occupied, destination_name
 from upb_sync_core.storage.storage import PathInvalid
 
 
 def test_mod_folder_subdir_and_collision():
-    occupied = {}
+    occupied = Occupied()
     o = Path("/data/kurs")
     assert (
         destination_name("https://panda.uni-paderborn.de/pluginfile.php/55/mod_folder/content/3/a/b/x.pdf", o, occupied)
@@ -20,7 +20,7 @@ def test_mod_folder_subdir_and_collision():
 def test_traversal_rejected(name):
     with pytest.raises(PathInvalid):
         destination_name(
-            "https://panda.uni-paderborn.de/pluginfile.php/55/mod_folder/content/3/" + name, Path("/data/kurs"), {}
+            "https://panda.uni-paderborn.de/pluginfile.php/55/mod_folder/content/3/" + name, Path("/data/kurs"), Occupied()
         )
 
 
@@ -36,7 +36,7 @@ _BASE = "https://panda.uni-paderborn.de/pluginfile.php/55/mod_folder/content/3/"
 
 
 def test_collision_after_casefold():
-    occupied = {}
+    occupied = Occupied()
     o = Path("/r/data/kurs")
     a = destination_name("https://panda.uni-paderborn.de/pluginfile.php/55/mod_resource/content/0/Sheet.pdf", o, occupied)
     b = destination_name("https://panda.uni-paderborn.de/pluginfile.php/66/mod_resource/content/0/sheet.pdf", o, occupied)
@@ -88,7 +88,8 @@ def test_collision_suffix_keeps_the_file_limit():
     base = Path("/r/data")
     o = base / ("d" * 150)
     name = "x" * (200 - 151 - 4) + ".pdf"  # exactly 200 units
-    occupied = {o / name: "/pluginfile.php/1/a/" + name}
+    occupied = Occupied()
+    occupied[o / name] = "/pluginfile.php/1/a/" + name
     result = reserve(o / name, "/pluginfile.php/2/b/" + name, occupied, base=base)
     assert result != o / name and units(result.relative_to(base).as_posix()) <= 200
     assert occupied[result] == "/pluginfile.php/2/b/" + name
@@ -101,7 +102,7 @@ def test_video_extension_keeps_the_file_limit_and_dotted_names():
     o = base / ("d" * 150)
     original = raw_destination(_BASE + "y" * 60, o, base=base)  # no extension, already at the limit
     assert units(original.relative_to(base).as_posix()) == 200
-    result = reserve(as_video(original), "/pluginfile.php/55/mod_folder/content/3/" + "y" * 60, {}, base=base)
+    result = reserve(as_video(original), "/pluginfile.php/55/mod_folder/content/3/" + "y" * 60, Occupied(), base=base)
     assert result.suffix == ".mp4" and units(result.relative_to(base).as_posix()) <= 200
 
 
@@ -119,7 +120,7 @@ def test_video_extension_keeps_the_file_limit_and_dotted_names():
 ])
 def test_review_and_online_text_names_are_reserved(dir, name, reserved):
     o = Path("/r") / dir
-    got = destination_name(f"https://panda.uni-paderborn.de/pluginfile.php/55/mod_resource/content/0/{name}", o, {})
+    got = destination_name(f"https://panda.uni-paderborn.de/pluginfile.php/55/mod_resource/content/0/{name}", o, Occupied())
     assert (got.name != name) is reserved
     assert got.suffix == ".md"
 
@@ -129,7 +130,7 @@ def test_review_folder_and_file_names_are_reserved(tmp_path):
     gets the collision suffix."""
     from upb_sync.media.folders import reserve
 
-    occupied = {}
+    occupied = Occupied()
     for name in ("review-1", "review-12.md", "Review-3"):
         got = reserve(tmp_path / name, f"/pluginfile.php/1/mod_resource/content/0/{name}", occupied)
         assert got.name != name and got.name.startswith(name.split(".")[0]) and "~" in got.name
@@ -146,7 +147,7 @@ from types import SimpleNamespace
 
 from upb_sync.media import folders, sync as media_sync
 
-_Occupied = getattr(folders, "Occupied", dict)
+_Occupied = folders.Occupied
 
 
 def _old_taken(destination, source_path, occupied):
