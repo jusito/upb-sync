@@ -107,6 +107,19 @@ def test_html_english_dst_and_types():
         assert build_activity_data(course_raw(line(module_name=module_name,label=label))).events[0].type is type
 
 
+@pytest.mark.parametrize('module_name, label, type', [
+    ('assign','Schließt:',EventType.CLOSES), ('quiz','Schließt:',EventType.CLOSES),
+    ('workshop','Abgaben schließen:',EventType.SUBMISSION),
+    ('workshop','Beurteilungen schließen:',EventType.GRADING_CLOSES)])
+def test_html_closing_labels_kb1(module_name, label, type):
+    r = build_activity_data(course_raw(line(module_name=module_name,label=label,val='Montag, 2. November 2026, 23:59')))
+    event, = r.events
+    assert event.type is type
+    assert event.time.start.isoformat() == '2026-11-02T23:59:00+01:00'
+    assert 'event_label_unknown' not in r.warnings
+    assert r.complete
+
+
 def test_html_assignment_page_event_inventory_and_override():
     html = build_activity_data(course_raw(line(),line(page=Page.ASSIGNMENT,val='Montag, 19. Oktober 2026, 12:00')))
     r = join([],[],html.events,[])
