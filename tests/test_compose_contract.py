@@ -142,7 +142,7 @@ def test_encoder_settings_only_for_the_encoding_service_od6():
         if name not in ('encode-videos','validate-env'):
             assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
-    assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
+    assert '# VIDEO_PRESET=veryslow' in lines and '# VIDEO_THREADS=auto' in lines  # optional with default (D173)
 
 
 OLD_ENV=('PANDA_SOURCE','PANDA_DRY_RUN','PANDA_VIDEO_MAX_MIB','PANDA_ROOT','PANDA_RUN_ID','PANDA_CREDENTIALS_FILE','PANDA_CREDENTIALS_FORMAT')  # rl8: old-env-name
@@ -159,7 +159,7 @@ def test_new_environment_names_only_rl12():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('SYNC_SOURCE=','PANDA_COURSE='):
+    for line in ('# SYNC_SOURCE=','# PANDA_COURSE='):  # optional with default (D173)
         assert line in template.splitlines()
 
 

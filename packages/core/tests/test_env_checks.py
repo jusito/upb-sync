@@ -206,3 +206,31 @@ def test_course_selection_raises_without_the_value_oc1(env):
     with pytest.raises(ValueError) as error:
         env_checks.course_selection(env)
     assert error.value.args == ()
+
+
+# OC7 (plan operator-config §4, OC-R2): one table of defaults; a missing variable and its default act alike.
+
+def test_defaults_table_names_every_checked_variable_oc7():
+    assert set(env_checks.DEFAULTS) == set(CHECKS)
+    assert all(isinstance(v, str) for v in env_checks.DEFAULTS.values())
+
+
+@pytest.mark.parametrize('name', VARIABLES)
+def test_missing_and_default_give_the_same_check_result_oc7(name):
+    base = {**VALID}
+    base.pop(name)
+    assert CHECKS[name](base) == CHECKS[name]({**base, name: env_checks.DEFAULTS[name]})
+
+
+def test_service_readers_read_missing_as_default_oc7():
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync_calendar_sync import config
+    from upb_sync_encode_videos import encoder_settings
+    defaults = env_checks.DEFAULTS
+    assert env_checks.course_selection({}) == env_checks.course_selection(
+        {n: defaults[n] for n in ('SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES')})
+    assert encoder_settings.read({}) == encoder_settings.read(
+        {n: defaults[n] for n in ('VIDEO_PRESET', 'VIDEO_THREADS')})
+    assert encoder_settings.read({}) == encoder_settings.EncoderSettings(defaults['VIDEO_PRESET'], defaults['VIDEO_THREADS'])
+    assert config.load({}, SecretRegister()) is None
+    assert config.load({n: defaults[n] for n in env_checks.DAV}, SecretRegister()) is None

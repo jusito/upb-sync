@@ -1942,5 +1942,5 @@ words = [
     # user-decisions
     "accepted", "alike", "alikes", "anywhere", "bases", "bavail", "bsize", "column", "decisions", "delays", "destroys", "draft", "drops", "eacces", "edquot", "else", "email", "enotempty", "exdev", "failing", "finished", "fits", "frsize", "fspath", "fsyncs", "ftruncate", "getmembers", "give", "importorskip", "isfunction", "isreg", "journaled", "land", "leaks", "lefts", "look", "low", "lowers", "made", "matrix", "measured", "moving", "nodes", "note", "opener", "orphans", "overall", "parameters", "parsedate", "permission", "phases", "precision", "quarantine", "quarantined", "quarantines", "remembers", "residual", "retired", "rises", "signature", "skew", "slot", "statvfs", "stored", "symlinked", "templates", "that", "this", "toward", "truncate", "truncated", "unlinks", "usages", "volumes", "whose", "work",
     # operator-config
-    "always", "arrives", "cid", "differ", "falling", "fifty", "more", "returns", "selected", "semesters", "wider"
+    "always", "arrives", "cid", "commented", "differ", "explanation", "falling", "fifty", "mine", "more", "returns", "selected", "semesters", "wider"
 ]

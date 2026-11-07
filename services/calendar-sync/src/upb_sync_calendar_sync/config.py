@@ -37,9 +37,9 @@ class Config:
 
 def load(environ, register: SecretRegister) -> Config | None:
     """None: the calendar is disabled (all three DAV_* without a value, D115)."""
-    secret_value = environ.pop("DAV_PASSWORD", "")
-    view = {"DAV_SERVER": environ.get("DAV_SERVER", ""), "DAV_USER": environ.get("DAV_USER", ""),
-            "DAV_PASSWORD": secret_value}
+    secret_value = environ.pop("DAV_PASSWORD", env_checks.DEFAULTS["DAV_PASSWORD"])
+    view = {"DAV_SERVER": environ.get("DAV_SERVER", env_checks.DEFAULTS["DAV_SERVER"]),
+            "DAV_USER": environ.get("DAV_USER", env_checks.DEFAULTS["DAV_USER"]), "DAV_PASSWORD": secret_value}
     if env_checks.calendar_disabled(view):
         return None
     for name, rule in env_checks.failures(view, env_checks.DAV):

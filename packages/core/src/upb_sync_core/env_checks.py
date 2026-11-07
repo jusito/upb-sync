@@ -4,7 +4,8 @@
 values as a second line (exit 4). A check gets the whole environment, because some rules span variables (the
 three `DAV_*` are only valid together), and returns `None` or a fixed English rule text. It never returns or
 logs a value (D114). Defaults are those of the Compose expressions (§3a): a missing variable counts as its
-Compose default, an empty one as empty.
+Compose default (`DEFAULTS`, the one table for checks and service readers, plan operator-config §4), an empty one
+as empty.
 """
 
 import ipaddress
@@ -19,6 +20,13 @@ from upb_sync_core.secret.register import MIN_LENGTH
 Check = Callable[[Mapping[str, str]], "str | None"]
 
 DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
+# The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
+# template.env, Compose and this table equal (plan operator-config §4, D173).
+DEFAULTS = {
+    "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
+    "SYNC_EXTRA_COURSES": "", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
+    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
+}
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
 FORBIDDEN_DAV_DOMAINS = ("uni-paderborn.de", "upb.de", "youtube.com", "youtu.be", DOMAIN_GOOGLEVIDEO)
 _NUMBER = re.compile(r"[1-9][0-9]*")
@@ -44,35 +52,35 @@ def _secret_rule(value: str) -> str | None:
 
 
 def imt_user(env):
-    return _secret_rule(env.get("IMT_USER", ""))
+    return _secret_rule(env.get("IMT_USER", DEFAULTS["IMT_USER"]))
 
 
 def imt_pass(env):
-    return _secret_rule(env.get("IMT_PASS", ""))
+    return _secret_rule(env.get("IMT_PASS", DEFAULTS["IMT_PASS"]))
 
 
 def sync_source(env):
-    return None if env.get("SYNC_SOURCE", "") in ("", "panda", "paul", "uni-web") else \
+    return None if env.get("SYNC_SOURCE", DEFAULTS["SYNC_SOURCE"]) in ("", "panda", "paul", "uni-web") else \
         "must be empty, panda, paul or uni-web"
 
 
 def panda_course(env):
-    course = env.get("PANDA_COURSE", "")
+    course = env.get("PANDA_COURSE", DEFAULTS["PANDA_COURSE"])
     if not course:
         return None
     if _NUMBER.fullmatch(course) is None:
         return "must be empty or a positive number"
-    if env.get("SYNC_SOURCE", "") != "panda":
+    if env.get("SYNC_SOURCE", DEFAULTS["SYNC_SOURCE"]) != "panda":
         return "is only allowed with SYNC_SOURCE=panda"
     return None
 
 
 def sync_semesters(env):
-    return None if _SEMESTERS.fullmatch(env.get("SYNC_SEMESTERS", "1")) else "must be a number from 1 to 99"
+    return None if _SEMESTERS.fullmatch(env.get("SYNC_SEMESTERS", DEFAULTS["SYNC_SEMESTERS"])) else "must be a number from 1 to 99"
 
 
 def sync_extra_courses(env):
-    value = env.get("SYNC_EXTRA_COURSES", "")
+    value = env.get("SYNC_EXTRA_COURSES", DEFAULTS["SYNC_EXTRA_COURSES"])
     if value and (_EXTRA_COURSES.fullmatch(value) is None or len(set(value.split(","))) != value.count(",") + 1):
         return "must be empty or up to 50 different positive course IDs separated by commas"
     return None
@@ -82,21 +90,21 @@ def course_selection(env) -> tuple[int, frozenset[int]]:
     """The checked semester window and extra courses (plan operator-config §3.1); ValueError without a value."""
     if sync_semesters(env) is not None or sync_extra_courses(env) is not None:
         raise ValueError
-    extra = env.get("SYNC_EXTRA_COURSES", "")
-    return int(env.get("SYNC_SEMESTERS", "1")), frozenset(int(i) for i in extra.split(",") if i)
+    extra = env.get("SYNC_EXTRA_COURSES", DEFAULTS["SYNC_EXTRA_COURSES"])
+    return int(env.get("SYNC_SEMESTERS", DEFAULTS["SYNC_SEMESTERS"])), frozenset(int(i) for i in extra.split(",") if i)
 
 
 def video_preset(env):
-    return None if env.get("VIDEO_PRESET", "") in ("", "veryslow", "medium") else "must be veryslow or medium"
+    return None if env.get("VIDEO_PRESET", DEFAULTS["VIDEO_PRESET"]) in ("", "veryslow", "medium") else "must be veryslow or medium"
 
 
 def video_threads(env):
-    return None if env.get("VIDEO_THREADS", "") in ("", "auto", "1") else "must be auto or 1"
+    return None if env.get("VIDEO_THREADS", DEFAULTS["VIDEO_THREADS"]) in ("", "auto", "1") else "must be auto or 1"
 
 
 def _id(name):
     def check(env):
-        value = env.get(name, "1000")
+        value = env.get(name, DEFAULTS[name])
         if _NUMBER.fullmatch(value) is None or int(value) > 4294967294:
             return "must be a number from 1 to 4294967294"
         return None
@@ -158,17 +166,17 @@ def parse_dav_server(value: str) -> DavServer:
 
 def calendar_disabled(env) -> bool:
     """D115: all three `DAV_*` without a value (empty and missing are the same under `${VAR:-}`)."""
-    return not any(env.get(name, "") for name in DAV)
+    return not any(env.get(name, DEFAULTS[name]) for name in DAV)
 
 
 def _dav_missing(env, name):
-    return None if env.get(name, "") else "must be set when another DAV_* variable is set"
+    return None if env.get(name, DEFAULTS[name]) else "must be set when another DAV_* variable is set"
 
 
 def dav_server(env):
     if calendar_disabled(env):
         return None
-    if not env.get("DAV_SERVER", ""):
+    if not env.get("DAV_SERVER", DEFAULTS["DAV_SERVER"]):
         return _dav_missing(env, "DAV_SERVER")
     try:
         parse_dav_server(env["DAV_SERVER"])
@@ -182,7 +190,7 @@ def dav_server(env):
 def dav_user(env):
     if calendar_disabled(env):
         return None
-    value = env.get("DAV_USER", "")
+    value = env.get("DAV_USER", DEFAULTS["DAV_USER"])
     if not value:
         return _dav_missing(env, "DAV_USER")
     return None if _DAV_USER.fullmatch(value) else "must be 1 to 128 characters from A-Z a-z 0-9 . _ @ -"
@@ -191,7 +199,7 @@ def dav_user(env):
 def dav_password(env):
     if calendar_disabled(env):
         return None
-    if not env.get("DAV_PASSWORD", ""):
+    if not env.get("DAV_PASSWORD", DEFAULTS["DAV_PASSWORD"]):
         return _dav_missing(env, "DAV_PASSWORD")
     return _secret_rule(env["DAV_PASSWORD"])
 

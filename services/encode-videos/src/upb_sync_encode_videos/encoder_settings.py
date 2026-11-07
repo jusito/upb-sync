@@ -10,8 +10,8 @@ from upb_sync_core import env_checks
 
 @dataclass(frozen=True)
 class EncoderSettings:
-    preset: str = "veryslow"
-    threads: str = "auto"
+    preset: str = env_checks.DEFAULTS["VIDEO_PRESET"]
+    threads: str = env_checks.DEFAULTS["VIDEO_THREADS"]
 
 
 class InvalidSetting(Exception):
@@ -27,5 +27,6 @@ def read(environ) -> EncoderSettings:
     for name in ("VIDEO_PRESET", "VIDEO_THREADS"):  # the checks of validate-env (plan calendar-sync §3b)
         if env_checks.failures(environ, (name,)):
             raise InvalidSetting(name.lower())
-    default = EncoderSettings()
-    return EncoderSettings(environ.get("VIDEO_PRESET") or default.preset, environ.get("VIDEO_THREADS") or default.threads)
+    defaults = env_checks.DEFAULTS  # empty stays equivalent to the default (plan operator-config §4)
+    return EncoderSettings(environ.get("VIDEO_PRESET") or defaults["VIDEO_PRESET"],
+                           environ.get("VIDEO_THREADS") or defaults["VIDEO_THREADS"])
