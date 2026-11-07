@@ -85,3 +85,41 @@ def test_review_files_are_allowed_only_by_the_review_line():
         assert result.rule.evidence == "request-policy.md §2.1 P7 (Herkunft P12, D156)", case.name
     p7 = [r for r in RULES if r.id == "P7"]
     assert len(p7) == 2 and NO_ORIGIN_RULES == {"P12"}
+
+
+@pytest.mark.parametrize("path,allowed", [
+    ("/pluginfile.php/57/mod_url/intro/0/a.png", True),
+    ("/pluginfile.php/57/mod_vimp/intro/0/a.png", True),
+    ("/pluginfile.php/57/mod_book/chapter/12/a.png", True),
+    ("/pluginfile.php/57/mod_book/intro/0/a.png", True),
+    ("/pluginfile.php/57/mod_resource/content/0/a.pdf", True),
+    ("/pluginfile.php/57/assignsubmission_file/submission_files/9/a.pdf", True),
+    ("/pluginfile.php/57/mod_book/content/0/a.png", False),
+    ("/pluginfile.php/57/user/icon/boost/f1", False),
+    ("/pluginfile.php/57/contentbank/public/0/a.h5p", False),
+    ("/pluginfile.php/57/block_html/content/a.png", False),
+    ("/pluginfile.php/57/mod_glossary/entry/3/a.png", False),
+    ("/pluginfile.php/57/mod_glossary", False),
+    ("/pluginfile.php/57/mod_h5pactivity/intro/0/a.png", True),
+    ("/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p", False),
+    ("/pluginfile.php/57/mod_1x/intro/0/a.png", False),
+    ("/mod/page/view.php", False),
+])
+def test_p7_component_allowed_mc26(path, allowed):
+    """Plan moodle-coverage §6.4 (D238): the same data as the first P7 line."""
+    from upb_sync_core.net.rules import p7_component_allowed
+
+    assert p7_component_allowed(path) is allowed
+
+
+def test_new_lines_keep_the_ids_mc30():
+    """Plan moodle-coverage §1: P4 and P5 get a second line each; no new rule ID, V1 names its origins without P12."""
+    from upb_sync_core.net.rules import FromOrigin
+
+    paths = {r.path for r in RULES if r.id == "P4"}
+    assert paths == {"/course/view.php", "/course/section.php"}
+    assert all(r.redirect_final for r in RULES if r.id == "P4")
+    assert "/mod/book/tool/print/index.php" in {r.path for r in RULES if r.id == "P5"}
+    (v1,) = [r for r in RULES if r.id == "V1"]
+    origin = next(c for c in v1.conditions if isinstance(c, FromOrigin))
+    assert origin.rules == {"P4", "P5", "P11"} and "P12" not in origin.rules

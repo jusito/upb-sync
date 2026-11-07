@@ -33,7 +33,7 @@ _VERSION_FIELDS = frozenset({"size", "last_modified", "etag"})
 _KEY = re.compile(r"[0-9a-f]{16}")
 _EPOCH = re.compile(r"[0-9a-f]{32}")
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{6})?Z")
-SOURCE_CONTENT_PATH = re.compile(r"vimp/m[1-9][0-9]*|youtube/[A-Za-z0-9_-]{11}")
+SOURCE_CONTENT_PATH = re.compile(r"vimp/(?:m[1-9][0-9]*|k[0-9a-f]{16})|youtube/[A-Za-z0-9_-]{11}")
 _JOB_FIELDS = frozenset({"inputs", "source_content_sha256", "source_path", "version", "source_identity", "tracks",
                              "audio", "duration", "course", "cmid", "copies", "since"})
 _COPY_FIELDS = frozenset({"target", "course", "cmid"})

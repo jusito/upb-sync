@@ -1,8 +1,11 @@
 """Read PANDA, write complete courses and serve the merged C/E contracts."""
 
+import re
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from collections import Counter
+
+from bs4 import BeautifulSoup
 
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
@@ -12,16 +15,17 @@ from upb_sync_core.media import encoding
 from upb_sync.media import sync as media
 from upb_sync_core.net.response import ResponseTooLarge, NetError
 from upb_sync_core.net.context import Role
-from upb_sync.sources.panda.activities import read_activity
+from upb_sync.sources.panda.activities import OWN_PAGE, ActivityPage, read_activity, unsupported
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
 from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, flatten, paths_for,
                                             review_drafts, write_activity_texts, write_course, write_reviews)
-from upb_sync.sources.panda.pages import PandaError, date_lines
+from upb_sync.sources.panda.pages import PandaError, course_format, date_lines
 from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope, oldest_in_window
-from upb_sync.sources.panda.session import NET_ERROR, Session
+from upb_sync.sources.panda.session import NET_ERROR, Moved, Session
+from upb_sync.sources.panda.skips import ELEMENT_ERRORS, Skips
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
 from upb_sync_core.events import panda as events
@@ -32,6 +36,8 @@ from upb_sync.deletion import CourseListing, CourseReading
 
 # ValueError: a state or manifest check of one course (review N5) makes only that course incomplete.
 _EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid, ValueError)
+# Plan moodle-coverage §4.4 (D240): the course page of the format „single activity“ redirects to exactly this
+_SINGLE_ACTIVITY = re.compile(r"https://panda\.uni-paderborn\.de/mod/([a-z][a-z0-9_]*)/view\.php\?id=([1-9][0-9]{0,17})")
 
 
 def _error(exc):
@@ -50,6 +56,43 @@ def _error(exc):
 
 def _area(name, error=None):
     return Area(name, AreaStatus.INCOMPLETE if error else AreaStatus.COMPLETE, error)
+
+
+def _single_activity(url, structure) -> bool:
+    match = _SINGLE_ACTIVITY.fullmatch(url)
+    return match is not None and int(match[2]) in structure.cmids and structure.module.get(int(match[2])) == match[1]
+
+
+def _section_pages(s, course, structure, page, skips):
+    """Plan moodle-coverage §4.3 (D240): one section page per section whose visible cms the course page lacks, in
+    course order; their sections replace those of the course page, so that texts, labels and date lines of these cms
+    come from there. A foreign `#module-<id>` fails the course; a skipped page or a cm still missing loses only the
+    course page parts."""
+    missing = check_course_page(structure, page)
+    if not missing:
+        return page
+    sections = {a.topic for a in structure.activities if a.id in missing}
+    format = course_format(page)
+    found = {}
+    for topic in structure.topics:
+        if topic.id in sections:
+            try:
+                found[topic.id] = s.page(f'/course/section.php?id={topic.id}', 'section', course=course,
+                                         format=format)
+            except ELEMENT_ERRORS as exc:
+                skips.skip('section_page', exc)
+    check_course_page(structure, page, *found.values())
+    merged = BeautifulSoup(str(page), 'html.parser')
+    main = merged.select_one('#region-main')
+    for topic, soup in found.items():
+        for node in merged.select(f'li.section[data-id="{topic}"]'):
+            node.decompose()
+        for node in list(soup.select_one('#region-main').children):
+            main.append(node.extract())
+    for a in structure.activities:
+        if a.id in missing and a.topic in found and merged.select_one(f'#module-{a.id}') is None:
+            skips.skip('course_page_text', PandaError(ErrorCode.PAGE_UNRECOGNIZED), a.id)
+    return merged
 
 
 class PandaSource:
@@ -219,17 +262,27 @@ class PandaSource:
                           ids=[course.id])
             return None, [_area(f'panda:course:{course.id}', ErrorCode.ROLE_UNCLEAR)]
         self._unparsed[course.id] = CourseEventsRaw(course.id, False, frozenset(), frozenset(), s.profile_timezone, (), now)
-        page = s.page(f'/course/view.php?id={course.id}', 'course', course=course.id)
-        if page.select_one('form.editmode-switch-form'):
+        page = s.page(f'/course/view.php?id={course.id}', 'course', course=course.id, moved=True)
+        if isinstance(page, Moved):
+            if not _single_activity(page.url, structure):
+                raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
+            page = None  # §4.4: no course page texts; the role proof was P13
+        if page is not None and page.select_one('form.editmode-switch-form'):
             u.context.set_role(course.id, Role.TEACHING)
             entry['role'] = Role.TEACHING.value
             self._unparsed.pop(course.id)
             u.log.event(level='info', source='panda', step='course_skipped', comparison=ErrorCode.ROLE_TEACHING.value,
                           ids=[course.id])
             return None, []
-        check_course_page(structure, page)
-        payload = tuple(d for a in structure.activities for d in date_lines(
-            page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
+        skips = Skips(u, course.id)  # plan moodle-coverage §3 (D234): an unknown element skips only itself
+        page = BeautifulSoup('', 'html.parser') if page is None else _section_pages(s, course.id, structure, page, skips)
+        payload = []
+        for a in structure.activities:
+            try:
+                payload.extend(date_lines(page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
+            except ELEMENT_ERRORS as exc:
+                skips.skip('activity_dates', exc, a.id)
+        payload = tuple(payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
         destinations = paths_for(u.storage, course, semester, structure, state.manifest,
                                  self._course_dirs.get(course.id))
@@ -246,14 +299,41 @@ class PandaSource:
         for a in structure.activities:
             if a.module == 'label':
                 continue
+            if not a.has_url and a.module in OWN_PAGE:
+                if a.module == 'folder' and page.select_one(f'#module-{a.id} .activity-altcontent .foldertree'):
+                    pages[a.id] = ActivityPage(None)  # D236: read from the course page (not kept in the deletion)
+                    continue
+                # D255: without `url` the page is not proven absent; skipped like an unknown page
+                missing = PandaError(ErrorCode.STRUCTURE_DEVIATION)
+                if a.module == 'forum':
+                    skips.skip('announcements', missing, a.id)
+                    skips.activities.add(a.id)
+                    announcements = None
+                else:
+                    skips.skip('activity_page', missing, a.id)
+                continue
             if a.module == 'forum':
-                announcements.extend(read_forum(s, course.id, a.id, destinations.course))
+                try:
+                    found = read_forum(s, course.id, a.id, destinations.course, skips)
+                except ELEMENT_ERRORS as exc:
+                    skips.skip('announcements', exc, a.id)
+                    skips.activities.add(a.id)  # MCR-R4: its instructions.md (a note of a general forum) stays
+                    announcements = None  # unknown in this run: nothing of the announcements changes (§3.3)
+                    continue
+                if not found.news:  # D230: another kind of forum is not mirrored
+                    pages[a.id] = unsupported(u, course.id, a)
+                elif announcements is not None:
+                    announcements.extend(found.announcements)
                 continue
             if a.module == 'assign':
                 if a.id not in role.a1:
                     continue
                 u.context.set_a1(a.id)
-            result = read_activity(s, a, course.id, destinations.activities[a.id])
+            try:
+                result = read_activity(s, a, course.id, destinations.activities[a.id], skips)
+            except ELEMENT_ERRORS as exc:
+                skips.skip('book' if a.module == 'book' else 'activity_page', exc, a.id)
+                continue
             pages[a.id] = result
             if a.module == 'quiz' and attempts_valid:
                 try:
@@ -266,13 +346,14 @@ class PandaSource:
             if result.assignment_page:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
-        self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        self._unparsed[course.id] = replace(self._unparsed[course.id], complete=not skips.dates)
         # Plan operator-config §5a (D217): single-file activities and the final paths, before any output.
         destinations, pages = flatten(u, state, course, semester, structure, destinations, page, pages, known_events,
-                                      role.rows, self._course_dirs.get(course.id))
+                                      role.rows, self._course_dirs.get(course.id), frozenset(skips.activities))
         drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
-        links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state)
+        links, self._texts[course.id] = write_course(
+            u, course, semester, structure, destinations, page, pages, role.rows,
+            None if announcements is None else tuple(announcements), state, skips)
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
@@ -286,12 +367,16 @@ class PandaSource:
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
+        if skips.not_loaded:  # plan moodle-coverage §6.4 (D238): file links of components that P7 does not allow
+            u.log.event(level='info', source='panda', metric='file_links_not_loaded', value=skips.not_loaded,
+                        ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
-        code = code or review_error
+        code = skips.first or code or review_error  # §3.5: the first cause of a skipped element first
+        # plan deletion §3.3 with D234: a skipped element keeps its area incomplete, which then deletes nothing
         self.readings[course.id] = self._reading(u, state, course, structure, destinations, pages, drafts,
                                                  announcements, result, complete=code is None)
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
-                            _area(f'panda:announcements:{course.id}')]
+                            _area(f'panda:announcements:{course.id}', skips.announcements)]
 
     def _reading(self, u, state, course, structure, destinations, pages, drafts, announcements, result, *, complete):
         """Plan deletion §3.3. `kept`: the folder of every activity whose page this run did not read on purpose
@@ -308,7 +393,7 @@ class PandaSource:
         seen = frozenset(rel(p) for p in (*result.files, *result.pending))
         return CourseReading(course.id, complete, frozenset(t.id for t in structure.topics),
                              frozenset(a.id for a in structure.activities), seen, frozenset(kept),
-                             frozenset(a.id for a in announcements),
+                             None if announcements is None else frozenset(a.id for a in announcements),
                              {'sections': len(structure.topics),
                               'activities': sum(a.module != 'label' for a in structure.activities),
                               'files': len(seen)})

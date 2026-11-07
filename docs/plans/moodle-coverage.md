@@ -409,10 +409,138 @@ steht in `tests/fixtures/panda/herkunft.json` mit `"synthetisch": true` und `"qu
 
 ## 15. Root-Annahmen und offene Fragen
 
-Alle Ausformungen D230–D232 und D234–D245 sind provisorisch nach der Regel des Nutzers vom 2026-11-04 (Zitat bei
-D142), mit Optionen in `decisions.md`. Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25
-(Druckwerkzeug).
+Nutzer (2026-11-07): „Deine Vorschläge passen so.“ Das gilt für alle Vorschläge dieses Pakets: D230–D245 mit allen
+Ausformungen (D232 mit Ausformung A, Frage 13 beantwortet; D245 bleibt einem späteren Paket überlassen, D254) und die
+Umsetzungsentscheidungen D250–D255 (D255 mit der Ausnahme für Ordner mit Dateibaum auf der Kursseite) sind entschieden,
+ebenso aus operator-config D216 („KW 12“, „Lab1“ ohne eigene Nummerierung) und D217 (Abflachen nur für `resource`, eine
+ältere Fassung im Ordner verhindert das Abflachen bis AP G). Keine Ausformung dieses Pakets ist mehr provisorisch.
+Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 (Druckwerkzeug).
 
 ## Abschluss
 
-Folgt mit der Umsetzung (Paket `moodle-coverage`).
+- **Auftrag:** Root an den Umsetzungs-Subagenten (2026-11-07): Paket `moodle-coverage` nach diesem Plan (MC1–MC32,
+  Schritte §11, Definition of Done §14), Test zuerst, je Schritt ein Conventional Commit; Nutzerentscheidungen
+  2026-11-07 („Approved all suggestions“): Foren nicht spiegeln, nur Hinweis (D230); `youtube-nocookie` und Shorts
+  laden, Vimeo bleibt Link (D231); externe Links ohne Query (D232, hier Ausformung A: nur Host); Wiki nur Hinweis
+  (D233). Alle übrigen Ausformungen D234–D245 provisorisch nach diesem Plan. Keine Requests an PANDA, PAUL oder
+  Uni-Seiten; nur synthetische Fixtures mit Eintrag in `herkunft.json`; kein Merge, keine Tags. Umgesetzt ab dem
+  Planstand auf `main` (Plan-Commit der Spec-Phase, Schritt 0 entfällt).
+- **Basis:** `56490aa` (`main`, nach operator-config), Tag `pkg/moodle-coverage/start`; Branch `feat/moodle-coverage`.
+- **Commits** (je Schritt einer; Rot = die neuen Tests vor der Umsetzung):
+
+  | Schritt | Commit | Rot (Test zuerst) | Grün |
+  |---|---|---|---|
+  | 1 §8 | `5115988` feat(net) | `packages/core/tests/net`: 414 failed, 149 passed, 486 errors (`base()` braucht `Context.set_structure`, neue Fälle) | 1049 passed |
+  | 2 §3 | `4dace2d` feat(panda) | MC1–MC5: 6 failed, 4 passed (MC4 als Regressionswächter grün) | `services/sync/tests`, `tests/sources`, `tests/media` 1100 passed nach Anpassung von vier alten Tests (s. u.) |
+  | 3 §4, §5.2 | `968b979` feat(panda) | MC6–MC13 und Fixture-Vertrag: 24 failed, 3 passed | dieselben Pfade 1126 passed; `packages/core/tests/output`, `net` 1222 passed |
+  | 4 §5.1 | `a3ee2f5` feat(panda) | `test_activities.py`: 5 failed, 13 passed | 18 passed; Sync-Pfade und Kern-`net` 2178 passed |
+  | 5 §5.3 | `036c756` feat(panda) | `test_announcements.py` Sammelfehler (`Forum` fehlt), Views 1 failed, Lauf MC17 1 failed | 16 passed; Sync-Pfade und Kern-`output` 1306 passed |
+  | 6 §5.4 | `5ecfce7` feat(panda) | MC16: 7 failed, 4 passed | 11 passed; Sync-Pfade 1139 passed |
+  | 7 §6.1 | `7c2560e` feat(media) | MC19–MC23: 10 failed, 2 passed | 11 passed; `services/sync/tests`, `tests`, Kern `storage`/`media` 1989 passed; `tests/test_locations.py` 2 failed (neue Funktionen seit Schritt 1) → `generate_locations.py --write`, 3 passed |
+  | 8 §6.2, §6.3 | `ff8ff48` feat(media) | MC24, MC25: 21 failed, 5 passed | 26 passed; `services/sync/tests`, `tests`, `packages/core/tests` 3869 passed, 1 failed (Tabelle der Log-Dateiklassen: `audio` dort unverändert gelassen, `AUDIO_EXTENSIONS` getrennt) → grün |
+  | 9 §6.4 | `bc775f2` feat(panda) | MC26: 2 failed | 2 passed; 3872 passed (wie Schritt 8) |
+  | 10 §6.5, §7.1 | `475358f` feat(output) | `test_links.py`, `test_markdown.py`: 74 failed, 34 passed | 108 passed; volle Suite 4319 passed, 1 failed (RD16: leerer ViMP-Link) → D251 (1), Kern-`output` 263 passed |
+  | 11 MC29, MC31 | `7482a7b` test | MC29 Freigabeschlüssel: 1 failed (Namen in Pfaden, Abschnittsüberschriften), drei Secret-Fälle grün als Wächter; Golden 1 failed | volle Suite 4324 passed in 698 s; Golden mit `GOLDEN_WRITE=1` neu geschrieben (nur Kurs 980013 = `kurs_abdeckung`) |
+  | 12 Doku | `1eaa3db` docs | — | siehe Abnahme |
+  | 13 (optional, D245) | — | nicht umgesetzt (D254), MC32 entfällt | — |
+
+- **Abnahme (Suite):** worktree-eigene `.venv` (`uv sync --offline --frozen`), PATH mit `.venv/bin`. Basis `56490aa`:
+  4038 passed in 694 s. Auf `1eaa3db`: **4324 passed in 702 s**. `rename_to_english.py check` 0 Befunde (neue Wörter
+  in `english_words.toml`, `alt` als Variable heißt `caption`), `check-contracts` 0, `generate_locations.py --check` 0
+  (in Schritt 7 neu geschrieben), `uv lock --offline --check` ohne Änderung, Doku-, Englisch- und Layout-Tests
+  (`test_contract_docs.py` u. a.) 49 passed; keine neuen Fehlercodes, 32 Regel-IDs.
+- **Abnahme (Docker):** Wegwerf-Harness `.local/agents/scratch/moodle-coverage/docker_acceptance.py` (nicht
+  versioniert; Muster operator-config: `git clone --no-hardlinks` in `/tmp`, Projekt `upbmcaccept<hex>`, Wegwerf-Tags
+  mit Abbruch bei Produktions-Tag oder Bind-Mount, nur projekteigene Volumes, `sync` mit `network_mode: none`,
+  synthetische `.env` aus der Vorlage) auf `1eaa3db`, Projekt `upbmcaccept1467a18a`: **18 passed, 0 failed**, danach
+  0 Volumes und 0 Images des Projekts. Beobachtet: alle Images bauen; im `sync`-Image (`--network none`,
+  `--read-only`) laufen die neuen reinen Funktionen auf synthetischen Eingaben (P7-Komponenten, zweite P4-Zeile,
+  V1-Herkünfte, YouTube-Formen, Uni-Link nur Host, H5P-Platzhalter, ViMP-Seite, Audio als Datei, ViMP-Quell-ID,
+  Hinweis, eingeschränktes cm, Teilmengenprüfung, Tiles-Format, Elementklassen); im `encode-videos`-Image nimmt der
+  State `vimp/k<16 hex>` mit Quellhash an; `upb-sync --help` Exit 0; `initialize-storage` Exit 0; `sync` ohne Netz
+  Exit 1 (Netzfehler erwartet), kein Exit 4, kein `internal_error`. Abweichung von §14: Das Image enthält keine Tests;
+  statt „Suite im Image“ prüft die Abnahme die neuen Funktionen im Image.
+- **Angepasste vorhandene Tests (Verhaltensänderung nach D234/D240/D241):** `test_failed_page_course_unchanged` nur
+  noch `login`/`struktur` (Timeout und Seite eines fremden Kurses überspringen jetzt nur die Aktivität, eigener Test);
+  `test_skipped_activity_keeps_its_form_moodle_coverage` (Signatur von `flatten`); `test_events_raw` Phase 3 (Aufgabe
+  übersprungen, Kurstermine vollständig) und unbekannte Kursseite (Kurs geschrieben, Termine unvollständig);
+  `test_r2_missing_preferences_in_full_path` (D253 (1)); Abgleich der echten Kursseiten-Samples liefert fehlende cms
+  statt Fehler; `resource`/`url`-Seiten mit 200 sind unbekannt (MC15). Test-Szenarien ergänzen `url` in `get_state`
+  (`with_view_urls`), weil die geschwärzten Samples und älteren Szenarien es nicht hatten; `coverage_course` sendet
+  `state_abdeckung.json` unverändert.
+- **Abweichungen und Ausformungen (D250–D254; entschieden, Nutzer 2026-11-07: „Deine Vorschläge passen so.“):**
+  - D250: Eine schließende Klammer am URL-Ende wird auch abgetrennt, wenn die URL weniger öffnende als schließende
+    enthält (sonst gingen PANDA-Links in „(siehe URL)“ verloren).
+  - D251: ViMP-Link ohne Beschriftung entfällt (RD16); Verfügbarkeitstext nur in voller Fassung (`.collapsed-content`
+    entfällt), einzeilig; im Format „Einzelaktivität“ bleiben die Zeilen „(gesperrt)“; Buch-Druckansicht erkannt an
+    `div.book` (Layout `embedded` ohne `#region-main`).
+  - D252: Abschnitts-, Aktivitäts- und Ankündigungstitel in Pfaden, Abschnittsüberschriften und Videonamen gehen durch
+    `replace_links` (MC29); ein Titel mit URL benennt seinen Ordner einmal um.
+  - D253: ungültige Forenpräferenz überspringt nur die Ankündigungen; `section_page` mit `ids=[Kurs]`;
+    `course_page_text` nur für cms geladener Abschnittsseiten; fehlende Datumszeilen aus Abschnittsseiten machen die
+    Kurstermine unvollständig; ViMP aus Abschnittstexten ohne cmid.
+  - D254: Schritt 13 (D245) nicht umgesetzt.
+  - Weitere: `Context.set_structure` ersetzt in `check_role` die Schleife über `assign_cm` und merkt die sichtbaren
+    Abschnitte; `Rule.path_values` entfällt (einziger Nutzer war P7), dafür `path_check`; `CourseCm` hat ein optionales
+    `module`. MC21 (ViMP-Schlüssel geheim, Digest stabil, gleicher Schlüssel in zwei Ordnern) steht in
+    `tests/media/test_vimp.py` statt in `test_vimp_identity.py`/`test_channels.py`; MC29 in
+    `services/sync/tests/secret/test_channels.py` als Lauf im Prozess. Der Standardname „Video“ eines `<source>` in
+    `<audio>` bleibt (nur Beschriftung, kein Verhalten).
+- **Annahmen:** O23–O25 offen (Fremdformate, `atto_vimp`-Parameter, Druckwerkzeug); die Fixtures dafür sind
+  synthetisch nach den Moodle-4.5-Vorlagen. Live-Pilot nach dem Merge durch den Nutzer (§14), Prüfliste: Feld `url` in
+  `core_courseformat_get_state` vorhanden (D255; fehlt es, meldet jede Aktivität mit eigener Seite `element_skipped`
+  mit `structure_deviation`); ein Kurs mit ViMP im Text und, falls vorhanden, Buch, eingeschränkter Aktivität und
+  Ordner auf der Kursseite; O23–O25 beobachten.
+- **Review-Runde 1** (2026-11-07, Codex im Nutzungslimit bis 13:30, Probe des Root 12:06 UTC; daher nach D71 ein frischer
+  Claude-Reviewer, Stand in `decisions.md` D71): Urteil freigabefähig, fünf Befunde, alle Test zuerst behoben:
+
+  | Befund | Commit | Rot | Grün |
+  |---|---|---|---|
+  | MCR-R1 (mittel) eine URL direkt gefolgt von einer Uni-URL galt als eine fremde URL; der Pfad (Freigabeschlüssel) blieb, die Kommaform schon auf `main` | `ea95346` fix(output) | `test_links.py` 5 failed (Klammer, Markdown, Komma, Query, angehängt), MC29 1 failed | Matcher endet vor eingebettetem `http(s)://`; Kern-`output` und `test_channels.py` 272 passed |
+  | MCR-R2 (mittel) fehlendes `url` in `get_state` hätte jede Aktivität still ohne P5 gelassen | `82e6edf` fix(panda), D255 | neuer Lauf-Test 1 failed (Exit 0 statt 1) | übersprungenes Element mit `structure_deviation`, Forum über `announcements`; Ordner mit Dateibaum auf der Kursseite bleibt D236; MC13 angepasst (Ordner ohne Kursseite übersprungen); Quellen-Tests 569 passed |
+  | MCR-R3 (niedrig) Komponentenmuster P7 enger als der Vertrag (`mod_h5pactivity/intro` nie geladen) | `91bc84a` fix(net) | 7 failed (Policy-Fälle, `p7_component_allowed`) | Muster wie request-policy §2.1 P7; `net` und `test_activities.py` 1106 passed |
+  | MCR-R4 (niedrig) Forum mit gescheitertem P6 verlor seine `instructions.md` samt Hinweis | `a6e4710` fix(panda) | neuer Lauf-Test 1 failed (Datei entfernt) | Forum unter den übersprungenen Aktivitäten, ein vorhandener Hinweis bleibt; 4 passed |
+  | MCR-R5 (niedrig) Aufräumen eigener Code | `c1034fb` refactor(panda) | `test_pages.py` 1 failed (Abschnittsseite ohne Format) | unerreichbare Typprüfung entfernt, `REDIRECT_STATUS` des Clients statt Kopie; volle Suite 4341 passed in 701 s |
+
+  Danach: `rename_to_english.py check` 0 (Wörter `embedded`, `mcr` in die Wortliste), `check-contracts` 0,
+  `generate_locations.py --check` 0, `uv lock --offline --check` ohne Änderung, Doku-, Englisch-, Layout- und
+  Ortstests 49 passed. Keine neue Docker-Abnahme (keine Compose- oder Docker-Datei geändert; der neue Code läuft in denselben
+  Images wie in der Abnahme oben).
+- **Integration von `main`** (Auftrag des Root 2026-11-07, vor Codex-Runde 2): `main` `5683317` (known-bugs,
+  deletion-spec, scheduler, deletion AP G, download-passes) in `fb2d039` „chore(moodle-coverage): integrate main“
+  (`--no-ff`, Trailer `Package: moodle-coverage`). Konflikte: `decisions.md` (D234–D255 dieses Branches, D260–D308 von
+  `main`; keine doppelte Nummer), `locations.py` (neu erzeugt), Wortliste (beide Listen), angehängte Tests in
+  `test_client.py`, `test_context.py`, `test_run_panda.py`, `tests/media/test_sync.py` (beide behalten) und
+  `sources/panda/__init__.py`: Der Kursbereich trägt die erste Ursache eines übersprungenen Elements (D234) und
+  speist `CourseReading.complete`; die Löschphase entscheidet nur vollständige Bereiche, also löscht ein Bereich mit
+  übersprungenem Element nichts (auch nicht nach D255 oder bei einem Forum mit gescheitertem P6, MCR-R4);
+  `CourseReading.announcements` ist `None`, wenn das Nachrichtenforum übersprungen ist, sein Ordner bleibt geschützt;
+  übersprungene Aktivitäten stehen in `kept`. Ein Ordner auf der Kursseite (D236) gilt als gelesen (Eintrag in
+  `pages`), nicht als `kept`, damit seine verschwundenen Dateien wie bei jedem gelesenen Ordner fällig werden (Test in
+  MC8, vorher rot). Neuer Test `test_skipped_element_never_counts_as_vanished_moodle_coverage`
+  (`services/sync/tests/test_deletion_run.py`, unbekannte Seite und fehlendes `url`): drei volle Läufe mit Löschphase,
+  eine wirklich verschwundene Aktivität und alle Dateien bleiben, kein `deleted`; ohne die D234-Ursache im Bereich
+  (Mutation) rot. Abnahme: volle Suite **5006 passed in 851 s**; `rename_to_english.py check` 0, `check-contracts` 0,
+  `generate_locations.py --check` 0, `uv lock --offline --check` ohne Änderung, Doku-, Englisch-, Layout- und
+  Ortstests 49 passed. Docker (Harness wie oben, angepasst: `sync` ist seit dem scheduler-Paket ein Dauerdienst, die
+  Abnahme startet einen Lauf mit `docker compose run --rm --no-deps sync --once`; ein erster Versuch
+  `upbmcaccept17d130c4` hing an `up sync` und wurde nach Stopp seines Containers aufgeräumt) auf `fb2d039`, Projekt
+  `upbmcaccept82ae0983`: **18 passed, 0 failed**, `sync --once` ohne Netz Exit 1, danach 0 Volumes und 0 Images des
+  Projekts.
+- **Review-Runde 2** (Codex, 2026-11-07, auf dem integrierten Stand): Urteil freigabefähig, MCR-R1 bis MCR-R5
+  erledigt; ein neuer Befund, behoben Test zuerst:
+
+  | Befund | Commit | Rot | Grün |
+  |---|---|---|---|
+  | MCR-R6 (mittel) `urljoin` außerhalb der Fehlerbehandlung: ein nicht auflösbarer Link (`https://[kaputt`) vor einem gültigen Bild brach `media_links()` und `markdown()` mit `ValueError` ab, der ganze Kurs scheiterte | `7324889` fix(panda) | 6 failed (`test_activities.py`, `test_markdown.py`: `ValueError: Invalid IPv6 URL`) | Auflösung innerhalb der Knotengrenze, Knoten als `embedded_media`/`page_unrecognized` übersprungen, das Bild daneben geladen; in `markdown()` ein entfernter Link mit Beschriftung; 6 passed, volle Suite 5012 passed in 848 s |
+
+  Danach: `rename_to_english.py check` 0, `check-contracts` 0, `generate_locations.py --check` 0, Doku-Tests grün.
+
+  Nachtrag (Auftrag des Root nach Runde 2): dieselbe Fehlerklasse an drei älteren Stellen, Test zuerst behoben in
+  `2c54d4a` fix(panda). Rot: 8 failed (Forenliste und Seitenleiste, P5-Umleitung `resource`/`url`, Review-Datei und
+  -Umleitung, Lauf). Grün: ein nicht auflösbarer Link in der Liste oder Seitenleiste des Nachrichtenforums macht das
+  Forum unbekannt (`announcements_unknown`), nur die Ankündigungen werden übersprungen (D234, `announcements=None`);
+  ein nicht auflösbares `Location` von P5 überspringt nur diese Aktivität; im Test-Review ist ein solcher Link keine
+  Datei und ein entfernter Link, eine solche Review-Umleitung beendet den Abruf (F3 unverändert); die Prüfung auf
+  verlorene Sitzung übergeht ein nicht auflösbares Ziel. 11 passed, volle Suite 5020 passed in 851 s.
+- **Weitere Review-Runden:** ausstehend.

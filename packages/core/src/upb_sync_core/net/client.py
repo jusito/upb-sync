@@ -22,12 +22,12 @@ from upb_sync_core.net.transport import Transport
 
 __all__ = [
     "PolicyClient", "PolicyRejected", "NetError", "ResponseTooLarge", "ReplyWithheld", "Reply",
-    "ChainEnded", "DestinationReadOnly", "DestinationRejected",
+    "ChainEnded", "DestinationReadOnly", "DestinationRejected", "REDIRECT_STATUS",
 ]
 
 DEFAULT_TIMEOUT = {"connect": 10.0, "read": 60.0, "write": 60.0, "pool": 10.0}
 MAX_HOPS = 5
-_REDIRECT_STATUS = (301, 302, 303, 307, 308)
+REDIRECT_STATUS = (301, 302, 303, 307, 308)
 _METHODS = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
 _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RULES if r.final_destination}
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
@@ -222,7 +222,7 @@ class PolicyClient:
         location = reply.head.get("location")
         if reply.rule in _REDIRECT_FINAL:  # the redirect is the result (P12, D141): no request, no target check
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
-        if reply.status not in _REDIRECT_STATUS or not location:
+        if reply.status not in REDIRECT_STATUS or not location:
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
         if reply.status in (307, 308) and reply.method != "GET" and reply.rule not in _WITH_307:
             return self._rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, reply.rule)
@@ -263,7 +263,7 @@ class PolicyClient:
                 or proof.binding != _y3_binding(from_)):
             return self._y3_rejected(ErrorCode.ORIGIN_MISSING, "youtube_redirect_origin")
         _, url, _, _, _, previous_hop, status, location = proof.binding
-        if status not in _REDIRECT_STATUS or not location:
+        if status not in REDIRECT_STATUS or not location:
             return self._y3_rejected(ErrorCode.REDIRECT_DESTINATION_REJECTED, "youtube_redirect_location")
         hop = previous_hop + 1
         if hop > MAX_HOPS:
@@ -368,7 +368,7 @@ class DavClient:
         while True:
             reply, rule = self._send_once(method, path, depth, body, headers or {})
             location = reply.headers.get("location")
-            if reply.status not in _REDIRECT_STATUS:
+            if reply.status not in REDIRECT_STATUS:
                 return reply
             if rule != "K1" or not location:  # K2–K5 never follow (request-policy §1.6, §2.7)
                 self._log_dav(method, level="warning", rule=rule, error=ErrorCode.REDIRECT_DESTINATION_REJECTED)

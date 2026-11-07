@@ -141,3 +141,27 @@ def test_general_events_md_like_course_without_activity():
         '| 12.10.2026–05.02.2027 | Vorlesungszeit \\| WS | Vorlesungszeit |',
         '| Di, 10.11.2026, 23:59 (unverbindlich) | Anmeldung | Anmeldung |']
     assert views.general_events_md('WS2026-27', []) is None
+
+
+def test_folder_on_the_course_page_without_tree_and_buttons_mc8():
+    """Plan moodle-coverage §5.2 (D236): the description of a folder shown on the course page has neither the file
+    tree nor the download button."""
+    html = ('<div class="activity-altcontent"><p>Unterlagen zur Woche.</p><div class="singlebutton navitem">'
+            '<form action="https://panda.uni-paderborn.de/mod/folder/download_folder.php"><button>Herunterladen</button>'
+            '</form></div><div class="box generalbox foldertree"><ul><li><a href="https://panda.uni-paderborn.de/'
+            'pluginfile.php/9600404/mod_folder/content/0/blatt1.pdf">blatt1.pdf</a></li></ul></div></div>')
+    text = markdown(views.clean_description(html, 'Material'), SecretRegister())
+    assert text == 'Unterlagen zur Woche.\n'
+
+
+def test_note_of_an_activity_that_is_not_mirrored_mc17():
+    """Plan moodle-coverage §5.3 (D244): section „Hinweis“ before the description; German module names."""
+    text = views.activity_instructions('Begriffe', 'wiki', URL.replace('assign', 'wiki'), [], None, None,
+                                       'Ein Wiki für alle.', note=views.note('wiki'))
+    assert text == ('# Begriffe\n\nWiki · [In PANDA öffnen](https://panda.uni-paderborn.de/mod/wiki/view.php?id=9900001)'
+                    '\n\n## Hinweis\n\nWiki: nicht gespiegelt (nur in PANDA).\n\n## Beschreibung\n\nEin Wiki für alle.\n')
+    assert views.note('forum') == 'Forum: nicht gespiegelt (nur in PANDA).'
+    assert views.note('h5pactivity') == 'H5P: nicht gespiegelt (nur in PANDA).'
+    assert views.note('foo_bar') == 'foo_bar: nicht gespiegelt (nur in PANDA).'
+    assert views.activity_instructions('Ohne', 'lti', URL, [], None, None, '', note=views.note('lti')).endswith(
+        '## Hinweis\n\nExternes Tool: nicht gespiegelt (nur in PANDA).\n')

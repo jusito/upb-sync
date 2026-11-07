@@ -8,6 +8,7 @@ from upb_sync_core.storage import paths
 from upb_sync_core.storage.storage import SecretInOutput, PathInvalid
 from upb_sync_core.storage.state import load, save
 from upb_sync_core.output.errors import ErrorCode, location_of
+from upb_sync_core.output.links import replace_links
 from upb_sync_core.media import encoding
 from upb_sync.media.job import Kind, MediaResult
 from upb_sync_core.media.download import Download, Loader, MediaError, read
@@ -122,17 +123,18 @@ def _run(u):
     return u._media_run
 
 
-def _video_names(links) -> dict:
-    """`<owner>.mp4` per folder (plan readability §5.2); equal owners get a counter by source path (§5.3)."""
+def _video_names(links, register=None) -> dict:
+    """`<owner>.mp4` per folder (plan readability §5.2); equal owners get a counter by source path (§5.3). The owner
+    passes the link boundary first (plan moodle-coverage MC29)."""
     groups = {}
     for link in links:
         if link.kind == Kind.VIMP:
-            source_path = f"vimp/m{link.cmid}"
+            source_path = link.source or f"vimp/m{link.cmid}"
         elif link.kind == Kind.YOUTUBE and video_id(link.url) is not None:
             source_path = f"youtube/{video_id(link.url)}"
         else:
             continue
-        owner = paths.safe_name(link.owner or "video")
+        owner = paths.safe_name(replace_links(link.owner, register) if link.owner and register else link.owner or "video")
         groups.setdefault((link.dir, paths.fold(owner)), {})[source_path] = owner
     names = {}
     for (dir, _), members in groups.items():
@@ -254,7 +256,7 @@ def process(links, environment) -> MediaResult:
     error = []
     seen = set()
     links = tuple(links)
-    video_names = _video_names(links)
+    video_names = _video_names(links, u.register)
     data = u.storage.root / "data"
     for link in links:
         if link in seen:
@@ -309,7 +311,7 @@ def process(links, environment) -> MediaResult:
             choose_destination = None
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
-                source_path = f"vimp/m{link.cmid}"
+                source_path = link.source or f"vimp/m{link.cmid}"
                 destination = _reserve(run, link.dir / video_names[(link.dir, source_path)], source_path, None, data)
                 _follow(run, u, _known(run, u, link.dir, source_path), destination)
                 file_class = "video"

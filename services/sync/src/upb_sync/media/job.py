@@ -23,6 +23,7 @@ class MediaLink:
     owner: str | None = None  # name of the video file: activity, section title or announcement stem (§5.2)
     attempt: int | None = None  # a file of the quiz review of (cmid, attempt): P7 with origin P12 (D156)
     name: str | None = None  # file name in `dir` of a single-file activity (plan operator-config §5a.3, D217)
+    source: str | None = None  # source ID of a ViMP video, `vimp/m<cmid>` or `vimp/k<16 hex>` (plan moodle-coverage §6.1)
 
 
 @dataclass(frozen=True)

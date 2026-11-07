@@ -103,5 +103,70 @@
   "quelle": "synthetisch aus html/quiz_review.html (Plan user-decisions UD6): Gesamtfeedback mit mod_quiz/feedback in der Zusammenfassung, Datei im Feedback von Slot 2 (question/answerfeedback, forcedownload=1), zweite skizze.png in Slot 3, Bild aus mod_resource, Bild einer fremden Nutzungs-ID und eine qtype_ddimageortext-Datei; alle Namen, IDs und Inhalte erfunden",
   "synthetisch": true,
   "datum": "2026-11-05"
+ },
+ "ajax/state_abdeckung.json": {
+  "quelle": "Moodle 4.5 core_courseformat\\output\\local\\state\\{course,section,cm} (export_for_template), synthetisch: Kurs 980013 mit Label, Textseite, Datei, Ordner auf der Kursseite ohne url, eingeschränkten cms (uservisible false), Aufgabe, Buch, Wiki, H5P, Forum, Drittanbieter foo_bar, Lektion, SCORM, LTI, Glossar, sectionurl je Abschnitt; Namen und IDs erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_abdeckung.html": {
+  "quelle": "Moodle 4.5 course/format/templates/local/content*.mustache, content/section/cmitem.mustache, content/cm/availability.mustache, mod/folder/templates/folder.mustache, synthetisch zu ajax/state_abdeckung.json; Label mit Bild (mod_label/intro), ViMP-Iframe (Schlüssel Platzhalter), Audio (media/player/videojs) und H5P-Iframe (filter/displayh5p Z. 77, 239); Texte erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_einzelseite.html": {
+  "quelle": "Moodle 4.5 Layout ein Abschnitt pro Seite (course/format/classes/output/local/content/section.php Z. 218–236, cmsummary), synthetisch zu ajax/state_abdeckung.json: Abschnitt 0 vollständig, sonst Zusammenfassung (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/abschnitt_2.html": {
+  "quelle": "Moodle 4.5 Abschnittsseite course/section.php (body page-course-view-section-topics, single-section-page), synthetisch zu ajax/state_abdeckung.json (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/abschnitt_3.html": {
+  "quelle": "Moodle 4.5 Abschnittsseite course/section.php (body page-course-view-section-topics, single-section-page), synthetisch zu ajax/state_abdeckung.json (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_tiles.html": {
+  "quelle": "Moodle 4.5 Kursseite eines Fremdformats (body page-course-view-tiles) mit Standard-cmitem [V, O23], synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "http/kurs_einzelaktivitaet.json": {
+  "quelle": "Moodle 4.5 course/format/singleactivity/lib.php Z. 489: 303 der Kursseite auf die Aktivität, synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "http/resource_redirect_download.json": {
+  "quelle": "Moodle 4.5 mod/resource/view.php Z. 90–95: 303 mit redirect=1 bei Anzeige Download (make_file_url mit forcedownload=1), synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "http/url_redirect.json": {
+  "quelle": "Moodle 4.5 mod/url/view.php Z. 72–93: 303 mit redirect=1 auf das externe Ziel, synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/forum_allgemein.html": {
+  "quelle": "Moodle 4.5 mod/forum/view.php eines allgemeinen Forums (body forumtype-general, mod/forum/templates/discussion_list.mustache), synthetisch zu ajax/state_abdeckung.json; Thema und Namen erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/book_print.html": {
+  "quelle": "Moodle 4.5 mod/book/tool/print/templates/print_book.mustache, renderer.php Z. 185–206, Layout embedded (theme/boost/templates/embedded.mustache, ohne #region-main), Body id page-mod-book-print (Seitentyp nach index.php Z. 55, lib/pagelib.php Z. 2028–2036); Kopf mit synthetischem Namen Erika Druckerin und Druckdatum als Spürwert; Kapitel und Dateien erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/page_zwei_vimp.html": {
+  "quelle": "Moodle 4.5 mod/page/view.php (Inhalt in .box.generalbox) mit zwei atto_vimp-Iframes [V, O24], synthetisch; Schlüssel sind Platzhalter (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "ajax/forum_posts_vimp.json": {
+  "quelle": "Moodle 4.5 mod_forum_get_discussion_posts (P11) wie ajax-Antwort der Tests, Beitrag mit atto_vimp-Iframe [V, O24], synthetisch; Schlüssel Platzhalter (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

@@ -984,3 +984,43 @@ def test_semester_part_removed_with_its_store_areas_is_no_candidate_again_del_r1
     _panda_events(world, {980001: _ids(*"AB")}, listing)
     assert [z["comparison"] for z in world.steps("deleted")] == ["semester"]  # no second deletion line
     assert not [k for k in status.load(world.storage).health if "SS2024" in k]
+
+
+@pytest.mark.parametrize("cause", ["unknown_page", "no_url"])
+def test_skipped_element_never_counts_as_vanished_moodle_coverage(media_course, cause):
+    """moodle-coverage D234, D255 with plan deletion §3.3: a skipped activity keeps its course area incomplete, so the
+    deletion phase deletes nothing in it, not even an activity that really vanished; the reading keeps the skipped
+    activity's folder."""
+    from upb_sync.sources.panda import PandaSource
+    from helpers.media_course import NOW as PANDA_NOW, PANDA
+
+    course = media_course
+    _resource_course(course)
+    areas, u = _full_run(course)
+    _course_areas_complete(areas)
+    state = status.load(u.storage)
+    paths = {cmid: state.manifest["activities"][cmid]["path"] for cmid in ("9900301", "9900302")}
+    root = u.storage.root
+    before = {p: p.read_bytes() for p in (root / "data").rglob("*") if p.is_file()}
+    course.set([(9700301, "General", []), (9700302, "Teil", [(9900301, "Lecture 1", "resource")])])  # 9900302 vanished
+    if cause == "unknown_page":
+        del course.redirects[9900301]
+        course.pages[9900301] = '<div class="neu">x</div>'
+        expected = "page_unrecognized"
+    else:
+        course.scenario.exact.add(980013)  # get_state as it is: no `url` for the resource (D255)
+        expected = "structure_deviation"
+    for _ in range(3):  # more runs than a deferral needs
+        source = PandaSource(now=PANDA_NOW)
+        env = course.environment()
+        areas = source.sync(env)
+        reading = source.readings[980013]
+        assert not reading.complete and paths["9900301"] in reading.kept
+        areas = deletion.run(env.storage, env.log, areas, Readings.of([source]), "full")
+        area = next(a for a in areas if a.name == "panda:course:980013")
+        assert (area.status, area.error.value) == (AreaStatus.INCOMPLETE, expected)
+    state = status.load(u.storage)
+    assert {"9900301", "9900302"} <= set(state.manifest["activities"])
+    assert all(p.read_bytes() == b for p, b in before.items() if p.name != "events.json" and p.name != "events.md")
+    assert (root / paths["9900302"]).is_dir() and (root / paths["9900301"] / "x.pdf").is_file()
+    assert not [z for z in course.net.log_lines() if z.get("step") == "deleted"]

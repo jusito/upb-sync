@@ -38,6 +38,7 @@ V3_URL_DIFFERENT = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={sec
 P12_URL = f"{P}/mod/quiz/review.php"
 P7_URL_FROM_P12 = f"{P}/pluginfile.php/90/question/questiontext/0/bild.png"
 V1_URL_FROM_P12 = f"{V}/media/embed?key={secrets.token_hex(16)}"
+V1_URL_FROM_P13 = f"{V}/media/embed?key={secrets.token_hex(16)}"
 YT_FROM_P12 = f"{YT}/watch?v=QrStUvWxYz1"
 # Files of a quiz review (D156): usage ID and slots that the review's `div.que` show, attempt 5 of quiz 109 in course 1
 USAGE = 5485013
@@ -59,7 +60,9 @@ LOGINCHECK = f"{C}?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000
 
 
 MODULE_COURSE1 = {101: "resource", 102: "folder", 103: "page", 104: "url", 105: "assign", 106: "vimp",
-                107: "forum", 108: "assign", 109: "quiz", 110: "workshop"}
+                107: "forum", 108: "assign", 109: "quiz", 110: "workshop", 111: "book"}
+# Section IDs from `get_state` (plan moodle-coverage §8, D240): course 1 two, course 2 and course 4 one each
+SECTIONS = {1: (501, 502), 2: (601,), 4: (701,)}
 
 
 def base(k: Context) -> None:
@@ -67,8 +70,9 @@ def base(k: Context) -> None:
     k.set_role(1, Role.STUDENT)
     k.set_role(2, Role.TEACHING)
     k.set_role(3, Role.UNCLEAR)
-    for cmid, type in MODULE_COURSE1.items():
-        k.assign_cm(cmid, 1, type)
+    k.set_structure(1, MODULE_COURSE1, SECTIONS[1])
+    k.set_structure(2, {}, SECTIONS[2])
+    k.set_structure(4, {}, SECTIONS[4])
     k.assign_cm(201, 2, "forum")
     k.assign_cm(205, 2, "assign")
     k.assign_cm(401, 4, "quiz")
@@ -163,6 +167,10 @@ def from_review(*urls, course=1, cmid=109, attempt=5, usage=USAGE, slots=(1, 2))
             k.remember_review_link(url, course, cmid, attempt)
 
     return preparation
+
+
+def origin(url, rule="P4", course=1):
+    return lambda k: k.remember_link(url, Origin(rule=rule, course=course))
 
 
 def recorded(rule, course=None):
@@ -410,6 +418,32 @@ CASES: list[Case] = [
     no("P5 resource Kurs lehrend", "P5", F.ROLE_MISSING, "GET", f"{P}/mod/resource/view.php?id=201", course=2),
     no("P5 cm aus anderem Kurs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/resource/view.php?id=201", course=1),
     no("P5 unbekannter Modultyp", None, F.POLICY_NO_RULE, "GET", f"{P}/mod/lesson/view.php?id=101", course=1),
+    # Plan moodle-coverage §8 (MC14–MC16, MC30): section page, `url` with redirect=1, book print view
+    ok("P4 Abschnittsseite", "P4", "GET", f"{P}/course/section.php?id=501", course=1),
+    no("P4 Abschnitt fremde ID", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/section.php?id=999", course=1),
+    no("P4 Abschnitt anderer Kurs", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/section.php?id=601", course=1),
+    no("P4 Abschnitt ohne Kurs", "P4", F.COURSE_ATTRIBUTION, "GET", f"{P}/course/section.php?id=501"),
+    no("P4 Abschnitt Kurs lehrend", "P4", F.ROLE_MISSING, "GET", f"{P}/course/section.php?id=601", course=2),
+    no("P4 Abschnitt Kurs ohne Rolle", "P4", F.ROLE_MISSING, "GET", f"{P}/course/section.php?id=701", course=4),
+    no("P4 Abschnitt mit edit", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/section.php?id=501&edit=1", course=1),
+    no("P4 Abschnitt mit sesskey", "P4", F.SESSKEY_INADMISSIBLE, "GET", f"{P}/course/section.php?id=501&sesskey={SESSKEY}", course=1),
+    no("P4 Abschnitt mit Zusatzparameter", "P4", F.PARAMETER_UNKNOWN, "GET", f"{P}/course/section.php?id=501&section=1", course=1),
+    no("P4 Abschnitt ohne id", "P4", F.PARAMETER_MISSING, "GET", f"{P}/course/section.php", course=1),
+    ok("P5 url redirect=1", "P5", "GET", f"{P}/mod/url/view.php?id=104&redirect=1", course=1),
+    no("P5 url redirect=2", "P5", F.PARAMETER_VALUE, "GET", f"{P}/mod/url/view.php?id=104&redirect=2", course=1),
+    no("P5 url forceview", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/url/view.php?id=104&forceview=1", course=1),
+    ok("P5 Buch-Druckansicht", "P5", "GET", f"{P}/mod/book/tool/print/index.php?id=111", course=1),
+    no("P5 Buch-Druckansicht mit chapterid", "P5", F.PARAMETER_UNKNOWN, "GET", f"{P}/mod/book/tool/print/index.php?id=111&chapterid=5", course=1),
+    no("P5 Buch-Druckansicht cm anderen Typs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/book/tool/print/index.php?id=103", course=1),
+    no("P5 Buch-Druckansicht anderer Kurs", "P5", F.COURSE_ATTRIBUTION, "GET", f"{P}/mod/book/tool/print/index.php?id=111", course=2),
+    no("P5 Buch-Druckansicht ohne Rolle", "P5", F.ROLE_MISSING, "GET", f"{P}/mod/book/tool/print/index.php?id=401", course=4,
+         preparation=lambda k: k.assign_cm(401, 4, "book")),
+    *[
+        no(f"nie abgerufen {path}", None, F.POLICY_NO_RULE, "GET", f"{P}{path}", course=1)
+        for path in ("/mod/wiki/view.php?id=101", "/mod/lesson/view.php?id=101", "/mod/scorm/player.php?a=1",
+                     "/mod/lti/launch.php?id=101", "/h5p/embed.php?url=x", "/mod/book/view.php?id=111",
+                     "/mod/book/view.php?id=111&chapterid=5", "/course/mod.php?id=101", "/mod/chat/view.php?id=101")
+    ],
     # P6, S2 (T-04) and course binding
     ok("P6 Präferenzen (0, 1)", "P6", "GET", f"{P}/mod/forum/view.php?id=107", course=1),
     ok("P6 mit Seite", "P6", "GET", f"{P}/mod/forum/view.php?id=107&p=2", course=1),
@@ -438,6 +472,29 @@ CASES: list[Case] = [
     no("P7 nur aus Kurs unklar gemerkt", "P7", F.ROLE_MISSING, "GET", P7_URL_COURSE2, course=3, preparation=lambda k: k.remember_link(P7_URL_COURSE2, Origin(rule="P4", course=3))),
     no("P7 mit anderem Kurs angefragt", "P7", F.ORIGIN_MISSING, "GET", P7_URL_COURSE2, course=1),
     no("P7 Link ohne Kurs", "P7", F.ORIGIN_MISSING, "GET", P7_URL_WITHOUT_COURSE, course=1),
+    # Plan moodle-coverage §6.4 (MC26, D238): `mod_<x>/intro` and `mod_book/chapter`, nothing else new
+    *[
+        ok(f"P7 {area}", "P7", "GET", f"{P}/pluginfile.php/57/{area}/0/bild.png", course=1,
+           preparation=origin(f"{P}/pluginfile.php/57/{area}/0/bild.png"))
+        for area in ("mod_url/intro", "mod_vimp/intro", "mod_book/chapter", "mod_book/intro", "mod_wiki/intro",
+                     "mod_resource/intro")
+    ],
+    *[
+        no(f"P7 {area} nicht erlaubt", "P7", F.POLICY_PATH, "GET", f"{P}/pluginfile.php/57/{area}/0/bild.png", course=1,
+           preparation=origin(f"{P}/pluginfile.php/57/{area}/0/bild.png"))
+        for area in ("mod_book/content", "mod_book/attachment", "user/icon", "contentbank/public", "block_html/content",
+                     "mod_glossary/entry", "mod_url/content", "mod_/intro")
+    ],
+    # review round 1, MCR-R3: `mod_<x>` with `<x>` `[a-z][a-z0-9_]{0,30}` as in request-policy §2.1 P7
+    no("P7 mod_h5pactivity/package nicht erlaubt", "P7", F.POLICY_PATH, "GET",
+       f"{P}/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p", course=1,
+       preparation=origin(f"{P}/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p")),
+    ok("P7 mod_h5pactivity/intro", "P7", "GET", f"{P}/pluginfile.php/57/mod_h5pactivity/intro/0/a.png", course=1,
+       preparation=origin(f"{P}/pluginfile.php/57/mod_h5pactivity/intro/0/a.png")),
+    no("P7 mod_<x> mit 32 Zeichen", "P7", F.POLICY_PATH, "GET", f"{P}/pluginfile.php/57/mod_{'a' * 32}/intro/0/a.png",
+       course=1, preparation=origin(f"{P}/pluginfile.php/57/mod_{'a' * 32}/intro/0/a.png")),
+    ok("P7 mod_<x> mit 31 Zeichen", "P7", "GET", f"{P}/pluginfile.php/57/mod_{'a' * 31}/intro/0/a.png",
+       course=1, preparation=origin(f"{P}/pluginfile.php/57/mod_{'a' * 31}/intro/0/a.png")),
     no("P7 Link ohne Kurs, ohne kurs-Angabe", "P7", F.COURSE_ATTRIBUTION, "GET", P7_URL_WITHOUT_COURSE),
     no("P7 ohne Herkunft", "P7", F.ORIGIN_MISSING, "GET", f"{P}/pluginfile.php/55/mod_resource/content/0/anders.pdf", course=1),
     no("P7 assignfeedback_editpdf", "P7", F.POLICY_PATH, "GET", P7_URL_FEEDBACK, course=1),
@@ -577,6 +634,12 @@ CASES: list[Case] = [
     no("POST review.php", "P12", F.POLICY_METHOD, "POST", f"{P}/mod/quiz/review.php?attempt=5&cmid=109", course=1),
     # V1–V3
     ok("V1 aus P5-vimp", "V1", "GET", V1_URL, course=1),
+    *[
+        ok(f"V1 aus {rule} (D237)", "V1", "GET", url, course=1, preparation=origin(url, rule))
+        for rule, url in (("P4", f"{V}/media/embed?key={secrets.token_hex(16)}"),
+                          ("P11", f"{V}/media/embed?key={secrets.token_hex(16)}&width=720"))
+    ],
+    no("V1 aus P13 nicht", "V1", F.ORIGIN_MISSING, "GET", V1_URL_FROM_P13, course=1, preparation=origin(V1_URL_FROM_P13, "P13")),
     ok("V2 aus V1", "V2", "GET", V2_URL, course=1),
     ok("V3 aus V2 mit Range", "V3", "GET", V3_URL, course=1, headers={"Range": "bytes=0-"}),
     ok("V3 unverändert mit weiterem Parameter", "V3", "GET", V3_URL_DIFFERENT, course=1),

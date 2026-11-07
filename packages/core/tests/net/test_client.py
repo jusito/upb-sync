@@ -169,6 +169,19 @@ def test_p12_redirect_is_never_followed(net, location):
     assert not any(location.split("?")[0] in str(line) for line in net.log_lines())
 
 
+@pytest.mark.parametrize("path", ["/course/view.php?id=1", "/course/section.php?id=501"])
+def test_p4_redirect_is_never_followed_mc13(net, path):
+    """Plan moodle-coverage §4.1, §8 (D240): a 3xx of P4 is the result; no follow-up request, no target check."""
+    location = f"{P}/mod/forum/view.php?id=107"
+    net.server.route("GET", "panda.uni-paderborn.de", path.split("?")[0], status=303, header={"Location": location})
+    with net.client.send("GET", f"{P}{path}", course=1) as reply:
+        assert reply.status == 303 and reply.rule == "P4"
+        before = net.state_now()
+        assert net.client.redirect(reply, course=1).error == ErrorCode.REDIRECT_DESTINATION_REJECTED
+        assert net.state_now() == before
+    assert [r.path.split("?")[0] for r in net.server.requests] == [path.split("?")[0]]
+
+
 # H4 (plan deletion §4.3, D285; DEL13): what counts as a failed request
 
 @pytest.mark.parametrize("status, failed", [(200, 0), (404, 0), (403, 0), (429, 1), (500, 1), (503, 1)])

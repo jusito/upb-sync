@@ -23,6 +23,13 @@ class Announcement:
     links: tuple
 
 
+@dataclass(frozen=True)
+class Forum:
+    """A forum read through P6: only a news forum has announcements (D230)."""
+    news: bool
+    announcements: tuple = ()
+
+
 def _preferences(session):
     if not hasattr(session, '_forum_preferences_ok'):
         session._forum_preferences_ok = False
@@ -44,25 +51,33 @@ def _preferences(session):
         raise PandaError(ErrorCode.FORUM_PREFERENCE)
 
 
-def read_forum(session, course, cmid, dir):
+def _link(href):
+    """A link of the listing; an unresolvable URL makes the forum unknown (review round 2, MCR-R6 follow-up)."""
+    try:
+        return urlsplit(urljoin(PANDA, href))
+    except ValueError:
+        raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None
+
+
+def read_forum(session, course, cmid, dir, skips=None):
     _preferences(session)
     discussions = set()
     p = 0
     while True:
         soup = session.page(f'/mod/forum/view.php?id={cmid}&p={p}', 'forum', course=course, cmid=cmid)
         if 'forumtype-news' not in soup.body.get('class', []):
-            return ()
+            return Forum(False)
         listing = soup.select_one('.discussion-list, .forum-no-discussions')
         if listing is None:
             raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN)
         for link in listing.select('a[href]'):
-            url = urlsplit(urljoin(PANDA, link['href']))
+            url = _link(link['href'])
             d = parse_qs(url.query).get('d', [])
             if url.hostname == 'panda.uni-paderborn.de' and url.path == '/mod/forum/discuss.php' and len(d) == 1 and d[0].isdigit():
                 discussions.add(int(d[0]))
         pages = set()
         for link in soup.select('.pagination a[href]'):
-            url = urlsplit(urljoin(PANDA, link['href']))
+            url = _link(link['href'])
             args = parse_qs(url.query)
             if url.hostname == 'panda.uni-paderborn.de' and url.path == '/mod/forum/view.php' and args.get('id') == [str(cmid)]:
                 number = args.get('p', ['0'])
@@ -100,8 +115,8 @@ def read_forum(session, course, cmid, dir):
                         html.append('<p><a href="'+escape(attachment['url'], quote=True)+'">'+escape(attachment['filename'])+'</a></p>')
                 text = '\n'.join(html)
                 links = media_links(text, session.u, rule='P11', course=course,
-                                   dir=dir, cmid=cmid)
+                                   dir=dir, cmid=cmid, skips=skips)
                 result.append(Announcement(did, date_value.isoformat(), roots[0]['subject'], text, links))
-        return tuple(result)
+        return Forum(True, tuple(result))
     except (ValueError, KeyError, TypeError, OverflowError, OSError):
         raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None

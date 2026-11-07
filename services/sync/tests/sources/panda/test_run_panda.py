@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from helpers.panda_routes import HOST, PandaScenario, ajax_calls
+from helpers.panda_routes import HOST, PANDA, PandaScenario, ajax_calls, page
 from helpers.paths import SYNC_SCRIPTS
 from upb_sync_core.storage.state import load
 from upb_sync_core.output.errors import ErrorCode
@@ -111,7 +111,9 @@ def test_encoding_error_only_in_report_area(panda, net, monkeypatch):
     assert exit_code(result) == 1
 
 
-@pytest.mark.parametrize('fraction',['timeout','login','fremder_kurs','struktur'])
+# moodle-coverage D234: a timeout or a page of another course at P5 skips only that activity (MC1, MC2 and
+# test_page_of_another_course_skips_only_that_activity); the whole course fails only for the cases of plan §3.4.
+@pytest.mark.parametrize('fraction',['login','struktur'])
 def test_failed_page_course_unchanged(panda, net, monkeypatch, fraction):
     from helpers.panda_routes import page
     u,r = panda
@@ -134,6 +136,19 @@ def test_failed_page_course_unchanged(panda, net, monkeypatch, fraction):
     assert exit_code(result)==1
     assert before == {p.relative_to(old):(p.read_bytes(),p.stat().st_mtime_ns) for p in old.rglob('*') if p.is_file()}
     assert '980011' not in load(u.storage).manifest['courses']
+
+
+def test_page_of_another_course_skips_only_that_activity(panda, net, monkeypatch):
+    from helpers.panda_routes import page
+    u,r = panda
+    PandaScenario(r,four=False)
+    fake_media(monkeypatch,net)
+    r.get('/mod/page/view.php',page('page',980099,9900001,'<div class="box generalbox">x</div>'))
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result)==1
+    assert {b.name: b.error for b in result if b.name.startswith('panda:course:')} == {
+        'panda:course:980011': ErrorCode.PAGE_UNRECOGNIZED, 'panda:course:980013': ErrorCode.PAGE_UNRECOGNIZED}
+    assert {'980011', '980013'} <= set(load(u.storage).manifest['courses'])
 
 
 def test_edit_switch_after_role_skips(panda, net, monkeypatch):
@@ -1909,7 +1924,7 @@ def test_skipped_activity_keeps_its_form_moodle_coverage(panda, net):
     def flatten_skipping(*args, **kwargs):
         destinations, pages = args[5], dict(args[7])
         pages.pop(9900301, None)  # the page of the skipped activity is not read: no link in this run
-        return original(*args[:7], pages, *args[8:], **{**kwargs, 'skipped': frozenset({9900301})})
+        return original(*args[:7], pages, *args[8:11], **{**kwargs, 'skipped': frozenset({9900301})})
     import upb_sync.sources.panda as panda_module
     panda_module.flatten = flatten_skipping
     try:
@@ -2035,6 +2050,531 @@ def test_foreign_file_at_the_flat_name_defers_the_fold_ocr_r3(panda, net):
     assert _activity(course)['file'] is True and not folder.exists()
 
 
+# Plan moodle-coverage §3 (D234): an element that the run does not recognize skips only itself (MC1–MC5).
+
+def _element_skips(net, course=None):
+    return [z for z in net.log_lines() if z.get('step') == 'element_skipped' and (course is None or z['ids'][0] == course)]
+
+
+def _area_of(result, name):
+    return next(b for b in result if b.name == name)
+
+
+def _serve_page_of(r, scenario, cmid, html):
+    """The page of one activity in an unknown form; every other activity as before."""
+    original = scenario.activity
+
+    def activity(request):
+        if f'id={cmid}' in request.path:
+            return r.html(page(request.path.split('/')[2], 980011, cmid, html))
+        return original(request)
+    for module in ('page', 'assign', 'resource', 'url', 'folder', 'vimp'):
+        r.server.routes[('GET', HOST, f'/mod/{module}/view.php')] = activity
+
+
+def test_unknown_activity_page_skips_only_itself_mc1(panda, net):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = folder(u, 'activities', 9900001) / 'instructions.md'
+    old = text.read_text()
+    assert 'Seitentext' in old
+    _serve_page_of(r, scenario, 9900001, '<div class="neue-form"><p>Neu</p></div>')
+    scenario.statuses[980011]['cm'][0]['name'] = 'Umbenannt'
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert exit_code(result) == 1
+    area = _area_of(result, 'panda:course:980011')
+    assert (area.status, area.error) == (AreaStatus.INCOMPLETE, ErrorCode.PAGE_UNRECOGNIZED)
+    assert _area_of(result, 'panda:course:980013').status == AreaStatus.COMPLETE
+    assert _area_of(result, 'panda:announcements:980011').status == AreaStatus.COMPLETE
+    (z,) = _element_skips(net)
+    assert (z['level'], z['source'], z['comparison'], z['error'], z['ids']) == \
+        ('warning', 'panda', 'activity_page', 'page_unrecognized', [980011, 9900001])
+    # the folder follows the new name, the head is new, the description stays (keep_description, B12)
+    entry = load(u.storage).manifest['activities']['9900001']
+    assert entry['name'] == 'Umbenannt' and entry['path'].endswith('Umbenannt')
+    new = (u.storage.root / entry['path'] / 'instructions.md').read_text()
+    assert new.startswith('# Umbenannt') and new.split('## Beschreibung')[1] == old.split('## Beschreibung')[1]
+    assert 'Neu' not in new
+    assert not any('9900001' in q.path for q in net.server.requests if q.path.startswith('/pluginfile.php/'))
+
+
+def test_skipped_flat_resource_stays_flat_mc1(panda, net):
+    course = _single(panda, net, text=False)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    flat = _activity(course)
+    assert flat['file'] is True
+    before = course.identities()
+    start = len(net.server.requests)
+    del course.redirects[9900301]
+    course.pages[9900301] = '<div class="unbekannt">kein Link</div>'
+    course.texts[9900301] = '<p>Neuer Kurstext</p>'  # would make it a folder, but the activity is skipped
+    result = course.run()
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.PAGE_UNRECOGNIZED
+    assert _activity(course) == flat
+    assert course.identities() == before and not course.file_requests(start)
+    assert not list(root.rglob('.tmp-*')) and not (root / 'state' / 'placement.json').exists()
+    (z,) = _element_skips(net, 980013)
+    assert (z['comparison'], z['ids']) == ('activity_page', [980013, 9900301])
+
+
+@pytest.mark.parametrize('cause', ['timeout', 'policy'])
+def test_request_error_skips_only_that_activity_mc2(panda, net, monkeypatch, cause):
+    from helpers.media_course import source
+    from upb_sync_core.net import policy
+    course = _single(panda, net, text=False)
+    course.pages[9900302] = '<p>Textseite</p>'
+    course.set([(9700301, 'General', []),
+                (9700302, 'Teil', [(9900301, 'Lecture 1', 'resource'), (9900302, 'Hinweise', 'page')])])
+    if cause == 'timeout':
+        net.server.route('GET', HOST, '/mod/resource/view.php', delay=.2)
+        monkeypatch.setattr('upb_sync_core.net.client.DEFAULT_TIMEOUT', {'connect': .05, 'read': .05, 'write': .05, 'pool': .05})
+        expected = ErrorCode.NET_TIMEOUT
+    else:
+        check = policy.check
+
+        def rejecting(request, context, **kwargs):
+            if request.url.path == '/mod/resource/view.php':
+                return policy.Rejected('P5', ErrorCode.COURSE_ATTRIBUTION)
+            return check(request, context, **kwargs)
+        monkeypatch.setattr(policy, 'check', rejecting)
+        expected = ErrorCode.COURSE_ATTRIBUTION
+    result = course.run()
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980013').error == expected
+    (z,) = _element_skips(net, 980013)
+    assert (z['comparison'], z['error'], z['ids']) == ('activity_page', expected.value, [980013, 9900301])
+    assert not course.file_requests() and source('lecture1.pdf') not in str(net.server.requests)
+    state = load(course.u.storage)
+    assert {'9900301', '9900302'} <= set(state.manifest['activities'])
+    assert 'Textseite' in (course.u.storage.root / _activity(course, 9900302)['path'] / 'instructions.md').read_text()
+
+
+def _news_forum(r, scenario, cmid=9900070):
+    state = scenario.statuses[980011]
+    state['section'][0]['cmlist'].append(str(cmid))
+    state['cm'].append({'id': str(cmid), 'name': 'Ankündigungen', 'module': 'forum',
+                        'sectionid': state['section'][0]['id'], 'uservisible': True})
+    listing = f'<table class="discussion-list"><tr><td><a href="{PANDA}/mod/forum/discuss.php?d=950001">Thema</a></td></tr></table>'
+    other = r.server.routes[('GET', HOST, '/mod/forum/view.php')]
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = lambda request: r.html(
+        page('forum', 980011, cmid, listing).replace('class="course-', 'class="forumtype-news course-')) \
+        if f'id={cmid}' in request.path else other(request)
+    scenario.news[950001] = {'courseid': 980011, 'forumid': 940001, 'warnings': [], 'posts': [
+        {'id': 930001, 'discussionid': 950001, 'parentid': None, 'subject': 'Raumänderung', 'message': '<p>Neuer Raum</p>',
+         'timecreated': 1792576800, 'author': {'fullname': 'Person 01'}, 'attachments': []}]}
+
+
+def test_unknown_forum_page_skips_only_the_announcements_mc3(panda, net):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    _news_forum(r, scenario)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    manifest = load(u.storage).manifest['announcements']
+    (entry,) = manifest.values()
+    file = u.storage.root / entry['path']
+    before = (file.read_bytes(), file.stat().st_mtime_ns)
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = lambda request: r.html(
+        page('forum', 980011, 9900070, '<div class="neu"></div>').replace('class="course-', 'class="forumtype-news course-'))
+    scenario.statuses[980011]['cm'][0]['name'] = 'Umbenannt'
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980011').status == AreaStatus.COMPLETE
+    area = _area_of(result, 'panda:announcements:980011')
+    assert (area.status, area.error) == (AreaStatus.INCOMPLETE, ErrorCode.ANNOUNCEMENTS_UNKNOWN)
+    (z,) = _element_skips(net)
+    assert (z['comparison'], z['error'], z['ids']) == ('announcements', 'announcements_unknown', [980011, 9900070])
+    assert load(u.storage).manifest['announcements'] == manifest
+    assert (file.read_bytes(), file.stat().st_mtime_ns) == before
+    assert load(u.storage).manifest['activities']['9900001']['name'] == 'Umbenannt'  # the rest is written
+
+
+@pytest.mark.parametrize('case', ['get_state', 'foreign_module', 'vimp_key', 'secret_in_label'])
+def test_exceptions_fail_the_whole_course_mc4(panda, net, monkeypatch, case):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    fake_media(monkeypatch, net)
+    original = scenario.course
+    replacement = {
+        'foreign_module': '<li id="module-9999999"></li>',
+        'vimp_key': '<iframe src="https://videos.uni-paderborn.de/media/embed?key=ab"></iframe>',
+        'secret_in_label': '<p><SESSKEY></p>',
+    }.get(case)
+
+    def course_page(request):
+        route = original(request)
+        if replacement is not None:
+            route.body = route.body.replace(b'<p>Labeltext</p>', r.replace(replacement).encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    if case == 'get_state':
+        scenario.statuses[980011]['course']['editmode'] = 'nein'
+    result = PandaSource(now=NOW).sync(u)
+    expected = {'get_state': ErrorCode.STRUCTURE_DEVIATION, 'foreign_module': ErrorCode.STRUCTURE_DEVIATION,
+                'vimp_key': ErrorCode.PAGE_UNRECOGNIZED, 'secret_in_label': ErrorCode.SECRET_IN_OUTPUT}[case]
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980011').error == expected
+    assert '980011' not in load(u.storage).manifest['courses']
+    assert not _element_skips(net, 980011)
+    assert _area_of(result, 'panda:course:980013').status == AreaStatus.COMPLETE
+
+
+
+# Plan moodle-coverage §4, §5.2 (D235, D236, D240): restricted activities, pages without view link, course formats.
+
+def _coverage(panda, net, monkeypatch, course_page='kurs_abdeckung'):
+    from helpers.panda_routes import coverage_course
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    coverage_course(scenario, course_page)
+    return u, r, scenario, fake_media(monkeypatch, net)
+
+
+def _course_text(u, course=980013):
+    return (u.storage.root / load(u.storage).manifest['courses'][str(course)]['path'] / 'instructions.md').read_text()
+
+
+def _requested(net, part):
+    return [q.path for q in net.server.requests if part in q.path]
+
+
+def _media(calls, course=980013):
+    return [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.course == course]
+
+
+def test_restricted_activity_line_without_folder_mc6_mc7(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    text = _course_text(u)
+    (line,) = [l for l in text.splitlines() if l.startswith('- Abschlusstest')]
+    assert line == ('- Abschlusstest (gesperrt): Nicht verfügbar, es sei denn: - Sie haben die Aktivität **Übung 1** '
+                    'abgeschlossen - Ab **16. November 2026, 08:00**')
+    assert '- Abgabe 3 (gesperrt)\n' in text + '\n'
+    assert text.index('## Woche 1') < text.index('- Abschlusstest') < text.index('## Woche 2') < text.index('- Abgabe 3')
+    manifest = load(u.storage).manifest['activities']
+    assert not {'9900405', '9900411'} & set(manifest)
+    assert manifest['9900416']['path'].endswith('/02 Woche 1/04 Übung 1')
+    assert not _requested(net, 'id=9900405') and not _requested(net, 'id=9900411')
+    assert not any(l.cmid in (9900405, 9900411) for l in _media(calls))
+    # MC7: the restricted assignment becomes available: its folder at its position from the cmlist
+    next(c for c in scenario.statuses[980013]['cm'] if c['id'] == '9900411')['uservisible'] = True
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert load(u.storage).manifest['activities']['9900411']['path'].endswith('/03 Woche 2/05 Abgabe 3')
+    assert '- Abgabe 3 (gesperrt)' not in _course_text(u)
+
+
+def test_folder_on_the_course_page_without_p5_mc8(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    source = PandaSource(now=NOW)
+    assert exit_code(source.sync(u)) == 0
+    # read from the course page: its files are due in the deletion phase like those of any read folder (plan deletion)
+    assert load(u.storage).manifest['activities']['9900404']['path'] not in source.readings[980013].kept
+    folder_path = folder(u, 'activities', 9900404)
+    assert not _requested(net, '/mod/folder/') and not _requested(net, 'download_folder')
+    files = {l.url.rsplit('/', 1)[1]: l for l in _media(calls) if l.cmid == 9900404}
+    assert set(files) == {'blatt1.pdf?forcedownload=1', 'daten.csv?forcedownload=1'}
+    assert all(l.dir == folder_path for l in files.values())
+    text = (folder_path / 'instructions.md').read_text()
+    assert 'Unterlagen zur Woche.' in text and 'blatt1' not in text and 'herunterladen' not in text
+
+
+def test_one_section_per_page_loads_each_missing_section_once_mc10(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch, 'kurs_einzelseite')
+    seen = []
+    from upb_sync_core.events import panda as c
+    original = c.prepare_panda
+    monkeypatch.setattr(c, 'prepare_panda', lambda e, raw, d, *, now: seen.extend(raw.courses) or original(e, raw, d, now=now))
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    assert _requested(net, '/course/section.php') == ['/course/section.php?id=9700402', '/course/section.php?id=9700403']
+    text = _course_text(u)
+    assert 'In Woche 2 vertiefen wir das Thema.' in text and '- Abschlusstest (gesperrt): Nicht verfügbar' in text
+    assert {l.url.rsplit('/', 1)[1] for l in _media(calls) if l.cmid == 9900404} == {
+        'blatt1.pdf?forcedownload=1', 'daten.csv?forcedownload=1'}
+    raw = next(k for k in seen if k.course == 980013)
+    assert raw.complete and [d.label for d in raw.payload if d.cmid == 9900416 and d.page == 'course'] == ['Fällig:']
+    assert not _requested(net, '/course/section.php?id=9700401')
+
+
+@pytest.mark.parametrize('reply', ['redirect', 'unknown', 'login'])
+def test_skipped_section_page_keeps_the_course_text_mc11(panda, net, monkeypatch, reply):
+    from helpers.testserver import Route
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch, 'kurs_einzelseite')
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = _course_text(u)
+    section = r.server.routes[('GET', HOST, '/course/section.php')]
+    replies = {'redirect': Route(status=303, header={'Location': PANDA + '/course/view.php?id=980013'}),
+               'unknown': r.html(page('course', 980013, content='<p>neu</p>')),
+               'login': Route(status=303, header={'Location': PANDA + '/login/index.php'})}
+    r.server.routes[('GET', HOST, '/course/section.php')] = lambda request: (
+        replies[reply] if 'id=9700403' in request.path else section(request))
+    scenario.statuses[980013]['section'][2]['title'] = 'Woche zwei'
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert exit_code(result) == 1
+    area = _area_of(result, 'panda:course:980013')
+    if reply == 'login':
+        assert area.error == ErrorCode.SESSION_LOST and not _element_skips(net, 980013)
+        return
+    assert area.error == ErrorCode.PAGE_UNRECOGNIZED
+    (z,) = _element_skips(net, 980013)
+    assert (z['comparison'], z['ids']) == ('section_page', [980013])
+    assert _course_text(u) == text  # neither written anew nor removed
+    assert len(_requested(net, '/mod/page/view.php?id=9900402')) == 2  # the activities are read
+    assert len(_requested(net, '/mod/assign/view.php?id=9900416')) == 2
+    assert load(u.storage).manifest['sections']['9700403']['title'] == 'Woche zwei'
+
+
+def test_foreign_module_on_a_section_page_fails_the_course_mc12(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch, 'kurs_einzelseite')
+    section = r.server.routes[('GET', HOST, '/course/section.php')]
+
+    def foreign(request):
+        route = section(request)
+        route.body = route.body.replace(b'id="module-9900412"', b'id="module-9999999"')
+        return route
+    r.server.routes[('GET', HOST, '/course/section.php')] = foreign
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.STRUCTURE_DEVIATION
+    assert '980013' not in load(u.storage).manifest['courses']
+
+
+@pytest.mark.parametrize('target', ['activity', 'other', 'login'])
+def test_single_activity_format_mc13(panda, net, monkeypatch, target):
+    from helpers.panda_routes import FIXTURES
+    from helpers.testserver import Route
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    redirect = json.loads((FIXTURES / 'http/kurs_einzelaktivitaet.json').read_text())
+    location = {'activity': redirect['location'], 'other': PANDA + '/mod/forum/view.php?id=9900409&edit=1',
+                'login': PANDA + '/login/index.php'}[target]
+    course = r.server.routes[('GET', HOST, '/course/view.php')]
+    r.server.routes[('GET', HOST, '/course/view.php')] = lambda request: (
+        Route(status=redirect['status'], header={'Location': location}) if 'id=980013' in request.path else course(request))
+    result = PandaSource(now=NOW).sync(u)
+    area = _area_of(result, 'panda:course:980013')
+    after = [q.path for q in net.server.requests][[q.path for q in net.server.requests].index('/course/view.php?id=980013') + 1:]
+    assert not any(p.startswith('/mod/forum/view.php?id=9900409&edit') or p.startswith('/login/index.php') for p in after)
+    if target == 'login':
+        assert area.error == ErrorCode.SESSION_LOST
+        return
+    if target == 'other':
+        assert area.error == ErrorCode.PAGE_UNRECOGNIZED and '980013' not in load(u.storage).manifest['courses']
+        return
+    # D255: without a course page the folder without `url` has no proof of its file tree; only it is skipped
+    assert area.error == ErrorCode.STRUCTURE_DEVIATION, area
+    assert [(z['comparison'], z['ids']) for z in _element_skips(net, 980013)] == [('activity_page', [980013, 9900404])]
+    assert '9900416' in load(u.storage).manifest['activities']
+    assert not _requested(net, '/course/section.php')
+    course_dir = u.storage.root / load(u.storage).manifest['courses']['980013']['path']
+    text = (course_dir / 'instructions.md').read_text()  # no course page texts, only the lines from `get_state`
+    assert 'Willkommen' not in text and 'Bitte vor Woche 1' not in text and '- Abgabe 3 (gesperrt)' in text
+
+
+# Plan moodle-coverage §5.3 (D230, D233, D244): a note for every activity that the run does not mirror.
+
+def test_note_for_activities_that_are_not_mirrored_mc17_mc18(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    expected = {9900407: ('wiki', 'Wiki'), 9900408: ('h5pactivity', 'H5P'), 9900409: ('forum', 'Forum'),
+                9900410: ('other', 'foo_bar'), 9900412: ('lesson', 'Lektion'), 9900413: ('scorm', 'SCORM-Paket'),
+                9900414: ('lti', 'Externes Tool'), 9900415: ('glossary', 'Glossar')}
+    logged = {z['ids'][1]: z for z in net.log_lines() if z.get('step') == 'activity_unsupported'}
+    assert set(logged) == set(expected)
+    for cmid, (comparison, kind) in expected.items():
+        assert (logged[cmid]['level'], logged[cmid]['comparison'], logged[cmid]['ids'][0]) == ('info', comparison, 980013)
+        assert 'error' not in logged[cmid]
+        text = (folder(u, 'activities', cmid) / 'instructions.md').read_text()
+        assert f'## Hinweis\n\n{kind}: nicht gespiegelt (nur in PANDA).' in text, text
+        if cmid != 9900409:
+            assert not _requested(net, f'id={cmid}'), cmid
+    # D230: the general forum only page 0 of P6, none of its posts
+    assert _requested(net, 'id=9900409') == ['/mod/forum/view.php?id=9900409&p=0']
+    assert not any(a['methodname'] == 'mod_forum_get_discussion_posts' for a in ajax_calls(net.server))
+    assert not any('/mod/wiki/' in q or '/mod/lesson/' in q or '/mod/scorm/' in q or '/mod/lti/' in q or
+                   '/h5p/' in q for q in (q.path for q in net.server.requests))
+    assert not (folder(u, 'activities', 9900402) / 'instructions.md').read_text().count('## Hinweis')
+
+
+def test_news_forum_unchanged_mc18(panda, net):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    _news_forum(r, scenario)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    assert len(load(u.storage).manifest['announcements']) == 1
+    assert not [z for z in net.log_lines() if z.get('step') == 'activity_unsupported']
+
+
+def test_book_from_the_print_view_mc16(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = (folder(u, 'activities', 9900406) / 'instructions.md').read_text()
+    assert text.startswith('# Skript\n\nBuch · ')
+    assert '## Beschreibung' in text and 'Das Skript beginnt hier.' in text and '1.1. Begriffe' in text
+    assert '## Hinweis' not in text
+    files = [p for p in (u.storage.root / 'data').rglob('*') if p.is_file()]
+    files += [p for p in (u.storage.root / 'state').rglob('*') if p.is_file()]
+    assert not any('Erika Druckerin' in p.read_text(errors='replace') or 'November 2026, 09:41' in p.read_text(errors='replace')
+                   for p in files)
+    assert {l.url.rsplit('/', 1)[1] for l in _media(calls) if l.cmid == 9900406} == {'schema.png', 'daten.csv'}
+    assert all(l.dir == folder(u, 'activities', 9900406) for l in _media(calls) if l.cmid == 9900406)
+    assert not _requested(net, '/mod/book/view.php')
+    assert _requested(net, '/mod/book/') == ['/mod/book/tool/print/index.php?id=9900406']
+
+
+def test_unknown_print_view_skips_only_the_book_mc16(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    r.server.routes[('GET', HOST, '/mod/book/tool/print/index.php')] = lambda request: r.html(
+        page('book', 980013, 9900406, '<p>Druckwerkzeug abgeschaltet</p>'))
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.PAGE_UNRECOGNIZED
+    (z,) = _element_skips(net, 980013)
+    assert (z['comparison'], z['ids']) == ('book', [980013, 9900406])
+    assert '9900406' in load(u.storage).manifest['activities']
+
+
+# Plan moodle-coverage §6.1 (D237; MC19, MC20, MC23): ViMP videos in course texts, text pages and announcements.
+
+def _vimp_source(key):
+    import hashlib
+    return 'vimp/k' + hashlib.sha256(b'vimp-key-v1\0' + key.encode()).hexdigest()[:16]
+
+
+def test_vimp_in_label_page_and_announcement_mc19_mc20(panda, net, monkeypatch):
+    import httpx
+    from helpers.panda_routes import FIXTURES
+    from upb_sync_core.net import policy
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    activity = r.server.routes[('GET', HOST, '/mod/page/view.php')]
+    r.server.routes[('GET', HOST, '/mod/page/view.php')] = lambda request: (
+        r.html((FIXTURES / 'html/page_zwei_vimp.html').read_text()) if 'id=9900402' in request.path else activity(request))
+    _news_forum(r, scenario)
+    posts = json.loads((FIXTURES / 'ajax/forum_posts_vimp.json').read_text())
+    scenario.news = {950001: {**posts, 'posts': [{**posts['posts'][0], 'discussionid': 950001}]}}
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    vimp = [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.kind.value == 'vimp']
+    key, key2 = r.secrets['VIMP_KEY'], r.secrets['VIMP_KEY2']
+    label = [l for l in vimp if l.cmid == 9900401]
+    assert [(l.source, l.dir, l.owner) for l in label] == [(_vimp_source(key), folder(u, 'sections', 9700401), 'Allgemein')]
+    page_links = [l for l in vimp if l.cmid == 9900402]
+    assert [l.source for l in page_links] == [_vimp_source(key), _vimp_source(key2)]
+    assert all(l.dir == folder(u, 'activities', 9900402) for l in page_links)
+    (news,) = [l for l in vimp if l.course == 980011]
+    stem = u.storage.root / load(u.storage).manifest['announcements']['950001']['path'].removesuffix('.md')
+    assert (news.source, news.dir, news.owner) == (_vimp_source(key), stem, stem.name)
+    # V1 allowed with origin P4 and P11 of the same course; never for another course
+    for link, course in ((label[0], 980013), (news, 980011)):
+        assert isinstance(policy.check(httpx.Request('GET', link.url), u.context, course=course), policy.Allowed)
+    assert isinstance(policy.check(httpx.Request('GET', label[0].url), u.context, course=980011), policy.Rejected)
+    output = '\n'.join(p.read_text(errors='replace') for name in ('data', 'state', 'logs')
+                       for p in (u.storage.root / name).rglob('*') if p.is_file())
+    assert key not in output and key2 not in output
+
+
+def test_vimp_with_unknown_parameter_fails_only_its_download_mc23(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    original = scenario.course
+    iframe = '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;fremd=1"></iframe>'
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', r.replace(iframe).encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.PARAMETER_UNKNOWN
+    assert '980011' in load(u.storage).manifest['courses'] and not _element_skips(net)
+    assert not any(q.host == 'videos.uni-paderborn.de' for q in net.server.requests)
+
+
+def test_mixed_label_loads_the_image_and_skips_the_unknown_iframe_mc23(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    calls = fake_media(monkeypatch, net)
+    original = scenario.course
+    text = ('<p><img src="https://panda.uni-paderborn.de/pluginfile.php/960001/mod_label/intro/bild.png" alt="Bild"></p>'
+            '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;key=<VIMP_KEY2>"></iframe>')
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', r.replace(text).encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.VIMP_STRUCTURE
+    (z,) = _element_skips(net, 980011)
+    assert (z['comparison'], z['error'], z['ids']) == ('embedded_media', 'vimp_structure', [980011, 9900061])
+    links = [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.cmid == 9900061]
+    assert [l.url.rsplit('/', 1)[1] for l in links] == ['bild.png']
+    assert '![Bild]' in _course_text(u, 980011) or '[Bild]' in _course_text(u, 980011)
+
+
+def test_file_links_of_other_components_are_counted_mc26(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    calls = fake_media(monkeypatch, net)
+    original = scenario.course
+    base = 'https://panda.uni-paderborn.de/pluginfile.php/960001/'
+    text = (f'<p><img src="{base}mod_url/intro/a.png" alt="A"><a href="{base}contentbank/public/1/b.h5p">B</a>'
+            f'<img src="{base}user/icon/boost/f1" alt="Profil"><a href="{base}block_html/content/c.pdf">C</a></p>')
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', text.encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    (z,) = [z for z in net.log_lines() if z.get('metric') == 'file_links_not_loaded']
+    assert (z['level'], z['value'], z['ids']) == ('info', 3, [980011]) and 'error' not in z
+    assert [l.url.removeprefix(base) for l in _media(calls, 980011) if l.cmid == 9900061] == ['mod_url/intro/a.png']
+    assert '[B](https://panda.uni-paderborn.de/pluginfile.php/960001/contentbank/public/1/b.h5p)' in _course_text(u, 980011)
+
+
+def test_missing_view_link_skips_the_activity_mcr_r2(panda, net, monkeypatch):
+    """Review round 1, MCR-R2 (D255): `url` missing in `get_state` for an activity that has its own page is no proof of
+    „no page“: a warning per activity, exit 1, its generated files stay. A folder that shows its file tree on the
+    course page is the proven case of D236 and stays without warning."""
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = (folder(u, 'activities', 9900402) / 'instructions.md').read_text()
+    for cm in scenario.statuses[980013]['cm']:
+        if cm['id'] in ('9900402', '9900409'):
+            del cm['url']
+        if cm['id'] == '9900402':
+            cm['name'] = 'Organisation neu'
+    start = len(net.server.requests)
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.STRUCTURE_DEVIATION
+    assert _area_of(result, 'panda:announcements:980013').error == ErrorCode.STRUCTURE_DEVIATION
+    skips = {z['ids'][1]: (z['comparison'], z['error']) for z in _element_skips(net, 980013)}
+    assert skips == {9900402: ('activity_page', 'structure_deviation'), 9900409: ('announcements', 'structure_deviation')}
+    after = [q.path for q in net.server.requests[start:]]
+    assert not any('id=9900402' in q or 'id=9900409' in q for q in after)
+    new = (folder(u, 'activities', 9900402) / 'instructions.md').read_text()
+    assert new.startswith('# Organisation neu') and new.split('## Beschreibung')[1] == text.split('## Beschreibung')[1]
+    assert '## Hinweis\n\nForum: nicht gespiegelt' in (folder(u, 'activities', 9900409) / 'instructions.md').read_text()
+
+
+def test_failed_p6_of_a_general_forum_keeps_its_note_mcr_r4(panda, net, monkeypatch):
+    """Review round 1, MCR-R4 (D234 (2)): a forum whose P6 fails this run keeps its instructions.md with the note."""
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    path = folder(u, 'activities', 9900409) / 'instructions.md'
+    old = path.read_text()
+    assert '## Hinweis\n\nForum: nicht gespiegelt (nur in PANDA).' in old
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = lambda request: r.html(
+        page('page', 980013, 9900409, '<div>neu</div>'))
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert _area_of(result, 'panda:announcements:980013').error == ErrorCode.PAGE_UNRECOGNIZED
+    assert path.read_text() == old
+
+
 # Plan deletion §3.3 (step 4): what each course read, for the deletion phase
 
 def test_course_reading_reports_structure_targets_and_kept_subtrees(panda, net, monkeypatch):
@@ -2124,3 +2664,32 @@ def test_empty_course_list_without_baseline_is_incomplete_minimum_del14(panda, n
     save(u.storage, state)
     result = PandaSource(now=NOW).sync(fresh_run(u, net))
     assert next(b for b in result if b.name == 'panda:course-list').status == AreaStatus.COMPLETE
+
+
+def test_unresolvable_links_skip_only_their_element_mcr_r6(panda, net, monkeypatch):
+    """Review round 2 (MCR-R6 follow-up): a broken P5 `Location` skips only its activity, a broken link in the news
+    forum listing only the announcements; the course is written."""
+    from helpers.testserver import Route
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    fake_media(monkeypatch, net)
+    _news_forum(r, scenario)
+    state = scenario.statuses[980011]
+    state['section'][0]['cmlist'].append('9900080')
+    state['cm'].append({'id': '9900080', 'name': 'Datei', 'module': 'resource', 'sectionid': state['section'][0]['id'],
+                        'uservisible': True})
+    r.server.routes[('GET', HOST, '/mod/resource/view.php')] = lambda request: Route(
+        status=303, header={'Location': 'https://[kaputt/x'})
+    forum = r.server.routes[('GET', HOST, '/mod/forum/view.php')]
+
+    def broken_forum(request):
+        route = forum(request)
+        route.body = route.body.replace(b'</table>', b'<tr><td><a href="https://[kaputt">x</a></td></tr></table>')
+        return route
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = broken_forum
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.PAGE_UNRECOGNIZED
+    assert _area_of(result, 'panda:announcements:980011').error == ErrorCode.ANNOUNCEMENTS_UNKNOWN
+    assert {(z['comparison'], z['ids'][1]) for z in _element_skips(net, 980011)} == {
+        ('activity_page', 9900080), ('announcements', 9900070)}
+    assert '9900080' in load(u.storage).manifest['activities']

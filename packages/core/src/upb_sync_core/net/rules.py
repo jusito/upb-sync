@@ -134,7 +134,17 @@ class CourseId:
 
 @dataclass(frozen=True)
 class CourseCm:
-    """Course binding: the context assigns the cmid in `param` to the course `kurs`."""
+    """Course binding: the context assigns the cmid in `param` to the course `kurs` (and, with `module`, to that
+    technical module type, plan moodle-coverage §8)."""
+
+    param: str
+    module: str | None = None
+
+
+@dataclass(frozen=True)
+class CourseSection:
+    """Course binding: the section ID in `param` is a section of the course `kurs` from `get_state` of this run
+    (plan moodle-coverage §8, D240)."""
 
     param: str
 
@@ -199,7 +209,7 @@ class PaulSession:
 
 
 Condition = (
-    OnlyRedirectFrom | RoleStudent | OnceBeforeRole | CourseId | CourseCm | A1Fulfilled
+    OnlyRedirectFrom | RoleStudent | OnceBeforeRole | CourseId | CourseCm | CourseSection | A1Fulfilled
     | PreferenceOk | FromOrigin | FromReview | FromAttempts | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
 )
 
@@ -216,7 +226,7 @@ class Rule:
     body_kind: str | None = None  # None | "form" | "json"
     json: str | None = None  # "p11" | "y2"
     query_names_pattern: str | None = None
-    path_values: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    path_check: Callable[[re.Match], bool] | None = None  # further check of the path match (P7, D238)
     path_exempt: tuple[str, ...] = ()
     path_any: bool = False
     percent_in_path: bool = False
@@ -340,6 +350,24 @@ _P7_COMPONENTS = frozenset((
     "course", "mod_resource", "mod_folder", "mod_page", "mod_label", "mod_assign", "mod_quiz",
     "mod_forum", "mod_workshop", "question", "grade", "assignsubmission_file", "assignsubmission_onlinetext",
 ))
+P7_PATH = re.compile(r"/pluginfile\.php/(?P<ctx>[0-9]{1,18})/(?P<komponente>[a-z][a-z0-9_]{0,39})/(?P<bereich>[a-z_]{1,40})/(?P<rest>.+)")
+_ACTIVITY_COMPONENT = re.compile(r"mod_[a-z][a-z0-9_]{0,30}")  # request-policy §2.1 P7 (MCR-R3)
+
+
+def _p7_match_allowed(match: re.Match) -> bool:
+    """Plan moodle-coverage §6.4 (D238): the fixed components, `mod_book` only with the area `chapter` and the area
+    `intro` of every activity component `mod_<x>`."""
+    component, area = match.group("komponente"), match.group("bereich")
+    return (component in _P7_COMPONENTS or (component == "mod_book" and area == "chapter")
+            or (_ACTIVITY_COMPONENT.fullmatch(component) is not None and area == "intro"))
+
+
+def p7_component_allowed(path: str) -> bool:
+    """Whether the first P7 line allows the component and area of this `pluginfile.php` path."""
+    match = P7_PATH.fullmatch(path)
+    return match is not None and _p7_match_allowed(match)
+
+
 # P7 with origin P12 (D156): question files of a usage and slot (never the areas `export` or `preview`) and the
 # overall feedback of the quiz; no `qtype_*` files (D156 b)
 REVIEW_FILE_PATH = re.compile(
@@ -374,21 +402,23 @@ RULES: tuple[Rule, ...] = (
           body_kind="form", conditions=(AtMostOnce(),), final_destination="/my/"),
     Rule("P3", P, "GET", "/my/courses.php", "request-policy.md §2.1 P3"),
     Rule("P4", P, "GET", "/course/view.php", "request-policy.md §2.1 P4, §1.12",
-          query=schema(id=INT), conditions=(CourseId("id"), _STUDENT)),
+          query=schema(id=INT), conditions=(CourseId("id"), _STUDENT), redirect_final=True),
+    Rule("P4", P, "GET", "/course/section.php", "request-policy.md §2.1 P4 (Abschnittsseite, D240)",
+          query=schema(id=INT), conditions=(CourseSection("id"), _STUDENT), redirect_final=True),
     _p5("resource", query=schema(id=INT, redirect=optional(Fixed("1")))),
     _p5("folder"),
     _p5("page"),
-    _p5("url", destination_read_only=True),
+    _p5("url", query=schema(id=INT, redirect=optional(Fixed("1"))), destination_read_only=True),
     _p5("assign", conditions=(*_P5_BASE, A1Fulfilled("id"))),
     _p5("vimp"),
     _p5("quiz", blocked=ErrorCode.BLOCKED_D42),
     _p5("workshop", blocked=ErrorCode.BLOCKED_N27),
+    Rule("P5", P, "GET", "/mod/book/tool/print/index.php", "request-policy.md §2.1 P5 (Buch-Druckansicht, D243)",
+          query=schema(id=INT), conditions=(CourseCm("id", "book"), _STUDENT)),
     Rule("P6", P, "GET", "/mod/forum/view.php", "request-policy.md §2.1 P6, §3.2",
           query=schema(id=INT, p=optional(INT)), conditions=(CourseCm("id"), _STUDENT, PreferenceOk())),
-    Rule("P7", P, "GET",
-          re.compile(r"/pluginfile\.php/(?P<ctx>[0-9]{1,18})/(?P<komponente>[a-z_]{1,40})/(?P<bereich>[a-z_]{1,40})/(?P<rest>.+)"),
-          "request-policy.md §2.1 P7",
-          query=schema(forcedownload=optional(Fixed("1"))), path_values={"komponente": _P7_COMPONENTS},
+    Rule("P7", P, "GET", P7_PATH, "request-policy.md §2.1 P7",
+          query=schema(forcedownload=optional(Fixed("1"))), path_check=_p7_match_allowed,
           percent_in_path=True, range=True,
           conditions=(_STUDENT, FromOrigin(None, course_bound=True))),
     Rule("P7", P, "GET", REVIEW_FILE_PATH, "request-policy.md §2.1 P7 (Herkunft P12, D156)",
@@ -414,7 +444,7 @@ RULES: tuple[Rule, ...] = (
           query=schema(**{n: optional(ANY) for n in (
               "key", "width", "height", "autoplay", "controls", "autolightsoff", "loop", "chapters",
               "playlist", "related", "responsive", "t", "token")}),
-          conditions=(_STUDENT, FromOrigin(frozenset({"P5"}), course_bound=True))),
+          conditions=(_STUDENT, FromOrigin(frozenset({"P4", "P5", "P11"}), course_bound=True))),
     Rule("V2", (HOST_VIMP,), "GET", "/media/playercomm", "request-policy.md §2.2 V2",
           query=schema(action=Fixed("mediaview"), context=Fixed("embeded"), id=ANY, token=ANY),
           conditions=(_STUDENT, FromOrigin(frozenset({"V1"}), course_bound=True))),

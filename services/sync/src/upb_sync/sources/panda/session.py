@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -10,7 +11,7 @@ from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net.response import ResponseTooLarge, ReplyWithheld, NetError
-from upb_sync_core.net.client import ChainEnded, PolicyRejected
+from upb_sync_core.net.client import REDIRECT_STATUS, ChainEnded, PolicyRejected
 from upb_sync.sources.panda.pages import PandaError, read
 from upb_sync.sources.panda.review_phase import reply_time
 
@@ -18,6 +19,12 @@ PANDA = "https://panda.uni-paderborn.de"
 HTML_LIMIT = 8 * 1024 * 1024
 AJAX_LIMIT = 16 * 1024 * 1024
 NET_ERROR = (NetError, ResponseTooLarge, ReplyWithheld, PolicyRejected)
+
+
+@dataclass(frozen=True)
+class Moved:
+    """A 3xx reply of P4 that the run does not follow (plan moodle-coverage §4.1): its target, after `urljoin`."""
+    url: str
 
 
 class Session:
@@ -134,18 +141,24 @@ class Session:
         self.abort(ErrorCode.LOGIN_FAILED)
 
     def check_redirect(self, reply):
-        destination = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        try:
+            destination = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        except ValueError:
+            return  # no login target; the caller does not know the reply (review round 2, MCR-R6 follow-up)
         if destination.hostname == "panda.uni-paderborn.de" and destination.path == "/login/index.php":
             self.abort(ErrorCode.SESSION_LOST)
 
-    def page(self, path, type, *, course=None, cmid=None):
+    def page(self, path, type, *, course=None, cmid=None, moved=False, format=None):
+        """`moved`: a 3xx reply is returned as `Moved`, never followed (after the check for a lost session)."""
         with self.u.client.send("GET", urljoin(PANDA, path), course=course) as reply:
             self.note_reply(reply)
             self.check_redirect(reply)
+            if moved and reply.status in REDIRECT_STATUS:
+                return Moved(urljoin(reply.url, reply.head.get("location", "")))
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
             try:
-                return read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid)
+                return read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid, format=format)
             except PandaError as exc:
                 if exc.error == ErrorCode.SESSION_LOST:
                     self.abort(exc.error)

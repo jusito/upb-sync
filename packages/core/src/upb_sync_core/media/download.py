@@ -145,7 +145,7 @@ def _content_key(url: str, source_path: str) -> str | None:
 def _vimp_resource(url: str, course: int, source_path: str | None):
     u = urlsplit(normalize(url))
     if (type(course) is not int or course <= 0 or source_path is None
-            or re.fullmatch(r"vimp/m[1-9][0-9]*", source_path) is None
+            or re.fullmatch(r"vimp/(?:m[1-9][0-9]*|k[0-9a-f]{16})", source_path) is None
             or u.scheme != "https" or u.netloc != HOST_VIMP
             or re.fullmatch(r"/getMedium/[A-Za-z0-9._~%-]{1,200}\.mp4", u.path) is None):
         return None

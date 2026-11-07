@@ -4,7 +4,7 @@ import pytest
 
 from helpers.policy_cases import P, VIDEO_A, VIDEO_B, YT, YT_EMBED_TEACHING, YT_LINK, base
 from upb_sync_core.output.errors import ErrorCode
-from upb_sync_core.net.context import Origin, Context, Role, YtDlpRejected
+from upb_sync_core.net.context import Origin, Context, Role, YtDlpRejected, video_id
 
 
 @pytest.mark.parametrize(
@@ -173,6 +173,49 @@ def test_review_link_is_no_origin_for_ytdlp_or_general_links():
     assert k.review_usage(1, 109, 5) == (5485013, frozenset({1, 2}))
     assert k.review_usage(1, 109, 6) is None
     assert Context().review_usage(1, 109, 5) is None and not Context().review_link_known(RQ_TEXT, 1, 109, 5)
+
+
+@pytest.mark.parametrize("url, video", [
+    (f"https://www.youtube-nocookie.com/embed/{VIDEO_A}", VIDEO_A),
+    (f"https://youtube-nocookie.com/embed/{VIDEO_A}?rel=0", VIDEO_A),
+    (f"https://youtube.com/shorts/{VIDEO_A}", VIDEO_A),
+    (f"https://www.youtube.com/shorts/{VIDEO_A}", VIDEO_A),
+    (f"https://m.youtube.com/shorts/{VIDEO_A}?feature=share", VIDEO_A),
+    (f"https://www.youtube-nocookie.com/watch?v={VIDEO_A}", None),
+    (f"https://www.youtube.com/live/{VIDEO_A}", None),
+    (f"https://www.youtube.com/shorts/{VIDEO_A}/x", None),
+    (f"http://www.youtube-nocookie.com/embed/{VIDEO_A}", None),
+    ("https://player.vimeo.com/video/123456789", None),
+    ("https://vimeo.com/123456789", None),
+    (f"https://evil-youtube-nocookie.com/embed/{VIDEO_A}", None),
+])
+def test_youtube_variants_mc24(url, video):
+    """Plan moodle-coverage §6.2 (D231): nocookie embeds and shorts are single videos; live, Vimeo stay links."""
+    assert video_id(url) == video
+
+
+@pytest.mark.parametrize("url", [f"https://www.youtube-nocookie.com/embed/{VIDEO_A}",
+                                 f"https://m.youtube.com/shorts/{VIDEO_A}"])
+def test_ytdlp_starts_only_with_watch_mc24(url):
+    from upb_sync_core.net.context import watch_url
+    k = Context()
+    base(k)
+    k.remember_link(url, Origin(rule="P4", course=1))
+    call = k.start_ytdlp(url, course=1)
+    assert call.start_url == watch_url(VIDEO_A) == f"{YT}/watch?v={VIDEO_A}"
+    k.stop_ytdlp(call)
+
+
+def test_nocookie_host_is_never_requested_mc24():
+    import httpx
+    from upb_sync_core.net import policy
+    from upb_sync_core.output.errors import ErrorCode
+    k = Context()
+    base(k)
+    call = k.start_ytdlp(YT_LINK, course=1)
+    result = policy.check(httpx.Request("GET", f"https://www.youtube-nocookie.com/embed/{VIDEO_A}"), k)
+    assert isinstance(result, policy.Rejected) and result.error == ErrorCode.POLICY_HOST
+    k.stop_ytdlp(call)
 
 
 # H4 (plan deletion §4.3, D285; DEL13): failed requests per source

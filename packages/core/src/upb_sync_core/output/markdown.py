@@ -1,7 +1,7 @@
 """Small HTML mapping; every emitted URL passes the link boundary."""
 
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup, NavigableString
 
@@ -9,6 +9,17 @@ from upb_sync_core.output import links
 
 # A line or list item of nothing but removed links or empty list markers disappears (plan readability §6.1).
 _ONLY_REMOVED = re.compile(r'\s*(-\s*)?(' + re.escape(links.REMOVED) + r'\s*)+|\s*-\s*')
+# Plan moodle-coverage §6.1, §6.5 (D237, D242): H5P content and ViMP pages are only online
+H5P = '[H5P-Inhalt – nur in PANDA]'
+VIMP_ONLINE = '(ViMP-Video, nur online)'
+
+
+def _parts(url):
+    try:
+        parts = urlsplit(urljoin(links.PANDA, url))
+        return (parts.hostname or '').lower(), parts.path
+    except ValueError:
+        return '', ''
 
 
 def markdown(html, register, local=None):
@@ -19,7 +30,10 @@ def markdown(html, register, local=None):
         node.decompose()
 
     def destination(url):
-        url = links.canonical(urljoin(links.PANDA, url), register)
+        try:
+            url = links.canonical(urljoin(links.PANDA, url), register)
+        except ValueError:  # review round 2, MCR-R6: an unresolvable URL is a removed link, its label stays
+            return links.REMOVED
         return (local or {}).get(url, url)
 
     def render(node):
@@ -39,9 +53,19 @@ def markdown(html, register, local=None):
             url = node.get('href') if tag == 'a' else node.get('src')
             if not url:
                 return text
+            host, path = _parts(url)
+            if tag == 'iframe' and host in ('panda.uni-paderborn.de', 'panda.upb.de') and path == '/h5p/embed.php':
+                return H5P
             url = destination(url)
-            label = text.strip() if tag == 'a' else node.get('alt', '' if url == links.REMOVED else
-                                                             'Bild' if tag == 'img' else 'Video')
+            caption = links.replace_links(node.get('alt', ''), register)
+            if isinstance(url, links.HostOnly):  # D232: label or alt text and the bare host, no link
+                label = text.strip() if tag == 'a' else caption.strip()
+                return f'{label} ({url})' if label else str(url)
+            if tag == 'a' and host == 'videos.uni-paderborn.de' and path != '/media/embed':
+                # without a label the link disappears like every removed link (RD16)
+                return f'{text.strip()} {VIMP_ONLINE}' if text.strip() else ''
+            label = text.strip() if tag == 'a' else (caption if 'alt' in node.attrs else '' if url == links.REMOVED else
+                                                     'Bild' if tag == 'img' else 'Video')
             if url == links.REMOVED:
                 return label  # the label without the link; without a label the link disappears (§6.1)
             return f'[{label or "Link"}]({url})'

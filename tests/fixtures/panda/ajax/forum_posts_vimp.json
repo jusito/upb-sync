@@ -1,0 +1,17 @@
+{
+ "courseid": 980011,
+ "forumid": 940001,
+ "warnings": [],
+ "posts": [
+  {
+   "id": 930101,
+   "discussionid": 950101,
+   "parentid": null,
+   "subject": "Aufzeichnung online",
+   "message": "<p>Die Aufzeichnung der ersten Vorlesung:</p><p><iframe class=\"vimp\" src=\"https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;width=720&amp;height=405\" width=\"720\" height=\"405\"></iframe></p>",
+   "timecreated": 1792576800,
+   "author": {"fullname": "Person 01"},
+   "attachments": []
+  }
+ ]
+}

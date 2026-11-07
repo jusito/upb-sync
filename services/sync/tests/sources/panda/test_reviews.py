@@ -298,3 +298,24 @@ def test_fetch_remembers_files_bound_to_the_attempt(panda, net):
     assert not u.context.review_link_known(review.files[0], COURSE, CMID, ATTEMPT + 1)
     assert all(u.context.origins(f) == () for f in review.files)  # no general origin (D143)
     assert not any(q.path.startswith("/pluginfile.php") for q in net.server.requests)
+
+
+@pytest.mark.parametrize("broken", ["https://[kaputt", "http://[::1"])
+def test_unresolvable_link_in_a_review_is_a_removed_link_mcr_r6(broken):
+    """Review round 2 (MCR-R6 follow-up): an unresolvable URL in a review is no file and renders as a removed link;
+    the files beside it and the review stay."""
+    from upb_sync.sources.panda.reviews import page_files
+    from upb_sync_core.secret.register import SecretRegister
+
+    html = MEDIA.replace('<div class="qtext">', f'<div class="qtext"><a href="{broken}">Kaputt</a> ', 1)
+    usage, slots, files = page_files(BeautifulSoup(html, "html.parser"), PANDA + "/mod/quiz/review.php?attempt=1")
+    assert len(files) == 4 and usage == 990100
+    text = render_review(read_review(BeautifulSoup(html, "html.parser")), "T", 1, 1, SecretRegister())
+    assert "Kaputt" in text and "[kaputt" not in text and "[::1" not in text
+
+
+def test_unresolvable_review_redirect_is_the_end_mcr_r6(panda, net):
+    s, u, r = _session(panda)
+    _review_route(r, Route(status=303, header={"Location": "https://[kaputt/x"}))
+    assert fetch_review(s, COURSE, CMID, ATTEMPT) is None
+    assert u.context.aborted is None

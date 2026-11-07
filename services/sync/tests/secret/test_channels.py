@@ -13,6 +13,8 @@ import json
 import re
 import os
 import secrets
+
+import pytest
 import subprocess
 import sys
 from urllib.parse import quote
@@ -101,3 +103,122 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
     assert {z.get("rule") for z in lines} >= {"P1", "P2", "P3", "P4", "P7", "P11"}
     state = json.loads((root / "state" / "state.json").read_text(encoding="utf-8"))
     assert state["runs"][-1]["exit_code"] == 1
+
+
+# Plan moodle-coverage MC29 (S3, Befund MC-R1, MC-R4): new channels of the coverage course.
+
+def _channels(token, scheme='HTTPS://'):
+    """Text channels (a)–(f) with a share key `token` in the path of a public university link."""
+    u = f'{scheme}www.upb.de'
+    return (f'<p><a href="{u}/index.php/s/{token}A">{u}/S/{token}B</a> '  # (a) label with the URL
+            f'Text {u}/%53hare/{token}C und ({u}/s/{token}D). '  # (b) running text, brackets
+            f'&lt;{u}/download/({token}E)&gt;, [ref]: {u}/s/{token}F '  # (b) autolink, (d) reference
+            f'<img src="{u}/s/{token}G.png" alt="Plan {u}/s/{token}H"> '  # (c) alt, (e) src
+            f'<a href="https://example.org/x" title="{u}/s/{token}I">Extern</a> '  # (f) title
+            f'https://example.org/y({u}/s/{token}J) [a](https://example.org/)[b]({u}/s/{token}K) '  # MCR-R1 brackets
+            f'https://example.org/z,{u}/s/{token}L</p>')  # MCR-R1 comma
+
+
+def _coverage_with_tokens(panda, net, tokens):
+    from helpers.panda_routes import FIXTURES, HOST, PandaScenario, coverage_course, page
+    from sources.panda.test_run_panda import _news_forum
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    coverage_course(scenario)
+    _news_forum(r, scenario)
+    scenario.updates[9900003] = [{'name': 'attempts', 'itemids': [990001]}]  # one finished attempt: review-1.md
+    t = iter(tokens)
+    course = r.server.routes[('GET', HOST, '/course/view.php')]
+    label, page_text, book_text, news_text, review_text = (_channels(next(t), s) for s in
+                                                           ('HTTPS://', 'https://', 'HTTPS://', 'https://', 'HTTPS://'))
+    name_token = next(t)
+
+    def course_page(request):
+        route = course(request)
+        route.body = route.body.replace('Bitte vor Woche 1 lesen.'.encode(), label.encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    activity = r.server.routes[('GET', HOST, '/mod/page/view.php')]
+    r.server.routes[('GET', HOST, '/mod/page/view.php')] = lambda request: (
+        r.html(page('page', 980013, 9900402, f'<div class="box generalbox">{page_text}</div>'))
+        if 'id=9900402' in request.path else activity(request))
+    book = (FIXTURES / 'html/book_print.html').read_text().replace('Das Skript beginnt hier.', book_text)
+    r.server.routes[('GET', HOST, '/mod/book/tool/print/index.php')] = lambda request: r.html(book)
+    scenario.news[950001]['posts'][0]['message'] = news_text
+    scenario.news[950001]['posts'][0]['subject'] = f'Raum https://www.upb.de/s/{name_token}N'
+    review = (FIXTURES / 'html/quiz_review.html').read_text().replace('Ordnen Sie zu.', review_text)
+    r.get('/mod/quiz/review.php', review)
+    state = scenario.statuses[980013]
+    next(c for c in state['cm'] if c['id'] == '9900403')['name'] = f'Folien (HTTPS://www.upb.de/s/{name_token}O)'
+    state['section'][1]['title'] = f'Woche 1 https://www.upb.de/index.php/s/{name_token}P'
+    return u, r
+
+
+def test_share_keys_in_university_links_reach_no_channel_mc29(panda, net, monkeypatch):
+    from helpers.secret_scan import Scanner
+    from upb_sync.sources.panda import PandaSource
+    from upb_sync_core.storage.state import load
+    from sources.panda.test_run_panda import NOW, fake_media
+    tokens = [f'{n}{secrets.token_hex(6)}' for n in ('', '1', '2', '3', '4', '5')]
+    tokens[2] = str(secrets.randbelow(9 * 10**14) + 10**14)  # 15 digits
+    u, r = _coverage_with_tokens(panda, net, tokens)
+    fake_media(monkeypatch, net)
+    root = u.storage.root
+    with Scanner(root, set().union(*(_variants(t) for t in tokens))) as scanner:
+        result = PandaSource(now=NOW).sync(u)
+    assert scanner.match == []
+    assert not [b for b in result if b.error and b.name.endswith(('980011', '980013'))], result
+    texts = {p.relative_to(root).as_posix(): p.read_text(errors='replace')
+             for name in ('data', 'state') for p in (root / name).rglob('*') if p.is_file()}
+    texts.update({'paths': '\n'.join(texts), 'log': '\n'.join(net.log_dir.joinpath(p).read_text()
+                                                                for p in os_listdir(net.log_dir))})
+    for token in tokens:
+        assert not any(token in text for text in texts.values()), token
+    manifest = load(u.storage).manifest
+    assert manifest['activities']['9900403']['name'] == 'Folien (www.upb.de)'
+    assert manifest['sections']['9700402']['path'].endswith('Woche 1 www.upb.de')
+    course = (root / manifest['courses']['980013']['path'] / 'instructions.md').read_text()
+    assert '(www.upb.de)' in course and 'www.upb.de und (www.upb.de).' in course
+    assert any('review-1.md' in p for p in texts) and any('/announcements/' in p for p in texts)
+
+
+def os_listdir(path):
+    import os
+    return [p for p in os.listdir(path)]
+
+
+@pytest.mark.parametrize('place', ['availability', 'book', 'note'])
+def test_registered_secret_in_new_channels_writes_nothing_mc29(panda, net, monkeypatch, place):
+    """A registered secret (the sesskey) in an availability text, a book chapter or the course text of an activity
+    with a note fails the course before any output (S3)."""
+    from helpers.panda_routes import FIXTURES, HOST, PandaScenario, coverage_course
+    from upb_sync.sources.panda import PandaSource
+    from upb_sync_core.output.errors import ErrorCode
+    from upb_sync_core.storage.state import load
+    from sources.panda.test_run_panda import NOW, fake_media
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    coverage_course(scenario)
+    fake_media(monkeypatch, net)
+    course = r.server.routes[('GET', HOST, '/course/view.php')]
+    secret = '<SESSKEY>'
+
+    def course_page(request):
+        route = course(request)
+        if place == 'availability':
+            route.body = route.body.replace('abgeschlossen'.encode(), r.replace(f'abgeschlossen {secret}').encode())
+        if place == 'note':
+            route.body = route.body.replace(b'id="module-9900407" data-for="cmitem" data-id="9900407">',
+                                            b'id="module-9900407" data-for="cmitem" data-id="9900407">'
+                                            + r.replace(f'<div class="activity-altcontent">{secret}</div>').encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    if place == 'book':
+        book = (FIXTURES / 'html/book_print.html').read_text().replace('Das Skript beginnt hier.', secret)
+        r.server.routes[('GET', HOST, '/mod/book/tool/print/index.php')] = lambda request: r.html(book)
+    result = PandaSource(now=NOW).sync(u)
+    assert next(b for b in result if b.name == 'panda:course:980013').error == ErrorCode.SECRET_IN_OUTPUT
+    assert '980013' not in load(u.storage).manifest['courses']
+    output = '\n'.join(p.read_text(errors='replace') for name in ('data', 'state') for p in
+                       (u.storage.root / name).rglob('*') if p.is_file())
+    assert r.secrets['SESSKEY'] not in output

@@ -12,7 +12,13 @@ from bs4 import BeautifulSoup
 from upb_sync_core.events.model import Date, TimePoint, Unknown
 
 MODULES = {'resource': 'Datei', 'folder': 'Ordner', 'page': 'Textseite', 'url': 'Link', 'vimp': 'Video',
-           'assign': 'Aufgabe', 'quiz': 'Test', 'forum': 'Forum', 'workshop': 'Gegenseitige Beurteilung'}
+           'assign': 'Aufgabe', 'quiz': 'Test', 'forum': 'Forum', 'workshop': 'Gegenseitige Beurteilung',
+           # plan moodle-coverage §5.3 (D244): the other modules of Moodle 4.5 and the ones seen on PANDA
+           'book': 'Buch', 'wiki': 'Wiki', 'h5pactivity': 'H5P', 'glossary': 'Glossar', 'lesson': 'Lektion',
+           'lti': 'Externes Tool', 'scorm': 'SCORM-Paket', 'data': 'Datenbank', 'choice': 'Abstimmung',
+           'feedback': 'Feedback', 'chat': 'Chat', 'imscp': 'IMS-Inhalt', 'bigbluebuttonbn': 'BigBlueButton',
+           'survey': 'Umfrage', 'label': 'Textfeld', 'subsection': 'Unterabschnitt', 'zoom': 'Zoom',
+           'grouptool': 'Gruppenverwaltung'}
 EVENT_TYPES = {'submission': 'Fällig', 'opens': 'Geöffnet', 'closes': 'Schließt', 'cutoff': 'Letzte Abgabemöglichkeit',
                'start': 'Beginn', 'exam': 'Prüfung', 'course-event': 'Veranstaltung', 'registration': 'Anmeldung',
                'deregistration': 'Abmeldung', 'lecture-period': 'Vorlesungszeit', 'semester': 'Semester',
@@ -24,7 +30,8 @@ NOT_SHOWN = 'Nicht mehr in PANDA angezeigt'
 _WEEKDAYS = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
 _HEADING = re.compile(r'#{1,6}(\s.*)?')
 _REMOVE = ('.activity-information', '.completion-info', '.automatic-completion-conditions', '.activity-dates',
-           '[data-region="activity-information"]', '[data-region="activity-dates"]')
+           '[data-region="activity-information"]', '[data-region="activity-dates"]',
+           '.foldertree', '.navitem')  # file tree and buttons of a folder on the course page (moodle-coverage D236)
 
 
 def is_empty(text: str) -> bool:
@@ -82,8 +89,14 @@ def _join(head: str, parts: list[str]) -> str | None:
     return head.strip() + '\n\n' + '\n\n'.join(parts) + '\n'
 
 
-def activity_instructions(name, module, url, events, grade, status, description) -> str | None:
-    """`instructions.md` of an activity (§6.2); `grade` is its manifest grade item, `description` Markdown."""
+def note(module) -> str:
+    """The note of an activity that the run does not mirror (plan moodle-coverage §5.3, D244)."""
+    return f'{MODULES.get(module, module)}: nicht gespiegelt (nur in PANDA).'
+
+
+def activity_instructions(name, module, url, events, grade, status, description, note=None) -> str | None:
+    """`instructions.md` of an activity (§6.2); `grade` is its manifest grade item, `description` Markdown; `note`
+    the section „Hinweis“ before the description."""
     head = f'# {name}\n\n{MODULES.get(module, module)} · [{OPEN}]({url})'
     parts = []
     if events:
@@ -98,6 +111,8 @@ def activity_instructions(name, module, url, events, grade, status, description)
     rows = [f'- {k}: {v}' for k, v in (status or {}).items() if k in STATUS_ROWS] if module == 'assign' else []
     if rows:
         parts.append('## Abgabe\n\n' + '\n'.join(rows))
+    if note:
+        parts.append('## Hinweis\n\n' + note)
     if description and not is_empty(description):
         parts.append('## Beschreibung\n\n' + description.strip())
     return _join(head, parts)
