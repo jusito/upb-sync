@@ -22,6 +22,7 @@ import re
 import threading
 import weakref
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import NamedTuple
 from urllib.parse import quote_from_bytes, unquote_to_bytes
 
@@ -391,6 +392,18 @@ class StreamChecker:
             raise SecretInStream(comparison=self._comparison())
         free, self._withheld = self._withheld, b""
         return free
+
+    def unchanged(self) -> bool:
+        """The register has not grown since this checker was created: everything it released is checked under the
+        current variants (plan download-passes §3.1, D180)."""
+        return self._register._variants is self._variants
+
+    @contextmanager
+    def held(self):
+        """`unchanged()` under the register lock, which `remember()` takes to replace the set: while the block runs,
+        no secret can be added. Hold it only for one write or one rename, never call `remember()` inside."""
+        with self._register._lock:
+            yield self.unchanged()
 
 
 class SecretRegister:

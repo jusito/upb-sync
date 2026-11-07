@@ -20,6 +20,9 @@ from upb_sync.media import Kind, MediaLink, process
 from upb_sync_core.net.response import Reply
 from upb_sync_core.net.context import Origin, Role
 from upb_sync.sources.base import Environment
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 MP4_URL = P + "/pluginfile.php/55/mod_resource/content/0/clip.mp4"
 

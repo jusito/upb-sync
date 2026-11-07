@@ -327,4 +327,115 @@ Glossar `scripts/dev/english_words.toml`, falls verlangt) und `check-contracts`;
 
 ## Abschluss
 
-Wird vom Umsetzungspaket `download-passes` nach D95 ausgefüllt.
+**Auftrag:** Root an den Umsetzungs-Subagenten (2026-11-07): Paket `download-passes` test-first nach §11 umsetzen;
+Plan, D180–D182 (vom Nutzer bestätigt: „I approve your suggestions.“) und Recherche
+`.local/agents/research/download-performance.md` sind führend; §8 gegen `main` 470f097 abgleichen (inzwischen gemergt:
+user-decisions, operator-config, known-bugs, scheduler). Priorität des Nutzers (2026-11-07): „andere prios bitte. Buf
+packet, AP G, Dauerdienst, eownload passes, dann moodle Abdeckung“ (Rang 4). Abnahmekriterien §10 und §13.
+
+**Basis:** `main` 470f097 (Tag `pkg/download-passes/start`), Branch `perf/download-passes`, Worktree
+`.local/agents/worktrees/download-passes`.
+
+### Schritte, rot/grün
+
+| # | Commit | rot vor dem Schritt | grün nach dem Schritt |
+|---|---|---|---|
+| 1 | e56efae Messskript | — | Skript läuft, Basiswerte unten |
+| 2 | a4fab5c DP1, DP2, DP3, DP10 | 19 failed, 164 passed (DP1: `int` statt Nachweis; DP10: `repr`, `copy_part` fehlt; DP3: 2 Prüfer); DP2-Orakel grün auf der Basis | — |
+| 3 | eff1e9c F | — | DP1, DP2 grün; Speicher-/Medien-Tests 4 failed (nur DP3 und die drei `copy_part`-Fälle von DP10), 1180 passed |
+| 4 | de7d8c9 DP4–DP9 | 25 failed (DP6–DP8, DP9 Wiederverwendung), 3 passed (DP4, DP5, DP9 mit Secret: Wächter) | — |
+| 5 | 877bcd4 B | — | DP3–DP10 grün; volle Suite 4474 passed (793 s) |
+| 6 | 6aeccf8 DP11–DP13 | DP11: 2 Durchgänge je Datei (P7), 3 (YouTube über `load_youtube` und `confirm_byte_identical`); DP12, DP13 grün | — |
+| 7 | ff010d1 E | — | DP11–DP13 grün; Speicher-/Medien-Tests 3333 passed |
+| 8 | 9b12df9 DP14, DP15 | DP15: `Occupied` fehlt; DP14 grün (beide Seiten noch `dict`) | — |
+| 9 | 26f26ff D | — | DP14, DP15 grün; Ordner-, Medien- und Quellen-Tests 860 passed |
+| 10 | fb20726 DP16, DP8 mit G, DP17, DP18 | DP16: 3 Speicherstände; DP8: Fenster zwischen Löschen der Teildatei und Speicherstand nie getroffen (sonst grün); DP17: 3 Speicherstände; DP18 grün (Wächter) | — |
+| 11 | 0e515c5 G | — | DP8, DP16, DP17, DP18 grün; Speicher-/Medien-Tests 3382 passed |
+| 12 | 8e55bda Docstring `storage.py`; dieser Abschluss | — | `check`, `check-contracts` 0 Befunde |
+
+### Messungen (`scripts/dev/time_download_passes.py`, gleicher Dev-Container, 16 Kerne, warmer Cache, 12 Secrets mit 71 Varianten)
+
+Basis: Code von 470f097 als `git archive` mit dem Skript aus e56efae; nachher: 0e515c5. Rohausgaben unter
+`.local/agents/scratch/download-passes/`.
+
+| Messung | Basis 470f097 | nachher | Ziel §10 | erfüllt |
+|---|---|---|---|---|
+| Datei 256 MB `load` (mit `write_part`) | 39,7 MB/s, 24,5 CPU-s/GB | 40,1 MB/s, 24,8 CPU-s/GB | — | — |
+| Datei 256 MB `confirm` | 37,6 MB/s, 25,7 CPU-s/GB | 422,7 MB/s, 2,1 CPU-s/GB | — | — |
+| Datei 256 MB zusammen | 19,3 MB/s, 50,2 CPU-s/GB | 36,6 MB/s (1,90 ×), 26,9 CPU-s/GB | ≥ 30 MB/s und ≥ 1,5 ×; ≤ 32 CPU-s/GB | ja |
+| Prüfer über die Dateibytes je neuer Datei | 2 | 1 | 1 | ja |
+| volle SHA-256-Lesedurchgänge je neuer Datei | 3 | 0 | 0 | ja |
+| 20 Dateien zu 100 KB bei 1000 Einträgen | 162 ms, 3 Speicherstände | 110 ms (0,68 ×), 2 | ≤ 0,75 ×; 2 | ja |
+| 20 Dateien zu 100 KB bei 5000 Einträgen | 725 ms, 3 Speicherstände | 468 ms (0,65 ×), 2 | ≤ 0,75 ×; 2 | ja |
+| Start-Scan und Abgleich, 8 × 32 MB: gehashte Bytes je Byte | 2,00 | 1,00 | 1,0 | ja |
+| `reserve()` bei 1000 / 5000 belegten Pfaden | 7,15 / 32,99 ms je Link | 0,058 / 0,058 ms | ≤ 0,1 ms bei 5000 | ja |
+| `time_secret_check.py --mb 64 --entries 1000` (Kontrolle) | 43,1 MB/s; dichter Text 7,7 MB/s; `state.save` 42–43 ms | 43,8 MB/s; 7,7 MB/s; 41–43 ms | ± 10 % | ja |
+
+Das Skript misst ohne Netz über `Loader.load` und `Loader.confirm` mit einem prozessinternen Ersatz für den Client
+(200, Kopf, Body in 64-KiB-Stücken); `load` enthält `write_part`, den Teileintrag und dessen Speicherstand. `reserve()`
+läuft über `_reserve` des Medienlaufs, also samt `_view`.
+
+### Abgleich von §8 mit `main` 470f097
+
+| Annahme des Plans | Stand auf `main` | gewählte Variante |
+|---|---|---|
+| user-decisions räumt `.tmp-<8 hex>` unter `data/` am Laufanfang auf | Aufräumen nur über das Journal `state/temp-journal/` (Codex-Review UD-R1, D159 (7)): nur journalisierte Pfade werden gelöscht | `copy_part` journalisiert seine Temp-Datei wie `write_stream` vor dem Anlegen und entfernt den Eintrag nach dem Umbenennen bzw. beim Rückfall; DP8 prüft die Reste nach Kill über `remove_temp_leftovers` |
+| Kill-Helfer `tests/helpers/kills.py` | vorhanden; `os.write`, `os.open`, `os.replace`, `Path.unlink` sind Punkte | DP8 nutzt ihn für `copy_part` und `confirm`, Schnellweg und Rückfall |
+| Kodierdienst übernimmt über `write_stream` | `_takeover` in `encoding_service.py`, `before_replace=entry(path)` | `build(temp, written)` nimmt den Digest; sonst unverändert |
+| operator-config: Umbenennen zwischen Batches, `_index` baut neu | zusätzlich `held` (Manifestpfade) und `_view`, das je Link `dict(run.occupied)` kopiert und `held` darüberlegt (Codex-Review OCR-R6): ebenfalls O(N) je Link | `held` ist auch ein `Occupied`; `_view` liefert eine Überlagerung `_View` ohne Kopie (`get`, `same_name`, Setzen geht nach `occupied`). Semantik wie vorher, DP14 vergleicht mit dem alten `_view` als Orakel |
+| known-bugs | `remove_part_leftovers` am Syncanfang löscht Teildateien ohne Eintrag | passt zu G: vor dem Löschen der Teildatei bleibt Teildatei mit Eintrag (nächster Lauf übernimmt aus dem Cache), danach Eintrag ohne Teildatei (nächster Lauf lädt neu); DP8 läuft mit diesem Aufräumen |
+| scheduler | keine gemeinsamen Stellen | — |
+| deletion (AP G, in Review auf `feat/deletion`) | nicht auf `main` | nicht berührt; mögliche Konflikte beim Integrieren in `storage.py`, `download.py` (`confirm`, `enter`) und `media/sync.py` |
+
+### Abweichungen vom Planwortlaut (keine Vertragsänderung, daher keine neue D-Nummer)
+
+1. **Pfadprüfung der Teildatei in `copy_part`:** §3.2 Schritt 1 nennt `_parts(proof.path, (STATE,))`; das würde eine
+   durch einen Symlink ersetzte Teildatei mit `PathInvalid` abweisen, DP7 verlangt dort den vollen Rückfall mit dem
+   Ergebnis von heute. Umgesetzt: `_parts` für den Ordner `state/parts`, Name `<16 hex>.part`; die Datei selbst wird mit
+   `O_NOFOLLOW` geöffnet, ein Symlink ist eine Abweichung und nimmt `write_stream` (liest wie bisher `read(r.part)`).
+2. **`check_entry(r, destination, sha256, …)`** ohne `temp` (§4 nannte `temp, sha256`); `temp` wurde nur für
+   `sha256(temp)` gebraucht.
+3. **`confirm(…, encoded=True)`** behält `enter` und `remove` (drei Speicherstände); es gibt keinen Aufrufer, G gilt nach
+   §7 nur für nicht kodierte Dateien.
+4. **`load_youtube`:** nur `sha256` aus dem Nachweis, `length` weiter aus `stat` (wie bisher).
+5. **Testorte:** DP11–DP13 in `tests/media/test_integrity_cache.py` (`test_sync.py` liegt unter `tests/media/`), DP18 in
+   `tests/media/test_sync.py`, das AST-Kriterium von DP10 in `test_copy_part.py`. DP2 ist ein Orakel auf
+   `Loader._save` (`tests/helpers/hash_oracle.py`), eingehängt in alle Download-Testmodule: Jeder gespeicherte Teil- und
+   Dateieintrag trägt den SHA-256 eines frischen Lesens. DP6 (d) (Kill vor und nach `os.write`/`os.replace`) deckt die
+   Kill-Matrix DP8 über jeden Punkt von `copy_part` ab.
+6. **DP12:** Die Uhr des Merkers läuft im Test 3 s vor; vor jeder Änderung wartet der Test 20 ms, damit die grobe
+   `ctime` des Dateisystems weiterläuft. Ohne diese Pause erzeugt der Test Änderungen, die im echten Lauf die
+   „racy“-Regel ausschließt (Änderung im selben Zeitstempel-Takt wie ein schon gemerkter Stand).
+7. **Messskript:** misst `load` statt `write_part` allein (Begründung oben); Abschnitt 1 wie verlangt.
+
+### Annahmen
+
+- Der Sync startet keine eigenen Threads (§3.2); die Sperre ist im Normalfall nie umkämpft. DP6 prüft mit einem zweiten
+  Thread, dass `remember()` während des Abschnitts wartet und danach der nächste Abschnitt zurückfällt.
+- D180–D182 gelten wie vom Nutzer bestätigt; keine neue Grundsatzfrage, keine neue D-Nummer.
+
+### Abnahme
+
+- **Suite:** `PYTHONDONTWRITEBYTECODE=1 uv run --offline --no-sync --no-env-file pytest -q -p no:cacheprovider` mit
+  `.venv/bin` des Worktrees auf `PATH` (`uv sync --offline --frozen` im Worktree): auf 8e55bda **4538 passed** in
+  807 s. Basis 470f097: 4424 passed in 780 s; nach Schritt 5: 4474 passed. Zwischen den Schritten liefen die
+  betroffenen Teilsuiten (Tabelle oben).
+- **Prüfungen:** `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde, `generate_locations.py --check`
+  ok, `uv lock --offline --check` ok; Doku-Tests (`tests/test_contract_docs.py`, `tests/test_english_contracts.py`) in
+  der Suite.
+- **Docker:** Wegwerf-Abnahme auf 8e55bda (Code-Stand gleich der Spitze) mit
+  `.local/agents/scratch/download-passes/docker_acceptance.py`: frischer Klon in `/tmp`, Projekt `upbdpaccept<hex>`,
+  Wegwerf-Tags für jedes gebaute Image, nur eigene Volumes, kein Bind-Mount, `sync` mit `network_mode: none`, synthetische
+  `.env` aus `template.env`. 7 passed, 0 failed: Build aller Images; `docker compose run --rm sync --help` Exit 0;
+  `initialize-storage` Exit 0; im `sync`-Image (Netz aus, Projekt-Volumes) synthetische Übernahme: Nachweis gleich den
+  Bytes (4 Blöcke), Schnellweg ohne zweiten Prüfer, nach Registerwachstum voller Rückfall, gelerntes Secret →
+  `secret_in_output` ohne sichtbare Datei, `Loader` mit 2 Speicherständen und ohne Teildatei; Kodierdienst importiert
+  in seinem Image; danach keine Projekt-Volumes oder -Images. Ein Lauf gegen die Test-Fixtures entfällt: ohne Netz und
+  echte Zugangsdaten scheitert der Login; die geänderten Wege sind Bibliothekscode und laufen in der synthetischen
+  Übernahme im Image. Erster Lauf des Skripts: 6 passed, 1 failed, ein Fehler der Prüfung selbst (sie zählte die
+  Teildatei des eigenen vorigen Schritts mit); korrigiert und wiederholt.
+- Keine neue Logzeile, kein neues Log- oder State-Feld; spec §5.2 und §7.1 (Nachträge D180, D181) passen zum Code.
+
+### Review-Runden
+
+ausstehend.

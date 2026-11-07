@@ -3,6 +3,9 @@ import pytest
 from upb_sync_core.storage.storage import Storage, SecretInOutput
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.output.log import Log
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.mark.parametrize(

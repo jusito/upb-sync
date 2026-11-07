@@ -16,6 +16,9 @@ from upb_sync.media import Kind, MediaLink, process
 from upb_sync_core.media.encoding import source_content
 from upb_sync_core.net.response import Reply
 from upb_sync.sources.base import Environment
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 VID = YT_LINK.rsplit("=", 1)[1]
 
