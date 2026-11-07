@@ -10,6 +10,8 @@ DELETEs) and stops on KH4. Deletion guards:
 - KH2: own deletions ≥ 50 % of the own resources in the calendar and ≥ 3 → all of them deferred.
 - A deferred deletion is executed once a run with exit code 0 and scope `full` ended after the deferral and
   the deletion is still due (spec §7.2 "the next complete run confirms").
+- Retired stores (plan deletion §6, D289): resources of a missing store whose key the sync removed on purpose
+  (`retired_stores`) are deleted without KH3 and do not count for KH2; KH0 and KH1a hold as before.
 """
 
 import re
@@ -82,9 +84,11 @@ def full_run_exists(runs: list[Run], after: str | None = None) -> bool:
 
 
 def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[str, dict], deferred: dict[str, dict],
-         runs: list[Run], *, invalid_inventories: bool, present_keys: set[str], now: str) -> Plan:
+         runs: list[Run], *, invalid_inventories: bool, present_keys: set[str], now: str,
+         retired: set[str] = frozenset()) -> Plan:
     """`items`/`deferred`: the remembered service state (§8); `present_keys`: keys of the valid, non-empty
-    inventories in this snapshot; `now`: UTC time in the format of `runs[].time`."""
+    inventories in this snapshot; `now`: UTC time in the format of `runs[].time`; `retired`: keys of
+    `retired_stores` in state.json."""
     p = Plan()
     for name, entry in listing.items():
         if entry.collection:
@@ -116,14 +120,15 @@ def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[st
     elif invalid_inventories:
         reasons = {n: "kh1a" for n in candidates}
     else:
+        vanished = {e["key"] for e in items.values()} - present_keys
+        removed = {n for n in candidates if n in items and items[n]["key"] in vanished & set(retired)}
         if not desired and listing:
-            reasons = {n: "kh3" for n in candidates}
+            reasons = {n: "kh3" for n in candidates if n not in removed}
         else:
-            vanished = {e["key"] for e in items.values()} - present_keys
             for n in candidates:
-                if n in items and items[n]["key"] in vanished:
+                if n in items and items[n]["key"] in vanished and n not in removed:
                     reasons[n] = "kh3"
-        own_candidates = [n for n in candidates if n in own]
+        own_candidates = [n for n in candidates if n in own and n not in removed]
         if len(own_candidates) >= 3 and 2 * len(own_candidates) >= len(own_listed):
             for n in own_candidates:
                 reasons.setdefault(n, "kh2")
