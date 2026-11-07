@@ -201,10 +201,10 @@ def page_files(soup, base) -> tuple[int | None, frozenset[int], tuple[str, ...]]
     files = []
     for area in soup.select('div.que, table.quizreviewsummary'):
         for node in area.select(_FILE_NODES):
-            url = urljoin(base, node.get('href') or node.get('src'))
             try:
+                url = urljoin(base, node.get('href') or node.get('src'))
                 parts = urlsplit(url)
-            except ValueError:
+            except ValueError:  # no file; `markdown()` renders it as a removed link (MCR-R6 follow-up)
                 continue
             match = REVIEW_FILE_PATH.fullmatch(parts.path)
             if parts.scheme != 'https' or parts.netloc != 'panda.uni-paderborn.de' or match is None \
@@ -222,7 +222,10 @@ def _target_class(reply) -> str:
     location = reply.head.get('location')
     if not location:
         return 'redirect'
-    parts = urlsplit(urljoin(reply.url, location))
+    try:
+        parts = urlsplit(urljoin(reply.url, location))
+    except ValueError:
+        return 'redirect'
     if parts.hostname != 'panda.uni-paderborn.de':
         return 'redirect'
     return _TARGETS.get(parts.path, 'redirect')

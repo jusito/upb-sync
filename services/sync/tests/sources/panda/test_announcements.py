@@ -110,3 +110,19 @@ def test_general_forum_only_page_zero_mc18(panda, net):
     assert [q.path for q in net.server.requests[before:] if not q.path.startswith('/lib/ajax/')] == [
         '/mod/forum/view.php?id=9900409&p=0']
     assert not any(a['methodname'] == 'mod_forum_get_discussion_posts' for a in ajax_calls(net.server))
+
+
+@pytest.mark.parametrize('where', ['listing', 'pagination'])
+def test_unresolvable_link_in_the_listing_is_an_unknown_forum_mcr_r6(panda, net, where):
+    """Review round 2 (MCR-R6 follow-up): an unresolvable URL in the forum listing makes the forum unknown
+    (`announcements_unknown`), so only the announcements are skipped (D234)."""
+    u, r = panda
+    s = prepare(panda)
+    broken = '<a href="https://[kaputt">x</a>'
+    html = '<table class="discussion-list">' + (broken if where == 'listing' else '') + '</table>'
+    if where == 'pagination':
+        html += f'<div class="pagination">{broken}</div>'
+    r.get('/mod/forum/view.php', page('forum', 980011, 9900001, html).replace('class="course-', 'class="forumtype-news course-'))
+    with pytest.raises(PandaError) as e:
+        read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
+    assert e.value.error == ErrorCode.ANNOUNCEMENTS_UNKNOWN

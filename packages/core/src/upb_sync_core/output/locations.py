@@ -189,6 +189,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.panda.activities:vimp_source',
     'upb_sync.sources.panda.announcements:<genexpr>',
     'upb_sync.sources.panda.announcements:<module>',
+    'upb_sync.sources.panda.announcements:_link',
     'upb_sync.sources.panda.announcements:_preferences',
     'upb_sync.sources.panda.announcements:read_forum',
     'upb_sync.sources.panda.course_list:<genexpr>',

@@ -282,3 +282,19 @@ def test_invalid_url_skips_only_its_node_mcr_r6(panda, net, broken):
     assert skips.first == ErrorCode.PAGE_UNRECOGNIZED
     (z,) = [z for z in net.log_lines() if z.get('step') == 'element_skipped']
     assert (z['comparison'], z['error'], z['ids']) == ('embedded_media', 'page_unrecognized', [980011, 9900061])
+
+
+@pytest.mark.parametrize('module_name', ['resource', 'url'])
+def test_unresolvable_redirect_target_is_an_unknown_page_mcr_r6(panda, net, module_name):
+    """Review round 2 (MCR-R6 follow-up): an unresolvable `Location` of P5 is an unknown page; no further request."""
+    u, r = panda
+    s = Session(u)
+    s.login()
+    u.context.assign_cm(9900001, 980011, module_name)
+    u.context.set_role(980011, 'student')
+    net.server.route('GET', HOST, f'/mod/{module_name}/view.php', status=303, header={'Location': 'https://[kaputt/x'})
+    before = len(net.server.requests)
+    with pytest.raises(PandaError) as e:
+        read_activity(s, Activity(9900001, 'Aktivität', module_name, 970001, 1), 980011, u.storage.root/'data/x')
+    assert e.value.error == ErrorCode.PAGE_UNRECOGNIZED and len(net.server.requests) == before + 1
+    assert u.context.aborted is None

@@ -183,15 +183,21 @@ def read_activity(session, activity, course, dir, skips=None):
         session.check_redirect(reply)
         if reply.status in (301, 302, 303, 307, 308):
             if type == 'url':
-                destination = u.client.redirect(reply, course=course)
+                try:
+                    destination = u.client.redirect(reply, course=course)
+                except ValueError:  # an unresolvable target: an unknown page (review round 2, MCR-R6 follow-up)
+                    raise PandaError(ErrorCode.PAGE_UNRECOGNIZED) from None
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
                 html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(activity.name)+'</a>'
                 links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
                                     skips=skips) if video_id(destination.url) else ()
                 return ActivityPage(html, links)
-            destination = urljoin(url, reply.head.get('location', ''))
-            parts = urlsplit(destination)
+            try:
+                destination = urljoin(url, reply.head.get('location', ''))
+                parts = urlsplit(destination)
+            except ValueError:  # an unresolvable target: an unknown page (review round 2, MCR-R6 follow-up)
+                raise PandaError(ErrorCode.PAGE_UNRECOGNIZED) from None
             if type != 'resource' or parts.hostname != 'panda.uni-paderborn.de' or not parts.path.startswith('/pluginfile.php/') or 'lang' in parse_qs(parts.query):
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
             u.context.remember_link(destination, Origin(rule='P5', course=course))

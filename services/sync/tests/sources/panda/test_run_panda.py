@@ -2664,3 +2664,32 @@ def test_empty_course_list_without_baseline_is_incomplete_minimum_del14(panda, n
     save(u.storage, state)
     result = PandaSource(now=NOW).sync(fresh_run(u, net))
     assert next(b for b in result if b.name == 'panda:course-list').status == AreaStatus.COMPLETE
+
+
+def test_unresolvable_links_skip_only_their_element_mcr_r6(panda, net, monkeypatch):
+    """Review round 2 (MCR-R6 follow-up): a broken P5 `Location` skips only its activity, a broken link in the news
+    forum listing only the announcements; the course is written."""
+    from helpers.testserver import Route
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    fake_media(monkeypatch, net)
+    _news_forum(r, scenario)
+    state = scenario.statuses[980011]
+    state['section'][0]['cmlist'].append('9900080')
+    state['cm'].append({'id': '9900080', 'name': 'Datei', 'module': 'resource', 'sectionid': state['section'][0]['id'],
+                        'uservisible': True})
+    r.server.routes[('GET', HOST, '/mod/resource/view.php')] = lambda request: Route(
+        status=303, header={'Location': 'https://[kaputt/x'})
+    forum = r.server.routes[('GET', HOST, '/mod/forum/view.php')]
+
+    def broken_forum(request):
+        route = forum(request)
+        route.body = route.body.replace(b'</table>', b'<tr><td><a href="https://[kaputt">x</a></td></tr></table>')
+        return route
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = broken_forum
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.PAGE_UNRECOGNIZED
+    assert _area_of(result, 'panda:announcements:980011').error == ErrorCode.ANNOUNCEMENTS_UNKNOWN
+    assert {(z['comparison'], z['ids'][1]) for z in _element_skips(net, 980011)} == {
+        ('activity_page', 9900080), ('announcements', 9900070)}
+    assert '9900080' in load(u.storage).manifest['activities']

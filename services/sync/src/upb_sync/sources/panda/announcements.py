@@ -51,6 +51,14 @@ def _preferences(session):
         raise PandaError(ErrorCode.FORUM_PREFERENCE)
 
 
+def _link(href):
+    """A link of the listing; an unresolvable URL makes the forum unknown (review round 2, MCR-R6 follow-up)."""
+    try:
+        return urlsplit(urljoin(PANDA, href))
+    except ValueError:
+        raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None
+
+
 def read_forum(session, course, cmid, dir, skips=None):
     _preferences(session)
     discussions = set()
@@ -63,13 +71,13 @@ def read_forum(session, course, cmid, dir, skips=None):
         if listing is None:
             raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN)
         for link in listing.select('a[href]'):
-            url = urlsplit(urljoin(PANDA, link['href']))
+            url = _link(link['href'])
             d = parse_qs(url.query).get('d', [])
             if url.hostname == 'panda.uni-paderborn.de' and url.path == '/mod/forum/discuss.php' and len(d) == 1 and d[0].isdigit():
                 discussions.add(int(d[0]))
         pages = set()
         for link in soup.select('.pagination a[href]'):
-            url = urlsplit(urljoin(PANDA, link['href']))
+            url = _link(link['href'])
             args = parse_qs(url.query)
             if url.hostname == 'panda.uni-paderborn.de' and url.path == '/mod/forum/view.php' and args.get('id') == [str(cmid)]:
                 number = args.get('p', ['0'])

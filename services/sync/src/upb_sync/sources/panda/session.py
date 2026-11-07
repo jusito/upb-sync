@@ -141,7 +141,10 @@ class Session:
         self.abort(ErrorCode.LOGIN_FAILED)
 
     def check_redirect(self, reply):
-        destination = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        try:
+            destination = urlsplit(urljoin(reply.url, reply.head.get("location", "")))
+        except ValueError:
+            return  # no login target; the caller does not know the reply (review round 2, MCR-R6 follow-up)
         if destination.hostname == "panda.uni-paderborn.de" and destination.path == "/login/index.php":
             self.abort(ErrorCode.SESSION_LOST)
 
