@@ -109,6 +109,7 @@ class Context:
         self._roles: dict[int, Role] = {}
         self._cm: dict[int, int] = {}
         self._cm_type: dict[int, str] = {}
+        self._section: dict[int, int] = {}
         self._a1: set[int] = set()
         self._attempts: dict[tuple[int, int], frozenset[int]] = {}
         self._preference_ok = False
@@ -148,6 +149,17 @@ class Context:
             self._cm_type[cmid] = type
         else:
             self._cm_type.pop(cmid, None)
+
+    def set_structure(self, course: int, modules, sections) -> None:
+        """Adapter facts from `get_state` of a course (plan moodle-coverage §8): every cm with its type, and the
+        sections whose page P4 may load."""
+        for cmid, type in modules.items():
+            self.assign_cm(cmid, course, type)
+        for section in sections:
+            self._section[section] = course
+
+    def course_of_section(self, section: int) -> int | None:
+        return self._section.get(section)
 
     def course_of_cm(self, cmid: int) -> int | None:
         return self._cm.get(cmid)

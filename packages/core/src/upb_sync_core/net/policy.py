@@ -257,9 +257,8 @@ def _check_rule(r: R.Rule, request, context: Context, course, provenance, path: 
     if "%" in path and not r.percent_in_path:
         raise _Storage(ErrorCode.POLICY_PATH, _PATH)
     match = r.matches_path(path)
-    for group, values in r.path_values.items():
-        if match.group(group) not in values:
-            raise _Storage(ErrorCode.POLICY_PATH, _PATH)
+    if r.path_check is not None and not r.path_check(match):
+        raise _Storage(ErrorCode.POLICY_PATH, _PATH)
     _check_header(r, request)
 
     # Parameters (§1.4, §1.5, §1.11)
@@ -407,9 +406,15 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
         case R.CourseId(param=param):
             if course is None or _whole(values.get(param)) != course:
                 no(ErrorCode.COURSE_ATTRIBUTION)
-        case R.CourseCm(param=param):
+        case R.CourseCm(param=param, module=module):
             cmid = _whole(values.get(param))
             if course is None or cmid is None or context.course_of_cm(cmid) != course:
+                no(ErrorCode.COURSE_ATTRIBUTION)
+            if module is not None and context.type_of_cm(cmid) != module:
+                no(ErrorCode.COURSE_ATTRIBUTION)
+        case R.CourseSection(param=param):
+            section = _whole(values.get(param))
+            if course is None or section is None or context.course_of_section(section) != course:
                 no(ErrorCode.COURSE_ATTRIBUTION)
         case R.RoleStudent():
             if course is None:
