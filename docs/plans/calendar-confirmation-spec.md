@@ -67,8 +67,30 @@ Abnahmekriterien der Spec-Phase:
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher ebenso); `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py` 26 passed; `tests/test_architecture.py`,
-  `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed.
+  `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed. Nach der
+  Integration von `main` und nach Runde 1: sauber, je 0 Befunde, dieselben Tests samt
+  `packages/core/tests/output/test_pilot_report.py` 203 passed.
 - **Integration:** `main` eb381fc (small-follow-ups, D309) per `git merge --no-ff main` in den Branch; Konflikt am
   Ende der Entscheidungstabelle gelöst (D308 mit Statusnotiz, D309 aus `main`, danach D310–D324).
-- **Review-Runden:** Runde 1 ausstehend.
+- **Review-Runden:**
+  - Runde 1 (Codex über den Root, 2026-11-07, auf Commit 6446fa0): nicht freigabefähig, 2 high. Eingearbeitet:
+    - CCS-R1 (high) L6 umging den Schutz fehlender oder nicht bestätigter Bestände, wenn der Dienststand verloren war:
+      Eigene Ressourcen ohne Zuordnung wären gelöscht worden, sobald irgendein Bestand bestätigt war (Dienststand und
+      Bestand A verloren, Quelle von A fällt aus, B bestätigt → Ressourcen von A gelöscht). Jetzt: Zuordnung zuerst
+      aus dem Dienststand, sonst durch Nachrechnen des Namens aus Schlüssel und ID bzw. cmid jedes vorhandenen gültigen
+      Bestands; L6 nur noch für fremde Ressourcen; neue Regel L7 für eigene, nicht zuordenbare Ressourcen: zusätzlich
+      darf kein bekannter Bestand fehlen (Kurs in `manifest.courses`, Basis, Zurückstellung, vorhandene Datei, ohne
+      `retired_stores`). Abweichung vom Vorschlag des Root (jeder bekannte Bestand bestätigt): Bestände älterer
+      Semester, die kein Lauf mehr liest, hielten das Löschen sonst monatelang auf; vorhandene Bestände verlieren
+      Termine nur in einer geschützten Löschphase oder durch Neuaufbau. Rest R5 (Verlust von ganz `state/` und
+      dauerhaft ausfallende Quelle). Plan §4.1–§4.3, R5, CC4, CC10 (gemischter Verlust), CC11; spec §5.5, E22; D318
+      (L7, Optionen D und E).
+    - CCS-R2 (high) Aufgaben konnten vor der Bestätigung ihres Fälligkeitstermins verschwinden: Die Löschphase entfernt
+      den Aktivitätseintrag (`deletion.py:298`) auch bei zurückgestellter Terminlöschung, und die Aufgabe hing am
+      Manifest. Jetzt ergibt sich eine Aufgabe allein aus dem Terminbestand (Modul aus der Termin-`url`
+      `/mod/<modul>/view.php?id=<cmid>`), lebt so lange wie ihr Fälligkeitstermin und folgt dessen Markierung und
+      Bestätigung; das Manifest liefert nur Aktivitätsname (sonst Titel des Termins) und `submitted` (sonst offen).
+      Plan §6.1–§6.3, §7, CC3, CC18 (Aktivität entfernt, Termin zurückgestellt → Aufgabe bleibt markiert; erst die
+      bestätigte Terminlöschung → DELETE); spec §5.5, E22; D322 (Optionen C und D).
+  - Runde 2 ausstehend.
 - **Nutzerentscheidungen nach dem Review:** ausstehend.
