@@ -2506,3 +2506,25 @@ def test_mixed_label_loads_the_image_and_skips_the_unknown_iframe_mc23(panda, ne
     links = [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.cmid == 9900061]
     assert [l.url.rsplit('/', 1)[1] for l in links] == ['bild.png']
     assert '![Bild]' in _course_text(u, 980011) or '[Bild]' in _course_text(u, 980011)
+
+
+def test_file_links_of_other_components_are_counted_mc26(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    calls = fake_media(monkeypatch, net)
+    original = scenario.course
+    base = 'https://panda.uni-paderborn.de/pluginfile.php/960001/'
+    text = (f'<p><img src="{base}mod_url/intro/a.png" alt="A"><a href="{base}contentbank/public/1/b.h5p">B</a>'
+            f'<img src="{base}user/icon/boost/f1" alt="Profil"><a href="{base}block_html/content/c.pdf">C</a></p>')
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', text.encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    (z,) = [z for z in net.log_lines() if z.get('metric') == 'file_links_not_loaded']
+    assert (z['level'], z['value'], z['ids']) == ('info', 3, [980011]) and 'error' not in z
+    assert [l.url.removeprefix(base) for l in _media(calls, 980011) if l.cmid == 9900061] == ['mod_url/intro/a.png']
+    assert '[B](https://panda.uni-paderborn.de/pluginfile.php/960001/contentbank/public/1/b.h5p)' in _course_text(u, 980011)

@@ -248,3 +248,20 @@ def test_youtube_variants_in_texts_mc24(panda):
     assert [(l.kind, l.url) for l in links] == [
         (Kind.YOUTUBE, 'https://www.youtube-nocookie.com/embed/abcdefghijk'),
         (Kind.YOUTUBE, 'https://youtube.com/shorts/lmnopqrstuv')]
+
+
+def test_only_files_of_allowed_components_mc26(panda):
+    """Plan moodle-coverage §6.4 (D238): the same components as P7; any other file link is counted, not loaded."""
+    from upb_sync.sources.panda.skips import Skips
+    u, r = panda
+    base = 'https://panda.uni-paderborn.de/pluginfile.php/960001/'
+    allowed = ['mod_url/intro/a.png', 'mod_vimp/intro/b.png', 'mod_book/chapter/3/c.png', 'mod_book/intro/d.png',
+               'mod_label/intro/e.png']
+    other = ['user/icon/boost/f1', 'contentbank/public/1/g.h5p', 'block_html/content/h.png', 'mod_book/content/i.png',
+             'mod_glossary/entry/5/j.png']
+    html = ''.join(f'<img src="{base}{p}">' for p in allowed + other)
+    skips = Skips(u, 980011)
+    links = media_links(html, u, rule='P4', course=980011, dir=u.storage.root/'data/x', skips=skips)
+    assert [l.url.removeprefix(base) for l in links] == allowed
+    assert skips.not_loaded == len(other) and skips.first is None
+    assert all(not u.context.origins(base + p) for p in other)

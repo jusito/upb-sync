@@ -331,6 +331,9 @@ class PandaSource:
         self.confirmed_files[course.id] = set(result.files)
         self.pending_files[course.id] = set(result.pending)
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
+        if skips.not_loaded:  # plan moodle-coverage §6.4 (D238): file links of components that P7 does not allow
+            u.log.event(level='info', source='panda', metric='file_links_not_loaded', value=skips.not_loaded,
+                        ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
         code = skips.first or code or review_error  # §3.5: the first cause of a skipped element first
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),

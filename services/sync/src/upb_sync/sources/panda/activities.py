@@ -14,6 +14,7 @@ from upb_sync_core.secret.register import SecretTooShort
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync_core.net.client import DestinationReadOnly
 from upb_sync_core.net.context import Origin, video_id
+from upb_sync_core.net.rules import p7_component_allowed
 from upb_sync.sources.panda.pages import PandaError, SecretUnmemorable, date_lines, read
 from upb_sync.sources.panda.skips import ELEMENT_ERRORS
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
@@ -55,6 +56,7 @@ def unsupported(environment, course, activity) -> ActivityPage:
     return ActivityPage(None, unsupported=True)
 
 
+_NOT_LOADED = object()  # a `pluginfile` link of a component that P7 does not allow (plan moodle-coverage §6.4)
 # Plan moodle-coverage §6.1 (D237): a ViMP iframe in a reply of these rules is a video; never from P12 (D156)
 _VIMP_RULES = frozenset({'P4', 'P5', 'P11'})
 
@@ -77,6 +79,10 @@ def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, 
             if skips is None:
                 raise
             skips.skip('embedded_media', exc, cmid)
+            continue
+        if found is _NOT_LOADED:
+            if skips is not None:
+                skips.not_loaded += 1
             continue
         if found is None:
             continue
@@ -111,6 +117,8 @@ def _media_node(node, environment, rule, activity=None):
     if parts.hostname == 'panda.uni-paderborn.de' and parts.path.startswith('/pluginfile.php/'):
         if '/assignfeedback_' in parts.path:
             return None
+        if not p7_component_allowed(parts.path):  # D238: stays a link, counted per course
+            return _NOT_LOADED
         kind = Kind.VIDEO if node.name in ('video', 'source') or 'mediafallbacklink' in node.get('class', []) else Kind.FILE
         if kind == Kind.VIDEO and _audio(node, parts.path):
             kind = Kind.FILE
