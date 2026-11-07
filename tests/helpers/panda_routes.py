@@ -197,6 +197,8 @@ class PandaScenario:
         kid = next(k for k,s in self.statuses.items() if any(int(c['id'])==cmid for c in s['cm']))
         if mod == 'resource':
             return Route(status=303,header={'Location':PANDA+f'/pluginfile.php/960001/mod_resource/content/0/datei{cmid}.pdf'})
+        if mod == 'url':  # with redirect=1 (moodle-coverage D241)
+            return Route(status=303,header={'Location':'https://example.org/ziel'})
         html = '<div class="box generalbox"><p>Seitentext</p></div>'
         if mod == 'assign':
             html = '<div id="intro">Aufgabentext</div><div class="submissionstatustable"><table><tr><th>Abgabestatus</th><td>Keine Abgabe</td></tr></table></div>'
@@ -204,8 +206,6 @@ class PandaScenario:
                 html += '<div class="activity-dates"><div><strong>Öffnet:</strong> Montag, 12. Oktober 2026, 11:00</div><div><strong>Letzte Abgabemöglichkeit:</strong> Montag, 26. Oktober 2026, 11:00</div></div>'
         elif mod == 'folder':
             html = '<div class="foldertree"></div>'
-        elif mod == 'url':
-            html = '<div class="urlworkaround"><a href="https://example.org/ziel">Extern</a></div>'
         elif mod == 'vimp':
             html = '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;token=<VIMP_TOKEN>"></iframe>'
         elif mod == 'forum':

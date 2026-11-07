@@ -138,5 +138,15 @@
   "quelle": "Moodle 4.5 course/format/singleactivity/lib.php Z. 489: 303 der Kursseite auf die Aktivität, synthetisch (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
+ },
+ "http/resource_redirect_download.json": {
+  "quelle": "Moodle 4.5 mod/resource/view.php Z. 90–95: 303 mit redirect=1 bei Anzeige Download (make_file_url mit forcedownload=1), synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "http/url_redirect.json": {
+  "quelle": "Moodle 4.5 mod/url/view.php Z. 72–93: 303 mit redirect=1 auf das externe Ziel, synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

@@ -114,6 +114,8 @@ def read_activity(session, activity, course, dir, skips=None):
     if type not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)
     url = PANDA+f'/mod/{type}/view.php?id={cmid}'
+    if type in ('resource', 'url'):  # D241: Moodle then redirects to the file or target for every display
+        url += '&redirect=1'
     with u.client.send('GET', url, course=course) as reply:
         session.check_redirect(reply)
         if reply.status in (301, 302, 303, 307, 308):
@@ -131,7 +133,7 @@ def read_activity(session, activity, course, dir, skips=None):
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
             u.context.remember_link(destination, Origin(rule='P5', course=course))
             return ActivityPage('', (MediaLink(Kind.FILE, destination, course, Path(dir), cmid),))
-        if reply.status != 200:
+        if reply.status != 200 or type in ('resource', 'url'):  # embedded, frame or file missing: unknown
             raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
         try:
             soup = read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid)
@@ -172,14 +174,12 @@ def read_activity(session, activity, course, dir, skips=None):
         content = main.select_one('.foldertree')
     elif type == 'page':
         content = main.select_one('.box.generalbox, .mod_pagecontent')
-    elif type == 'url':
-        content = main.select_one('.urlworkaround')
     else:
         content = main
     if content is None:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
                         skips=skips)
-    if type in ('resource', 'vimp') and not links:
+    if type == 'vimp' and not links:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     return ActivityPage(str(content), links)

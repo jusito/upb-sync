@@ -4,6 +4,7 @@ import pytest
 
 from helpers.panda_routes import FIXTURES, HOST, PANDA, page
 from upb_sync.media.job import Kind
+from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.net.client import PolicyRejected
 from upb_sync_core.net.context import YtDlpRejected
 from upb_sync.sources.panda.activities import read_activity, media_links
@@ -12,11 +13,10 @@ from upb_sync.sources.panda.session import Session
 from upb_sync.sources.panda.structure import Activity
 
 
+# moodle-coverage D241: `resource` and `url` pages are read only through their redirect (MC15)
 @pytest.mark.parametrize('module_name,html,kinds', [
-    ('resource', '<video><source src="/pluginfile.php/960001/mod_resource/content/0/video.mp4"></video><a class="mediafallbacklink" href="/pluginfile.php/960001/mod_resource/content/0/video.mp4">Video</a>', [Kind.VIDEO]),
     ('folder', '<div class="foldertree"><a href="/pluginfile.php/960001/mod_folder/content/0/unter/datei.pdf">Datei</a></div>', [Kind.FILE]),
     ('page', '<div class="box generalbox"><p>Anleitung</p><img src="/pluginfile.php/960001/mod_page/content/0/bild.png"></div>', [Kind.FILE]),
-    ('url', '<div class="urlworkaround"><a href="https://example.org/ziel">Ziel</a></div>', []),
     ('vimp', '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;token=<VIMP_TOKEN>"></iframe>', [Kind.VIMP]),
 ])
 def test_pages_and_media_origin(panda, net, module_name, html, kinds):
@@ -82,7 +82,7 @@ def test_youtube_in_label_and_no_lang_links(panda, net):
 
 
 @pytest.mark.parametrize('file,type,course,cmid', [('assign','assign',980011,9900023),
-    ('folder','folder',980013,9900051),('vimp','vimp',980011,9900031),('resource_video','resource',980013,9900045)])
+    ('folder','folder',980013,9900051),('vimp','vimp',980011,9900031)])  # resource_video: MC15
 def test_redacted_activity_fixtures_productive_parse(panda, net, file, type, course, cmid):
     u,r=panda
     s=Session(u)
@@ -118,3 +118,54 @@ def test_quiz_and_workshop_skipped_without_error_code_od16(panda, net, module_na
     (z,) = [z for z in net.log_lines() if z.get('step') == 'activity_skipped']
     assert (z['level'], z['source'], z['ids'], z['comparison']) == ('info', 'panda', [9900003], reason)
     assert 'error' not in z
+
+
+# Plan moodle-coverage §5.1 (D241, MC15): `resource` and `url` always with redirect=1; a 200 reply is unknown.
+
+@pytest.mark.parametrize('module_name,fixture,kinds', [
+    ('resource', 'resource_redirect', [Kind.FILE]),
+    ('resource', 'resource_redirect_download', [Kind.FILE]),
+    ('url', 'url_redirect', []),
+])
+def test_file_and_link_always_with_redirect_mc15(panda, net, module_name, fixture, kinds):
+    u, r = panda
+    s = Session(u)
+    s.login()
+    u.context.assign_cm(9900001, 980011, module_name)
+    u.context.set_role(980011, 'student')
+    redirect = json.loads((FIXTURES/'http'/(fixture+'.json')).read_text())
+    net.server.route('GET', HOST, f'/mod/{module_name}/view.php', status=redirect['status'],
+                     header={'Location': redirect['location']})
+    before = len(net.server.requests)
+    result = read_activity(s, Activity(9900001, 'Aktivität', module_name, 970001, 1), 980011,
+                           u.storage.root/'data/aktivitaet')
+    assert [q.path for q in net.server.requests[before:]] == [f'/mod/{module_name}/view.php?id=9900001&redirect=1']
+    assert [l.kind for l in result.links] == kinds
+    if module_name == 'resource':
+        assert result.links[0].url == PANDA + redirect['location']
+        with u.client.send('GET', result.links[0].url, course=980011):
+            pass
+    else:
+        assert redirect['location'] in result.html
+
+
+@pytest.mark.parametrize('module_name,html', [
+    ('resource', (FIXTURES/'html/resource_video.html').read_text()),
+    ('url', page('url', 980011, 9900001, '<div class="urlworkaround"><a href="https://example.org/ziel">Ziel</a></div>')),
+    ('resource', '<html><frameset><frame src="https://panda.uni-paderborn.de/pluginfile.php/1/mod_resource/content/0/a.pdf"></frameset></html>'),
+], ids=['embedded', 'workaround', 'frame'])
+def test_reply_200_is_unknown_mc15(panda, net, module_name, html):
+    """Embedded, in a frame or `resource_print_filenotfound`: with redirect=1 a page means an unknown form."""
+    u, r = panda
+    s = Session(u)
+    s.login()
+    u.context.assign_cm(9900001, 980011, module_name)
+    u.context.assign_cm(9900045, 980013, module_name)
+    u.context.set_role(980011, 'student')
+    u.context.set_role(980013, 'student')
+    r.get(f'/mod/{module_name}/view.php', html)
+    cmid, course = (9900045, 980013) if 'cmid-9900045' in html else (9900001, 980011)
+    with pytest.raises(PandaError) as e:
+        read_activity(s, Activity(cmid, 'Aktivität', module_name, 970001, 1), course, u.storage.root/'data/x')
+    assert e.value.error == ErrorCode.PAGE_UNRECOGNIZED
+    assert not any(q.path.startswith('/pluginfile.php/') for q in net.server.requests)
