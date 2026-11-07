@@ -28,7 +28,7 @@ from upb_sync_core.secret.credentials import load as load_credentials
 from upb_sync_core import run
 from upb_sync_core.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, RunAborted, exit_code
 from upb_sync_core.net.client import PolicyClient
-from upb_sync_core.net.context import Context
+from upb_sync_core.net.context import Context, request_failure_rate_exceeded
 from upb_sync_core.net.transport import Transport
 from upb_sync.sources.base import Environment
 from upb_sync.sources.panda import PandaSource
@@ -211,6 +211,17 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     return ready
 
 
+def _request_failures(log: Log, context: Context, name: str, items: list[Area]) -> list[Area]:
+    """H4 (spec §7.2, D285): above the failure rate every area of the source is incomplete; what it wrote stays."""
+    failed, sent = context.request_failures(name)
+    if not request_failure_rate_exceeded(failed, sent):
+        return items
+    log.event(level="error", source=name, error=ErrorCode.REQUEST_FAILURE_RATE, metric="failed_requests",
+              value=failed, count=sent)
+    return [Area(a.name, AreaStatus.INCOMPLETE, a.error if a.status is AreaStatus.INCOMPLETE else
+                 ErrorCode.REQUEST_FAILURE_RATE) for a in items]
+
+
 def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area], window: dict) -> int:
     """`window`: semester window and extra courses of the PANDA run without a course (plan operator-config §3.2)."""
     if arguments.course is not None:
@@ -268,6 +279,7 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             except Exception as exception:
                 log.event(level="error", source=source.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
                 new_items = [Area(source.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
+            new_items = _request_failures(log, context, source.name, new_items)
             areas.extend(new_items)
             log_areas(log, source.name, new_items)
             for course, files in getattr(source, "confirmed_files", {}).items():

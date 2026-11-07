@@ -73,7 +73,7 @@ def test_order_of_rules_h3_before_h2_before_mass_del11():
     assert v.rule == "h2"
 
 
-def test_confirmation_executes_deferred_even_when_rules_still_hit_del12():
+def test_confirmation_executes_deferred_although_rules_hit_del12():
     v = run(metrics={"files": 3}, local={"file": 8}, candidates=files(*"abcde"), deferred=files(*"abcde"))
     assert v.execute == files(*"abcde") and v.confirmed == files(*"abcde") and v.defer == frozenset()
     assert v.set_baseline

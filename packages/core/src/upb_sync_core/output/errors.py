@@ -67,9 +67,11 @@ class ErrorCode(StrEnum):
     NET_TIMEOUT = "net_timeout"
     NET_ERROR = "net_error"
     RESPONSE_TOO_LARGE = "response_too_large"
+    REQUEST_FAILURE_RATE = "request_failure_rate"  # H4 (plan deletion §4.3, D285)
     # Storage
     PATH_INVALID = "path_invalid"
     MIGRATION_FAILED = "migration_failed"
+    DELETION_DEFERRED = "deletion_deferred"  # H2, H3, M, window (plan deletion §8, D292)
     # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_invalid"
     MONTH_VIEW_UNKNOWN = "month_view_unknown"

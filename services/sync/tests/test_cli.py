@@ -914,3 +914,25 @@ def test_console_file_equals_stderr_of_a_run_oc14(root, monkeypatch, capsys):
     err = capsys.readouterr().err.splitlines()
     assert any("step=run_end" in line for line in err)
     assert console_lines(root, "sync") == err
+
+
+# H4 (plan deletion §4.3, D285; DEL13)
+
+@pytest.mark.parametrize("failed, sent, hit", [(2, 10, False), (3, 20, True), (3, 40, False)])
+def test_request_failure_rate_marks_every_area_of_the_source_incomplete_del13(root, monkeypatch, failed, sent, hit):
+    def behavior(environment):
+        for n in range(sent):
+            environment.context.record_request("uni-web", failed=n < failed)
+        return [Area("uni-web:table", AreaStatus.COMPLETE), Area("uni-web:deadlines", AreaStatus.COMPLETE)]
+
+    _set_source(monkeypatch, behavior)
+    assert cli.main(["--source", "uni-web"]) == (1 if hit else 0)
+    lines = _log(root)
+    rate = [z for z in lines if z.get("error") == "request_failure_rate" and "step" not in z]
+    if not hit:
+        assert not rate
+        return
+    assert rate == [{**rate[0], "level": "error", "source": "uni-web", "metric": "failed_requests", "value": failed,
+                     "count": sent}]
+    ends = [z for z in lines if z.get("step") == "area_end"]
+    assert len(ends) == 2 and all((z["comparison"], z["error"]) == ("incomplete", "request_failure_rate") for z in ends)
