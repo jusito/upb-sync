@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D190–D195 provisorisch, Halt bei abgewiesener Anmeldung (D193) Entscheidung des Nutzers ausstehend · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -8,6 +8,8 @@ diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken
 
 Ein Container (`sync`) läuft per Docker Compose auf einem eigenen Server. Er startet
 zeitgesteuert oder von Hand, auch je Quelle (eigener Adapter), und schreibt den Stand in die Ablage.
+Ab dem Nachtrag Zeitplan (2026-11-06, D190–D195, §6) läuft er dauerhaft und startet zu jedem Termin aus
+`SYNC_SCHEDULE` einen Lauf als eigenen Prozess.
 Daneben läuft dauerhaft der netzlose Kodierdienst (`encode-videos`, D58–D60): Er kodiert die vom Sync
 unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in die Ablage (§5.2, §6).
 Ebenso dauerhaft läuft der Kalenderdienst (`calendar-sync`, D96–D108, Nachtrag 2026-11-04). Er liest die
@@ -16,9 +18,9 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
-| PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | sonntags |
-| PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | sonntags |
-| Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | sonntags |
+| PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
+| PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
+| Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
 | Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `services/sync/config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
 | Ziel: Kalender (CalDAV, Radicale des Nutzers) | alle Termine der Terminbestände, gelesen aus der maßgeblichen Kopie `state/events/<key>.json` von `events.json`/`timetable.json` (§4.1, §5.5) | nach jedem Sync, sonst stündlich |
 
@@ -604,8 +606,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
   (geprüfte Basis v5.6.1) und ein Editor. Build und Speicherinitialisierung laufen über
   Compose; uv, Python, Hostskripte und ein separater Build sind keine Betriebsvoraussetzung.
-  Der Sync bleibt ein One-shot-Job ohne automatischen Neustart; Zeitplan folgt erst in AP G.
-  Weitere Läufe: `docker compose run --rm sync` oder erneut `docker compose up -d`. Weil der
+  Der Sync bleibt ein One-shot-Job ohne automatischen Neustart, bis der Nachtrag Zeitplan (unten, D190–D195)
+  umgesetzt ist. Weitere Läufe bis dahin: `docker compose run --rm sync` oder erneut `docker compose up -d`. Weil der
   Kodierdienst dauerhaft läuft, endet `docker compose up` im Vordergrund nicht mehr von selbst (D59).
 - **Kodierdienst (Nachtrag 2026-11-03, D58–D60):** eigener Compose-Dienst `encode-videos` aus eigenem
   Image `upb-sync-encode-videos:local` (§6.1) mit Einstieg `encode-videos` und `restart: unless-stopped`. Er läuft mit `network_mode: none`,
@@ -644,6 +646,108 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - **Ende:** SIGTERM beendet ihn nach dem laufenden Request mit Exit 0. Sonst endet er nicht.
   - **Log:** eigene Datei `logs/calendar-<UTC>.log`.
   - Details: [Plan calendar-sync](plans/calendar-sync.md) §3, §10, §12.
+- **Zeitplan und Dauerbetrieb des Syncs (Nachtrag 2026-11-06, D190–D195; provisorisch; ändert D59 im Teil
+  One-shot-Job):** Gilt ab der Umsetzung des [Plans scheduler](plans/scheduler.md); bis dahin bleibt der Sync ein
+  One-shot-Job wie oben.
+  - **Compose:** `sync` läuft dauerhaft mit dem Einstieg `upb-sync-scheduler` und `restart: unless-stopped`. Rechte,
+    Volumes, Netz und Environment bleiben, dazu `SYNC_SCHEDULE` (`${SYNC_SCHEDULE:-0 3 * * 0}`, nur an `sync` und
+    `validate-env`). Kodier- und Kalenderdienst bleiben unverändert.
+  - **Ausdruck (D190):** genau fünf Felder Minute, Stunde, Tag, Monat, Wochentag (0–7, 0 und 7 = Sonntag), getrennt
+    durch Leerzeichen oder Tabs; je Feld Listen aus `*`, Zahlen und Bereichen `a-b`, `*` und Bereiche mit Schritt `/n`;
+    keine Namen, Makros, `?`, `L`, `W`, `#` oder Sekunden; höchstens 120 Zeichen. Genau ein Minutenwert, also
+    höchstens ein Lauf je Stunde. Tag und Wochentag nach Vixie-Cron: Sind beide eingeschränkt (keines beginnt mit
+    `*`), genügt eines. Uhrzeit Europe/Berlin: Eine Uhrzeit, die durch die Umstellung auf Sommerzeit ausfällt,
+    entfällt an diesem Tag; eine doppelte Uhrzeit bei der Umstellung auf Winterzeit zählt nur beim ersten Mal. Ein
+    Ausdruck, der an keinem Kalendertag zutrifft, ist ungültig. Kein Zufallsversatz. Standard `0 3 * * 0`
+    (sonntags 03:00). `validate-env` prüft den Ausdruck mit derselben Funktion wie der Dienst; der Dienst prüft ihn
+    beim Start erneut (Exit 4 `invalid_call` vor jedem Lauf).
+  - **Lauf (D191):** Je Termin startet der Zeitplaner genau einen Kindprozess `upb-sync-start` ohne Argumente mit
+    frischer `SYNC_RUN_ID` und der unveränderten Umgebung des Dienstes und wartet auf dessen Ende. Lauflog, `runs`,
+    Exit-Codes, Konsolenzeilen und Ablagesperre gelten wie für einen One-shot-Lauf. Jeder Lauf über
+    `upb-sync-scheduler`, automatisch oder von Hand, hält die Laufsperre `state/.sync-run.lock` von vor der Prüfung
+    und dem Vorab-Vermerk bis nach dem Speichern seines Ergebnisses; Läufe laufen damit nacheinander und speichern
+    ihre Ergebnisse in der Reihenfolge ihrer Starts. Wer warten muss, schreibt `run_lock_wait` und wartet ohne
+    Zeitgrenze (Abbruch per Signal ohne Änderung des Stands); `--force` übergeht die Laufsperre nie; `--resume` nimmt
+    sie ebenfalls und löscht nie einen Stand mit offener Reservierung. Jeder Lauf trägt
+    eine fortlaufende Nummer; ein Ergebnis, das älter ist als das zuletzt gespeicherte, wird verworfen
+    (`result_stale`). Nur ein Zeitplaner je Ablage: Sperre `state/.sync-scheduler.lock`; ist sie nach 10 s noch
+    belegt, endet ein zweiter mit Exit 4 `scheduler_busy`. Reihenfolge: Dienstsperre → Laufsperre → Standsperre →
+    (im Kind) Ablagesperre; keine wird an das Kind vererbt.
+  - **Verpasste Termine (D192):** Je Lauf vermerkt der Zeitplaner vor dem Start des Kindes Start und Termin (`slot`:
+    der geplante Termin, beim ersten Start und beim Nachholen der Startzeitpunkt), danach das Ende. Bezug ist der
+    spätere von Termin und Ende (ohne Ende: von Termin und Start); der nächste Lauf gehört immer zu einem Termin nach
+    diesem Bezug, kein Termin läuft zweimal, auch wenn die Uhr während eines Laufs zurückspringt. Termine während
+    eines Laufs entfallen (Zeile `slots_skipped`). Beim Start des Zeitplaners läuft genau ein Lauf sofort, wenn es
+    keinen Zeitplanerstand gibt (erster Start, nach `--resume`) oder wenn der erste Termin nach dem Bezug schon
+    vorbei ist; sonst wartet er auf den nächsten Termin. Mehrere verpasste Termine ergeben einen Lauf. Abgebrochene
+    oder durch einen Absturz des Zeitplaners unterbrochene Läufe werden nicht wiederholt. Er vergleicht die Wanduhr
+    mindestens jede Minute mit dem nächsten Termin.
+  - **Klassen (D193):** `ok` (Exit 0, 2) und `error` (Exit 1, auch ein übersprungenes Element nach D234) sind normal:
+    Zeile, Warten auf den nächsten Termin.
+    Kritisch sind `login_refused` (Exit 3), `run_not_startable` (Exit 4) und `run_crashed` (Kind durch ein
+    Signal beendet, das nicht vom Zeitplaner kam, oder Exit-Code außerhalb von 0–4, 130 und 143). `aborted`
+    (weitergegebenes Signal, 130, 143) und ein Lauf ohne gespeichertes Ergebnis („unbekannt“, D193 (3)) ändern die
+    Folge nicht. Ein Lauf einer anderen bestätigten Klasse beendet eine laufende Folge.
+  - **Halt (D193):** Endet ein Lauf mit einer kritischen Klasse, waren alle Läufe mit bestätigtem Ergebnis seit dem
+    ersten dieser Folge von derselben Klasse, sind es mindestens zwei und liegen zwischen dem Start des ersten und dem
+    des letzten mindestens 72 h (`login_refused`; vorläufig, Entscheidung des Nutzers zwischen „nie anhalten“ und
+    „nach 72 h anhalten“ ausstehend, D193) bzw. 24 h (`run_not_startable`, `run_crashed`), hält der Zeitplaner an:
+    Halt im Zeitplanerstand, Zeile `level=error`, `error=scheduler_halted`, `comparison=<klasse>`, `at=<seit>`,
+    Exit 5. Docker startet ihn neu (`Restarting`); jeder Start im Halt schreibt nur diese Zeile und endet mit 5, ohne
+    Lauf und ohne Request. Fortsetzen nach Behebung der Ursache: `docker compose run --rm sync --resume` löscht den
+    Zeitplanerstand, nur wenn weder der Dienst noch ein Handlauf läuft (es nimmt Dienst- und Laufsperre, sonst nach
+    10 s Exit 4 `scheduler_busy`); der nächste Start läuft sofort.
+  - **Abgewiesene Anmeldung (D194):** Antwortet PANDA auf P2 mit einer Umleitung auf `/login/index.php` ohne
+    `testsession` oder PAUL auf A3 mit Status 200 und erneut dem Anmeldeformular, bricht der Lauf mit `login_refused`
+    ab: Die Quelle hat abgewiesen, die Ursache bleibt offen (Zugangsdaten, Konto oder Störung der Anmeldung; Moodle
+    meldet alle gleich). N-18 und D35 bleiben: kein zweiter Versuch, PAUL meldet sich nach einer Abweisung bei PANDA
+    nicht an. Netz-, Statusfehler und unbekannte Seiten bei der Anmeldung bleiben `login_failed`. Ein Lauf mit
+    `login_refused` oder `password_expired` endet mit Exit 3.
+  - **Anmeldesperre (D193, D194):** Unmittelbar vor jedem automatischen Lauf prüft der Zeitplaner in einem Schritt
+    unter der Standsperre Halt und Sperre und vermerkt den Lauf ohne Ergebnis samt Sperre bis Start + 12 h; gilt schon
+    eine Sperre (etwa von einem Handlauf, nachdem er den Termin geplant hatte), startet er nicht und plant neu. Ein Ergebnis `ok`, `error` oder `run_not_startable` hebt die Sperre auf; Exit 3 bestätigt
+    sie; ein abgebrochener, abgestürzter oder unterbrochener Lauf lässt sie stehen. Solange sie gilt, entfallen Termine
+    (`slots_skipped`, `comparison=login_backoff`), auch das Nachholen wartet. So geht die Sperre auch dann nicht
+    verloren, wenn der Zeitplaner zwischen dem Ende des Kindes und dem Speichern des Ergebnisses beendet wird; ein
+    solcher Lauf zählt aber nicht zur Folge (Ergebnis unbekannt).
+  - **Signale:** SIGTERM oder SIGINT beim Warten beenden den Zeitplaner mit Exit 0. Während eines Laufs gibt er das
+    erste Signal einmal an das Kind weiter (D72: Exit 143 bzw. 130, kein Vermerk in `runs`, nichts gelöscht),
+    vermerkt dessen Ende als `aborted` und endet mit 0; weitere Signale ignoriert er.
+  - **Handlauf (D191 (7)):** `docker compose run --rm sync --once` startet genau einen Lauf mit der Auswahl aus der
+    `.env`; `docker compose run --rm sync --source … [--course …]` reicht die Argumente an `upb-sync-start` weiter;
+    beide enden mit dem Code des Laufs. Sie laufen über den Zeitplanerstand: Bei geltender Anmeldesperre lehnen sie mit
+    Exit 4 `login_blocked` (`at=<bis>`) ab, im Halt mit Exit 5 `scheduler_halted`, jeweils ohne Request, außer mit
+    `--force` (`--once --force` bzw. `--force --source …`). Sie setzen die Sperre vorab und vermerken ihr Ergebnis in
+    Sperre und Folge wie ein geplanter Lauf, nicht aber Termine; Exit 4 eines Handlaufs (meist ein Aufruffehler)
+    zählt nicht. `--force` hebt einen Halt nicht auf (dafür `--resume`). Ohne Anmeldung (`--help`, `--source
+    uni-web`) gibt es keine Prüfung und keinen Vermerk. `upb-sync-live-check` und ein direkter Aufruf über
+    `--entrypoint upb-sync-start` bleiben außerhalb des Zeitplanerstands. Die Schranke der Fehlversuche (höchstens 7
+    bis zum Halt, höchstens 3 je 24 h) gilt nur für Läufe ohne `--force`, ohne Zurücksetzen des Stands und mit
+    bestätigten Ergebnissen; `--force` ist eine bewusste Ausnahme des Operators und kann zusätzliche Fehlversuche
+    verursachen (README und Hilfetext sagen das).
+  - **Exit-Codes von `upb-sync-scheduler`:** `0` nach Signal oder `--resume`; `1` interner Fehler, auch ein
+    Zeitplanerstand, der sich nicht schreiben lässt (dann startet kein Lauf); `4` nicht startbar (ungültiger Aufruf
+    oder Ausdruck, Verzeichnisse, `scheduler_busy`, `scheduler_state_invalid`, beim Handlauf `login_blocked`); `5`
+    angehalten (`scheduler_halted`). Ein Handlauf endet sonst mit dem Code des Laufs.
+  - **Zeitplanerstand:** `state/sync-scheduler.json`, nur von `upb-sync-scheduler` (Dienst und Handlauf) atomar
+    geschrieben, jede Änderung als Lesen, Ändern, Schreiben unter der kurzen Sperre `state/.sync-scheduler-state.lock`
+    (die Dienstsperre `state/.sync-scheduler.lock` hält nur der Dienst), mit
+    Allowlist: Version, Laufnummern (nächste, zuletzt gespeicherte), letzter Lauf (Nummer, Start, Termin, Ende,
+    Exit-Code, Klasse), Anmeldesperre (Zeitpunkt), laufende
+    Folge einer kritischen Klasse (Klasse, Start des ersten und des letzten Laufs, Zahl), Halt (Klasse, seit). Zeiten
+    in UTC. Ungültig → Exit 4 `scheduler_state_invalid` ohne Lauf (er kann einen Halt oder eine Sperre tragen);
+    `--resume` löscht ihn.
+  - **Ausgaben:** nur Kompaktzeilen auf stderr, damit nach D175 auch in `logs/sync/console-<JJJJ-MM-TT>.log`: Start
+    (Version, Commit), nächster Termin, Laufstart, Laufende (Exit-Code, Klasse, Dauer), übersprungene Termine, Halt,
+    Fortsetzen, Ende. Zeilen zu einem Lauf tragen dessen Lauf-ID. Kein eigenes Dienstlog. Die Positivliste wächst um
+    `at` (UTC-Zeitpunkt `JJJJ-MM-TTThh:mm:ssZ`), der Fehlerkatalog um `login_refused`, `login_blocked`,
+    `scheduler_halted`, `scheduler_busy` und `scheduler_state_invalid`; §7.3 wird mit der Umsetzung ergänzt.
+  - **Zugangsdaten (D191, Prüfung gegen D57 und D114):** Der Zeitplaner meldet sich nirgends an. `IMT_USER` und
+    `IMT_PASS` bleiben in seiner Umgebung und gehen nur an das Kind `upb-sync-start`, nie in Argumente, Logs,
+    State oder Konsole; er trägt beide in sein Register ein und startet keinen anderen Unterprozess. Die
+    Sichtbarkeit bleibt die von D114 akzeptierte.
+  - **Löschen (D195):** Die Löschsteuerung (H2–H4, verschwundene Inhalte, D172, D212) bleibt ein eigenes Paket; bis dahin
+    löscht auch der zeitgesteuerte Sync in `data/` nichts.
 - **Pilot vor Gesamtstart:** Für den Pilot nur `docker compose up -d encode-videos` starten; der
   Gesamtstart `docker compose up -d` startet auch den Sync im Umfang der `.env` und folgt erst nach
   erfolgreichem Pilot (§8 Live).
@@ -654,7 +758,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   (leer = keine Auswahl), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
-  (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`). Kurswahl erfordert `panda` und eine positive numerische ID.
+  (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
+  auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * 0`, D173, D190). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting`). Eine Änderung wirkt mit
@@ -722,7 +827,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     `IMT_USER` und `IMT_PASS` aus seiner Umgebung, trägt beide ins Register ein und entfernt sie danach aus
     `os.environ`. Leere Werte und Steuerzeichen werden vor Requests abgewiesen (`credentials_missing`).
     Anführungszeichen und Escapes wertet der Lader nicht mehr aus, das tut Compose beim Lesen der `.env`.
-    Unterprozesse erhalten nie die Umgebung des Laufs (`ffmpeg` nur `PATH`). Der direkte CLI-Weg mit
+    Unterprozesse erhalten nie die Umgebung des Laufs (`ffmpeg` nur `PATH`). Im Dauerbetrieb (D191) hält der
+    Zeitplaner `upb-sync-scheduler` beide Werte unverändert in seiner Umgebung und gibt sie nur an das Kind
+    `upb-sync-start` weiter, das sie wie beschrieben lädt und entfernt. Der direkte CLI-Weg mit
     `SYNC_CREDENTIALS_FILE` und `user=…`/`password=…` bleibt unterstützt.
   - **Keine Werte in Ausgaben:** Die Anwendung loggt und schreibt keinen Wert aus der Umgebung, weder in Logs,
     `state/`, Ablage noch Konsolenausgabe; Logzeilen tragen nur feste Werte (z. B. `host=dav` im Kalenderdienst).
@@ -745,7 +852,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
     werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
-    `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD` (die zwei alten
+    `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`, ab dem
+    Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190) (die zwei alten
     Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
@@ -775,7 +883,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
   Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
-  unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt.
+  unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt; ab dem Nachtrag Zeitplan `3` =
+  Anmeldung abgewiesen (`login_refused` oder `password_expired`, D194; bis dahin 1), vor 1 und 2.
   `4` = Lauf nicht startbar, bevor ein Request rausgeht: ungültiger Aufruf, fehlende oder
   zu kurze Zugangsdaten, nicht vorbereitete oder nicht beschreibbare Verzeichnisse (D48),
   ab dem Nachtrag 2026-11-03 auch eine länger als 10 min belegte Ablagesperre (`storage_blocked`;
@@ -927,7 +1036,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
-  (`upb-sync-start`, `upb-sync`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
+  (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
   derselben Prüfung (Positivliste, Register) mit UTC-Zeitstempel auch in `logs/<dienst>/console-<JJJJ-MM-TT>.log`
   (UTC-Datum; Anhängen, eine Schreiboperation je Zeile). Es gibt keine ungeprüfte Kopie der Prozessausgabe.
   Höchstens 4 MiB je Datei, dann eine Zeile `step=console_truncated` und bis Tagesende keine weitere; Konsolendateien
@@ -1172,3 +1281,5 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O23 | Liefern Fremdformate wie Tiles oder Grid auf PANDA eine Kursseite `page-course-view-<format>` mit `#module-<id>` bzw. eine Abschnittsseite `course/section.php`? [V] | Kursseite für jedes Format; fehlende cms über Abschnittsseiten, sonst fehlen nur deren Kursseitenteile (D234, D240) | Live-Beobachtung, sobald ein solcher Kurs vorkommt; bisher nur `format-topics` beobachtet |
 | O24 | Welche Form haben Links auf ViMP-Videoseiten in PANDA-Texten, und welche Parameter trägt ein `atto_vimp`-Iframe? [V] | Links nur Beschriftung; Iframe mit Parametern außerhalb von V1 → nur dieses Medium übersprungen (D237) | geschwärzte Kopie einer Seite mit ViMP im Text |
 | O25 | Ist das Druckwerkzeug für Bücher (`booktool_print`) auf PANDA aktiv? [V] | Druckansicht; sonst nur dieses Buch übersprungen (D243) | Live-Check an einem Kurs mit Buch |
+| O26 | Antwortet PANDA (Moodle 4.5) auf einen abgewiesenen Login-POST (P2) mit einer Umleitung auf `/login/index.php` ohne `testsession`, und PAUL auf ein abgewiesenes A3 mit Status 200 und erneut dem Anmeldeformular? [V] (D194; Beleg nur Moodle-Quelltext `login/index.php` Z. 286–295, 375–385; die Ursache der Abweisung ist aus der Antwort nicht bestimmbar) | so erkannt (`login_refused`, Exit 3, Sperre 12 h, Halt nach 72 h); jede andere Antwort bleibt `login_failed` (Exit 1, kein Halt) | Live-Check L-SCH1 des Nutzers mit absichtlich falschem Passwort (je Quelle ein Fehlversuch, erlaubt nach D44) |
+| O27 | Sperrt das IMT ein Konto zentral nach gescheiterten Anmeldungen, und mit welcher Schwelle und welchem Zeitfenster? [V] (D194) | höchstens ein Versuch je Lauf, nach einer Abweisung 12 h Sperre, Halt nach 72 h (höchstens 7 Fehlversuche, 2 bis 3 je 24 h, für Läufe ohne `--force` und ohne `--resume`) | Auskunft IMT bzw. Nutzer |
