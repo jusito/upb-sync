@@ -108,7 +108,7 @@ def _video_names(links) -> dict:
     groups = {}
     for link in links:
         if link.kind == Kind.VIMP:
-            source_path = f"vimp/m{link.cmid}"
+            source_path = link.source or f"vimp/m{link.cmid}"
         elif link.kind == Kind.YOUTUBE and video_id(link.url) is not None:
             source_path = f"youtube/{video_id(link.url)}"
         else:
@@ -289,7 +289,7 @@ def process(links, environment) -> MediaResult:
             choose_destination = None
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
-                source_path = f"vimp/m{link.cmid}"
+                source_path = link.source or f"vimp/m{link.cmid}"
                 destination = _reserve(run, link.dir / video_names[(link.dir, source_path)], source_path, None, data)
                 _follow(run, u, _known(run, u, link.dir, source_path), destination)
                 file_class = "video"

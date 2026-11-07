@@ -25,7 +25,7 @@ class PandaRoutes:
     def __init__(self, server):
         self.server = server
         self.secrets = {n: secrets.token_hex(20 if n == "AUTHTOKEN" else 12)
-                        for n in ("SESSKEY", "LOGINTOKEN", "AUTHTOKEN", "VIMP_KEY", "VIMP_TOKEN")}
+                        for n in ("SESSKEY", "LOGINTOKEN", "AUTHTOKEN", "VIMP_KEY", "VIMP_KEY2", "VIMP_TOKEN")}
         self.functions = {}
         self.login_reply = None
         self.login_form = '<form id="login" method="post" action="/login/index.php"><input name="username"><input name="password"><input name="logintoken" value="<LOGINTOKEN>"><input name="anchor" value=""></form>'

@@ -158,5 +158,15 @@
   "quelle": "Moodle 4.5 mod/book/tool/print/templates/print_book.mustache, renderer.php Z. 185–206, Layout embedded (theme/boost/templates/embedded.mustache, ohne #region-main), Body id page-mod-book-print (Seitentyp nach index.php Z. 55, lib/pagelib.php Z. 2028–2036); Kopf mit synthetischem Namen Erika Druckerin und Druckdatum als Spürwert; Kapitel und Dateien erfunden (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
+ },
+ "html/page_zwei_vimp.html": {
+  "quelle": "Moodle 4.5 mod/page/view.php (Inhalt in .box.generalbox) mit zwei atto_vimp-Iframes [V, O24], synthetisch; Schlüssel sind Platzhalter (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "ajax/forum_posts_vimp.json": {
+  "quelle": "Moodle 4.5 mod_forum_get_discussion_posts (P11) wie ajax-Antwort der Tests, Beitrag mit atto_vimp-Iframe [V, O24], synthetisch; Schlüssel Platzhalter (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

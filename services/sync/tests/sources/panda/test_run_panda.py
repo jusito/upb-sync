@@ -2158,8 +2158,10 @@ def _news_forum(r, scenario, cmid=9900070):
     state['cm'].append({'id': str(cmid), 'name': 'Ankündigungen', 'module': 'forum',
                         'sectionid': state['section'][0]['id'], 'uservisible': True})
     listing = f'<table class="discussion-list"><tr><td><a href="{PANDA}/mod/forum/discuss.php?d=950001">Thema</a></td></tr></table>'
+    other = r.server.routes[('GET', HOST, '/mod/forum/view.php')]
     r.server.routes[('GET', HOST, '/mod/forum/view.php')] = lambda request: r.html(
-        page('forum', 980011, cmid, listing).replace('class="course-', 'class="forumtype-news course-'))
+        page('forum', 980011, cmid, listing).replace('class="course-', 'class="forumtype-news course-')) \
+        if f'id={cmid}' in request.path else other(request)
     scenario.news[950001] = {'courseid': 980011, 'forumid': 940001, 'warnings': [], 'posts': [
         {'id': 930001, 'discussionid': 950001, 'parentid': None, 'subject': 'Raumänderung', 'message': '<p>Neuer Raum</p>',
          'timecreated': 1792576800, 'author': {'fullname': 'Person 01'}, 'attachments': []}]}
@@ -2426,3 +2428,81 @@ def test_unknown_print_view_skips_only_the_book_mc16(panda, net, monkeypatch):
     (z,) = _element_skips(net, 980013)
     assert (z['comparison'], z['ids']) == ('book', [980013, 9900406])
     assert '9900406' in load(u.storage).manifest['activities']
+
+
+# Plan moodle-coverage §6.1 (D237; MC19, MC20, MC23): ViMP videos in course texts, text pages and announcements.
+
+def _vimp_source(key):
+    import hashlib
+    return 'vimp/k' + hashlib.sha256(b'vimp-key-v1\0' + key.encode()).hexdigest()[:16]
+
+
+def test_vimp_in_label_page_and_announcement_mc19_mc20(panda, net, monkeypatch):
+    import httpx
+    from helpers.panda_routes import FIXTURES
+    from upb_sync_core.net import policy
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    activity = r.server.routes[('GET', HOST, '/mod/page/view.php')]
+    r.server.routes[('GET', HOST, '/mod/page/view.php')] = lambda request: (
+        r.html((FIXTURES / 'html/page_zwei_vimp.html').read_text()) if 'id=9900402' in request.path else activity(request))
+    _news_forum(r, scenario)
+    posts = json.loads((FIXTURES / 'ajax/forum_posts_vimp.json').read_text())
+    scenario.news = {950001: {**posts, 'posts': [{**posts['posts'][0], 'discussionid': 950001}]}}
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    vimp = [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.kind.value == 'vimp']
+    key, key2 = r.secrets['VIMP_KEY'], r.secrets['VIMP_KEY2']
+    label = [l for l in vimp if l.cmid == 9900401]
+    assert [(l.source, l.dir, l.owner) for l in label] == [(_vimp_source(key), folder(u, 'sections', 9700401), 'Allgemein')]
+    page_links = [l for l in vimp if l.cmid == 9900402]
+    assert [l.source for l in page_links] == [_vimp_source(key), _vimp_source(key2)]
+    assert all(l.dir == folder(u, 'activities', 9900402) for l in page_links)
+    (news,) = [l for l in vimp if l.course == 980011]
+    stem = u.storage.root / load(u.storage).manifest['announcements']['950001']['path'].removesuffix('.md')
+    assert (news.source, news.dir, news.owner) == (_vimp_source(key), stem, stem.name)
+    # V1 allowed with origin P4 and P11 of the same course; never for another course
+    for link, course in ((label[0], 980013), (news, 980011)):
+        assert isinstance(policy.check(httpx.Request('GET', link.url), u.context, course=course), policy.Allowed)
+    assert isinstance(policy.check(httpx.Request('GET', label[0].url), u.context, course=980011), policy.Rejected)
+    output = '\n'.join(p.read_text(errors='replace') for name in ('data', 'state', 'logs')
+                       for p in (u.storage.root / name).rglob('*') if p.is_file())
+    assert key not in output and key2 not in output
+
+
+def test_vimp_with_unknown_parameter_fails_only_its_download_mc23(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    original = scenario.course
+    iframe = '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;fremd=1"></iframe>'
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', r.replace(iframe).encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.PARAMETER_UNKNOWN
+    assert '980011' in load(u.storage).manifest['courses'] and not _element_skips(net)
+    assert not any(q.host == 'videos.uni-paderborn.de' for q in net.server.requests)
+
+
+def test_mixed_label_loads_the_image_and_skips_the_unknown_iframe_mc23(panda, net, monkeypatch):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    calls = fake_media(monkeypatch, net)
+    original = scenario.course
+    text = ('<p><img src="https://panda.uni-paderborn.de/pluginfile.php/960001/mod_label/intro/bild.png" alt="Bild"></p>'
+            '<iframe src="https://videos.uni-paderborn.de/media/embed?key=<VIMP_KEY>&amp;key=<VIMP_KEY2>"></iframe>')
+
+    def course_page(request):
+        route = original(request)
+        route.body = route.body.replace(b'<p>Labeltext</p>', r.replace(text).encode())
+        return route
+    r.server.routes[('GET', HOST, '/course/view.php')] = course_page
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980011').error == ErrorCode.VIMP_STRUCTURE
+    (z,) = _element_skips(net, 980011)
+    assert (z['comparison'], z['error'], z['ids']) == ('embedded_media', 'vimp_structure', [980011, 9900061])
+    links = [l for c in calls if c[0] == 'verarbeite' for l in c[2] if l.cmid == 9900061]
+    assert [l.url.rsplit('/', 1)[1] for l in links] == ['bild.png']
+    assert '![Bild]' in _course_text(u, 980011) or '[Bild]' in _course_text(u, 980011)

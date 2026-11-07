@@ -44,10 +44,13 @@ def _register(url, register):
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step=step)
 
 
+def _ids(link):
+    """A ViMP video in a section text has no cmid (plan moodle-coverage §6.1)."""
+    return [i for i in (link.course, link.cmid) if i is not None]
+
+
 def prepare(link, environment):
-    if link.cmid is None:
-        raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_cmid")
-    environment.log.event(step="vimp_embed", ids=[link.course, link.cmid])
+    environment.log.event(step="vimp_embed", ids=_ids(link))
     with environment.client.send("GET", link.url, course=link.course) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_embed_status")
@@ -105,7 +108,7 @@ def prepare(link, environment):
         raise MediaError(ErrorCode.VIMP_STRUCTURE, step=step)
     environment.context.remember_link(v2, Origin("V1", link.course))
     environment.context.remember_link(v3, Origin("V1", link.course))
-    environment.log.event(step="vimp_playercomm_fetch", ids=[link.course, link.cmid])
+    environment.log.event(step="vimp_playercomm_fetch", ids=_ids(link))
     with environment.client.send("GET", v2, course=link.course) as a:
         if a.status != 200:
             raise MediaError(ErrorCode.VIMP_STRUCTURE, step="vimp_playercomm_status")

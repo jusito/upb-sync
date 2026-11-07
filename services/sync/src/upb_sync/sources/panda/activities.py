@@ -1,5 +1,6 @@
 """Read activity pages and pass proven media links to E; no downloads."""
 
+import hashlib
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -53,14 +54,24 @@ def unsupported(environment, course, activity) -> ActivityPage:
     return ActivityPage(None, unsupported=True)
 
 
-def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, skips=None):
+# Plan moodle-coverage §6.1 (D237): a ViMP iframe in a reply of these rules is a video; never from P12 (D156)
+_VIMP_RULES = frozenset({'P4', 'P5', 'P11'})
+
+
+def vimp_source(key: str) -> str:
+    """Source ID of a ViMP video in a text: 64 bits of SHA-256 over a label and the key; the key is never stored."""
+    return 'vimp/k' + hashlib.sha256(b'vimp-key-v1\0' + key.encode()).hexdigest()[:16]
+
+
+def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, skips=None, vimp_activity=False):
     """Proven media links of a text. With `skips` (plan moodle-coverage §3.1), a node that the run does not recognize
-    gives no link and is recorded as `embedded_media`; every other node and the text stay."""
+    gives no link and is recorded as `embedded_media`; every other node and the text stay. `vimp_activity`: the page
+    of a ViMP activity, whose video keeps the source ID `vimp/m<cmid>`."""
     soup = BeautifulSoup(html, 'html.parser')
     result = {}
     for node in soup.select('a[href], img[src], source[src], video[src], iframe[src]'):
         try:
-            found = _media_node(node, environment, rule)
+            found = _media_node(node, environment, rule, cmid if vimp_activity else None)
         except ELEMENT_ERRORS as exc:
             if skips is None:
                 raise
@@ -68,16 +79,16 @@ def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, 
             continue
         if found is None:
             continue
-        url, kind = found
+        url, kind, source = found
         environment.context.remember_link(url, Origin(rule=rule, course=course))
         before = result.get(url)
         if before is None or kind == Kind.VIDEO:
-            result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner)
+            result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner, source=source)
     return tuple(result.values())
 
 
-def _media_node(node, environment, rule):
-    """(URL, kind) of one media node, or None."""
+def _media_node(node, environment, rule, activity=None):
+    """(URL, kind, source ID) of one media node, or None; `activity`: the cmid of a ViMP activity page."""
     url = urljoin(PANDA, node.get('href') or node.get('src'))
     try:
         parts = urlsplit(url)
@@ -100,14 +111,16 @@ def _media_node(node, environment, rule):
                     environment.register.remember(secret)
                 except SecretTooShort:
                     raise SecretUnmemorable(ErrorCode.PAGE_UNRECOGNIZED) from None
-        if node.name != 'iframe':
+        if node.name != 'iframe' or rule not in _VIMP_RULES:
             return None
-        if rule != 'P5':
-            raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-        kind = Kind.VIMP
+        if activity is not None:
+            return url, Kind.VIMP, f'vimp/m{activity}'
+        if len(query.get('key', [])) != 1:
+            raise PandaError(ErrorCode.VIMP_STRUCTURE)
+        return url, Kind.VIMP, vimp_source(query['key'][0])
     elif video_id(url) is not None:
         kind = Kind.YOUTUBE
-    return None if kind is None else (url, kind)
+    return None if kind is None else (url, kind, None)
 
 
 def _without_controls(node) -> str:
@@ -209,7 +222,7 @@ def read_activity(session, activity, course, dir, skips=None):
     if content is None:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
-                        skips=skips)
+                        skips=skips, vimp_activity=type == 'vimp')
     if type == 'vimp' and not links:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     return ActivityPage(str(content), links)
