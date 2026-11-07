@@ -1,7 +1,8 @@
 # Plan scheduler: Zeitplan und Dauerbetrieb des Syncs
 
-Status: Entwurf 2026-11-06, Freigabe von Spec und Plan nach D71; Root-Annahmen in D190–D195 provisorisch, nachträglich
-beim Nutzer zu bestätigen · Spec-Paket: [scheduler-spec](scheduler-spec.md) · Grundlage:
+Status: Entwurf 2026-11-06, Freigabe von Spec und Plan nach D71; Nutzerentscheidungen 2026-11-07 („Deine Vorschläge passen so.“): Standard
+täglich 03:00, Halt bei Abweisung nach 72 h (SCH-R1 (b)), PAUL zählt mit, `Restarting`, Sperre 12 h, kein Live-Check
+mit falschem Passwort; übrige Root-Annahmen in D190–D195 provisorisch, nachträglich beim Nutzer zu bestätigen · Spec-Paket: [scheduler-spec](scheduler-spec.md) · Grundlage:
 [decisions.md](../decisions.md) D190–D195 (Nutzerwunsch vom 2026-11-06 mit Zitat in D190); [spec.md](../spec.md) §1,
 §6 (Nachtrag Zeitplan), §7.1, §9 O26–O27 · setzt [user-decisions](user-decisions.md) und
 [operator-config](operator-config.md) voraus (user-decisions seit 7688da5 auf `main`, operator-config noch nicht umgesetzt).
@@ -116,21 +117,21 @@ gelesen.
 
 ### 3.2 Prüfung, Standard, Vorlage, Compose
 
-- `env_checks.DEFAULTS["SYNC_SCHEDULE"] = "0 3 * * 0"`; `env_checks.sync_schedule(env)`: Wert
+- `env_checks.DEFAULTS["SYNC_SCHEDULE"] = "0 3 * * *"` (täglich 03:00, Nutzer 2026-11-07); `env_checks.sync_schedule(env)`: Wert
   `env.get("SYNC_SCHEDULE", DEFAULTS[…])`, leer gilt wie fehlend (wie `VIDEO_PRESET`); sonst `parse`, Rückgabe `None`
   oder `rule`. Eintrag in `CHECKS`. `env_checks.schedule(env) -> Schedule` für den Dienst (gleiche Regel).
 - `validate-env`: neue Zeile je Ergebnis wie bei den anderen Variablen; Compose gibt `SYNC_SCHEDULE:
-  "${SYNC_SCHEDULE:-0 3 * * 0}"` an `validate-env` und `sync`, sonst niemandem.
+  "${SYNC_SCHEDULE:-0 3 * * *}"` an `validate-env` und `sync`, sonst niemandem.
 - `template.env` (Form nach D173, Gruppe nach den Quelleinstellungen):
 
   ```dotenv
   # Optional: Zeitplan des Syncs als Cron-Ausdruck mit fünf Feldern (Minute Stunde Tag Monat Wochentag), Uhrzeit
-  # Europe/Berlin, genau eine Minute (höchstens ein Lauf je Stunde). Standard: sonntags 03:00. Täglich 05:30 wäre
-  # 30 5 * * *. Wirkt nach docker compose up -d. Uhrzeiten zwischen 02:00 und 02:59 entfallen einmal im Jahr.
-  # SYNC_SCHEDULE=0 3 * * 0
+  # Europe/Berlin, genau eine Minute (höchstens ein Lauf je Stunde). Standard: täglich 03:00. Sonntags 05:30 wäre
+  # 30 5 * * 0. Wirkt nach docker compose up -d. Uhrzeiten zwischen 02:00 und 02:59 entfallen einmal im Jahr.
+  # SYNC_SCHEDULE=0 3 * * *
   ```
 
-  Der Vorlagentest (OC7) erkennt den Namen über Compose und vergleicht `0 3 * * 0` mit Compose und `DEFAULTS`.
+  Der Vorlagentest (OC7) erkennt den Namen über Compose und vergleicht `0 3 * * *` mit Compose und `DEFAULTS`.
 - Abnahme der Compose-Interpolation in der Docker-Abnahme (§10): unquotiert (`SYNC_SCHEDULE=30 5 * * *`) und quotiert
   (`SYNC_SCHEDULE="30 5 * * *"`) kommen bytegleich an; `$` kommt nicht vor.
 
@@ -346,9 +347,8 @@ Zeiten sind `datetime` in UTC, Sekunden genau (der Stand speichert ohne Bruchtei
   kritischen Klasse voraus; (2) Folge und Halt sind gleich denen derselben Folge ohne die unbekannten Läufe; (3) die
   Sperre ist nie kürzer als ohne Kill. Rest: Wird jeder abgewiesene Lauf genau zwischen Ende des Kindes und Speichern
   unterbrochen, kommt es nie zum Halt; die Sperre begrenzt die Versuche ohne `--force` dennoch auf höchstens 3 in 24 h.
-- `HOLD[login_refused]` = 72 h ist vorläufig: Entscheidung des Nutzers zwischen (a) nie anhalten und (b) nach 72 h
-  anhalten steht aus (D193, SCH-R1). Bei (a) entfällt `login_refused` aus `HOLD` (kein Halt, nur Sperre), und jeder Lauf
-  mit Exit 3 schreibt zusätzlich `level=warning`, `step=login_refused_again`, `count=<runs>`; sonst bleibt alles.
+- `HOLD[login_refused]` = 72 h: Variante (b) „nach 72 h anhalten“, entschieden vom Nutzer 2026-11-07 („Deine Vorschläge passen so.“, D193,
+  SCH-R1); Variante (a) (nie anhalten, `login_refused_again`) entfällt.
 - Reine Funktionen; die Tests rechnen Folgen über Tage mit einer falschen Uhr durch (§7 SCH5–SCH7).
 
 ### 5.2 Abgewiesene Anmeldung im Sync
@@ -446,11 +446,11 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
 | # | Pflicht | Ort | Nachweis |
 |---|---|---|---|
 | SCH1 | Grammatik | `packages/core/tests/test_schedule.py` | gültig: `0 3 * * 0`, `30 5 * * *`, `0 3 * * 7`, `0 0 1,15 * *`, `0 8-18/2 * * 1-5`, `00 03 * * 0`, `*/60 * * * *`, `0 0 29 2 *`, Tabs und mehrfache Leerzeichen, führende/folgende Leerzeichen; ungültig mit Regeltext und ohne Wert in der Ausnahme: 4 und 6 Felder, `""`, `* * * * *`, `*/15 * * * *`, `0,30 * * * *`, `60 * * * *`, `0 24 * * *`, `0 0 0 * *`, `0 0 32 * *`, `0 0 * 13 *`, `0 0 * * 8`, `5-1 * * * *`, `0 */0 * * *`, `0 5/2 * * *`, `0 3 * * SUN`, `@weekly`, `0 3 ? * *`, `0 3 L * *`, `0 3 * * 1#2`, `٣ 3 * * *` (nicht ASCII), `0 3 * * 0,`, `0 3 * * ,0`, `-1 3 * * *`, 121 Zeichen; nie zutreffend: `0 0 30 2 *`, `0 0 31 4,6,9,11 *`, `0 0 30 2 */1` (Wochentag beginnt mit `*` → UND) |
-| SCH2 | Nächster Termin | `test_schedule.py` | ab 2026-11-06T10:00Z: Standard → 2026-11-08T02:00Z; `30 5 * * *` → 2026-11-07T04:30Z; genau auf einem Termin → der nächste (streng später); `0 0 31 * *` → 2026-12-30T23:00Z; `0 0 29 2 *` → 2028-02-28T23:00Z; `0 0 10 * 5` (Tag 10 oder Freitag, beide eingeschränkt → ODER) → 2026-11-09T23:00Z (Dienstag, 10.11.); `0 0 10 * */5` (Wochentag beginnt mit `*` → UND, Sonntag oder Freitag) → 2027-01-09T23:00Z (Sonntag, 10.01.); `0 0 1 1 *` über Jahreswechsel; `count_between` über eine Woche stündlich = 168; Laufzeit von `next_after` für den schlechtesten gültigen Fall < 50 ms |
+| SCH2 | Nächster Termin | `test_schedule.py` | ab 2026-11-06T10:00Z: Standard → 2026-11-07T02:00Z; `0 3 * * 0` → 2026-11-08T02:00Z; `30 5 * * *` → 2026-11-07T04:30Z; genau auf einem Termin → der nächste (streng später); `0 0 31 * *` → 2026-12-30T23:00Z; `0 0 29 2 *` → 2028-02-28T23:00Z; `0 0 10 * 5` (Tag 10 oder Freitag, beide eingeschränkt → ODER) → 2026-11-09T23:00Z (Dienstag, 10.11.); `0 0 10 * */5` (Wochentag beginnt mit `*` → UND, Sonntag oder Freitag) → 2027-01-09T23:00Z (Sonntag, 10.01.); `0 0 1 1 *` über Jahreswechsel; `count_between` über eine Woche stündlich = 168; Laufzeit von `next_after` für den schlechtesten gültigen Fall < 50 ms |
 | SCH3 | Sommerzeit Europe/Berlin | `test_schedule.py` | 2026-10-25 (Winterzeit): `0 3 * * 0` → 02:00Z; `30 2 * * *` → nur 00:30Z, nicht 01:30Z, nächster 2026-10-26T01:30Z; `0 * * * *` um die Umstellung: 23:00Z, 00:00Z, 02:00Z (01:00Z = zweites 02:00 entfällt); 2027-03-28 (Sommerzeit): `0 3 * * 0` → 01:00Z; `30 2 * * *` → kein Termin am 28.03., nächster 2027-03-29T00:30Z; `0 * * * *`: 00:00Z (01:00 MEZ), 01:00Z (03:00 MESZ); `0 2 28 3 *` 2027 entfällt, 2028 vorhanden |
 | SCH4 | Prüfung und Vorlage | `packages/core/tests/test_env_checks.py`, `services/util/tests/test_validate_env.py`, `tests/test_template_env.py`, `tests/test_compose_contract.py` | `sync_schedule`: fehlt, leer, Standard gültig; Fälle aus SCH1 → Regeltext ohne Wert; `validate-env` OK-/ERROR-Zeile mit Namen, Exit 4; Vorlage `# SYNC_SCHEDULE=0 3 * * 0` = Compose = `DEFAULTS`; Compose: Ausdruck nur bei `sync` und `validate-env`, gleich |
 | SCH5 | Planung | `services/sync/tests/test_schedule_plan.py` | falsche Uhr: kein Stand → sofort; Stand mit Ende vor dem letzten Termin → genau ein Lauf sofort, auch nach 3 Wochen Ausfall (ein Lauf, nicht drei); kein Termin seit dem Bezug → nächster Termin; Lauf über zwei Termine → beide entfallen, `skipped = 2`, nächster nach dem Ende; Uhr springt 5 h vor (stündlich) → ein Lauf; Uhr springt 2 h zurück beim Warten → kein Lauf vor dem Termin; SCH-R3: Lauf für den Termin 03:00 (stündlich), Uhr springt während des Laufs auf 02:30 zurück, Ende 02:40 → nächster Termin 04:00, nie 03:00, auch nach Neustart des Zeitplaners mit diesem Stand; Invariante über zufällige Uhrfolgen (Sprünge vor und zurück, Neustarts): jeder `slot` > voriger `slot`; Neustart mit geändertem Ausdruck → Prüfung mit neuem Ausdruck; unvollendeter letzter Lauf (`end = null`) → Bezug `max(slot, start)`, kein Wiederholen vor dem nächsten Termin |
-| SCH6 | Abgewiesene Anmeldung | `test_schedule_plan.py` | stündlich, jeder Lauf Exit 3: Läufe bei 0, 12, 24, 36, 48, 60, 72 h, Halt nach dem siebten (bei Variante (a) des Nutzers: kein Halt, je Lauf `login_refused_again`, weiter alle 12 h; beide Varianten als Parameter getestet); höchstens drei Läufe in jedem 24-h-Fenster (Eigenschaftstest über die Ausdrücke `0 * * * *`, `17 */2 * * *`, `0 3 * * *`, `0 3 * * 0`, `0 9-17 * * 1-5` und Startzeiten über ein Jahr); täglich: Halt beim vierten (über die Umstellung auf Sommerzeit liegt eine Stunde weniger dazwischen → beim fünften); wöchentlich: Halt beim zweiten; Exit 3, dann 1, dann 3 → Folge neu, Sperre nach dem `error` aufgehoben; Exit 3, dann Signal-Abbruch, dann 3 → Folge bleibt, Sperre bleibt; Exit 3, dann `run_crashed` → Sperre bleibt; Nachholen beim Start innerhalb der Sperre → erster Termin nach ihrem Ende; Zählung `login_backoff`; `run_not_startable` und `run_crashed` halten nach 24 h, `login_refused` erst nach 72 h; `pre_run` ändert nur `last_run` und Sperre |
+| SCH6 | Abgewiesene Anmeldung | `test_schedule_plan.py` | stündlich, jeder Lauf Exit 3: Läufe bei 0, 12, 24, 36, 48, 60, 72 h, Halt nach dem siebten (Variante (b), entschieden 2026-11-07; Variante (a) entfällt); höchstens drei Läufe in jedem 24-h-Fenster (Eigenschaftstest über die Ausdrücke `0 * * * *`, `17 */2 * * *`, `0 3 * * *`, `0 3 * * 0`, `0 9-17 * * 1-5` und Startzeiten über ein Jahr); täglich: Halt beim vierten (über die Umstellung auf Sommerzeit liegt eine Stunde weniger dazwischen → beim fünften); wöchentlich: Halt beim zweiten; Exit 3, dann 1, dann 3 → Folge neu, Sperre nach dem `error` aufgehoben; Exit 3, dann Signal-Abbruch, dann 3 → Folge bleibt, Sperre bleibt; Exit 3, dann `run_crashed` → Sperre bleibt; Nachholen beim Start innerhalb der Sperre → erster Termin nach ihrem Ende; Zählung `login_backoff`; `run_not_startable` und `run_crashed` halten nach 24 h, `login_refused` erst nach 72 h; `pre_run` ändert nur `last_run` und Sperre |
 | SCH7 | Weitere Klassen | `test_schedule_plan.py` | `classify`: Tabelle für −9, −15 (nicht weitergegeben), 0–5, 127, 130, 137, 143, 255, weitergegeben; Exit 4 24 h lang → Halt `run_not_startable`; `run_crashed` ebenso; Wechsel 4 → 3 → neue Folge; Exit 0 oder 2 beendet jede Folge; Überschneidung moodle-coverage (D234): Exit 1 mit `element_skipped` bei jedem Lauf über 30 Tage (stündlich und wöchentlich) → nie Halt, keine Anmeldesperre, Folge bleibt `null` |
 | SCH8 | Stand und Neustart | `packages/core/tests/storage/test_scheduler_state.py`, `services/sync/tests/test_scheduler.py`, `services/sync/tests/test_scheduler_kills.py` | Allowlist: jedes fehlende, zusätzliche oder falsch typisierte Feld, `first > last`, `runs = 0`, `outcome` unkritisch im Halt, `slot` fehlt → ungültig; ungültig → Exit 4 `scheduler_state_invalid` ohne Kind; Halt → Exit 5 ohne Kind und ohne Request, gleiche Zeile bei jedem Start; Kill an jedem Speichern und zwischen Speichern und Kindstart → Folgestart: je Termin höchstens ein Lauf, kein Kind ohne vorher gespeicherten Vorab-Vermerk; SCH-R2: (a) Kind endet mit 3, Kill des Zeitplaners direkt nach dem Ende des Kindes, (b) Kill unmittelbar vor dem Speichern des Ergebnisses → beim Neustart Sperre bis Start + 12 h, kein Lauf davor, Folge unverändert (Ergebnis unbekannt); (c) Kill nach dem Speichern → Sperre und Folge um den Lauf verlängert; Wiederholung von (a) bei jedem Lauf über 4 Tage stündlich → höchstens drei Läufe je 24 h, kein Halt (dokumentierter Rest); SCH-R4: (d) zwei Kills vor dem Kindstart im Abstand von 72 h, ohne jeden Login (Ersatz-Kind nie gestartet) → kein Halt, keine Folge, `previous_run_unfinished` je Neustart; (e) ein unbekannter Lauf, dann eine echte Abweisung ≥ 72 h später → Folge `runs = 1`, kein Halt; (f) Abweisung, unbekannt, Abweisung ≥ 72 h nach der ersten → Halt (zwei bestätigte, Unbekanntes beendet die Folge nicht); Eigenschaftstest §5.1 (1)–(3) über zufällige Folgen; Kill nach Exit 0 vor dem Speichern → Sperre 12 h (Preis, dokumentiert), nächster Lauf mit 0 hebt sie auf; Speichern scheitert (injiziert) → kein Kind bzw. Vorab-Vermerk bleibt, Exit 1; `--resume` entfernt die Datei, nächster Start sofort ein Lauf; `--resume` bei laufendem Zeitplaner → Exit 4 `scheduler_busy`; SCH-R8: für jedes `outcome` (`ok`, `error`, `login_refused`, `run_not_startable`, `run_crashed`, `aborted` nach weitergegebenem Signal) und für Dienst- wie Handlauf ergibt `apply_result` nach `reserve` einen Stand, den `check_scheduler_state` annimmt (`applied_seq` = Nummer des Laufs, `applied_seq < next_seq`; beim Dienstlauf `last_run.seq` = Nummer des Laufs, beim Handlauf `last_run` byte-gleich dem Stand vor dem Handlauf, nach §5.1), ebenso der Stand nach `pre_run` (unbekannt) und nach `result_stale`; Eigenschaftstest über zufällige Folgen aus Reservierung, Ergebnis, Kill und `--resume`, jeder geschriebene Stand gültig; ein ungültiger Stand wird nie geschrieben (`save_scheduler_state` lehnt ab, Exit 1) |
 | SCH9 | Signale | `services/sync/tests/test_scheduler_process.py` | als Unterprozess: SIGTERM beim Warten → Exit 0 binnen 2 s, kein Kind, `scheduler_stop`; SIGTERM während des Kindes → Kind erhält genau ein SIGTERM, Zeitplaner vermerkt `aborted` mit 143 und endet mit 0; SIGINT entsprechend mit 130; zweites Signal → keine zweite Weitergabe; Signal vor der Sperre → Exit 0 ohne Stand; echtes `upb-sync` als Kind (Treiber wie `helpers/signal_sync.py`) → `run_aborted` im Lauflog, kein Eintrag in `runs`, Endstand wie ohne Zeitplaner |
@@ -481,9 +481,9 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
 
 | # | Risiko | Gegenmaßnahme |
 |---|---|---|
-| R1 | Mit dem Standard (sonntags) erscheinen Fristen und Ankündigungen bis zu einer Woche später | Intent; `SYNC_SCHEDULE` in der `.env`; offene Frage an den Nutzer (§11) |
+| R1 | Mit dem Standard täglich (Nutzer 2026-11-07) siebenmal so viele Läufe wie sonntags | höchstens ein Lauf je Stunde; Sperre 12 h nach Abweisung; `SYNC_SCHEDULE` in der `.env`; Intent-Nachtrag |
 | R2 | Die Erkennung der Abweisung trifft PANDA oder PAUL nicht (O26): dann bleibt es `login_failed`, Exit 1, ohne Sperre und ohne Halt; bei stündlichem Zeitplan bis zu 24 Fehlversuche am Tag | Erkennung nach Moodle-Quelltext; Live-Check L-SCH1 vor einem häufigen Zeitplan; Moodle sammelt Fehlversuche nur innerhalb `lockoutwindow` (B5); README rät bis dahin zu höchstens täglich |
-| R2a | Eine Störung der Anmeldung bei der Quelle (LDAP, Token, Wartung mit Umleitung) sieht aus wie falsche Zugangsdaten und hält nach 72 h an (SCH-R1) | Code sagt nur „abgewiesen, Ursache offen“; Haltefrist 72 h statt 24 h; Zeile und README nennen beide Ursachen; Fortsetzen mit `--resume`; Entscheidung des Nutzers zwischen (a) nie anhalten und (b) 72 h ausstehend (D193) |
+| R2a | Eine Störung der Anmeldung bei der Quelle (LDAP, Token, Wartung mit Umleitung) sieht aus wie falsche Zugangsdaten und hält nach 72 h an (SCH-R1) | Code sagt nur „abgewiesen, Ursache offen“; Haltefrist 72 h statt 24 h; Zeile und README nennen beide Ursachen; Fortsetzen mit `--resume`; (b) 72 h entschieden vom Nutzer 2026-11-07 (D193) |
 | R2b | Ein Kill genau zwischen Ende des Kindes und Speichern bei jeder Abweisung verhindert den Halt (SCH-R4: unbekannte Ergebnisse zählen nicht) | Sperre bleibt (höchstens 3 Versuche je 24 h); jeder Neustart schreibt `previous_run_unfinished`; ein solcher Kill bei jedem Lauf zeigt sich als `Restarting` des Dienstes |
 | R2c | Handläufe außerhalb des Stands (`upb-sync-live-check`, `--entrypoint upb-sync-start`) umgehen Sperre und Zählung (SCH-R5) | Live-Check nur mit Liveauftrag des Nutzers, eine Anmeldung; README warnt vor dem direkten Einstieg; Schranke gilt für Dienst und `upb-sync-scheduler` |
 | R3 | IMT sperrt zentral schon bei wenigen Fehlversuchen (O27) | höchstens ein Versuch je Lauf, 12 h Sperre (vorab vermerkt, übersteht Kills), Halt nach 72 h: höchstens 7 Fehlversuche, 2 bis 3 je 24 h, für Läufe ohne `--force` und ohne `--resume`; `--force` in README und Hilfetext als Ausnahme mit möglichen zusätzlichen Fehlversuchen |
@@ -491,7 +491,7 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
 | R5 | Docker beendet ein Kind nach der Stop-Frist (10 s) hart | Lauf ist killfest (Platzierungsjournal, Teildateien, State-Reihenfolge); nächster Termin bzw. `--once` |
 | R6 | Falsche Uhr des Hosts | höchstens ein Lauf je Termin und kein Nachholen mehrerer Termine; Semesterfenster prüft weiter die Uhr (D170) |
 | R7 | Gewohnter Aufruf `docker compose run --rm sync` startet jetzt einen Zeitplaner | bei laufendem Dienst sofort `scheduler_busy` (Exit 4); README; `--once` |
-| R8 | Halt wegen PAUL-Abweisung stoppt auch PANDA | D194 Option (b) als Alternative vorgelegt; Zeile nennt die Klasse, Lauflog die Quelle |
+| R8 | Halt wegen PAUL-Abweisung stoppt auch PANDA | so entschieden vom Nutzer 2026-11-07 (D194 PAUL (a)); Zeile nennt die Klasse, Lauflog die Quelle |
 | R9 | Ein Lauf hält die Ablagesperre lange; ein Handlauf wartet 10 min und endet mit Exit 4 | wie heute; README |
 | R10 | Konflikte mit `feat/user-decisions` und operator-config | Umsetzung erst nach beiden, Basis neu |
 
@@ -503,7 +503,7 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
   `network_mode: none` für `sync`, synthetische `.env` mit Markerwerten):
   - `docker compose up -d` mit frischen Volumes: `sync` bleibt `Up`; sofort ein Lauf (`run_planned`
     `comparison=first_start`), Ende mit Exit 1 (Netz), `sync_run_end` `comparison=error`, danach `run_planned` mit
-    dem nächsten Sonntag 03:00 Europe/Berlin in UTC;
+    dem nächsten Tag 03:00 Europe/Berlin in UTC (Standard täglich);
   - `docker compose restart sync`: kein Lauf, `run_planned` `comparison=slot`;
   - `SYNC_SCHEDULE` auf eine Minute zwei bis drei Minuten in der Zukunft, `docker compose up -d`: Lauf zu dieser Minute,
     vorher keiner; einmal unquotiert, einmal quotiert in der `.env`;
@@ -519,9 +519,8 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
     one minute`, kein Dienst startet;
   - `helpers.secret_scan` über alle Volumes, `docker compose logs` und `docker inspect`-freie Ausgaben: keine Marker;
     Root-Dateisystem schreibgeschützt; Dateien gehören `SYNC_UID:SYNC_GID`.
-- Live-Check durch den Nutzer (Anleitung im Abschluss): L-SCH1 (optional, O26) einmal mit absichtlich falschem
-  `IMT_PASS` `docker compose run --rm sync --source panda --course <id>` → Exit 3, `login_refused`; ebenso
-  `--source paul`; ein Fehlversuch je Quelle (D44). L-SCH2 Zeitplan auf eine nahe Uhrzeit → Lauf zur Minute, nächster
+- Live-Check durch den Nutzer (Anleitung im Abschluss): L-SCH1 (falsches `IMT_PASS`) entfällt nach Entscheidung des
+  Nutzers 2026-11-07 (kein Testlauf mit falschem Passwort); O26 bleibt offen. L-SCH2 Zeitplan auf eine nahe Uhrzeit → Lauf zur Minute, nächster
   Termin im Log. L-SCH3 Dienst über einen Termin gestoppt, dann gestartet → genau ein Nachholen.
 - Unabhängiges Codereview (D71) ohne high/critical.
 
@@ -534,11 +533,10 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
   (D192); Klassen, Fristen für `run_not_startable` und `run_crashed`, Form des Halts, `--resume`, Vorab-Vermerk nur mit
   Sperre (D193); Code `login_refused` (Ursache offen), Exit 3, 12 h Sperre, PAUL zählt mit (D194); Löschen als eigenes
   Paket (D195).
-- Entscheidung des Nutzers ausstehend (Rückfrage des Root 2026-11-07, SCH-R1): Halt bei abgewiesener Anmeldung (a) nie,
-  nur alle 12 h neu versuchen mit Warnung, oder (b) nach 72 h anhalten bis `--resume`; vorläufig (b) (D193).
-- Offen an den Nutzer: Standard sonntags (Intent) oder täglich? Braucht der Intent einen Nachtrag („PANDA und PAUL
-  laufen jeden Sonntag“ → „nach `SYNC_SCHEDULE`“)? Soll ein abgelaufenes Passwort sofort anhalten statt nach 72 h?
-  Soll eine Abweisung nur bei PANDA zählen?
+- Entschieden (Nutzer 2026-11-07, „Deine Vorschläge passen so.“): Standard täglich 03:00 mit Nachtrag im Intent (D190); Halt bei abgewiesener
+  Anmeldung (b) nach 72 h (D193, SCH-R1); eine Abweisung bei PAUL zählt wie bei PANDA und kann den ganzen Dienst
+  anhalten (D194); Halt als Exit 5 mit `Restarting` (D193); Sperre 12 h (D194); kein Live-Check mit falschem
+  Passwort (L-SCH1 entfällt). Ein abgelaufenes Passwort hält wie jede Abweisung nach 72 h an (Vorschlag des Root).
 
 ## Abschluss
 

@@ -18,9 +18,9 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
-| PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
-| PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
-| Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | nach `SYNC_SCHEDULE`, Standard sonntags 03:00 (D190) |
+| PANDA (Moodle 4.5) | alle eingeschriebenen Kurse: Struktur, Dateien, Videos (MP4, ViMP, verlinktes YouTube), Anweisungen, Termine, Ankündigungen | nach `SYNC_SCHEDULE`, Standard täglich 03:00 (D190) |
+| PAUL (CampusNet) | Stundenplan, eigene Prüfungstermine | nach `SYNC_SCHEDULE`, Standard täglich 03:00 (D190) |
+| Uni-Web | Semester- und Vorlesungszeiten; Änderungserkennung der Fristen-Seite | nach `SYNC_SCHEDULE`, Standard täglich 03:00 (D190) |
 | Fristen-Regeln | An- und Abmeldephasen als gepflegte Datei `services/sync/config/deadline-rules.yaml` (D21) | je Semester von Hand prüfen |
 | Ziel: Kalender (CalDAV, Radicale des Nutzers) | alle Termine der Terminbestände, gelesen aus der maßgeblichen Kopie `state/events/<key>.json` von `events.json`/`timetable.json` (§4.1, §5.5) | nach jedem Sync, sonst stündlich |
 
@@ -646,11 +646,12 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - **Ende:** SIGTERM beendet ihn nach dem laufenden Request mit Exit 0. Sonst endet er nicht.
   - **Log:** eigene Datei `logs/calendar-<UTC>.log`.
   - Details: [Plan calendar-sync](plans/calendar-sync.md) §3, §10, §12.
-- **Zeitplan und Dauerbetrieb des Syncs (Nachtrag 2026-11-06, D190–D195; provisorisch; ändert D59 im Teil
+- **Zeitplan und Dauerbetrieb des Syncs (Nachtrag 2026-11-06, D190–D195; Standard, Halt nach 72 h, Form und
+  PAUL-Zählung entschieden 2026-11-07, sonst provisorisch; ändert D59 im Teil
   One-shot-Job):** Gilt ab der Umsetzung des [Plans scheduler](plans/scheduler.md); bis dahin bleibt der Sync ein
   One-shot-Job wie oben.
   - **Compose:** `sync` läuft dauerhaft mit dem Einstieg `upb-sync-scheduler` und `restart: unless-stopped`. Rechte,
-    Volumes, Netz und Environment bleiben, dazu `SYNC_SCHEDULE` (`${SYNC_SCHEDULE:-0 3 * * 0}`, nur an `sync` und
+    Volumes, Netz und Environment bleiben, dazu `SYNC_SCHEDULE` (`${SYNC_SCHEDULE:-0 3 * * *}`, nur an `sync` und
     `validate-env`). Kodier- und Kalenderdienst bleiben unverändert.
   - **Ausdruck (D190):** genau fünf Felder Minute, Stunde, Tag, Monat, Wochentag (0–7, 0 und 7 = Sonntag), getrennt
     durch Leerzeichen oder Tabs; je Feld Listen aus `*`, Zahlen und Bereichen `a-b`, `*` und Bereiche mit Schritt `/n`;
@@ -658,8 +659,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     höchstens ein Lauf je Stunde. Tag und Wochentag nach Vixie-Cron: Sind beide eingeschränkt (keines beginnt mit
     `*`), genügt eines. Uhrzeit Europe/Berlin: Eine Uhrzeit, die durch die Umstellung auf Sommerzeit ausfällt,
     entfällt an diesem Tag; eine doppelte Uhrzeit bei der Umstellung auf Winterzeit zählt nur beim ersten Mal. Ein
-    Ausdruck, der an keinem Kalendertag zutrifft, ist ungültig. Kein Zufallsversatz. Standard `0 3 * * 0`
-    (sonntags 03:00). `validate-env` prüft den Ausdruck mit derselben Funktion wie der Dienst; der Dienst prüft ihn
+    Ausdruck, der an keinem Kalendertag zutrifft, ist ungültig. Kein Zufallsversatz. Standard `0 3 * * *`
+    (täglich 03:00, Nutzer 2026-11-07). `validate-env` prüft den Ausdruck mit derselben Funktion wie der Dienst; der Dienst prüft ihn
     beim Start erneut (Exit 4 `invalid_call` vor jedem Lauf).
   - **Lauf (D191):** Je Termin startet der Zeitplaner genau einen Kindprozess `upb-sync-start` ohne Argumente mit
     frischer `SYNC_RUN_ID` und der unveränderten Umgebung des Dienstes und wartet auf dessen Ende. Lauflog, `runs`,
@@ -690,8 +691,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Folge nicht. Ein Lauf einer anderen bestätigten Klasse beendet eine laufende Folge.
   - **Halt (D193):** Endet ein Lauf mit einer kritischen Klasse, waren alle Läufe mit bestätigtem Ergebnis seit dem
     ersten dieser Folge von derselben Klasse, sind es mindestens zwei und liegen zwischen dem Start des ersten und dem
-    des letzten mindestens 72 h (`login_refused`; vorläufig, Entscheidung des Nutzers zwischen „nie anhalten“ und
-    „nach 72 h anhalten“ ausstehend, D193) bzw. 24 h (`run_not_startable`, `run_crashed`), hält der Zeitplaner an:
+    des letzten mindestens 72 h (`login_refused`; „nach 72 h anhalten“ entschieden vom Nutzer
+    2026-11-07, D193) bzw. 24 h (`run_not_startable`, `run_crashed`), hält der Zeitplaner an:
     Halt im Zeitplanerstand, Zeile `level=error`, `error=scheduler_halted`, `comparison=<klasse>`, `at=<seit>`,
     Exit 5. Docker startet ihn neu (`Restarting`); jeder Start im Halt schreibt nur diese Zeile und endet mit 5, ohne
     Lauf und ohne Request. Fortsetzen nach Behebung der Ursache: `docker compose run --rm sync --resume` löscht den
@@ -759,7 +760,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
-  auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * 0`, D173, D190). Kurswahl erfordert `panda` und eine positive numerische ID.
+  auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * *`, D173, D190). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting`). Eine Änderung wirkt mit
