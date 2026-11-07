@@ -535,4 +535,12 @@ Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 
   | MCR-R6 (mittel) `urljoin` außerhalb der Fehlerbehandlung: ein nicht auflösbarer Link (`https://[kaputt`) vor einem gültigen Bild brach `media_links()` und `markdown()` mit `ValueError` ab, der ganze Kurs scheiterte | `7324889` fix(panda) | 6 failed (`test_activities.py`, `test_markdown.py`: `ValueError: Invalid IPv6 URL`) | Auflösung innerhalb der Knotengrenze, Knoten als `embedded_media`/`page_unrecognized` übersprungen, das Bild daneben geladen; in `markdown()` ein entfernter Link mit Beschriftung; 6 passed, volle Suite 5012 passed in 848 s |
 
   Danach: `rename_to_english.py check` 0, `check-contracts` 0, `generate_locations.py --check` 0, Doku-Tests grün.
+
+  Nachtrag (Auftrag des Root nach Runde 2): dieselbe Fehlerklasse an drei älteren Stellen, Test zuerst behoben in
+  `2c54d4a` fix(panda). Rot: 8 failed (Forenliste und Seitenleiste, P5-Umleitung `resource`/`url`, Review-Datei und
+  -Umleitung, Lauf). Grün: ein nicht auflösbarer Link in der Liste oder Seitenleiste des Nachrichtenforums macht das
+  Forum unbekannt (`announcements_unknown`), nur die Ankündigungen werden übersprungen (D234, `announcements=None`);
+  ein nicht auflösbares `Location` von P5 überspringt nur diese Aktivität; im Test-Review ist ein solcher Link keine
+  Datei und ein entfernter Link, eine solche Review-Umleitung beendet den Abruf (F3 unverändert); die Prüfung auf
+  verlorene Sitzung übergeht ein nicht auflösbares Ziel. 11 passed, volle Suite 5020 passed in 851 s.
 - **Weitere Review-Runden:** ausstehend.
