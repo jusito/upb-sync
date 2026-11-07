@@ -100,6 +100,9 @@ def test_review_files_are_allowed_only_by_the_review_line():
     ("/pluginfile.php/57/block_html/content/a.png", False),
     ("/pluginfile.php/57/mod_glossary/entry/3/a.png", False),
     ("/pluginfile.php/57/mod_glossary", False),
+    ("/pluginfile.php/57/mod_h5pactivity/intro/0/a.png", True),
+    ("/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p", False),
+    ("/pluginfile.php/57/mod_1x/intro/0/a.png", False),
     ("/mod/page/view.php", False),
 ])
 def test_p7_component_allowed_mc26(path, allowed):

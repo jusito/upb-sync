@@ -350,8 +350,8 @@ _P7_COMPONENTS = frozenset((
     "course", "mod_resource", "mod_folder", "mod_page", "mod_label", "mod_assign", "mod_quiz",
     "mod_forum", "mod_workshop", "question", "grade", "assignsubmission_file", "assignsubmission_onlinetext",
 ))
-P7_PATH = re.compile(r"/pluginfile\.php/(?P<ctx>[0-9]{1,18})/(?P<komponente>[a-z_]{1,40})/(?P<bereich>[a-z_]{1,40})/(?P<rest>.+)")
-_ACTIVITY_COMPONENT = re.compile(r"mod_[a-z][a-z_]*")
+P7_PATH = re.compile(r"/pluginfile\.php/(?P<ctx>[0-9]{1,18})/(?P<komponente>[a-z][a-z0-9_]{0,39})/(?P<bereich>[a-z_]{1,40})/(?P<rest>.+)")
+_ACTIVITY_COMPONENT = re.compile(r"mod_[a-z][a-z0-9_]{0,30}")  # request-policy §2.1 P7 (MCR-R3)
 
 
 def _p7_match_allowed(match: re.Match) -> bool:

@@ -485,8 +485,16 @@ CASES: list[Case] = [
         for area in ("mod_book/content", "mod_book/attachment", "user/icon", "contentbank/public", "block_html/content",
                      "mod_glossary/entry", "mod_url/content", "mod_/intro")
     ],
-    no("P7 mod_h5pactivity außerhalb des Pfadmusters", None, F.POLICY_NO_RULE, "GET",
-       f"{P}/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p", course=1),
+    # review round 1, MCR-R3: `mod_<x>` with `<x>` `[a-z][a-z0-9_]{0,30}` as in request-policy §2.1 P7
+    no("P7 mod_h5pactivity/package nicht erlaubt", "P7", F.POLICY_PATH, "GET",
+       f"{P}/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p", course=1,
+       preparation=origin(f"{P}/pluginfile.php/57/mod_h5pactivity/package/0/a.h5p")),
+    ok("P7 mod_h5pactivity/intro", "P7", "GET", f"{P}/pluginfile.php/57/mod_h5pactivity/intro/0/a.png", course=1,
+       preparation=origin(f"{P}/pluginfile.php/57/mod_h5pactivity/intro/0/a.png")),
+    no("P7 mod_<x> mit 32 Zeichen", "P7", F.POLICY_PATH, "GET", f"{P}/pluginfile.php/57/mod_{'a' * 32}/intro/0/a.png",
+       course=1, preparation=origin(f"{P}/pluginfile.php/57/mod_{'a' * 32}/intro/0/a.png")),
+    ok("P7 mod_<x> mit 31 Zeichen", "P7", "GET", f"{P}/pluginfile.php/57/mod_{'a' * 31}/intro/0/a.png",
+       course=1, preparation=origin(f"{P}/pluginfile.php/57/mod_{'a' * 31}/intro/0/a.png")),
     no("P7 Link ohne Kurs, ohne kurs-Angabe", "P7", F.COURSE_ATTRIBUTION, "GET", P7_URL_WITHOUT_COURSE),
     no("P7 ohne Herkunft", "P7", F.ORIGIN_MISSING, "GET", f"{P}/pluginfile.php/55/mod_resource/content/0/anders.pdf", course=1),
     no("P7 assignfeedback_editpdf", "P7", F.POLICY_PATH, "GET", P7_URL_FEEDBACK, course=1),
