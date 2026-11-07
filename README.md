@@ -90,8 +90,10 @@ nur dem Volume `logs` für seine Konsolendatei. Beim allerersten Start gehört `
 `initialize-storage` erst nach `validate-env` läuft: Dann schreibt `validate-env` keine Datei, meldet einmal
 `[upb-sync][WARN] step=console_unavailable` und endet mit unverändertem Prozesscode; ab dem zweiten Start liegt
 `logs/validate-env/console-<datum>.log` vor. Ein unbrauchbarer `SYNC_UID`/`SYNC_GID` (keine Zahl) lässt schon
-Docker den Containerstart abbrechen, bevor `validate-env` eine Zeile schreibt; was Docker dabei ausgibt, steht
-nur in Dockers eigener Ausgabe beim Operator, nie in der Ablage (D175 (4)).
+Docker den Containerstart abbrechen, bevor `validate-env` eine Zeile schreibt. Docker gibt den Wert dabei wieder: in
+der Ausgabe von `docker compose up` und in `docker inspect` (`.State.Error`) des nicht gestarteten Containers, nicht in
+`docker compose logs`, nicht in den Docker-Events und nie in den Volumes (Docker-Abnahme operator-config, OC-R5). Diese
+Ausgabe also nicht weitergeben; die Anwendung speichert den Wert nicht (Rest nach D175 (4)).
 
 ### Semesterfenster und Zusatzkurse
 
