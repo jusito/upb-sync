@@ -421,11 +421,14 @@ def save_service_state(storage: Storage, payload: dict) -> None:
 # (plan calendar-sync §8). Allowlist; an unknown field or an invalid value counts as missing (§6.4).
 
 CALENDAR_FILE = "calendar-sync.json"
-CALENDAR_VERSION = 1
-_CALENDAR_FIELDS = frozenset({"version", "calendar_sha256", "items", "deferred", "last_round"})
+CALENDAR_VERSION = 2
+# Version 2 (plan calendar-confirmation §7, D321): `tasks` for the task list, no `deferred`; version 1 is read.
+_CALENDAR_FIELDS = frozenset({"version", "calendar_sha256", "items", "last_round", "tasks"})
+_CALENDAR_FIELDS_1 = frozenset({"version", "calendar_sha256", "items", "deferred", "last_round"})
 _ITEM_NAME = re.compile(r"[0-9a-f]{32}\.ics")
 _RESOURCE_NAME = re.compile(r"[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,255}")
 _EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+_COURSE_KEY = re.compile(r"course-[1-9][0-9]{0,17}")
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
 
 
@@ -433,33 +436,60 @@ def _is_etag(w) -> bool:
     return w is None or (isinstance(w, str) and len(w) <= 256 and _ETAG.fullmatch(w) is not None)
 
 
-def new_calendar_state(calendar_sha256: str) -> dict:
-    return {"version": CALENDAR_VERSION, "calendar_sha256": calendar_sha256, "items": {}, "deferred": {},
-            "last_round": None}
+def new_calendar_state(calendar_sha256: str, tasks: dict | None = None) -> dict:
+    return {"version": CALENDAR_VERSION, "calendar_sha256": calendar_sha256, "items": {}, "last_round": None,
+            "tasks": tasks}
+
+
+def _check_items(items, keys) -> None:
+    _check(isinstance(items, dict) and all(
+        isinstance(n, str) and _ITEM_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"key", "sha256", "etag"}
+        and isinstance(e["key"], str) and keys.fullmatch(e["key"]) and _is_sha(e["sha256"])
+        and _is_etag(e["etag"]) for n, e in items.items()), "calendar state items")
+
+
+def _check_round(r, statuses) -> None:
+    _check(r is None or (isinstance(r, dict) and set(r) == {"time", "status", "digest"} and _is_time(r["time"])
+                         and r["status"] in statuses and _is_sha(r["digest"])), "calendar state last round")
 
 
 def check_calendar_state(d) -> None:
     _check(isinstance(d, dict) and set(d) == _CALENDAR_FIELDS and d["version"] == CALENDAR_VERSION
            and _is_sha(d["calendar_sha256"]), "calendar state")
-    _check(isinstance(d["items"], dict) and all(
-        isinstance(n, str) and _ITEM_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"key", "sha256", "etag"}
-        and isinstance(e["key"], str) and _EVENTS_KEY.fullmatch(e["key"]) and _is_sha(e["sha256"])
-        and _is_etag(e["etag"]) for n, e in d["items"].items()), "calendar state items")
+    _check_items(d["items"], _EVENTS_KEY)
+    _check_round(d["last_round"], ("complete", "incomplete"))
+    t = d["tasks"]
+    _check(t is None or (isinstance(t, dict) and set(t) == {"calendar_sha256", "items"}
+                         and _is_sha(t["calendar_sha256"])), "calendar state tasks")
+    if t is not None:
+        _check_items(t["items"], _COURSE_KEY)
+
+
+def _from_version_1(d) -> dict:
+    """A file of a build before calendar-confirmation: `items` and `last_round` stay (no new PUT), `deferred` goes,
+    `deferred` as round status counts as `complete`."""
+    _check(isinstance(d, dict) and set(d) == _CALENDAR_FIELDS_1 and d["version"] == 1
+           and _is_sha(d["calendar_sha256"]), "calendar state")
+    _check_items(d["items"], _EVENTS_KEY)
     _check(isinstance(d["deferred"], dict) and all(
         isinstance(n, str) and _RESOURCE_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"since", "rule"}
         and _is_time(e["since"]) and e["rule"] in ("kh2", "kh3") for n, e in d["deferred"].items()),
         "calendar state deferred")
-    r = d["last_round"]
-    _check(r is None or (isinstance(r, dict) and set(r) == {"time", "status", "digest"} and _is_time(r["time"])
-                         and r["status"] in ("complete", "incomplete", "deferred") and _is_sha(r["digest"])),
-           "calendar state last round")
+    _check_round(d["last_round"], ("complete", "incomplete", "deferred"))
+    last = d["last_round"]
+    if last is not None and last["status"] == "deferred":
+        last = {**last, "status": "complete"}
+    return {"version": CALENDAR_VERSION, "calendar_sha256": d["calendar_sha256"], "items": d["items"],
+            "last_round": last, "tasks": None}
 
 
 def load_calendar_state(storage: Storage) -> dict | None:
-    """Missing or invalid → None (the service starts as with a lost state)."""
+    """Missing or invalid → None (the service starts as with a lost state); version 1 is read as version 2."""
     try:
         with open(storage.root / STATE / CALENDAR_FILE, encoding="utf-8") as file:
             payload = json.load(file)
+        if isinstance(payload, dict) and payload.get("version") == 1:
+            payload = _from_version_1(payload)
         check_calendar_state(payload)
     except (OSError, ValueError, TypeError, KeyError):
         return None
@@ -472,10 +502,21 @@ def save_calendar_state(storage: Storage, payload: dict) -> None:
 
 
 def calendar_state_for(payload: dict | None, calendar_sha256: str) -> dict:
-    """Another calendar URL than remembered discards items, deferrals and the last round (plan §4 item 6)."""
-    if payload is None or payload["calendar_sha256"] != calendar_sha256:
+    """Another calendar URL than remembered discards items and the last round (plan calendar-sync §4 item 6); the
+    task list keeps its own part."""
+    if payload is None:
         return new_calendar_state(calendar_sha256)
+    if payload["calendar_sha256"] != calendar_sha256:
+        return new_calendar_state(calendar_sha256, payload["tasks"])
     return payload
+
+
+def tasks_state_for(payload: dict | None, calendar_sha256: str) -> dict:
+    """The part of the task list (plan calendar-confirmation §7); another URL discards its items."""
+    tasks = payload["tasks"] if payload is not None else None
+    if tasks is None or tasks["calendar_sha256"] != calendar_sha256:
+        return {"calendar_sha256": calendar_sha256, "items": {}}
+    return tasks
 
 
 # Scheduler state state/sync-scheduler.json (plan scheduler §4.6): written only by `upb-sync-scheduler`, every change

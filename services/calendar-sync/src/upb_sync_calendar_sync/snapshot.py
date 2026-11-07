@@ -17,10 +17,16 @@ from upb_sync_core.events import tombstones as tombstone_file
 from upb_sync_core.events.model import Event, from_json
 from upb_sync_core.storage import lock, state as status
 from upb_sync_calendar_sync.ical import Names
-from upb_sync_calendar_sync.reconcile import Run
 
 MAX_BYTES = 32 * 1024 * 1024
 KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+
+
+@dataclass(frozen=True)
+class Run:
+    time: str
+    exit_code: int
+    scope: str  # `full` or `partial`; an entry without scope is `partial` (D117); only for the digest
 
 
 class Unavailable(Exception):
@@ -36,17 +42,13 @@ class Snapshot:
     runs: list[Run]
     names: Names
     inventories: dict[str, tuple[Event, ...]]
-    invalid: list[str]  # keys of invalid inventories (KH1a)
+    invalid: list[str]  # keys of invalid inventories (D6)
     digest: str
     retired: frozenset[str] = frozenset()  # `retired_stores` of state.json (plan deletion §6, D289)
     tombstones: dict = field(default_factory=dict)  # key → ID → {at, activity, type} (D326)
     tombstones_invalid: bool = False  # D7: no deletion after a tombstone in this round
     marked: frozenset = frozenset()  # (key, ID) whose deletion the sync defers (plan calendar-confirmation §5.1)
     finished: dict = field(default_factory=dict)  # cmid → sorted `finished` of its reviews (§6.3)
-
-    @property
-    def present_keys(self) -> set[str]:
-        return {k for k, events in self.inventories.items() if events}
 
 
 def _read_all(root: Path) -> tuple[bytes | None, dict[str, bytes], bool, bytes | None]:

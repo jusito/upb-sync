@@ -109,25 +109,30 @@ class Calendar:
         except ResponseTooLarge:
             raise RoundEnded(ErrorCode.RESPONSE_TOO_LARGE) from None
 
-    def _desired(self, snap: Snapshot, now: datetime, metrics: dict) -> dict:
-        desired = {}
+    def _desired(self, snap: Snapshot, now: datetime, metrics: dict) -> tuple[dict, set]:
+        """The target set, and the names of events that no longer give a resource (D3)."""
+        desired, unrepresentable = {}, set()
         for key in sorted(snap.inventories):
             for event in snap.inventories[key]:
+                marked = (key, event.id) in snap.marked
                 try:
-                    item = ical.item(key, event, snap.names, self.register, now)
+                    item = ical.item(key, event, snap.names, self.register, now, marked=marked)
                 except ical.SecretInBody:
                     self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
                     item = None
                 if item is None:
                     metrics["items_skipped"] += 1
+                    unrepresentable.add(ical.item_name(key, event.id) + ".ics")
                     continue
                 desired[item.name] = reconcile.Desired(item.key, item.body, item.sha256)
-        return desired
+                metrics["items_marked"] += marked
+        return desired, unrepresentable
 
     def _round(self, snap: Snapshot, now: datetime) -> Result:
         metrics = dict.fromkeys(("calendar_events", "items_created", "items_updated", "items_deleted",
-                                 "items_unchanged", "items_skipped", "items_failed", "deletions_deferred"), 0)
-        desired = self._desired(snap, now, metrics)
+                                 "items_unchanged", "items_skipped", "items_failed", "items_marked",
+                                 "items_orphaned"), 0)
+        desired, unrepresentable = self._desired(snap, now, metrics)
         metrics["calendar_events"] = len(desired)
         calendar = self.ensure()
         calendar_sha = hashlib.sha256((self.client.origin + calendar).encode("utf-8")).hexdigest()
@@ -145,20 +150,20 @@ class Calendar:
             self.log.event(level="warning", step="foreign_unremovable", count=len(unremovable))
         listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()
                    if name not in unremovable}
-        p = reconcile.plan(desired, listing, st["items"], st["deferred"], snap.runs,
-                           invalid_inventories=bool(snap.invalid), present_keys=snap.present_keys, now=stamp(now),
-                           retired=snap.retired)
+        p = reconcile.plan(desired, listing, st["items"], released=self._released(snap) | unrepresentable,
+                           retired=snap.retired, existing=set(snap.inventories) | set(snap.invalid),
+                           invalid=set(snap.invalid), incomplete=bool(snap.invalid) or snap.tombstones_invalid)
         for name in p.without_etag:
             self.log.event(level="warning", error=ErrorCode.DAV_RESPONSE_INVALID, step="calendar_item_without_etag")
         for name in p.collections:
             self.log.event(level="warning", error=ErrorCode.DAV_CALENDAR_INVALID, step="calendar_collection")
-        if p.withheld:
+        if snap.invalid or snap.tombstones_invalid:  # D6, D7: only the invalid part waits
             self.log.event(level="warning", step="calendar_deletion_deferred", error=ErrorCode.CALENDAR_DELETION_DEFERRED,
-                           comparison=p.comparison, count=len(p.withheld))
+                           comparison="invalid", count=len(snap.invalid) + snap.tombstones_invalid)
         for name, etag in p.adopt.items():
             st["items"][name]["etag"] = etag
         metrics["items_unchanged"] = p.unchanged + len(p.adopt)
-        metrics["deletions_deferred"] = len(p.withheld)
+        metrics["items_orphaned"] = len(p.orphaned)
         result = Result(p.status, metrics=metrics)
         planned = len(p.puts) + len(p.deletes)
         touched_412 = set()
@@ -205,7 +210,6 @@ class Calendar:
             result.status = reconcile.INCOMPLETE
         for name in p.drop:
             st["items"].pop(name, None)
-        st["deferred"] = p.deferred
         if ended is not None:
             result.status = reconcile.INCOMPLETE
             if ended.error is ErrorCode.DAV_AUTH_FAILED:
@@ -224,6 +228,14 @@ class Calendar:
         if ended is not None:
             raise ended
         return result
+
+    @staticmethod
+    def _released(snap: Snapshot) -> set:
+        """D1 (D7: none while the tombstone file is invalid)."""
+        if snap.tombstones_invalid:
+            return set()
+        stores = {key: {e.id for e in events} for key, events in snap.inventories.items()}
+        return reconcile.tombstone_names(snap.tombstones, stores, lambda key, i: ical.item_name(key, i) + ".ics")
 
     def _kh4(self, metrics: dict, planned: int) -> bool:
         """KH4: more than 10 % of the planned writes failed, at least 3 (412 does not count)."""
@@ -248,11 +260,10 @@ class Calendar:
         self.log.event(step="reconcile_end", comparison=result.status, metric="calendar_events",
                        value=m["calendar_events"], count=m["items_unchanged"])
         # A round without a change writes exactly this one line (§11); the counts follow only after a change.
-        if not any(m[name] for name in ("items_created", "items_updated", "items_deleted", "items_failed",
-                                        "deletions_deferred")):
+        if not any(m[name] for name in ("items_created", "items_updated", "items_deleted", "items_failed")):
             return
         for name in ("items_created", "items_updated", "items_deleted", "items_skipped", "items_failed",
-                     "deletions_deferred"):
+                     "items_marked", "items_orphaned"):
             if m[name]:
                 self.log.event(step="reconcile_end", metric=name, value=m[name])
 

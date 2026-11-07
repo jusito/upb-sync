@@ -13,7 +13,7 @@ import pytest
 from calendar_fixtures import World, event_json
 from helpers.dav_mock import ORIGIN, DavMock
 from upb_sync_core.storage import lock
-from upb_sync_calendar_sync import service, snapshot
+from upb_sync_calendar_sync import ical, service, snapshot
 
 ENV = {"DAV_SERVER": ORIGIN + "/", "DAV_USER": "upb-sync", "DAV_PASSWORD": "synthetic-dav-pass"}
 
@@ -237,14 +237,46 @@ def test_kh1_state_unavailable_no_request_and_one_waiting_line(world, change):
     assert len(waiting) == 1 and waiting[0]["comparison"] == "state_unavailable"
 
 
-def test_kh1a_invalid_inventory_puts_but_no_delete(world):
-    world.mock.add_calendar()
+def test_invalid_inventory_neither_put_nor_delete_for_it_others_normal_cc8(world):
+    """CC8 (replaces KH1a): only the invalid store stays as it is; foreign resources go; the round is incomplete."""
+    world.set_inventory("course-1", [event_json("panda:event:7", day=7)])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
     world.mock.add_item("foreign.ics")
+    world.set_tombstones({"course-1": {"panda:event:7": "submission"}})
     (world.root / "state" / "events" / "course-1.json").write_text("{broken")
-    l, _ = loop(world)
-    l.tick()
-    assert [r.method for r in world.mock.writes()] == ["PUT", "PUT"]
-    assert any(z.get("error") == "events_inventory_invalid" for z in world.lines())
+    world.set_inventory("course-72243", [event_json("panda:event:1", "A neu", day=3)])  # 2 removed with tombstone
+    world.set_tombstones({"course-1": {"panda:event:7": "submission"}, "course-72243": {"panda:event:2": "submission"}})
+    before = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    writes = [(r.method, r.path.rsplit("/", 1)[1]) for r in world.mock.requests[before:] if r.method != "PROPFIND"]
+    own = {ical.item_name(k, i) + ".ics" for k, i in (("course-72243", "panda:event:1"),
+                                                      ("course-72243", "panda:event:2"))}
+    assert sorted(writes) == sorted([("PUT", ical.item_name("course-72243", "panda:event:1") + ".ics"),
+                                     ("DELETE", ical.item_name("course-72243", "panda:event:2") + ".ics"),
+                                     ("DELETE", "foreign.ics")])
+    assert ical.item_name("course-1", "panda:event:7") + ".ics" in world.mock.names() and own & set(world.mock.names())
+    assert result.status == "incomplete"
+    (line,) = [z for z in world.lines() if z.get("step") == "calendar_deletion_deferred"]
+    assert line["comparison"] == "invalid" and line["error"] == "calendar_deletion_deferred"
+
+
+def test_invalid_tombstone_file_no_d1_but_d2_to_d4_run_cc8(world):
+    calendar = world.calendar()
+    world.set_inventory("course-1", [event_json("panda:event:7", day=7)])
+    calendar.round(world.snapshot())
+    world.mock.add_item("foreign.ics")
+    world.set_inventory("course-72243", [event_json("panda:event:1", "A", day=3)])
+    world.remove_inventory("course-1")
+    world.retired = {"course-1": "2026-11-05T11:00:00Z"}
+    world.write_state()
+    world.set_tombstones(raw="{kaputt")
+    result = calendar.round(world.snapshot())
+    names = set(world.mock.names())
+    assert ical.item_name("course-72243", "panda:event:2") + ".ics" in names  # D1 suspended (D7)
+    assert ical.item_name("course-1", "panda:event:7") + ".ics" not in names and "foreign.ics" not in names
+    assert result.status == "incomplete"
+    assert [z["comparison"] for z in world.lines() if z.get("step") == "calendar_deletion_deferred"] == ["invalid"]
 
 
 # CS8: locks
@@ -348,3 +380,170 @@ def test_round_deletes_the_events_of_a_retired_store_del18(world):
     assert len(world.mock.names()) == 2
     assert not any(z.get("step") == "calendar_deletion_deferred" for z in world.lines())
     assert all("if-match" in r.headers for r in world.mock.writes() if r.method == "DELETE")
+
+
+# Plan calendar-confirmation §4, §5 (D326, D327): deletion only after the sync's explicit removals
+
+def own(key, event_id):
+    return ical.item_name(key, event_id) + ".ics"
+
+
+def writes_since(world, start):
+    return [(r.method, r.path.rsplit("/", 1)[1], r.headers.get("if-match")) for r in world.mock.requests[start:]
+            if r.method in ("PUT", "DELETE")]
+
+
+def test_scenario_3_runs_only_with_exit_1_six_tombstones_six_deletes_cc5(tmp_path):
+    world = World(tmp_path)
+    world.runs = [{"time": f"2026-11-0{d}T10:00:00Z", "exit_code": 1, "scope": "full"} for d in range(1, 5)]
+    world.write_state()
+    a = [event_json(f"panda:event:{i}", day=i) for i in range(1, 11)]
+    b = [event_json(f"panda:event:{100 + i}", day=i) for i in range(1, 11)]
+    world.set_inventory("course-1", a)
+    world.set_inventory("course-2", b)
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    assert len(world.mock.names()) == 20
+    world.set_inventory("course-2", b[:4])
+    world.set_inventory("course-1", a[:7])  # A loses three without tombstones (e.g. read before the update)
+    world.set_tombstones({"course-2": {e["id"]: "submission" for e in b[4:]}})
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    deletes = sorted(n for m, n, _ in writes_since(world, start) if m == "DELETE")
+    assert deletes == sorted(own("course-2", e["id"]) for e in b[4:]) and result.status == "complete"
+    assert {own("course-1", e["id"]) for e in a} <= set(world.mock.names())
+    assert result.metrics["items_orphaned"] == 3
+    world.close()
+
+
+def test_whole_state_lost_or_store_missing_nothing_deleted_but_foreign_cc6(world):
+    calendar = world.calendar()
+    world.set_inventory("course-1", [event_json("panda:event:7", day=7)])
+    calendar.round(world.snapshot())
+    world.mock.add_item("foreign.ics")
+    world.remove_inventory("course-1")  # store A missing, no retired_stores
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert writes_since(world, start) == [("DELETE", "foreign.ics", world.mock.requests[-1].headers["if-match"])]
+    for path in (world.root / "state").rglob("*.json"):  # state/ lost: a fresh state.json, nothing else
+        path.unlink()
+    world.inventories.clear()
+    world.write_state()
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    assert writes_since(world, start) == [] and len(world.mock.names()) == 3 and result.metrics["items_orphaned"] == 3
+
+
+def test_lost_service_state_d1_d3_d4_unchanged_cc6(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.mock.add_item("foreign.ics")
+    (world.root / "state" / "calendar-sync.json").unlink()
+    world.set_inventory("course-72243", [event_json("panda:event:1", "A", day=3, kind="unknown")])  # D3
+    world.set_tombstones({"course-72243": {"panda:event:2": "submission"}})  # D1
+    calendar.round(world.snapshot())
+    assert world.mock.names() == {}
+
+
+def test_unrepresentable_event_deleted_d3(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.set_inventory("course-72243", [event_json("panda:event:1", "A", day=3, kind="unknown"),
+                                         event_json("panda:event:2", "B", day=4)])
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert [(m, n) for m, n, _ in writes_since(world, start)] == [("DELETE", own("course-72243", "panda:event:1"))]
+
+
+def test_tombstone_of_an_id_that_is_back_deletes_nothing_d5(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.set_tombstones({"course-72243": {"panda:event:2": "submission"}})
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert writes_since(world, start) == []
+
+
+def test_marking_lifecycle_cc10(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    first = dict(world.mock.names())
+    world.defer("event:course-72243:panda:event:2")
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    (put,) = writes_since(world, start)
+    assert put[:2] == ("PUT", own("course-72243", "panda:event:2")) and put[2] == first[put[1]][0]
+    body = world.mock.names()[put[1]][1]
+    assert b"STATUS:CANCELLED\r\n" in body and b"DESCRIPTION:CANCELED\\nArt: Abgabe" in body
+    assert result.metrics["items_marked"] == 1
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert writes_since(world, start) == []
+    world.defer()  # the event came back: the sync dropped the deferral
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    (put,) = writes_since(world, start)
+    assert put[0] == "PUT" and b"CANCEL" not in world.mock.names()[put[1]][1]
+    world.defer("event:course-72243:panda:event:2")
+    calendar.round(world.snapshot())
+    world.defer()
+    world.set_inventory("course-72243", [event_json("panda:event:1", "A", day=3)])
+    world.set_tombstones({"course-72243": {"panda:event:2": "submission"}})
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert [(m, n) for m, n, _ in writes_since(world, start)] == [("DELETE", own("course-72243", "panda:event:2"))]
+
+
+def test_course_and_semester_deferral_mark_every_event_then_retired_deletes_cc10(world):
+    world.set_inventory("general-WS2026-27", [event_json("uni-web:WS2026-27:semester", kind="date", source="uni-web",
+                                                         subsources=["uni-web"], type="semester")])
+    world.set_inventory("timetable-WS2026-27", [event_json("paul:session:1", source="paul", subsources=["paul-ics"],
+                                                           type="course-event")])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.defer("course:72243", "semester:WS2026-27")
+    calendar.round(world.snapshot())
+    assert all(b"STATUS:CANCELLED\r\n" in body for _, body in world.mock.names().values())
+    for key in ("course-72243", "general-WS2026-27", "timetable-WS2026-27"):
+        world.remove_inventory(key)
+    world.defer()
+    world.retired = {k: "2026-11-05T11:00:00Z" for k in ("course-72243", "general-WS2026-27", "timetable-WS2026-27")}
+    world.write_state()
+    calendar.round(world.snapshot())
+    assert world.mock.names() == {}
+
+
+def test_missing_store_without_retired_stores_stays_cc11(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.remove_inventory("course-72243")
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    assert writes_since(world, start) == [] and result.metrics["items_orphaned"] == 2
+
+
+def _as_version_1(world):
+    """The service state of a build before the package (version 1 with `deferred`)."""
+    path = world.root / "state" / "calendar-sync.json"
+    payload = json.loads(path.read_text())
+    payload.pop("tasks")
+    payload.update(version=1, deferred={own("course-72243", "panda:event:1"): {"since": "2026-11-05T10:00:00Z",
+                                                                                "rule": "kh2"}})
+    payload["last_round"]["status"] = "deferred"
+    path.write_text(json.dumps(payload))
+
+
+def test_update_from_version_1_no_put_no_delete_one_orphan_foreign_deleted_cc12_cc25(world):
+    calendar = world.calendar()
+    world.set_inventory("course-1", [event_json("panda:event:7", day=7)])
+    calendar.round(world.snapshot())
+    world.mock.add_item("foreign.ics")
+    world.set_inventory("course-1", [])  # removed before the update: no tombstone
+    _as_version_1(world)
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    assert [(m, n) for m, n, _ in writes_since(world, start)] == [("DELETE", "foreign.ics")]
+    assert result.metrics["items_orphaned"] == 1 and result.metrics["items_unchanged"] == 2
+    st = world.service_state()
+    assert st["version"] == 2 and "deferred" not in st and st["tasks"] is None
+    assert own("course-1", "panda:event:7") in st["items"]

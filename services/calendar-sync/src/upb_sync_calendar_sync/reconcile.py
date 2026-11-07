@@ -1,24 +1,24 @@
-"""Pure reconciliation plan from target set, listing and service state (plan calendar-sync §6, §7; D98, D105, D106).
+"""Pure reconciliation plan from target set, listing and service state (plan calendar-sync §6; plan
+calendar-confirmation §4.2; D98, D105, D326, D327).
 
 No I/O. The plan decides every request of a round in advance; the service only executes it (PUTs before
-DELETEs) and stops on KH4. Deletion guards:
+DELETEs) and stops on KH4. The calendar deletes only what the sync removed on purpose, per collection:
 
-- KH0: no run with exit code 0 and scope `full` in `runs` → no DELETE at all, foreign resources included.
-- KH1a: an invalid inventory → no DELETE; PUTs of the valid inventories run; round `incomplete`.
-- KH3: an inventory with remembered items is missing or empty → its DELETEs deferred; an empty target set
-  with a non-empty calendar → every DELETE deferred.
-- KH2: own deletions ≥ 50 % of the own resources in the calendar and ≥ 3 → all of them deferred.
-- A deferred deletion is executed once a run with exit code 0 and scope `full` ended after the deferral and
-  the deletion is still due (spec §7.2 "the next complete run confirms").
-- Retired stores (plan deletion §6, D289): resources of a missing store whose key the sync removed on purpose
-  (`retired_stores`) are deleted without KH3 and do not count for KH2; KH0 and KH1a hold as before.
+- D1, D1t, D3 (`released`): own names a tombstone of a valid store releases, or an event of a valid store that no
+  longer gives a resource; the caller computes them from the snapshot, without the service state.
+- D2: an own resource the service state assigns to a missing store in `retired_stores` (D289).
+- D4: a foreign resource (name not `<32 hex>.ics`), in every round.
+- D6, D7 (`incomplete`): an invalid store or tombstone file; the round is incomplete, nothing else changes.
+- D8: every other own resource that is no target stays and is only counted (`orphaned`).
+
+Exit codes, `runs` and the share of deletions play no part (KH0, KH2, KH3 are gone).
 """
 
 import re
 from dataclasses import dataclass, field
 
 OWN_NAME = re.compile(r"[0-9a-f]{32}\.ics")
-COMPLETE, INCOMPLETE, DEFERRED = "complete", "incomplete", "deferred"
+COMPLETE, INCOMPLETE = "complete", "incomplete"
 
 
 @dataclass(frozen=True)
@@ -32,13 +32,6 @@ class Desired:
     key: str
     body: bytes
     sha256: str
-
-
-@dataclass(frozen=True)
-class Run:
-    time: str
-    exit_code: int
-    scope: str  # `full` or `partial`; an entry without scope is `partial` (D117)
 
 
 @dataclass(frozen=True)
@@ -63,32 +56,28 @@ class Plan:
     deletes: list[Delete] = field(default_factory=list)
     adopt: dict[str, str] = field(default_factory=dict)  # name → listing ETag taken over without a request
     unchanged: int = 0
-    deferred: dict[str, dict] = field(default_factory=dict)  # name → {since, rule}, the new service state part
-    withheld: dict[str, str] = field(default_factory=dict)  # name → reason (kh0, kh1a, kh2, kh3) for this round
+    kept_by_user: list[str] = field(default_factory=list)  # task list: changed by the user only (§6.4)
+    orphaned: list[str] = field(default_factory=list)  # D8: own, no target, nothing released it
     drop: list[str] = field(default_factory=list)  # remembered names neither desired nor in the calendar
     without_etag: list[str] = field(default_factory=list)  # never overwritten, never deleted (warning)
     collections: list[str] = field(default_factory=list)  # never deleted (warning)
     status: str = COMPLETE
 
-    @property
-    def comparison(self) -> str | None:
-        """The guard that withheld deletions in this round, for the log (kh0 before kh3 before kh2)."""
-        for rule in ("kh0", "kh1a", "kh3", "kh2"):
-            if rule in self.withheld.values():
-                return rule
-        return None
+
+def tombstone_names(tombstones: dict, stores: dict[str, set[str]], name) -> set[str]:
+    """D1, D5: the names `name(key, id)` of every tombstone whose store is present and valid (`stores`: key → IDs)
+    and no longer holds the ID."""
+    return {name(key, event_id) for key, removed in tombstones.items() if key in stores
+            for event_id in removed if event_id not in stores[key]}
 
 
-def full_run_exists(runs: list[Run], after: str | None = None) -> bool:
-    return any(r.exit_code == 0 and r.scope == "full" and (after is None or r.time > after) for r in runs)
-
-
-def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[str, dict], deferred: dict[str, dict],
-         runs: list[Run], *, invalid_inventories: bool, present_keys: set[str], now: str,
-         retired: set[str] = frozenset()) -> Plan:
-    """`items`/`deferred`: the remembered service state (§8); `present_keys`: keys of the valid, non-empty
-    inventories in this snapshot; `now`: UTC time in the format of `runs[].time`; `retired`: keys of
-    `retired_stores` in state.json."""
+def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[str, dict], *,
+         released: set[str] = frozenset(), retired: set[str] = frozenset(), existing: set[str] = frozenset(),
+         invalid: set[str] = frozenset(), incomplete: bool = False, keep_user_changes: bool = False) -> Plan:
+    """`items`: the remembered service state of the collection; `released`: own names D1, D1t and D3 allow to
+    delete; `retired`: `retired_stores`; `existing`: keys of every store in the snapshot (valid or not); `invalid`:
+    keys of invalid stores (their resources are not counted as orphaned); `incomplete`: D6 or D7 in this round;
+    `keep_user_changes`: the task list keeps a change of the user while our content is unchanged (§6.4)."""
     p = Plan()
     for name, entry in listing.items():
         if entry.collection:
@@ -102,53 +91,33 @@ def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[st
         if listed is None:
             p.puts.append(Put(name, want.key, want.body, want.sha256, None))
         elif listed.collection or listed.etag is None:
-            continue  # never overwritten (plan §6.2)
+            continue  # never overwritten (calendar-sync §6.2)
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] == listed.etag:
             p.unchanged += 1
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] is None:
             p.adopt[name] = listed.etag
+        elif keep_user_changes and remembered is not None and remembered["sha256"] == want.sha256:
+            p.kept_by_user.append(name)  # only the user changed it (e.g. ticked it off): send nothing
         else:
             p.puts.append(Put(name, want.key, want.body, want.sha256, listed.etag))
-    p.puts.sort(key=lambda put: (put.if_match is not None, put.name))  # create before update (plan §6.1)
+    p.puts.sort(key=lambda put: (put.if_match is not None, put.name))  # create before update (§6.1)
 
-    candidates = sorted(n for n, e in listing.items() if n not in desired and not e.collection and e.etag is not None)
-    own = {n for n in listing if OWN_NAME.fullmatch(n) and not listing[n].collection} | set(items)
-    own_listed = {n for n in own if n in listing and not listing[n].collection}
-    reasons: dict[str, str] = {}
-    if not full_run_exists(runs):
-        reasons = {n: "kh0" for n in candidates}
-    elif invalid_inventories:
-        reasons = {n: "kh1a" for n in candidates}
-    else:
-        vanished = {e["key"] for e in items.values()} - present_keys
-        removed = {n for n in candidates if n in items and items[n]["key"] in vanished & set(retired)}
-        if not desired and listing:
-            reasons = {n: "kh3" for n in candidates if n not in removed}
-        else:
-            for n in candidates:
-                if n in items and items[n]["key"] in vanished and n not in removed:
-                    reasons[n] = "kh3"
-        own_candidates = [n for n in candidates if n in own and n not in removed]
-        if len(own_candidates) >= 3 and 2 * len(own_candidates) >= len(own_listed):
-            for n in own_candidates:
-                reasons.setdefault(n, "kh2")
-    for name in candidates:
-        rule = reasons.get(name)
-        before = deferred.get(name)
-        if rule in ("kh2", "kh3") and before is not None and full_run_exists(runs, after=before["since"]):
-            rule = None  # confirmed by a complete run that ended after the deferral
-        if rule is None:
-            p.deletes.append(Delete(name, listing[name].etag, name in own))
+    for name in sorted(listing):
+        entry = listing[name]
+        if name in desired or entry.collection or entry.etag is None:
             continue
-        p.withheld[name] = rule
-        if rule in ("kh2", "kh3"):
-            p.deferred[name] = {"since": before["since"] if before else now, "rule": rule}
+        if not OWN_NAME.fullmatch(name):
+            p.deletes.append(Delete(name, entry.etag, False))  # D4
+            continue
+        key = items.get(name, {}).get("key")
+        if name in released or (key in retired and key not in existing):  # D1, D1t, D3; D2
+            p.deletes.append(Delete(name, entry.etag, True))
+        elif key not in invalid:
+            p.orphaned.append(name)  # D8
 
-    for name in sorted(set(items) | set(deferred)):
-        if name not in desired and name not in listing and name in items:
+    for name in sorted(items):
+        if name not in desired and name not in listing:
             p.drop.append(name)
-    if invalid_inventories:
+    if incomplete:
         p.status = INCOMPLETE
-    elif p.withheld:
-        p.status = DEFERRED
     return p

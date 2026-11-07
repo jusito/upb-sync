@@ -710,9 +710,11 @@ def test_k10_calendar_round_between_kill_and_the_next_runs(tmp_path, monkeypatch
         except Killed:
             pass
         assert not (root / f"state/events/course-{C}.json").exists()
+        before = len(mock.requests)
         round_()
-        assert len(mock.names()) == 3  # missing without retired_stores: KH3 defers
-        assert any(z.get("comparison") == "kh3" for z in lines() if z.get("step") == "calendar_deletion_deferred")
+        assert len(mock.names()) == 3  # missing without retired_stores: no tombstone, no DELETE (D8, CC17)
+        assert not any(r.method == "DELETE" for r in mock.requests[before:])
+        assert not any(z.get("step") == "calendar_deletion_deferred" for z in lines())
         run_once(root, scenario)
         run_once(root, scenario)
         assert f"course-{C}" in json.loads((root / "state/state.json").read_text())["retired_stores"]
