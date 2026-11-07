@@ -58,6 +58,17 @@ Exit codes:
   4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
      or a failed storage migration (migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
+
+Scheduler (Compose service sync, entry point upb-sync-scheduler; docker compose run --rm sync ...):
+  (no arguments)        the service: one run at every slot of SYNC_SCHEDULE (cron, Europe/Berlin, default 0 3 * * *)
+  --once                one run now with the selection of the .env; ends with the code of the run
+  --source ... [--course ...]  one run now with these arguments
+  --force               with --once or with arguments: runs despite an active login block or a halt; a deliberate
+                        operator exception that can cause additional failed logins at PANDA or PAUL and is not
+                        covered by the attempt limit
+  --resume              ends a halt: deletes the scheduler state while neither the service nor a run is active
+  Exit codes of the scheduler: 0 after a signal or --resume, 1 internal error, 4 invalid call or schedule,
+  scheduler_busy, scheduler_state_invalid or login_blocked, 5 halted (scheduler_halted)
 """
 
 

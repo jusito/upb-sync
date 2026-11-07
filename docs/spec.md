@@ -1154,6 +1154,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `value` | Zahl |
 | `comparison` | Bezeichner |
 | `count` | nichtnegative Ganzzahl |
+| `at` | UTC-Zeitpunkt `JJJJ-MM-TTThh:mm:ssZ` (Zeitplaner, D191) |
 | `version` | Paketversion `[0-9A-Za-z][0-9A-Za-z.+!-]{0,39}` oder `unknown` (D65) |
 | `commit` | 40 oder 64 kleine Hexziffern oder `unknown` (D65) |
 | `video_preset` | `veryslow`, `medium` (Kodierdienst, D64) |
@@ -1163,11 +1164,11 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (125 Codes):
+**Fehlerkatalog** (129 Codes):
 
 | Gruppe | Codes |
 |---|---|
-| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `run_aborted`, `login_failed`, `login_refused`, `password_expired`, `forum_preference`, `old_mount_path` |
+| Lauf und Aufruf | `credentials_missing`, `invalid_call`, `not_implemented`, `internal_error`, `directory_missing`, `directory_not_writable`, `directory_not_readable`, `run_halted`, `run_aborted`, `login_failed`, `login_refused`, `password_expired`, `forum_preference`, `old_mount_path`, `login_blocked`, `scheduler_halted`, `scheduler_busy`, `scheduler_state_invalid` |
 | Log und Secrets | `secret_filtered`, `secret_in_output`, `secret_too_short`, `log_field_inadmissible`, `library_log`, `python_warning` |
 | Policy, allgemeine Regeln | `policy_url`, `policy_schema`, `policy_port`, `policy_host`, `policy_method`, `policy_path`, `policy_no_rule`, `policy_forbidden`, `parameter_unknown`, `parameter_duplicate`, `parameter_missing`, `parameter_value`, `parameter_conflict`, `sesskey_inadmissible`, `lang_inadmissible`, `body_invalid`, `batch_invalid`, `header_inadmissible` |
 | Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |

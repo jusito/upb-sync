@@ -72,6 +72,8 @@ commit = "commit"
 video_preset = "video_preset"
 video_threads = "video_threads"
 file_class = "file_class"
+# Plan scheduler (§4.7): new English field, no old name
+at = "at"
 
 [log_values.level]
 warnung = "warning"
@@ -344,8 +346,12 @@ calendar_snapshot_invalid = "calendar_snapshot_invalid"
 calendar_deletion_deferred = "calendar_deletion_deferred"
 # Plan quiz-submissions (D141): new code, no old name
 review_unknown = "review_unknown"
-# Plan scheduler (§5.2, D194): new code, no old name
+# Plan scheduler (§4.7, §5.2, D191-D194): new codes, no old name
 login_refused = "login_refused"
+login_blocked = "login_blocked"
+scheduler_halted = "scheduler_halted"
+scheduler_busy = "scheduler_busy"
+scheduler_state_invalid = "scheduler_state_invalid"
 # Plan readability (§8): new codes, no old name
 migration_pending = "migration_pending"
 migration_failed = "migration_failed"

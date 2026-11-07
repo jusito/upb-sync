@@ -1,4 +1,4 @@
-# UPB Sync: Sync als One-shot-Job; Zeitplan folgt separat in AP G.
+# UPB Sync: Sync dauerhaft mit Zeitplan SYNC_SCHEDULE (upb-sync-scheduler startet je Termin einen Lauf; D190, D191).
 # Betrieb aus dem Root (`docker compose …`); allein nur mit `--env-file .env -f services/sync/compose.yaml`.
 name: upb-sync
 
@@ -14,13 +14,13 @@ services:
     image: upb-sync:local
     pull_policy: build
     init: true
-    restart: "no"
+    restart: unless-stopped
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    entrypoint: [upb-sync-start]
+    entrypoint: [upb-sync-scheduler]
     depends_on:
       validate-env:
         condition: service_completed_successfully
