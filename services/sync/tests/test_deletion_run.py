@@ -11,6 +11,7 @@ import io
 import json
 import os
 import secrets
+from datetime import UTC, datetime
 
 import pytest
 
@@ -29,6 +30,17 @@ COURSE = "data/WS2026-27/Kurs"
 SEC = f"{COURSE}/01 Abschnitt"
 NOW = "2026-11-07T10:00:00Z"
 FOREIGN = ("notiz.txt", ".stignore", "x.sync-conflict-20261107-1.pdf", ".tmp-x")
+
+
+# Month-view events for the deletion tests (the builders of the core events tests, which a member test may not import)
+
+EVENTS_NOW = datetime(2026, 10, 27, 10, tzinfo=UTC)
+
+
+def moodle_event(id, course, time):
+    return {"id": id, "name": "Aufgabe", "timestart": int(time.timestamp()), "timeduration": 0, "eventtype": "due",
+            "modulename": "assign", "course": {"id": course},
+            "url": f"https://panda.uni-paderborn.de/mod/assign/view.php?id={9900000 + id % 1000}"}
 
 
 class World:
@@ -638,18 +650,13 @@ def test_older_version_goes_and_the_new_one_takes_its_name_del9(media_course, te
 # DEL10: events per store and candidate (plan §3.5)
 
 def _month_events(course, ids):
-    from datetime import UTC, datetime
-    from events.test_end_to_end import moodle_event
-
-    return [moodle_event(id=i, course=course, cmid=9900000 + i % 1000,
-                         time=datetime(2026, 10, 5 + i % 20, 10, tzinfo=UTC)) for i in ids]
+    return [moodle_event(i, course, datetime(2026, 10, 5 + i % 20, 10, tzinfo=UTC)) for i in ids]
 
 
 def _panda_events(world, delivered):
     """The PANDA source of one run for events only: prepare and write without release, as `PandaSource.sync`."""
     from types import SimpleNamespace
     from upb_sync_core.events.panda import PandaDestinations, PandaEventsRaw, prepare_panda, write_panda
-    from events.test_panda import NOW as EVENTS_NOW
 
     u = SimpleNamespace(storage=world.storage, register=world.register, log=world.log)
     targets = PandaDestinations({c: world.root / f"data/WS2026-27/K{c}" for c in (980001, 980002)}, {})

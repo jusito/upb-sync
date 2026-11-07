@@ -380,8 +380,6 @@ def test_k4_announcement(tmp_path, monkeypatch):
 # K5 events: a move of E from course-<id> (A) to general-<sem> (B) and the removal of a candidate in A
 
 def _k5_build(b):
-    from events.test_end_to_end import moodle_event  # noqa: F401 (the builders of the events tests)
-
     b.save()
     _k5_source(b.root, first=True)
 
@@ -394,16 +392,14 @@ def _k5_targets(root):
 
 def _k5_raw(*, first):
     from datetime import UTC, datetime
-    from events.test_end_to_end import moodle_event
-    from events.test_panda import NOW as EVENTS_NOW
+    from test_deletion_run import EVENTS_NOW, moodle_event
     from upb_sync_core.events.panda import PandaEventsRaw
 
     t = lambda day: datetime(2026, 10, day, 10, tzinfo=UTC)  # noqa: E731
     if first:
-        events = [moodle_event(id=9000005, course=980001, time=t(5)), moodle_event(id=9000006, course=980001,
-                                                                                   time=t(6))]
+        events = [moodle_event(9000005, 980001, t(5)), moodle_event(9000006, 980001, t(6))]
     else:  # E's course becomes unknown: it moves to general; 9000006 vanished
-        events = [moodle_event(id=9000005, course=1, time=t(5))]
+        events = [moodle_event(9000005, 1, t(5))]
     months = {(2026, 10): {"weeks": [{"days": [{"events": events}]}]}}
     return PandaEventsRaw(b"BEGIN:VCALENDAR\nEND:VCALENDAR", EVENTS_NOW, months, EVENTS_NOW, ())
 
@@ -411,8 +407,8 @@ def _k5_raw(*, first):
 def _k5_source(root, *, first=False, storage=None):
     """Prepare and write as the PANDA source does; returns (plan, areas)."""
     from types import SimpleNamespace
+    from test_deletion_run import EVENTS_NOW
     from upb_sync_core.events.panda import prepare_panda, write_panda
-    from events.test_panda import NOW as EVENTS_NOW
 
     register = SecretRegister()
     log = Log.only_stderr(register, strict=True, stderr=io.StringIO())
@@ -544,23 +540,49 @@ def test_k8_confirmed_deletion_goes_on_without_a_new_deferral(tmp_path, monkeypa
         shutil.rmtree(v)
 
 
-# K10 services in between: a calendar round with the deleted store before the state save (KH3), then two runs
+def _calendar(root):
+    """The calendar service against the CalDAV mock (as `calendar_fixtures` of the calendar tests builds it)."""
+    import base64
+    import httpx
+    from helpers.dav_mock import HOST, PORT, DavMock
+    from upb_sync_core.net import rules
+    from upb_sync_core.net.client import DavClient
+    from upb_sync_core.net.transport import Transport
+    from upb_sync_calendar_sync import dav, ical, service, snapshot as calendar_snapshot
+
+    mock = DavMock()
+    register = SecretRegister()
+    authorization = "Basic " + base64.b64encode(f"{mock.user}:{mock.secret}".encode()).decode()
+    register.remember(mock.secret)
+    register.remember(authorization.split()[1])
+    log = Log.open_in(root / "logs", register, strict=True, stderr=io.StringIO(), prefix="calendar-")
+    dav_rules = rules.DavRules(HOST, PORT, "/", ical.mkcalendar_body(dav.DISPLAYNAME))
+
+    def round_():
+        client = DavClient(dav_rules, log, Transport(httpx.MockTransport(mock.handle)), authorization)
+        calendar = service.Calendar(Storage(root, register, log), log, register, client, dav_rules)
+        calendar.round(calendar_snapshot.read(root))
+
+    def lines():
+        return [json.loads(z) for p in (root / "logs").glob("calendar-*.log") for z in p.read_text().splitlines()]
+
+    return mock, round_, lines, log
+
 
 def test_k10_calendar_round_between_kill_and_the_next_runs(tmp_path, monkeypatch):
-    from calendar_fixtures import World as CalendarWorld, event_json
-
-    world = CalendarWorld(tmp_path / "cal")
+    root = tmp_path / "k10"
+    _k6_build(Builder(root))
+    events = [{"id": f"panda:event:{20 + i}", "source": "panda", "subsources": ["panda-ics"], "type": "submission",
+               "title": "Termin", "time": {"kind": "time-point", "start": f"2026-11-0{3 + i}T10:00:00+01:00"},
+               "binding": True, "attribution": "safe", "fetched": "2026-11-01T00:00:00Z"} for i in range(3)]
+    (root / f"state/events/course-{C}.json").write_text(json.dumps({"version": 2, "events": events}))
+    state = json.loads((root / "state/state.json").read_text())
+    state["runs"] = [{"time": "2026-11-04T10:00:00Z", "exit_code": 0, "scope": "full"}]
+    (root / "state/state.json").write_text(json.dumps(state))
+    mock, round_, lines, log = _calendar(root)
     try:
-        root = world.root
-        b = Builder(root)
-        _k6_build(b)
-        events = [event_json(f"panda:event:{20 + i}", day=3 + i) for i in range(3)]
-        (root / f"state/events/course-{C}.json").write_text(json.dumps({"version": 2, "events": events}))
-        state = json.loads((root / "state/state.json").read_text())
-        state["runs"] = [{"time": "2026-11-04T10:00:00Z", "exit_code": 0, "scope": "full"}]
-        (root / "state/state.json").write_text(json.dumps(state))
-        world.calendar().round(world.snapshot())
-        assert len(world.mock.names()) == 3
+        round_()
+        assert len(mock.names()) == 3
         scenario = Scenario(_k6_build, _k6_readings, [Area("panda:course-list", AreaStatus.COMPLETE)])
         counter = Injector()
         probe = tmp_path / "probe"
@@ -572,16 +594,16 @@ def test_k10_calendar_round_between_kill_and_the_next_runs(tmp_path, monkeypatch
         except Killed:
             pass
         assert not (root / f"state/events/course-{C}.json").exists()
-        world.calendar().round(world.snapshot())
-        assert len(world.mock.names()) == 3  # missing without retired_stores: KH3 defers
-        assert any(z.get("comparison") == "kh3" for z in world.lines() if z.get("step") == "calendar_deletion_deferred")
+        round_()
+        assert len(mock.names()) == 3  # missing without retired_stores: KH3 defers
+        assert any(z.get("comparison") == "kh3" for z in lines() if z.get("step") == "calendar_deletion_deferred")
         run_once(root, scenario)
         run_once(root, scenario)
         assert f"course-{C}" in json.loads((root / "state/state.json").read_text())["retired_stores"]
-        world.calendar().round(world.snapshot())
-        assert world.mock.names() == {}
+        round_()
+        assert mock.names() == {}
     finally:
-        world.close()
+        log.close()
 
 
 # A real SIGKILL in three phases (plan §10)
@@ -632,8 +654,7 @@ def test_real_sigkill_then_two_runs_equal_the_reference(tmp_path, phase, name):
     shutil.copytree(template, root)
     env = {**os.environ, "ROOT": str(root), "PHASE": phase, "SCENARIO": name, "TESTS_PATH": str(TESTS),
            "SYNC_TESTS_PATH": str(Path(__file__).parent), "PYTHONPATH": os.pathsep.join(
-               [str(TESTS), str(Path(__file__).parent), str(TESTS.parent / "packages/core/tests"),
-                str(TESTS.parent / "services/calendar-sync/tests")])}
+               [str(TESTS), str(Path(__file__).parent)])}
     process = subprocess.Popen([sys.executable, "-c", DRIVER], env=env, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)
     end = time.monotonic() + 60
