@@ -107,6 +107,18 @@ class _Phase:
         self.failures: set[str] = set()  # paths whose deletion raised an OSError: they and their holders stay
         self.raw: set[str] = set()  # part keys whose raw files go after the state save
         self.skipped: Counter = Counter()  # (ids, comparison) → count
+        self.forgotten: set[str] = set()  # areas of removed courses and stores: no baseline or deferral after them
+
+    def forget(self, *names: str) -> None:
+        """Health baselines and deferrals of areas whose course or store this run removed (code review round 1,
+        DEL-R1: `run` applies it again after `_remember`, so a decided event area of the same run cannot bring them
+        back)."""
+        self.forgotten.update(names)
+        prefixes = tuple(n + ":" for n in names)
+        for key in [k for k in self.state.health if k.startswith(prefixes)]:
+            del self.state.health[key]
+        for name in names:
+            self.state.deferred.pop(name, None)
 
     # File operations: only regular files and empty folders below data/
 
@@ -466,12 +478,8 @@ def _drop_store(phase: _Phase, key: str, ids) -> bool:
     return True
 
 
-def _forget_course_areas(state, course: int) -> None:
-    names = (f"panda:course:{course}", f"panda:announcements:{course}", f"events:course-{course}")
-    for key in [k for k in state.health if k.startswith(tuple(n + ":" for n in names))]:
-        del state.health[key]
-    for name in names:
-        state.deferred.pop(name, None)
+def _forget_course_areas(phase: _Phase, course: int) -> None:
+    phase.forget(f"panda:course:{course}", f"panda:announcements:{course}", f"events:course-{course}")
 
 
 def _delete_course(phase: _Phase, course: int, area: _Area) -> bool:
@@ -519,7 +527,7 @@ def _delete_course(phase: _Phase, course: int, area: _Area) -> bool:
     del m["courses"][str(course)]
     m["grade_items"].pop(str(course), None)
     state.courses.pop(str(course), None)
-    _forget_course_areas(state, course)
+    _forget_course_areas(phase, course)
     area.lines.append((ids, "course", files))
     return True
 
@@ -540,11 +548,7 @@ def _delete_semester(phase: _Phase, semester: str, area: _Area) -> bool:
         phase.skipped[((), "foreign_content")] += 1
     ok = ok and len(phase.failures) == errors  # a folder that failed keeps the baselines, which name it again
     if ok:
-        names = tuple(f"events:{kind}-{semester}" for kind in ("general", "timetable"))
-        for key in [k for k in phase.state.health if k.startswith(tuple(n + ":" for n in names))]:
-            del phase.state.health[key]
-        for name in names:
-            phase.state.deferred.pop(name, None)
+        phase.forget(*(f"events:{kind}-{semester}" for kind in ("general", "timetable")))
         area.lines.append(([], "semester", 1))
     return ok
 
@@ -691,10 +695,11 @@ def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now:
             state.health["uni-web:table:rows"] = rows
     deferred, failed = set(), set()
     for area in decided:
-        if _remember(phase, area):
+        if area.name not in phase.forgotten and _remember(phase, area):
             deferred.add(area.name)
         if area.os_error:
             failed.add(area.name)
+    phase.forget(*phase.forgotten)
     try:
         phase.save()
     except (OSError, ValueError, PathInvalid, SecretInOutput):

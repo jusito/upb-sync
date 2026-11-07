@@ -653,8 +653,9 @@ def _month_events(course, ids):
     return [moodle_event(i, course, datetime(2026, 10, 5 + i % 20, 10, tzinfo=UTC)) for i in ids]
 
 
-def _panda_events(world, delivered):
-    """The PANDA source of one run for events only: prepare and write without release, as `PandaSource.sync`."""
+def _panda_events(world, delivered, listing=None):
+    """The PANDA source of one run for events only: prepare and write without release, as `PandaSource.sync`;
+    with `listing` also the complete course list of the run."""
     from types import SimpleNamespace
     from upb_sync_core.events.panda import PandaDestinations, PandaEventsRaw, prepare_panda, write_panda
 
@@ -667,7 +668,9 @@ def _panda_events(world, delivered):
     state = status.load(world.storage)
     areas = write_panda(u, plan, state, complete=plan.complete, delete=frozenset())
     status.save(world.storage, state)
-    source = SimpleNamespace(name="panda", readings={}, events_plan=plan)
+    source = SimpleNamespace(name="panda", readings={}, events_plan=plan, listing=listing)
+    if listing is not None:
+        areas = [*areas, Area("panda:course-list", AreaStatus.COMPLETE)]
     return deletion.run(world.storage, world.log, list(areas), Readings.of([source]), "full", now=NOW)
 
 
@@ -960,3 +963,24 @@ def test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1():
     assert scheduler._call([])[:2] == ("service", []) and scheduler._call(["--once"])[:2] == ("manual", [])
     assert start.arguments([], env) == []  # → cli scope "full"
     assert start.arguments([], {**env, "SYNC_SOURCE": "panda"}) == ["--source", "panda"]  # → "partial"
+
+
+def test_semester_part_removed_with_its_store_areas_is_no_candidate_again_del_r1(world):
+    """Code review round 1, DEL-R1: a semester part whose general store was also an event area of the same run goes
+    once; its baselines do not come back, so the next run has no candidate for it."""
+    from upb_sync_core.events.store import write
+
+    world.state.manifest["courses"].clear()
+    world.state.manifest["sections"].clear()
+    world.state.health["panda:course-list:courses"] = 0
+    world.save()
+    write(world.storage, world.register, "general-SS2024", world.root / "data/SS2024/general/events.json", [])
+    listing = CourseListing(frozenset(), frozenset(), "WS2026-27")
+    _panda_events(world, {980001: _ids(*"AB")}, listing)
+    state = status.load(world.storage)
+    assert not world.exists("data/SS2024") and "general-SS2024" in state.retired_stores
+    assert not [k for k in state.health if "SS2024" in k] and not [k for k in state.deferred if "SS2024" in k]
+    assert [z["comparison"] for z in world.steps("deleted")] == ["semester"]
+    _panda_events(world, {980001: _ids(*"AB")}, listing)
+    assert [z["comparison"] for z in world.steps("deleted")] == ["semester"]  # no second deletion line
+    assert not [k for k in status.load(world.storage).health if "SS2024" in k]

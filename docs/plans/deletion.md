@@ -625,7 +625,16 @@ in `cli.py` läuft die Löschphase nach dem Ignorieren der Signale und vor `exit
 D-Nummern ohne Kollision (scheduler D260–D261, deletion D280–D308). Suite und Docker-Abnahme der Integration stehen im
 Bericht an den Root und im nächsten Review-Gate.
 
-**Review-Runden.** Ausstehend (unabhängiges Codereview nach D71).
+**Review-Runden.**
+- Runde 1 (Codex, D71, auf dem integrierten Stand 57f55c3): freigabefähig mit einem Befund medium, der den Merge
+  sperrte. DEL-R1: `_delete_semester` entfernte die Basen der Bestände eines Semesterteils, das abschließende
+  `_remember` setzte sie für die im selben Lauf entschiedenen Terminbereiche wieder (z. B.
+  `events:general-SS2024:panda-ics:events`); der nächste Lauf hielt den Semesterteil über diese Basis für vorhanden und
+  meldete ihn erneut als gelöscht. Behebung: Bereiche entfernter Kurse und Bestände merkt sich die Phase
+  (`_Phase.forget`); `_remember` überspringt sie, und ihr Vergessen wird nach `_remember` erneut angewandt. Test zuerst:
+  `test_semester_part_removed_with_its_store_areas_is_no_candidate_again_del_r1` (rot: Basen
+  `events:general-SS2024:*` blieben; grün nach der Behebung).
+- Weitere Runden: ausstehend.
 
 **Nutzerentscheidungen.** Keine neuen; D300–D308 sind Annahmen des Root nach der Blocker-Regel, nachträglich
 vorzulegen.
