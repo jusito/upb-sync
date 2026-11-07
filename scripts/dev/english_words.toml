@@ -1948,5 +1948,5 @@ words = [
     # download-passes
     "checkers", "compare", "compares", "constructs", "counters", "cpu", "hashed", "oracle", "pytestmark", "serializable", "usefixtures", "wall",
     "alive", "hooks", "locked", "owned", "prepared", "race", "recorder", "reused", "temps",
-    "agrees", "atime", "changing", "fault", "racy", "samefile", "utime", "monkey", "scans", "ctime", "following"
+    "agrees", "atime", "changing", "fault", "racy", "samefile", "utime", "monkey", "scans", "ctime", "following", "getitem", "delitem"
 ]

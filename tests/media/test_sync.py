@@ -434,3 +434,27 @@ def test_new_source_of_a_flat_activity_never_overwrites_the_old_file_ocr_r6(net,
     new = paths[u.path]
     assert new.startswith("data/kurs/A~") and new.endswith(".pdf") and (root / new).read_bytes() == b"NEW VERSION"
     assert state.manifest["activities"]["7"]["path"] == new
+
+
+def test_copy_of_a_confirmed_youtube_video_saves_its_entry_dp18(net, environment, clips):
+    """Plan download-passes §7 (DP-R2): `_copy` stores its entry only through `loader.enter`, which keeps saving."""
+    import hashlib
+    from helpers.media_routes import youtube_replay
+    from helpers.policy_cases import YT_LINK
+    from upb_sync_core.media.download import Loader
+
+    youtube_replay(net, clips)
+    link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
+    assert process([link], environment).complete
+    (destination,) = encode_jobs(environment.storage).files
+    second = replace(link, dir=link.dir / "weitere")
+    r = process([link, second], replace(environment))
+    assert r.complete and len(r.files) == 2
+    copy = next(p for p in r.files if p != destination)
+    for s in (load(environment.storage), Loader(None, environment.storage, load(environment.storage)).state):
+        entries = {e.local_path: e for e in s.files}
+        original, entry = entries[str(destination.relative_to(environment.storage.root))], \
+            entries[str(copy.relative_to(environment.storage.root))]
+        assert entry.encoded is True and entry.tracks == original.tracks
+        assert entry.source_identity == original.source_identity
+        assert entry.sha256 == hashlib.sha256(copy.read_bytes()).hexdigest() == original.sha256
