@@ -53,6 +53,8 @@ Exit codes:
   0  all areas complete
   1  error, or an area incomplete
   2  complete, but deletions deferred
+  3  login refused by PANDA or PAUL (login_refused: wrong credentials, account or a fault of the login at the
+     source; the cause stays open) or password expired (password_expired)
   4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
      or a failed storage migration (migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
@@ -271,9 +273,10 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     finally:
         transport.close()
 
-    if context.aborted is not None:  # D35, N-18: an abort always means exit 1
+    if context.aborted is not None:  # D35, N-18: an abort means exit 1, a refused login 3 (plan scheduler §5.2)
         log.event(level="error", error=context.aborted)
-    code = exit_code(areas, error=context.aborted is not None)
+    refused = context.aborted in (ErrorCode.LOGIN_REFUSED, ErrorCode.PASSWORD_EXPIRED)
+    code = exit_code(areas, error=context.aborted is not None, refused=refused)
     _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
     # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
     scope = "partial" if arguments.source or arguments.course is not None else "full"

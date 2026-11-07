@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     RUN_HALTED = "run_halted"
     RUN_ABORTED = "run_aborted"
     LOGIN_FAILED = "login_failed"
+    LOGIN_REFUSED = "login_refused"  # the source answered and refused, cause open (D194)
     PASSWORD_EXPIRED = "password_expired"
     FORUM_PREFERENCE = "forum_preference"
     # Log and secrets

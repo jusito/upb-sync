@@ -52,6 +52,13 @@ def _form(text,register):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None
 
 
+def _refused(a3,register):
+    """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
+    try:_form(_text(a3),register)
+    except PaulLoginError:return False
+    return True
+
+
 def log_in(environment):
     client=environment.client;context=environment.context;register=environment.register
     if context.aborted or context.count_sent('A3'):
@@ -66,6 +73,9 @@ def log_in(environment):
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
         with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3') as a3:
+            if a3.status==200 and _refused(a3,register):
+                context.abort(ErrorCode.LOGIN_REFUSED)
+                raise PaulLoginError(ErrorCode.LOGIN_REFUSED)
             destination=urljoin(a3.url,a3.head.get('location',''))
             if a3.status!=302 or normalize(destination)!=context.a4_destination:
                 context.abort(ErrorCode.LOGIN_FAILED)

@@ -131,15 +131,24 @@ def test_exit_from_areas(root, monkeypatch, status, expected):
     assert cli.main(["--source", "uni-web"]) == expected
 
 
-@pytest.mark.parametrize("error", [ErrorCode.LOGIN_FAILED, ErrorCode.PASSWORD_EXPIRED])
-def test_abort_exit_1_with_error_code(root, monkeypatch, error):
+@pytest.mark.parametrize("error, expected", [(ErrorCode.LOGIN_FAILED, 1), (ErrorCode.PASSWORD_EXPIRED, 3),
+                                             (ErrorCode.LOGIN_REFUSED, 3)])
+def test_abort_exit_with_error_code(root, monkeypatch, error, expected):
+    """D35; plan scheduler §5.2 (SCH12, D194): a refused login or an expired password ends with 3."""
     def aborts(environment):
         environment.context.abort(error)
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, aborts)
-    assert cli.main(["--source", "uni-web"]) == 1
+    assert cli.main(["--source", "uni-web"]) == expected
     assert any(z.get("error") == error for z in _log(root))
+    state = json.loads((root / "state" / "state.json").read_text())
+    assert state["runs"][-1]["exit_code"] == expected
+    assert [z["value"] for z in _log(root) if z.get("step") == "run_end"] == [expected]
+
+
+def test_help_names_exit_3_sch12():
+    assert "3  login refused" in cli.EPILOG
 
 
 @pytest.mark.parametrize("name", ["data", "logs", "state", "config"])

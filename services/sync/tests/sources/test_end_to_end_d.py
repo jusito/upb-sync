@@ -123,3 +123,21 @@ def test_metric_names_ec12(tmp_path, testserver, paul_mock, source, prefixes):
     assert all(any(m.startswith(p) for m in metrics) for p in prefixes)
     assert not any(m.startswith(('paul_pruefungen', 'paul_sitzungen', 'uniweb_zeilen')) for m in metrics)
     assert (Subsource.PANDA_MONTH_VIEW, Subsource.PAUL_EXAMS) == ('panda-month-view', 'paul-exams')
+
+
+def test_panda_refusal_ends_with_3_without_paul_login_sch12(tmp_path,testserver,paul_mock):
+    """SCH12 (plan scheduler §5.2): PANDA refuses at P2; PAUL sends no A1-A3; Uni-Web halts like after every abort
+    (D35); exit 3, recorded in runs."""
+    from helpers.panda_routes import PandaRoutes,PANDA
+    from helpers.testserver import Route
+    routes=PandaRoutes(testserver)
+    routes.login_reply=Route(status=303,header={'Location':PANDA+'/login/index.php?loginredirect=1'})
+    r,root,_=cli_run(tmp_path,testserver,None)
+    assert r.returncode==3, r.stderr
+    assert b'error=login_refused' in r.stderr
+    hosts=[a.host for a in testserver.requests]
+    assert hosts==['panda.uni-paderborn.de']*2
+    state=json.loads((root/'state'/'state.json').read_text())
+    assert state['runs'][-1]['exit_code']==3
+    logs=[json.loads(z) for p in (root/'logs').glob('*.log') for z in p.read_text().splitlines()]
+    assert [z['value'] for z in logs if z.get('step')=='run_end']==[3]

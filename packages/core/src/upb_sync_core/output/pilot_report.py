@@ -215,7 +215,7 @@ def evaluate(path: Path | None, *, source: str, course: int | None = None, run: 
                             raise ValueError
                         states.append({'open': z['value'], 'discarded': z['count'], 'service': z['comparison']})
                     if z.get('step') == 'run_end':
-                        if z.get('metric') != 'exit_code' or type(z.get('value')) is not int or z['value'] not in (0,1,2,4,130,143):
+                        if z.get('metric') != 'exit_code' or type(z.get('value')) is not int or z['value'] not in (0,1,2,3,4,130,143):
                             raise ValueError
                         finish = z
                 except (ValueError, TypeError, KeyError, OverflowError):
