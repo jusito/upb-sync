@@ -321,3 +321,61 @@ def test_state_lock_loses_no_change_under_concurrency(root, monkeypatch):
         t.join()
     assert sorted(results) == [1, 2]
     assert state(root)["next_seq"] == 3
+
+
+# Codex code review round 1, SCI-R1: a signal while waiting for the state lock ends like any other signal, never as an
+# internal error; an interrupted result save keeps the reservation.
+
+def _sigterm_soon():
+    timer = threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM))
+    timer.start()
+    return timer
+
+
+class _HoldStateAtSpawn(World):
+    """The state lock is taken by someone else while the child runs; SIGTERM arrives during the result save."""
+
+    def spawn(self, args, env):
+        child = super().spawn(args, env)
+        self.held = lock.take(self.root, lock.SCHEDULER_STATE, wait_time=0)
+        self.timer = _sigterm_soon()
+        return child
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_signal_while_waiting_for_the_state_lock_before_the_reservation_sci_r1(root, monkeypatch, capsys, manual):
+    monkeypatch.setattr(scheduler, "LOCK_WAIT", 10)
+    world = World(root, START, [0], manual=manual)
+    with lock.take(root, lock.SCHEDULER_STATE, wait_time=0):
+        timer = _sigterm_soon()
+        code = run(world, ["--once"] if manual else [])
+        timer.join()
+    out = lines(capsys)
+    assert not any("internal_error" in line for line in out), out
+    assert world.spawned == [] and state(root) is None
+    if manual:
+        assert code == 143
+    else:
+        assert code == 0 and out[-1] == "[upb-sync][INFO] step=scheduler_stop comparison=sigterm"
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_signal_while_waiting_for_the_state_lock_at_the_result_keeps_the_reservation_sci_r1(
+        root, monkeypatch, capsys, manual):
+    monkeypatch.setattr(scheduler, "LOCK_WAIT", 10)
+    world = _HoldStateAtSpawn(root, START, [0], manual=manual)
+    try:
+        code = run(world, ["--once"] if manual else [])
+    finally:
+        world.timer.join()
+        world.held.release()
+    out = lines(capsys)
+    assert not any("internal_error" in line for line in out), out
+    assert len(world.spawned) == 1
+    st = state(root)
+    assert st == world.spawned[0]["state"]  # the reservation, unchanged: result unknown
+    assert st["applied_seq"] == 0 and st["login_not_before"] == "2026-11-09T22:00:00Z"
+    if manual:
+        assert code == 143
+    else:
+        assert code == 0 and out[-1] == "[upb-sync][INFO] step=scheduler_stop comparison=sigterm"

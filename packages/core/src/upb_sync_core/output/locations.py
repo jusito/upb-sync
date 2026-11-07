@@ -112,6 +112,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.scheduler:remove',
     'upb_sync.scheduler:reserve',
     'upb_sync.scheduler:save',
+    'upb_sync.scheduler:signal_code',
     'upb_sync.scheduler:signal_name',
     'upb_sync.scheduler:take',
     'upb_sync.scheduler:update',

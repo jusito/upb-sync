@@ -627,4 +627,16 @@ Umsetzung durch einen Subagenten im Worktree `.local/agents/worktrees/scheduler`
   - `upb-sync-scheduler` darf als einziges Modul außerhalb von `net/subprocesses.py` `subprocess` nutzen
     (Architekturtest `ALLOWED_PROCESS`); ein eigener Test erlaubt dort nur `Popen(args)` mit `START` und
     `execvp(START)`.
-- **Review-Runden:** ausstehend (unabhängiges Codereview nach D71).
+- **Integration:** `57d2097` chore(scheduler): `main` `8ba125b` (known-bugs, deletion-spec) eingebunden; Konflikte nur in
+  `docs/decisions.md` (D260, D261 vor D280–D293, Hinweis auf frei gehaltene Nummern zusammengeführt) und `docs/spec.md`
+  (Statuszeile und Exit 2 nach `main`, Scheduler-Teil nach diesem Paket); volle Suite danach 4420 passed.
+- **Review-Runden:**
+  - Runde 1 (Codex über den Root, 2026-11-07): freigabefähig mit einem Befund medium. SCI-R1: `Context.take` wirft
+    `_Stopped`, wenn beim Warten auf die Standsperre ein Signal kommt; `Context.update` fing nur `lock.Blocked`, also
+    endete der Dienst mit `internal_error location=upb_sync.scheduler:on_wait` und Exit 1 statt `scheduler_stop` und 0,
+    ein Handlauf ebenso statt mit 128 + Signal. Behoben test-first: Dienst und Handlauf fangen `_Stopped` an beiden
+    Stellen (Reservierung, Ergebnis); vor der Reservierung bleibt der Stand unverändert, beim Speichern des Ergebnisses
+    bleibt die Reservierung stehen (Ergebnis unbekannt, §5.1). Rot: 4 failed (Signal während gehaltener Standsperre vor
+    der Reservierung und beim Ergebnis, je Dienst und Handlauf); grün: 4 passed, Zeitplanertests 75 passed; volle
+    Suite 4424 passed; `check`, `check-contracts` 0, `generate_locations.py --check` sauber.
+  - Weitere Runde: ausstehend.

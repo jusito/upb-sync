@@ -105,6 +105,11 @@ class Context:
     def signal_name(self) -> str:
         return SIGNALS[self.received[0]] if self.received else "sigterm"
 
+    @property
+    def signal_code(self) -> int:
+        """Exit code of a manual run ended by a signal (128 + number, D72)."""
+        return 128 + (self.received[0] if self.received else signal.SIGTERM)
+
     def take(self, name: str, wait_time: float | None, *, on_first_wait=None):
         """A scheduler lock; `_Stopped` when a signal arrives during the wait."""
         announced = []
@@ -119,7 +124,8 @@ class Context:
                          on_wait=on_wait)
 
     def update(self, change):
-        """Read, change, write under the state lock; `change(state)` returns (new state or None, value)."""
+        """Read, change, write under the state lock; `change(state)` returns (new state or None, value). A signal
+        during the wait raises `_Stopped` before anything is read or written; the caller ends (SCI-R1)."""
         try:
             held = self.take(lock.SCHEDULER_STATE, LOCK_WAIT)
         except lock.Blocked:
@@ -321,7 +327,10 @@ def _service_run(context: Context, schedule, due: plan.Plan) -> plan.Plan:
         seen["state"] = current
         refusal, new, seq = plan.reserve(current, start, due.slot)
         return new, (refusal, seq)
-    refusal, seq = context.update(reserve)
+    try:
+        refusal, seq = context.update(reserve)
+    except _Stopped:  # signal while waiting for the state lock: nothing reserved (SCI-R1)
+        raise _End(_stop(context)) from None
     if refusal == "halted":
         raise context.halted(seen["state"]["halted"])
     if refusal == "login_blocked":  # a manual run set the block after this slot was planned (SCH-R6)
@@ -329,7 +338,10 @@ def _service_run(context: Context, schedule, due: plan.Plan) -> plan.Plan:
     code, forwarded = context.child([], "sync_run_start", "sync_run_end")
     end = context.clock()
     outcome = plan.classify(code, forwarded)
-    result = context.update(lambda current: _result(context, current, seq, outcome, code, start, due.slot, end))
+    try:
+        result = context.update(lambda current: _result(context, current, seq, outcome, code, start, due.slot, end))
+    except _Stopped:  # the reservation stays, the result is unknown (SCI-R1, §5.1)
+        raise _End(_stop(context)) from None
     if result is not None and result["halted"] is not None and not context.stop.is_set():
         raise context.halted(result["halted"])
     if result is None or result["last_run"] is None:
@@ -350,16 +362,19 @@ def _manual(context: Context, args: list[str], force: bool) -> int:
     try:
         held = _run_lock(context)
     except _Stopped:
-        return 128 + context.received[0] if context.received else 143
+        return context.signal_code
     with held:
         if context.stop.is_set():
-            return 128 + context.received[0]
+            return context.signal_code
         start = context.clock()
 
         def reserve(current):
             refusal, new, seq = plan.reserve(current, start, None, manual=True, force=force)
             return new, (refusal, seq, current)
-        refusal, seq, current = context.update(reserve)
+        try:
+            refusal, seq, current = context.update(reserve)
+        except _Stopped:  # nothing reserved (SCI-R1)
+            return context.signal_code
         if refusal is not None and not force:
             if refusal == "halted":
                 raise context.halted(current["halted"])
@@ -370,7 +385,10 @@ def _manual(context: Context, args: list[str], force: bool) -> int:
         code, forwarded = context.child(args, "manual_run_start", "manual_run_end")
         end = context.clock()
         outcome = plan.classify(code, forwarded)
-        context.update(lambda current: _result(context, current, seq, outcome, code, start, None, end, manual=True))
+        try:
+            context.update(lambda current: _result(context, current, seq, outcome, code, start, None, end, manual=True))
+        except _Stopped:  # the reservation stays, the result is unknown (SCI-R1)
+            return context.signal_code
         return code if code >= 0 else 128 - code
 
 
