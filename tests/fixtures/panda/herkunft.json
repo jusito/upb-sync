@@ -153,5 +153,10 @@
   "quelle": "Moodle 4.5 mod/forum/view.php eines allgemeinen Forums (body forumtype-general, mod/forum/templates/discussion_list.mustache), synthetisch zu ajax/state_abdeckung.json; Thema und Namen erfunden (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
+ },
+ "html/book_print.html": {
+  "quelle": "Moodle 4.5 mod/book/tool/print/templates/print_book.mustache, renderer.php Z. 185–206, Layout embedded (theme/boost/templates/embedded.mustache, ohne #region-main), Body id page-mod-book-print (Seitentyp nach index.php Z. 55, lib/pagelib.php Z. 2028–2036); Kopf mit synthetischem Namen Erika Druckerin und Druckdatum als Spürwert; Kapitel und Dateien erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

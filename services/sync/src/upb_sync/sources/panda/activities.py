@@ -118,6 +118,17 @@ def _without_controls(node) -> str:
     return copy.find().decode_contents()
 
 
+def _book(session, activity, course, dir, skips):
+    """Plan moodle-coverage §5.4 (D243): the print view of the whole book, only its chapters in order; never the head
+    with the name of the person printing and the date, the table of contents or the description."""
+    soup = session.page(f'/mod/book/tool/print/index.php?id={activity.id}', 'book_print', course=course,
+                        cmid=activity.id)
+    html = ''.join(str(chapter) for chapter in soup.select('div.book_chapter'))
+    links = media_links(html, session.u, rule='P5', course=course, dir=dir, cmid=activity.id, owner=activity.name,
+                        skips=skips)
+    return ActivityPage(html, links)
+
+
 def read_activity(session, activity, course, dir, skips=None):
     u = session.u
     cmid, type = activity.id, activity.module
@@ -128,6 +139,8 @@ def read_activity(session, activity, course, dir, skips=None):
         return ActivityPage(None, unsupported=type == 'workshop')  # D244: the workshop gets the note, too
     if type not in MIRRORED:
         return unsupported(u, course, activity)
+    if type == 'book':
+        return _book(session, activity, course, dir, skips)
     if type not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)
     url = PANDA+f'/mod/{type}/view.php?id={cmid}'

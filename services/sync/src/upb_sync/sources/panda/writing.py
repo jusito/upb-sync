@@ -33,7 +33,7 @@ INSTRUCTIONS = "instructions.md"
 FEEDBACK = "feedback.md"
 GRADES = "grades.md"
 ONLINE_TEXT = "online-text.md"
-PAGE_DESCRIPTIONS = frozenset({"assign", "page", "url", "vimp"})  # else the course page text (§6.2)
+PAGE_DESCRIPTIONS = frozenset({"assign", "page", "url", "vimp", "book"})  # else the course page text (§6.2)
 # Reserved names (§5.3): taken in their parent folder before any element gets a name.
 SEMESTER_RESERVED = frozenset({"general"})
 COURSE_RESERVED = frozenset({ANNOUNCEMENTS, INSTRUCTIONS, "events.json", "events.md", "grades.md"})

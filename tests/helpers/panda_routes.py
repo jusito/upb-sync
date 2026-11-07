@@ -109,6 +109,8 @@ def coverage_course(scenario, course_page='kurs_abdeckung'):
     r.server.routes[('GET', HOST, '/course/view.php')] = course
     r.server.routes[('GET', HOST, '/course/section.php')] = section
     r.server.routes[('GET', HOST, '/mod/forum/view.php')] = forum
+    r.server.routes[('GET', HOST, '/mod/book/tool/print/index.php')] = lambda request: r.html(
+        (FIXTURES/'html/book_print.html').read_text())
     return files
 
 

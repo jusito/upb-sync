@@ -296,7 +296,7 @@ class PandaSource:
             try:
                 result = read_activity(s, a, course.id, destinations.activities[a.id], skips)
             except ELEMENT_ERRORS as exc:
-                skips.skip('activity_page', exc, a.id)
+                skips.skip('book' if a.module == 'book' else 'activity_page', exc, a.id)
                 continue
             pages[a.id] = result
             if a.module == 'quiz' and attempts_valid:

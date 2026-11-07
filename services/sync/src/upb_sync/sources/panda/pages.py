@@ -36,11 +36,12 @@ def read(unparsed, type, *, course=None, cmid=None, format=None):
     if body and body.get("id") == "page-login-index":
         raise PandaError(ErrorCode.SESSION_LOST)
     ids = {"grade": {"page-grade-report-user-index"}, "courses": {"page-my-index", "page-my-courses"},
-           "section": {f"page-course-view-section-{format}"}}
+           "section": {f"page-course-view-section-{format}"}, "book_print": {"page-mod-book-print"}}
     allowed = ids.get(type, {f"page-mod-{type}-view"})
     known = body is not None and (_COURSE_PAGE.fullmatch(body.get("id") or "") is not None if type == "course"
                                   else body.get("id") in allowed)
-    if not known or not soup.select_one("#region-main"):
+    # the print view of a book has the layout `embedded` without `#region-main` (plan moodle-coverage §5.4, D243)
+    if not known or not soup.select_one("div.book" if type == "book_print" else "#region-main"):
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     classes = body.get("class", [])
     if course is not None and f"course-{course}" not in classes:

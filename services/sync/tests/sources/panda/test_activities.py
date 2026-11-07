@@ -169,3 +169,49 @@ def test_reply_200_is_unknown_mc15(panda, net, module_name, html):
         read_activity(s, Activity(cmid, 'Aktivität', module_name, 970001, 1), course, u.storage.root/'data/x')
     assert e.value.error == ErrorCode.PAGE_UNRECOGNIZED
     assert not any(q.path.startswith('/pluginfile.php/') for q in net.server.requests)
+
+
+# Plan moodle-coverage §5.4 (D243, MC16): a book through its print view, only the chapters.
+
+def _book(panda, html=None):
+    u, r = panda
+    s = Session(u)
+    s.login()
+    u.context.assign_cm(9900406, 980013, 'book')
+    u.context.set_role(980013, 'student')
+    r.get('/mod/book/tool/print/index.php', html if html is not None else (FIXTURES/'html/book_print.html').read_text())
+    return u, s
+
+
+def test_book_chapters_from_the_print_view_mc16(panda, net):
+    u, s = _book(panda)
+    before = len(net.server.requests)
+    result = read_activity(s, Activity(9900406, 'Skript', 'book', 9700402, 5), 980013, u.storage.root/'data/skript')
+    assert [q.path for q in net.server.requests[before:]] == ['/mod/book/tool/print/index.php?id=9900406']
+    assert 'Das Skript beginnt hier.' in result.html and 'Ein Begriff' in result.html and 'Ein Beispiel' in result.html
+    assert 'Erika Druckerin' not in result.html and '2026' not in result.html and 'Buch drucken' not in result.html
+    assert 'Begleitendes Skript' not in result.html and 'book_toc' not in result.html
+    assert sorted(l.url.rsplit('/', 1)[1] for l in result.links) == ['daten.csv', 'schema.png']
+    assert all(l.kind == Kind.FILE and '/mod_book/chapter/' in l.url and l.cmid == 9900406 for l in result.links)
+    for link in result.links:
+        assert u.context.origins(link.url)[0].rule == 'P5'
+
+
+@pytest.mark.parametrize('html', [
+    page('book', 980013, 9900406, '<div class="book_content">Kapitel</div>'),
+    (FIXTURES/'html/book_print.html').read_text().replace('cmid-9900406', 'cmid-9900407'),
+    (FIXTURES/'html/book_print.html').read_text().replace('class="book p-4"', 'class="buch"'),
+], ids=['view_page', 'foreign_cm', 'unknown_form'])
+def test_unknown_print_view_mc16(panda, net, html):
+    u, s = _book(panda, html)
+    with pytest.raises(PandaError) as e:
+        read_activity(s, Activity(9900406, 'Skript', 'book', 9700402, 5), 980013, u.storage.root/'data/skript')
+    assert e.value.error == ErrorCode.PAGE_UNRECOGNIZED
+
+
+def test_empty_book_mc16(panda, net):
+    html = (FIXTURES/'html/book_print.html').read_text()
+    html = html[:html.index('<div class="book_chapter')] + '</div>\n</section></div>\n</body></html>\n'
+    u, s = _book(panda, html)
+    result = read_activity(s, Activity(9900406, 'Skript', 'book', 9700402, 5), 980013, u.storage.root/'data/skript')
+    assert result.html == '' and result.links == ()

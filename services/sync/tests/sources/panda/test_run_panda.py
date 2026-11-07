@@ -2398,3 +2398,31 @@ def test_news_forum_unchanged_mc18(panda, net):
     assert exit_code(PandaSource(now=NOW).sync(u)) == 0
     assert len(load(u.storage).manifest['announcements']) == 1
     assert not [z for z in net.log_lines() if z.get('step') == 'activity_unsupported']
+
+
+def test_book_from_the_print_view_mc16(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = (folder(u, 'activities', 9900406) / 'instructions.md').read_text()
+    assert text.startswith('# Skript\n\nBuch · ')
+    assert '## Beschreibung' in text and 'Das Skript beginnt hier.' in text and '1.1. Begriffe' in text
+    assert '## Hinweis' not in text
+    files = [p for p in (u.storage.root / 'data').rglob('*') if p.is_file()]
+    files += [p for p in (u.storage.root / 'state').rglob('*') if p.is_file()]
+    assert not any('Erika Druckerin' in p.read_text(errors='replace') or 'November 2026, 09:41' in p.read_text(errors='replace')
+                   for p in files)
+    assert {l.url.rsplit('/', 1)[1] for l in _media(calls) if l.cmid == 9900406} == {'schema.png', 'daten.csv'}
+    assert all(l.dir == folder(u, 'activities', 9900406) for l in _media(calls) if l.cmid == 9900406)
+    assert not _requested(net, '/mod/book/view.php')
+    assert _requested(net, '/mod/book/') == ['/mod/book/tool/print/index.php?id=9900406']
+
+
+def test_unknown_print_view_skips_only_the_book_mc16(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    r.server.routes[('GET', HOST, '/mod/book/tool/print/index.php')] = lambda request: r.html(
+        page('book', 980013, 9900406, '<p>Druckwerkzeug abgeschaltet</p>'))
+    result = PandaSource(now=NOW).sync(u)
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.PAGE_UNRECOGNIZED
+    (z,) = _element_skips(net, 980013)
+    assert (z['comparison'], z['ids']) == ('book', [980013, 9900406])
+    assert '9900406' in load(u.storage).manifest['activities']
