@@ -224,6 +224,7 @@ class UniWebSource:
             except NET_ERROR:payload.append(None)
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         plan=prepare_uni_web(environment,UniWebRaw(*payload),now=now)
+        self.events_plan=plan  # for the deletion phase (plan deletion §3.5)
         areas=write_uni_web(environment,plan,state,complete=plan.complete)
         state_module.save(environment.storage,state)
         return areas

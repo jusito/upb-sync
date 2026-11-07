@@ -12,9 +12,10 @@ deletions again and a missing file counts as deleted.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 
 from upb_sync_core import health
 from upb_sync_core.output.errors import ErrorCode
@@ -22,6 +23,12 @@ from upb_sync_core.run import Area, AreaStatus
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
+from upb_sync_core.events import panda as events_panda
+from upb_sync_core.events.merge import candidates as event_candidates
+from upb_sync_core.events.model import Subsource
+from upb_sync_core.events.store import read as read_store
+from upb_sync.sources import paul as paul_source
+from upb_sync.sources import uni_web as uni_web_source
 
 INSTRUCTIONS = "instructions.md"
 FEEDBACK = "feedback.md"
@@ -50,12 +57,15 @@ class Readings:
     """What the sources of a run read, collected by the CLI after every source has written."""
 
     courses: dict[int, CourseReading] = field(default_factory=dict)
+    events: list = field(default_factory=list)  # (source name, events plan) in the order the sources wrote
 
     @classmethod
     def of(cls, sources) -> "Readings":
         readings = cls()
         for source in sources:
             readings.courses.update(getattr(source, "readings", {}))
+            if getattr(source, "events_plan", None) is not None:
+                readings.events.append((source.name, source.events_plan))
         return readings
 
 
@@ -312,6 +322,96 @@ def _course_areas(phase: _Phase, reading: CourseReading, course_path: str) -> li
     return result
 
 
+# Events (plan §3.5): one area `events:<store>` per store, released per store and candidate
+
+_RESOLVE = {"panda": lambda plan, delete: events_panda.resolve_panda(plan, delete)[0],
+            "paul": uni_web_source.resolve_sources, "uni-web": uni_web_source.resolve_sources}
+_WRITE = {"panda": events_panda.write_panda, "paul": paul_source.write_paul, "uni-web": uni_web_source.write_uni_web}
+_PANDA_AREAS = {"panda:events-ics": Subsource.PANDA_ICS, "panda:events-month-view": Subsource.PANDA_MONTH_VIEW}
+
+
+def _released(name, plan, areas) -> frozenset:
+    """Subsources of a source whose areas are complete in this run (after H4); nothing after a failed write."""
+    mine = [a for a in areas if a.name == name or a.name.startswith(name + ":") or a.name.startswith("rules")]
+    if any(a.error is ErrorCode.REQUEST_FAILURE_RATE or a.name in (f"{name}:write", "panda:events-write")
+           for a in mine if a.status is AreaStatus.INCOMPLETE):
+        return frozenset()
+    sources = _PANDA_AREAS if name == "panda" else plan.area_sources
+    incomplete = {sources[a.name] for a in mine if a.name in sources and a.status is not AreaStatus.COMPLETE}
+    return frozenset(plan.complete - incomplete)
+
+
+def _current(storage, plan):
+    """The plan with every store as it is on disk now: the sources of this run wrote before."""
+    files = {key: replace(d, inventory=read_store(storage, key, d.path)) for key, d in plan.files.items()}
+    return replace(plan, files=files)
+
+
+def _event_ids(key: str) -> str:
+    return key.split(":", 2)[2]
+
+
+def _store_ids(store: str):
+    return [int(store.removeprefix("course-"))] if store.startswith("course-") else []
+
+
+def _event_areas(phase: _Phase, readings: Readings, areas) -> tuple[list[_Area], list]:
+    """The areas of every store of this run's plans with candidates, metrics and local inventory."""
+    stores, jobs = {}, []
+    for name, plan in readings.events:
+        released = _released(name, plan, areas)
+        jobs.append((name, plan, released))
+        if not released:
+            continue
+        current = _current(phase.storage, plan)
+        resolution = _RESOLVE[name](current, released)
+        found = event_candidates(current, resolution)
+        for store, r in resolution.items():
+            entry = stores.setdefault(store, {"candidates": set(), "metrics": {}, "source": name})
+            entry["candidates"] |= {f"event:{store}:{i}" for i in found[store]}
+            entry["local"] = len(current.files[store].inventory.events)
+            for sub in sorted(released & set(current.files[store].coverage)):
+                entry["metrics"][f"{sub.value}:events"] = sum(sub in t.subsources for t in r.final)
+    result = []
+    for store, entry in sorted(stores.items()):
+        if not entry["metrics"]:
+            continue
+        noop = lambda: True  # noqa: E731 - events go in one write per source (`_write_events`)
+        result.append(_Area(f"events:{store}", _store_ids(store), "panda" if store.startswith("course-") else None,
+                            entry["metrics"], {"event": entry["local"]},
+                            {k: noop for k in sorted(entry["candidates"])}))
+    return result, jobs
+
+
+def _write_events(phase: _Phase, event_areas: list[_Area], jobs) -> list[Area]:
+    """The second write of every source with the released IDs per store; what really left the store counts as
+    deleted, everything else of `execute` as failed (it stays deferred when it was confirmed)."""
+    executable = {a.name.removeprefix("events:"): frozenset(_event_ids(k) for k in a.verdict.execute)
+                  for a in event_areas}
+    before = {}
+    environment = SimpleNamespace(storage=phase.storage, register=phase.storage._register, log=phase.log)
+    problems = []
+    for name, plan, released in jobs:
+        if not released:
+            continue
+        current = _current(phase.storage, plan)
+        for key, d in current.files.items():
+            before.setdefault(key, {t.id for t in d.inventory.events})
+        own = {k: executable.get(k, frozenset()) for k, d in current.files.items() if d.inventory.status != "locked"}
+        written = _WRITE[name](environment, current, phase.state, complete=released, delete=released, executable=own)
+        problems += [a for a in written if a.status is AreaStatus.INCOMPLETE and a.name.endswith("write")]
+    for area in event_areas:
+        store = area.name.removeprefix("events:")
+        path = next(d.path for _, plan, _ in jobs for k, d in plan.files.items() if k == store)
+        after = {t.id for t in read_store(phase.storage, store, path).events}
+        for key in area.verdict.execute:
+            if _event_ids(key) in before.get(store, set()) - after:
+                area.done["events"] += 1
+            else:
+                area.failed.add(key)
+    return problems
+
+
 # Decision, execution and logs
 
 _ORDER = {"announcement": 0, "file": 1, "activity": 2, "section": 3, "event": 4, "course": 5, "semester": 6}
@@ -390,11 +490,14 @@ def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now:
         for area in _course_areas(phase, reading, entry["path"]):
             if status_of.get(area.name) is AreaStatus.COMPLETE:
                 decided.append(area)
-    for area in decided:
+    event_areas, jobs = _event_areas(phase, readings, areas)
+    for area in [*decided, *event_areas]:
         _decide(phase, area, scope)
         area.rule_before = state.deferred.get(area.name, {}).get("rule")
     for area in decided:
         _execute(phase, area)
+    problems = _write_events(phase, event_areas, jobs)
+    decided += event_areas
     deferred, failed = set(), set()
     for area in decided:
         if _remember(phase, area):
@@ -418,6 +521,8 @@ def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now:
             a = Area(a.name, AreaStatus.DEFERRED, ErrorCode.DELETION_DEFERRED)
         result.append(a)
     known = {a.name for a in areas}
-    result += [Area(n, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR) for n in sorted(failed - known)]
+    result += problems
+    result += [Area(n, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR) for n in sorted(failed - known)
+               if not n.startswith("events:")]
     result += [Area(n, AreaStatus.DEFERRED, ErrorCode.DELETION_DEFERRED) for n in sorted(deferred - known - failed)]
     return result

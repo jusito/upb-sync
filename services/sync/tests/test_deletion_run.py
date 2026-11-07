@@ -633,3 +633,78 @@ def test_older_version_goes_and_the_new_one_takes_its_name_del9(media_course, te
         assert entry.get("file") is True and (root / entry["path"]).stat().st_ino == inode and not folder.exists()
     assert all(r.endswith("x.pdf") for r in course.file_requests(start))  # at most a revalidation
     assert [f for f in state.files if "~" in f.local_path] == []
+
+
+# DEL10: events per store and candidate (plan §3.5)
+
+def _month_events(course, ids):
+    from datetime import UTC, datetime
+    from events.test_end_to_end import moodle_event
+
+    return [moodle_event(id=i, course=course, cmid=9900000 + i % 1000,
+                         time=datetime(2026, 10, 5 + i % 20, 10, tzinfo=UTC)) for i in ids]
+
+
+def _panda_events(world, delivered):
+    """The PANDA source of one run for events only: prepare and write without release, as `PandaSource.sync`."""
+    from types import SimpleNamespace
+    from upb_sync_core.events.panda import PandaDestinations, PandaEventsRaw, prepare_panda, write_panda
+    from events.test_panda import NOW as EVENTS_NOW
+
+    u = SimpleNamespace(storage=world.storage, register=world.register, log=world.log)
+    targets = PandaDestinations({c: world.root / f"data/WS2026-27/K{c}" for c in (980001, 980002)}, {})
+    months = {(2026, 10): {"weeks": [{"days": [{"events": [e for c, ids in delivered.items()
+                                                            for e in _month_events(c, ids)]}]}]}}
+    raw = PandaEventsRaw(b"BEGIN:VCALENDAR\nEND:VCALENDAR", EVENTS_NOW, months, EVENTS_NOW, ())
+    plan = prepare_panda(u, raw, targets, now=EVENTS_NOW)
+    state = status.load(world.storage)
+    areas = write_panda(u, plan, state, complete=plan.complete, delete=frozenset())
+    status.save(world.storage, state)
+    source = SimpleNamespace(name="panda", readings={}, events_plan=plan)
+    return deletion.run(world.storage, world.log, list(areas), Readings.of([source]), "full", now=NOW)
+
+
+def _store(world, course):
+    from upb_sync_core.events.store import read
+
+    return {t.id for t in read(world.storage, f"course-{course}", world.root / f"data/WS2026-27/K{course}/events.json")
+            .events}
+
+
+def _ids(*letters, base=9000000):
+    return [base + ord(x) - ord("A") + 1 for x in letters]
+
+
+def test_mixed_case_deferred_events_confirm_new_ones_deferred_again_ds_r6_del10(world):
+    eight = _ids(*"ABCDEFGH")
+    assert exit_code(_panda_events(world, {980001: eight})) == 0  # first run: baselines only
+    areas = _panda_events(world, {980001: _ids(*"FGH")})
+    assert exit_code(areas) == 2 and _store(world, 980001) == {f"panda:event:{i}" for i in eight}
+    deferred = status.load(world.storage).deferred["events:course-980001"]
+    assert deferred["rule"] == "h2" and deferred["candidates"] == sorted(
+        f"event:course-980001:panda:event:{i}" for i in _ids(*"ABCDE"))
+    areas = _panda_events(world, {980001: _ids(*"ABH")})  # C–G missing
+    assert exit_code(areas) == 2
+    assert _store(world, 980001) == {f"panda:event:{i}" for i in _ids(*"ABFGH")}
+    deferred = status.load(world.storage).deferred["events:course-980001"]
+    assert deferred["candidates"] == sorted(f"event:course-980001:panda:event:{i}" for i in _ids(*"FG"))
+    (line,) = [z for z in world.steps("deleted") if z["comparison"] == "events"]
+    assert (line["count"], line["ids"], line["source"]) == (3, [980001], "panda")
+
+
+def test_two_stores_of_one_subsource_are_decided_apart_ds_r6_del10(world):
+    eight = _ids(*"ABCDEFGH")
+    other = _ids(*"ABCDEFGH", base=9000100)
+    _panda_events(world, {980001: eight, 980002: other})
+    areas = _panda_events(world, {980001: _ids(*"FGH"), 980002: other[1:]})
+    assert exit_code(areas) == 2
+    assert _store(world, 980001) == {f"panda:event:{i}" for i in eight}
+    assert _store(world, 980002) == {f"panda:event:{i}" for i in other[1:]}
+    assert set(status.load(world.storage).deferred) == {"events:course-980001"}
+
+
+def test_a_small_removal_is_executed_at_once_del10(world):
+    eight = _ids(*"ABCDEFGH")
+    _panda_events(world, {980001: eight})
+    _panda_events(world, {980001: eight[:7]})  # one missing, small: deleted
+    assert _store(world, 980001) == {f"panda:event:{i}" for i in eight[:7]}

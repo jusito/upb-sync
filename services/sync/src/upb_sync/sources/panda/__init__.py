@@ -66,6 +66,7 @@ class PandaSource:
         self.confirmed_files = {}
         self.pending_files = {}
         self.readings = {}  # course ID → CourseReading (plan deletion §3.3)
+        self.events_plan = None  # the events plan of this run, for the deletion phase (plan deletion §3.5)
         self._course_dirs = {}
         self._texts = {}
 
@@ -76,6 +77,7 @@ class PandaSource:
         self.confirmed_files = {}
         self.pending_files = {}
         self.readings = {}
+        self.events_plan = None
         self._texts = {}
         self._unparsed = {}
         try:
@@ -142,6 +144,7 @@ class PandaSource:
             plan = replace(plan, fetches={k:v for k,v in plan.fetches.items() if k != 'panda-month-view'})
         current = status.load(u.storage)
         current.courses.update(state.courses)
+        self.events_plan = plan
         areas.extend(events.write_panda(u, plan, current, complete=plan.complete, delete=frozenset()))
         self._activity_texts(u, current, destinations)
         status.save(u.storage, current)
