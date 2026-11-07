@@ -613,11 +613,11 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
 
   | Art | verschwunden, wenn … | es entfallen |
   |---|---|---|
-  | Datei (Download, Video, Datei aus Text, Anhang, Review-Datei, eigene Abgabe) | ein Ziel aus `state.files`, Teilen oder Kopien offener Kodieraufträge, das kein Link des vollständig gelesenen Kurses bestätigt, neu lädt, als Teil fortsetzt oder als Auftrag erzeugt bzw. bestätigt; ein offener Teil oder Auftrag allein schützt nicht | Datei (falls vorhanden), Eintrag, Teile und Auftragskopien mit diesem Ziel |
+  | Datei (Download, Video, Datei aus Text, Anhang, Review-Datei, eigene Abgabe) | ein Ziel aus `state.files`, Teilen oder Empfängern offener Kodieraufträge, das kein Link des vollständig gelesenen Kurses bestätigt, neu lädt, als Teil fortsetzt oder als Auftrag erzeugt bzw. bestätigt; ein offener Teil oder Auftrag allein schützt nicht | Datei (falls vorhanden), Eintrag, Teil eines unfertigen Downloads; bei einem Kodierauftrag nur dieser Empfänger (Hauptziel oder Kopie), ein verbleibender Empfänger wird Hauptziel, Rohdateien erst, wenn kein Empfänger bleibt |
   | Aktivität | `get_state` des vollständig gelesenen Kurses sie nicht mehr nennt | eigener Inhalt von Ordner bzw. flacher Datei, Eintrag; `review-<k>.md`, `review-<k>/` und `feedback.md` bleiben samt Eintrag bis zur Kurslöschung (D40) |
   | Abschnitt, Unterabschnitt | `get_state` ihn nicht mehr nennt | Eintrag; Ordner, wenn leer |
   | Ankündigung | das vollständig gelesene Nachrichtenforum sie nicht mehr zeigt | `.md`, Anhangordner, Eintrag |
-  | Termin | §5.3 (Intervall vollständig gelesen, keine Teilquelle liefert ihn) und die Teilquelle ist freigegeben | Termin im Bestand und in `events.json`/`timetable.json` |
+  | Termin | §5.3 (Intervall vollständig gelesen, keine Teilquelle liefert ihn), die Teilquelle ist vollständig gelesen, und der Schutz des Bestands gibt genau diesen Termin frei (bestätigt oder neu freigegeben); Ersetzungen einer ID durch eine andere desselben Termins sind keine Löschung | Termin im Bestand und in `events.json`/`timetable.json` |
   | Kurs | §5.4 Zeile 6, Kursliste vollständig und mit Basis (D287); `inprogress` und Semester nur aus der Kursliste dieses Laufs; einen nicht mehr gelisteten Kurs schützen nur `unassigned/` und die zuletzt festgestellte Rolle lehrend oder unklar | eigener Inhalt des Kursordners samt D40-Inhalt, alle Einträge des Kurses in Manifest und `state/`, Bestand `course-<id>` |
   | allgemeiner Teil eines Semesters | Semester vor dem Fenster und kein Kursordner dieses Semesters mehr (D288) | `data/<sem>/general/`, Bestände `general-<sem>` und `timetable-<sem>`; `data/<sem>/`, wenn leer |
 
@@ -639,7 +639,8 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
 - **Erstlauf (D286):** Ein Bereich ohne Basis löscht nichts und setzt nur die Basis; das gilt auch für die Kursliste.
   Nach dem Umstieg oder einem State-Verlust löscht also der erste Gesamtlauf nichts, auch nicht wegen des Fensters; der
   zweite löscht oder stellt zurück, der dritte bestätigt.
-- **Abbruch und Fehler (D290):** Erst wird gelöscht, dann speichert ein State-Speichern das Vergessen. Nach einem Kill
+- **Abbruch und Fehler (D290):** Erst wird gelöscht, dann speichert ein State-Speichern das Vergessen; Rohdateien
+  unter `state/parts/` entfallen erst danach (Reste nach einem Kill räumt der nächste Start auf). Nach einem Kill
   leitet der nächste Gesamtlauf dieselben Löschungen neu ab; eine fehlende Datei gilt als gelöscht. Jede Löschung ist
   unabhängig; vergessen wird nur, was gelang. `OSError` beim Löschen: Datei und Eintrag bleiben samt der Einträge, die
   sie halten (Element, Abschnitt, Kurs in Manifest und `state.courses`), `os_error` mit `step=delete`, Bereich

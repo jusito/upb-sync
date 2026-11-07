@@ -50,7 +50,7 @@ Abnahmekriterien der Spec-Phase:
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher 1: ein deutscher Platzhalter für die
   Kennzahl, auf `<area>:<metric>` geändert); `tests/test_contract_docs.py`, `tests/test_english_contracts.py`,
-  `tests/test_repository_layout.py` 26 passed. Nach Runde 1 ebenso (sauber, je 0 Befunde, 26 passed).
+  `tests/test_repository_layout.py` 26 passed. Nach Runde 1 und nach Runde 2 ebenso (sauber, je 0 Befunde, 26 passed).
 - **Review-Runden:**
   - Runde 1 (Codex über den Root, 2026-11-07, auf Commit 7be82b9): nicht freigabefähig, 2 high, 3 medium. Eingearbeitet:
     - DS-R1 (high) Die Bestätigung merkte nur den Bereich; der nächste Gesamtlauf hätte neue Kandidaten ungeprüft
@@ -72,3 +72,19 @@ Abnahmekriterien der Spec-Phase:
       setzt im ersten Gesamtlauf nur ihre Basis; Fensterlöschungen frühestens im zweiten, nach Zurückstellung im
       dritten. D286 (1), (4), spec §5.6, Plan §4.4, DEL14, DEL16, §14 (Harness, L-DEL1 bis L-DEL4).
     - Zusätzlich: Antworten auf F-DEL1 und F-DEL2 eingetragen (D293, D281, spec §5.6, Plan §1, §13, §15).
+  - Integration: `main` a4595b9 (known-bugs, u. a. Aufräumen unreferenzierter Rohdateien zu Beginn des Syncs) per Merge
+    in den Branch (Merge-Commit f14af59), ohne Konflikt.
+  - Runde 2 (Codex über den Root, 2026-11-07, auf Commit e3b0aa3): DS-R1 bis DS-R5 behoben; 2 neue high. Eingearbeitet:
+    - DS-R6 (high) Die Terminlöschung kannte nur Teilquellen; `merge` hätte alle fehlenden Termine der freigegebenen
+      Abdeckung gelöscht und bestätigte nicht von neuen Kandidaten getrennt (A–E zurückgestellt, C–G fehlen: C–E
+      bestätigt, F–G zurückzustellen). Jetzt je Terminbestand ein Bereich `events:<bestand>`; Kandidaten aus einem
+      Probelauf von `merge`; `merge` erhält `executable` (löschbare IDs je Bestand) zusätzlich zu Abdeckung und
+      Teilquelle, die notwendige Bedingungen bleiben; Ersetzungen sind keine Kandidaten. D282 (7), spec §5.6, Plan §3.5,
+      §4.1, §12 Schritt 6, DEL10 (Mischfall, zwei Bestände derselben Teilquelle, Ersetzung).
+    - DS-R7 (high) Hauptziel und Kopien eines Kodierauftrags waren vermischt (`copies` hält nur Zusatzziele, Hauptziel
+      ist `parts[inputs[0]].target`, Rohdateien sind gemeinsame Eingänge). Jetzt Empfänger = Hauptziel ∪ Kopien; eine
+      verschwundene Kopie entfällt allein; verschwindet das Hauptziel, wird die erste verbleibende Kopie Hauptziel
+      (Ziel der Eingangsteile, `course`, `cmid` im selben State-Speichern); Rohdateien nur, wenn kein Empfänger bleibt,
+      und erst nach dem State-Speichern (Reste räumt die Aufräumung aus known-bugs). Am Code von `encode-videos`
+      geprüft: `_takeover` vergleicht nur `source_content_sha256` und `inputs` und liest Hauptziel und Kopien aus dem
+      aktuellen State. D282 (1), D290 (1), spec §5.6, Plan §3.3, neu §3.6, §7, DEL3, K1.

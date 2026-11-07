@@ -6,8 +6,9 @@ Grundlage: [decisions.md](../decisions.md) D30, D40, D106, D149, D154, D159, D17
 [spec.md](../spec.md) Garantie 5, §5.1, §5.3–§5.6, §6, §7.2, §7.3, §8 E21.
 
 **Reihenfolge (Nutzer 2026-11-07, wörtlich):** „andere prios bitte. Buf packet, AP G, Dauerdienst, eownload passes,
-dann moodle Abdeckung“. Die Umsetzung beginnt nach dem Bug-Paket (`fix/known-bugs`) auf dem dann aktuellen `main`.
-Code- und Zeilenangaben gelten für `main` 56490aa und sind vor Schritt 1 neu zu suchen. Überschneidungen mit scheduler
+dann moodle Abdeckung“. Das Bug-Paket ist gemergt (`main` a4595b9, u. a. Aufräumen unreferenzierter Rohdateien zu
+Beginn des Syncs); die Umsetzung beginnt auf dem dann aktuellen `main`. Code- und Zeilenangaben gelten für `main`
+56490aa, in §3.6 und §7 für a4595b9, und sind vor Schritt 1 neu zu suchen. Überschneidungen mit scheduler
 und moodle-coverage: §11.
 
 ## 1. Ziel und Abgrenzung
@@ -129,9 +130,9 @@ Fällig in einem freigegebenen Kurs:
   `encoding_jobs[].copies[].target` unter dem Kursordner (wie `_targets()`, B6), das nicht in `seen` liegt, nicht unter
   `kept` und kein D40-Inhalt einer verschwundenen Aktivität ist. Ein offener Teil oder Kodierauftrag schützt sein Ziel
   nicht; schützen kann nur ein Link dieses Laufs, der ihn erzeugt oder bestätigt (spec §5.1 „Ausstehende Videos“).
-  Fällig sind dann die Datei am Ziel (falls vorhanden), ihr Eintrag, Teile mit diesem Ziel und Kopien mit diesem Ziel;
-  ein Auftrag ohne Kopie entfällt samt Rohdateien (Weg wie D63). Der Kodierdienst übernimmt nur einen Auftrag, dessen
-  Kopie unter der Ablagesperre noch im State steht; DEL3 prüft das am Code und ergänzt die Prüfung, falls sie fehlt.
+  Fällig sind dann die Datei am Ziel (falls vorhanden) und ihr Eintrag; ein Teil, der kein Eingang eines offenen
+  Auftrags ist (unfertiger Download), entfällt mit seinem Ziel. Ein Ziel eines offenen Kodierauftrags behandelt §3.6;
+  Eingänge eines Auftrags entfallen nie über ihr Ziel.
 - Aktivität: Manifest-Eintrag des Kurses, cmid nicht in `activities`. Fällig sind ihr eigener Inhalt (Dateien mit
   Eintrag, `instructions.md`, `my-submission/` samt `online-text.md`) und, wenn sie keinen D40-Inhalt hat
   (`manifest.reviews` mit dieser cmid, `feedback.md`), ihr Eintrag und ihr Ordner (`rmdir`) bzw. ihre flache Datei.
@@ -150,13 +151,58 @@ Kein eigener Code: Die alte Fassung fehlt in `seen` und ist damit fällig. Im n�
 ohne `~<8 hex>`, `_follow` benennt die neue Fassung um (B7), und `flatten_deferred` entfällt, wenn sonst nichts im
 Ordner liegt. DEL9 prüft die Folge über zwei Läufe.
 
-### 3.5 Termine (D282 (7))
+### 3.5 Termine (D282 (7); Review-Runde 2, DS-R6)
 
-Die Quellen schreiben wie heute zuerst ohne Freigabe. Die Löschphase ruft `write_panda`, `write_paul` und
-`write_uni_web` mit demselben Plan erneut auf, jetzt mit `delete` = Teilquellen, die vollständig sind und nach §4 nicht
-zurückgestellt; nur Bestände mit Änderung werden geschrieben (`store.write` schreibt nur bei anderen Bytes). Dafür
-behalten die Quellen ihren `SourcesPlan` bis zum Laufende. Alternative bei zu großem Eingriff: `merge` direkt mit der
-Freigabe auf die Bestände anwenden; Entscheidung im Schritt 6 nach dem Rot-Test, Ergebnis im Abschluss.
+Die Quellen schreiben wie heute zuerst ohne Freigabe und behalten ihren `SourcesPlan` bis zum Laufende. In der
+Löschphase gilt je Terminbestand (`course-<id>`, `general-<sem>`, `timetable-<sem>`) als eigener Bereich
+`events:<bestand>`:
+
+1. **Lesefreigabe (notwendige Bedingung, wie bisher):** `delete` = Teilquellen, deren Bereiche in diesem Lauf
+   vollständig sind (bei `scope: full`). Abdeckung und Teilquelle entscheiden wie heute in `merge` (§5.3 der Spec),
+   welcher fehlende Termin überhaupt löschbar wäre.
+2. **Kandidaten:** je Bestand ein Probelauf von `merge` mit dieser Freigabe ohne Schreiben; `deleted_ids` ohne
+   Ersetzungen (`superseded`) ergibt die Kandidaten `event:<bestand>:<id>`.
+3. **Health je Bestand** nach §4.2: H2/H3 über die Kennzahlen der Teilquellen des Bestands, M über die Termine des
+   Bestands; ergibt `executable[<bestand>]` = bestätigte ∪ freigegebene neue Kandidaten.
+4. **Schreiben:** `write_panda`, `write_paul` und `write_uni_web` erhalten zusätzlich `executable` (Bestand → Menge
+   der Termin-IDs). `merge(inventory, new, coverage, superseded, executable=None)` erhält den neuen Parameter: Ein
+   fehlender Termin entfällt nur, wenn Abdeckung bzw. Ersetzung ihn freigeben **und** (bei `executable` ≠ `None`) seine
+   ID in `executable` steht; sonst bleibt er (`kept_ids`). `None` verhält sich wie heute (alle bestehenden Aufrufer und
+   Tests). Ersetzungen über `superseded` (eine `panda:cm:`-ID wird durch eine `panda:event:`-ID derselben Aktivität
+   und Art ersetzt, auch über Bestände in Phase 2 von `write_panda`) sind keine Kandidaten; sie gelten wie heute unter
+   der Lesefreigabe, weil sie den Termin ersetzen, nicht entfernen.
+
+Beispiel (DEL10): `course-1` hat A–E zurückgestellt; im nächsten Lauf fehlen C–G. C–E sind bestätigt und entfallen;
+F–G sind neu, H2 trifft, sie bleiben im Bestand und kommen nach `deferred["events:course-1"]`. Zwei Bestände derselben
+Teilquelle werden unabhängig entschieden. Nur Bestände mit Änderung werden geschrieben (`store.write` schreibt nur bei
+anderen Bytes).
+
+### 3.6 Empfänger eines Kodierauftrags (Review-Runde 2, DS-R7)
+
+Modell (Code `main` a4595b9): Der Schlüssel eines Auftrags ist `inputs[0]`; das **Hauptziel** ist
+`state.parts[inputs[0]].target` (`encoding_service.py` `_destination`, Z. 345–356; `download.py` `open_job`,
+Z. 244–254); `copies[]` hält nur die **zusätzlichen Ziele** mit eigenem `course`, `cmid`; die Rohdateien
+`state/parts/<inputs[i]>.part` sind gemeinsame Eingänge aller Ziele. Empfänger eines Auftrags = Hauptziel ∪ Ziele der
+Kopien. Jeder Empfänger ist ein eigener Kandidat `file:<ziel>` in seinem Kursbereich (§4.5).
+
+- **Kopie verschwindet, Hauptziel bleibt:** Die Kopie entfällt aus `copies`; eine Datei am Kopieziel (ältere
+  kodierte Fassung) samt Eintrag entfällt. Auftrag, `parts` und Rohdateien bleiben, auch wenn `copies` leer wird.
+- **Hauptziel verschwindet, ein anderer Empfänger bleibt:** Beförderung: Die erste verbleibende Kopie in der
+  Reihenfolge von `copies` wird Hauptziel. Im selben State-Speichern wird `target` jedes Eingangsteils, dessen `target`
+  das alte Hauptziel ist, auf das neue gesetzt (Schlüssel bleiben, wie bei `carry`, `manifest.py` Z. 140–152), die
+  Kopie verlässt `copies`, `course` und `cmid` des Auftrags übernehmen ihre Werte. Eine Datei am alten Hauptziel samt
+  Eintrag entfällt. `inputs` und `source_content_sha256` bleiben unverändert.
+- **Alle Empfänger verschwinden:** Auftrag und Eingangsteile entfallen im State-Speichern, die Rohdateien erst danach
+  (wie `media/encoding.py` `_remove`, Z. 58–70). Ein Kill dazwischen hinterlässt unreferenzierte Rohdateien; sie
+  entfernt die Aufräumung aus known-bugs zu Beginn des nächsten Laufs (`state.remove_unreferenced_parts`, `cli.py`
+  Z. 242–247).
+- **Kodierdienst:** Er kodiert in eine Arbeitsdatei unter `state/` ohne Bezug auf das Ziel und liest bei der
+  Übernahme unter der Ablagesperre den aktuellen Auftrag: Er prüft nur `source_content_sha256` und `inputs`
+  (`_takeover`, Z. 450–459), bestimmt das Hauptziel neu aus `parts[inputs[0]].target` und schreibt die Kopien aus dem
+  aktuellen `copies` (Z. 481–495). Eine Beförderung oder entfernte Kopie wirkt also auf eine laufende Kodierung, ohne
+  sie zu verwerfen; ein entfernter Auftrag führt zu `job_discarded` `comparison=job_changed`. Während eines Laufs kann
+  keine Übernahme stattfinden (Ablagesperre). Nach einem Kill vor dem State-Speichern kann der Dienst noch an das alte
+  Hauptziel übernehmen; der nächste Lauf findet dort eine Datei mit Eintrag, deren Quelle fehlt, und löscht sie (§7).
 
 ## 4. Health (D284–D286)
 
@@ -167,9 +213,9 @@ Freigabe auf die Bestände anwenden; Entscheidung im Schritt 6 nach dem Rot-Test
 | `panda:course-list` | `courses` (Kurse mit Studierendenrolle) | Einheiten nach §5.2 |
 | `panda:course:<id>` | `sections`, `activities`, `files` (Ziele der Links dieses Laufs) | Abschnitte, Aktivitäten, Ziele nach §3.3 (Dateien, Teile, Auftragskopien) unter dem Kursordner |
 | `panda:announcements:<id>` | `announcements` | Ankündigungen des Kurses im Manifest |
-| Termin-Teilquelle je Bestand | `<store>:<subsource>:events` | Termine dieser Teilquelle im Bestand |
-| PAUL je Monat bzw. Prüfungsliste | `sessions` bzw. `exams` | Termine im Bestand |
-| `uni-web:table` | `rows` | Termine der Teilquelle `uni-web` |
+| `events:<store>` je Terminbestand (DS-R6) | `<store>:<subsource>:events` je beitragender Teilquelle | Termine im Bestand |
+| PAUL je Monat bzw. Prüfungsliste | `sessions` bzw. `exams` (zählen für H2/H3 des Bestands, in den sie schreiben) | — (Löschung über `events:<store>`) |
+| `uni-web:table` | `rows` (wie PAUL) | — (Löschung über `events:<store>`) |
 
 Die Basis setzt nur ein Lauf mit `scope: full`, in dem der Bereich vollständig ist und nach dem im Bereich nichts
 zurückgestellt bleibt (§4.2). Schlüssel gelöschter Kurse und Semester entfallen. Schlüssel, die nicht dem Muster
@@ -284,8 +330,11 @@ im Manifest steht.
 
 ## 7. Reihenfolge, Abbruch, Fehler (D290)
 
-1. Löschen in `data/` und `state/events/`, Teile in `state/parts/`, Rohdateien verworfener Aufträge.
-2. Ein State-Speichern (atomar wie heute).
+1. Löschen in `data/` und `state/events/`.
+2. Ein State-Speichern (atomar wie heute), samt entfallener Teile, Aufträge, Kopien und Beförderungen (§3.6).
+3. Rohdateien entfallener Teile und Aufträge (`state/parts/<key>.part`) erst danach; ein Kill vor Schritt 3 lässt sie
+   unreferenziert zurück, die Aufräumung aus known-bugs entfernt sie zu Beginn des nächsten Laufs (Review-Runde 2,
+   DS-R7).
 
 Nach einem Kill zwischen 1 und 2 zeigen Einträge auf fehlende Dateien; der nächste Gesamtlauf bildet dieselben
 Löschungen neu (eine fehlende Datei zählt als gelöscht, M zählt sie als fällig und als lokal vorhanden) und speichert.
@@ -323,14 +372,14 @@ und `panda_routes.py`, `paul_mock.py`; Kalender über `dav_mock.py`. Fremde Date
 |---|---|---|---|
 | DEL1 | Nur Gesamtlauf | `services/sync/tests/test_deletion_run.py` (neu) | gleicher fälliger Bestand: `--source panda`, `--course <id>`, `--source paul` → nichts gelöscht (Baum bytegleich, mtime gleich), State bis auf `runs` gleich; ohne Auswahl → gelöscht |
 | DEL2 | Nur Eigenes | `test_deletion_run.py`, `tests/test_architecture.py` | Notiz, `.stignore`, Symlink, `.stfolder`, `*.sync-conflict-*`, fremde `.tmp-x` bleiben bytegleich, Symlink-Ziel unberührt; Ordner mit Fremdem bleibt, `deletion_skipped` `foreign_content`; eigener Pfad als Symlink → bleibt, Eintrag weg, `not_regular`; `deletion.py` ruft `Storage.delete` nie |
-| DEL3 | Datei verschwunden | `test_deletion_run.py`, `services/encode-videos/tests/test_encoding_service.py` | Datei, Eintrag, Teil, Auftragskopie weg; Auftrag ohne Kopie samt Rohdatei weg; `deleted` `comparison=file` `count`. DS-R3: Ziel nur als Teil (Download nicht fertig, keine Datei) bzw. nur als Kopie eines offenen Auftrags (kein `state.files`-Eintrag, keine Datei), Link verschwunden → Teil bzw. Kopie, Auftrag und Rohdateien weg, danach übernimmt der Kodierdienst nichts an dieses Ziel; Ziel mit offenem Auftrag, dessen Link dieser Lauf bestätigt → bleibt; Auftrag mit zwei Kopien, eine verschwunden → nur diese Kopie weg |
+| DEL3 | Datei verschwunden | `test_deletion_run.py`, `services/encode-videos/tests/test_encoding_service.py`, `test_work_file_kills.py` | Datei, Eintrag, Teil, Auftragskopie weg; Auftrag ohne Kopie samt Rohdatei weg; `deleted` `comparison=file` `count`. DS-R3: Ziel nur als Teil (Download nicht fertig, keine Datei) bzw. nur als Kopie eines offenen Auftrags (kein `state.files`-Eintrag, keine Datei), Link verschwunden → Teil bzw. Kopie, Auftrag und Rohdateien weg, danach übernimmt der Kodierdienst nichts an dieses Ziel; Ziel mit offenem Auftrag, dessen Link dieser Lauf bestätigt → bleibt; Auftrag mit zwei Kopien, eine verschwunden → nur diese Kopie weg. DS-R7 (Empfänger, gegen den Code von `encode-videos`): (1) Hauptziel A bleibt, einzige Kopie B verschwindet → `copies` leer, Auftrag, `parts` und Rohdateien bleiben, Übernahme schreibt nur A; (2) Hauptziel A verschwindet, Kopie B bleibt → `parts[inputs[0]].target` = B (auch Audio-Eingang), B nicht mehr in `copies`, `course`/`cmid` von B, Datei an A weg, Rohdateien bleiben, Übernahme schreibt nur B; (3) beide verschwinden → Auftrag und Teile im State weg, Rohdateien danach; Kill dazwischen → nächster Start entfernt sie (`part_cleanup`); je Fall mit laufender Kodierung (Ersatz-`ffmpeg` schreibt und wartet, Sync läuft, dann Übernahme) → Übernahme an die verbleibenden Empfänger ohne `job_discarded` in (1) und (2), `job_changed` in (3); Übernahme nach dem State-Speichern → kein Schreiben an ein entfallenes Ziel; Kill des Syncs vor dem State-Speichern, Übernahme an A, nächster Lauf → A wieder gelöscht |
 | DEL4 | Teilbestände bleiben | `test_deletion_run.py` | Aufgabe nach Bewertung (A1) → `my-submission/` bytegleich; Review ohne Änderung → `review-<k>/` bleibt; Forum unvollständig → `announcements/` bleibt, Rest des Kurses gelöscht |
 | DEL5 | Aktivität, Abschnitt | `test_deletion_run.py` | verschwundene Aktivität (Ordner und flach) → weg samt Eintrag; Abschnitt leer → `rmdir`; mit D40-Inhalt → `review-1.md`, `review-1/`, `feedback.md` und Eintrag bleiben, Rest weg; Kurs danach gelöscht → alles weg |
 | DEL6 | Ankündigung | `test_deletion_run.py` | entfernte Ankündigung → `.md`, Anhänge, Ordner, Eintrag weg; übersprungenes Forum (D234) → nichts |
 | DEL7 | Verträglich mit D151, D156 | `sources/panda/test_writing.py`, `test_review_media_kills.py` | bestehende Fälle grün; kein Doppel-Löschen, keine Fehlzeile |
 | DEL8 | Unvollständig hält nur sich | `test_deletion_run.py` | Kurs A mit übersprungenem Element (D234) bzw. Download-Fehler, Kurs B vollständig → A unverändert, B gelöscht; Exit 1 |
 | DEL9 | Ältere Fassung | `test_deletion_run.py`, `sources/panda/test_placement_kills.py` | Lauf 1: `x.pdf` alt, `x~<8 hex>.pdf` neu; Lauf 2: alt weg; Lauf 3: neu heißt `x.pdf`, kein P7, flache Aktivität eingeklappt; Kürzungs-`~` bleibt |
-| DEL10 | Termine | `packages/core/tests/events/test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt |
+| DEL10 | Termine | `packages/core/tests/events/test_merge.py`, `test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py`, `test_deletion_run.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt. DS-R6: `merge` mit `executable=None` = heutiges Verhalten (bestehende Fälle grün); ID in `executable`, aber nicht abgedeckt → bleibt; abgedeckt, aber nicht in `executable` → bleibt; Mischfall A–E zurückgestellt, dann C–G fehlend → C–E gelöscht, F–G bleiben und zurückgestellt, A–B nicht mehr zurückgestellt; zwei Bestände derselben Teilquelle (`course-1`, `course-2`, beide `panda-ics`) → einer zurückgestellt, der andere gelöscht; Ersetzung `panda:cm:` → `panda:event:` (auch über Bestände) geschieht trotz zurückgestellter Kandidaten im Bestand |
 | DEL11 | Health rein | `packages/core/tests/test_health.py` (neu) | Tabelle für H3, H2 (Grenze 50 %/3: 6→3 ja, 5→3 nein, 4→2 nein), M (Grenze), `first`, `confirm`, `partial`; Reihenfolge der `comparison` |
 | DEL12 | Zurückstellen und bestätigen | `test_deletion_run.py`, `packages/core/tests/test_health.py` | Einbruch → Exit 2, nichts gelöscht, `deferred` mit genau den Kandidaten, Basis gleich; Folgelauf gleicher Stand → gelöscht, `deletion_confirmed`; Folgelauf mit erholtem Stand → nichts gelöscht, Zurückstellung weg; Folgelauf mit Bereich unvollständig → bleibt zurückgestellt; Pilot bestätigt nie. DS-R1, wechselnde Kandidaten bei gleicher Zahl: Lauf 1 vermisst A–E von 8 → zurückgestellt; Lauf 2 hat A–E, vermisst F–J → nichts gelöscht, `deferred` = F–J (`mass`); Lauf 3 vermisst F–J → gelöscht. Teilüberdeckung: zurückgestellt A–E, Lauf 2 vermisst C–G → C–E bestätigt und gelöscht, F–G neu gegen M geprüft |
 | DEL13 | H4 | `packages/core/tests/net/test_context.py`, `test_deletion_run.py` | 2 von 10 gescheitert (< 3) → nichts; 3 von 20 (15 %) → alle Bereiche der Quelle `request_failure_rate`, nichts gelöscht; 3 von 40 → nichts; Policy-Ablehnungen zählen nicht; 404 zählt nicht |
@@ -355,7 +404,7 @@ eigene Datei in `data/` ist vollständig alt oder fehlt, nie halb; kein fremder 
 
 | Bereich | Operationen |
 |---|---|
-| K1 Datei verschwunden | `unlink` Datei, `unlink` Teil, `unlink` Rohdatei, State-Speichern |
+| K1 Datei verschwunden | `unlink` Datei, State-Speichern, danach `unlink` Rohdatei; Auftragsfälle (1)–(3) aus DEL3 (Kopie weg, Beförderung, alle weg) |
 | K2 Aktivität ohne und mit D40-Inhalt, flach und Ordner | `unlink` je Datei, `rmdir` `my-submission/`, `rmdir` Ordner, State-Speichern |
 | K3 Abschnitt und Unterabschnitt | `rmdir` von unten, State-Speichern |
 | K4 Ankündigung | `unlink` `.md`, Anhänge, `rmdir`, State-Speichern |
@@ -391,7 +440,7 @@ Dazu echter SIGKILL in drei Phasen (nach dem ersten `unlink` eines Kurses, vor d
 | 3 | `feat(net): mark a source incomplete above the request failure rate` (§4.3; DEL13, Katalog) | net, contract docs grün |
 | 4 | `feat(panda): report what each course read` (§3.3 `CourseReading`; Teil DEL4) | panda-Tests grün, keine Verhaltensänderung |
 | 5 | `feat(sync)!: delete vanished content in fully read areas` (§3.1–§3.4, §7, §8; DEL1–DEL9, DEL12, DEL14, DEL20, DEL22–DEL24) | `uv run pytest services/sync/tests -q` grün |
-| 6 | `feat(sync)!: release event deletion per subsource` (§3.5; DEL10) | events, paul, uni-web grün |
+| 6 | `feat(sync)!: release event deletion per store and candidate` (§3.5, `merge` mit `executable`; DEL10) | events, paul, uni-web grün |
 | 7 | `feat(sync)!: delete courses outside the window and old semesters` (§5; DEL15–DEL17) | sync grün |
 | 8 | `feat(calendar-sync): delete events of retired stores` (§6; DEL18) | calendar-sync grün |
 | 9 | Kill-Matrix (DEL21, §10) und Golden (DEL25) | `test_deletion_kills.py` grün, Zahl der Punkte notiert |
