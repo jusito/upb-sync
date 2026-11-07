@@ -1434,3 +1434,134 @@ def test_reload_without_close_keeps_after_close_and_the_close_ud_r2(panda, net):
     count = len(net.server.requests)
     assert run(u, net, clock) == 0
     assert p12(net, count) == []
+
+
+# OC5, OC6 (plan operator-config §3.2–§3.4; D170–D172, D214): semester window and extra courses in the run.
+
+TIMELINE = 'core_course_get_enrolled_courses_by_timeline_classification'
+SUMMER = int(datetime(2026, 5, 4, tzinfo=UTC).timestamp())  # SS2026, before the window of NOW (WS2026-27)
+
+
+def window_scenario(r, *, old=(980020,), running=(980011,)):
+    """980011 (WS2026-27, inprogress), 980013 (unassigned) and old courses of SS2026 that are not in progress."""
+    s = PandaScenario(r, four=False)
+    for kid in old:
+        sid, cmid = 9700010 + kid, 9800000 + kid % 1000
+        s.courses[kid] = {'id': kid, 'shortname': f'Alt{kid}', 'fullname': f'Alter Kurs {kid}', 'startdate': SUMMER}
+        s.statuses[kid] = {'course': {'id': str(kid), 'editmode': False, 'sectionlist': [str(sid)]},
+                           'section': [{'id': str(sid), 'title': 'Abschnitt', 'visible': True, 'cmlist': [str(cmid)]}],
+                           'cm': [{'id': str(cmid), 'name': 'Aktivität 1', 'module': 'page', 'sectionid': str(sid),
+                                   'uservisible': True}]}
+    r.functions[TIMELINE] = lambda a: {'courses': [c for k, c in s.courses.items()
+                                                   if a['classification'] != 'inprogress' or k in running]
+                                       if a['offset'] == 0 else [], 'nextoffset': 50}
+    return s
+
+
+def course_requests(server, kid):
+    from urllib.parse import parse_qs, urlsplit
+    cmids = {9800000 + kid % 1000}
+    pages = [a for a in server.requests if not a.path.startswith('/lib/ajax/') and (
+        parse_qs(urlsplit(a.path).query).get('id') in ([str(kid)], *([str(c)] for c in cmids)))]
+    ajax = [a for a in ajax_calls(server) if a['args'].get('courseid') == kid]
+    return pages + ajax
+
+
+def skipped_lines(net, comparison='outside_window'):
+    return [z for z in net.log_lines() if z.get('step') == 'course_skipped' and z.get('comparison') == comparison]
+
+
+def test_course_outside_the_window_is_not_requested_oc5(panda, net):
+    u, r = panda
+    window_scenario(r, old=(980020, 980021))
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0
+    assert course_requests(net.server, 980020) == [] and course_requests(net.server, 980021) == []
+    assert course_requests(net.server, 980011) and course_requests(net.server, 980013)  # inprogress, unassigned
+    lines = skipped_lines(net)
+    assert [(z['level'], z['source'], z['ids']) for z in lines] == [('info', 'panda', [980020]),
+                                                                     ('info', 'panda', [980021])]
+    assert all('error' not in z for z in lines)
+    assert not any(b.name.endswith((':980020', ':980021')) for b in result)
+    state = load(u.storage)
+    assert not {'980020', '980021'} & set(state.courses) and not {'980020', '980021'} & set(state.manifest['courses'])
+
+
+def test_extra_course_of_an_old_semester_is_requested_under_its_semester_oc5(panda, net):
+    u, r = panda
+    window_scenario(r)
+    result = PandaSource(now=NOW, extra=frozenset({980020})).sync(u)
+    assert exit_code(result) == 0
+    assert course_requests(net.server, 980020) and not skipped_lines(net)
+    assert load(u.storage).manifest['courses']['980020']['path'].startswith('data/SS2026/')
+    assert next(b for b in result if b.name == 'panda:course:980020').status == AreaStatus.COMPLETE
+
+
+def test_wider_window_requests_the_older_semester_oc5(panda, net):
+    u, r = panda
+    window_scenario(r)
+    assert exit_code(PandaSource(now=NOW, semesters=2).sync(u)) == 0
+    assert course_requests(net.server, 980020) and not skipped_lines(net)
+
+
+def test_unknown_extra_course_only_warns_oc5(panda, net):
+    u, r = panda
+    window_scenario(r)
+    with_unknown = PandaSource(now=NOW, extra=frozenset({980099, 980020})).sync(u)
+    assert exit_code(with_unknown) == 0
+    (z,) = [z for z in net.log_lines() if z.get('step') == 'extra_course']
+    assert (z['level'], z['source'], z['error'], z['ids']) == ('warning', 'panda', 'course_unknown', [980099])
+    assert not any('980099' in b.name for b in with_unknown)
+
+
+def test_incomplete_course_list_names_no_unknown_extra_course_oc5(panda, net):
+    u, r = panda
+    window_scenario(r)
+    complete = r.functions[TIMELINE]
+    r.functions[TIMELINE] = lambda a: {'courses': None} if a['classification'] == 'inprogress' else complete(a)
+    PandaSource(now=NOW, extra=frozenset({980099})).sync(u)
+    assert not any(z.get('step') == 'extra_course' for z in net.log_lines())
+
+
+def test_pilot_requests_a_course_outside_the_window_but_no_extra_course_oc5(panda, net):
+    u, r = panda
+    window_scenario(r, old=(980020, 980021))
+    assert exit_code(PandaSource(course=980020, now=NOW, extra=frozenset({980021})).sync(u)) == 0
+    assert course_requests(net.server, 980020) and course_requests(net.server, 980021) == []
+    assert not skipped_lines(net) and not any(z.get('step') == 'extra_course' for z in net.log_lines())
+
+
+def test_extra_course_with_teaching_role_is_skipped_as_before_oc5(panda, net):
+    u, r = panda
+    s = window_scenario(r)
+    s.roles[980020] = 'teaching'
+    assert exit_code(PandaSource(now=NOW, extra=frozenset({980020})).sync(u)) == 0
+    assert [z['ids'] for z in skipped_lines(net, 'role_teaching')] == [[980020]] and not skipped_lines(net)
+
+
+def test_course_falling_out_of_the_window_keeps_everything_oc6(panda, net):
+    u, r = panda
+    window_scenario(r)
+    assert exit_code(PandaSource(now=NOW, semesters=2).sync(u)) == 0
+    root = u.storage.root
+    state = load(u.storage)
+    course_folder = root / state.manifest['courses']['980020']['path']
+    kept = [p for p in course_folder.rglob('*')] + [course_folder, root / 'state/events/course-980020.json']
+    assert (root / 'state/events/course-980020.json').is_file() and (course_folder / 'events.json').is_file()
+    before = {p: (p.read_bytes() if p.is_file() else None, p.stat().st_mtime_ns) for p in kept}
+    entries = (state.courses['980020'], state.manifest['courses']['980020'],
+               {k: v for k, v in state.manifest['sections'].items() if v['path'].startswith(str(course_folder.relative_to(root)))})
+    route = r.server.routes[('GET', HOST, '/calendar/export_execute.php')]
+    route.body = route.body.replace(b'END:VCALENDAR', (
+        'BEGIN:VEVENT\r\nUID:93009993@panda.uni-paderborn.de\r\nSUMMARY:Fensterfremd\r\nCATEGORIES:Alt980020\r\n'
+        'DTSTART:20261108T100000Z\r\nDTEND:20261108T110000Z\r\nEND:VEVENT\r\n').encode() + b'END:VCALENDAR')
+    start = len(net.server.requests)
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert course_requests(type('S', (), {'requests': net.server.requests[start:]})(), 980020) == []
+    assert before == {p: (p.read_bytes() if p.is_file() else None, p.stat().st_mtime_ns) for p in kept}
+    assert set(course_folder.rglob('*')) == set(kept) - {course_folder, root / 'state/events/course-980020.json'}
+    state = load(u.storage)
+    assert (state.courses['980020'], state.manifest['courses']['980020'],
+            {k: v for k, v in state.manifest['sections'].items() if v['path'].startswith(str(course_folder.relative_to(root)))}) == entries
+    written = [p for p in (*root.joinpath('data').rglob('*'), *root.joinpath('state').rglob('*')) if p.is_file()]
+    assert not any(b'Fensterfremd' in p.read_bytes() for p in written)

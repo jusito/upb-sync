@@ -807,3 +807,20 @@ def test_help_names_the_window_variables_oc3():
     result = _cli("--help")
     assert result.returncode == 0
     assert "SYNC_SEMESTERS" in result.stdout and "SYNC_EXTRA_COURSES" in result.stdout
+
+
+def test_window_variables_keep_the_full_scope_oc5(root, monkeypatch):
+    """OC5 (plan operator-config §3.3, D117): a run without source and course stays `full` with any window."""
+    class Stub(_Source):
+        def __init__(self, course=None, **window):
+            super().__init__(lambda u: [Area(self.name, AreaStatus.COMPLETE)])
+
+    class Panda(Stub):
+        name = 'panda'
+
+    monkeypatch.setattr(cli, 'SOURCES', {'panda': Panda, 'uni-web': Stub})
+    monkeypatch.setenv('SYNC_SEMESTERS', '2')
+    monkeypatch.setenv('SYNC_EXTRA_COURSES', '12')
+    assert cli.main([]) == 0
+    runs = json.loads((root / 'state' / 'state.json').read_text(encoding='utf-8'))['runs']
+    assert runs[-1]['scope'] == 'full'
