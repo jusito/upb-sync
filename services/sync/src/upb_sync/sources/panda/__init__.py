@@ -15,7 +15,7 @@ from upb_sync_core.media import encoding
 from upb_sync.media import sync as media
 from upb_sync_core.net.response import ResponseTooLarge, NetError
 from upb_sync_core.net.context import Role
-from upb_sync.sources.panda.activities import MIRRORED, read_activity, unsupported
+from upb_sync.sources.panda.activities import OWN_PAGE, read_activity, unsupported
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
@@ -275,7 +275,19 @@ class PandaSource:
         inventory = read_inventory(u.storage, f'course-{course.id}', destinations.course/events.EVENTS)
         known_events = inventory.events if inventory.status == 'valid' else ()
         for a in structure.activities:
-            if a.module == 'label' or (not a.has_url and a.module in MIRRORED):  # D236: the course page shows it
+            if a.module == 'label':
+                continue
+            if not a.has_url and a.module in OWN_PAGE:
+                if a.module == 'folder' and page.select_one(f'#module-{a.id} .activity-altcontent .foldertree'):
+                    continue  # D236: shown on the course page with its files
+                # D255: without `url` the page is not proven absent; skipped like an unknown page
+                missing = PandaError(ErrorCode.STRUCTURE_DEVIATION)
+                if a.module == 'forum':
+                    skips.skip('announcements', missing, a.id)
+                    skips.activities.add(a.id)
+                    announcements = None
+                else:
+                    skips.skip('activity_page', missing, a.id)
                 continue
             if a.module == 'forum':
                 try:

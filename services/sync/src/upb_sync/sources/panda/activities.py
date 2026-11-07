@@ -33,6 +33,9 @@ _ONLINE_TEXT_FILES = '/assignsubmission_onlinetext/'
 # other one gets a note and no request. `KNOWN_MODULES` (Moodle 4.5 and seen on PANDA) name it in the log.
 MIRRORED = frozenset({'resource', 'folder', 'page', 'url', 'vimp', 'assign', 'quiz', 'book', 'label', 'subsection',
                       'forum'})
+# The mirrored activities that are read through a page of their own (P5, P6, book print view); `url` in `get_state`
+# proves that page (review round 1, MCR-R2, D255)
+OWN_PAGE = frozenset({'resource', 'folder', 'page', 'url', 'vimp', 'assign', 'book', 'forum'})
 KNOWN_MODULES = frozenset({'assign', 'bigbluebuttonbn', 'book', 'chat', 'choice', 'data', 'feedback', 'folder', 'forum',
                            'glossary', 'h5pactivity', 'imscp', 'label', 'lesson', 'lti', 'page', 'quiz', 'resource',
                            'scorm', 'subsection', 'survey', 'url', 'wiki', 'workshop', 'vimp', 'zoom', 'grouptool'})

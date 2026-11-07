@@ -2359,7 +2359,9 @@ def test_single_activity_format_mc13(panda, net, monkeypatch, target):
     if target == 'other':
         assert area.error == ErrorCode.PAGE_UNRECOGNIZED and '980013' not in load(u.storage).manifest['courses']
         return
-    assert area.status == AreaStatus.COMPLETE, area
+    # D255: without a course page the folder without `url` has no proof of its file tree; only it is skipped
+    assert area.error == ErrorCode.STRUCTURE_DEVIATION, area
+    assert [(z['comparison'], z['ids']) for z in _element_skips(net, 980013)] == [('activity_page', [980013, 9900404])]
     assert '9900416' in load(u.storage).manifest['activities']
     assert not _requested(net, '/course/section.php')
     course_dir = u.storage.root / load(u.storage).manifest['courses']['980013']['path']
@@ -2528,3 +2530,28 @@ def test_file_links_of_other_components_are_counted_mc26(panda, net, monkeypatch
     assert (z['level'], z['value'], z['ids']) == ('info', 3, [980011]) and 'error' not in z
     assert [l.url.removeprefix(base) for l in _media(calls, 980011) if l.cmid == 9900061] == ['mod_url/intro/a.png']
     assert '[B](https://panda.uni-paderborn.de/pluginfile.php/960001/contentbank/public/1/b.h5p)' in _course_text(u, 980011)
+
+
+def test_missing_view_link_skips_the_activity_mcr_r2(panda, net, monkeypatch):
+    """Review round 1, MCR-R2 (D255): `url` missing in `get_state` for an activity that has its own page is no proof of
+    „no page“: a warning per activity, exit 1, its generated files stay. A folder that shows its file tree on the
+    course page is the proven case of D236 and stays without warning."""
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    text = (folder(u, 'activities', 9900402) / 'instructions.md').read_text()
+    for cm in scenario.statuses[980013]['cm']:
+        if cm['id'] in ('9900402', '9900409'):
+            del cm['url']
+        if cm['id'] == '9900402':
+            cm['name'] = 'Organisation neu'
+    start = len(net.server.requests)
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert exit_code(result) == 1
+    assert _area_of(result, 'panda:course:980013').error == ErrorCode.STRUCTURE_DEVIATION
+    assert _area_of(result, 'panda:announcements:980013').error == ErrorCode.STRUCTURE_DEVIATION
+    skips = {z['ids'][1]: (z['comparison'], z['error']) for z in _element_skips(net, 980013)}
+    assert skips == {9900402: ('activity_page', 'structure_deviation'), 9900409: ('announcements', 'structure_deviation')}
+    after = [q.path for q in net.server.requests[start:]]
+    assert not any('id=9900402' in q or 'id=9900409' in q for q in after)
+    new = (folder(u, 'activities', 9900402) / 'instructions.md').read_text()
+    assert new.startswith('# Organisation neu') and new.split('## Beschreibung')[1] == text.split('## Beschreibung')[1]
