@@ -50,7 +50,7 @@ Abnahmekriterien der Spec-Phase:
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher 1: ein deutscher Platzhalter für die
   Kennzahl, auf `<area>:<metric>` geändert); `tests/test_contract_docs.py`, `tests/test_english_contracts.py`,
-  `tests/test_repository_layout.py` 26 passed. Nach Runde 1, nach Runde 2 und nach Runde 3 ebenso (sauber, je 0 Befunde, 26 passed).
+  `tests/test_repository_layout.py` 26 passed. Nach Runde 1, 2, 3 und 4 ebenso (sauber, je 0 Befunde, 26 passed).
 - **Review-Runden:**
   - Runde 1 (Codex über den Root, 2026-11-07, auf Commit 7be82b9): nicht freigabefähig, 2 high, 3 medium. Eingearbeitet:
     - DS-R1 (high) Die Bestätigung merkte nur den Bereich; der nächste Gesamtlauf hätte neue Kandidaten ungeprüft
@@ -99,3 +99,11 @@ Abnahmekriterien der Spec-Phase:
       keine Ersetzung ist; die Löschphase übergibt `executable` für jeden Bestand ausdrücklich, auch leer; `None` bleibt
       das heutige Verhalten. D282 (7), spec §5.6, Plan §3.5, §12 Schritt 6, DEL10 (unveränderte HTML-Termine,
       erstmals verschwindende HTML-Termine, Ersetzung und Umzug).
+  - Runde 4 (Codex über den Root, 2026-11-07, auf Commit 85f4598): DS-R1 bis DS-R8 behoben; 1 neue high. Eingearbeitet:
+    - DS-R9 (high) Ein reiner Endstand je Bestand verlor die sichere Schreibreihenfolge von `write_panda`: Zieht E von
+      A nach B und wird A ohne E gespeichert, bevor B gespeichert ist, fehlt E nach einem Kill oder Schreibfehler in
+      beiden Beständen. Jetzt liefert `resolve_panda` je Bestand Zwischenstand `phase_one` (alte Kopien umziehender
+      Termine bleiben) und Endstand `final`; der Schreiber schreibt erst alle `phase_one`, Phase 2 (`final`) nur, wenn
+      Phase 1 ohne Fehler gelang; Kandidaten nutzen nur `final`; ein gesperrter Zielbestand hält die alte Kopie.
+      D282 (7), spec §5.6, Plan §3.5, DEL10 (Fehler in Phase 1, Zielbestand mit vorher gescheitertem Schreiben,
+      gesperrter Zielbestand, Kill nach Phase 1), K5 (Kill und `OSError` an jeder Schreibgrenze beider Phasen).

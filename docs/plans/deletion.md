@@ -170,16 +170,27 @@ Löschphase gilt je Terminbestand (`course-<id>`, `general-<sem>`, `timetable-<s
    Schreiben gemeinsam nutzen:
    - `resolve_panda(plan, delete, executable) -> {bestand: Resolution}` in `events/panda.py`: HTML-Verbindung wie
      `_join_kept_events` (deren innerer `merge` erhält dieselbe Freigabe und dasselbe `executable`), Phase 1 mit
-     `protected` und `superseded`, Phase 2 mit den Ersetzungen über Bestände. `Resolution` hält den Zielstand
-     `events` des Bestands sowie `replaced` (IDs aus `superseded` beider Phasen). Gesperrte Bestände (`locked`)
-     erscheinen nicht.
+     `protected` und `superseded`, Phase 2 mit den Ersetzungen über Bestände. `Resolution` hält je Bestand
+     (Review-Runde 4, DS-R9) den **Zwischenstand** `phase_one` (Zielstand von Phase 1: neue und ersetzte Termine,
+     dazu die alten Kopien umziehender Termine, die über `protected` im alten Bestand bleiben), den **Endstand**
+     `final` (nach Phase 2: alte Kopien entfernt, deren Zielbestand nicht gesperrt ist) und `replaced` (IDs aus
+     `superseded` beider Phasen). Gesperrte Bestände (`locked`) erscheinen nicht; ein Termin, dessen Zielbestand
+     gesperrt ist, bleibt auch in `final` im alten Bestand (wie heute, Z. 515–517).
    - `resolve_sources(plan, delete, executable)` in `sources/uni_web.py` für PAUL und Uni-Web: je Datei `merge` wie in
      `_write`, mit denselben Feldern.
-   - `write_panda` bzw. `_write` rufen die Funktion auf und schreiben nur noch deren Zielstand (Bestand, Kopie in
-     `data/`, `events.md`, `state.fetches` wie heute); das Verhalten ohne `executable` ist byte-gleich mit heute
-     (Golden- und bestehende Termin-Tests).
+   - `write_panda` bzw. `_write` rufen die Funktion auf und schreiben in der Reihenfolge von heute (DS-R9):
+     **Phase 1** schreibt `phase_one` jedes Bestands, der sich ändert; **Phase 2** beginnt erst, wenn jeder
+     ungesperrte Bestand in Phase 1 ohne Fehler geschrieben ist, und schreibt dann `final` jedes Bestands mit
+     `final` ≠ `phase_one`. Scheitert ein Schreiben in Phase 1 (`OSError`, `SecretInOutput`), unterbleibt Phase 2
+     ganz; der Bereich wird wie heute unvollständig (`internal_error`), und die alten Kopien bleiben. Ein Bestand
+     gilt als geschrieben, wenn `store.write` die maßgebliche Kopie `state/events/<key>.json` atomar ersetzt hat (danach
+     die Kopie in `data/`). Invariante an jeder Schreibgrenze: Jeder umziehende Termin steht in mindestens einer
+     maßgeblichen Kopie, die alte bleibt, bis die Zielkopie gespeichert ist. Danach `events.md` und `state.fetches`
+     wie heute. Das Verhalten ohne `executable` ist byte-gleich mit heute (Golden- und bestehende Termin-Tests).
+     `resolve_sources` hat keine Umzüge zwischen Dateien; dort ist `phase_one` = `final`.
    **Kandidaten** eines Bestands sind die IDs, die vor dem Lauf im Bestand stehen und nach `resolve_*(plan, delete,
-   executable=None)` in **keinem** Zielstand irgendeines Bestands mehr vorkommen und nicht in `replaced` stehen.
+   executable=None)` in **keinem** Endstand `final` irgendeines Bestands mehr vorkommen und nicht in `replaced`
+   stehen. Die Prüfung nutzt nur `final`; das Schreiben nutzt beide Phasen.
    Ein Termin, der nur in einen anderen Bestand umzieht, und eine Ersetzung sind also nie Entfernungskandidaten;
    `superseded` bleibt von gewöhnlichen Entfernungen getrennt.
 3. **Health je Bestand** nach §4.2: H2/H3 über die Kennzahlen der Teilquellen des Bestands, M über die Termine des
@@ -401,7 +412,7 @@ und `panda_routes.py`, `paul_mock.py`; Kalender über `dav_mock.py`. Fremde Date
 | DEL7 | Verträglich mit D151, D156 | `sources/panda/test_writing.py`, `test_review_media_kills.py` | bestehende Fälle grün; kein Doppel-Löschen, keine Fehlzeile |
 | DEL8 | Unvollständig hält nur sich | `test_deletion_run.py` | Kurs A mit übersprungenem Element (D234) bzw. Download-Fehler, Kurs B vollständig → A unverändert, B gelöscht; Exit 1 |
 | DEL9 | Ältere Fassung | `test_deletion_run.py`, `sources/panda/test_placement_kills.py` | Lauf 1: `x.pdf` alt, `x~<8 hex>.pdf` neu; Lauf 2: alt weg; Lauf 3: neu heißt `x.pdf`, kein P7, flache Aktivität eingeklappt; Kürzungs-`~` bleibt |
-| DEL10 | Termine | `packages/core/tests/events/test_merge.py`, `test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py`, `test_deletion_run.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt. DS-R6: `merge` mit `executable=None` = heutiges Verhalten (bestehende Fälle grün); ID in `executable`, aber nicht abgedeckt → bleibt; abgedeckt, aber nicht in `executable` → bleibt; Mischfall A–E zurückgestellt, dann C–G fehlend → C–E gelöscht, F–G bleiben und zurückgestellt, A–B nicht mehr zurückgestellt; zwei Bestände derselben Teilquelle (`course-1`, `course-2`, beide `panda-ics`) → einer zurückgestellt, der andere gelöscht; Ersetzung `panda:cm:` → `panda:event:` (auch über Bestände) geschieht trotz zurückgestellter Kandidaten im Bestand. DS-R8 (über `resolve_panda` gegen synthetische Kursseiten, ICS und Monatsansicht): (1) unveränderte HTML-Termine (6, nur aus `FilePlan.html`) → keine Kandidaten, kein `deletion_deferred`; (2) danach verschwinden 4 davon erstmals → normale Prüfung als neue Kandidaten (M → zurückgestellt), keine sofortige Bestätigung; im Folgelauf bestätigt; (3) Ersetzung `panda:cm:` → `panda:event:` und Umzug eines Termins von `course-<id>` nach `general-<sem>` → keine Entfernungskandidaten, Zielstand wie heute; `write_panda` ohne `executable` byte-gleich mit dem Stand vor der Änderung; fehlender Bestand in einem ausdrücklichen `executable` → `ValueError` |
+| DEL10 | Termine | `packages/core/tests/events/test_merge.py`, `test_end_to_end.py`, `services/sync/tests/sources/test_paul_source.py`, `test_uni_web_source.py`, `test_deletion_run.py` | Freigabe nur bei vollständiger Teilquelle; ICS-Fenster-Fall aus §5.3 nicht gelöscht; PAUL-Monat ersetzt; Uni-Web-Zeile weg; H2 bei Terminen → zurückgestellt. DS-R6: `merge` mit `executable=None` = heutiges Verhalten (bestehende Fälle grün); ID in `executable`, aber nicht abgedeckt → bleibt; abgedeckt, aber nicht in `executable` → bleibt; Mischfall A–E zurückgestellt, dann C–G fehlend → C–E gelöscht, F–G bleiben und zurückgestellt, A–B nicht mehr zurückgestellt; zwei Bestände derselben Teilquelle (`course-1`, `course-2`, beide `panda-ics`) → einer zurückgestellt, der andere gelöscht; Ersetzung `panda:cm:` → `panda:event:` (auch über Bestände) geschieht trotz zurückgestellter Kandidaten im Bestand. DS-R8 (über `resolve_panda` gegen synthetische Kursseiten, ICS und Monatsansicht): (1) unveränderte HTML-Termine (6, nur aus `FilePlan.html`) → keine Kandidaten, kein `deletion_deferred`; (2) danach verschwinden 4 davon erstmals → normale Prüfung als neue Kandidaten (M → zurückgestellt), keine sofortige Bestätigung; im Folgelauf bestätigt; (3) Ersetzung `panda:cm:` → `panda:event:` und Umzug eines Termins von `course-<id>` nach `general-<sem>` → keine Entfernungskandidaten, Zielstand wie heute; `write_panda` ohne `executable` byte-gleich mit dem Stand vor der Änderung; fehlender Bestand in einem ausdrücklichen `executable` → `ValueError`. DS-R9 (`resolve_panda` und `write_panda`): Umzug E von A nach B → `phase_one` hat E in A und B, `final` nur in B, kein Kandidat; `OSError` beim Schreiben von B in Phase 1 → A unverändert mit E, B ohne E, keine Phase 2, Bereich unvollständig; Folgelauf mit Zielbestand B, dessen voriger Schreibversuch scheiterte → Phase 1 schreibt B mit E, Phase 2 entfernt E aus A; Zielbestand B gesperrt (`locked`) → E bleibt in A, auch in `final`; Kill nach Phase 1 (E in A und B) → Folgelauf entfernt E aus A, Kalender-Mock danach mit genau einer Ressource für E |
 | DEL11 | Health rein | `packages/core/tests/test_health.py` (neu) | Tabelle für H3, H2 (Grenze 50 %/3: 6→3 ja, 5→3 nein, 4→2 nein), M (Grenze), `first`, `confirm`, `partial`; Reihenfolge der `comparison` |
 | DEL12 | Zurückstellen und bestätigen | `test_deletion_run.py`, `packages/core/tests/test_health.py` | Einbruch → Exit 2, nichts gelöscht, `deferred` mit genau den Kandidaten, Basis gleich; Folgelauf gleicher Stand → gelöscht, `deletion_confirmed`; Folgelauf mit erholtem Stand → nichts gelöscht, Zurückstellung weg; Folgelauf mit Bereich unvollständig → bleibt zurückgestellt; Pilot bestätigt nie. DS-R1, wechselnde Kandidaten bei gleicher Zahl: Lauf 1 vermisst A–E von 8 → zurückgestellt; Lauf 2 hat A–E, vermisst F–J → nichts gelöscht, `deferred` = F–J (`mass`); Lauf 3 vermisst F–J → gelöscht. Teilüberdeckung: zurückgestellt A–E, Lauf 2 vermisst C–G → C–E bestätigt und gelöscht, F–G neu gegen M geprüft |
 | DEL13 | H4 | `packages/core/tests/net/test_context.py`, `test_deletion_run.py` | 2 von 10 gescheitert (< 3) → nichts; 3 von 20 (15 %) → alle Bereiche der Quelle `request_failure_rate`, nichts gelöscht; 3 von 40 → nichts; Policy-Ablehnungen zählen nicht; 404 zählt nicht |
@@ -430,7 +441,7 @@ eigene Datei in `data/` ist vollständig alt oder fehlt, nie halb; kein fremder 
 | K2 Aktivität ohne und mit D40-Inhalt, flach und Ordner | `unlink` je Datei, `rmdir` `my-submission/`, `rmdir` Ordner, State-Speichern |
 | K3 Abschnitt und Unterabschnitt | `rmdir` von unten, State-Speichern |
 | K4 Ankündigung | `unlink` `.md`, Anhänge, `rmdir`, State-Speichern |
-| K5 Termine | `write_json` Bestand (`.tmp`, `fsync`, `replace`), Kopie in `data/`, `events.md` |
+| K5 Termine | `write_json` Bestand (`.tmp`, `fsync`, `replace`), Kopie in `data/`, `events.md`; DS-R9: Umzug von E aus `course-<id>` (A) nach `general-<sem>` (B) samt Entfernung eines Kandidaten in A, Kill und `OSError` an jeder Schreibgrenze beider Phasen (A und B, je `state/events/` und Kopie in `data/`) → in `state/events/` steht E in A oder B oder beiden, nie in keinem; ohne gespeicherte Zielkopie B steht E in A; zwei Folgeläufe → E nur in B |
 | K6 Kurs | alle `unlink`, `rmdir`, `delete_state` Bestand, Kopie, State-Speichern mit `retired_stores`; zusätzlich je `unlink` `OSError` gefolgt von Kill an jedem späteren Punkt, danach Neustart ohne Fehler → Referenz (DS-R2) |
 | K7 Semesterteil | `unlink` drei Dateien, zwei Bestände, `rmdir` zwei Ordner, State-Speichern |
 | K8 Bestätigung | Kill mitten in einer bestätigten Löschung → nächster Lauf setzt fort ohne neue Zurückstellung |
