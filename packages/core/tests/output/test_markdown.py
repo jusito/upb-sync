@@ -63,3 +63,12 @@ def test_public_university_links_only_by_host_mc28(scheme, html, expected):
     result = markdown(html.format(u=scheme + HOST), SecretRegister())
     assert result == expected + '\n'
     assert not any(part in result for part in DROPPED)
+
+
+@pytest.mark.parametrize("broken", ["https://[kaputt", "http://[::1", "//[x/y"])
+def test_invalid_url_keeps_label_and_text_mcr_r6(broken):
+    """Review round 2, MCR-R6: a URL that cannot be resolved is a removed link; its label and the rest stay."""
+    html = (f'<p>Vorher <a href="{broken}">Kaputt</a> <img src="{broken}" alt="Plan"> '
+            '<img src="https://panda.uni-paderborn.de/pluginfile.php/1/mod_label/intro/bild.png" alt="Bild"> nachher</p>')
+    assert markdown(html, SecretRegister()) == (
+        'Vorher Kaputt Plan [Bild](https://panda.uni-paderborn.de/pluginfile.php/1/mod_label/intro/bild.png) nachher\n')

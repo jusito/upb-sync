@@ -30,7 +30,10 @@ def markdown(html, register, local=None):
         node.decompose()
 
     def destination(url):
-        url = links.canonical(urljoin(links.PANDA, url), register)
+        try:
+            url = links.canonical(urljoin(links.PANDA, url), register)
+        except ValueError:  # review round 2, MCR-R6: an unresolvable URL is a removed link, its label stays
+            return links.REMOVED
         return (local or {}).get(url, url)
 
     def render(node):

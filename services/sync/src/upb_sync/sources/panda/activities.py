@@ -106,12 +106,13 @@ def _audio(node, path) -> bool:
 
 def _media_node(node, environment, rule, activity=None):
     """(URL, kind, source ID) of one media node, or None; `activity`: the cmid of a ViMP activity page."""
-    url = urljoin(PANDA, node.get('href') or node.get('src'))
     try:
+        url = urljoin(PANDA, node.get('href') or node.get('src'))
         parts = urlsplit(url)
         query = parse_qs(parts.query, keep_blank_values=True)
     except ValueError:
-        return None
+        # review round 2, MCR-R6 (D234): an unresolvable URL is an unknown node, skipped at the node boundary
+        raise PandaError(ErrorCode.PAGE_UNRECOGNIZED) from None
     if 'lang' in query:
         return None
     if parts.scheme != 'https' or parts.username or parts.password:

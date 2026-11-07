@@ -265,3 +265,20 @@ def test_only_files_of_allowed_components_mc26(panda):
     assert [l.url.removeprefix(base) for l in links] == allowed
     assert skips.not_loaded == len(other) and skips.first is None
     assert all(not u.context.origins(base + p) for p in other)
+
+
+@pytest.mark.parametrize('broken', ['https://[kaputt', 'http://[::1', '//[x/y'])
+def test_invalid_url_skips_only_its_node_mcr_r6(panda, net, broken):
+    """Review round 2, MCR-R6 (D234): a URL that cannot be resolved is an unknown media node; the medium beside it is
+    still loaded."""
+    from upb_sync.sources.panda.skips import Skips
+    u, r = panda
+    image = 'https://panda.uni-paderborn.de/pluginfile.php/960001/mod_label/intro/bild.png'
+    html = f'<a href="{broken}">Kaputt</a><img src="{image}" alt="Bild">'
+    skips = Skips(u, 980011)
+    links = media_links(html, u, rule='P4', course=980011, dir=u.storage.root/'data/x', cmid=9900061, skips=skips)
+    assert [l.url for l in links] == [image]
+    assert u.context.origins(image)
+    assert skips.first == ErrorCode.PAGE_UNRECOGNIZED
+    (z,) = [z for z in net.log_lines() if z.get('step') == 'element_skipped']
+    assert (z['comparison'], z['error'], z['ids']) == ('embedded_media', 'page_unrecognized', [980011, 9900061])
