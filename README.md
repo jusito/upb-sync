@@ -53,8 +53,8 @@ A–E und F-Vorbereitung sind gegen lokale Fixtures/Loopback-Mocks geprüft. Liv
 Geräteprüfung sowie der größere Lauf bleiben dem konkreten F-Liveauftrag vorbehalten.
 Testseiten (`mod/quiz/view.php`, Versuchsseiten) und Workshopseiten bleiben gesperrt; Test-Reviews lädt der Sync
 nur über `mod/quiz/review.php` für Versuche aus `core_course_check_updates` (P12, siehe „Test-Reviews und eigene
-Abgaben“). Health-, Löschsteuerung und Zeitplan
-folgen in AP G; bestehende Termine werden derzeit ergänzt und aktualisiert, nicht gelöscht.
+Abgaben“). Ein Lauf ohne Auswahl löscht, was eine vollständig gelesene Quelle nicht mehr zeigt (siehe
+[Löschen](#löschen)); der Zeitplan folgt in einem eigenen Paket.
 
 ## Betrieb im Detail
 
@@ -102,8 +102,8 @@ Ohne `PANDA_COURSE` ruft der Sync nur PANDA-Kurse des aktuellen Semesters ab (`S
 das Datum in Europe/Berlin beim Laufstart (Semestergrenzen der Uni-Webseite, sonst Oktober–März und April–September).
 Kurse mit `inprogress`, Kurse ohne sichere Zuordnung (`unassigned/`) und die Kurs-IDs aus `SYNC_EXTRA_COURSES`
 (kommagetrennt, ohne Leerzeichen, höchstens 50, D171) ruft er immer ab. Für jeden anderen Kurs schreibt er eine Zeile
-`step=course_skipped comparison=outside_window` und ändert nichts: Ordner, State, Terminbestand und Kalendertermine
-bleiben, bis die Löschsteuerung (AP G) kommt (D172). Eine Zusatz-ID, die die vollständige Kursliste nicht enthält,
+`step=course_skipped comparison=outside_window` und ruft ihn nicht ab; ein Lauf ohne Auswahl löscht ihn danach samt
+Terminbestand und Kalenderterminen (D172, D212, siehe [Löschen](#löschen)). Eine Zusatz-ID, die die vollständige Kursliste nicht enthält,
 meldet `step=extra_course error=course_unknown` als Warnung; der Prozesscode bleibt (D214). Ein Pilot mit
 `PANDA_COURSE` ruft genau diesen Kurs ab, unabhängig vom Fenster. Ein ungültiger Wert stoppt `validate-env` mit
 `[validate-env] ERROR SYNC_SEMESTERS: …` bzw. `SYNC_EXTRA_COURSES`. Hinweis: Bis zu diesem Build rief der Sync jeden
@@ -258,10 +258,48 @@ Pilot muss `encode-videos` laufen; Geräteprüfung und zweiter Pilotlauf folgen,
 Aufträge des Kurses mehr offen sind. UI-/Geräte- und private Hashprüfungen
 bleiben Operatoraufgaben nach [AP F](docs/plans/AP-F.md). Berichte privat unversioniert halten.
 
+### Löschen
+
+Das Projekt spiegelt, es sichert nicht (D154). Ein Lauf ohne `--source` und `--course` (`scope: full`) löscht am
+Ende, nachdem alle Quellen gelesen und geschrieben haben, was in einem vollständig gelesenen Bereich fehlt (D280); ein
+Pilot oder Einzelquellenlauf löscht nie. Ein unvollständiger Bereich (Seite nicht erkannt, Download-Fehler,
+übersprungenes Element, Fehlerquote H4) hält nur seine eigenen Löschungen auf.
+
+- **Was entfällt (D282, D283, D287, D288):** verschwundene Dateien samt State-Eintrag (auch unfertige Teile und
+  Empfänger offener Kodieraufträge; ein verbleibender Empfänger wird Hauptziel), Aktivitäten, Abschnitte,
+  Ankündigungen, Termine (je Terminbestand), Kurse außerhalb des Semesterfensters oder aus der Kursliste
+  verschwundene Kurse und der allgemeine Teil älterer Semester ohne Kursordner. `review-<k>.md`, `review-<k>/` und
+  `feedback.md` einer verschwundenen Aktivität bleiben bis zur Kurslöschung (D40); `my-submission/` einer nicht
+  gelesenen Aufgabe, nicht neu geladene Reviews und `announcements/` bei unvollständigem Forum bleiben unverändert.
+- **Schutz:** nie gelöscht werden `unassigned/`, Kurse mit Rolle lehrend oder unklar, laufende Kurse und Kurse im
+  Fenster. Gelöscht wird nur Eigenes (Datei mit State-Eintrag, Manifest-Pfad, erzeugte Datei), nur reguläre Dateien,
+  nie über einen Symlink, Ordner nur per `rmdir`. Fremde Dateien (Notizen, `.stignore`, Syncthing) bleiben samt
+  Ordner; das meldet `step=deletion_skipped comparison=foreign_content` (bzw. `not_regular`). Aufräumen bleibt dem
+  Nutzer.
+- **Zurückstellen und bestätigen (D284):** H2 (Kennzahl sinkt um ≥ 50 % und ≥ 3), H3 (von > 0 auf 0) und M (Löschungen
+  ≥ 50 % und ≥ 3 des eigenen Bestands derselben Art; für Kurse und Semesterteile über alle zusammen, `window`)
+  stellen die neuen Kandidaten eines Bereichs zurück: nichts gelöscht, `warning` `step=deletion_deferred` mit
+  `comparison` `h2`, `h3`, `mass` oder `window`, Exit 2. Der nächste Lauf ohne Auswahl bestätigt genau diese
+  Kandidaten, wenn sie weiter fällig sind (`step=deletion_confirmed`); niemand muss etwas tun (D212). Wer nicht
+  warten will, startet den Lauf von Hand: `docker compose run --rm sync`.
+- **Umstieg (D286 (4)):** Der erste Lauf ohne Auswahl mit diesem Build setzt nur die Basen und löscht nichts, auch
+  nicht wegen des Fensters. Ab dem zweiten entfallen liegengebliebene verschwundene Inhalte und die Kurse älterer
+  Semester, die der Sync vor D170 abgerufen hat; bei vielen Kursen stellt der Fensterschutz im zweiten Lauf zurück,
+  und der dritte löscht. Dasselbe gilt nach einem Verlust von `state/`; alte Dateien ohne Eintrag gelten dann als
+  fremd und bleiben.
+- **Fehler:** Eine Datei, die sich nicht löschen lässt (Rechte), bleibt samt Eintrag: `error` `step=delete
+  error=os_error`, Exit 1, der nächste Lauf versucht es erneut. Dateien gehören `SYNC_UID:SYNC_GID`. Ein harter
+  Abbruch mitten im Löschen schadet nicht: Der nächste Lauf leitet dieselben Löschungen neu ab.
+- **Kalender (D289):** Einen bewusst entfernten Terminbestand trägt der Sync in `retired_stores` ein; der
+  Kalenderdienst löscht dessen Termine ohne Zurückstellung.
+- **Log:** je Bereich und Art `step=deleted` mit `comparison` (`file`, `activity`, `section`, `announcement`,
+  `events`, `course`, `semester`) und `count`, ohne Pfade.
+
 ### Exit-Codes
 
 Die Prozesscodes sind `0` für vollständig, `1` für Fehler/unvollständig, `2` für
-zurückgestellte Löschungen (AP G) und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
+zurückgestellte Löschungen (kein Bereich unvollständig, mindestens einer zurückgestellt, siehe [Löschen](#löschen))
+und `4` für ungültigen Aufruf, Zugang, Speicherrechte,
 eine länger als 10 min belegte Ablagesperre (`storage_blocked`), eine gescheiterte Umstellung
 (`migration_failed`) oder ein altes Mount-Ziel eines Overrides (`old_mount_path`, siehe [Umstieg auf UPB Sync](#umstieg-auf-upb-sync)). `130` bzw. `143`
 heißt: Der Lauf wurde mit SIGINT (Strg+C) bzw. SIGTERM (`docker compose stop`) abgebrochen (128 +
@@ -587,7 +625,8 @@ Abschnittsordner, z. B. `02 Lectures/01 Lecture 1 - Introduction.pdf`. Bekommt s
 oder eine zweite Datei, wird sie wieder ein Ordner, die Datei darin unter ihrem Quellnamen; beides ist ein Verschieben
 ohne Neudownload über das Platzierungsjournal, offene Kodieraufträge folgen. Liegt im alten Ordner noch etwas anderes
 als die Datei und `instructions.md` (eigene Datei, frühere Fassung, Rest `.tmp-*`), bleibt die Aktivität ein Ordner
-(`step=flatten_deferred`), nichts wird gelöscht. Ordner-Aktivitäten (`folder`) bleiben immer Ordner. Ein Termin, den
+(`step=flatten_deferred`). Eine frühere Fassung entfällt im nächsten Lauf ohne Auswahl wie jede verschwundene Datei;
+danach erhält die neue Fassung ihren Namen ohne `~<8 Hex>` und die Aktivität wird eingeklappt (D291). Ordner-Aktivitäten (`folder`) bleiben immer Ordner. Ein Termin, den
 erst dieser Lauf bringt, lässt die Datei einen Lauf lang flach; der nächste Lauf klappt sie aus.
 
 **Temp-Dateien und `.stignore` (D159):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
