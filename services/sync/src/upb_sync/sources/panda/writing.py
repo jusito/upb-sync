@@ -7,7 +7,7 @@ elements through renames that never replace (§5.4); unchanged bytes are not rew
 import hashlib
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -19,6 +19,7 @@ from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
+from upb_sync.media.folders import RESERVED_NAMES, raw_destination
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.reviews import render_review
@@ -43,6 +44,9 @@ class CoursePaths:
     course: Path
     sections: dict[int, Path]
     activities: dict[int, Path]
+    # Single-file activities (plan operator-config §5a, D217): cmid → source path of the one file (None: kept flat
+    # without a link in this run); `activities[cmid]` is then the file path.
+    files: dict[int, str | None] = field(default_factory=dict)
 
 
 def _rel(root, path) -> str:
@@ -67,15 +71,17 @@ def _held(manifest, root, parent, members) -> set[str]:
     return names
 
 
-def _name(root, parent, entries, occupied, *, levels_below, file=False) -> dict:
-    """Unique full names (§5.3), then shortened to the budget of the parent (§5.6)."""
-    names = paths.unique(entries, occupied, file=file)
+def _name(root, parent, entries, occupied, *, levels_below, file=False, files=frozenset()) -> dict:
+    """Unique full names (§5.3), then shortened to the budget of the parent (§5.6). `files`: keys whose name is a
+    file name among folder names (single-file activities, plan operator-config §5a.2)."""
+    names = paths.unique(entries, occupied, file=file, files=(files or None) and frozenset(files))
     parent_units = _units(root, parent)
     result = {}
     for key, name in names.items():
         level = levels_below[key] if isinstance(levels_below, dict) else levels_below
-        budget = paths.file_budget(parent_units) if file else paths.folder_budget(parent_units, levels_below=level)
-        short = paths.shorten(name, budget, file=file)
+        is_file = file or key in files
+        budget = paths.file_budget(parent_units) if is_file else paths.folder_budget(parent_units, levels_below=level)
+        short = paths.shorten(name, budget, file=is_file)
         if short is None:
             raise PathInvalid
         result[key] = short
@@ -102,8 +108,14 @@ def course_dirs(storage, manifest, courses) -> dict[int, Path]:
     return result
 
 
-def paths_for(storage, course, semester, structure, manifest, course_dir=None) -> CoursePaths:
-    """Wish paths of course, sections and activities (§5.2–§5.6); parents before children."""
+def paths_for(storage, course, semester, structure, manifest, course_dir=None, *, flat=None, taken=None) -> CoursePaths:
+    """Wish paths of course, sections and activities (§5.2–§5.6); parents before children.
+
+    `flat`: cmid → extension of the single-file activities (plan operator-config §5a.2); their name is the base name
+    plus the extension, unique among files and folders after NFC and casefold, shortened as a file. In a folder with
+    such a file the adapters' file names (`RESERVED_NAMES`) and `taken` (folder → names of other files) are taken.
+    """
+    flat = flat or {}
     root = storage.root
     course_dir = course_dir or course_dirs(storage, manifest, [(course, semester)])[course.id]
     members = {("courses", course.id)} | {("sections", t.id) for t in structure.topics} | {
@@ -124,14 +136,18 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None) -
         if not items:
             continue
         occupied = (COURSE_RESERVED if key is None else frozenset()) | _held(manifest, root, parent, members)
-        names = _name(root, parent, [((i, kind), base) for kind, i, base in items], occupied,
-                      levels_below={(i, kind): _LEVELS[kind] for kind, i, _ in items})
+        files = {(i, kind) for kind, i, _ in items if kind == "activities" and i in flat}
+        if files:
+            occupied = occupied | RESERVED_NAMES | (taken or {}).get(parent, frozenset())
+        names = _name(root, parent, [((i, kind), base + (flat[i] if (i, kind) in files else ""))
+                                     for kind, i, base in items], occupied,
+                      levels_below={(i, kind): _LEVELS[kind] for kind, i, _ in items}, files=files)
         for (i, kind), name in names.items():
             if kind == "activities":
                 activities[i] = parent / name
             else:
                 sections[i] = folders[i] = parent / name
-    return CoursePaths(course_dir, sections, activities)
+    return CoursePaths(course_dir, sections, activities, {i: None for i in flat})
 
 
 def _prefixed(parent, items):
@@ -141,6 +157,147 @@ def _prefixed(parent, items):
                 if not (parent is None and position == 1 and not paths.numbered(name))]
     own = len(counting) >= 2 and all(paths.numbered(name) for name in counting)
     return [(kind, i, name if own else f"{paths.nn(position)} {name}") for kind, i, position, name in items]
+
+
+# Single-file activities (plan operator-config §5a, D217)
+
+_SINGLE_KINDS = (Kind.FILE, Kind.VIDEO)
+
+
+def single_files(structure, pages, links, texts, known_events, graded, skipped=frozenset()) -> dict[int, MediaLink]:
+    """cmid → the one link of every `resource` that is a single file: its page and course text links (`links`: cmid
+    → course text links) are exactly one PANDA file, and its `instructions.md` would be empty (course text `texts`,
+    events of the valid inventory, a grade). `pages` without the cmid (not read) and `skipped` keep their form."""
+    result = {}
+    events = {e.activity for e in known_events}
+    for a in structure.activities:
+        page = pages.get(a.id)
+        if a.module != "resource" or a.id in skipped or page is None:
+            continue
+        found = {}
+        for link in (*page.links, *links.get(a.id, ())):
+            found.setdefault(link.url, link)
+        if len(found) != 1 or next(iter(found.values())).kind not in _SINGLE_KINDS:
+            continue
+        if not views.is_empty(texts.get(a.id, "")) or a.id in events or a.id in graded:
+            continue
+        result[a.id] = next(iter(found.values()))
+    return result
+
+
+def _graded(state, rows) -> frozenset[int]:
+    """cmids whose `instructions.md` shows a grade (the stored item values, updated by the rows of this run)."""
+    shown = lambda values: values.get("grade") not in (None, "", "-")
+    found = {item["cmid"] for items in state.manifest["grade_items"].values() for item in items.values()
+             if item.get("cmid") is not None and shown(item.get("values", {}))}
+    return frozenset(found | {r.cmid for r in rows if r.cmid is not None and shown(r.values)})
+
+
+def _targets(state):
+    """(path, source path) of every file, part and copy target of the state."""
+    found = [(f.local_path, f.source_path) for f in state.files]
+    found += [(p["target"], p.get("source_path")) for p in state.parts.values() if p.get("target")]
+    found += [(c["target"], job["source_path"]) for job in state.encoding_jobs.values() for c in job["copies"]]
+    return found
+
+
+def _extension(state, entry, link) -> str:
+    """§5a.2: the extension of the file already bound or in the folder, else that of the source (video: `.mp4`)."""
+    source = urlsplit(link.url).path if link is not None else None
+    if entry is not None:
+        for path, from_source in _targets(state):
+            same = source is None or from_source == source
+            if same and (path == entry["path"] if entry.get("file") else path.rpartition("/")[0] == entry["path"]):
+                return paths.split_extension(path.rpartition("/")[2], file=True)[1]
+        if link is None:
+            return paths.split_extension(entry["path"].rpartition("/")[2], file=True)[1]
+    if link.kind == Kind.VIDEO:
+        return ".mp4"
+    return paths.split_extension(raw_destination(link.url, Path("/")).name, file=True)[1]
+
+
+def _own_file(state, root, folder, source):
+    """The regular file of `source` directly in `folder` (state.files), or None."""
+    rel = _rel(root, folder)
+    for f in state.files:
+        path = root / f.local_path
+        if f.source_path == source and f.local_path.rpartition("/")[0] == rel and path.is_file() and not path.is_symlink():
+            return path
+    return None
+
+
+def _foreign_content(state, root, folder, source) -> bool:
+    """§5a.1: the folder holds more than the file of this source and `instructions.md`."""
+    own = _own_file(state, root, folder, source)
+    for child in folder.iterdir():
+        if child == own:
+            continue
+        if child.name != INSTRUCTIONS or child.is_symlink() or not child.is_file():
+            return True
+    return False
+
+
+def _moved(path, moves):
+    """`path` after the folder moves `moves` (old → new), by its longest moved prefix."""
+    for old in sorted(moves, key=lambda p: len(p.parts), reverse=True):
+        if path == old or old in path.parents:
+            return moves[old] / path.relative_to(old)
+    return path
+
+
+def flatten(u, state, course, semester, structure, destinations, course_page, pages, known_events, grades,
+            course_dir=None, skipped=frozenset()):
+    """Plan operator-config §5a.1: decide the single-file activities, then the final paths; the page links follow.
+
+    `skipped`: cmids whose page this run did not read on purpose; they keep their current form (flat or folder).
+    Returns (destinations, pages)."""
+    root = u.storage.root
+    manifest = state.manifest["activities"]
+    links, texts = {}, {}
+    for a in structure.activities:
+        node = course_page.select_one(f'#module-{a.id} .activity-altcontent') if a.module == "resource" else None
+        if node:
+            texts[a.id] = markdown(views.clean_description(str(node), a.name), u.register)
+            links[a.id] = media_links(str(node), u, rule='P4', course=course.id, dir=destinations.activities[a.id],
+                                      cmid=a.id)
+    chosen = single_files(structure, pages, links, texts, known_events, _graded(state, grades), skipped)
+    for cmid in skipped:
+        entry = manifest.get(str(cmid))
+        if entry is not None and entry.get("file") and cmid in destinations.activities:
+            chosen[cmid] = None
+    for cmid, link in list(chosen.items()):
+        entry = manifest.get(str(cmid))
+        if link is None or entry is None or entry.get("file"):
+            continue
+        folder = root / entry["path"]
+        if folder.is_dir() and not folder.is_symlink() and _foreign_content(state, root, folder, urlsplit(link.url).path):
+            del chosen[cmid]
+            u.log.event(level="info", source="panda", step="flatten_deferred", ids=[course.id, cmid])
+    if not chosen:
+        return destinations, pages
+    own = {e["path"] for e in manifest.values() if e.get("file")}
+    taken = {}
+    for path, _ in _targets(state):
+        if path not in own:
+            taken.setdefault(root / path.rpartition("/")[0], set()).add(path.rpartition("/")[2])
+    flat = {cmid: _extension(state, manifest.get(str(cmid)), link) for cmid, link in chosen.items()}
+    final = paths_for(u.storage, course, semester, structure, state.manifest, course_dir or destinations.course,
+                      flat=flat, taken=taken)
+    final = replace(final, files={cmid: urlsplit(link.url).path if link is not None else None
+                                  for cmid, link in chosen.items()})
+    moves = {old: new for kind in ("sections", "activities") for i, old in getattr(destinations, kind).items()
+             if (new := getattr(final, kind)[i]) != old and i not in chosen}
+    result = {}
+    for cmid, page in pages.items():
+        new = []
+        for link in page.links:
+            if chosen.get(cmid) is not None and link == chosen[cmid]:
+                file = final.activities[cmid]
+                new.append(replace(link, dir=file.parent, name=file.name))
+            else:
+                new.append(replace(link, dir=_moved(link.dir, moves)))
+        result[cmid] = replace(page, links=tuple(new))
+    return final, result
 
 
 # §5.4 finding and renaming
@@ -157,13 +314,30 @@ def _holder(manifest, rel):
     return None
 
 
+def _fits(root, path, *, file) -> None:
+    """D90 before every move and folder creation of the placement (plan operator-config §5a.4): never a target beyond
+    200 (file) or 160 (folder) units below data/."""
+    if _units(root, path) > (paths.FILE_LIMIT if file else paths.FOLDER_LIMIT):
+        raise PathInvalid
+
+
+def _rename(u, source, destination) -> None:
+    _fits(u.storage.root, destination, file=not source.is_dir())
+    u.storage.move(source, destination)
+
+
+def _create(u, path) -> None:
+    _fits(u.storage.root, path, file=False)
+    u.storage.create_folder(path)
+
+
 def _move(u, state, moves, departing=None, journal=None):
     """`moves`: (current path or None, wish, temporary name in the wish folder). Two phases through the
     temporary names; a wish held by something outside this group raises PathInvalid before any rename.
 
     `departing`: path → own temporary name of an element of this run that leaves this folder for a later one.
-    It moves there first, so its old path is free (review N2); its own group takes it from there."""
-    storage = u.storage
+    It moves there first, so its old path is free (review N2); its own group takes it from there. Files (single-file
+    activities) move like folders."""
     current = {c for c, wish, _ in moves if c is not None and c != wish}
     away = {}
     for c, wish, _ in moves:
@@ -174,43 +348,72 @@ def _move(u, state, moves, departing=None, journal=None):
     if journal is not None and (away or any(c is not None and c != wish for c, wish, _ in moves)):
         journal.ensure()
     for path, tmp in away.items():
-        storage.move(path, tmp)
+        _rename(u, path, tmp)
         _carry(u, state, path, tmp)
     for c, wish, tmp in moves:
         if c is not None and c != wish and c != tmp:
-            storage.move(c, tmp)
+            _rename(u, c, tmp)
             _carry(u, state, c, tmp)
     for c, wish, tmp in moves:
         if c is None:
             if not os.path.lexists(wish):
-                storage.create_folder(wish)
+                _create(u, wish)
         elif c != wish:
-            storage.move(tmp, wish)
+            _rename(u, tmp, wish)
             _carry(u, state, tmp, wish)
 
 
 _LETTERS = {"courses": "c", "sections": "s", "activities": "m"}
 
 
-def _current(u, state, kind, key, wish, letter, wishes):
+def _temp(letter, key, wish) -> str:
+    """Own temporary name; a single file keeps its extension (`.tmp-move-r<cmid>.pdf`), so that a path bound to it
+    after a kill still names the type (plan operator-config §5a.4)."""
+    extension = paths.split_extension(wish.name, file=True)[1] if letter == "r" else ""
+    return f"{MOVE_PREFIX}{letter}{key}{extension}"
+
+
+def _regular(path) -> bool:
+    return path.is_file() and not path.is_symlink()
+
+
+def _folder(path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def _current(u, state, kind, key, wish, letter, wishes, change=None):
     """§5.4 step 2, as (current path, stale manifest path to carry or None).
 
     Order: the element's own leftover temporary name, in its wish folder or beside its manifest path (it is in
     transit, whatever its manifest path holds now); the manifest path; the wish path if nobody holds it or its
     holder is itself in transit (adoption). A path found away from a manifest path that no longer holds the
     element means a hard kill lost the state save after a rename: the old paths below must follow (F7, N1, N3).
-    """
+    A single-file activity (letter `r`) is a regular file; while it folds, its file in the old folder (`change`)."""
     root = u.storage.root
     entry = state.manifest[kind].get(str(key))
     old = root / entry["path"] if entry is not None else None
-    name = f"{MOVE_PREFIX}{letter}{key}"
-    for tmp in (wish.parent / name, *((old.parent / name,) if old is not None else ())):
-        if tmp.is_dir() and not tmp.is_symlink():
-            return tmp, (old if old != tmp else None)
+    name = _temp(letter, key, wish)
     me = (kind, str(key))
-    if old is not None and old.is_dir() and not old.is_symlink() and not _in_transit(state, root, old, me, wishes):
+    if letter == "r":
+        is_file = entry is not None and entry.get("file") is True
+        for tmp in (wish.parent / name, *((old.parent / name,) if old is not None else ())):
+            if _regular(tmp):
+                return tmp, (old if is_file and old != tmp else None)
+        if is_file and _regular(old) and not _in_transit(state, root, old, me, wishes):
+            return old, None
+        if change is not None and change.file is not None and _regular(change.file):
+            return change.file, None
+        if _regular(wish):
+            holder = _holder(state.manifest, _rel(root, wish))
+            if holder in (None, me) or _in_transit(state, root, wish, None, wishes):
+                return wish, (old if is_file and old != wish else None)
+        return None, None
+    for tmp in (wish.parent / name, *((old.parent / name,) if old is not None else ())):
+        if _folder(tmp):
+            return tmp, (old if old != tmp else None)
+    if old is not None and _folder(old) and not _in_transit(state, root, old, me, wishes):
         return old, None
-    if wish.is_dir() and not wish.is_symlink():
+    if _folder(wish):
         holder = _holder(state.manifest, _rel(root, wish))
         if holder in (None, me) or _in_transit(state, root, wish, None, wishes):
             return wish, (old if old is not None and old != wish else None)
@@ -223,11 +426,13 @@ def _in_transit(state, root, path, me, wishes) -> bool:
     holder = _holder(state.manifest, _rel(root, path))
     if holder is None or holder == me or holder[0] not in _LETTERS:
         return False
-    name = f"{MOVE_PREFIX}{_LETTERS[holder[0]]}{holder[1]}"
     folders = {path.parent}
     if holder in wishes:
         folders.add(wishes[holder].parent)
-    return any((f / name).is_dir() and not (f / name).is_symlink() for f in folders)
+    names = [(f"{MOVE_PREFIX}{_LETTERS[holder[0]]}{holder[1]}", _folder)]
+    if holder[0] == "activities":
+        names += [(_temp("r", holder[1], w), _regular) for w in {path, wishes.get(holder, path)}]
+    return any(test(f / name) for f in folders for name, test in names)
 
 
 def _departing(u, state, items, parent) -> dict:
@@ -241,9 +446,10 @@ def _departing(u, state, items, parent) -> dict:
         if entry is None:
             continue
         path = root / entry["path"]
-        if path.parent == parent and wish.parent != parent and path.is_dir() and not path.is_symlink():
-            folder = wish.parent if wish.parent.is_dir() and not wish.parent.is_symlink() else parent
-            result[path] = folder / f"{MOVE_PREFIX}{letter}{key}"
+        here = _regular(path) and entry.get("file") is True if letter == "r" else _folder(path)
+        if path.parent == parent and wish.parent != parent and here:
+            folder = wish.parent if _folder(wish.parent) else parent
+            result[path] = folder / _temp(letter, key, wish)
     return result
 
 
@@ -252,10 +458,14 @@ PLACEMENT = status.PLACEMENT_FILE  # below state/: inodes of a course's folders 
 
 class _Journal:
     """Written before the first rename of a course's placement, removed after the state save that records it
-    (review N5). A hard kill in between leaves it; `recover_placement` then finds every folder by its inode."""
+    (review N5). A hard kill in between leaves it; `recover_placement` then finds every folder by its inode.
+
+    Plan operator-config §5a.4: also every file that a fold or unfold moves across folders (`kind: file`, with the
+    cmid; unfold also the inner name) and the old folders that a fold leaves (`leave`, path and inode)."""
 
     def __init__(self, u, state, course_id):
         self.u, self.state, self.course_id, self.written = u, state, course_id, False
+        self.files, self.leave = [], []
 
     def ensure(self) -> None:
         if self.written:
@@ -273,8 +483,10 @@ class _Journal:
                     path = root / rel
                     if os.path.lexists(path) and not path.is_symlink():
                         entries.append({"kind": kind, "key": key, "path": rel, "ino": os.lstat(path).st_ino})
-        self.u.storage.write_json(root / "state" / PLACEMENT, {"version": 1, "course": self.course_id,
-                                                                "entries": entries})
+        content = {"version": 1, "course": self.course_id, "entries": entries + self.files}
+        if self.leave:
+            content["leave"] = self.leave
+        self.u.storage.write_json(root / "state" / PLACEMENT, content)
         self.written = True
 
     def done(self) -> None:
@@ -283,28 +495,48 @@ class _Journal:
             self.written = False
 
 
+def _unchanged(state, m, e) -> bool:
+    """The journal entry `e` still names what state.json holds (the save of the placement did not happen)."""
+    if not isinstance(e, dict):
+        return False
+    if e.get("kind") == "file":
+        return any(f.local_path == e.get("path") for f in state.files)
+    path = m.get(e.get("kind"), {}).get(e.get("key"), {}).get("path", "")
+    return e.get("path") in (path, path.removesuffix(".md")) and bool(path)
+
+
+def _leave_folder(storage, folder) -> None:
+    """§5a.4 step 5: the old folder of a folded activity goes, but only with nothing in it besides `instructions.md`."""
+    if not _folder(folder) or any(c.name != INSTRUCTIONS for c in folder.iterdir()):
+        return
+    storage.delete_file(folder / INSTRUCTIONS)
+    storage.remove_empty_folder(folder)
+
+
 def recover_placement(storage, state) -> None:
-    """After a hard kill during a placement: every recorded folder is found by its inode and the stale state paths
-    follow it, in two passes (no swap or cycle carries one element into another). Only while state.json is
-    still the one from before the placement (every recorded manifest path unchanged); a later save already holds
-    the moves. Then the journal goes."""
+    """After a hard kill during a placement: every recorded folder and file is found by its inode and the stale state
+    paths follow it, in two passes (no swap or cycle carries one element into another). Only while state.json is
+    still the one from before the placement (every recorded path unchanged); a later save already holds the moves.
+    A folded file found away from its folder binds its activity to it (`file: true`). Then the folders a fold left go
+    when nothing but `instructions.md` is in them, and the journal goes."""
     root = storage.root
     path = root / "state" / PLACEMENT
     if not path.exists():
         return
     journal = migration.read_json(path)
     entries = journal.get("entries", []) if isinstance(journal, dict) else []
+    leave = journal.get("leave", []) if isinstance(journal, dict) else []
     m = state.manifest
-    if entries and all(isinstance(e, dict) and e.get("path") in (m.get(e.get("kind"), {}).get(e.get("key"), {}).get("path"),
-                                                                 m.get(e.get("kind"), {}).get(e.get("key"), {}).get(
-                                                                     "path", "").removesuffix(".md"))
-                       for e in entries):
-        found = {}
+    found = {}
+    if entries or leave:
         for base, dirs, files in os.walk(root / "data"):
             for name in [*dirs, *files]:
                 full = Path(base) / name
                 found.setdefault(os.lstat(full).st_ino, full)
-        pairs = [(e["path"], _rel(root, found[e["ino"]])) for e in sorted(entries, key=lambda e: e["path"].count("/"))
+    if entries and all(_unchanged(state, m, e) for e in entries):
+        folders = {e["path"] for e in entries if e.get("kind") != "file"}
+        moving = [e for e in entries if e.get("kind") != "file" or e["path"] not in folders]
+        pairs = [(e["path"], _rel(root, found[e["ino"]])) for e in sorted(moving, key=lambda e: e["path"].count("/"))
                  if e["ino"] in found and _rel(root, found[e["ino"]]) != e["path"]]
         done = []
         for i, (old, new) in enumerate(pairs):
@@ -317,29 +549,174 @@ def recover_placement(storage, state) -> None:
             done.append((current, placeholder))
         for (old, new), (_, placeholder) in zip(pairs, done):
             manifest_schema.carry(state, placeholder, new)
+        for e in entries:
+            activity = m["activities"].get(str(e.get("cmid")))
+            if e.get("kind") == "file" and e.get("flat") and activity is not None and e["ino"] in found:
+                new = _rel(root, found[e["ino"]])
+                if new != e["path"]:
+                    activity["path"], activity["file"] = new, True
     status.save(storage, state)
+    for item in leave:
+        if isinstance(item, dict) and item.get("ino") in found:
+            _leave_folder(storage, found[item["ino"]])
     storage.delete_state(path)
 
 
+@dataclass
+class _Change:
+    """A single-file activity that changes its form in this placement (plan operator-config §5a.4)."""
+    fold: bool  # folder → file; else file → folder
+    source: str | None
+    file: Path | None  # the file that moves: in the old folder (fold) or the flat file (unfold)
+    folder: Path | None = None  # fold: the old folder that goes after the state save
+    inner: str | None = None  # unfold: the file name inside the new folder
+    temp: Path | None = None  # unfold: `.tmp-move-m<cmid>` beside the flat file
+
+
+def _inner(root, source, existing, temp, wish) -> str | None:
+    """OCAS-R3: the name of the file inside the new folder, with the type of the existing file, shortened to the
+    budget of the longer of `temp` and `wish`, so that no path of the unfold passes the limit of D90."""
+    if source is None:
+        return None
+    name = paths.split_extension(raw_destination(PANDA + source, wish).name, file=True)[0] + \
+        paths.split_extension(existing.name, file=True)[1]
+    if paths.fold(name) in RESERVED_NAMES or re.fullmatch(r"review-[0-9]+(\.md)?", paths.fold(name)):
+        name = paths.collision(name, source)
+    short = paths.shorten(name, paths.file_budget(max(_units(root, temp), _units(root, wish))), file=True)
+    if short is None:
+        raise PathInvalid
+    return short
+
+
+def _changes(u, state, destinations) -> dict[int, _Change]:
+    root = u.storage.root
+    manifest = state.manifest["activities"]
+    sources = {path: source for path, source in _targets(state)}
+    result = {}
+    for cmid, wish in destinations.activities.items():
+        entry = manifest.get(str(cmid))
+        if entry is None:
+            continue
+        old = root / entry["path"]
+        if cmid in destinations.files and not entry.get("file"):
+            source = destinations.files[cmid]
+            file = _own_file(state, root, old, source) if _folder(old) else None
+            result[cmid] = _Change(True, source, file, old if _folder(old) else None)
+        elif cmid not in destinations.files and entry.get("file"):
+            source = sources.get(entry["path"])
+            sections = {e["path"] for kind in ("courses", "sections") for e in state.manifest[kind].values()}
+            if _rel(root, old.parent) not in sections and old.parent.name != f"{MOVE_PREFIX}m{cmid}":
+                # a kill after the move into the new folder: the file is in it already
+                result[cmid] = _Change(False, source, old, temp=old.parent)
+                continue
+            # resumed in its temporary folder after a kill, or beside the flat file
+            temp = old.parent if old.parent.name == f"{MOVE_PREFIX}m{cmid}" else old.parent / f"{MOVE_PREFIX}m{cmid}"
+            file = old if _regular(old) else None
+            inner = _inner(root, source, old, temp, wish) if source is not None else None
+            result[cmid] = _Change(False, source, file, inner=inner, temp=temp)
+    return result
+
+
+def _unfold(u, state, cmid, wish, change) -> None:
+    """§5a.4 unfold, steps 2 and 3: the flat file goes under its inner name into `temp`, which the folder placement
+    then moves like any folder. The activity is a folder from here (`temp`, or the folder it already lies in)."""
+    root = u.storage.root
+    entry = state.manifest["activities"][str(cmid)]
+    old, temp = root / entry["path"], change.temp
+    if old.parent == temp and change.inner is not None and old.name != change.inner and _regular(old):
+        _rename(u, old, temp / change.inner)  # resumed with another wish folder: the name fits again
+        _carry(u, state, old, temp / change.inner)
+    elif old.parent != temp and change.file is not None:
+        if not _folder(temp):
+            _create(u, temp)
+        target = temp / (change.inner or old.name)
+        _rename(u, old, target)
+        _carry(u, state, old, target)
+    elif not os.path.lexists(old) and change.inner is not None:
+        _carry(u, state, old, wish / change.inner)  # the user deleted the flat file: only the state follows
+        temp = wish
+    entry = state.manifest["activities"][str(cmid)]
+    entry["path"] = _rel(root, temp if os.path.lexists(temp) or temp == wish else wish)
+    entry.pop("file", None)
+
+
+def _fold_done(u, state, cmid, wish, change) -> None:
+    """§5a.4 fold, after step 3: targets of parts and jobs of the source in the old folder follow; the activity is
+    bound to its file."""
+    root = u.storage.root
+    entry = state.manifest["activities"][str(cmid)]
+    if entry.get("file") and entry["path"] != _rel(root, wish):
+        # no file to move (an open job or a part, or deleted by the user): its targets follow the new name
+        manifest_schema.carry(state, entry["path"], _rel(root, wish))
+    if change is not None and change.fold and change.source is not None:
+        folder = entry["path"]
+        for path, source in _targets(state):
+            if source == change.source and path.rpartition("/")[0] == folder and root / path != wish:
+                manifest_schema.carry(state, path, _rel(root, wish))
+    entry["path"], entry["file"] = _rel(root, wish), True
+
+
 def place(u, state, course, destinations, journal=None) -> None:
-    """Create or move course, section and activity folders top-down, carrying every path below."""
+    """Create or move course, section and activity folders top-down, carrying every path below; single-file
+    activities (plan operator-config §5a.4) move as files and change their form through the journal."""
+    flat = destinations.files
     items = [("c", "courses", course.id, destinations.course)]
     items += [("s", "sections", i, p) for i, p in destinations.sections.items()]
-    items += [("m", "activities", i, p) for i, p in destinations.activities.items()]
+    items += [("r" if i in flat else "m", "activities", i, p) for i, p in destinations.activities.items()]
     wishes = {(kind, str(key)): wish for _, kind, key, wish in items}
+    changes = _changes(u, state, destinations)
+    if journal is not None and changes:
+        root = u.storage.root
+        for cmid, change in sorted(changes.items()):
+            if change.file is not None and _regular(change.file):
+                record = {"kind": "file", "path": _rel(root, change.file), "ino": os.lstat(change.file).st_ino,
+                          "cmid": cmid, "flat": change.fold}
+                if change.inner is not None:
+                    record["inner"] = change.inner
+                journal.files.append(record)
+            if change.folder is not None:
+                journal.leave.append({"path": _rel(root, change.folder), "ino": os.lstat(change.folder).st_ino,
+                                      "cmid": cmid})
+        journal.ensure()
+    for cmid, change in sorted(changes.items()):
+        if not change.fold:
+            _unfold(u, state, cmid, destinations.activities[cmid], change)
+    leaving = {c.folder: c.folder.with_name(f"{MOVE_PREFIX}l{cmid}") for cmid, c in changes.items() if c.folder}
     for depth in sorted({len(p.parts) for *_, p in items}):
         for parent in sorted({p.parent for *_, p in items if len(p.parts) == depth}):
             group = [(letter, kind, key, p) for letter, kind, key, p in items if len(p.parts) == depth and p.parent == parent]
-            found = [(_current(u, state, kind, key, p, letter, wishes), p, p.parent / f"{MOVE_PREFIX}{letter}{key}")
-                     for letter, kind, key, p in group]
+            for letter, kind, key, p in group:  # fold step 2: out of the old folder first, so that it can go
+                change = changes.get(key) if letter == "r" else None
+                if change is not None and change.fold and change.file is not None and _regular(change.file):
+                    tmp = p.parent / _temp("r", key, p)
+                    _rename(u, change.file, tmp)
+                    _carry(u, state, change.file, tmp)
+            found = [(_current(u, state, kind, key, p, letter, wishes, changes.get(key) if letter == "r" else None),
+                      p, p.parent / _temp(letter, key, p), letter) for letter, kind, key, p in group]
             # Recovered paths follow in two passes, so that a swap does not carry one element into the other.
-            stale = [(old, current) for (current, old), _, _ in found if old is not None and old != current]
+            stale = [(old, current) for (current, old), _, _, _ in found if old is not None and old != current]
             for i, (old, current) in enumerate(stale):
                 _carry(u, state, old, old.parent / f"{MOVE_PREFIX}recovered-{i}")
             for i, (old, current) in enumerate(stale):
                 _carry(u, state, old.parent / f"{MOVE_PREFIX}recovered-{i}", current)
-            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp in found],
-                  _departing(u, state, items, parent), journal)
+            departing = {**_departing(u, state, items, parent),
+                         **{f: tmp for f, tmp in leaving.items() if f.parent == parent}}
+            _move(u, state, [(current, wish, tmp) for (current, _), wish, tmp, letter in found
+                             if current is not None or letter != "r"], departing, journal)
+            for letter, kind, key, p in group:
+                if letter == "r" and state.manifest["activities"].get(str(key)) is not None:
+                    _fold_done(u, state, key, p, changes.get(key))
+
+
+def leave_folders(u, journal) -> None:
+    """After the state save of the placement: the old folders of folded activities (§5a.4 step 5), also when they
+    moved away under their temporary name `.tmp-move-l<cmid>`."""
+    for item in journal.leave:
+        path = u.storage.root / item["path"]
+        for folder in (path, path.with_name(f"{MOVE_PREFIX}l{item['cmid']}")):
+            if _folder(folder) and folder.lstat().st_ino == item["ino"]:
+                _leave_folder(u.storage, folder)
+                break
 
 
 # Announcements (§5.2): stem `<date> <title>`, file `<stem>.md` and attachment folder `<stem>/`
@@ -490,7 +867,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         parts = [md(str(summary or ''))]
         for cm in structure.activities:
             node = course_page.select_one(f'#module-{cm.id} .activity-altcontent') if cm.topic == a.id else None
-            if node:
+            if node and cm.id not in destinations.files:  # a single file has no course text (plan operator-config §5a)
                 label = cm.module == 'label'
                 if label:
                     parts.append(md(str(node)))
@@ -509,6 +886,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         page = pages.get(a.id)
         if page is not None:
             links.extend(page.links)
+        if a.id in destinations.files:
+            continue  # a single file: no instructions.md (plan operator-config §5a.1)
         description = ''
         if a.module in PAGE_DESCRIPTIONS and page is not None and page.html:
             description = md(views.clean_description(page.html, a.name))
@@ -552,6 +931,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         _place_announcements(u, state, stems, journal)
     finally:
         status.save(u.storage, state)  # renames already done stay recorded
+        leave_folders(u, journal)
         journal.done()
     for kind, values in entries.items():
         for key, entry in values.items():
@@ -728,6 +1108,8 @@ def _entries(u, state, course, semester, structure, destinations, pages, stems, 
         entry = {"course": course.id, "section": a.topic, "position": a.position, "name": clean(a.name),
                  "module": a.module, "url": PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                  "path": _rel(root, destinations.activities[a.id])}
+        if a.id in destinations.files:
+            entry["file"] = True
         status = _status(u, state, a.id, pages.get(a.id))
         if status is not None:
             entry["status"] = status

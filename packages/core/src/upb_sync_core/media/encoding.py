@@ -58,13 +58,14 @@ def inputs_valid(loader, job: dict) -> bool:
 def _remove(loader, k: str) -> None:
     """Remove the job and the input `parts` in one state commit, delete raw files only afterwards."""
     s = status.load(loader.storage)
+    loader.apply_bindings(s)
     job = s.encoding_jobs.pop(k, None)
     if job is None:
         return
     for e in job["inputs"]:
         s.parts.pop(e, None)
     status.save(loader.storage, s)
-    loader.state = s
+    loader.saved(s)
     for e in job["inputs"]:
         loader.storage.delete_part(_part(loader, e))
 
@@ -143,6 +144,7 @@ def enqueue(loader, downloads, destination: Path, *, course: int, cmid: int | No
         "since": open[1]["since"] if equal else status.timestamp(_now()),
     }
     s = status.load(loader.storage)
+    loader.apply_bindings(s)
     old_items = []
     if open is not None:
         s.encoding_jobs.pop(open[0], None)
@@ -151,7 +153,7 @@ def enqueue(loader, downloads, destination: Path, *, course: int, cmid: int | No
             s.parts.pop(e, None)
     s.encoding_jobs[inputs[0]] = job
     status.save(loader.storage, s)  # one commit: new job, old job and old parts gone
-    loader.state = s
+    loader.saved(s)
     for e in old_items:
         loader.storage.delete_part(_part(loader, e))
     return inputs[0]
@@ -168,9 +170,10 @@ def add_copy(loader, k: str, destination: Path, course: int, cmid: int | None) -
     if rel == loader.state.parts[job["inputs"][0]]["target"] or any(x["target"] == rel for x in job["copies"]):
         return True
     s = status.load(loader.storage)
+    loader.apply_bindings(s)
     s.encoding_jobs[k]["copies"].append({"target": rel, "course": course, "cmid": cmid})
     status.save(loader.storage, s)
-    loader.state = s
+    loader.saved(s)
     return True
 
 

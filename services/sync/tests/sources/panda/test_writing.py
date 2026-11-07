@@ -753,3 +753,129 @@ def test_chain_swap_into_a_name_held_before_oc10(panda):
     for key in (X, Y):
         assert (root / state.manifest['activities'][str(key)]['path'] / 'eigen.pdf').read_bytes() == f'Datei {key}'.encode()
     assert not list(root.rglob('.tmp-move-*'))
+
+
+# OC17, OC18 (plan operator-config §5a; D217): a `resource` with one file and without instructions is a file.
+
+from pathlib import Path  # noqa: E402
+
+from upb_sync.media.job import Kind, MediaLink  # noqa: E402
+from upb_sync.sources.panda.writing import single_files  # noqa: E402
+
+PF = 'https://panda.uni-paderborn.de/pluginfile.php/960013/mod_resource/content/1'
+
+
+def flat_structure(*items):
+    """`items`: (cmid, name, module) in one section `Teil` after `General`."""
+    return numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(c, n) for c, n, _ in items])]) \
+        if all(m == 'page' for *_, m in items) else _modules(items)
+
+
+def _modules(items):
+    out = [{'id': '1', 'title': 'General', 'visible': True, 'cmlist': []},
+           {'id': '2', 'title': 'Teil', 'visible': True, 'cmlist': [str(c) for c, _, _ in items]}]
+    cms = [{'id': str(c), 'name': n, 'module': m, 'sectionid': '2', 'uservisible': True} for c, n, m in items]
+    return structure_of({'course': {'id': '980011', 'sectionlist': ['1', '2'], 'editmode': False},
+                         'section': out, 'cm': cms}, 980011)
+
+
+def link(cmid, name='folie.pdf', kind=Kind.FILE, url=None):
+    return MediaLink(kind, url or f'{PF}/{name}', 980011, Path('/x'), cmid)
+
+
+class _Event:
+    def __init__(self, activity):
+        self.activity = activity
+
+
+def decide(items, pages, *, texts=None, links=None, events=(), graded=frozenset(), skipped=frozenset()):
+    return single_files(flat_structure(*items), pages, links or {}, texts or {}, events, graded, skipped)
+
+
+def test_resource_with_one_file_is_flat_oc17():
+    one = ActivityPage('', (link(11),))
+    assert decide([(11, 'Folie', 'resource')], {11: one}) == {11: one.links[0]}
+    html = ActivityPage('<a href="x">Folie</a>', (link(11, 'a.pdf'),))  # HTML page with one pluginfile link
+    assert decide([(11, 'Folie', 'resource')], {11: html}) == {11: html.links[0]}
+    video = ActivityPage('', (link(11, 'v.mp4', Kind.VIDEO),))
+    assert decide([(11, 'Folie', 'resource')], {11: video}) == {11: video.links[0]}
+
+
+@pytest.mark.parametrize('case', ['course text', 'event', 'graded', 'two links', 'page and course text image',
+                                  'youtube', 'vimp', 'no link', 'not read', 'skipped', 'same url twice'])
+def test_resource_stays_a_folder_oc17(case):
+    one = ActivityPage('', (link(11),))
+    pages, kw = {11: one}, {}
+    if case == 'course text':
+        kw['texts'] = {11: 'Bitte bis Freitag lesen.'}
+    elif case == 'event':
+        kw['events'] = (_Event(11),)
+    elif case == 'graded':
+        kw['graded'] = frozenset({11})
+    elif case == 'two links':
+        pages = {11: ActivityPage('', (link(11), link(11, 'b.pdf')))}
+    elif case == 'page and course text image':
+        kw['links'] = {11: (link(11, 'bild.png'),)}
+    elif case == 'youtube':
+        pages = {11: ActivityPage('', (link(11, kind=Kind.YOUTUBE, url='https://www.youtube.com/watch?v=abcdefghijk'),))}
+    elif case == 'vimp':
+        pages = {11: ActivityPage('', (link(11, kind=Kind.VIMP, url='https://videos.uni-paderborn.de/media/embed'),))}
+    elif case == 'no link':
+        pages = {11: ActivityPage('<p>Text</p>', ())}
+    elif case == 'not read':
+        pages = {}
+    elif case == 'skipped':
+        kw['skipped'] = frozenset({11})
+    if case == 'same url twice':  # page and course text with the same URL count once, but the text is instructions
+        kw['links'], kw['texts'] = {11: (link(11),)}, {11: '[Folie](x)'}
+    assert decide([(11, 'Folie', 'resource')], pages, **kw) == {}, case
+
+
+def test_course_text_with_the_same_url_counts_once_oc17():
+    one = ActivityPage('', (link(11),))
+    assert decide([(11, 'Folie', 'resource')], {11: one}, links={11: (link(11),)}, texts={11: ''}) == {11: one.links[0]}
+
+
+@pytest.mark.parametrize('module', ['folder', 'vimp', 'url', 'page', 'assign'])
+def test_other_modules_stay_folders_oc17(module):
+    assert decide([(11, 'Folie', module)], {11: ActivityPage('', (link(11),))}) == {}
+
+
+def flat_names(u, items, flat, state=None):
+    p = paths_for(u.storage, COURSE, SEM, flat_structure(*items), (state or State()).manifest, flat=flat)
+    return {i: path.relative_to(p.sections[2]).as_posix() for i, path in p.activities.items()}, p
+
+
+def test_flat_name_from_the_activity_oc18(panda):
+    u, _ = panda
+    names, p = flat_names(u, [(11, 'Lecture 1 - Introduction', 'resource'), (12, 'Slides', 'resource'),
+                              (13, 'Ohne', 'resource'), (14, 'Ordner', 'folder')], {11: '.pdf', 12: '.pdf', 13: ''})
+    assert names == {11: '01 Lecture 1 - Introduction.pdf', 12: '02 Slides.pdf', 13: '03 Ohne', 14: '04 Ordner'}
+    assert set(p.files) == {11, 12, 13}
+
+
+def test_flat_files_count_in_the_group_rule_oc18(panda):
+    u, _ = panda
+    names, _ = flat_names(u, [(11, 'L1 Intro', 'resource'), (12, 'L2 Basics', 'folder')], {11: '.pdf'})
+    assert names == {11: 'L1 Intro.pdf', 12: 'L2 Basics'}
+
+
+def test_flat_name_uniqueness_oc18(panda):
+    u, _ = panda
+    names, _ = flat_names(u, [(12, 'L1 Slides', 'resource'), (11, 'L1 Slides', 'resource')], {11: '.pdf', 12: '.pdf'})
+    assert names == {11: 'L1 Slides.pdf', 12: 'L1 Slides (2).pdf'}
+    names, _ = flat_names(u, [(11, '03 TLS', 'folder'), (12, '03 TLS', 'resource')], {12: '.pdf'})
+    assert names == {11: '03 TLS', 12: '03 TLS.pdf'}  # a folder and a file of the same stem do not collide
+    names, _ = flat_names(u, [(11, 'L1 A', 'resource'), (12, 'L1 a', 'resource')], {11: '.PDF', 12: '.pdf'})
+    assert names == {11: 'L1 A.PDF', 12: 'L1 a (2).pdf'}  # casefold
+    names, _ = flat_names(u, [(11, 'instructions', 'resource')], {11: '.md'})
+    assert names[11] != 'instructions.md'
+
+
+def test_flat_name_is_shortened_to_the_file_limit_oc18(panda):
+    u, _ = panda
+    long = 'Sehr langer Titel einer Vorlesungsfolie ' * 8
+    names, p = flat_names(u, [(11, long, 'resource')], {11: '.pdf'})
+    rel = p.activities[11].relative_to(u.storage.root / 'data').as_posix()
+    assert units(rel) <= 200 and names[11].endswith('.pdf') and '~' in names[11]
+    assert units(p.activities[11].name) == units(names[11])

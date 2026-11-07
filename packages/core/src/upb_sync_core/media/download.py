@@ -203,10 +203,25 @@ class Download:
 class Loader:
     def __init__(self, client, storage: Storage, state: State):
         self.client, self.storage, self.state = client, storage, state
+        # cmid → final path of a single-file activity, written with the next save (plan operator-config §5a.3)
+        self.bindings: dict[str, str] = {}
+
+    def apply_bindings(self, state: State) -> None:
+        """OCAS-R2: the activity entry holds the final path in the same save that first uses it."""
+        for cmid, rel in self.bindings.items():
+            entry = state.manifest["activities"].get(cmid)
+            if entry is not None:
+                entry["path"] = rel
+
+    def saved(self, state: State) -> None:
+        """After a save of `state` that applied the bindings."""
+        self.state = state
+        self.bindings.clear()
 
     def _save(self, *, part_key=None, file=None):
         # B/C may have written further to the same state between download and encoding.
         current = load(self.storage) if (self.storage.root / "state/state.json").exists() else self.state
+        self.apply_bindings(current)
         if part_key is not None:
             if part_key in self.state.parts:
                 current.parts[part_key] = self.state.parts[part_key]
@@ -215,7 +230,7 @@ class Loader:
         if file is not None:
             current.files = [e for e in current.files if e.local_path != file.local_path] + [file]
         save(self.storage, current)
-        self.state = current
+        self.saved(current)
 
     def entry_key(self, destination: Path, *, second: bool = False) -> str:
         """K0 = sha256(rel. target)[:16]; K1 with suffix `#2` for the refetch next to an open job."""

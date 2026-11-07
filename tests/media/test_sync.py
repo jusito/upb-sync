@@ -359,3 +359,45 @@ def test_unmapped_exception_is_internal_error_never_download_reply():
     from upb_sync_core.output.errors import ErrorCode
 
     assert sync._error(RuntimeError("synthetic")) == ErrorCode.INTERNAL_ERROR
+
+
+def _flat_state(environment, paths):
+    """Two single-file activities (plan operator-config §5a, OC23) with their manifest paths."""
+    from upb_sync_core.storage.state import State, save
+    s = State()
+    for cmid, path in paths.items():
+        s.manifest["activities"][str(cmid)] = {
+            "course": 1, "section": 5, "position": cmid, "name": f"A{cmid}", "module": "resource",
+            "url": f"https://panda.uni-paderborn.de/mod/resource/view.php?id={cmid}", "path": path, "file": True}
+    save(environment.storage, s)
+
+
+def test_two_single_files_of_one_source_keep_their_own_file_oc23(net, environment):
+    """OCAS-R1: identity (folder, source path, owner); a rename of the one never moves the other."""
+    u = urlsplit(P7_URL)
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"datei")
+    root = environment.storage.root
+    _flat_state(environment, {7: "data/kurs/A.pdf", 8: "data/kurs/B.pdf"})
+    links = [MediaLink(Kind.FILE, P7_URL, 1, root / "data/kurs", cmid, name=name) for cmid, name in ((8, "B.pdf"),
+                                                                                                     (7, "A.pdf"))]
+    r = process(links, environment)
+    assert r.complete and r.files == {root / "data/kurs/A.pdf", root / "data/kurs/B.pdf"}
+    state = load(environment.storage)
+    assert sorted(f.local_path for f in state.files) == ["data/kurs/A.pdf", "data/kurs/B.pdf"]
+    inode = (root / "data/kurs/B.pdf").stat().st_ino
+    a = (root / "data/kurs/A.pdf").stat().st_ino
+    r = process([replace(links[1], name="A2.pdf"), links[0]], replace(environment))  # a new wish name of 7 only
+    assert r.complete and (root / "data/kurs/A2.pdf").stat().st_ino == a and not (root / "data/kurs/A.pdf").exists()
+    assert (root / "data/kurs/B.pdf").stat().st_ino == inode
+    manifest = load(environment.storage).manifest["activities"]
+    assert (manifest["7"]["path"], manifest["8"]["path"]) == ("data/kurs/A2.pdf", "data/kurs/B.pdf")
+
+
+def test_a_file_never_takes_another_manifest_path_oc23(net, environment):
+    u = urlsplit(P7_URL)
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"datei")
+    root = environment.storage.root
+    _flat_state(environment, {7: "data/kurs/Blatt 1.pdf"})  # held by activity 7, whose file is not there yet
+    r = process([MediaLink(Kind.FILE, P7_URL, 1, root / "data/kurs")], environment)
+    (path,) = r.files
+    assert path != root / "data/kurs/Blatt 1.pdf" and path.name.startswith("Blatt 1~")

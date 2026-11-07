@@ -179,3 +179,33 @@ def test_own_numbering_layout_oc12(net, testserver, tmp_path):
         "03 TLS/02 Exercise 04/instructions.md", "03 TLS/03 03-TLS", "03 TLS/03 03-TLS/instructions.md",
         "General", "General/01 Kursinfo", "General/01 Kursinfo/instructions.md",
         "events.json", "events.md", "instructions.md"]
+
+
+def test_single_file_layout_oc22(panda, net, clips):
+    """OC22 (plan operator-config §5a, D217): flat PDF, flat video (content detected, encoded) and a group without
+    `NN `; the old layout of a folder with a course text stays."""
+    from helpers.encoding_service import encode_jobs
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    course.serve(source("Lecture%2001%20-%20Introduction.pdf", 1), b"%PDF eins")
+    course.serve(source("aufzeichnung.bin", 2), clips["aac"].read_bytes(), content_type="video/mp4")
+    course.serve(source("slides.pdf", 3), b"%PDF L1")
+    course.serve(source("slides.pdf", 4), b"%PDF L2")
+    course.serve(source("blatt.pdf", 5), b"%PDF Blatt")
+    for cmid, n in ((9900401, 1), (9900402, 2), (9900403, 3), (9900404, 4), (9900405, 5)):
+        course.redirects[cmid] = next(p for p in course.files if f"/content/{n}/" in p)
+    course.texts[9900405] = "<p>Bis Freitag bearbeiten.</p>"
+    course.set([(9700401, "General", []),
+                (9700402, "Vorlesung", [(9900401, "Lecture 1 - Introduction", "resource"),
+                                        (9900402, "Aufzeichnung", "resource"), (9900405, "Blatt", "resource")]),
+                (9700403, "Folien", [(9900403, "L1 Intro", "resource"), (9900404, "L2 Basics", "resource")])])
+    course.run()
+    encode_jobs(course.u.storage)
+    root = course.u.storage.root
+    folder = root / "data" / "unassigned" / "Zweiter Kurs"
+    assert tree_problems(root / "data") == []
+    assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")) == [
+        "01 General", "02 Vorlesung", "02 Vorlesung/01 Lecture 1 - Introduction.pdf",
+        "02 Vorlesung/02 Aufzeichnung.mp4", "02 Vorlesung/03 Blatt", "02 Vorlesung/03 Blatt/blatt.pdf",
+        "02 Vorlesung/03 Blatt/instructions.md", "03 Folien", "03 Folien/L1 Intro.pdf", "03 Folien/L2 Basics.pdf",
+        "events.json", "events.md", "instructions.md"]

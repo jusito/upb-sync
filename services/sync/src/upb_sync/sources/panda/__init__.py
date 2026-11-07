@@ -17,7 +17,7 @@ from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, paths_for,
+from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, flatten, paths_for,
                                             review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope
@@ -245,6 +245,9 @@ class PandaSource:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        # Plan operator-config §5a (D217): single-file activities and the final paths, before any output.
+        destinations, pages = flatten(u, state, course, semester, structure, destinations, page, pages, known_events,
+                                      role.rows, self._course_dirs.get(course.id))
         drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
                                                      role.rows, tuple(announcements), state)

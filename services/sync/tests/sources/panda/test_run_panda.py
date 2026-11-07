@@ -1598,3 +1598,333 @@ def test_numbering_switch_moves_without_download_oc10(panda, net):
         assert hashlib.sha256((u_root / f.local_path).read_bytes()).hexdigest() == f.sha256 == digests[f.local_path.rsplit('/', 1)[1]]
         assert f.local_path.startswith(state.manifest['activities'][str(9900200 + int(f.local_path[-5]))]['path'])
     assert not (root / first).exists()
+
+
+# OC17–OC19 (plan operator-config §5a; D217): single-file activities in whole runs with real downloads.
+
+def _single(panda, net, *, text=True):
+    """Course 980013: section `Teil` with the resource 9900301 `Lecture 1` → `lecture1.pdf`; optional course text."""
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    course.serve(source('lecture1.pdf'), b'%PDF Vorlesung 1' * 50)
+    course.redirects[9900301] = source('lecture1.pdf')
+    if text:
+        course.texts[9900301] = '<p>Bitte vor der Vorlesung lesen.</p>'
+    course.set([(9700301, 'General', []), (9700302, 'Teil', [(9900301, 'Lecture 1', 'resource')])])
+    return course
+
+
+def _activity(course, cmid=9900301):
+    return load(course.u.storage).manifest['activities'][str(cmid)]
+
+
+def test_folder_then_flat_then_folder_without_download_oc19(panda, net):
+    from helpers.media_course import source
+    course = _single(panda, net)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    folder = _activity(course)['path']
+    assert folder.endswith('/02 Teil/01 Lecture 1') and 'file' not in _activity(course)
+    assert (root / folder / 'lecture1.pdf').is_file() and (root / folder / 'instructions.md').is_file()
+    before = course.identities()
+    del course.texts[9900301]  # run 2: no course text → a single file
+    assert exit_code(course.run()) == 0
+    entry = _activity(course)
+    assert entry['path'].endswith('/02 Teil/01 Lecture 1.pdf') and entry['file'] is True
+    assert not (root / folder).exists()
+    assert {i: (b,) for i, (_, _, b) in course.identities().items()} == {i: (b,) for i, (_, _, b) in before.items()}
+    state = load(course.u.storage)
+    assert [f.local_path for f in state.files] == [entry['path']]
+    assert not list(root.rglob('.tmp-*'))
+    # run 3: a second file in the course text → a folder again; the first file without download under its name
+    course.serve(source('zusatz.pdf', 2), b'%PDF Zusatz')
+    course.texts[9900301] = f'<p>Dazu <a href="https://panda.uni-paderborn.de{source("zusatz.pdf", 2)}">Zusatz</a></p>'
+    flat_inode = (root / entry['path']).stat().st_ino
+    assert exit_code(course.run()) == 0
+    entry = _activity(course)
+    assert entry['path'] == folder and 'file' not in entry
+    assert (root / folder / 'lecture1.pdf').stat().st_ino == flat_inode
+    assert (root / folder / 'zusatz.pdf').is_file() and not list(root.rglob('*.tmp-*'))
+
+
+def test_flat_resource_has_no_instructions_and_a_deleted_file_comes_back_oc19(panda, net):
+    course = _single(panda, net, text=False)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    entry = _activity(course)
+    flat = root / entry['path']
+    assert entry['file'] is True and flat.read_bytes() == b'%PDF Vorlesung 1' * 50
+    assert not list(flat.parent.glob('*/instructions.md')) and not (flat.parent / 'instructions.md').exists()
+    flat.unlink()
+    assert exit_code(course.run()) == 0
+    assert flat.read_bytes() == b'%PDF Vorlesung 1' * 50 and _activity(course)['path'] == entry['path']
+
+
+def test_deferred_while_the_old_folder_holds_more_oc17(panda, net):
+    course = _single(panda, net)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    folder = root / _activity(course)['path']
+    (folder / 'notizen.txt').write_text('eigen')
+    del course.texts[9900301]
+    for extra in ('file', 'subfolder', 'temp'):
+        if extra == 'subfolder':
+            (folder / 'notizen.txt').unlink()
+            (folder / 'unter').mkdir()
+        if extra == 'temp':
+            (folder / 'unter').rmdir()
+            (folder / '.tmp-1234abcd').write_text('rest')
+        start = len(net.log_lines())
+        assert exit_code(course.run()) == 0
+        assert 'file' not in _activity(course) and (folder / 'lecture1.pdf').is_file()
+        (line,) = [z for z in net.log_lines()[start:] if z.get('step') == 'flatten_deferred']
+        assert (line['level'], line['ids']) == ('info', [980013, 9900301])
+    assert (folder / '.tmp-1234abcd').read_text() == 'rest'
+
+
+def test_event_of_this_run_keeps_it_flat_until_the_next_run_oc17(panda, net):
+    """D217 (3): an event that only this run brings keeps the activity flat without instructions; the next run
+    reads it from the inventory and unfolds."""
+    course = _single(panda, net, text=False)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    flat = _activity(course)['path']
+    course.dates[9900301] = '<div><strong>Fällig:</strong> Montag, 9. November 2026, 11:00</div>'
+    assert exit_code(course.run()) == 0
+    assert _activity(course) == {**_activity(course), 'path': flat, 'file': True}
+    assert not list((root / flat).parent.rglob('instructions.md'))
+    inventory = json.loads((root / 'state/events/course-980013.json').read_text())
+    assert any(e.get('activity') == 9900301 for e in inventory['events'])
+    assert exit_code(course.run()) == 0
+    entry = _activity(course)
+    assert 'file' not in entry and (root / entry['path'] / 'lecture1.pdf').is_file()
+    assert '## Fristen' in (root / entry['path'] / 'instructions.md').read_text()
+
+
+def _video(panda, net, clips, *, text=False, name='lecture.bin'):
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    course.serve(source(name), clips['aac'].read_bytes(), content_type='video/mp4')
+    course.redirects[9900301] = source(name)
+    if text:
+        course.texts[9900301] = '<p>Aufzeichnung</p>'
+    course.set([(9700301, 'General', []), (9700302, 'Teil', [(9900301, 'Lecture', 'resource')])])
+    return course
+
+
+def _ok(result):
+    """Every area complete but the encoding report: open jobs wait for the encoding service (exit 1 without it)."""
+    assert all(a.status == AreaStatus.COMPLETE for a in result if a.name != 'panda:encoding'), result
+
+
+def _targets(course):
+    state = load(course.u.storage)
+    jobs = [t for j in state.encoding_jobs.values()
+            for t in [state.parts[j['inputs'][0]]['target'], *(c['target'] for c in j['copies'])]]
+    return ([f.local_path for f in state.files], [p['target'] for p in state.parts.values() if p.get('target')], jobs)
+
+
+def test_content_detected_video_binds_the_mp4_path_oc18(panda, net, clips):
+    """OCAS-R2: the manifest path, the job target and the later file are one `01 Lecture.mp4`."""
+    from helpers.encoding_service import encode_jobs
+    course = _video(panda, net, clips)
+    root = course.u.storage.root
+    _ok(course.run())
+    entry = _activity(course)
+    assert entry['path'].endswith('/02 Teil/01 Lecture.mp4') and entry['file'] is True
+    files, parts, copies = _targets(course)
+    assert copies == [entry['path']] and not any(p.endswith('.bin') for p in files + parts + copies)
+    encode_jobs(course.u.storage)
+    assert (root / entry['path']).is_file()
+    before = course.identities()
+    _ok(course.run())  # no download, no move
+    assert course.identities() == before and _activity(course)['path'] == entry['path']
+    course.texts[9900301] = '<p>Aufzeichnung</p>'  # unfold: found through the bound path, moved without download
+    _ok(course.run())
+    folder = _activity(course)['path']
+    assert 'file' not in _activity(course) and (root / folder / 'lecture.mp4').is_file()
+    assert {i for i in course.identities()} == set(before)
+
+
+def test_collision_with_an_existing_mp4_is_bound_and_renamed_once_oc18(panda, net, clips):
+    from helpers.media_course import source
+    course = _video(panda, net, clips)
+    root = course.u.storage.root
+    # the section text names another file `01 Lecture.mp4` (P4), so the detected video collides
+    course.serve(source('01%20Lecture.mp4', 7), b'other')
+    status = course.scenario.statuses[980013]
+    original_course = course._course
+
+    def with_section_text(request):
+        reply = original_course(request)
+        reply.body = reply.body.replace(b'<div class="summary">Abschnittstext</div>', (
+            f'<div class="summary"><a href="https://panda.uni-paderborn.de{source("01%20Lecture.mp4", 7)}">x</a></div>'
+        ).encode(), 2)
+        return reply
+    course._course = with_section_text
+    del status
+    _ok(course.run())
+    entry = _activity(course)
+    name = entry['path'].rsplit('/', 1)[1]
+    assert entry['file'] is True and name.startswith('01 Lecture~') and name.endswith('.mp4')
+    assert _targets(course)[2] == [entry['path']]
+    _ok(course.run())  # one rename to the wish name with `.mp4` (the other file holds `01 Lecture.mp4`)
+    after = _activity(course)
+    assert after['path'].rsplit('/', 1)[1] == '01 Lecture (2).mp4' and _targets(course)[2] == [after['path']]
+    _ok(course.run()) and _activity(course)['path'] == after['path']
+
+
+def test_open_job_and_part_follow_both_ways_and_the_service_takes_over_oc19(panda, net, clips):
+    from helpers.encoding_service import encode_jobs
+    course = _video(panda, net, clips, text=True)
+    root = course.u.storage.root
+    _ok(course.run())
+    folder = _activity(course)['path']
+    assert _targets(course)[2] == [f'{folder}/lecture.mp4']
+    del course.texts[9900301]
+    _ok(course.run())  # fold with an open job
+    flat = _activity(course)['path']
+    assert flat.endswith('01 Lecture.mp4') and _targets(course)[2] == [flat] and not (root / folder).exists()
+    course.texts[9900301] = '<p>Aufzeichnung</p>'
+    _ok(course.run())  # unfold with the open job
+    assert _activity(course)['path'] == folder and _targets(course)[2] == [f'{folder}/lecture.mp4']
+    del course.texts[9900301]
+    _ok(course.run())
+    encode_jobs(course.u.storage)  # the encoding service takes over at the carried path
+    assert (root / flat).is_file() and _targets(course)[2] == []
+    assert [f.local_path for f in load(course.u.storage).files] == [flat]
+
+
+def test_part_follows_the_fold_oc19(panda, net):
+    from helpers.media_course import source
+    from helpers.media_routes import range_route
+    course = _single(panda, net)
+    body = b'%PDF Vorlesung 1' * 4000
+    course.files[source('lecture1.pdf')] = body
+    course.r.server.routes[('GET', HOST, source('lecture1.pdf'))] = range_route(body, abort_after=20000)
+    course.run()
+    folder = _activity(course)['path']
+    assert _targets(course)[1] == [f'{folder}/lecture1.pdf']
+    del course.texts[9900301]
+    course.run()
+    flat = _activity(course)['path']
+    assert flat.endswith('/01 Lecture 1.pdf') and _targets(course)[1] == [flat]
+    course.r.server.routes[('GET', HOST, source('lecture1.pdf'))] = range_route(body)
+    assert exit_code(course.run()) == 0
+    assert (course.u.storage.root / flat).read_bytes() == body and _targets(course)[1] == []
+
+
+def test_chain_free_flat_name_and_a_numbering_switch_with_a_fold_oc19(panda, net):
+    """The flat name becomes free because its holder moves on; and a D174 switch together with a fold."""
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    root = course.u.storage.root
+    for cmid, name in ((9900301, 'a.pdf'), (9900302, 'b.pdf')):
+        course.serve(source(name, cmid), name.encode() * 100)
+        course.redirects[cmid] = source(name, cmid)
+    course.texts[9900302] = '<p>Text</p>'
+    course.set([(9700301, 'General', []), (9700302, 'Teil', [(9900301, 'Folie', 'resource'),
+                                                              (9900302, 'Blatt', 'resource')])])
+    assert exit_code(course.run()) == 0
+    assert _activity(course, 9900301)['path'].endswith('/02 Teil/01 Folie.pdf')
+    before = course.identities()
+    # 9900302 takes the position 1, 9900301 moves to position 2; both flat, numbered → own names without `NN `
+    del course.texts[9900302]
+    course.set([(9700301, 'General', []), (9700302, 'Teil', [(9900302, '01 Folie', 'resource'),
+                                                              (9900301, '02 Folie', 'resource')])])
+    assert exit_code(course.run()) == 0
+    assert _activity(course, 9900302)['path'].endswith('/02 Teil/01 Folie.pdf')
+    assert _activity(course, 9900301)['path'].endswith('/02 Teil/02 Folie.pdf')
+    assert (root / _activity(course, 9900301)['path']).read_bytes() == b'a.pdf' * 100
+    assert (root / _activity(course, 9900302)['path']).read_bytes() == b'b.pdf' * 100
+    assert set(course.identities()) == set(before) and not list(root.rglob('.tmp-*'))
+
+
+
+def _twins(panda, net, order):
+    """OC23 (OCAS-R1): two resources of one section with the same pluginfile link, in both orders."""
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    course.serve(source('gemeinsam.pdf'), b'%PDF gemeinsam' * 30)
+    for cmid in (9900301, 9900302):
+        course.redirects[cmid] = source('gemeinsam.pdf')
+    items = [(9900301, 'L1 Folie', 'resource'), (9900302, 'L2 Folie', 'resource')]
+    course.set([(9700301, 'General', []), (9700302, 'Teil', items if order == 'up' else items[::-1])])
+    return course
+
+
+@pytest.mark.parametrize('order', ['up', 'down'])
+def test_same_source_in_two_flat_activities_oc23(panda, net, order):
+    from upb_sync_core.storage import manifest as manifest_module
+    course = _twins(panda, net, order)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    state = load(course.u.storage)
+    manifest_module.check(state.manifest)
+    one, two = (state.manifest['activities'][str(c)]['path'] for c in (9900301, 9900302))
+    assert one != two and sorted(f.local_path for f in state.files) == sorted([one, two])
+    assert (root / one).read_bytes() == (root / two).read_bytes() == b'%PDF gemeinsam' * 30
+    before = course.identities()
+    assert exit_code(course.run()) == 0 and course.identities() == before
+    kept = ((root / two).read_bytes(), (root / two).stat().st_ino, load(course.u.storage).manifest['activities']['9900302'])
+    # renaming, folding and unfolding the one leaves the other byte- and path-equal
+    for change in ('rename', 'unfold', 'fold'):
+        items = [(9900301, 'L1 Neu' if change != 'fold' else 'L1 Folie', 'resource'), (9900302, 'L2 Folie', 'resource')]
+        if change == 'unfold':
+            course.texts[9900301] = '<p>Text</p>'
+        if change == 'fold':
+            course.texts.pop(9900301)
+        course.set([(9700301, 'General', []), (9700302, 'Teil', items if order == 'up' else items[::-1])])
+        assert exit_code(course.run()) == 0, change
+        state = load(course.u.storage)
+        manifest_module.check(state.manifest)
+        assert ((root / two).read_bytes(), (root / two).stat().st_ino, state.manifest['activities']['9900302']) == kept
+        assert len(state.files) == 2 and all((root / f.local_path).is_file() for f in state.files)
+
+
+def test_same_source_in_a_flat_activity_and_a_folder_oc23(panda, net):
+    from upb_sync_core.storage import manifest as manifest_module
+    course = _twins(panda, net, 'up')
+    root = course.u.storage.root
+    course.texts[9900302] = '<p>Text</p>'
+    assert exit_code(course.run()) == 0
+    state = load(course.u.storage)
+    flat, folder = (state.manifest['activities'][str(c)] for c in (9900301, 9900302))
+    assert flat['file'] is True and 'file' not in folder
+    assert (root / folder['path'] / 'gemeinsam.pdf').is_file() and (root / flat['path']).is_file()
+    before = course.identities()
+    assert exit_code(course.run()) == 0 and course.identities() == before
+    manifest_module.check(load(course.u.storage).manifest)
+
+
+def test_skipped_activity_keeps_its_form_moodle_coverage(panda, net):
+    """Preparation for moodle-coverage: an activity skipped in a run keeps its form, flat or folder."""
+    from upb_sync.sources.panda import writing
+    course = _single(panda, net, text=False)
+    assert exit_code(course.run()) == 0
+    flat = _activity(course)
+    skipped = []
+    original = writing.flatten
+
+    def flatten_skipping(*args, **kwargs):
+        destinations, pages = args[5], dict(args[7])
+        pages.pop(9900301, None)  # the page of the skipped activity is not read: no link in this run
+        return original(*args[:7], pages, *args[8:], **{**kwargs, 'skipped': frozenset({9900301})})
+    import upb_sync.sources.panda as panda_module
+    panda_module.flatten = flatten_skipping
+    try:
+        assert exit_code(course.run()) == 0
+        assert _activity(course) == flat
+        course.texts[9900301] = '<p>Text</p>'  # would be a folder, but skipped
+        assert exit_code(course.run()) == 0
+        assert _activity(course) == flat
+    finally:
+        panda_module.flatten = original
+    assert exit_code(course.run()) == 0 and 'file' not in _activity(course)
+    panda_module.flatten = flatten_skipping
+    try:
+        del course.texts[9900301]  # would be flat, but skipped: stays a folder
+        assert exit_code(course.run()) == 0 and 'file' not in _activity(course)
+    finally:
+        panda_module.flatten = original
+    del skipped

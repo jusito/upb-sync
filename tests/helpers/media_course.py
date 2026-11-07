@@ -38,6 +38,7 @@ class MediaCourse:
         self.pages: dict[int, str] = {}  # cmid → HTML in #region-main (`page`, or `resource` without redirect)
         self.redirects: dict[int, str] = {}  # cmid → source path of the one file of a `resource`
         self.texts: dict[int, str] = {}  # cmid → course text on the course page
+        self.dates: dict[int, str] = {}  # cmid → inner HTML of `.activity-dates` on the course page
         course_page, activity = self.scenario.course, self.scenario.activity
         self.r.server.routes[('GET', HOST, '/course/view.php')] = \
             lambda request: self._course(request) if self._id(request) == COURSE else course_page(request)
@@ -75,6 +76,8 @@ class MediaCourse:
                 html += f'<li class="activity" id="module-{cmid}">'
                 if text is not None:
                     html += f'<div class="activity-altcontent">{text}</div>'
+                if int(cmid) in self.dates:
+                    html += f'<div class="activity-dates">{self.dates[int(cmid)]}</div>'
                 html += '</li>'
             html += '</li>'
         return self.r.html(page('course', COURSE, content=html))
