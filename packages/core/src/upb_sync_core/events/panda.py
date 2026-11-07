@@ -231,7 +231,7 @@ def build_activity_data(unparsed):
     events, warnings = [], set()
     complete = unparsed.complete
     for date_value in unparsed.payload:
-        label = date_value.label.strip().rstrip(':').casefold()
+        label = date_value.label.strip().rstrip(':').lower()
         type = _MODULE_LABELS.get(date_value.module_name,{}).get(label,_LABELS.get(label))
         if type is None:
             warnings.add(ErrorCode.EVENT_LABEL_UNKNOWN)

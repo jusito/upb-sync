@@ -5,7 +5,7 @@ the copy into `.tmp-<8 hex>` beside the target, fsync, `os.replace`, the state c
 work file) is a kill point (`helpers.kills`), writes also torn in half, and an `OSError` (EACCES, ENOSPC, EIO) point.
 After each kill the target is the old or the new complete version, never a half one. A restarted service leaves no
 `ffmpeg-*.mp4` below `state/encoding-work/`, finishes the job like a run without a kill, and the next sync leaves no
-`.tmp-<8 hex>` in data/. Real SIGKILLs: while `ffmpeg` writes, while the takeover copies, after `os.replace`.
+`.tmp-<8 hex>` in data/ and no unreferenced `.part` below state/parts/ (plan known-bugs). Real SIGKILLs: while `ffmpeg` writes, while the takeover copies, after `os.replace`.
 """
 
 import errno
@@ -24,7 +24,7 @@ import pytest
 from helpers.kills import Injector, Killed, injected, snapshot
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import SecretRegister
-from upb_sync_core.storage.state import load, save
+from upb_sync_core.storage.state import load, remove_unreferenced_parts, save
 from upb_sync_core.storage.storage import Storage
 from upb_sync_encode_videos import encoding_service
 from test_encoding_service import DESTINATION, Creation
@@ -38,8 +38,8 @@ def _tmp(path: Path) -> bool:
 
 def picture(root: Path):
     """data/ without temp names, file entries, jobs, parts and the raw files the state references. A raw file that no
-    state entry references any more (a kill after the state commit, before the raw files go) is a known leak from
-    before D159 (bugs.md, „Rohdatei nach Kill zwischen Commit und Löschen“); it is checked in `orphans`."""
+    state entry references any more (a kill after the state commit, before the raw files go) is checked in
+    `orphans`."""
     s = load(Storage(root, SecretRegister(), Log.only_stderr(SecretRegister(), strict=False, stderr=io.StringIO())))
     files = sorted((e.local_path, e.sha256, e.encoded) for e in s.files)
     parts = sorted((root / "state" / "parts").glob("*.part")) if (root / "state" / "parts").exists() else []
@@ -66,9 +66,16 @@ def prepare(creation: Creation):
     creation.job()
 
 
+def next_sync(creation: Creation):
+    """What the next sync does first under the storage lock: remove `.tmp-<8 hex>` and unreferenced raw files."""
+    creation.storage.remove_temp_leftovers()
+    remove_unreferenced_parts(creation.storage)
+
+
 def finish(creation: Creation):
-    """Restart after the kill: a new service (its start removes work leftovers), then ticks until the queue is empty,
-    then what the next sync does first (remove `.tmp-<8 hex>`)."""
+    """Restart after the kill: a sync while the job may still be open, a new service (its start removes work
+    leftovers), then ticks until the queue is empty, then the next sync."""
+    remove_unreferenced_parts(creation.storage)
     d = creation.service()
     assert work_files(creation.root) == []
     for _ in range(12):
@@ -76,7 +83,7 @@ def finish(creation: Creation):
             break
         d.tick()
         creation.time_of_day.now += timedelta(hours=1)  # past any spacing
-    creation.storage.remove_temp_leftovers()
+    next_sync(creation)
     assert not [p for p in (creation.root / "data").rglob(".tmp-*")]
 
 
@@ -122,7 +129,7 @@ def test_kill_and_error_at_every_point_of_a_job_ud18(world, monkeypatch):
     cases = [(at, False, None) for at in range(1, len(kinds) + 1)]
     cases += [(at, True, None) for at, kind in enumerate(kinds, 1) if kind == "write"]
     cases += [(at, False, e) for e in (errno.EACCES, errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
-    failures, leaks = [], []
+    failures = []
     for at, torn, error in cases:
         c = world(f"case-{at}-{torn}-{error}")
         prepare(c)
@@ -150,10 +157,43 @@ def test_kill_and_error_at_every_point_of_a_job_ud18(world, monkeypatch):
         if picture(c.root) != expected:
             failures.append((at, torn, error, kinds[at - 1], "end state"))
         elif orphans(c.root):
-            leaks.append((at, kinds[at - 1]))
+            failures.append((at, torn, error, kinds[at - 1], "unreferenced part"))
     assert not failures, (len(kinds), failures)
-    # only the two points between the state commit and the removal of the raw file (its fsync and its unlink)
-    assert {kind for _, kind in leaks} <= {"fsync", "unlink"} and len({at for at, _ in leaks}) <= 2, leaks
+
+
+def test_sync_during_a_job_keeps_its_raw_file_kb2(world, monkeypatch):
+    """Plan known-bugs: a sync that starts while the service holds `ffmpeg`'s output for the takeover removes only the
+    unreferenced raw file; the job's raw file is in use and referenced, stays, and the takeover succeeds."""
+    c = world("in-use")
+    prepare(c)
+    (raw,) = c.part_files()
+    leftover = c.root / "state" / "parts" / "0123456789abcdef.part"
+    leftover.write_bytes(b"rest")
+    original = encoding_service.Service._take_over
+    seen = []
+
+    def take_over(self, k, job, stream):
+        seen.append((remove_unreferenced_parts(c.storage), c.part_files()))
+        return original(self, k, job, stream)
+
+    monkeypatch.setattr(encoding_service.Service, "_take_over", take_over)
+    d = c.service()
+    assert d.tick() == 0
+    assert seen == [(1, [raw])]
+    assert not load(c.storage).encoding_jobs and c.part_files() == []
+    assert (c.root / DESTINATION).read_bytes() == c.fake.output.read_bytes()
+
+
+def test_job_input_without_part_entry_keeps_its_raw_file_kb2(world):
+    """A raw file named only as the input of an open job counts as referenced."""
+    c = world("job-input")
+    prepare(c)
+    (raw,) = c.part_files()
+    s = load(c.storage)
+    s.parts.clear()
+    save(c.storage, s)
+    assert remove_unreferenced_parts(c.storage) == 0
+    assert c.part_files() == [raw]
 
 
 _CHILD = r'''

@@ -33,6 +33,7 @@ _WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
 _TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
 TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (code review round 1, UD-R1)
 _JOURNAL_ENTRY = re.compile(r"[0-9a-f]{16}")
+_PART_FILE = re.compile(r"([0-9a-f]{16})\.part")
 _MAX_ENTRY = 8192  # bytes of one journal entry (UD-R5)
 
 
@@ -408,6 +409,28 @@ class Storage:
             self._log.event(level="warning", step="temp_cleanup", comparison="journal_invalid", count=invalid)
         if removed:
             self._log.event(step="temp_cleanup", count=removed)
+        return removed
+
+    def remove_part_leftovers(self, referenced) -> int:
+        """Raw files below state/parts/ that no state entry references (plan known-bugs: a kill in the encoding service
+        between its state commit and the unlink). Only a regular `<16 hex>.part` goes, never a folder, never through a
+        symlink. Only under the storage lock, which every writer of state.parts and state/parts/ holds. An OSError is a
+        warning and the file stays. Returns the number removed."""
+        folder = self.root / STATE / "parts"
+        if folder.is_symlink() or not folder.is_dir():
+            return 0
+        removed = 0
+        for entry in sorted(os.scandir(folder), key=lambda e: e.name):
+            match = _PART_FILE.fullmatch(entry.name)
+            if match is None or match[1] in referenced or not entry.is_file(follow_symlinks=False):
+                continue
+            try:
+                os.unlink(entry.path)
+                removed += 1
+            except OSError:
+                self._log.event(level="warning", step="part_cleanup", error=ErrorCode.OS_ERROR)
+        if removed:
+            self._log.event(step="part_cleanup", count=removed)
         return removed
 
     def delete_state(self, path: Path) -> None:
