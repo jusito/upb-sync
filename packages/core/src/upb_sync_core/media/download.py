@@ -601,21 +601,29 @@ class Loader:
     def confirm(self, r: Download, destination: Path, *, encoded: bool = False, tracks=None):
         if r.unchanged:
             return
-        if not encoded:
-            # Do not replace identical bytes without a validator again.
-            digest = r.checked.sha256 if r.checked is not None else sha256(r.part)
-            if not destination.exists() or self.file_sha256(destination) != digest:
-                def entry(temp, written):
-                    self.check_entry(r, destination, written)
+        if encoded:
+            self.enter(r, destination, sha256=sha256(destination), encoded=True, tracks=tracks)
+            self.remove(r)
+            return
+        # Do not replace identical bytes without a validator again.
+        digest = r.checked.sha256 if r.checked is not None else sha256(r.part)
+        if not destination.exists() or self.file_sha256(destination) != digest:
+            def entry(temp, written):
+                self.check_entry(r, destination, written)
 
-                if r.checked is not None:
-                    digest = self.storage.copy_part(destination, r.checked, before_replace=entry)
-                else:
-                    digest = self.storage.write_stream(destination, read(r.part), before_replace=entry)
-        else:
-            digest = sha256(destination)
-        self.enter(r, destination, sha256=digest, encoded=encoded, tracks=tracks)
-        self.remove(r)
+            if r.checked is not None:
+                digest = self.storage.copy_part(destination, r.checked, before_replace=entry)
+            else:
+                digest = self.storage.write_stream(destination, read(r.part), before_replace=entry)
+        # D182: the file is in data/; delete the part, then one save with the entry and without the part entry. A
+        # kill between both loads the body again in the next run.
+        e = self._file_entry(r, destination, sha256=digest, tracks=tracks)
+        if r.part is not None:
+            self.storage.delete_part(r.part)
+        self.state.parts.pop(r.entry_key, None)
+        self._save(part_key=r.entry_key, file=e)
+        if r.integrity_defective:
+            self.storage._log.event(step="integrity_restored")
 
     def check_entry(self, r: Download, destination: Path, sha256: str, *, encoded=False, tracks=None):
         """The file entry for `sha256`, the digest of the bytes about to replace `destination`, before the rename."""
@@ -637,23 +645,26 @@ class Loader:
 
     def enter(self, r: Download, destination: Path, *, sha256: str, encoded=False, tracks=None):
         """`sha256` comes from writing `destination` (or from the comparison that found the same bytes)."""
+        self._save(file=self._file_entry(r, destination, sha256=sha256, encoded=encoded, tracks=tracks))
+        if r.integrity_defective:
+            self.storage._log.event(step="integrity_restored")
+
+    def _file_entry(self, r: Download, destination: Path, *, sha256: str, encoded=False, tracks=None) -> FileEntry:
+        """The entry of `destination`, without saving it."""
         e = r._encoding_proof if r.vimp and encoded else None
         if e is not None:
             if e.local_path != str(destination.relative_to(self.storage.root)):
                 raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-        else:
-            e = FileEntry(
-                r.source_path,
-                **r.version,
-                sha256=sha256,
-                local_path=str(destination.relative_to(self.storage.root)),
-                encoded=encoded,
-                tracks=tracks or [],
-                source_identity=r.source_identity,
-            )
-        self._save(file=e)
-        if r.integrity_defective:
-            self.storage._log.event(step="integrity_restored")
+            return e
+        return FileEntry(
+            r.source_path,
+            **r.version,
+            sha256=sha256,
+            local_path=str(destination.relative_to(self.storage.root)),
+            encoded=encoded,
+            tracks=tracks or [],
+            source_identity=r.source_identity,
+        )
 
     def remove(self, r: Download):
         if r.part is not None:

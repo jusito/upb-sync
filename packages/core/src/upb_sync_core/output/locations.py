@@ -547,6 +547,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.media.download:_close',
     'upb_sync_core.media.download:_content_key',
     'upb_sync_core.media.download:_exact_body',
+    'upb_sync_core.media.download:_file_entry',
     'upb_sync_core.media.download:_login_redirect',
     'upb_sync_core.media.download:_part_key',
     'upb_sync_core.media.download:_part_state',
