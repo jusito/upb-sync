@@ -61,10 +61,10 @@ class Console:
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.owner:
                 raise PermissionError
         try:
-            info = os.lstat(self.folder)
-        except FileNotFoundError:
             os.mkdir(self.folder, 0o750)
-            info = os.lstat(self.folder)
+        except FileExistsError:  # also another process of the same service at the same moment
+            pass
+        info = os.lstat(self.folder)
         if not stat.S_ISDIR(info.st_mode):  # also a symlink
             raise NotADirectoryError
 

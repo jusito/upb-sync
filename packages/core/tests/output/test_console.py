@@ -151,3 +151,17 @@ def test_two_processes_write_every_line_once_and_whole_oc13(tmp_path):
     assert len(lines) == 20000 and len(set(lines)) == 20000
     for name in ("a", "b"):
         assert sorted(int(l.rsplit("=", 1)[1]) for l in lines if f"metric={name} " in l) == list(range(10000))
+
+
+def test_folder_created_by_another_process_at_the_same_moment_oc13(tmp_path, capsys, monkeypatch):
+    """Two processes of one service create logs/<service>/ together: the one that loses keeps writing."""
+    (tmp_path / "logs").mkdir()
+    real = os.mkdir
+
+    def racing(path, mode=0o777):
+        real(path, mode)  # the other process was first
+        raise FileExistsError(errno.EEXIST, "exists")
+    monkeypatch.setattr(console_module.os, "mkdir", racing)
+    Console("sync", tmp_path / "logs", clock=Clock(datetime(2026, 11, 6, tzinfo=UTC))).mirror("a")
+    assert capsys.readouterr().err == ""
+    assert _lines(tmp_path / "logs/sync/console-2026-11-06.log") == ["2026-11-06T00:00:00.000000Z a"]
