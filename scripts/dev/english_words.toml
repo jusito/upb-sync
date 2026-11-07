@@ -1957,5 +1957,5 @@ words = [
     # calendar-confirmation
     "age", "dropping", "fewer", "forgets", "predecessor", "pruned", "tombstone", "tombstones", "canceled", "cancelled",
     "unmarked", "marking", "lifecycle", "orphan", "orphaned", "assigns", "unrepresentable",
-    "task", "tasks"
+    "task", "tasks", "todo", "allows"
 ]

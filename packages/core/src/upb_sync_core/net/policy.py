@@ -547,7 +547,7 @@ def _dav_rule(request: httpx.Request, rules: R.DavRules) -> str:
     except UnicodeDecodeError:
         raise _dav_rejected(ErrorCode.POLICY_PATH) from None
     # Percent encoding only as the server delivered it in a K1 or K3 response (request-policy §2.7)
-    if "%" in path and path not in rules.k1_paths and path not in rules.listing:
+    if "%" in path and path not in rules.k1_paths and path not in rules.listing and path not in rules.tasks_listing:
         raise _dav_rejected(ErrorCode.POLICY_PATH)
     _check_path(path)
     method = request.method
@@ -572,25 +572,32 @@ def _dav_rule(request: httpx.Request, rules: R.DavRules) -> str:
     if_match, if_none = request.headers.get_list("if-match"), request.headers.get_list("if-none-match")
     body = request.content
     calendar = rules.calendar
+    collections = [(c, listing, component) for c, listing, component in (
+        (calendar, rules.listing, b"VEVENT"), (rules.tasks, rules.tasks_listing, b"VTODO")) if c is not None]
     if rule == "K1":
         if path not in rules.k1_paths:
             raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
         if body != R.K1_BODY:
             raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
     elif rule == "K2":
-        if calendar is None or path != calendar or not rules.mkcalendar_allowed:
+        allowed = {calendar: (rules.mkcalendar_allowed, rules.k2_body),
+                   rules.tasks: (rules.tasks_mkcalendar_allowed, rules.k2_tasks_body)}
+        if path not in allowed or path is None or not allowed[path][0]:
             raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
-        if body != rules.k2_body:
+        if body != allowed[path][1]:
             raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
     elif rule == "K3":
-        if calendar is None or path != calendar:
+        if path not in [c for c, _, _ in collections]:
             raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
         if body != R.K3_BODY:
             raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
     elif rule == "K4":
-        if calendar is None or not path.startswith(calendar) or not R.DAV_ITEM.fullmatch(path[len(calendar):]):
+        found = [(listing, component) for c, listing, component in collections
+                 if path.startswith(c) and R.DAV_ITEM.fullmatch(path[len(c):])]
+        if not found:
             raise _dav_rejected(ErrorCode.POLICY_PATH, rule)
-        listed = rules.listing.get(path)
+        (listing, component), = found
+        listed = listing.get(path)
         if listed is not None and listed[1]:
             raise _dav_rejected(ErrorCode.POLICY_PATH, rule)
         conditions = (if_match, if_none)
@@ -602,13 +609,16 @@ def _dav_rule(request: httpx.Request, rules: R.DavRules) -> str:
             raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
         if request.headers.get_list("content-type") != ["text/calendar; charset=utf-8"]:
             raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
+        other = b"VTODO" if component == b"VEVENT" else b"VEVENT"
         if (len(body) > R.DAV_MAX_PUT or not body.startswith(b"BEGIN:VCALENDAR\r\n")
-                or not body.endswith(b"END:VCALENDAR\r\n") or b"\r\nMETHOD:" in body):
-            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
-    else:  # K5
-        listed = rules.listing.get(path)
-        if calendar is None or path == calendar or listed is None or listed[1] or listed[0] is None \
-                or not path.startswith(calendar) or "/" in path[len(calendar):].rstrip("/"):
+                or not body.endswith(b"END:VCALENDAR\r\n") or b"\r\nMETHOD:" in body
+                or body.count(b"\r\nBEGIN:" + component + b"\r\n") != 1 or b"\r\nBEGIN:" + other + b"\r\n" in body):
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)  # exactly one VEVENT resp. VTODO (D324)
+    else:  # K5: a direct child of a collection from the last K3 of the same collection
+        found = [listing.get(path) for c, listing, _ in collections
+                 if path != c and path.startswith(c) and "/" not in path[len(c):].rstrip("/")]
+        listed = found[0] if found else None
+        if listed is None or listed[1] or listed[0] is None:
             raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
         if if_none or if_match != [listed[0]]:
             raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)

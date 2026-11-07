@@ -548,17 +548,22 @@ def dav_etag_valid(etag: str | None) -> bool:
 
 @dataclass
 class DavRules:
-    """The facts K1–K5 depend on (request-policy §2.7). Origin, start path and the K2 body are fixed at start;
-    principal, home, calendar and the listing are learned from responses of the same origin by the service."""
+    """The facts K1–K5 depend on (request-policy §2.7). Origin, start path and the K2 bodies are fixed at start;
+    principal, home, calendar, task list and their listings are learned from responses of the same origin by the
+    service. The task list `<auf>` (plan calendar-confirmation §6.6, D324) has the same rules as the calendar."""
 
     host: str
     port: int
     start: str
     k2_body: bytes
+    k2_tasks_body: bytes | None = None
     k1_paths: set = field(default_factory=set)
     calendar: str | None = None
     mkcalendar_allowed: bool = False
     listing: dict = field(default_factory=dict)  # path → (etag or None, is_collection) of the last K3
+    tasks: str | None = None
+    tasks_mkcalendar_allowed: bool = False
+    tasks_listing: dict = field(default_factory=dict)  # the same for the last K3 of the task list
 
     def __post_init__(self):
         self.begin_discovery()
@@ -569,6 +574,9 @@ class DavRules:
         self.calendar = None
         self.mkcalendar_allowed = False
         self.listing = {}
+        self.tasks = None
+        self.tasks_mkcalendar_allowed = False
+        self.tasks_listing = {}
 
     def learn_k1(self, path: str) -> None:
         """Principal or home from a K1 response, or a same-origin K1 redirect target."""
@@ -578,9 +586,20 @@ class DavRules:
         self.calendar = path
         self.k1_paths.add(path)
 
+    def learn_tasks(self, path: str) -> None:
+        self.tasks = path
+        self.k1_paths.add(path)
+
     def calendar_missing(self) -> None:
         """K1 on exactly the calendar path gave 404 in this discovery: K2 may create it."""
         self.mkcalendar_allowed = True
 
-    def learn_listing(self, children: dict) -> None:
-        self.listing = dict(children)
+    def tasks_missing(self) -> None:
+        """K1 on exactly the task list path gave 404 in this discovery: K2 may create it."""
+        self.tasks_mkcalendar_allowed = True
+
+    def learn_listing(self, children: dict, *, tasks: bool = False) -> None:
+        if tasks:
+            self.tasks_listing = dict(children)
+        else:
+            self.listing = dict(children)

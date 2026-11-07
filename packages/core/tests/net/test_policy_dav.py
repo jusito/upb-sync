@@ -22,16 +22,22 @@ ORIGIN = f"https://{HOST}:{PORT}"
 CAL = "/upb-sync/upb-sync/"
 ITEM = CAL + "0123456789abcdef0123456789abcdef.ics"
 K2_BODY = b"<fixed mkcalendar body/>"
-BODY = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
+BODY = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+TASKS = "/upb-sync/upb-sync-tasks/"
+TASK = TASKS + "fedcba9876543210fedcba9876543210.ics"
+K2_TASKS_BODY = b"<fixed mkcalendar body of the task list/>"
+TODO = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:x\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
 HEAD = {"Authorization": "Basic c3ludGhldGljOnBhc3M=", "Accept-Encoding": "identity", "User-Agent": "x"}
 
 
 def dav_rules():
-    r = rules.DavRules(HOST, PORT, "/dav/", K2_BODY)
+    r = rules.DavRules(HOST, PORT, "/dav/", K2_BODY, K2_TASKS_BODY)
     r.learn_k1("/upb-sync/")
     r.learn_calendar(CAL)
     r.learn_listing({ITEM: ('"e1"', False), CAL + "foreign.ics": ('"e2"', False), CAL + "sub/": ('"e3"', True),
                      CAL + "noetag.ics": (None, False)})
+    r.learn_tasks(TASKS)
+    r.learn_listing({TASK: ('"t1"', False), TASKS + "own-of-the-user.ics": ('"t2"', False)}, tasks=True)
     return r
 
 
@@ -51,6 +57,14 @@ ALLOWED = [
     ("K4", request("PUT", ITEM, body=BODY, **{"If-Match": '"e1"', "Content-Type": "text/calendar; charset=utf-8"})),
     ("K5", request("DELETE", ITEM, **{"If-Match": '"e1"'})),
     ("K5", request("DELETE", CAL + "foreign.ics", **{"If-Match": '"e2"'})),
+    # CC21 (plan calendar-confirmation §6.6, D324): the task list <auf> with the same rules
+    ("K1", request("PROPFIND", TASKS, depth="0", body=rules.K1_BODY)),
+    ("K3", request("PROPFIND", TASKS, depth="1", body=rules.K3_BODY)),
+    ("K4", request("PUT", TASKS + "0123456789abcdef0123456789abcdef.ics", body=TODO,
+                   **{"If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"})),
+    ("K4", request("PUT", TASK, body=TODO, **{"If-Match": '"t1"', "Content-Type": "text/calendar; charset=utf-8"})),
+    ("K5", request("DELETE", TASK, **{"If-Match": '"t1"'})),
+    ("K5", request("DELETE", TASKS + "own-of-the-user.ics", **{"If-Match": '"t2"'})),
 ]
 
 
@@ -71,6 +85,29 @@ def test_k2_only_after_k1_404_on_exactly_the_calendar():
     r.begin_discovery()
     r.learn_calendar(CAL)
     assert isinstance(policy.check_dav(req, r), policy.Rejected)
+
+
+def test_k2_on_the_task_list_only_after_k1_404_on_exactly_it_with_its_own_body_cc21():
+    r = dav_rules()
+    req = request("MKCALENDAR", TASKS, body=K2_TASKS_BODY)
+    assert policy.check_dav(req, r) == policy.Rejected("K2", policy.ErrorCode.ORIGIN_MISSING)
+    r.calendar_missing()
+    assert policy.check_dav(req, r) == policy.Rejected("K2", policy.ErrorCode.ORIGIN_MISSING)
+    r.tasks_missing()
+    assert policy.check_dav(req, r).rule.id == "K2"
+    assert policy.check_dav(request("MKCALENDAR", TASKS, body=K2_BODY), r).error.value == "body_invalid"
+    assert policy.check_dav(request("MKCALENDAR", CAL, body=K2_TASKS_BODY), r).error.value == "body_invalid"
+    assert policy.check_dav(request("MKCALENDAR", "/upb-sync/", body=K2_TASKS_BODY), r).error.value == "origin_missing"
+    r.begin_discovery()
+    r.learn_tasks(TASKS)
+    assert isinstance(policy.check_dav(req, r), policy.Rejected)
+
+
+def test_listing_of_one_collection_never_allows_the_other_cc21():
+    r = dav_rules()
+    r.learn_listing({CAL + "a.ics": ('"x"', False)})  # a new K3 of the calendar keeps the task listing
+    assert policy.check_dav(request("DELETE", TASK, **{"If-Match": '"t1"'}), r).rule.id == "K5"
+    assert isinstance(policy.check_dav(request("DELETE", ITEM, **{"If-Match": '"e1"'}), r), policy.Rejected)
 
 
 OTHER = "0123456789abcdef0123456789abcde0.ics"
@@ -133,6 +170,32 @@ REJECTED = [
     ("DELETE If-None-Match", request("DELETE", ITEM, **{"If-None-Match": "*"}), "header_inadmissible"),
     ("PROPFIND with condition", request("PROPFIND", "/dav/", depth="0", body=rules.K1_BODY, **{"If-Match": '"e1"'}),
      "header_inadmissible"),
+    # CC21: the task list
+    ("K3 on the home", request("PROPFIND", "/upb-sync/", depth="1", body=rules.K3_BODY), "origin_missing"),
+    ("K3 on another collection", request("PROPFIND", "/upb-sync/other/", depth="1", body=rules.K3_BODY),
+     "origin_missing"),
+    ("PUT VTODO into the calendar", request("PUT", CAL + OTHER, body=TODO, **{
+        "If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "body_invalid"),
+    ("PUT VEVENT into the task list", request("PUT", TASKS + OTHER, body=BODY, **{
+        "If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "body_invalid"),
+    ("PUT two VTODO", request("PUT", TASKS + OTHER, body=TODO.replace(b"END:VCALENDAR", b"BEGIN:VTODO\r\nEND:VTODO\r\nEND:VCALENDAR"),
+                              **{"If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "body_invalid"),
+    ("PUT VTODO and VEVENT", request("PUT", TASKS + OTHER, body=TODO.replace(b"END:VCALENDAR", b"BEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR"),
+                                     **{"If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "body_invalid"),
+    ("PUT without component", request("PUT", CAL + OTHER, body=b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+                                      **{"If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "body_invalid"),
+    ("PUT task with the etag of the calendar", request("PUT", TASK, body=TODO, **{
+        "If-Match": '"e1"', "Content-Type": "text/calendar; charset=utf-8"}), "header_inadmissible"),
+    ("PUT into a sub collection of the task list", request("PUT", TASKS + "sub/" + OTHER, body=TODO, **{
+        "If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"}), "policy_path"),
+    ("DELETE task list", request("DELETE", TASKS, **{"If-Match": '"t1"'}), "origin_missing"),
+    ("DELETE task not listed", request("DELETE", TASKS + OTHER, **{"If-Match": '"t1"'}), "origin_missing"),
+    ("DELETE task with the calendar listing", request("DELETE", TASKS + "foreign.ics", **{"If-Match": '"e2"'}),
+     "origin_missing"),
+    ("DELETE child of another collection", request("DELETE", "/upb-sync/other/x.ics", **{"If-Match": '"e1"'}),
+     "origin_missing"),
+    ("REPORT", request("REPORT", TASKS, depth="1", body=b"<x/>"), "policy_method"),
+    ("MKCALENDAR on the home", request("MKCALENDAR", "/upb-sync/", body=K2_TASKS_BODY), "origin_missing"),
 ]
 
 
