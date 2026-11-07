@@ -875,6 +875,7 @@ class ActivityText:
     status: dict | None
     description: str
     keep_description: bool = False  # the activity page was not read in this run (A1 gate): keep the last text
+    note: str | None = None  # the activity is not mirrored (plan moodle-coverage §5.3, D244)
 
 
 _DESCRIPTION = '\n## Beschreibung\n\n'
@@ -977,7 +978,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         texts.append(ActivityText(dir/INSTRUCTIONS, a.id, replace_links(a.name, u.register), a.module,
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
-                                  (a.module in PAGE_DESCRIPTIONS and page is None) or skipped))
+                                  (a.module in PAGE_DESCRIPTIONS and page is None) or skipped,
+                                  views.note(a.module) if page is not None and page.unsupported else None))
         if page is not None and page.assignment_page:  # plan quiz-submissions §5.1, user-decisions §3.3 (D154)
             # a generated file like every other (D86): a completely read page without online text removes it
             text = None if page.online_text is None else views.online_text_md(replace_links(a.name, u.register),
@@ -1153,7 +1155,7 @@ def write_activity_texts(u, state, texts, events) -> None:
             if _DESCRIPTION in old:
                 description = old.split(_DESCRIPTION, 1)[1]
         content = views.activity_instructions(t.name, t.module, t.url, [e for e in events if e.activity == t.cmid],
-                                              items.get(t.cmid), t.status, description)
+                                              items.get(t.cmid), t.status, description, note=t.note)
         put(u.storage, t.path, content)
 
 

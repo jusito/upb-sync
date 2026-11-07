@@ -2363,3 +2363,38 @@ def test_single_activity_format_mc13(panda, net, monkeypatch, target):
     course_dir = u.storage.root / load(u.storage).manifest['courses']['980013']['path']
     text = (course_dir / 'instructions.md').read_text()  # no course page texts, only the lines from `get_state`
     assert 'Willkommen' not in text and 'Bitte vor Woche 1' not in text and '- Abgabe 3 (gesperrt)' in text
+
+
+# Plan moodle-coverage §5.3 (D230, D233, D244): a note for every activity that the run does not mirror.
+
+def test_note_for_activities_that_are_not_mirrored_mc17_mc18(panda, net, monkeypatch):
+    u, r, scenario, calls = _coverage(panda, net, monkeypatch)
+    result = PandaSource(now=NOW).sync(u)
+    assert exit_code(result) == 0, [b for b in result if b.error]
+    expected = {9900407: ('wiki', 'Wiki'), 9900408: ('h5pactivity', 'H5P'), 9900409: ('forum', 'Forum'),
+                9900410: ('other', 'foo_bar'), 9900412: ('lesson', 'Lektion'), 9900413: ('scorm', 'SCORM-Paket'),
+                9900414: ('lti', 'Externes Tool'), 9900415: ('glossary', 'Glossar')}
+    logged = {z['ids'][1]: z for z in net.log_lines() if z.get('step') == 'activity_unsupported'}
+    assert set(logged) == set(expected)
+    for cmid, (comparison, kind) in expected.items():
+        assert (logged[cmid]['level'], logged[cmid]['comparison'], logged[cmid]['ids'][0]) == ('info', comparison, 980013)
+        assert 'error' not in logged[cmid]
+        text = (folder(u, 'activities', cmid) / 'instructions.md').read_text()
+        assert f'## Hinweis\n\n{kind}: nicht gespiegelt (nur in PANDA).' in text, text
+        if cmid != 9900409:
+            assert not _requested(net, f'id={cmid}'), cmid
+    # D230: the general forum only page 0 of P6, none of its posts
+    assert _requested(net, 'id=9900409') == ['/mod/forum/view.php?id=9900409&p=0']
+    assert not any(a['methodname'] == 'mod_forum_get_discussion_posts' for a in ajax_calls(net.server))
+    assert not any('/mod/wiki/' in q or '/mod/lesson/' in q or '/mod/scorm/' in q or '/mod/lti/' in q or
+                   '/h5p/' in q for q in (q.path for q in net.server.requests))
+    assert not (folder(u, 'activities', 9900402) / 'instructions.md').read_text().count('## Hinweis')
+
+
+def test_news_forum_unchanged_mc18(panda, net):
+    u, r = panda
+    scenario = PandaScenario(r, four=False)
+    _news_forum(r, scenario)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    assert len(load(u.storage).manifest['announcements']) == 1
+    assert not [z for z in net.log_lines() if z.get('step') == 'activity_unsupported']

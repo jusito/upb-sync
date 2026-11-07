@@ -4,7 +4,7 @@ import pytest
 
 from helpers.panda_routes import PANDA, page, ajax_calls
 from upb_sync_core.output.errors import ErrorCode
-from upb_sync.sources.panda.announcements import read_forum
+from upb_sync.sources.panda.announcements import Forum, read_forum
 from upb_sync.sources.panda.pages import PandaError
 from upb_sync.sources.panda.session import Session
 
@@ -25,7 +25,7 @@ def test_preference_before_first_p6(panda, net, ux, mode, ok):
     s = prepare(panda, ux, mode)
     r.get('/mod/forum/view.php', page('forum',980011,9900001,'<div class="forum-no-discussions"></div>').replace('class="course-', 'class="forumtype-news course-'))
     if ok:
-        assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == ()
+        assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == Forum(True, ())
     else:
         with pytest.raises(PandaError) as e:
             read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
@@ -49,8 +49,9 @@ def test_news_paging_three_discussions_attachments_and_batch(panda, net):
              'attachments':[{'url': PANDA+'/pluginfile.php/960001/mod_forum/attachment/0/anhang.pdf', 'filename':'anhang.pdf'}]}]}
 
     r.functions['mod_forum_get_discussion_posts'] = posts
-    result = read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
-    assert len(result) == 3
+    forum = read_forum(s, 980011, 9900001, u.storage.root/'data/kurs')
+    result = forum.announcements
+    assert forum.news and len(result) == 3
     assert {b.id for b in result} == {950001,950002,950003}
     assert all(b.date == '2026-10-21' and b.title and b.links[0].dir == u.storage.root/'data/kurs' for b in result)
     assert all(u.context.origins(b.links[0].url)[0].rule == 'P11' for b in result)
@@ -63,8 +64,8 @@ def test_not_news_only_metadata_and_preference_once_per_run(panda, net):
     u, r = panda
     s = prepare(panda)
     r.get('/mod/forum/view.php', page('forum',980011,9900001,'<table class="discussion-list"></table>'))
-    assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == ()
-    assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == ()
+    assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == Forum(False)
+    assert read_forum(s, 980011, 9900001, u.storage.root/'data/kurs') == Forum(False)
     calls = ajax_calls(net.server)
     assert sum(a['methodname']=='core_user_get_user_preferences' for a in calls) == 2
     assert not any(a['methodname']=='mod_forum_get_discussion_posts' for a in calls)
@@ -92,3 +93,20 @@ def test_unknown_preference_structure_stops_before_forum(panda, net, prefs):
         read_forum(s,980011,9900001,u.storage.root/'data/kurs')
     assert e.value.error==ErrorCode.FORUM_PREFERENCE
     assert not any(a.path.startswith('/mod/forum/') for a in net.server.requests)
+
+
+def test_general_forum_only_page_zero_mc18(panda, net):
+    """Plan moodle-coverage §5.3 (D230): the type from page 0 of P6, no further page, no P11 for its posts."""
+    from helpers.panda_routes import FIXTURES
+    u, r = panda
+    r.functions['core_user_get_user_preferences'] = lambda a: {'preferences': [], 'warnings': []}
+    u.context.assign_cm(9900409, 980013, 'forum')
+    u.context.set_role(980013, 'student')
+    s = Session(u)
+    s.login()
+    r.get('/mod/forum/view.php', (FIXTURES/'html/forum_allgemein.html').read_text())
+    before = len(net.server.requests)
+    assert read_forum(s, 980013, 9900409, u.storage.root/'data/kurs') == Forum(False)
+    assert [q.path for q in net.server.requests[before:] if not q.path.startswith('/lib/ajax/')] == [
+        '/mod/forum/view.php?id=9900409&p=0']
+    assert not any(a['methodname'] == 'mod_forum_get_discussion_posts' for a in ajax_calls(net.server))

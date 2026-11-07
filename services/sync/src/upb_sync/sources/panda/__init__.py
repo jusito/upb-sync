@@ -15,7 +15,7 @@ from upb_sync_core.media import encoding
 from upb_sync.media import sync as media
 from upb_sync_core.net.response import ResponseTooLarge, NetError
 from upb_sync_core.net.context import Role
-from upb_sync.sources.panda.activities import read_activity
+from upb_sync.sources.panda.activities import MIRRORED, read_activity, unsupported
 from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
@@ -275,7 +275,7 @@ class PandaSource:
         inventory = read_inventory(u.storage, f'course-{course.id}', destinations.course/events.EVENTS)
         known_events = inventory.events if inventory.status == 'valid' else ()
         for a in structure.activities:
-            if a.module == 'label' or not a.has_url:  # D236: no page of its own, the course page shows it
+            if a.module == 'label' or (not a.has_url and a.module in MIRRORED):  # D236: the course page shows it
                 continue
             if a.module == 'forum':
                 try:
@@ -284,8 +284,10 @@ class PandaSource:
                     skips.skip('announcements', exc, a.id)
                     announcements = None  # unknown in this run: nothing of the announcements changes (§3.3)
                     continue
-                if announcements is not None:
-                    announcements.extend(found)
+                if not found.news:  # D230: another kind of forum is not mirrored
+                    pages[a.id] = unsupported(u, course.id, a)
+                elif announcements is not None:
+                    announcements.extend(found.announcements)
                 continue
             if a.module == 'assign':
                 if a.id not in role.a1:

@@ -23,6 +23,13 @@ class Announcement:
     links: tuple
 
 
+@dataclass(frozen=True)
+class Forum:
+    """A forum read through P6: only a news forum has announcements (D230)."""
+    news: bool
+    announcements: tuple = ()
+
+
 def _preferences(session):
     if not hasattr(session, '_forum_preferences_ok'):
         session._forum_preferences_ok = False
@@ -51,7 +58,7 @@ def read_forum(session, course, cmid, dir, skips=None):
     while True:
         soup = session.page(f'/mod/forum/view.php?id={cmid}&p={p}', 'forum', course=course, cmid=cmid)
         if 'forumtype-news' not in soup.body.get('class', []):
-            return ()
+            return Forum(False)
         listing = soup.select_one('.discussion-list, .forum-no-discussions')
         if listing is None:
             raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN)
@@ -102,6 +109,6 @@ def read_forum(session, course, cmid, dir, skips=None):
                 links = media_links(text, session.u, rule='P11', course=course,
                                    dir=dir, cmid=cmid, skips=skips)
                 result.append(Announcement(did, date_value.isoformat(), roots[0]['subject'], text, links))
-        return tuple(result)
+        return Forum(True, tuple(result))
     except (ValueError, KeyError, TypeError, OverflowError, OSError):
         raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None

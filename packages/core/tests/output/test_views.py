@@ -152,3 +152,16 @@ def test_folder_on_the_course_page_without_tree_and_buttons_mc8():
             'pluginfile.php/9600404/mod_folder/content/0/blatt1.pdf">blatt1.pdf</a></li></ul></div></div>')
     text = markdown(views.clean_description(html, 'Material'), SecretRegister())
     assert text == 'Unterlagen zur Woche.\n'
+
+
+def test_note_of_an_activity_that_is_not_mirrored_mc17():
+    """Plan moodle-coverage §5.3 (D244): section „Hinweis“ before the description; German module names."""
+    text = views.activity_instructions('Begriffe', 'wiki', URL.replace('assign', 'wiki'), [], None, None,
+                                       'Ein Wiki für alle.', note=views.note('wiki'))
+    assert text == ('# Begriffe\n\nWiki · [In PANDA öffnen](https://panda.uni-paderborn.de/mod/wiki/view.php?id=9900001)'
+                    '\n\n## Hinweis\n\nWiki: nicht gespiegelt (nur in PANDA).\n\n## Beschreibung\n\nEin Wiki für alle.\n')
+    assert views.note('forum') == 'Forum: nicht gespiegelt (nur in PANDA).'
+    assert views.note('h5pactivity') == 'H5P: nicht gespiegelt (nur in PANDA).'
+    assert views.note('foo_bar') == 'foo_bar: nicht gespiegelt (nur in PANDA).'
+    assert views.activity_instructions('Ohne', 'lti', URL, [], None, None, '', note=views.note('lti')).endswith(
+        '## Hinweis\n\nExternes Tool: nicht gespiegelt (nur in PANDA).\n')

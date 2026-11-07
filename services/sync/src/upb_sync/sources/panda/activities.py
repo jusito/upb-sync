@@ -26,6 +26,13 @@ _ONLINE_TEXT_FULL = '[class*="full_assignsubmission_onlinetext_"]'
 _ONLINE_TEXT_SUMMARY = '[class*="summary_assignsubmission_onlinetext_"]'
 _CONTROLS = '.expandsummaryicon, noscript'
 _ONLINE_TEXT_FILES = '/assignsubmission_onlinetext/'
+# Plan moodle-coverage §5.3 (D244): the activities whose content the run mirrors (`forum` only as news forum); every
+# other one gets a note and no request. `KNOWN_MODULES` (Moodle 4.5 and seen on PANDA) name it in the log.
+MIRRORED = frozenset({'resource', 'folder', 'page', 'url', 'vimp', 'assign', 'quiz', 'book', 'label', 'subsection',
+                      'forum'})
+KNOWN_MODULES = frozenset({'assign', 'bigbluebuttonbn', 'book', 'chat', 'choice', 'data', 'feedback', 'folder', 'forum',
+                           'glossary', 'h5pactivity', 'imscp', 'label', 'lesson', 'lti', 'page', 'quiz', 'resource',
+                           'scorm', 'subsection', 'survey', 'url', 'wiki', 'workshop', 'vimp', 'zoom', 'grouptool'})
 
 
 @dataclass(frozen=True)
@@ -36,6 +43,14 @@ class ActivityPage:
     assignment_page: bool = False
     status: dict | None = None
     online_text: str | None = None  # HTML of the own online text (plan quiz-submissions §5.1)
+    unsupported: bool = False  # not mirrored: its instructions.md carries a note (plan moodle-coverage §5.3)
+
+
+def unsupported(environment, course, activity) -> ActivityPage:
+    """D244: no request; an info line with the module name from the fixed list, else `other`."""
+    environment.log.event(level='info', source='panda', step='activity_unsupported', ids=[course, activity.id],
+                          comparison=activity.module if activity.module in KNOWN_MODULES else 'other')
+    return ActivityPage(None, unsupported=True)
 
 
 def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, skips=None):
@@ -110,7 +125,9 @@ def read_activity(session, activity, course, dir, skips=None):
         # Intentional skip (D42, D44): info with the reason in `comparison`, no error code (plan ops-diagnostics §4.5).
         u.log.event(level='info', source='panda', step='activity_skipped', ids=[cmid],
                       comparison=ErrorCode.BLOCKED_D42.value if type == 'quiz' else ErrorCode.BLOCKED_N27.value)
-        return ActivityPage(None)
+        return ActivityPage(None, unsupported=type == 'workshop')  # D244: the workshop gets the note, too
+    if type not in MIRRORED:
+        return unsupported(u, course, activity)
     if type not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
         return ActivityPage(None)
     url = PANDA+f'/mod/{type}/view.php?id={cmid}'

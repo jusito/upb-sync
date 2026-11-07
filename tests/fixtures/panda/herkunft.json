@@ -148,5 +148,10 @@
   "quelle": "Moodle 4.5 mod/url/view.php Z. 72–93: 303 mit redirect=1 auf das externe Ziel, synthetisch (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
+ },
+ "html/forum_allgemein.html": {
+  "quelle": "Moodle 4.5 mod/forum/view.php eines allgemeinen Forums (body forumtype-general, mod/forum/templates/discussion_list.mustache), synthetisch zu ajax/state_abdeckung.json; Thema und Namen erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

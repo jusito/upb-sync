@@ -100,8 +100,15 @@ def coverage_course(scenario, course_page='kurs_abdeckung'):
     def section(request):
         name = files.get(int(parse_qs(urlsplit(request.path).query)['id'][0]))
         return r.html((FIXTURES/'html'/f'{name}.html').read_text()) if name else Route(status=404)
+    activity = scenario.activity
+
+    def forum(request):  # the general forum of the course (D230)
+        if parse_qs(urlsplit(request.path).query)['id'] == ['9900409']:
+            return r.html((FIXTURES/'html/forum_allgemein.html').read_text())
+        return activity(request)
     r.server.routes[('GET', HOST, '/course/view.php')] = course
     r.server.routes[('GET', HOST, '/course/section.php')] = section
+    r.server.routes[('GET', HOST, '/mod/forum/view.php')] = forum
     return files
 
 
