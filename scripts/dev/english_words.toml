@@ -1947,5 +1947,6 @@ words = [
     "advance", "announce", "announced", "answers", "apart", "busy", "clocks", "concurrency", "costs", "crashed", "critical", "cron", "daily", "descriptors", "dom", "dow", "either", "extends", "fakes", "force", "fourth", "halt", "halts", "handed", "handover", "high", "hourly", "instant", "interrupting", "invariant", "isoweekday", "jumping", "jumps", "just", "killer", "life", "lifts", "lived", "manual", "means", "missed", "noted", "oom", "outcome", "outcomes", "perf", "possible", "raised", "recent", "refers", "refusal", "refusals", "refuses", "repeats", "reservation", "sch", "schedule", "scheduler", "sci", "seq", "seventh", "shared", "signalled", "simulate", "soon", "spawn", "spawned", "star", "streak", "strictly", "than", "unfinished", "uniform", "unparse", "weekly", "weeks", "wrap",
     # download-passes
     "checkers", "compare", "compares", "constructs", "counters", "cpu", "hashed", "oracle", "pytestmark", "serializable", "usefixtures", "wall",
-    "alive", "hooks", "locked", "owned", "prepared", "race", "recorder", "reused", "temps"
+    "alive", "hooks", "locked", "owned", "prepared", "race", "recorder", "reused", "temps",
+    "changing", "fault", "samefile"
 ]
