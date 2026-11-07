@@ -124,12 +124,14 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None, *
     members = {("courses", course.id)} | {("sections", t.id) for t in structure.topics} | {
         ("activities", a.id) for a in structure.activities if a.module != "label"}
     found = {}
+    # names pass the link boundary first: a URL in a title leaves no path segment (plan moodle-coverage MC29, D232)
+    name = lambda text: paths.safe_name(replace_links(text, storage._register))
     for t in structure.topics:
         kind = "sections" if t.parents is None else "subsections"
-        found.setdefault(t.parents, []).append((kind, t.id, t.position, paths.safe_name(t.title)))
+        found.setdefault(t.parents, []).append((kind, t.id, t.position, name(t.title)))
     for a in structure.activities:
         if a.module != "label":
-            found.setdefault(a.topic, []).append(("activities", a.id, a.position, paths.safe_name(a.name)))
+            found.setdefault(a.topic, []).append(("activities", a.id, a.position, name(a.name)))
     children = {key: _prefixed(key, items) for key, items in found.items()}
     folders = {None: course_dir}
     sections, activities = {}, {}
@@ -786,7 +788,8 @@ def announcement_stems(u, state, course_dir, announcements) -> dict[int, Path]:
         if head == _rel(root, parent) and int(key) not in ids:
             occupied.add(name.removesuffix(".md"))
             occupied.add(name)
-    names = _name(root, parent, [(a.id, f"{a.date} {paths.safe_name(a.title)}") for a in announcements], occupied,
+    names = _name(root, parent, [(a.id, f"{a.date} {paths.safe_name(replace_links(a.title, u.register))}")
+                                 for a in announcements], occupied,
                   levels_below=None)
     return {i: parent / n for i, n in names.items()}
 
@@ -950,7 +953,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         lines = [_restricted_line(u, course_page, r) for r in structure.restricted if r.topic == a.id]
         if lines:  # plan moodle-coverage §4.2 (D235): after the texts of the section
             parts.append('\n'.join(lines))
-        sections.append((0 if a.parents is None else 1, a.title, parts))
+        sections.append((0 if a.parents is None else 1, replace_links(a.title, u.register), parts))
     url = PANDA+f'/course/view.php?id={course.id}'
     if skips is None or not skips.course_page:  # §3.3: a part is missing, the last version stays
         drafts.append((destinations.course/INSTRUCTIONS,

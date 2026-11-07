@@ -78,8 +78,26 @@ def _root_for_panda(net, root):
     scenario = PandaScenario(routes, four=False)
     _add_news_forum(scenario, routes)
     _add_quiz_review(scenario, routes)
+    _add_coverage_course(scenario, routes)
     PandaSource(now=NOW).sync(u)
     return root
+
+
+def _add_coverage_course(scenario, routes):
+    """Plan moodle-coverage MC31: course 980013 as `kurs_abdeckung` (restricted, notes, book, audio, folder on the
+    course page) with its files served; the ViMP video of the label is not served and stays missing."""
+    from helpers.media_routes import range_route
+    from helpers.panda_routes import HOST, coverage_course
+
+    coverage_course(scenario)
+    for path, body in (("/pluginfile.php/9600401/mod_label/intro/plan.png", b"PNG Plan"),
+                       ("/pluginfile.php/9600401/mod_label/intro/hinweis.mp3", b"ID3 Hinweis"),
+                       ("/pluginfile.php/9600404/mod_folder/content/0/blatt1.pdf", b"%PDF Blatt"),
+                       ("/pluginfile.php/9600404/mod_folder/content/0/unter/daten.csv", b"a;b"),
+                       ("/pluginfile.php/9600406/mod_book/chapter/9800002/schema.png", b"PNG Schema"),
+                       ("/pluginfile.php/9600406/mod_book/chapter/9800003/daten.csv", b"x;y"),
+                       ("/pluginfile.php/960001/mod_resource/content/0/datei9900403.pdf", b"%PDF Folien")):
+        routes.server.routes[("GET", HOST, path)] = range_route(body)
 
 
 def _add_quiz_review(scenario, routes):
@@ -128,6 +146,12 @@ def test_readable_storage_layout_platform_safe_and_stable(net, testserver, paul_
                             encoding="utf-8")
     assert snapshot == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     assert any("/announcements/" in p for p in panda["data"])
+    coverage = [p for p in panda["data"] if p.startswith("unassigned/Zweiter Kurs/")]  # MC31
+    for part in ("02 Woche 1/05 Skript/instructions.md", "02 Woche 1/05 Skript/schema.png", "01 Allgemein/hinweis.mp3",
+                 "02 Woche 1/02 Material/blatt1.pdf", "03 Woche 2/01 Begriffe/instructions.md",
+                 "03 Woche 2/04 Fremdes Modul/instructions.md"):
+        assert f"unassigned/Zweiter Kurs/{part}" in coverage, part
+    assert not any("Abschlusstest" in p or "Abgabe 3" in p for p in coverage)
     for root in (tmp_path / "panda", tmp_path / "d" / "ablage"):
         assert tree_problems(root / "data") == [] and not (root / "submissions").exists()
         names = {p.name for p in root.rglob("*")}

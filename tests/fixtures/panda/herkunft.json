@@ -110,7 +110,7 @@
   "datum": "2026-11-07"
  },
  "html/kurs_abdeckung.html": {
-  "quelle": "Moodle 4.5 course/format/templates/local/content*.mustache, content/section/cmitem.mustache, content/cm/availability.mustache, mod/folder/templates/folder.mustache, synthetisch zu ajax/state_abdeckung.json; Texte erfunden (Plan moodle-coverage §9)",
+  "quelle": "Moodle 4.5 course/format/templates/local/content*.mustache, content/section/cmitem.mustache, content/cm/availability.mustache, mod/folder/templates/folder.mustache, synthetisch zu ajax/state_abdeckung.json; Label mit Bild (mod_label/intro), ViMP-Iframe (Schlüssel Platzhalter), Audio (media/player/videojs) und H5P-Iframe (filter/displayh5p Z. 77, 239); Texte erfunden (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
  },
