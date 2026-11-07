@@ -131,15 +131,24 @@ def test_exit_from_areas(root, monkeypatch, status, expected):
     assert cli.main(["--source", "uni-web"]) == expected
 
 
-@pytest.mark.parametrize("error", [ErrorCode.LOGIN_FAILED, ErrorCode.PASSWORD_EXPIRED])
-def test_abort_exit_1_with_error_code(root, monkeypatch, error):
+@pytest.mark.parametrize("error, expected", [(ErrorCode.LOGIN_FAILED, 1), (ErrorCode.PASSWORD_EXPIRED, 3),
+                                             (ErrorCode.LOGIN_REFUSED, 3)])
+def test_abort_exit_with_error_code(root, monkeypatch, error, expected):
+    """D35; plan scheduler §5.2 (SCH12, D194): a refused login or an expired password ends with 3."""
     def aborts(environment):
         environment.context.abort(error)
         return [Area("uni-web", AreaStatus.COMPLETE)]
 
     _set_source(monkeypatch, aborts)
-    assert cli.main(["--source", "uni-web"]) == 1
+    assert cli.main(["--source", "uni-web"]) == expected
     assert any(z.get("error") == error for z in _log(root))
+    state = json.loads((root / "state" / "state.json").read_text())
+    assert state["runs"][-1]["exit_code"] == expected
+    assert [z["value"] for z in _log(root) if z.get("step") == "run_end"] == [expected]
+
+
+def test_help_names_exit_3_sch12():
+    assert "3  login refused" in cli.EPILOG
 
 
 @pytest.mark.parametrize("name", ["data", "logs", "state", "config"])
@@ -742,6 +751,68 @@ def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root
     assert line["count"] == 1
 
 
+def _parts(root, state=None):
+    folder = root / "state" / "parts"
+    folder.mkdir()
+    for key in ("0123456789abcdef", "fedcba9876543210"):
+        (folder / f"{key}.part").write_bytes(b"roh")
+    if state is not None:
+        (root / "state" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return folder
+
+
+def test_sync_removes_unreferenced_parts_under_the_lock_at_start_kb2(root, monkeypatch):
+    """Plan known-bugs: a raw file that no state entry references (a kill in the encoding service between its state
+    commit and the unlink) goes at the start of every run under the storage lock, before the sources; a referenced
+    one stays."""
+    from upb_sync_core.storage import lock as lock_module
+    from upb_sync_core.storage.state import VERSION
+    folder = _parts(root, {"version": VERSION, "parts": {"fedcba9876543210": {"length": 3, "complete": True}}})
+    seen = []
+
+    def check(u):
+        seen.append(sorted(p.name for p in folder.iterdir()))
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    original = lock_module.take
+    held = []
+    monkeypatch.setattr(lock_module, "take", lambda *a, **kw: held.append(1) or original(*a, **kw))
+    _set_source(monkeypatch, check)
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert seen == [["fedcba9876543210.part"]] and held
+    (line,) = [z for z in _log(root) if z.get("step") == "part_cleanup"]
+    assert line["count"] == 1
+
+
+def test_blocked_sync_keeps_a_part_in_writing_kb2(root, monkeypatch):
+    """The running sync writes a raw file before its state entry exists; a second sync waits for the storage lock
+    and ends without touching it."""
+    from upb_sync_core.storage import lock
+    time_of_day = {"jetzt": 0.0}
+
+    def sleep(s):
+        time_of_day["jetzt"] += s
+
+    monkeypatch.setattr(lock, "_clock", lambda: time_of_day["jetzt"])
+    monkeypatch.setattr(lock, "_sleep", sleep)
+    holder = lock.take(root)
+    folder = _parts(root)
+    try:
+        assert cli.main(["--source", "uni-web"]) == 4
+    finally:
+        holder.release()
+    assert sorted(p.name for p in folder.iterdir()) == ["0123456789abcdef.part", "fedcba9876543210.part"]
+
+
+def test_unreadable_state_removes_no_part_kb2(root, monkeypatch):
+    """Without a readable state.json nothing counts as unreferenced."""
+    from upb_sync_core.storage.state import VERSION
+    folder = _parts(root, {"version": VERSION, "parts": {"fedcba9876543210": {"unknown": 1}}})
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    cli.main(["--source", "uni-web"])
+    assert sorted(p.name for p in folder.iterdir()) == ["0123456789abcdef.part", "fedcba9876543210.part"]
+
+
 # OC3 (plan operator-config §3.1; D170, D171): upb-sync reads the semester window and the extra courses itself.
 
 @pytest.mark.parametrize("env", [{"SYNC_SEMESTERS": "0"}, {"SYNC_SEMESTERS": "100"}, {"SYNC_SEMESTERS": ""},
@@ -852,3 +923,25 @@ def test_console_file_equals_stderr_of_a_run_oc14(root, monkeypatch, capsys):
     err = capsys.readouterr().err.splitlines()
     assert any("step=run_end" in line for line in err)
     assert console_lines(root, "sync") == err
+
+
+# H4 (plan deletion §4.3, D285; DEL13)
+
+@pytest.mark.parametrize("failed, sent, hit", [(2, 10, False), (3, 20, True), (3, 40, False)])
+def test_request_failure_rate_marks_every_area_of_the_source_incomplete_del13(root, monkeypatch, failed, sent, hit):
+    def behavior(environment):
+        for n in range(sent):
+            environment.context.record_request("uni-web", failed=n < failed)
+        return [Area("uni-web:table", AreaStatus.COMPLETE), Area("uni-web:deadlines", AreaStatus.COMPLETE)]
+
+    _set_source(monkeypatch, behavior)
+    assert cli.main(["--source", "uni-web"]) == (1 if hit else 0)
+    lines = _log(root)
+    rate = [z for z in lines if z.get("error") == "request_failure_rate" and "step" not in z]
+    if not hit:
+        assert not rate
+        return
+    assert rate == [{**rate[0], "level": "error", "source": "uni-web", "metric": "failed_requests", "value": failed,
+                     "count": sent}]
+    ends = [z for z in lines if z.get("step") == "area_end"]
+    assert len(ends) == 2 and all((z["comparison"], z["error"]) == ("incomplete", "request_failure_rate") for z in ends)

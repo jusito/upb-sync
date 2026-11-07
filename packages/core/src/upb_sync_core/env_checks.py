@@ -14,6 +14,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
+from upb_sync_core import schedule as cron
 from upb_sync_core.net.rules import DOMAIN_GOOGLEVIDEO, HOSTS_EXACT
 from upb_sync_core.secret.register import MIN_LENGTH
 
@@ -24,7 +25,7 @@ DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
-    "SYNC_EXTRA_COURSES": "", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
+    "SYNC_EXTRA_COURSES": "", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
@@ -92,6 +93,24 @@ def course_selection(env) -> tuple[int, frozenset[int]]:
         raise ValueError
     extra = env.get("SYNC_EXTRA_COURSES", DEFAULTS["SYNC_EXTRA_COURSES"])
     return int(env.get("SYNC_SEMESTERS", DEFAULTS["SYNC_SEMESTERS"])), frozenset(int(i) for i in extra.split(",") if i)
+
+
+def _schedule_text(env) -> str:
+    """Empty counts as missing (plan scheduler §3.2): the default, daily 03:00 Europe/Berlin (D190)."""
+    return env.get("SYNC_SCHEDULE") or DEFAULTS["SYNC_SCHEDULE"]
+
+
+def sync_schedule(env):
+    try:
+        cron.parse(_schedule_text(env))
+    except cron.ScheduleInvalid as invalid:
+        return invalid.rule
+    return None
+
+
+def schedule(env) -> cron.Schedule:
+    """The checked schedule of the scheduler; `ScheduleInvalid` with the rule, never the value."""
+    return cron.parse(_schedule_text(env))
 
 
 def video_preset(env):
@@ -211,6 +230,7 @@ CHECKS: dict[str, Check] = {
     "PANDA_COURSE": panda_course,
     "SYNC_SEMESTERS": sync_semesters,
     "SYNC_EXTRA_COURSES": sync_extra_courses,
+    "SYNC_SCHEDULE": sync_schedule,
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),

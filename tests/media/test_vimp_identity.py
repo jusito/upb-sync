@@ -20,6 +20,9 @@ from upb_sync_core.net.response import Reply
 from upb_sync_core.net.client import PolicyRejected
 from upb_sync_core.net.context import Origin, Role
 from upb_sync.sources.base import Environment
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.fixture
@@ -66,7 +69,7 @@ def confirmed(f):
     l = loader(f)
     r = source(f, l)
     f.a.write(f.destination, b'benign encoded result')
-    l.enter(r, f.destination, encoded=True)
+    l.enter(r, f.destination, sha256=sha256(f.destination), encoded=True)
     l.remove(r)
     f.was_read = 0
     return load(f.a).files[0]

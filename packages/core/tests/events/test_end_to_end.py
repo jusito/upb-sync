@@ -464,3 +464,138 @@ def test_november_subsequent_event_and_outage(tmp_path):
     assert len(inventory(env,targets)) == 1
     last = datetime.fromisoformat(state.fetches['panda-month-view']['fetched'])
     assert months_to_read(last,date(2026,10,1),nov29)[0] == (2026,11)
+
+
+# Plan deletion §3.5 (DS-R6, DS-R8, DS-R9; DEL10): one event processing for candidates and writing
+
+from upb_sync_core.events.merge import candidates as removal_candidates  # noqa: E402
+from upb_sync_core.events.panda import resolve_panda  # noqa: E402
+from upb_sync_core.events.store import Inventory  # noqa: E402
+
+
+def _again(env, plan):
+    """The plan with the inventories as they are on disk now (after the write of the source)."""
+    files = {k: replace(d, inventory=read(env.storage, k, d.path)) for k, d in plan.files.items()}
+    return replace(plan, files=files)
+
+
+def _html_lines(n):
+    return [line(cmid=9900000 + i, activity_name=f'Aufgabe {i}') for i in range(1, n + 1)]
+
+
+def _html_raw(n, cmids=None):
+    cmids = frozenset(9900000 + i for i in range(1, 7)) if cmids is None else cmids
+    return course_raw(*_html_lines(n), cmids=cmids, assignment_pages=frozenset())
+
+
+def test_unchanged_html_events_are_no_candidates_ds_r8_del10(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    raw = unparsed(courses=[_html_raw(6)])
+    p, _, _ = run(env, raw, targets, delete=frozenset())
+    assert len(inventory(env, targets)) == 6
+    plan = prepare_panda(env, raw, targets, now=NOW)
+    write_panda(env, plan, State(), complete=plan.complete, delete=frozenset())  # the source writes first
+    plan = _again(env, plan)
+    resolution, _ = resolve_panda(plan, plan.complete)
+    assert removal_candidates(plan, resolution) == {k: frozenset() for k in resolution}
+
+
+def test_vanished_html_events_are_candidates_ds_r8_del10(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    run(env, unparsed(courses=[_html_raw(6)]), targets, delete=frozenset())
+    before = {t.id for t in inventory(env, targets)}
+    raw = unparsed(courses=[_html_raw(2)])  # four activities lose their date line, the activities stay
+    plan = prepare_panda(env, raw, targets, now=NOW)
+    write_panda(env, plan, State(), complete=plan.complete, delete=frozenset())
+    plan = _again(env, plan)
+    resolution, _ = resolve_panda(plan, plan.complete)
+    found = removal_candidates(plan, resolution)['course-980001']
+    assert len(found) == 4 and found < before
+    executable = {k: frozenset() for k in resolution}
+    write_panda(env, plan, State(), complete=plan.complete, delete=plan.complete, executable=executable)
+    assert {t.id for t in inventory(env, targets)} == before  # nothing executable: nothing removed
+    executable['course-980001'] = found
+    write_panda(env, _again(env, plan), State(), complete=plan.complete, delete=plan.complete, executable=executable)
+    assert {t.id for t in inventory(env, targets)} == before - found
+
+
+def test_supersession_and_moves_are_no_candidates_ds_r8_del10(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    run(env, unparsed(courses=[course_raw(line())]), targets, delete=frozenset())  # panda:cm: from the page only
+    (old,) = inventory(env, targets)
+    assert old.id.startswith('panda:cm:')
+    raw = unparsed(events=[moodle_event()], courses=[course_raw(line())])
+    plan = prepare_panda(env, raw, targets, now=NOW)
+    write_panda(env, plan, State(), complete=plan.complete, delete=frozenset())
+    plan = _again(env, plan)
+    resolution, _ = resolve_panda(plan, plan.complete)
+    assert removal_candidates(plan, resolution) == {k: frozenset() for k in resolution}
+    assert old.id in resolution['course-980001'].replaced
+    write_panda(env, plan, State(), complete=plan.complete, delete=plan.complete,
+                executable={k: frozenset() for k in resolution})
+    assert [t.id for t in inventory(env, targets)] == ['panda:event:9000001']  # replaced despite nothing executable
+
+
+def test_explicit_executable_needs_every_store_ds_r6_del10(tmp_path):
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    plan = prepare_panda(env, unparsed(courses=[course_raw(line())]), targets, now=NOW)
+    with pytest.raises(ValueError):
+        write_panda(env, plan, State(), complete=plan.complete, delete=plan.complete, executable={})
+
+
+def _moving(tmp_path):
+    """E in course-980001 (A) whose course becomes unknown: it moves to general-WS2026-27 (B)."""
+    env, _ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    e = moodle_event(id=9000005, course=980001)
+    run(env, unparsed(events=[e]), targets)
+    moved = dict(e, course={'id': 1})
+    plan = prepare_panda(env, unparsed(events=[moved]), targets, now=NOW)
+    return env, targets, plan
+
+
+def test_move_between_stores_phase_one_keeps_both_copies_final_only_the_target_ds_r9_del10(tmp_path):
+    env, targets, plan = _moving(tmp_path)
+    resolution, _ = resolve_panda(plan, plan.complete)
+    a, b = resolution['course-980001'], resolution['general-WS2026-27']
+    assert 'panda:event:9000005' in {t.id for t in a.phase_one} and 'panda:event:9000005' in {t.id for t in b.final}
+    assert 'panda:event:9000005' not in {t.id for t in a.final}
+    assert removal_candidates(plan, resolution)['course-980001'] == frozenset()
+
+
+def test_write_error_in_phase_one_keeps_the_old_copy_and_skips_phase_two_ds_r9_del10(tmp_path, monkeypatch):
+    from upb_sync_core.events import panda as events_panda
+
+    env, targets, plan = _moving(tmp_path)
+    original = events_panda.write
+
+    def failing(storage, register, key, path, events):
+        if key == 'general-WS2026-27':
+            raise OSError(28, 'voll')
+        return original(storage, register, key, path, events)
+
+    monkeypatch.setattr(events_panda, 'write', failing)
+    areas = write_panda(env, plan, State(), complete=plan.complete, delete=plan.complete,
+                        executable={k: frozenset() for k in plan.files})
+    assert any(a.name == 'panda:events-write' for a in areas)
+    assert [t.id for t in inventory(env, targets)] == ['panda:event:9000005']
+    monkeypatch.setattr(events_panda, 'write', original)
+    write_panda(env, _again(env, plan), State(), complete=plan.complete, delete=plan.complete,
+                executable={k: frozenset() for k in plan.files})
+    assert inventory(env, targets) == ()
+    assert [t.id for t in read(env.storage, 'general-WS2026-27', tmp_path / 'data/WS2026-27/general/events.json')
+            .events] == ['panda:event:9000005']
+
+
+def test_locked_target_store_keeps_the_event_in_the_old_one_ds_r9_del10(tmp_path):
+    env, targets, plan = _moving(tmp_path)
+    files = dict(plan.files)
+    files['general-WS2026-27'] = replace(files['general-WS2026-27'], inventory=Inventory('locked'))
+    plan = replace(plan, files=files)
+    resolution, _ = resolve_panda(plan, plan.complete)
+    assert 'general-WS2026-27' not in resolution
+    assert 'panda:event:9000005' in {t.id for t in resolution['course-980001'].final}

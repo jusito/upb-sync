@@ -31,7 +31,7 @@ WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "mkdir", "makedi
 
 # Allowances name the member package (code review RL-R4): the same file name in another member gets none.
 ALLOWED_NET = {"upb_sync_core/net/transport.py"}
-ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py"}
+ALLOWED_PROCESS = {"upb_sync_core/net/subprocesses.py", "upb_sync/scheduler.py"}  # plan scheduler §4.4
 ALLOWED_PRINT = {"upb_sync/cli.py", "upb_sync_util/initialize_storage.py", "upb_sync_util/validate_env.py"}
 YTDLP = "upb_sync_core/net/ytdlp.py"
 
@@ -471,3 +471,50 @@ def test_inserted_stderr_write_is_reported(tmp_path, insertion, kind):
         destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
         findings = stderr_findings([copy_item])
         assert any(f.startswith(f"{package.name}/{file}") and f.endswith(kind) for f in findings), findings
+
+
+def test_deletion_phase_removes_only_regular_files_and_empty_folders_del2():
+    """Plan deletion §3.2 (DEL2, D281): the deletion phase never calls `Storage.delete` (`rmtree`) and no other
+    removal than `delete_file`, `remove_empty_folder`, `delete_part` and `delete_state`."""
+    tree = ast.parse((SYNC / "deletion.py").read_text(encoding="utf-8"))
+    called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    assert not called & {"delete", "rmtree", "unlink", "remove", "rmdir", "removedirs", "rename", "replace"}
+    assert "shutil" not in names and "os" not in names
+    assert {"delete_file", "remove_empty_folder"} <= called
+
+
+# Plan scheduler §4.8 (SCH11): the scheduler signs in nowhere and starts nothing but `upb-sync-start`.
+
+SCHEDULER_MODULES = (SYNC / "scheduler.py", SYNC / "schedule_plan.py")
+
+
+def test_scheduler_imports_neither_credentials_nor_net_sch11():
+    for file in SCHEDULER_MODULES:
+        names = imports(file.read_text(encoding="utf-8"))
+        assert not any(n == m or n.startswith(m + ".") for n in names
+                       for m in ("upb_sync_core.secret.credentials", "upb_sync_core.net", "httpx", "socket")), file
+    assert not imports((SYNC / "schedule_plan.py").read_text(encoding="utf-8")) & {"subprocess", "os", "time"}
+
+
+def process_starts(text: str) -> list[str]:
+    """Every call that starts a process in `text`, as `function(first argument)` for literal arguments."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in (
+                "Popen", "run", "call", "check_call", "check_output", "execvp", "execv", "execve", "execvpe",
+                "spawnv", "posix_spawn", "posix_spawnp", "system", "popen"):
+            first = ast.unparse(node.args[0]) if node.args else ""
+            found.append(f"{node.func.attr}({first})")
+    return found
+
+
+def test_scheduler_starts_only_upb_sync_start_sch11():
+    starts = process_starts((SYNC / "scheduler.py").read_text(encoding="utf-8"))
+    assert sorted(starts) == ["Popen(args)", "execvp(START)"]
+    assert 'START = "upb-sync-start"' in (SYNC / "scheduler.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("insertion", ["subprocess.run(['sh'])", "os.execvp('sh', ['sh'])", "os.system('x')"])
+def test_inserted_process_start_is_found(insertion):
+    assert process_starts(insertion)

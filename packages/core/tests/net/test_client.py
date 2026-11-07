@@ -180,3 +180,22 @@ def test_p4_redirect_is_never_followed_mc13(net, path):
         assert net.client.redirect(reply, course=1).error == ErrorCode.REDIRECT_DESTINATION_REJECTED
         assert net.state_now() == before
     assert [r.path.split("?")[0] for r in net.server.requests] == [path.split("?")[0]]
+
+
+# H4 (plan deletion §4.3, D285; DEL13): what counts as a failed request
+
+@pytest.mark.parametrize("status, failed", [(200, 0), (404, 0), (403, 0), (429, 1), (500, 1), (503, 1)])
+def test_status_counts_as_failed_request_del13(net, status, failed):
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", status=status)
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert net.context.request_failures(None) == (failed, 1)
+
+
+def test_net_error_counts_and_policy_rejection_does_not_del13(net):
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", delay=.2)
+    with pytest.raises(NetError):
+        net.client.send("GET", f"{P}/my/courses.php", timeout={"connect": .05, "read": .05, "write": .05, "pool": .05})
+    with pytest.raises(PolicyRejected):
+        net.client.send("GET", "https://example.org/")
+    assert net.context.request_failures(None) == (1, 1)

@@ -1945,5 +1945,13 @@ words = [
     "always", "armed", "arrives", "async", "atexit", "beyond", "bindings", "builtin", "cid", "cleaning", "commented", "crypto", "decide", "def", "del", "differ", "digests", "direction", "engineering", "enoent", "except", "exp", "explanation", "falling", "fifty", "flat", "flatten", "generate", "generator", "grammar", "guarded", "guards", "innermost", "journals", "lambda", "leak", "leaky", "leave", "leaving", "literal", "literals", "loggers", "microsecond", "mine", "mirror", "moment", "more", "mutually", "nested", "numbering", "ocr", "pread", "prefixed", "processes", "reproduction", "resumed", "returns", "rotate", "rotated", "rotation", "scratch", "sees", "selected", "semesters", "skipping", "snapshots", "switches", "tolerates", "turn", "twins", "unfold", "unfolds", "uninstall", "uniqueness", "unraisablehook", "utcnow", "vars", "ways", "wider", "writers",
     # moodle-coverage
     "book", "brackets", "chapter", "chapters", "iframe", "itself", "mirrored", "nocookie", "rejecting", "share", "soups",
-    "caption", "embedded", "mcr", "subset", "tokens", "university", "unmemorable"
+    "caption", "embedded", "mcr", "subset", "tokens", "university", "unmemorable",
+    # deletion
+    "along", "although", "apart", "baseline", "besides", "bounds", "builder", "changing", "confirms", "decided", "defer", "deferral", "deleting", "deletions", "eight", "errnos", "exceeded", "executed", "executes", "fault", "forgotten", "leaves", "locked", "many", "marks", "mass", "ones", "promotes", "prune", "rate", "reaches", "readings", "recipients", "replaced", "resolution", "retire", "retirement", "scheduled", "sec", "stores", "strictly", "subtrees", "these", "todays", "unassigned", "unfinished", "unless", "vanish", "verdict",
+    # scheduler
+    "advance", "announce", "announced", "answers", "apart", "busy", "clocks", "concurrency", "costs", "crashed", "critical", "cron", "daily", "descriptors", "dom", "dow", "either", "extends", "fakes", "force", "fourth", "halt", "halts", "handed", "handover", "high", "hourly", "instant", "interrupting", "invariant", "isoweekday", "jumping", "jumps", "just", "killer", "life", "lifts", "lived", "manual", "means", "missed", "noted", "oom", "outcome", "outcomes", "perf", "possible", "raised", "recent", "refers", "refusal", "refusals", "refuses", "repeats", "reservation", "sch", "schedule", "scheduler", "sci", "seq", "seventh", "shared", "signalled", "simulate", "soon", "spawn", "spawned", "star", "streak", "strictly", "than", "unfinished", "uniform", "unparse", "weekly", "weeks", "wrap",
+    # download-passes
+    "checkers", "compare", "compares", "constructs", "counters", "cpu", "hashed", "oracle", "pytestmark", "serializable", "usefixtures", "wall",
+    "alive", "hooks", "locked", "owned", "prepared", "race", "recorder", "reused", "temps",
+    "agrees", "atime", "changing", "fault", "racy", "samefile", "utime", "monkey", "scans", "ctime", "following", "getitem", "delitem"
 ]

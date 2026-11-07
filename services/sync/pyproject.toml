@@ -10,6 +10,7 @@ dependencies = [
 
 [project.scripts]
 upb-sync = "upb_sync.cli:main"
+upb-sync-scheduler = "upb_sync.scheduler:main"
 
 [tool.uv.sources]
 upb-sync-core = { workspace = true }

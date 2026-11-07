@@ -4,7 +4,9 @@ Run as a script with the project interpreter. Every source of the CLI is replace
 the P7 test file through the productive client, redirected to 127.0.0.1:<SIGNAL_TEST_PORT>; any other
 connection fails. Optional test points, each announced by a file under SYNC_ROOT:
 SIGNAL_TEST_MARK_WAIT=1 writes `waiting` before each wait for the storage lock;
-SIGNAL_TEST_HOLD_RECORD=1 writes `recording` inside `record_run` and continues once `go` exists.
+SIGNAL_TEST_HOLD_RECORD=1 writes `recording` inside `record_run` and continues once `go` exists;
+SIGNAL_TEST_HOLD_DELETION=1 writes `deleting` at the start of the deletion phase, continues once `go` exists and writes
+`deletion_done` after it (plan deletion DEL20); SIGNAL_TEST_MARK_DELETION=1 writes `deletion_called` when it starts.
 """
 
 import os
@@ -73,5 +75,20 @@ if os.environ.get("SIGNAL_TEST_HOLD_RECORD"):
         return _record(*args, **kwargs)
 
     state.record_run = _held
+
+if os.environ.get("SIGNAL_TEST_HOLD_DELETION") or os.environ.get("SIGNAL_TEST_MARK_DELETION"):
+    _deletion = cli.deletion.run
+
+    def _phase(*args, **kwargs):
+        (ROOT / "deletion_called").touch()
+        if os.environ.get("SIGNAL_TEST_HOLD_DELETION"):
+            (ROOT / "deleting").touch()
+            while not (ROOT / "go").exists():
+                time.sleep(0.01)
+        result = _deletion(*args, **kwargs)
+        (ROOT / "deletion_done").touch()
+        return result
+
+    cli.deletion.run = _phase
 
 sys.exit(cli.main())

@@ -114,6 +114,11 @@ def video_id(url: str) -> str | None:
     return candidate if _VIDEO_ID.fullmatch(candidate) else None
 
 
+def request_failure_rate_exceeded(failed: int, sent: int) -> bool:
+    """H4 (spec §7.2, D285): more than 10 % of the sent requests of a source failed, and at least 3."""
+    return failed >= 3 and 10 * failed > sent
+
+
 def _is_false(val) -> bool:
     return val is None or val is False or val in (0, "0", "")
 
@@ -136,6 +141,7 @@ class Context:
         self._call_ids = itertools.count(1)
         self._abort: ErrorCode | None = None
         self._sent: Counter = Counter()
+        self._requests: Counter = Counter()  # (source, failed) → sent requests (H4, D285)
         self._y3_replies = WeakKeyDictionary()
         self._y3_redirect: _Y3Redirect | None = None
 
@@ -295,3 +301,13 @@ class Context:
 
     def count_sent(self, rule_id: str, course: int | None = None) -> int:
         return self._sent[(rule_id, course)]
+
+    # H4 (D285): a sent request failed with a network error, 429 or a status of at least 500; a policy rejection
+    # sends nothing and never counts
+    def record_request(self, source: str | None, *, failed: bool) -> None:
+        self._requests[(source, failed)] += 1
+
+    def request_failures(self, source: str | None) -> tuple[int, int]:
+        """(failed, sent) of a source in this run."""
+        failed = self._requests[(source, True)]
+        return failed, failed + self._requests[(source, False)]

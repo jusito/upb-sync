@@ -216,3 +216,28 @@ def test_nocookie_host_is_never_requested_mc24():
     result = policy.check(httpx.Request("GET", f"https://www.youtube-nocookie.com/embed/{VIDEO_A}"), k)
     assert isinstance(result, policy.Rejected) and result.error == ErrorCode.POLICY_HOST
     k.stop_ytdlp(call)
+
+
+# H4 (plan deletion §4.3, D285; DEL13): failed requests per source
+
+import pytest as _pytest
+
+from upb_sync_core.net.context import request_failure_rate_exceeded
+
+
+@_pytest.mark.parametrize("failed, sent, hit", [(2, 10, False), (3, 20, True), (3, 40, False), (3, 30, False),
+                                                (4, 30, True), (0, 0, False), (3, 3, True)])
+def test_request_failure_rate_bounds_del13(failed, sent, hit):
+    assert request_failure_rate_exceeded(failed, sent) is hit
+
+
+def test_requests_and_failures_counted_per_source_del13():
+    from upb_sync_core.net.context import Context
+
+    c = Context()
+    for failed in (False, True, False):
+        c.record_request("panda", failed=failed)
+    c.record_request("paul", failed=True)
+    assert c.request_failures("panda") == (1, 3)
+    assert c.request_failures("paul") == (1, 1)
+    assert c.request_failures("uni-web") == (0, 0)

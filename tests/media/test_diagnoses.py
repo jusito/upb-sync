@@ -162,7 +162,7 @@ def test_secret_in_file_entry_prevents_replace(net, tmp_path):
     r = Download(None, '', '/safe', {'etag': secret, 'size': 3, 'last_modified': None})
     loader = Loader(net.client, u.storage, State())
     with pytest.raises(SecretInOutput) as info:
-        u.storage.write_stream(destination, [b'neu'], before_replace=lambda temp: loader.check_entry(r, destination, temp))
+        u.storage.write_stream(destination, [b'neu'], before_replace=lambda temp, digest: loader.check_entry(r, destination, digest))
     assert info.value.step == 'secret_file_entry'
     assert destination.read_bytes() == b'alt'
     assert not list(tmp_path.rglob('.tmp-*'))

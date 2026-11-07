@@ -4,6 +4,9 @@ from upb_sync_core.storage.state import State
 from upb_sync_core.media.download import Loader, MediaError
 from upb_sync_core.net.context import Origin
 from helpers.policy_cases import P7_URL
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.fixture
@@ -661,3 +664,268 @@ def test_system_cfg_at_offset_65408_is_kept_through_the_loader(net, loader):
     r = l.load(url, 1, destination)
     l.confirm(r, destination)
     assert destination.read_bytes() == body
+
+
+# Plan download-passes §3, §4 (DP2, DP3)
+
+
+def _file_checkers(monkeypatch, payload):
+    """Stream checkers that are given the whole payload (state saves give JSON, never the file bytes)."""
+    from upb_sync_core.secret.register import SecretRegister
+    made = []
+    create = SecretRegister.stream_checker
+
+    def spy(self):
+        checker = create(self)
+        release = checker.release
+        seen = bytearray()
+
+        def counted(chunk):
+            seen.extend(chunk)
+            return release(chunk)
+
+        checker.release = counted
+        made.append(seen)
+        return checker
+
+    monkeypatch.setattr(SecretRegister, "stream_checker", spy)
+    return lambda: sum(1 for seen in made if payload in seen)
+
+
+def test_oracle_compares_the_written_digests_dp2(net, loader, hash_oracle):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=b"datei" * 1000)
+    l.confirm(l.load(P7_URL, 1, destination), destination)
+    assert "data/x.pdf" in hash_oracle and len(hash_oracle) >= 2
+
+
+def test_one_checker_over_the_file_bytes_of_a_new_file_dp3(net, loader, monkeypatch):
+    import random
+    l, a = loader
+    net.register.remember("geheim-" + random.Random(3).randbytes(8).hex())
+    payload = random.Random(4).randbytes(300_000)
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    count = _file_checkers(monkeypatch, payload)
+    l.confirm(l.load(P7_URL, 1, destination), destination)
+    assert destination.read_bytes() == payload
+    assert count() == 1
+
+
+# Plan download-passes §3 (DP4, DP5, DP9): the register grows between download and takeover; a reused part
+
+
+def _new_file(net, loader, payload):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    return l, a, destination, l.load(P7_URL, 1, destination)
+
+
+def test_register_grows_before_confirm_with_the_secret_in_the_file_dp4(net, loader):
+    from upb_sync_core.storage.storage import SecretInOutput
+    import random
+    secret = "geheim-" + random.Random(5).randbytes(8).hex()
+    payload = random.Random(6).randbytes(200_000) + secret.encode() + b"Ende"
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember(secret)
+    with pytest.raises(SecretInOutput):
+        l.confirm(r, destination)
+    assert list((a.root / "data").rglob("*")) == []  # no file, no temp file
+    assert [z["step"] for z in net.log_lines() if z.get("error") == "secret_in_output"] == ["secret_stream"]
+
+
+def test_register_grows_without_the_secret_in_the_file_takes_the_full_path_dp5(net, loader, monkeypatch):
+    import random
+    payload = random.Random(7).randbytes(300_000)
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember("geheim-" + random.Random(8).randbytes(8).hex())
+    count = _file_checkers(monkeypatch, payload)
+    l.confirm(r, destination)
+    assert count() == 1  # checked again under the grown register
+    assert destination.read_bytes() == payload
+    (entry,) = l.state.files
+    assert entry.sha256 == __import__("hashlib").sha256(payload).hexdigest() and entry.local_path == "data/x.pdf"
+
+
+def test_reused_part_is_checked_once_dp9(net, loader, monkeypatch):
+    import random
+    payload = random.Random(9).randbytes(300_000)
+    l, a, destination, r = _new_file(net, loader, payload)
+    assert r.part.read_bytes() == payload  # a part from an earlier run, never confirmed
+    later = Loader(net.client, a, l.state)
+    count = _file_checkers(monkeypatch, payload)
+    r = later.load(P7_URL, 1, destination)
+    later.confirm(r, destination)
+    assert destination.read_bytes() == payload
+    assert count() == 1  # check_part; the takeover does not check again
+
+
+def test_reused_part_with_a_register_secret_is_deleted_dp9(net, loader):
+    from upb_sync_core.storage.storage import SecretInOutput
+    import random
+    secret = "geheim-" + random.Random(12).randbytes(8).hex()
+    payload = random.Random(13).randbytes(100_000) + secret.encode()
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember(secret)
+    later = Loader(net.client, a, l.state)
+    with pytest.raises(SecretInOutput):
+        later.load(P7_URL, 1, destination)
+    assert not r.part.exists() and not destination.exists()
+
+
+# Plan download-passes §7 (DP16, DP8 with G, DP17): one state save for the file entry and the part removal
+
+
+def _saves(monkeypatch):
+    saves = []
+    save = Loader._save
+
+    def counted(self, **kw):
+        saves.append(kw)
+        return save(self, **kw)
+
+    monkeypatch.setattr(Loader, "_save", counted)
+    return saves
+
+
+def test_two_state_saves_per_new_file_dp16(net, loader, monkeypatch):
+    import hashlib
+    l, a = loader
+    payload = b"Datei " * 20000
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    saves = _saves(monkeypatch)
+    r = l.load(P7_URL, 1, destination)
+    l.confirm(r, destination)
+    assert len(saves) == 2
+    from upb_sync_core.storage.state import load as load_state
+    s = load_state(a)
+    (entry,) = s.files
+    assert entry.local_path == "data/x.pdf" and entry.sha256 == hashlib.sha256(payload).hexdigest()
+    assert s.parts == {} and not r.part.exists()
+
+
+def _one_new_file(net, tmp_path, name, payload, *, replace):
+    from upb_sync_core.storage.state import load as load_state
+    a = Storage(tmp_path / name, net.register, net.log)
+    for folder in ("data", "state", "logs"):
+        (a.root / folder).mkdir(parents=True)
+    destination = a.root / "data/k/x.pdf"
+    if replace:
+        route(net, header={"ETag": '"alt"'}, body=b"alte Fassung")
+        first = Loader(net.client, a, State())
+        first.confirm(first.load(P7_URL, 1, destination), destination)
+    route(net, header={"ETag": '"neu"'}, body=payload)
+    l = Loader(net.client, a, load_state(a) if replace else State())
+    return a, l, destination, l.load(P7_URL, 1, destination)
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["first_download", "replace"])
+@pytest.mark.parametrize("path", ["fast", "fallback"])
+def test_kill_and_error_at_every_point_of_confirm_then_the_next_run_dp8(net, tmp_path, monkeypatch, replace, path):
+    """Every mutating operation of confirm (with G) is a kill point, writes also torn, plus ENOSPC/EIO: data/ holds
+    the old (or no) file or the new one and at most one temp file with a prefix of the released bytes; state.json is
+    old or new. The next run (cleanup at its start, then load and confirm) ends with the new file, no temp file, no
+    part without an entry and the right entry. A kill between the part removal and the save (G, DP-R3): a first
+    download loads again without `integrity_deviation`; a replacement reports `integrity_deviation` and
+    `integrity_restored`."""
+    import errno
+    import hashlib
+    import json
+    import random
+    import shutil
+    from helpers.kills import Injector, Killed, injected
+    from upb_sync_core.storage.state import load as load_state, remove_unreferenced_parts
+
+    payload = random.Random(40).randbytes(1024 * 1024 + 3000)  # two proof blocks
+    digest = hashlib.sha256(payload).hexdigest()
+    old = b"alte Fassung" if replace else None
+
+    def prepared(name):
+        a, l, destination, r = _one_new_file(net, tmp_path, name, payload, replace=replace)
+        if path == "fallback":
+            net.register.remember("geheim-" + random.Random(name).randbytes(8).hex())
+        return a, l, destination, r
+
+    a, l, destination, r = prepared("count")
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        l.confirm(r, destination)
+    kinds = counter.kinds
+    cases = [(at, False, None) for at in range(1, len(kinds) + 1)]
+    cases += [(at, True, None) for at, k in enumerate(kinds, 1) if k == "write"]
+    cases += [(at, False, e) for e in (errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
+    failures, window = [], 0
+    for at, torn, error in cases:
+        name = f"c-{at}-{torn}-{error}"
+        a, l, destination, r = prepared(name)
+        before = (a.root / "state/state.json").read_bytes()
+        with monkeypatch.context() as m, injected(m, Injector(at, torn=torn, error=error)):
+            try:
+                l.confirm(r, destination)
+            except (Killed, OSError):
+                pass
+        content = destination.read_bytes() if destination.exists() else None
+        if content not in (old, payload):
+            failures.append((name, "half"))
+        temps = list((a.root / "data").rglob(".tmp-*"))
+        if len(temps) > 1 or any(not payload.startswith(t.read_bytes()) for t in temps):
+            failures.append((name, "temp"))
+        after = json.loads((a.root / "state/state.json").read_bytes())
+        entries = {e["local_path"]: e["sha256"] for e in after["files"]}
+        if after != json.loads(before) and entries.get("data/k/x.pdf") != digest:
+            failures.append((name, "state neither old nor new"))
+        in_window = (error is None and not r.part.exists() and entries.get("data/k/x.pdf") != digest
+                     and content == payload)
+        window += in_window
+        lines = len(net.log_lines())
+        # the next run: cleanup at its start, then load and confirm
+        a.remove_temp_leftovers()
+        remove_unreferenced_parts(a)
+        following = Loader(net.client, a, load_state(a))
+        following.confirm(following.load(P7_URL, 1, destination), destination)
+        steps = [z.get("step") for z in net.log_lines()[lines:]]
+        s = load_state(a)
+        if destination.read_bytes() != payload or list((a.root / "data").rglob(".tmp-*")) \
+                or list((a.root / "state/parts").glob("*.part")) or s.parts \
+                or {e.local_path: e.sha256 for e in s.files} != {"data/k/x.pdf": digest}:
+            failures.append((name, "next run"))
+        if in_window and replace and not {"integrity_deviation", "integrity_restored"} <= set(steps):
+            failures.append((name, "window replace", steps))
+        if in_window and not replace and "integrity_deviation" in steps:
+            failures.append((name, "window first", steps))
+        shutil.rmtree(a.root)
+    assert window >= 1  # the kill between the part removal and the save was hit
+    assert not failures, (kinds, failures)
+
+
+def test_new_p7_file_end_to_end_dp17(net, loader, monkeypatch):
+    import random
+    from upb_sync_core.media import download
+    l, a = loader
+    net.register.remember("geheim-" + random.Random(41).randbytes(8).hex())
+    payload = random.Random(42).randbytes(3 * 1024 * 1024)
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    checkers = _file_checkers(monkeypatch, payload)
+    hashed = []
+    sha256 = download.sha256
+    monkeypatch.setattr(download, "sha256", lambda p: hashed.append(p) or sha256(p))
+    saves = _saves(monkeypatch)
+    l.confirm(l.load(P7_URL, 1, destination), destination)
+    assert destination.read_bytes() == payload
+    assert (checkers(), hashed, len(saves)) == (1, [], 2)
+
+
+def test_html_from_p7_is_read_once_for_the_moodle_check_dp17(net, loader, monkeypatch):
+    from upb_sync_core.media import download
+    l, a = loader
+    destination = a.root / "data/index.html"
+    url = html_route(net, "index.html")
+    calls = []
+    moodle_page = download.moodle_page
+    monkeypatch.setattr(download, "moodle_page", lambda p: calls.append(p) or moodle_page(p))
+    l.confirm(l.load(url, 1, destination), destination)
+    assert len(calls) == 1 and destination.read_bytes() == b"<html><body>Tutorial</body></html>"

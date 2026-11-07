@@ -1403,3 +1403,98 @@ def test_marker_save_failure_after_the_open_leaks_no_work_file_ud_r4(creation, m
         d.tick()
     assert _work_files(creation) == [] and creation.fake.starts() == []
     assert not any("/encoding-work/" in os.readlink(p) for p in Path("/proc/self/fd").iterdir() if p.exists())
+
+
+# DEL3 (plan deletion §3.6, DS-R7): recipients of a job that the deletion phase of the sync removes, against the
+# takeover of this service
+
+from upb_sync import deletion as deletion_phase  # noqa: E402
+from upb_sync.deletion import CourseReading, Readings  # noqa: E402
+from upb_sync_core.run import Area, AreaStatus  # noqa: E402
+from helpers.kills import Injector, Killed, injected  # noqa: E402
+
+MAIN = "data/WS2026-27/kurs__980011/youtube__AbCdEfGhIj0.mp4"
+COPY = "data/WS2026-27/zwei__2/youtube__AbCdEfGhIj0.mp4"
+COURSE_PATHS = {980011: "data/WS2026-27/kurs__980011", 2: "data/WS2026-27/zwei__2"}
+
+
+def _two_recipients(creation):
+    s = creation.state()
+    for course, path in COURSE_PATHS.items():
+        s.manifest["courses"][str(course)] = {"path": path, "semester": "WS2026-27", "shortname": "k",
+                                              "fullname": "k", "url": "u"}
+        for metric in ("files", "sections", "activities"):
+            s.health[f"panda:course:{course}:{metric}"] = 0
+    save(creation.storage, s)
+    return creation.job(destination=MAIN, source_path="youtube/AbCdEfGhIj0",
+                        unparsed=(creation.clips["video"].read_bytes(), creation.clips["audio"].read_bytes()),
+                        copies=[{"target": COPY, "course": 2, "cmid": 7}])
+
+
+def _vanish(creation, *courses):
+    """The deletion phase of a full run in which the video is gone from `courses` (and seen in the others)."""
+    readings = {c: CourseReading(c, True, frozenset(), frozenset(),
+                                 frozenset() if c in courses else frozenset({MAIN if c == 980011 else COPY}),
+                                 frozenset(), frozenset(), {"files": 0, "sections": 0, "activities": 0})
+                for c in COURSE_PATHS}
+    areas = [Area(f"panda:course:{c}", AreaStatus.COMPLETE) for c in COURSE_PATHS]
+    deletion_phase.run(creation.storage, creation.log, areas, Readings(courses=readings), "full")
+
+
+def test_vanished_copy_leaves_the_job_and_the_takeover_writes_only_the_main_target_del3(creation):
+    k = _two_recipients(creation)
+    raw = creation.part_files()
+    _vanish(creation, 2)
+    s = creation.state()
+    assert s.encoding_jobs[k]["copies"] == [] and set(s.encoding_jobs[k]["inputs"]) <= set(s.parts)
+    assert creation.part_files() == raw
+    creation.service().tick()
+    assert (creation.root / MAIN).is_file() and not (creation.root / COPY).exists()
+    assert {e.local_path for e in creation.state().files} == {MAIN}
+
+
+def test_vanished_main_target_promotes_the_copy_del3(creation):
+    k = _two_recipients(creation)
+    raw = creation.part_files()
+    _vanish(creation, 980011)
+    s = creation.state()
+    job = s.encoding_jobs[k]
+    assert [s.parts[i]["target"] for i in job["inputs"]] == [COPY, COPY]  # also the audio input
+    assert job["copies"] == [] and (job["course"], job["cmid"]) == (2, 7) and creation.part_files() == raw
+    creation.service().tick()
+    assert (creation.root / COPY).is_file() and not (creation.root / MAIN).exists()
+    assert {e.local_path for e in creation.state().files} == {COPY} and not creation.steps("job_discarded")
+
+
+def test_all_recipients_vanished_drop_job_parts_and_raw_files_del3(creation):
+    _two_recipients(creation)
+    _vanish(creation, 980011, 2)
+    s = creation.state()
+    assert s.encoding_jobs == {} and s.parts == {} and creation.part_files() == []
+    assert creation.service().tick() == encoding_service.TICK  # nothing to take over
+
+
+@pytest.mark.parametrize("gone, written, discarded", [((2,), {MAIN}, False), ((980011,), {COPY}, False),
+                                                      ((980011, 2), set(), True)])
+def test_running_encoding_takes_over_to_the_remaining_recipients_del3(creation, monkeypatch, gone, written,
+                                                                       discarded):
+    _two_recipients(creation)
+    d = creation.service()
+    intervention(monkeypatch, lambda: _vanish(creation, *gone))  # the sync runs while ffmpeg encodes
+    d.tick()
+    assert {p for p in (MAIN, COPY) if (creation.root / p).exists()} == written
+    assert {e.local_path for e in creation.state().files} == written
+    lines = creation.steps("job_discarded")
+    assert bool(lines) is discarded and all(z["comparison"] == "job_changed" for z in lines)
+
+
+def test_kill_of_the_sync_before_its_save_then_takeover_then_the_next_run_deletes_again_del3(creation, monkeypatch):
+    _two_recipients(creation)
+    with injected(monkeypatch, Injector(at=1, only={"create"})):  # the state save never happens
+        with pytest.raises(Killed):
+            _vanish(creation, 980011)
+    creation.service().tick()  # takes over to the old main target, too
+    assert (creation.root / MAIN).is_file()
+    _vanish(creation, 980011)
+    assert not (creation.root / MAIN).exists() and (creation.root / COPY).is_file()
+    assert {e.local_path for e in creation.state().files} == {COPY}

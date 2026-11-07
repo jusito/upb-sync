@@ -72,3 +72,32 @@ def test_foreign_a4_destination_after_a3_abort_before_the_get(d_environment,paul
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
     assert e.value.error.value=='login_failed'
     assert d_environment.context.count_sent('A3')==1 and d_environment.context.count_sent('A4')==0
+
+
+# SCH12 (plan scheduler §5.2; D194): A3 with 200 and the login form of A2 again is login_refused.
+
+def _form_again(paul_mock,token):
+    return paul_mock.fixture('login.html').replace(paul_mock.token,token).encode()
+
+
+def test_a3_with_the_login_form_again_is_refused(d_environment,paul_mock,testserver):
+    import secrets
+    token=secrets.token_urlsafe(24)
+    paul_mock.a3_status=200;paul_mock.a3_body=_form_again(paul_mock,token)
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert e.value.error==ErrorCode.LOGIN_REFUSED
+    assert d_environment.context.aborted==ErrorCode.LOGIN_REFUSED
+    assert rules(testserver)==['A1','A2','A3']
+    assert d_environment.register.contains(token)
+
+
+@pytest.mark.parametrize('body',[b'<html>Fehler</html>',b'',
+    b'<form method="post" action="/IdentityServer/Account/Login"><input name="Username"></form>',
+    'other target'])
+def test_a3_with_another_page_stays_login_failed(d_environment,paul_mock,testserver,body):
+    paul_mock.a3_status=200
+    paul_mock.a3_body=body if isinstance(body,bytes) else _form_again(paul_mock,'x'*24).replace(b'/IdentityServer/Account/Login',b'/IdentityServer/Account/Other')
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert e.value.error==ErrorCode.LOGIN_FAILED
+    assert d_environment.context.aborted==ErrorCode.LOGIN_FAILED
+    assert d_environment.context.count_sent('A3')==1

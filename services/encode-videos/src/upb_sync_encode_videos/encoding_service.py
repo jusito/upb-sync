@@ -464,9 +464,9 @@ class Service:
         entries = []
 
         def entry(path):
-            def build(temp):
+            def build(temp, written):
                 entries.append(FileEntry(
-                    a["source_path"], **a["version"], sha256=sha256(temp),
+                    a["source_path"], **a["version"], sha256=written,
                     local_path=str(path.relative_to(self.root)), encoded=True,
                     tracks=copy.deepcopy(a["tracks"]), source_identity=a["source_identity"],
                     source_content_sha256=source_hash))

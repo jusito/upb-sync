@@ -1,6 +1,7 @@
 """File name from the source path, never from Content-Disposition."""
 
 import re
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from upb_sync_core.storage import paths
@@ -56,13 +57,44 @@ def raw_destination(url: str, dir: Path, *, base: Path | None = None) -> Path:
     return destination
 
 
-def _taken(destination: Path, source_path: str, occupied: dict[Path, str]) -> bool:
+class Occupied(MutableMapping):
+    """Occupied path → its source, indexed by folder and folded name (plan download-passes §6): `_taken` looks only at
+    the paths of the same name instead of all of them. Every change goes through `__setitem__` and `__delitem__`."""
+
+    def __init__(self) -> None:
+        self._paths: dict[Path, str] = {}
+        self._folded: dict[tuple[Path, str], dict[Path, str]] = {}
+
+    def __getitem__(self, path: Path) -> str:
+        return self._paths[path]
+
+    def __setitem__(self, path: Path, source_path: str) -> None:
+        self._paths[path] = source_path
+        self._folded.setdefault((path.parent, paths.fold(path.name)), {})[path] = source_path
+
+    def __delitem__(self, path: Path) -> None:
+        del self._paths[path]
+        key = (path.parent, paths.fold(path.name))
+        del self._folded[key][path]
+        if not self._folded[key]:
+            del self._folded[key]
+
+    def __iter__(self):
+        return iter(self._paths)
+
+    def __len__(self) -> int:
+        return len(self._paths)
+
+    def same_name(self, destination: Path) -> Mapping[Path, str]:
+        """The paths in the folder of `destination` whose name is equal after NFC and casefold."""
+        return self._folded.get((destination.parent, paths.fold(destination.name)), {})
+
+
+def _taken(destination: Path, source_path: str, occupied: Occupied) -> bool:
     """Taken by another source, also when equal only after NFC and casefold (§5.3)."""
     if occupied.get(destination, source_path) != source_path:
         return True
-    name = paths.fold(destination.name)
-    return any(p != destination and p.parent == destination.parent and paths.fold(p.name) == name and q != source_path
-               for p, q in occupied.items())
+    return any(p != destination and q != source_path for p, q in occupied.same_name(destination).items())
 
 
 def as_video(destination: Path) -> Path:
@@ -80,7 +112,7 @@ def fit(destination: Path, base: Path) -> Path:
     return destination.with_name(short)
 
 
-def reserve(destination: Path, source_path: str, occupied: dict[Path, str], *, base: Path | None = None) -> Path:
+def reserve(destination: Path, source_path: str, occupied: Occupied, *, base: Path | None = None) -> Path:
     """Collision suffix on the full name, then (with `base`) the length limit of §5.6 (review F1)."""
     name = paths.fold(destination.name)
     if name in RESERVED_NAMES or _REVIEW.fullmatch(name) \
@@ -95,7 +127,7 @@ def reserve(destination: Path, source_path: str, occupied: dict[Path, str], *, b
     return destination
 
 
-def destination_name(url: str, dir: Path, occupied: dict[Path, str], *, video: bool = False) -> Path:
+def destination_name(url: str, dir: Path, occupied: Occupied, *, video: bool = False) -> Path:
     destination = raw_destination(url, dir)
     if video:
         destination = destination.with_suffix(".mp4")

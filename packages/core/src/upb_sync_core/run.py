@@ -2,6 +2,7 @@
 
 0 = all areas complete; 1 = error or an area incomplete;
 2 = complete, but deletions deferred per H2/H3;
+3 = login refused by the source or password expired (plan scheduler §5.2, D194), before 1 and 2;
 4 = invalid call, missing secret or directories not prepared (addition, plan A-2);
 128 + signal number = run stopped by SIGINT (130) or SIGTERM (143) (D72).
 """
@@ -15,6 +16,7 @@ from upb_sync_core.output.errors import ErrorCode
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_DEFERRED = 2
+EXIT_REFUSED = 3
 EXIT_USAGE = 4
 
 # Container path before UPB Sync (D131). The images never create it; it only exists through an override with an old
@@ -48,8 +50,10 @@ class Area:
     error: ErrorCode | None = None
 
 
-def exit_code(areas: list[Area], *, error: bool = False) -> int:
-    """Without a single area nothing counts as read: 1."""
+def exit_code(areas: list[Area], *, error: bool = False, refused: bool = False) -> int:
+    """Without a single area nothing counts as read: 1. A refused login: 3."""
+    if refused:
+        return EXIT_REFUSED
     if error or not areas or any(b.status is AreaStatus.INCOMPLETE for b in areas):
         return EXIT_ERROR
     if any(b.status is AreaStatus.DEFERRED for b in areas):

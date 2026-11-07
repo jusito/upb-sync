@@ -155,6 +155,8 @@ class PolicyClient:
             kind = "net"
             klass = net_class(exc)
         duration_ms = int((time.monotonic() - begin) * 1000)
+        self._context.record_request(self._source, failed=kind is not None or response.status_code == 429
+                                     or response.status_code >= 500)
         if kind is not None:  # outside the except block: no __context__ with a URL
             self._net_diagnosis("net_head", klass, course)
             self._log_event(method=method, host=host, level="error", rule=rule.id, duration_ms=duration_ms,

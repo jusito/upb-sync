@@ -82,7 +82,7 @@ def test_default_without_hostprep_with_restricted_init():
     assert init['cap_drop']==['ALL'] and init['cap_add']==['CHOWN']
     assert 'secrets' not in init
     assert sync['cap_drop']==['ALL'] and sync['read_only'] is True
-    assert sync['restart']=='no' and sync['entrypoint']==['upb-sync-start']
+    assert sync['restart']=='unless-stopped' and sync['entrypoint']==['upb-sync-scheduler']  # SCH13
     assert sync['pull_policy']==init['pull_policy']=='build'
     assert 'env_file' not in sync and 'secrets' not in sync and c['secrets']=={}
     assert all(m['type']=='volume' for m in sync['volumes'])
@@ -179,8 +179,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','VIDEO_PRESET',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_SCHEDULE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -321,3 +321,30 @@ def test_validate_env_console_file_oc16():
     assert override['volumes'][0]['bind']['create_host_path'] is False
     dockerfile=(ROOT/'services/util/Dockerfile').read_text()
     assert 'SYNC_ROOT=/srv/upb-sync' in dockerfile
+
+
+def test_schedule_only_for_sync_and_validate_env_sch4():
+    """SCH4, SCH13 (plan scheduler §3.2): SYNC_SCHEDULE with the same expression for sync and validate-env only."""
+    c=_project()
+    for name,service in c['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_SCHEDULE']=='${SYNC_SCHEDULE:-0 3 * * *}', name
+        else:
+            assert 'SYNC_SCHEDULE' not in env, name
+
+
+def test_sync_runs_as_a_long_lived_scheduler_sch13():
+    """SCH13 (plan scheduler §6): sync stays up with upb-sync-scheduler; rights and mounts as before; the other
+    services are unchanged."""
+    c=_project()
+    sync=c['services']['sync']
+    assert sync['restart']=='unless-stopped' and sync['entrypoint']==['upb-sync-scheduler'] and sync['init'] is True
+    assert 'command' not in sync and sync['read_only'] is True and sync['cap_drop']==['ALL']
+    assert sync['security_opt']==['no-new-privileges:true'] and sync['tmpfs']==['/tmp']
+    assert 'network_mode' not in sync and 'env_file' not in sync
+    assert c['services']['encode-videos']['entrypoint']==['encode-videos']
+    assert c['services']['calendar-sync']['entrypoint']==['calendar-sync']
+    for rel in ('compose.yaml','services/sync/compose.yaml'):
+        head=(ROOT/rel).read_text().splitlines()[0]
+        assert 'One-shot' not in head and 'SYNC_SCHEDULE' in head, rel

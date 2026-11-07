@@ -233,3 +233,40 @@ def test_invariants_over_random_situations(seed):
         assert not {d.name for d in p.deletes} & set(p.deferred)
         handled = {put.name for put in p.puts} | set(p.adopt) | set(p.without_etag)
         assert set(desired) - {n for n in desired if n in listing and listing[n].etag and n not in handled} <= handled
+
+
+# Plan deletion §6 (D289; DEL18): stores the sync removed on purpose
+
+def _retired_case():
+    listing = {name(i): Listed(f'"e{i}"') for i in range(6)}
+    items = {name(i): {"key": "course-2" if i < 4 else "course-1", "sha256": "x", "etag": f'"e{i}"'} for i in range(6)}
+    desired = {name(i): want(sha="x") for i in range(4, 6)}
+    return desired, listing, items
+
+
+def test_retired_store_deletes_without_kh3_and_outside_kh2_del18():
+    desired, listing, items = _retired_case()
+    p = plan(desired, listing, items, {}, FULL, invalid_inventories=False, present_keys={"course-1"}, now=NOW,
+             retired={"course-2"})
+    assert sorted(d.name for d in p.deletes) == [name(i) for i in range(4)] and p.withheld == {}
+    assert all(d.if_match == f'"e{i}"' for i, d in enumerate(sorted(p.deletes, key=lambda d: d.name)))
+
+
+def test_retired_store_needs_a_complete_run_kh0_del18():
+    desired, listing, items = _retired_case()
+    p = plan(desired, listing, items, {}, [], invalid_inventories=False, present_keys={"course-1"}, now=NOW,
+             retired={"course-2"})
+    assert p.deletes == [] and set(p.withheld.values()) == {"kh0"}
+
+
+def test_lost_store_without_entry_stays_kh3_del18():
+    desired, listing, items = _retired_case()
+    p = plan(desired, listing, items, {}, FULL, invalid_inventories=False, present_keys={"course-1"}, now=NOW)
+    assert p.deletes == [] and set(p.withheld.values()) == {"kh3"}
+
+
+def test_retired_store_that_is_present_again_is_no_retirement_del18():
+    desired, listing, items = _retired_case()
+    p = plan(desired, listing, items, {}, FULL, invalid_inventories=False, present_keys={"course-1", "course-2"},
+             now=NOW, retired={"course-2"})
+    assert p.withheld and set(p.withheld.values()) <= {"kh2"}  # 4 of 6 own deletions: the mass guard holds

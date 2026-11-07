@@ -15,6 +15,7 @@ import re
 import secrets
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
+from pathlib import Path
 
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage.storage import STATE, Storage
@@ -217,14 +218,78 @@ class State:
     courses: dict[str, dict] = field(default_factory=dict)
     fetches: dict[str, dict] = field(default_factory=dict)
     health: dict[str, float] = field(default_factory=dict)
-    deferred: list[str] = field(default_factory=list)
+    deferred: dict[str, dict] = field(default_factory=dict)
     runs: list[Run] = field(default_factory=list)
     encoding_jobs: dict[str, dict] = field(default_factory=dict)
     encoding_reports: dict[str, dict] = field(default_factory=dict)
     manifest: dict = field(default_factory=manifest_schema.empty)
+    retired_stores: dict[str, str] = field(default_factory=dict)
 
 
 _FIELDS = {f.name for f in fields(State)}
+
+# Plan deletion §4.1, §4.5, §6 (D284, D289): health baselines `<area>:<metric>`, deferred deletion candidates per area
+# and the event stores the sync removed on purpose (for the calendar service).
+EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+_SUBSOURCES = r"panda-ics|panda-month-view|panda-html|panda-assignment-page|paul-ics|paul-exams|uni-web|rules"
+AREA = re.compile(r"panda:course-list|panda:(?:course|announcements):[1-9][0-9]{0,17}|uni-web:table|events:(?:"
+                  + EVENTS_KEY.pattern + ")")
+_HEALTH_KEY = re.compile(r"(?:panda:course-list:courses|panda:course:[1-9][0-9]{0,17}:(?:sections|activities|files)"
+                         r"|panda:announcements:[1-9][0-9]{0,17}:announcements|uni-web:table:rows"
+                         r"|events:(?:" + EVENTS_KEY.pattern + r"):(?:" + _SUBSOURCES + r"):events)")
+DEFERRAL_RULES = ("h2", "h3", "mass", "window")
+CANDIDATE_KINDS = ("file", "activity", "section", "announcement", "event", "course", "semester")
+_RETIRED_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+MAX_RETIRED = 500
+
+
+def is_health_key(key) -> bool:
+    return isinstance(key, str) and _HEALTH_KEY.fullmatch(key) is not None
+
+
+def _check_health(health) -> dict:
+    """Numbers only; keys outside the pattern (version 1 leftovers) load and are dropped by `save`."""
+    _check(isinstance(health, dict) and all(isinstance(k, str) and type(v) in (int, float) and math.isfinite(v)
+                                            for k, v in health.items()), "health schema")
+    return dict(health)
+
+
+def _is_candidate(key) -> bool:
+    kind, _, rest = key.partition(":") if isinstance(key, str) else ("", "", "")
+    return kind in CANDIDATE_KINDS and rest != "" and "\x00" not in rest
+
+
+def _check_deferred(deferred) -> dict:
+    """An object per area; the never written list of older states counts as empty only when it is empty."""
+    if isinstance(deferred, list):
+        _check(not deferred, "deferred schema")
+        return {}
+    _check(isinstance(deferred, dict), "deferred schema")
+    for area, entry in deferred.items():
+        _check(isinstance(area, str) and area != "" and isinstance(entry, dict)
+               and set(entry) == {"since", "rule", "candidates"} and _is_time(entry["since"])
+               and entry["rule"] in DEFERRAL_RULES and isinstance(entry["candidates"], list) and entry["candidates"]
+               and all(_is_candidate(k) for k in entry["candidates"])
+               and len(set(entry["candidates"])) == len(entry["candidates"]), "deferred schema")
+    return {area: {**entry, "candidates": sorted(entry["candidates"])} for area, entry in deferred.items()}
+
+
+def _check_retired(retired, *, bounded=True) -> dict:
+    _check(isinstance(retired, dict) and all(
+        isinstance(k, str) and EVENTS_KEY.fullmatch(k) is not None and isinstance(v, str)
+        and _RETIRED_TIME.fullmatch(v) is not None and _is_time(v) for k, v in retired.items()), "retired stores")
+    _check(not bounded or len(retired) <= MAX_RETIRED, "retired stores")
+    return dict(retired)
+
+
+def _newest(retired: dict) -> dict:
+    return dict(sorted(retired.items(), key=lambda item: (item[1], item[0]))[-MAX_RETIRED:])
+
+
+def retire_store(state: "State", key: str, time: str) -> None:
+    """The sync removed the event store `key` on purpose (D289); at most 500 entries, the oldest go."""
+    state.retired_stores[key] = time
+    state.retired_stores = _newest(state.retired_stores)
 
 
 def load(storage: Storage) -> State:
@@ -250,12 +315,13 @@ def parse(unparsed) -> State:
         parts=dict(unparsed.get("parts", {})),
         courses=dict(unparsed.get("courses", {})),
         fetches=dict(unparsed.get("fetches", {})),
-        health=dict(unparsed.get("health", {})),
-        deferred=list(unparsed.get("deferred", [])),
+        health=_check_health(unparsed.get("health", {})),
+        deferred=_check_deferred(unparsed.get("deferred", {})),
         runs=[_run(l) for l in unparsed.get("runs", [])],
         encoding_jobs=dict(unparsed.get("encoding_jobs", {})),
         encoding_reports=dict(unparsed.get("encoding_reports", {})),
         manifest=manifest,
+        retired_stores=_check_retired(unparsed.get("retired_stores", {})),
     )
 
 
@@ -266,7 +332,14 @@ def save(storage: Storage, state: State) -> None:
     _check_encoding(state.encoding_jobs)
     _check_reports(state.encoding_reports)
     manifest_schema.check(state.manifest)
-    payload = {"version": VERSION, **asdict(state)}
+    health = {k: v for k, v in _check_health(state.health).items() if is_health_key(k)}
+    deferred = _check_deferred(state.deferred)
+    retired = _newest(_check_retired(state.retired_stores, bounded=False))
+    payload = {"version": VERSION, **asdict(state), "health": health, "deferred": deferred}
+    if retired:
+        payload["retired_stores"] = retired
+    else:
+        del payload["retired_stores"]
     for entry in payload["files"]:
         if entry["source_content_sha256"] is None:
             del entry["source_content_sha256"]
@@ -281,6 +354,13 @@ def record_run(storage: Storage, *, exit_code: int, scope: str, time: str | None
     time = time or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     state.runs = [*state.runs, Run(time=time, exit_code=exit_code, scope=scope)][-MAX_RUNS:]
     save(storage, state)
+
+
+def remove_unreferenced_parts(storage: Storage) -> int:
+    """Raw files that neither `parts` nor the input of an open job references (plan known-bugs); under the storage
+    lock."""
+    state = load(storage)
+    return storage.remove_part_leftovers({*state.parts, *(e for a in state.encoding_jobs.values() for e in a["inputs"])})
 
 
 # Service state state/encoding-service.json: written only by the encoding service, read by the sync (plan §4.3).
@@ -396,3 +476,78 @@ def calendar_state_for(payload: dict | None, calendar_sha256: str) -> dict:
     if payload is None or payload["calendar_sha256"] != calendar_sha256:
         return new_calendar_state(calendar_sha256)
     return payload
+
+
+# Scheduler state state/sync-scheduler.json (plan scheduler §4.6): written only by `upb-sync-scheduler`, every change
+# as read, change, write under the state lock. Allowlist; unlike the other service states an invalid file is not
+# treated as missing, because it can carry a halt or a login block (D193 (6)).
+
+SCHEDULER_FILE = "sync-scheduler.json"
+SCHEDULER_VERSION = 1
+OUTCOMES = ("ok", "error", "login_refused", "run_not_startable", "run_crashed", "aborted")
+CRITICAL = ("login_refused", "run_not_startable", "run_crashed")
+_SCHEDULER_FIELDS = frozenset({"version", "next_seq", "applied_seq", "last_run", "login_not_before", "streak",
+                               "halted"})
+_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+INVALID = object()  # `load_scheduler_state`: present, but not readable or not valid
+
+
+def _is_second(w) -> bool:
+    return isinstance(w, str) and _SECOND.fullmatch(w) is not None and _is_time(w)
+
+
+def _is_count(w, minimum) -> bool:
+    return type(w) is int and w >= minimum
+
+
+def new_scheduler_state() -> dict:
+    return {"version": SCHEDULER_VERSION, "next_seq": 1, "applied_seq": 0, "last_run": None,
+            "login_not_before": None, "streak": None, "halted": None}
+
+
+def check_scheduler_state(d) -> None:
+    _check(isinstance(d, dict) and set(d) == _SCHEDULER_FIELDS and type(d["version"]) is int
+           and d["version"] == SCHEDULER_VERSION and _is_count(d["next_seq"], 1)
+           and _is_count(d["applied_seq"], 0) and d["applied_seq"] < d["next_seq"], "scheduler state")
+    r = d["last_run"]
+    _check(r is None or (
+        isinstance(r, dict) and set(r) == {"seq", "start", "slot", "end", "exit_code", "outcome"}
+        and _is_count(r["seq"], 1) and r["seq"] < d["next_seq"] and _is_second(r["start"]) and _is_second(r["slot"])
+        and (r["end"] is None or _is_second(r["end"]))
+        and (r["exit_code"] is None or (type(r["exit_code"]) is int and -64 <= r["exit_code"] <= 255))
+        and (r["outcome"] is None or r["outcome"] in OUTCOMES)
+        and (r["end"] is None) == (r["exit_code"] is None) == (r["outcome"] is None)), "scheduler state last run")
+    _check(d["login_not_before"] is None or _is_second(d["login_not_before"]), "scheduler state login block")
+    s = d["streak"]
+    _check(s is None or (
+        isinstance(s, dict) and set(s) == {"outcome", "first", "last", "runs"} and s["outcome"] in CRITICAL
+        and _is_second(s["first"]) and _is_second(s["last"]) and s["first"] <= s["last"]
+        and _is_count(s["runs"], 1)), "scheduler state streak")
+    h = d["halted"]
+    _check(h is None or (isinstance(h, dict) and set(h) == {"outcome", "since"} and h["outcome"] in CRITICAL
+                         and _is_second(h["since"])), "scheduler state halt")
+
+
+def load_scheduler_state(root) -> dict | None | object:
+    """Missing → None; not readable or not valid → `INVALID`."""
+    try:
+        with open(Path(root) / STATE / SCHEDULER_FILE, encoding="utf-8") as file:
+            payload = json.load(file)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return INVALID
+    try:
+        check_scheduler_state(payload)
+    except (ValueError, TypeError, KeyError):
+        return INVALID
+    return payload
+
+
+def save_scheduler_state(storage: Storage, payload: dict) -> None:
+    check_scheduler_state(payload)
+    storage.write_json(storage.root / STATE / SCHEDULER_FILE, payload)
+
+
+def delete_scheduler_state(storage: Storage) -> None:
+    storage.delete_state(storage.root / STATE / SCHEDULER_FILE)

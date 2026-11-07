@@ -20,7 +20,7 @@ from upb_sync_core.events.times import from_local_time, from_unix, from_utc
 from upb_sync_core.events.semester import SemesterBoundary, semester_of
 from upb_sync_core.output import views
 from upb_sync_core.events.store import Inventory, read, write
-from upb_sync_core.events.merge import merge
+from upb_sync_core.events.merge import Resolution, check_executable, merge
 
 
 EVENTS = 'events.json'
@@ -231,7 +231,7 @@ def build_activity_data(unparsed):
     events, warnings = [], set()
     complete = unparsed.complete
     for date_value in unparsed.payload:
-        label = date_value.label.strip().rstrip(':').casefold()
+        label = date_value.label.strip().rstrip(':').lower()
         type = _MODULE_LABELS.get(date_value.module_name,{}).get(label,_LABELS.get(label))
         if type is None:
             warnings.add(ErrorCode.EVENT_LABEL_UNKNOWN)
@@ -444,13 +444,14 @@ def prepare_panda(environment, unparsed, destinations, *, now):
     return PandaPlan(plan_files,frozenset(full),tuple(areas),fetches,metrics)
 
 
-def _join_kept_events(plan, delete):
+def _join_kept_events(plan, delete, executable=None):
     destinations = {t.id:s for s,d in plan.files.items() for t in d.inventory.events}
     destinations.update({t.id:s for s,d in plan.files.items() for t in d.html})
     destinations.update({t.id:s for s,d in plan.files.items() for t in d.new})
     delivered = [t for d in plan.files.values() for t in d.new]
-    kept = [t for d in plan.files.values() for t in merge(
-        d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete}).events]
+    kept = [t for s,d in plan.files.items() for t in merge(
+        d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete},
+        executable=None if executable is None else executable.get(s,frozenset())).events]
     connected = join(delivered,(),[t for d in plan.files.values() for t in d.html],kept)
     new = {}
     for event in connected.events:
@@ -473,14 +474,51 @@ def _events_md(environment, state, course, path, events):
     environment.storage.put(path.parent/EVENTS_MD,None if text is None else text.encode())
 
 
-def write_panda(environment, plan, state, *, complete, delete=frozenset()):
-    """First secure the replacement in all files, then clean up across files."""
+def resolve_panda(plan, delete, executable=None):
+    """Target state of every store that is not locked, without writing (plan deletion §3.5, DS-R8, DS-R9): the HTML
+    join with the kept events, phase 1 (replacements, moved events kept in their old store via `protected`) and
+    phase 2 (the old copies of moved events whose target store is not locked). Returns (store → Resolution,
+    warnings)."""
+    check_executable(plan, executable)
+    files,warnings = _join_kept_events(plan,delete,executable)
+    owner = {t.id:s for s,d in files.items() for t in d.new}
+    moodle_events = {t.id:t for d in files.values() for t in d.new if t.id.startswith('panda:event:')}
+    phase_one, replaced = {}, {}
+    for entry_key,d in files.items():
+        if d.inventory.status == 'locked':
+            continue
+        coverage = {h:a for h,a in d.coverage.items() if h in delete}
+        superseded = frozenset(t.id for t in d.inventory.events if t.id.startswith('panda:cm:') and any(
+            e.activity == t.activity and e.type == t.type and e.subsources & delete
+            for e in d.new if e.id.startswith('panda:event:')))
+        # Globally delivered IDs are kept until all replacement targets have been secured successfully.
+        protected = tuple(t for t in d.inventory.events if t.id in owner and owner[t.id] != entry_key)
+        new = (*d.new,*protected)
+        phase_one[entry_key] = merge(d.inventory.events,new,coverage,superseded,
+                                     None if executable is None else executable[entry_key]).events
+        replaced[entry_key] = superseded
+    result = {}
+    for entry_key,events in phase_one.items():
+        superseded = frozenset(t.id for t in events if t.id in moodle_events
+            and owner[t.id] != entry_key and moodle_events[t.id].subsources & delete
+            and files[owner[t.id]].inventory.status != 'locked')
+        final = merge(events,[],{},superseded).events if superseded else events
+        result[entry_key] = Resolution(events,final,replaced[entry_key]|superseded)
+    return result,warnings
+
+
+def write_panda(environment, plan, state, *, complete, delete=frozenset(), executable=None):
+    """First secure the replacement in all files, then clean up across files.
+
+    `executable` (plan deletion §3.5): store → IDs the deletion phase releases; None before it (the write of the
+    source, which logs warnings and metrics; the second write of the deletion phase does not)."""
     if not complete <= plan.complete or not delete <= complete:
         raise ValueError('deletion or completeness release')
-    files,warnings = _join_kept_events(plan,delete)
-    for error in warnings:
-        environment.log.event(level='warning',source='panda',error=error,
-                             location='upb_sync_core.events.panda:write_panda')
+    resolution,warnings = resolve_panda(plan,delete,executable)
+    if executable is None:
+        for error in warnings:
+            environment.log.event(level='warning',source='panda',error=error,
+                                 location='upb_sync_core.events.panda:write_panda')
     areas = []
     for area in plan.areas:
         source = { 'panda:events-ics':Subsource.PANDA_ICS,
@@ -491,37 +529,18 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
         if area.status is AreaStatus.COMPLETE and source is not None and source not in complete:
             area = replace(area,status=AreaStatus.INCOMPLETE)
         areas.append(area)
-    owner = {t.id:s for s,d in files.items() for t in d.new}
-    moodle_events = {t.id:t for d in files.values() for t in d.new if t.id.startswith('panda:event:')}
-    phase_one = {}
     try:
-        for entry_key,d in files.items():
-            if d.inventory.status == 'locked':
-                continue
-            coverage = {h:a for h,a in d.coverage.items() if h in delete}
-            superseded = frozenset(t.id for t in d.inventory.events if t.id.startswith('panda:cm:') and any(
-                e.activity == t.activity and e.type == t.type and e.subsources & delete
-                for e in d.new if e.id.startswith('panda:event:')))
-            # Globally delivered IDs are kept until all replacement targets have been secured successfully.
-            protected = tuple(t for t in d.inventory.events if t.id in owner and owner[t.id] != entry_key)
-            new = (*d.new,*protected)
-            r = merge(d.inventory.events,new,coverage,superseded)
-            write(environment.storage,environment.register,entry_key,d.path,r.events)
-            phase_one[entry_key] = r.events
+        for entry_key,r in resolution.items():
+            write(environment.storage,environment.register,entry_key,plan.files[entry_key].path,r.phase_one)
+            state.retired_stores.pop(entry_key,None)  # written again: no longer removed on purpose (D289)
         # Phase 2 starts only after every unblocked file succeeded in phase 1.
-        for entry_key,d in files.items():
-            if entry_key not in phase_one:
-                continue
-            superseded = frozenset(t.id for t in phase_one[entry_key] if t.id in moodle_events
-                and owner[t.id] != entry_key and moodle_events[t.id].subsources & delete
-                and files[owner[t.id]].inventory.status != 'locked')
-            if superseded:
-                r = merge(phase_one[entry_key],[],{},superseded)
-                write(environment.storage,environment.register,entry_key,d.path,r.events)
-                phase_one[entry_key] = r.events
-        for entry_key,events in phase_one.items():
+        for entry_key,r in resolution.items():
+            if r.final != r.phase_one:
+                write(environment.storage,environment.register,entry_key,plan.files[entry_key].path,r.final)
+        for entry_key,r in resolution.items():
             if entry_key.startswith('course-'):
-                _events_md(environment,state,int(entry_key.removeprefix('course-')),files[entry_key].path,events)
+                _events_md(environment,state,int(entry_key.removeprefix('course-')),plan.files[entry_key].path,
+                           r.final)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source='panda',error=ErrorCode.INTERNAL_ERROR,
                              location='upb_sync_core.events.panda:write_panda')
@@ -529,6 +548,7 @@ def write_panda(environment, plan, state, *, complete, delete=frozenset()):
     for key,(subsource,fetch) in plan.fetches.items():
         if subsource in complete:
             state.fetches[key] = dict(fetch)
-    for subsource,val in plan.metrics.items():
-        environment.log.event(level='info',source='panda',metric=_METRICS[subsource],value=val)
+    if executable is None:
+        for subsource,val in plan.metrics.items():
+            environment.log.event(level='info',source='panda',metric=_METRICS[subsource],value=val)
     return areas

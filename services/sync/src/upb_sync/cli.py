@@ -26,9 +26,10 @@ from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.secret.credentials import DEFAULT_PATH, CredentialsMissing
 from upb_sync_core.secret.credentials import load as load_credentials
 from upb_sync_core import run
+from upb_sync import deletion
 from upb_sync_core.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, RunAborted, exit_code
 from upb_sync_core.net.client import PolicyClient
-from upb_sync_core.net.context import Context
+from upb_sync_core.net.context import Context, request_failure_rate_exceeded
 from upb_sync_core.net.transport import Transport
 from upb_sync.sources.base import Environment
 from upb_sync.sources.panda import PandaSource
@@ -53,9 +54,22 @@ Exit codes:
   0  all areas complete
   1  error, or an area incomplete
   2  complete, but deletions deferred
+  3  login refused by PANDA or PAUL (login_refused: wrong credentials, account or a fault of the login at the
+     source; the cause stays open) or password expired (password_expired)
   4  invalid call, missing secret, directories not prepared, storage lock busy for more than 10 min,
      or a failed storage migration (migration_failed)
   130, 143  stopped by SIGINT or SIGTERM (128 + signal number); the run is not recorded
+
+Scheduler (Compose service sync, entry point upb-sync-scheduler; docker compose run --rm sync ...):
+  (no arguments)        the service: one run at every slot of SYNC_SCHEDULE (cron, Europe/Berlin, default 0 3 * * *)
+  --once                one run now with the selection of the .env; ends with the code of the run
+  --source ... [--course ...]  one run now with these arguments
+  --force               with --once or with arguments: runs despite an active login block or a halt; a deliberate
+                        operator exception that can cause additional failed logins at PANDA or PAUL and is not
+                        covered by the attempt limit
+  --resume              ends a halt: deletes the scheduler state while neither the service nor a run is active
+  Exit codes of the scheduler: 0 after a signal or --resume, 1 internal error, 4 invalid call or schedule,
+  scheduler_busy, scheduler_state_invalid or login_blocked, 5 halted (scheduler_halted)
 """
 
 
@@ -211,6 +225,17 @@ def _directories_ready(root: Path, register: SecretRegister) -> bool:
     return ready
 
 
+def _request_failures(log: Log, context: Context, name: str, items: list[Area]) -> list[Area]:
+    """H4 (spec §7.2, D285): above the failure rate every area of the source is incomplete; what it wrote stays."""
+    failed, sent = context.request_failures(name)
+    if not request_failure_rate_exceeded(failed, sent):
+        return items
+    log.event(level="error", source=name, error=ErrorCode.REQUEST_FAILURE_RATE, metric="failed_requests",
+              value=failed, count=sent)
+    return [Area(a.name, AreaStatus.INCOMPLETE, a.error if a.status is AreaStatus.INCOMPLETE else
+                 ErrorCode.REQUEST_FAILURE_RATE) for a in items]
+
+
 def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area], window: dict) -> int:
     """`window`: semester window and extra courses of the PANDA run without a course (plan operator-config §3.2)."""
     if arguments.course is not None:
@@ -239,6 +264,13 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     # with the count); every writer to data/ holds the storage lock (the sync the whole run, the encoding service its
     # takeover), so none belongs to a living writer.
     Storage(root, register, log).remove_temp_leftovers()
+    # Plan known-bugs: raw files below state/parts/ that no state entry references (a kill in the encoding service
+    # between its state commit and the unlink) go under the same lock; every writer of state.parts and state/parts/
+    # holds it. Without a readable state.json nothing counts as unreferenced.
+    try:
+        state.remove_unreferenced_parts(Storage(root, register, log))
+    except (OSError, ValueError):
+        pass
 
     credentials = None
     if any(q.needs_credentials for q in sources):
@@ -261,6 +293,7 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
             except Exception as exception:
                 log.event(level="error", source=source.name, error=ErrorCode.INTERNAL_ERROR, location=location_of(exception))
                 new_items = [Area(source.name, AreaStatus.INCOMPLETE, ErrorCode.INTERNAL_ERROR)]
+            new_items = _request_failures(log, context, source.name, new_items)
             areas.extend(new_items)
             log_areas(log, source.name, new_items)
             for course, files in getattr(source, "confirmed_files", {}).items():
@@ -271,12 +304,17 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     finally:
         transport.close()
 
-    if context.aborted is not None:  # D35, N-18: an abort always means exit 1
+    if context.aborted is not None:  # D35, N-18: an abort means exit 1, a refused login 3 (plan scheduler §5.2)
         log.event(level="error", error=context.aborted)
-    code = exit_code(areas, error=context.aborted is not None)
-    _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
+    refused = context.aborted in (ErrorCode.LOGIN_REFUSED, ErrorCode.PASSWORD_EXPIRED)
+    # Deletion phase and end section (plan deletion §3.1, D280): signals are ignored from here on, so the deletions,
+    # the state save, the record and run_end are always complete; a signal before ended the run without deleting.
+    _ignore_signals()
     # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
     scope = "partial" if arguments.source or arguments.course is not None else "full"
+    if context.aborted is None:
+        areas[:] = deletion.run(storage, log, areas, deletion.Readings.of(sources), scope)
+    code = exit_code(areas, error=context.aborted is not None, refused=refused)
     state.record_run(storage, exit_code=code, scope=scope)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))
     return code

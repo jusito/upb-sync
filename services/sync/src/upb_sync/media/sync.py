@@ -13,7 +13,7 @@ from upb_sync_core.media import encoding
 from upb_sync.media.job import Kind, MediaResult
 from upb_sync_core.media.download import Download, Loader, MediaError, read
 from upb_sync_core.media.file_class import classify
-from upb_sync.media.folders import as_video, raw_destination, reserve
+from upb_sync.media.folders import Occupied, as_video, raw_destination, reserve
 from upb_sync.media.vimp import prepare
 from upb_sync.media.youtube import extract
 from upb_sync_core.net.response import NetError, ResponseTooLarge, ReplyWithheld
@@ -38,8 +38,8 @@ class _Run:
         root = u.storage.root
         manifest = self.loader.state.manifest
         flat = {root / e["path"]: int(k) for k, e in manifest["activities"].items() if e.get("file")}
-        self.occupied = {}
-        self.held = {}
+        self.occupied = Occupied()
+        self.held = Occupied()
         self.destinations = {}
         for entry in self.loader.state.files:
             destination = root / entry.local_path
@@ -65,16 +65,35 @@ class _Run:
                 self.held[root / entry["path"]] = _held(name, key)
 
 
-def _view(run, owner=None) -> dict:
+def _view(run, owner=None) -> "_View":
     """What `reserve` must treat as taken for a link: the real sources, and every manifest path of another element
     (OCAS-R1). The manifest path of the link's own activity stays as its real source says: free, its own file, or a
     file of another source (an older version, plan R13), which then is a collision (Codex review round 2, OCR-R6)."""
-    mine = _held("activities", owner) if owner is not None else None
-    view = dict(run.occupied)
-    for path, holder in run.held.items():
-        if holder != mine:
-            view[path] = holder
-    return view
+    return _View(run.occupied, run.held, _held("activities", owner) if owner is not None else None)
+
+
+class _View:
+    """`occupied` with the manifest paths of other elements on top, without copying either (plan download-passes §6);
+    what `reserve` enters goes to `occupied`."""
+
+    def __init__(self, occupied: Occupied, held: Occupied, mine: str | None) -> None:
+        self._occupied, self._held, self._mine = occupied, held, mine
+
+    def get(self, path, default=None):
+        holder = self._held.get(path)
+        if holder is not None and holder != self._mine:
+            return holder
+        return self._occupied.get(path, default)
+
+    def same_name(self, destination) -> dict:
+        found = dict(self._occupied.same_name(destination))
+        for path, holder in self._held.same_name(destination).items():
+            if holder != self._mine:
+                found[path] = holder
+        return found
+
+    def __setitem__(self, path, source_path) -> None:
+        self._occupied[path] = source_path
 
 
 def _reserve(run, destination, source_path, owner, base):
@@ -219,12 +238,13 @@ def _copy(run, u, source, destination):
         {k: getattr(entry, k) for k in ("etag", "size", "last_modified")},
         source_identity=entry.source_identity,
     )
-    u.storage.write_stream(
+    digest = u.storage.write_stream(
         destination,
         read(source),
-        before_replace=lambda temp: run.loader.check_entry(r, destination, temp, encoded=True, tracks=entry.tracks),
+        before_replace=lambda temp, written: run.loader.check_entry(r, destination, written, encoded=True,
+                                                                    tracks=entry.tracks),
     )
-    run.loader.enter(r, destination, encoded=True, tracks=entry.tracks)
+    run.loader.enter(r, destination, sha256=digest, encoded=True, tracks=entry.tracks)
 
 
 def process(links, environment) -> MediaResult:

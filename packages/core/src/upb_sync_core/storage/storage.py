@@ -7,6 +7,13 @@ target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
+- Writes return the SHA-256 of the written bytes, formed while writing (plan download-passes §4).
+- Parts (`state/parts/`): `write_part` and `check_part` return a `PartProof` of the released bytes, kept only in
+  memory. `copy_part` takes a part over into data/ without a second check only with a proof of this storage whose
+  register has not grown: a block reaches the temp file only when it equals the proof, and the check of the register
+  plus the write, and the check plus the rename, each run under the register lock. Any deviation deletes the temp
+  file and takes the full path of `write_stream` (D180). No byte reaches data/ that was not checked under the
+  register valid when it is written.
 - `state/`: write atomically only; the work file of `ffmpeg` in `state/encoding-work/` (D159).
 - Any other path below the root, also a leftover `submissions/` (D154), is `PathInvalid`.
 - Symlinks in roots and paths are rejected.
@@ -14,6 +21,7 @@ target and reports `error=secret_in_output`.
 
 import ctypes
 import errno
+import hashlib
 import json
 import os
 import re
@@ -33,7 +41,9 @@ _WORK_FILE = re.compile(r"ffmpeg-[0-9a-f]{16}\.mp4")
 _TEMP_FILE = re.compile(r"\.tmp-[0-9a-f]{8}")  # exactly the temp names of write_stream
 TEMP_JOURNAL = "temp-journal"  # below state/: one entry per temp file in data/ (code review round 1, UD-R1)
 _JOURNAL_ENTRY = re.compile(r"[0-9a-f]{16}")
+_PART_FILE = re.compile(r"([0-9a-f]{16})\.part")
 _MAX_ENTRY = 8192  # bytes of one journal entry (UD-R5)
+_BLOCK = 1024 * 1024  # a proof block ends at the first release boundary from this length on (plan download-passes §3.1)
 
 
 class PathInvalid(Exception):
@@ -47,6 +57,51 @@ class SecretInOutput(Exception):
         self.step = step
         self.comparison = comparison if comparison in STREAM_REASONS else None
         super().__init__()
+
+
+class PartProof:
+    """What a stream checker released into a part, only in the memory of this process (plan download-passes §3.1,
+    D180): the part, its length, the SHA-256 of all released bytes, blocks `(length, SHA-256 digest)` that end at
+    release boundaries, the checker and the storage that wrote or checked it. Never stored, logged or serialized."""
+
+    __slots__ = ("storage", "path", "length", "sha256", "blocks", "checker")
+
+    def __init__(self, storage, path, length, sha256, blocks, checker) -> None:
+        self.storage, self.path, self.length, self.sha256 = storage, path, length, sha256
+        self.blocks, self.checker = blocks, checker
+
+    def __repr__(self) -> str:
+        return f"PartProof({self.length} bytes)"
+
+
+class _Released:
+    """Digest and blocks over the released bytes, in order."""
+
+    def __init__(self) -> None:
+        self.length = 0
+        self._whole = hashlib.sha256()
+        self._block = hashlib.sha256()
+        self._open = 0
+        self.blocks = []
+
+    def add(self, free: bytes) -> None:
+        if not free:
+            return
+        self._whole.update(free)
+        self._block.update(free)
+        self._open += len(free)
+        self.length += len(free)
+        if self._open >= _BLOCK:
+            self._end_block()
+
+    def _end_block(self) -> None:
+        self.blocks.append((self._open, self._block.digest()))
+        self._block, self._open = hashlib.sha256(), 0
+
+    def proof(self, storage, path, checker) -> PartProof:
+        if self._open:
+            self._end_block()
+        return PartProof(storage, path, self.length, self._whole.hexdigest(), tuple(self.blocks), checker)
 
 
 class Storage:
@@ -108,10 +163,11 @@ class Storage:
         unparsed = payload.encode("utf-8") if isinstance(payload, str) else bytes(payload)
         self.write_stream(path, [unparsed])
 
-    def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> None:
+    def write_stream(self, path: Path, chunks: Iterable[bytes], *, before_replace=None) -> str:
         """Atomic: temp file `.tmp-<8 hex>` beside the target, fsync, `os.replace`, fsync of the folder. A temp file
         in data/ is journaled first (`state/temp-journal/`, code review round 1, UD-R1), so that after a kill the
-        cleanup touches only journaled paths, never a look-alike of the user (D159 (7))."""
+        cleanup touches only journaled paths, never a look-alike of the user (D159 (7)). Returns the SHA-256 of the
+        written bytes, formed while writing; `before_replace(temp, sha256)` gets it, too (plan download-passes §4)."""
         parts = self._parts(path, (DATA, STATE))
         destination = Path(path)
         while True:  # a free name: the journal entry must never name an existing file
@@ -123,6 +179,7 @@ class Storage:
         temp = destination.parent / temp_name
         entry = self._journal_temp(temp) if parts[0] == DATA else None
         checker = self._register.stream_checker()
+        digest = hashlib.sha256()
         created = False
         try:
             with open(temp, "xb") as file:
@@ -134,15 +191,18 @@ class Storage:
                         self._secret_found("secret_stream", comparison=exc.comparison)
                     file.write(free)
                     file.flush()  # the temp file contains exactly the released bytes
+                    digest.update(free)
                 try:
                     free = checker.finalize()
                 except SecretInStream as exc:
                     self._secret_found("secret_stream_completion", comparison=exc.comparison)
                 file.write(free)
                 file.flush()
+                digest.update(free)
                 os.fsync(file.fileno())
+            sha256 = digest.hexdigest()
             if before_replace is not None:
-                before_replace(temp)
+                before_replace(temp, sha256)
             os.replace(temp, destination)
         except BaseException:
             if created:  # never a file this call did not create
@@ -153,6 +213,83 @@ class Storage:
         self._fsync_folder(destination.parent)
         if entry is not None:
             os.unlink(entry)
+        return sha256
+
+    def copy_part(self, path: Path, proof: PartProof, *, before_replace) -> str:
+        """Take a checked part over into data/ without a second check (plan download-passes §3.2, D180).
+
+        Only with a proof of this storage whose checker saw no growth of the register: the part is read block by
+        block, and a block reaches the temp file only when its length and SHA-256 equal the proof and the register
+        is still unchanged; that check and the write, and the check and `os.replace`, each run under the register
+        lock. After the last block the part must end. Any deviation (other bytes, shorter, longer, unreadable,
+        grown register) deletes the temp file and takes the full path of `write_stream`. Returns the SHA-256."""
+        parts = self._parts(path, (DATA,))
+        source = Path(proof.path)
+        # the part's folder like every state path; the part itself is opened with O_NOFOLLOW below (a symlink falls
+        # back to the full check, as before)
+        if (self._parts(source.parent, (STATE,)) != (STATE, "parts") or _PART_FILE.fullmatch(source.name) is None):
+            raise PathInvalid
+        destination = Path(path)
+        if proof.storage is not self or not proof.checker.unchanged():
+            return self.write_stream(destination, _read(source), before_replace=before_replace)
+        while True:
+            temp_name = f".tmp-{secrets.token_hex(4)}"
+            if not os.path.lexists(destination.parent / temp_name):
+                break
+        self._check_names(*parts, temp_name)
+        self._create_dir(destination.parent)
+        temp = destination.parent / temp_name
+        entry = self._journal_temp(temp)
+        created = False
+        try:
+            try:
+                fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666)
+                created = True
+                try:
+                    self._copy_blocks(source, fd, proof)
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                before_replace(temp, proof.sha256)
+                with proof.checker.held() as unchanged:
+                    if not unchanged:
+                        raise _Deviation
+                    os.replace(temp, destination)
+            except _Deviation:
+                temp.unlink(missing_ok=True)
+                created = False
+                os.unlink(entry)
+                entry = None
+                return self.write_stream(destination, _read(source), before_replace=before_replace)
+        except BaseException:
+            if created:
+                temp.unlink(missing_ok=True)
+            if entry is not None:
+                entry.unlink(missing_ok=True)
+            raise
+        self._fsync_folder(destination.parent)
+        os.unlink(entry)
+        return proof.sha256
+
+    def _copy_blocks(self, source: Path, fd: int, proof: PartProof) -> None:
+        """Each block of the proof from the part into `fd`, only when it matches; `_Deviation` otherwise."""
+        try:
+            part = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            raise _Deviation from None
+        try:
+            for length, digest in proof.blocks:
+                block = _read_exactly(part, length)
+                if len(block) != length or hashlib.sha256(block).digest() != digest:
+                    raise _Deviation
+                with proof.checker.held() as unchanged:
+                    if not unchanged:
+                        raise _Deviation
+                    _write_all(fd, block)
+            if _read_exactly(part, 1):
+                raise _Deviation  # longer than proven
+        finally:
+            os.close(part)
 
     # Journal of temp files in data/ (code review rounds 1 to 3, UD-R1, D159 (7)): one entry per temp file below
     # state/temp-journal/, `<temp path relative to the root>\n`, written and synced before the temp file exists and
@@ -204,41 +341,48 @@ class Storage:
             return None
         return path if _TEMP_FILE.fullmatch(parts[-1]) else None
 
-    def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> int:
-        """Persist only released bytes; on resume rebuild the whole checker state."""
+    def write_part(self, path: Path, chunks: Iterable[bytes], *, append: bool = False) -> PartProof:
+        """Persist only released bytes; on resume rebuild the whole checker state. The proof covers every released
+        byte in order, the ones the checker releases again from the existing part, too: exactly the part's bytes."""
         parts = self._parts(path, (STATE,))
         if len(parts) != 3 or parts[1] != "parts" or not parts[2].endswith(".part"):
             raise PathInvalid
         self._check_names(*parts)
         self._create_dir(path.parent)
         checker = self._register.stream_checker()
+        released = _Released()
         pending = 0
         step = "secret_part_resume"
         try:
             if append and path.exists():
                 with open(path, "rb") as source:
                     while chunk := source.read(65536):
-                        pending += len(chunk) - len(checker.release(chunk))
+                        free = checker.release(chunk)
+                        released.add(free)
+                        pending += len(chunk) - len(free)
             with open(path, "ab" if append else "wb") as file:
                 step = "secret_part_stream"
                 for chunk in chunks:
                     free = checker.release(chunk)
+                    released.add(free)
                     skip = min(pending, len(free))
                     pending -= skip
                     file.write(free[skip:])
                     file.flush()
                 step = "secret_part_completion"
                 free = checker.finalize()
+                released.add(free)
                 file.write(free[pending:])
                 file.flush()
                 os.fsync(file.fileno())
         except SecretInStream as exc:
             path.unlink(missing_ok=True)
             self._secret_found(step, comparison=exc.comparison)
-        return path.stat().st_size
+        return released.proof(self, path, checker)
 
-    def check_part(self, path: Path) -> None:
-        """Repeat the secret check of a complete part, read-only; a match deletes nothing.
+    def check_part(self, path: Path) -> PartProof:
+        """Repeat the secret check of a complete part, read-only; a match deletes nothing. The proof covers the
+        released bytes like the one of `write_part`.
 
         Plan Medien-zweistufig §4.4: raw files of open encoding jobs are never opened for writing;
         the caller decides about the job and deletion.
@@ -248,13 +392,15 @@ class Storage:
             raise PathInvalid
         self._check_names(*parts)
         checker = self._register.stream_checker()
+        released = _Released()
         try:
             with open(path, "rb") as source:
                 while chunk := source.read(65536):
-                    checker.release(chunk)
-            checker.finalize()
+                    released.add(checker.release(chunk))
+            released.add(checker.finalize())
         except SecretInStream as exc:
             self._secret_found("secret_part_resume", comparison=exc.comparison)
+        return released.proof(self, path, checker)
 
     def delete_part(self, path: Path) -> None:
         parts = self._parts(path, (STATE,))
@@ -410,6 +556,28 @@ class Storage:
             self._log.event(step="temp_cleanup", count=removed)
         return removed
 
+    def remove_part_leftovers(self, referenced) -> int:
+        """Raw files below state/parts/ that no state entry references (plan known-bugs: a kill in the encoding service
+        between its state commit and the unlink). Only a regular `<16 hex>.part` goes, never a folder, never through a
+        symlink. Only under the storage lock, which every writer of state.parts and state/parts/ holds. An OSError is a
+        warning and the file stays. Returns the number removed."""
+        folder = self.root / STATE / "parts"
+        if folder.is_symlink() or not folder.is_dir():
+            return 0
+        removed = 0
+        for entry in sorted(os.scandir(folder), key=lambda e: e.name):
+            match = _PART_FILE.fullmatch(entry.name)
+            if match is None or match[1] in referenced or not entry.is_file(follow_symlinks=False):
+                continue
+            try:
+                os.unlink(entry.path)
+                removed += 1
+            except OSError:
+                self._log.event(level="warning", step="part_cleanup", error=ErrorCode.OS_ERROR)
+        if removed:
+            self._log.event(step="part_cleanup", count=removed)
+        return removed
+
     def delete_state(self, path: Path) -> None:
         """A file or an empty folder below state/ (migration and service state, plan readability §8)."""
         self._parts(path, (STATE,))
@@ -418,6 +586,30 @@ class Storage:
             os.rmdir(path)
         elif os.path.lexists(path):
             os.unlink(path)
+
+
+class _Deviation(Exception):
+    """The part or the register differs from the proof: take the full path."""
+
+
+def _read(path: Path):
+    with open(path, "rb") as file:
+        while chunk := file.read(65536):
+            yield chunk
+
+
+def _read_exactly(fd: int, length: int) -> bytes:
+    """Up to `length` bytes, fewer only at the end of the file; an OSError is a deviation."""
+    out = bytearray()
+    try:
+        while len(out) < length:
+            chunk = os.read(fd, length - len(out))
+            if not chunk:
+                break
+            out += chunk
+    except OSError:
+        raise _Deviation from None
+    return bytes(out)
 
 
 def _write_all(fd: int, data: bytes) -> None:

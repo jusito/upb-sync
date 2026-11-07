@@ -8,6 +8,9 @@ from upb_sync.sources.base import Environment
 from helpers.policy_cases import P7_URL
 from helpers.media_routes import range_route
 from urllib.parse import urlsplit
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.fixture
@@ -446,3 +449,27 @@ def test_audio_is_loaded_as_a_file_without_encoding_mc25(net, environment, clips
     assert r.complete, r.error
     assert [p.name for p in r.files] == [name] and not r.pending
     assert not load(environment.storage).encoding_jobs
+
+
+def test_copy_of_a_confirmed_youtube_video_saves_its_entry_dp18(net, environment, clips):
+    """Plan download-passes §7 (DP-R2): `_copy` stores its entry only through `loader.enter`, which keeps saving."""
+    import hashlib
+    from helpers.media_routes import youtube_replay
+    from helpers.policy_cases import YT_LINK
+    from upb_sync_core.media.download import Loader
+
+    youtube_replay(net, clips)
+    link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, environment.storage.root / "data/kurs")
+    assert process([link], environment).complete
+    (destination,) = encode_jobs(environment.storage).files
+    second = replace(link, dir=link.dir / "weitere")
+    r = process([link, second], replace(environment))
+    assert r.complete and len(r.files) == 2
+    copy = next(p for p in r.files if p != destination)
+    for s in (load(environment.storage), Loader(None, environment.storage, load(environment.storage)).state):
+        entries = {e.local_path: e for e in s.files}
+        original, entry = entries[str(destination.relative_to(environment.storage.root))], \
+            entries[str(copy.relative_to(environment.storage.root))]
+        assert entry.encoded is True and entry.tracks == original.tracks
+        assert entry.source_identity == original.source_identity
+        assert entry.sha256 == hashlib.sha256(copy.read_bytes()).hexdigest() == original.sha256

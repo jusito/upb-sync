@@ -6,6 +6,9 @@ from upb_sync_core.net.context import Origin
 from helpers.policy_cases import YT_LINK, VIDEO_A
 from helpers.media_routes import range_route
 from helpers.testserver import Route
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 URL = "https://rr1---sn-test.googlevideo.com/videoplayback?itag=137"
 PIECE = 10 * 1024 * 1024

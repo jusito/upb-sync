@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import os
 import re
+import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote_to_bytes, urljoin, urlsplit
 
-from upb_sync_core.storage.storage import Storage, PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import PartProof, Storage, PathInvalid, SecretInOutput
 from upb_sync_core.media.file_class import extension
 from upb_sync_core.storage.state import FileEntry, State, load, save
 from upb_sync_core.output.errors import ErrorCode
@@ -23,6 +25,7 @@ HTML_EXTENSIONS = ("html", "htm", "xhtml")
 # as an assignment, at most 64 whitespace characters before `=`.
 _MOODLE_PAGE = re.compile(rb'(?<![a-z0-9_$.])m\.cfg\s{0,64}=|sesskey|logintoken|page-login-index|data-rel="fatalerror"')
 _OVERLAP = 128  # longer than the longest possible finding plus the lookbehind character
+_RACY_NS = 2_000_000_000  # a digest is remembered only for a file changed at least 2 s before the read (D181)
 
 
 def _close(reply, *, report: bool = False) -> None:
@@ -57,6 +60,10 @@ def sha256(path: Path) -> str:
     for chunk in read(path):
         h.update(chunk)
     return h.hexdigest()
+
+
+def _stat_key(status: os.stat_result) -> tuple:
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
 
 
 def strong(etag: str | None) -> bool:
@@ -198,6 +205,8 @@ class Download:
     source_content_sha256: str | None = None
     job: str | None = None  # Cache hit: open encoding job for this target (plan Medien-zweistufig §4.4)
     _encoding_proof: FileEntry | None = field(default=None, init=False, repr=False)
+    # what the checker released into the part, only in memory: never in state, log or an exception (D180)
+    checked: PartProof | None = field(default=None, repr=False)
 
 
 class Loader:
@@ -205,6 +214,8 @@ class Loader:
         self.client, self.storage, self.state = client, storage, state
         # cmid → final path of a single-file activity, written with the next save (plan operator-config §5a.3)
         self.bindings: dict[str, str] = {}
+        # path → (lstat key, SHA-256): one integrity hash per file and run (plan download-passes §5, D181)
+        self._digests: dict[Path, tuple[tuple, str]] = {}
 
     def apply_bindings(self, state: State) -> None:
         """OCAS-R2: the activity entry holds the final path in the same save that first uses it."""
@@ -271,10 +282,10 @@ class Loader:
             valid = False
         return (k, e) if valid else None
 
-    def _check_cache(self, part: Path) -> None:
+    def _check_cache(self, part: Path) -> PartProof:
         """Repeated secret check of an unreferenced source cache, read-only; a hit deletes it (as before)."""
         try:
-            self.storage.check_part(part)
+            return self.storage.check_part(part)
         except SecretInOutput:
             self.storage.delete_part(part)
             raise
@@ -293,7 +304,23 @@ class Loader:
 
     def intact(self, destination: Path, entry) -> bool:
         self.storage._parts(destination, ("data",))
-        return bool(entry and destination.is_file() and sha256(destination) == entry.sha256)
+        return bool(entry and destination.is_file() and self.file_sha256(destination) == entry.sha256)
+
+    def file_sha256(self, path: Path) -> str:
+        """SHA-256 of a stored file, read once per run while `lstat` stays the same (D181). Remembered only when
+        `lstat` before and after the read agree and the change time lies at least 2 s before the read began, so a
+        change in the same clock tick is never hidden (the "racy" rule of git)."""
+        key = _stat_key(os.lstat(path))
+        known = self._digests.get(path)
+        if known is not None and known[0] == key:
+            return known[1]
+        start = time.time_ns()
+        digest = sha256(path)
+        if _stat_key(os.lstat(path)) == key and key[4] <= start - _RACY_NS:
+            self._digests[path] = (key, digest)
+        else:
+            self._digests.pop(path, None)
+        return digest
 
     def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, source_path=None, second=None):
         # After a folder change by B, the old resource-bound part may live on.
@@ -456,7 +483,7 @@ class Loader:
                     and before.get("version") == version
                     and sha256(part) == before.get("sha256")
                 ):
-                    self._check_cache(part)
+                    r.checked = self._check_cache(part)
                     if html_p7:
                         self._reject_moodle_page(part, key)
                     if legacy is not None and before.get("source_identity") == legacy:
@@ -467,7 +494,8 @@ class Loader:
                 if not start:
                     self.storage.delete_part(part)
                 try:
-                    length = self.storage.write_part(part, reply.stream(), append=bool(start))
+                    proof = self.storage.write_part(part, reply.stream(), append=bool(start))
+                    length = proof.length
                     if version["size"] is not None and length != version["size"]:
                         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
                     self.state.parts[key] = {
@@ -479,7 +507,7 @@ class Loader:
                         "length": length,
                         "complete": True,
                         "version": version,
-                        "sha256": sha256(part),
+                        "sha256": proof.sha256,
                     }
                 except BaseException:
                     if part.exists() and strong(version["etag"]):
@@ -499,6 +527,7 @@ class Loader:
                 if html_p7:
                     self._reject_moodle_page(part, key)
                 self._save(part_key=key)
+                r.checked = proof
                 self._check_vimp_inventory(r, old)
                 return r
         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
@@ -546,8 +575,8 @@ class Loader:
             self.state.parts.pop(r.entry_key)
             self._save(part_key=r.entry_key)
         try:
-            length = self.storage.write_part(r.part, read(destination))
-            copy_hash = sha256(r.part)
+            proof = self.storage.write_part(r.part, read(destination))
+            length, copy_hash = proof.length, proof.sha256
             if r.vimp and copy_hash != raw_hash:
                 raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         except BaseException:
@@ -572,21 +601,37 @@ class Loader:
     def confirm(self, r: Download, destination: Path, *, encoded: bool = False, tracks=None):
         if r.unchanged:
             return
-        if not encoded:
-            # Do not replace identical bytes without a validator again.
-            if not destination.exists() or sha256(destination) != sha256(r.part):
-                self.storage.write_stream(
-                    destination, read(r.part), before_replace=lambda temp: self.check_entry(r, destination, temp)
-                )
-        self.enter(r, destination, encoded=encoded, tracks=tracks)
-        self.remove(r)
+        if encoded:
+            self.enter(r, destination, sha256=sha256(destination), encoded=True, tracks=tracks)
+            self.remove(r)
+            return
+        # Do not replace identical bytes without a validator again.
+        digest = r.checked.sha256 if r.checked is not None else sha256(r.part)
+        if not destination.exists() or self.file_sha256(destination) != digest:
+            def entry(temp, written):
+                self.check_entry(r, destination, written)
 
-    def check_entry(self, r: Download, destination: Path, temp: Path, *, encoded=False, tracks=None):
+            if r.checked is not None:
+                digest = self.storage.copy_part(destination, r.checked, before_replace=entry)
+            else:
+                digest = self.storage.write_stream(destination, read(r.part), before_replace=entry)
+        # D182: the file is in data/; delete the part, then one save with the entry and without the part entry. A
+        # kill between both loads the body again in the next run.
+        e = self._file_entry(r, destination, sha256=digest, tracks=tracks)
+        if r.part is not None:
+            self.storage.delete_part(r.part)
+        self.state.parts.pop(r.entry_key, None)
+        self._save(part_key=r.entry_key, file=e)
+        if r.integrity_defective:
+            self.storage._log.event(step="integrity_restored")
+
+    def check_entry(self, r: Download, destination: Path, sha256: str, *, encoded=False, tracks=None):
+        """The file entry for `sha256`, the digest of the bytes about to replace `destination`, before the rename."""
         source_hash = self.check_source_content(r) if encoded else None
         e = FileEntry(
             r.source_path,
             **r.version,
-            sha256=sha256(temp),
+            sha256=sha256,
             local_path=str(destination.relative_to(self.storage.root)),
             encoded=encoded,
             tracks=tracks or [],
@@ -598,24 +643,28 @@ class Loader:
         if r.vimp and encoded:
             r._encoding_proof = e
 
-    def enter(self, r: Download, destination: Path, *, encoded=False, tracks=None):
+    def enter(self, r: Download, destination: Path, *, sha256: str, encoded=False, tracks=None):
+        """`sha256` comes from writing `destination` (or from the comparison that found the same bytes)."""
+        self._save(file=self._file_entry(r, destination, sha256=sha256, encoded=encoded, tracks=tracks))
+        if r.integrity_defective:
+            self.storage._log.event(step="integrity_restored")
+
+    def _file_entry(self, r: Download, destination: Path, *, sha256: str, encoded=False, tracks=None) -> FileEntry:
+        """The entry of `destination`, without saving it."""
         e = r._encoding_proof if r.vimp and encoded else None
         if e is not None:
             if e.local_path != str(destination.relative_to(self.storage.root)):
                 raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
-        else:
-            e = FileEntry(
-                r.source_path,
-                **r.version,
-                sha256=sha256(destination),
-                local_path=str(destination.relative_to(self.storage.root)),
-                encoded=encoded,
-                tracks=tracks or [],
-                source_identity=r.source_identity,
-            )
-        self._save(file=e)
-        if r.integrity_defective:
-            self.storage._log.event(step="integrity_restored")
+            return e
+        return FileEntry(
+            r.source_path,
+            **r.version,
+            sha256=sha256,
+            local_path=str(destination.relative_to(self.storage.root)),
+            encoded=encoded,
+            tracks=tracks or [],
+            source_identity=r.source_identity,
+        )
 
     def remove(self, r: Download):
         if r.part is not None:
@@ -802,7 +851,7 @@ class Loader:
                     continue
                 self.storage.delete_part(part)
                 try:
-                    self.storage.write_part(part, self._pieces(track["url"], course, v, terminal))
+                    proof = self.storage.write_part(part, self._pieces(track["url"], course, v, terminal))
                 except BaseException:
                     self.storage.delete_part(part)
                     raise
@@ -815,7 +864,7 @@ class Loader:
                     "complete": True,
                     "length": part.stat().st_size,
                     "version": r.version,
-                    "sha256": sha256(part),
+                    "sha256": proof.sha256,
                 }
                 self._save(part_key=key)
             return downloads, versions, False

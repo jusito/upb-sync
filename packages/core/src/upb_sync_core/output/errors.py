@@ -20,8 +20,14 @@ class ErrorCode(StrEnum):
     RUN_HALTED = "run_halted"
     RUN_ABORTED = "run_aborted"
     LOGIN_FAILED = "login_failed"
+    LOGIN_REFUSED = "login_refused"  # the source answered and refused, cause open (D194)
     PASSWORD_EXPIRED = "password_expired"
     FORUM_PREFERENCE = "forum_preference"
+    # Scheduler (plan scheduler §4.7, D191–D194)
+    LOGIN_BLOCKED = "login_blocked"
+    SCHEDULER_HALTED = "scheduler_halted"
+    SCHEDULER_BUSY = "scheduler_busy"
+    SCHEDULER_STATE_INVALID = "scheduler_state_invalid"
     # Log and secrets
     SECRET_FILTERED = "secret_filtered"
     SECRET_IN_OUTPUT = "secret_in_output"
@@ -67,9 +73,11 @@ class ErrorCode(StrEnum):
     NET_TIMEOUT = "net_timeout"
     NET_ERROR = "net_error"
     RESPONSE_TOO_LARGE = "response_too_large"
+    REQUEST_FAILURE_RATE = "request_failure_rate"  # H4 (plan deletion §4.3, D285)
     # Storage
     PATH_INVALID = "path_invalid"
     MIGRATION_FAILED = "migration_failed"
+    DELETION_DEFERRED = "deletion_deferred"  # H2, H3, M, window (plan deletion §8, D292)
     # Events (AP C; shared with PAUL/Uni-Web)
     ICS_INVALID = "ics_invalid"
     MONTH_VIEW_UNKNOWN = "month_view_unknown"

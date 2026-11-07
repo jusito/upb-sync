@@ -103,6 +103,8 @@ class Session:
             self.abort(ErrorCode.LOGIN_FAILED)
 
     def _loginredirect(self, reply):
+        if self._refused(reply):  # never followed, Location never logged (plan scheduler §5.2, D194)
+            self.abort(ErrorCode.LOGIN_REFUSED)
         next = self.u.client.redirect(reply)
         if isinstance(next, ChainEnded):
             return
@@ -114,6 +116,17 @@ class Session:
                 if hasattr(finish, "close"):
                     finish.close()
                 self.abort(ErrorCode.LOGIN_FAILED)
+
+    @staticmethod
+    def _refused(reply) -> bool:
+        """P2 redirects back to the login page without `testsession`: Moodle refused (wrong password, unknown user,
+        locked account, invalid logintoken, failed LDAP bind all answer alike)."""
+        location = reply.head.get("location")
+        if reply.status not in (301, 302, 303, 307, 308) or not location:
+            return False
+        destination = urlsplit(urljoin(reply.url, location))
+        return (destination.hostname == "panda.uni-paderborn.de" and destination.path == "/login/index.php"
+                and "testsession" not in parse_qs(destination.query, keep_blank_values=True))
 
     def _login_page(self, unparsed):
         soup = BeautifulSoup(unparsed, "html.parser")

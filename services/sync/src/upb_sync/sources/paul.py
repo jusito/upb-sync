@@ -151,8 +151,8 @@ def prepare_paul(environment,unparsed,*,now):
     return _plan('paul',files,full,areas,fetches,metrics,warnings,bq)
 
 
-def write_paul(environment,plan,state,*,complete,delete=frozenset()):
-    return _write(environment,plan,state,complete=complete,delete=delete)
+def write_paul(environment,plan,state,*,complete,delete=frozenset(),executable=None):
+    return _write(environment,plan,state,complete=complete,delete=delete,executable=executable)
 
 
 class PaulSource:
@@ -169,6 +169,7 @@ class PaulSource:
             environment.log.event(level='error',source='paul',error=exc.error,location='upb_sync.sources.paul:sync')
             return [Area('paul:login',AreaStatus.INCOMPLETE,exc.error)]
         plan=prepare_paul(environment,unparsed,now=now)
+        self.events_plan=plan  # for the deletion phase (plan deletion §3.5)
         areas=write_paul(environment,plan,state,complete=plan.complete)
         state_module.save(environment.storage,state)
         return areas
