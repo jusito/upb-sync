@@ -641,3 +641,105 @@ def test_kill_and_error_at_every_point_of_the_cleanup_d159_7(tmp_path, monkeypat
             failures.append((at, error, "touched"))
         shutil.rmtree(r)
     assert not failures, failures
+
+
+# Plan download-passes §3.1, §4 (DP1): the digest is formed while writing, over every released byte; it equals the
+# bytes of the file, also when a resume withholds an open encoding at the end of the existing part.
+
+MIB = 1024 * 1024
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _split(data: bytes, rng, low=1, high=65536):
+    i = 0
+    while i < len(data):
+        n = rng.randint(low, high)
+        yield data[i:i + n]
+        i += n
+
+
+def _blocks_match(proof, data: bytes) -> bool:
+    """The blocks cover the file in order: each block is `(length, SHA-256)` of the next bytes."""
+    offset = 0
+    for length, digest in proof.blocks:
+        if hashlib.sha256(data[offset:offset + length]).digest() != digest:
+            return False
+        offset += length
+    return offset == len(data)
+
+
+@pytest.fixture
+def remembered(register):
+    register.remember(secrets.token_hex(12))  # a non-empty register: the checker withholds open encodings
+    return register
+
+
+def test_write_part_returns_the_digest_of_the_written_bytes_dp1(storage, root, remembered):
+    part = root / "state" / "parts" / ("a" * 16 + ".part")
+    data = os.urandom(3 * MIB + 12345)
+    proof = storage.write_part(part, _split(data, __import__("random").Random(1), 65536, 65536))
+    assert part.read_bytes() == data
+    assert proof.sha256 == _digest(data) and proof.length == len(data) == sum(n for n, _ in proof.blocks)
+    assert _blocks_match(proof, data)
+    assert all(n >= MIB for n, _ in proof.blocks[:-1]) and len(proof.blocks) == 3
+
+
+@pytest.mark.parametrize("tail", [b"%2", b"&am", b"\\u00"])
+def test_resume_digest_covers_the_withheld_end_of_the_part_dp1(storage, root, remembered, tail):
+    part = root / "state" / "parts" / ("b" * 16 + ".part")
+    first = b"Anfang " * 1000 + tail
+    storage.write_part(part, [first[:3000], first[3000:]])
+    stored = part.read_bytes()
+    assert stored == first
+    rest = b"0 Ende" * 500
+    proof = storage.write_part(part, [rest[:7], rest[7:]], append=True)
+    assert part.read_bytes() == first + rest
+    assert proof.sha256 == _digest(first + rest) and proof.length == len(first + rest)
+    assert _blocks_match(proof, first + rest)
+
+
+def test_empty_stream_and_release_only_at_the_end_dp1(storage, root, remembered):
+    part = root / "state" / "parts" / ("c" * 16 + ".part")
+    proof = storage.write_part(part, [])
+    assert proof.sha256 == _digest(b"") and proof.length == 0 and proof.blocks == ()
+    proof = storage.write_part(part, [b"&am"])  # withheld until finalize
+    assert part.read_bytes() == b"&am" and proof.sha256 == _digest(b"&am") and _blocks_match(proof, b"&am")
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_random_splits_and_resumes_dp1(storage, root, remembered, seed):
+    import random
+    rng = random.Random(seed)
+    part = root / "state" / "parts" / ("d" * 16 + ".part")
+    alphabet = [b"x", b"%", b"2", b"&", b"amp;", b"\\", b"u0", b"0", b"A"]
+    data = b"".join(rng.choice(alphabet) for _ in range(rng.randint(0, 300_000)))
+    cut = rng.randint(0, len(data))
+    storage.write_part(part, _split(data[:cut], rng))
+    proof = storage.write_part(part, _split(data[cut:], rng), append=True)
+    content = part.read_bytes()
+    assert content == data
+    assert proof.sha256 == _digest(content) and proof.length == len(content) and _blocks_match(proof, content)
+    checked = storage.check_part(part)
+    assert checked.sha256 == proof.sha256 and checked.length == proof.length and _blocks_match(checked, content)
+
+
+def test_write_stream_returns_the_digest_it_gives_before_replace_dp1(storage, root, remembered):
+    destination = root / "data" / "k" / "datei.bin"
+    seen = []
+    data = os.urandom(200_000) + b"&am"
+    result = storage.write_stream(destination, [data[:70_000], data[70_000:]],
+                                  before_replace=lambda temp, digest: seen.append((temp.read_bytes(), digest)))
+    assert result == _digest(destination.read_bytes()) == _digest(data)
+    assert seen == [(data, result)]
+
+
+def test_abort_midway_gives_no_proof_dp1(storage, root):
+    def stream():
+        yield b"a" * 1000
+        raise RuntimeError("Abbruch")
+
+    with pytest.raises(RuntimeError):
+        storage.write_part(root / "state" / "parts" / ("e" * 16 + ".part"), stream())

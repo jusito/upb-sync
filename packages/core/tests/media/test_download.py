@@ -4,6 +4,9 @@ from upb_sync_core.storage.state import State
 from upb_sync_core.media.download import Loader, MediaError
 from upb_sync_core.net.context import Origin
 from helpers.policy_cases import P7_URL
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.fixture
@@ -661,3 +664,50 @@ def test_system_cfg_at_offset_65408_is_kept_through_the_loader(net, loader):
     r = l.load(url, 1, destination)
     l.confirm(r, destination)
     assert destination.read_bytes() == body
+
+
+# Plan download-passes §3, §4 (DP2, DP3)
+
+
+def _file_checkers(monkeypatch, payload):
+    """Stream checkers that are given the whole payload (state saves give JSON, never the file bytes)."""
+    from upb_sync_core.secret.register import SecretRegister
+    made = []
+    create = SecretRegister.stream_checker
+
+    def spy(self):
+        checker = create(self)
+        release = checker.release
+        seen = bytearray()
+
+        def counted(chunk):
+            seen.extend(chunk)
+            return release(chunk)
+
+        checker.release = counted
+        made.append(seen)
+        return checker
+
+    monkeypatch.setattr(SecretRegister, "stream_checker", spy)
+    return lambda: sum(1 for seen in made if payload in seen)
+
+
+def test_oracle_compares_the_written_digests_dp2(net, loader, hash_oracle):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=b"datei" * 1000)
+    l.confirm(l.load(P7_URL, 1, destination), destination)
+    assert "data/x.pdf" in hash_oracle and len(hash_oracle) >= 2
+
+
+def test_one_checker_over_the_file_bytes_of_a_new_file_dp3(net, loader, monkeypatch):
+    import os
+    l, a = loader
+    net.register.remember("geheim-" + os.urandom(8).hex())
+    payload = os.urandom(300_000)
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    count = _file_checkers(monkeypatch, payload)
+    l.confirm(l.load(P7_URL, 1, destination), destination)
+    assert destination.read_bytes() == payload
+    assert count() == 1

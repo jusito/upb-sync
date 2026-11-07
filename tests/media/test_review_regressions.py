@@ -13,6 +13,9 @@ from upb_sync.sources.base import Environment
 from helpers.encoding_service import encode_jobs
 from helpers.media_routes import range_route
 from helpers.policy_cases import P
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 def bind(net, url, data, **kwargs):

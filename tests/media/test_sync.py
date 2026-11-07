@@ -8,6 +8,9 @@ from upb_sync.sources.base import Environment
 from helpers.policy_cases import P7_URL
 from helpers.media_routes import range_route
 from urllib.parse import urlsplit
+from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
+
+pytestmark = pytest.mark.usefixtures("hash_oracle")
 
 
 @pytest.fixture
