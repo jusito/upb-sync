@@ -7,9 +7,10 @@ Spiegelt PANDA, PAUL und die Fristen-Seite der Uni-Webseite einseitig in eine lo
 Docker mit Compose (geprüft mit v5.6.1) und ein Editor genügen.
 
 1. `template.env` im Editor als lokale `.env` kopieren.
-2. In `.env` IMT-Benutzername und Passwort eintragen und Quelle/Kurs auswählen.
-   Leer bedeutet alle Quellen beziehungsweise keine Kursauswahl. Für einen Pilotlauf
-   `SYNC_SOURCE=panda` und die positive numerische `PANDA_COURSE` aus dem Kurslink eintragen.
+2. In `.env` IMT-Benutzername und Passwort eintragen: Einkommentierte Zeilen sind Pflicht, auskommentierte
+   zeigen den Standard und werden nur zum Ändern einkommentiert (D173). Ohne Eintrag gelten alle Quellen
+   und keine Kursauswahl. Für einen Pilotlauf `SYNC_SOURCE=panda` und die positive numerische
+   `PANDA_COURSE` aus dem Kurslink einkommentieren und eintragen.
 3. Zuerst nur den Kodierdienst starten, dann den Pilot über `upb-sync-live-check` laufen lassen
    (siehe [F-Bericht](#hilfe-quellauswahl-und-sicherer-f-bericht)):
 
@@ -82,8 +83,30 @@ dem nächsten Start abgearbeitet. Nur der netzlose Job `initialize-storage` (Uti
 `upb-sync-util:local`) läuft als root: Er setzt
 Modus und Eigentümer der drei frischen leeren Volume-Wurzeln, niemals rekursiv.
 Bestehende passende Wurzeln bleiben unverändert; falsche Rechte werden gemeldet.
-Standard ist UID/GID `1000:1000`; andere Werte über die optionalen `SYNC_UID`/`SYNC_GID` in `.env`.
-Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
+Standard ist UID/GID `1000:1000`; andere Werte über die optionalen `SYNC_UID`/`SYNC_GID` in `.env`,
+nur als Zahlen. Keine Host-ID-Abfrage oder Verzeichnisvorbereitung gehört zum normalen Start.
+`validate-env` läuft ebenfalls als `SYNC_UID:SYNC_GID`, ohne Netz, mit schreibgeschütztem Root-Dateisystem und
+nur dem Volume `logs` für seine Konsolendatei. Beim allerersten Start gehört `logs/` noch root, weil
+`initialize-storage` erst nach `validate-env` läuft: Dann schreibt `validate-env` keine Datei, meldet einmal
+`[upb-sync][WARN] step=console_unavailable` und endet mit unverändertem Prozesscode; ab dem zweiten Start liegt
+`logs/validate-env/console-<datum>.log` vor. Ein unbrauchbarer `SYNC_UID`/`SYNC_GID` (keine Zahl) lässt schon
+Docker den Containerstart abbrechen, bevor `validate-env` eine Zeile schreibt; was Docker dabei ausgibt, steht
+nur in Dockers eigener Ausgabe beim Operator, nie in der Ablage (D175 (4)).
+
+### Semesterfenster und Zusatzkurse
+
+Ohne `PANDA_COURSE` ruft der Sync nur PANDA-Kurse des aktuellen Semesters ab (`SYNC_SEMESTERS=1`, D170); mit
+`SYNC_SEMESTERS=N` das aktuelle und die N−1 davor, Kurse späterer Semester immer. Das aktuelle Semester bestimmt
+das Datum in Europe/Berlin beim Laufstart (Semestergrenzen der Uni-Webseite, sonst Oktober–März und April–September).
+Kurse mit `inprogress`, Kurse ohne sichere Zuordnung (`unassigned/`) und die Kurs-IDs aus `SYNC_EXTRA_COURSES`
+(kommagetrennt, ohne Leerzeichen, höchstens 50, D171) ruft er immer ab. Für jeden anderen Kurs schreibt er eine Zeile
+`step=course_skipped comparison=outside_window` und ändert nichts: Ordner, State, Terminbestand und Kalendertermine
+bleiben, bis die Löschsteuerung (AP G) kommt (D172). Eine Zusatz-ID, die die vollständige Kursliste nicht enthält,
+meldet `step=extra_course error=course_unknown` als Warnung; der Prozesscode bleibt (D214). Ein Pilot mit
+`PANDA_COURSE` ruft genau diesen Kurs ab, unabhängig vom Fenster. Ein ungültiger Wert stoppt `validate-env` mit
+`[validate-env] ERROR SYNC_SEMESTERS: …` bzw. `SYNC_EXTRA_COURSES`. Hinweis: Bis zu diesem Build rief der Sync jeden
+Kurs ab; mit dem Standard 1 aktualisiert er ältere Kurse nicht mehr. Eine Datumsausnahme je Kurs und
+`config/kurse.yaml` gibt es nicht mehr (D213); was bleiben soll, gehört in `SYNC_EXTRA_COURSES`.
 
 Zugangsdaten (D114): `sync` bekommt `IMT_USER` und `IMT_PASS` einzeln über `environment:` und liest
 sie mit `SYNC_CREDENTIALS_FORMAT=env`; Anführungszeichen und Escapes hat Compose schon aufgelöst. Der
@@ -99,7 +122,7 @@ keine aufgelösten Konfigurations- oder Umgebungswerte teilen.
 | Containerpfad | Inhalt | Speicherung |
 |---|---|---|
 | `/srv/upb-sync/data/` | gespiegelte Kurse und Termine | benanntes Volume `upb-sync_data` |
-| `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste | benanntes Volume `upb-sync_logs` |
+| `/srv/upb-sync/logs/` | ein JSONL-Log je Lauf, `encoding-<UTC>.log` je Dienststart, feste Positivliste; je Dienst `<dienst>/console-<datum>.log` (siehe Konsolendateien) | benanntes Volume `upb-sync_logs` |
 | `/srv/upb-sync/state/` | Zustand, Terminbestände, Kodierwarteschlange, Rohquellen offener Aufträge (`parts/`), Dienststand `encoding-service.json`, Arbeitsdatei des Kodierdienstes unter `encoding-work/` (siehe Videos), Journal der Temp-Dateien in `data/` unter `temp-journal/` (siehe Lesbare Ablage), Manifest in `state.json`, Platzierungsjournal `placement.json` (nur während Ordner umbenannt werden, siehe „Lesbare Ablage“), Sperrdateien | benanntes Volume `upb-sync_state` |
 | `/srv/upb-sync/config/deadline-rules.yaml` | gepflegte Regeln aus `services/sync/config/` im Checkout | readonly Compose-Config |
 
@@ -161,6 +184,20 @@ kurzen/langen Body (`youtube_encoding`, `youtube_range_status`, `youtube_range`,
 `youtube_total_size`, `youtube_validator`, `youtube_redirect_resource`, `youtube_part_state`,
 `youtube_body_too_short`, `youtube_body_too_long`). Es gibt keine Einzelantwort ohne `Range` mehr:
 Eine 200-Antwort oder ein fehlendes `Content-Range` verwirft die Spur.
+
+### Konsolendateien
+
+Jeder Dienst schreibt seine geprüfte Konsolenausgabe zusätzlich nach `logs/<dienst>/console-<JJJJ-MM-TT>.log`
+(`sync`, `encode-videos`, `calendar-sync`, `validate-env`; Datum UTC, je Zeile ein Zeitstempel), auch Startfehler vor
+dem Lauf-Log, `calendar_disabled` und Signale (D175 B, D211). Die Datei erhält nur Zeilen, die schon geprüft auf stderr
+gingen, und wächst je Tag höchstens auf 4 MiB (danach einmal `step=console_truncated`); Dateien älter als 14 Tage
+entfernt der Dienst in seinem eigenen Ordner. Ist der Ordner nicht beschreibbar oder ein Symlink, meldet der Dienst
+einmal `step=console_unavailable` auf stderr und läuft unverändert weiter. `initialize-storage` schreibt keine Datei.
+Von jedem Einstieg an schreiben Pythons Fehler-, Warn- und `logging`-Kanäle nur feste Zeilen (`internal_error`,
+`python_warning`, `library_log`) mit fester `location`: ein Paar `<modul>:<funktion>` des eigenen Quelltexts, sonst nur
+das bekannte erste Segment (`upb_sync_core:exception`, `httpx:log`, `builtins:UserWarning`) oder `other:exception`,
+`other:log`, `other:warning` (D176). Rest: Was fremder Code roh auf stderr schreibt und Dockers eigene Ereignisse
+(Neustart, OOM-Kill) stehen nur in `docker compose logs`, nicht in der Konsolendatei.
 
 ### Vorhandene Hostbestände weiterverwenden
 
@@ -315,8 +352,7 @@ Hostverzeichnissen; nichts geht verloren, die Kodierwarteschlange bleibt. Bei be
 die neuen Volumes leer; der nächste Sync lädt alles neu, was PANDA, PAUL und Uni-Web noch zeigen.
 Mit dem Aufräumen gehen verloren: eigene Abgaben, die nach der Bewertung nicht mehr abrufbar sind
 (D39), schon exportierte Bewertungen, Feedback und Reviews, die PANDA nicht mehr zeigt
-(D40), Kurse älterer Semester mit Behalten-bis, die Kodierwarteschlange samt Rohfassungen und alte
-Logs. Der Nutzer hat dieses Risiko akzeptiert (D130). Syncthing und andere Consumer bleiben bei
+(D40), die Kodierwarteschlange samt Rohfassungen und alte Logs. Der Nutzer hat dieses Risiko akzeptiert (D130). Syncthing und andere Consumer bleiben bei
 Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Stand.
 
 ## Kalender (CalDAV)
@@ -522,6 +558,7 @@ data/<semester>/<kursname>/announcements/<datum> <titel>.md  [<datum> <titel>/<a
 data/<semester>/<kursname>/NN <abschnitt>/[NN <unterabschnitt>/]NN <aktivität>/
     instructions.md  feedback.md  my-submission/[online-text.md]  review-<k>.md  review-<k>/<dateien>
     <dateien>  <aktivität>.mp4
+data/<semester>/<kursname>/NN <abschnitt>/NN <aktivität>.<endung>        (Einzeldatei, D217)
 data/unassigned/<kursname>/
 ```
 
@@ -533,6 +570,23 @@ Syncthing-Ordners auf dem Gerät** (z. B. `C:\Users\<name>\Syncthing\upb-sync`, 
 als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf einem Gerät nicht in die Ablage
 zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
 wieder, große Dateien werden in der Regel nicht erneut übertragen.
+
+**Eigene Nummerierung (D174, D210, D216):** Beginnen alle zählenden Elemente eines Ordners (mindestens zwei) mit
+einer eigenen Nummer, entfällt das Präfix `NN `: aus `01 03 TLS` wird `03 TLS`. Als Nummer gilt am Anfang des
+bereinigten Namens bis zu zwei ASCII-Buchstaben, eine bis drei Ziffern und danach Leerzeichen, `.`, `_`, `-`, `–` oder
+das Ende (`03 TLS`, `L1 Intro`, `1. Einführung`, nicht `Lecture 1`, `KW 12`, `Lab1`). Auf Kursebene zählt ein
+Abschnitt an erster Stelle ohne eigene Nummer (`General`) nicht mit; Labels zählen nie. Ändert sich das, benennt der
+Lauf um wie bei einem neuen Titel, ohne Neudownload. Ohne `NN` sortieren Dateimanager nach Namen (`L10` vor `L2`
+möglich); Abkürzungen wie `MP3 Player` gelten auch als Nummer.
+
+**Einzeldateien (D217):** Eine Datei-Aktivität (`resource`) mit genau einer PANDA-Datei und ohne Inhalt für
+`instructions.md` (kein Kurstext, kein Termin im Bestand, keine Bewertung) liegt als `NN <aktivität>.<endung>` direkt im
+Abschnittsordner, z. B. `02 Lectures/01 Lecture 1 - Introduction.pdf`. Bekommt sie später einen Kurstext, einen Termin
+oder eine zweite Datei, wird sie wieder ein Ordner, die Datei darin unter ihrem Quellnamen; beides ist ein Verschieben
+ohne Neudownload über das Platzierungsjournal, offene Kodieraufträge folgen. Liegt im alten Ordner noch etwas anderes
+als die Datei und `instructions.md` (eigene Datei, frühere Fassung, Rest `.tmp-*`), bleibt die Aktivität ein Ordner
+(`step=flatten_deferred`), nichts wird gelöscht. Ordner-Aktivitäten (`folder`) bleiben immer Ordner. Ein Termin, den
+erst dieser Lauf bringt, lässt die Datei einen Lauf lang flach; der nächste Lauf klappt sie aus.
 
 **Temp-Dateien und `.stignore` (D159):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
 Zielordner, dann umbenannt. Während des Schreibens ist diese Temp-Datei in `data/` sichtbar. Im
@@ -548,8 +602,8 @@ nach einem Abbruch zufällig eine Datei des Nutzers genau an einem eingetragenen
 sie mit gelöscht; dieses Restrisiko hat der Nutzer angenommen (D159 (7)).
 
 **Platzierungsjournal `state/placement.json`:** Benennt ein Lauf Kurs-, Abschnitts- oder Aktivitätsordner um
-(neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester), schreibt er vor der ersten Umbenennung die
-Inodes der betroffenen Ordner in diese Datei und entfernt sie, sobald `state.json` die neuen Pfade enthält. Sie
+(neuer Titel, neue Reihenfolge, anderer Abschnitt oder Semester) oder wechselt eine Einzeldatei die Form, schreibt er vor
+der ersten Umbenennung die Inodes der betroffenen Ordner und Dateien in diese Datei und entfernt sie, sobald `state.json` die neuen Pfade enthält. Sie
 bleibt nur nach einem harten Abbruch (z. B. `SIGKILL`, Stromausfall) liegen. Der nächste `upb-sync`-Lauf
 stellt dann vor Zugangsdaten, Anmeldung und Quellauswahl jeden Ordner über seinen Inode wieder her, trägt die
 Pfade nach (`step=placement_recovered`) und entfernt die Datei, auch wenn nur `--source paul` oder `uni-web` läuft
