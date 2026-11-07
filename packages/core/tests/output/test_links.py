@@ -120,3 +120,17 @@ def test_url_ends_in_text_mc28(register, text, expected):
     """Befund MC-R4: brackets inside belong to the URL; only trailing punctuation and a closing bracket without its
     opening one in the URL are split off."""
     assert replace_links(text, register) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("https://example.org/x(https://www.upb.de/s/AbCdEfGhIjKlMnO)", "https://example.org/x(www.upb.de)"),
+    ("[a](https://example.org/)[b](https://www.upb.de/s/AbCdEfGhIjKlMnO)", "[a](https://example.org/)[b](www.upb.de)"),
+    ("https://example.org/a,https://www.upb.de/s/AbCdEfGhIjKlMnO", "https://example.org/a,www.upb.de"),
+    ("https://example.org/a?u=HTTPS://www.upb.de/s/AbCdEfGhIjKlMnO", "https://example.org/a?u=www.upb.de"),
+    ("https://panda.uni-paderborn.de/course/view.php?id=3https://www.upb.de/s/AbCdEfGhIjKlMnO",
+     f"{P}/course/view.php?id=3www.upb.de"),
+], ids=["bracket", "markdown", "comma", "query", "glued"])
+def test_url_ends_before_an_embedded_url_mcr_r1(register, text, expected):
+    """Review round 1, MCR-R1: a URL directly followed by another one ends before it; each part is checked alone."""
+    result = replace_links(text, register)
+    assert result == expected and "AbCdEfGhIjKlMnO" not in result

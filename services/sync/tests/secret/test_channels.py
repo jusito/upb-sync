@@ -114,7 +114,9 @@ def _channels(token, scheme='HTTPS://'):
             f'Text {u}/%53hare/{token}C und ({u}/s/{token}D). '  # (b) running text, brackets
             f'&lt;{u}/download/({token}E)&gt;, [ref]: {u}/s/{token}F '  # (b) autolink, (d) reference
             f'<img src="{u}/s/{token}G.png" alt="Plan {u}/s/{token}H"> '  # (c) alt, (e) src
-            f'<a href="https://example.org/x" title="{u}/s/{token}I">Extern</a></p>')  # (f) title
+            f'<a href="https://example.org/x" title="{u}/s/{token}I">Extern</a> '  # (f) title
+            f'https://example.org/y({u}/s/{token}J) [a](https://example.org/)[b]({u}/s/{token}K) '  # MCR-R1 brackets
+            f'https://example.org/z,{u}/s/{token}L</p>')  # MCR-R1 comma
 
 
 def _coverage_with_tokens(panda, net, tokens):

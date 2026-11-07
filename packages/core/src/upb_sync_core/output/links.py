@@ -19,8 +19,9 @@ _UNI_DOMAINS = ("uni-paderborn.de", "upb.de")
 _NUMBER = re.compile(r"[0-9]{1,18}")
 _MOD_VIEW = re.compile(r"/mod/([a-z]{1,30})/view\.php")
 # Plan moodle-coverage §7.1 (Befund MC-R4): a URL runs up to whitespace or `<>"'` and a backtick; brackets inside
-# belong to it, any case of the scheme
-_URL_IN_TEXT = re.compile(r"(?i)https?://[^\s<>\"'`]+")
+# belong to it, any case of the scheme. It ends before an embedded `http(s)://`, so that each URL is checked on its
+# own (review round 1, MCR-R1)
+_URL_IN_TEXT = re.compile(r"(?i)https?://(?:(?!https?://)[^\s<>\"'`])+")
 _PUNCTUATION = ".,;:!?"
 _BRACKETS = {")": "(", "]": "["}
 # D232 (option A): public web servers of the university; a link there keeps only its host, never a path
