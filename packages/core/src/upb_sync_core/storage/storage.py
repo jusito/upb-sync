@@ -7,6 +7,13 @@ target and reports `error=secret_in_output`.
 
 - `data/`: write atomically (temp file in the target folder, fsync, os.replace),
   create folders, rename without replacing (RENAME_NOREPLACE), delete.
+- Writes return the SHA-256 of the written bytes, formed while writing (plan download-passes §4).
+- Parts (`state/parts/`): `write_part` and `check_part` return a `PartProof` of the released bytes, kept only in
+  memory. `copy_part` takes a part over into data/ without a second check only with a proof of this storage whose
+  register has not grown: a block reaches the temp file only when it equals the proof, and the check of the register
+  plus the write, and the check plus the rename, each run under the register lock. Any deviation deletes the temp
+  file and takes the full path of `write_stream` (D180). No byte reaches data/ that was not checked under the
+  register valid when it is written.
 - `state/`: write atomically only; the work file of `ffmpeg` in `state/encoding-work/` (D159).
 - Any other path below the root, also a leftover `submissions/` (D154), is `PathInvalid`.
 - Symlinks in roots and paths are rejected.
