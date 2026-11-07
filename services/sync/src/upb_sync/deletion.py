@@ -189,6 +189,10 @@ class _Phase:
         save). True when the target is forgotten."""
         if self.remove_file(rel, ids) == "failed":
             return False
+        errors = len(self.failures)
+        self.prune(rel, ids, stop)
+        if len(self.failures) > errors:  # a folder on the way stays: the entry keeps the next run pruning
+            return False
         state = self.state
         state.files = [f for f in state.files if f.local_path != rel]
         inputs = {k for job in state.encoding_jobs.values() for k in job["inputs"]}
@@ -212,7 +216,6 @@ class _Phase:
                 for k in job["inputs"]:
                     state.parts.pop(k, None)
                     self.raw.add(k)
-        self.prune(rel, ids, stop)
         return True
 
     def drop_generated(self, rel: str, ids) -> bool:
@@ -526,6 +529,7 @@ def _delete_semester(phase: _Phase, semester: str, area: _Area) -> bool:
     base = f"data/{semester}"
     if any(_below(e["path"], base) for e in phase.state.manifest["courses"].values()):
         return False
+    errors = len(phase.failures)
     ok = all(phase.drop_generated(f"{base}/general/{name}", []) for name in ("events.json", "events.md",
                                                                            "timetable.json"))
     ok = all([_drop_store(phase, f"{kind}-{semester}", []) for kind in ("general", "timetable")]) and ok
@@ -534,16 +538,26 @@ def _delete_semester(phase: _Phase, semester: str, area: _Area) -> bool:
             phase.remove_folder(path, [])
     if phase.exists(f"{base}/general"):
         phase.skipped[((), "foreign_content")] += 1
+    ok = ok and len(phase.failures) == errors  # a folder that failed keeps the baselines, which name it again
     if ok:
+        names = tuple(f"events:{kind}-{semester}" for kind in ("general", "timetable"))
+        for key in [k for k in phase.state.health if k.startswith(tuple(n + ":" for n in names))]:
+            del phase.state.health[key]
+        for name in names:
+            phase.state.deferred.pop(name, None)
         area.lines.append(([], "semester", 1))
     return ok
 
 
 def _semesters(phase: _Phase) -> set[str]:
-    """Semesters with a general part in `data/` or a store in `state/events/`."""
+    """Semesters with a general part in `data/`, a store in `state/events/` or a baseline of such a store: after a
+    kill between deleting a semester part and the state save only the baseline still names it, so the next run
+    retires its stores (D290)."""
     found = {p.parent.name for p in (phase.root / "data").glob("*/general") if p.is_dir() and not p.is_symlink()}
     found |= {p.stem.split("-", 1)[1] for p in (phase.root / "state" / "events").glob("*.json")
               if p.stem.startswith(("general-", "timetable-"))}
+    found |= {k.split(":")[1].split("-", 1)[1] for k in phase.state.health
+              if k.startswith(("events:general-", "events:timetable-"))}
     return {s for s in found if _SEMESTER.fullmatch(s)}
 
 
