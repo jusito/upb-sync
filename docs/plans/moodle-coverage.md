@@ -484,5 +484,23 @@ D142), mit Optionen in `decisions.md`. Offene Fakten: O23 (Fremdformate), O24 (V
     `services/sync/tests/secret/test_channels.py` als Lauf im Prozess. Der Standardname „Video“ eines `<source>` in
     `<audio>` bleibt (nur Beschriftung, kein Verhalten).
 - **Annahmen:** O23–O25 offen (Fremdformate, `atto_vimp`-Parameter, Druckwerkzeug); die Fixtures dafür sind
-  synthetisch nach den Moodle-4.5-Vorlagen. Live-Pilot nach dem Merge durch den Nutzer (§14).
-- **Review-Runden:** ausstehend.
+  synthetisch nach den Moodle-4.5-Vorlagen. Live-Pilot nach dem Merge durch den Nutzer (§14), Prüfliste: Feld `url` in
+  `core_courseformat_get_state` vorhanden (D255; fehlt es, meldet jede Aktivität mit eigener Seite `element_skipped`
+  mit `structure_deviation`); ein Kurs mit ViMP im Text und, falls vorhanden, Buch, eingeschränkter Aktivität und
+  Ordner auf der Kursseite; O23–O25 beobachten.
+- **Review-Runde 1** (2026-11-07, Codex im Nutzungslimit bis 13:30, Probe des Root 12:06 UTC; daher nach D71 ein frischer
+  Claude-Reviewer, Stand in `decisions.md` D71): Urteil freigabefähig, fünf Befunde, alle Test zuerst behoben:
+
+  | Befund | Commit | Rot | Grün |
+  |---|---|---|---|
+  | MCR-R1 (mittel) eine URL direkt gefolgt von einer Uni-URL galt als eine fremde URL; der Pfad (Freigabeschlüssel) blieb, die Kommaform schon auf `main` | `ea95346` fix(output) | `test_links.py` 5 failed (Klammer, Markdown, Komma, Query, angehängt), MC29 1 failed | Matcher endet vor eingebettetem `http(s)://`; Kern-`output` und `test_channels.py` 272 passed |
+  | MCR-R2 (mittel) fehlendes `url` in `get_state` hätte jede Aktivität still ohne P5 gelassen | `82e6edf` fix(panda), D255 | neuer Lauf-Test 1 failed (Exit 0 statt 1) | übersprungenes Element mit `structure_deviation`, Forum über `announcements`; Ordner mit Dateibaum auf der Kursseite bleibt D236; MC13 angepasst (Ordner ohne Kursseite übersprungen); Quellen-Tests 569 passed |
+  | MCR-R3 (niedrig) Komponentenmuster P7 enger als der Vertrag (`mod_h5pactivity/intro` nie geladen) | `91bc84a` fix(net) | 7 failed (Policy-Fälle, `p7_component_allowed`) | Muster wie request-policy §2.1 P7; `net` und `test_activities.py` 1106 passed |
+  | MCR-R4 (niedrig) Forum mit gescheitertem P6 verlor seine `instructions.md` samt Hinweis | `a6e4710` fix(panda) | neuer Lauf-Test 1 failed (Datei entfernt) | Forum unter den übersprungenen Aktivitäten, ein vorhandener Hinweis bleibt; 4 passed |
+  | MCR-R5 (niedrig) Aufräumen eigener Code | `c1034fb` refactor(panda) | `test_pages.py` 1 failed (Abschnittsseite ohne Format) | unerreichbare Typprüfung entfernt, `REDIRECT_STATUS` des Clients statt Kopie; volle Suite 4341 passed in 701 s |
+
+  Danach: `rename_to_english.py check` 0 (Wörter `embedded`, `mcr` in die Wortliste), `check-contracts` 0,
+  `generate_locations.py --check` 0, `uv lock --offline --check` ohne Änderung, Doku-, Englisch-, Layout- und
+  Ortstests 49 passed. Keine neue Docker-Abnahme (keine Compose- oder Docker-Datei geändert; der neue Code läuft in denselben
+  Images wie in der Abnahme oben).
+- **Weitere Review-Runden:** ausstehend.
