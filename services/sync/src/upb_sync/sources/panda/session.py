@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net.response import ResponseTooLarge, ReplyWithheld, NetError
-from upb_sync_core.net.client import ChainEnded, PolicyRejected
+from upb_sync_core.net.client import REDIRECT_STATUS, ChainEnded, PolicyRejected
 from upb_sync.sources.panda.pages import PandaError, read
 from upb_sync.sources.panda.review_phase import reply_time
 
@@ -19,7 +19,6 @@ PANDA = "https://panda.uni-paderborn.de"
 HTML_LIMIT = 8 * 1024 * 1024
 AJAX_LIMIT = 16 * 1024 * 1024
 NET_ERROR = (NetError, ResponseTooLarge, ReplyWithheld, PolicyRejected)
-_MOVED = (301, 302, 303, 307, 308)
 
 
 @dataclass(frozen=True)
@@ -138,7 +137,7 @@ class Session:
         with self.u.client.send("GET", urljoin(PANDA, path), course=course) as reply:
             self.note_reply(reply)
             self.check_redirect(reply)
-            if moved and reply.status in _MOVED:
+            if moved and reply.status in REDIRECT_STATUS:
                 return Moved(urljoin(reply.url, reply.head.get("location", "")))
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)

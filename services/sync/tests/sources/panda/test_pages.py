@@ -56,3 +56,10 @@ def test_synthetic_course_pages_mc9():
     assert course_format(read((FIXTURES / "html/kurs_tiles.html").read_bytes(), "course", course=980013)) == "tiles"
     with pytest.raises(PandaError):
         read((FIXTURES / "html/kurs_abdeckung.html").read_bytes(), "course", course=980012)
+
+
+def test_section_page_needs_the_format_mcr_r5():
+    """Review round 1, MCR-R5: without the format of the course page no section page is recognized."""
+    html = b'<body id="page-course-view-section-None" class="course-980013"><main id="region-main"></main></body>'
+    with pytest.raises(PandaError):
+        read(html, "section", course=980013)

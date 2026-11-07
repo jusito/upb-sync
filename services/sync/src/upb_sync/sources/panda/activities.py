@@ -175,8 +175,6 @@ def read_activity(session, activity, course, dir, skips=None):
         return unsupported(u, course, activity)
     if type == 'book':
         return _book(session, activity, course, dir, skips)
-    if type not in ('resource', 'folder', 'page', 'url', 'vimp', 'assign'):
-        return ActivityPage(None)
     url = PANDA+f'/mod/{type}/view.php?id={cmid}'
     if type in ('resource', 'url'):  # D241: Moodle then redirects to the file or target for every display
         url += '&redirect=1'
