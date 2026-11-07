@@ -1,7 +1,8 @@
 """Emitted links according to spec.md §7.1.
 
 Links to `*.uni-paderborn.de` and `*.upb.de` are only rebuilt canonically
-(PANDA course, activity, discussion, `pluginfile.php` without query); all other
+(PANDA course, activity, discussion, `pluginfile.php` without query); a link to a
+public university web server keeps only its host (D232, option A); all other
 links there become „[Link entfernt]“. Links to other hosts stay unless
 they contain a secret.
 """
@@ -17,8 +18,31 @@ _PANDA_HOSTS = {"panda.uni-paderborn.de", "panda.upb.de"}
 _UNI_DOMAINS = ("uni-paderborn.de", "upb.de")
 _NUMBER = re.compile(r"[0-9]{1,18}")
 _MOD_VIEW = re.compile(r"/mod/([a-z]{1,30})/view\.php")
-_URL_IN_TEXT = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
+# Plan moodle-coverage §7.1 (Befund MC-R4): a URL runs up to whitespace or `<>"'` and a backtick; brackets inside
+# belong to it, any case of the scheme
+_URL_IN_TEXT = re.compile(r"(?i)https?://[^\s<>\"'`]+")
 _PUNCTUATION = ".,;:!?"
+_BRACKETS = {")": "(", "]": "["}
+# D232 (option A): public web servers of the university; a link there keeps only its host, never a path
+PUBLIC_UNI_HOSTS = frozenset({"www.uni-paderborn.de", "uni-paderborn.de", "www.upb.de", "upb.de"})
+
+
+class HostOnly(str):
+    """`canonical` of a link to a host in `PUBLIC_UNI_HOSTS`: only the host, written as text, never as a link."""
+
+
+def public_host(url: str) -> str | None:
+    """The host in lower case without port, if `url` is an http(s) link without credentials to a public university
+    web server; else None."""
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower().rstrip(".")
+        _ = parts.port
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or parts.username is not None or parts.password is not None:
+        return None
+    return host if _is_uni(host) and host in PUBLIC_UNI_HOSTS else None
 
 
 def _is_uni(host: str) -> bool:
@@ -68,6 +92,8 @@ def canonical(url: str, register: SecretRegister) -> str:
     if parts.username is not None or parts.password is not None:
         return REMOVED
     if _is_uni(host):
+        if public_host(url) is not None:
+            return HostOnly(host)
         if host not in _PANDA_HOSTS:
             return REMOVED
         return _panda_canonical(parts.path, parts.query, register) or REMOVED
@@ -80,8 +106,13 @@ def replace_links(text: str, register: SecretRegister) -> str:
     def replace(m: re.Match) -> str:
         url = m.group(0)
         rest = ""
-        while url and url[-1] in _PUNCTUATION:
-            url, rest = url[:-1], url[-1] + rest
+        while url:
+            last = url[-1]
+            # a closing bracket without its opening one in the URL closes text around it, e.g. `(… URL)` or `](URL)`
+            if last in _PUNCTUATION or (last in _BRACKETS and url.count(_BRACKETS[last]) < url.count(last)):
+                url, rest = url[:-1], last + rest
+            else:
+                break
         return canonical(url, register) + rest
 
     return _URL_IN_TEXT.sub(replace, text)
