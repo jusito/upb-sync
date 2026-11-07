@@ -556,7 +556,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   `DAV_SERVER`. Er enthält je Termin aller gültigen Bestände `course-<id>`, `general-<sem>` und `timetable-<sem>`
   eine Ressource mit einem `VEVENT`. Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
   Jede andere Ressource darin wird gelöscht, nur nach den Regeln unten. Andere Collections des Kontos bleiben
-  unberührt.
+  unberührt. Ab der Umsetzung des Plans calendar-confirmation kommt die Aufgabenliste `upb-sync-tasks/` hinzu
+  (Nachtrag „Aufgabenliste“ unten); für sie gilt dasselbe.
 - **Finden (D103):** `current-user-principal` auf `DAV_SERVER`, ersatzweise `/.well-known/caldav`, dann
   `calendar-home-set` (RFC 6764, 5397, 4791). Fehlt der Kalender, legt MKCALENDAR ihn an; ist er ein Kalender, wird
   er übernommen. Sonst endet die Runde mit Fehler, ohne Schreiben.
@@ -567,7 +568,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen. Links nur kanonisch nach §7.1.
 - **Abgleich (D105):** Liste per PROPFIND `Depth: 1` mit `getetag`; Anlegen mit `If-None-Match: *`, Ändern und
   Löschen nur mit `If-Match` des Listen-ETags; 412 führt zu einer neuen Runde. Gleicher Inhalt → kein Request.
-- **Vollständigkeit (D106):** Ein Termin verschwindet aus einem Bestand nur nach vollständigem Lesen seiner
+- **Vollständigkeit (D106; die Unterpunkte zu Exit 0, Zurückstellung und Bestätigung gelten nur bis zur Umsetzung
+  des [Plans calendar-confirmation](plans/calendar-confirmation.md), danach gilt „Bestätigung je Bestand“ unten):**
+  Ein Termin verschwindet aus einem Bestand nur nach vollständigem Lesen seiner
   Intervalle (§5.3). Der Dienst übernimmt diese Entscheidung und braucht keine eigene Bereichsmarke. Zusätzlich
   gilt:
   - Eigene Ressourcen erkennt er am Namen (`<32 hex>.ics`), auch ohne seinen Dienststand.
@@ -590,7 +593,61 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   deletion](plans/deletion.md)):** Fehlt ein Bestand, dessen Schlüssel in `state.json` unter `retired_stores` steht
   (§5.6), löscht der Dienst dessen eigene Ressourcen ohne Zurückstellung wegen des fehlenden Bestands; sie zählen nicht
   für den Einbruch um ≥ 50 %. Die Regel „ohne Lauf mit Exit 0 und `scope: full` keine Löschung“, die Regeln zu
-  ungültigem Bestand und Schreibfehlern sowie `If-Match` gelten unverändert. Fehlt das Feld, ist es leer.
+  ungültigem Bestand und Schreibfehlern sowie `If-Match` gelten unverändert. Fehlt das Feld, ist es leer. Ab der
+  Umsetzung des Plans calendar-confirmation gilt die Löschung ohne Zurückstellung unverändert, die übrigen Regeln
+  ersetzt „Bestätigung je Bestand“.
+- **Bestätigung je Bestand (Nachtrag 2026-11-07, D310 entschieden, D317, D318, D320 provisorisch; gilt ab der
+  Umsetzung des [Plans calendar-confirmation](plans/calendar-confirmation.md); ersetzt die Regeln zu Exit 0,
+  Einbruch, fehlendem und leerem Bestand oben):** Nutzer: „nur wenn klar ist das die Termine korrekt extrahiert wurden
+  sollten sie auch lokal aktualisiert werden“.
+  - Ein Termin verlässt einen Bestand nur in der Löschphase eines Gesamtlaufs (§5.6). Jeder `runs`-Eintrag mit
+    `scope: full` nennt in `stores` die Bestände, die dieser Lauf **bestätigt** hat: Die Löschphase hat über den
+    Bereich `events:<bestand>` mit Basis entschieden, der Bestand wurde nicht entfernt, jede freigegebene Löschung und
+    das Schreiben gelangen. Der Exit-Code spielt keine Rolle; ein Kurs mit übersprungenem Element (D234) bestätigt
+    seinen Bestand, wenn eine seiner Teilquellen vollständig gelesen war. Abbruch: `stores: []`; Teillauf: kein Feld;
+    Eintrag ohne Feld: leer.
+  - Maßgeblich ist der neueste Eintrag mit `scope: full`. Eine eigene Ressource, deren Bestand der Dienststand kennt,
+    löscht der Dienst nur, wenn dieser Bestand bestätigt ist oder fehlt und in `retired_stores` steht. Ein nicht
+    bestätigter, ein fehlender (nicht in `retired_stores`) und ein ungültiger Bestand bleiben im Kalender unverändert
+    stehen; nur der ungültige macht die Runde unvollständig. Fremde Ressourcen und eigene ohne bekannten Bestand löscht
+    er nur, wenn mindestens ein Bestand bestätigt und keiner ungültig ist. Ohne Gesamtlauf mit bestätigtem Bestand
+    (Erstlauf, verlorener State, nur Pilot- oder Einzelquellenläufe) löscht er also nichts.
+  - Anlegen und Ändern laufen für jeden gültigen Bestand in jeder Runde, unabhängig von der Bestätigung.
+  - Es entfallen: die eigene Zurückstellung bei einem Einbruch um ≥ 50 % (der Sync schützt jeden Bestand mit M, H2,
+    H3, §5.6), die Zurückstellung bei fehlendem oder leerem Bestand und leerer Soll-Menge, die Bestätigung über einen
+    späteren Lauf mit Exit 0. Unverändert: kein Abgleich ohne verfügbares `state.json`, `If-Match`, Ende der Runde bei
+    > 10 % Schreibfehlern (jetzt je Collection, mindestens 3).
+- **Markierung zurückgestellter Löschungen (Nachtrag 2026-11-07, D311, D312 entschieden, D319 provisorisch; gilt ab
+  der Umsetzung des Plans calendar-confirmation):** Nutzer: „die Kalendereinträge bekommen einen Marker das sie zur
+  Löschung vorgesehen sind. Dann könnte die Grace Periode ok sein.“ Ein Termin, dessen Löschung der Sync zurückstellt
+  (`state.deferred`: Kandidat `event:<bestand>:<id>`, oder `course:<id>` bzw. `semester:<sem>` für alle Termine der
+  Bestände dieses Kurses bzw. Semesterteils), trägt `STATUS:CANCELLED` (RFC 5545 §3.8.1.11, ersetzt ein
+  `TENTATIVE`), und seine Beschreibung beginnt mit der Zeile `CANCELED`, gefolgt von der übrigen Beschreibung. Sonst
+  ändert sich nichts. Bestätigt der Sync die Löschung, entfällt der Termin nach der Regel oben; taucht er wieder auf
+  und verwirft der Sync die Zurückstellung, entfällt die Markierung.
+- **Aufgabenliste (Nachtrag 2026-11-07, D313–D315 entschieden, D316 provisorisch und Nutzer gefragt, D322–D324
+  provisorisch; gilt ab der Umsetzung des Plans calendar-confirmation; Vertragsänderung zu request-policy §2.7):**
+  Nutzer: „Und die Abgaben/Tests haben ja auch von bis, diese also Todo wär auch nett.“
+  - Zweite Collection `<calendar-home-set>upb-sync-tasks/`, Anzeigename „UPB Sync Aufgaben“, nur `VTODO`; Finden,
+    Anlegen und Übernehmen wie beim Kalender. Der Kalender bleibt unverändert, alle Termine bleiben dort.
+  - Je Aktivität `assign`, `quiz` oder `workshop` (Abgabephase) eines Kursbestands eine Aufgabe: `DUE` aus dem Termin
+    `submission` (Aufgabe, Workshop) bzw. `closes` (Test; Aufgabe ohne `submission`), Beginn aus `opens`; bei mehreren
+    Terminen eines Typs der früheste. `DTSTART` nur bei gleichem Werttyp und früher als `DUE` (RFC 5545 §3.8.2.3);
+    der Beginn steht zusätzlich als Zeile `Ab: TT.MM.JJJJ hh:mm` in der Beschreibung (nach einer `CANCELED`-Zeile) und
+    im Entwurf bis zum Beginn als Präfix `[ab TT.MM.] ` im Titel (D316). Ohne Fälligkeit mit Zeitpunkt keine Aufgabe.
+    Titel `<Kursname>: <Aktivitätsname>` aus dem Manifest. Ressourcenname und UID aus `sha256` über eigene Domäne,
+    Bestand und cmid.
+  - Erledigt (`STATUS:COMPLETED`, `COMPLETED` in UTC, `PERCENT-COMPLETE:100`): Aufgabe, sobald die gelesene
+    Aufgabenseite die eigene Abgabe als abgegeben zeigt (Statuszelle mit der Moodle-Klasse `submissionstatussubmitted`;
+    der Sync merkt den Zeitpunkt als `submitted` am Aktivitätseintrag des Manifests, solange die Seite das zeigt oder
+    nicht gelesen wird); Test, sobald `manifest.reviews` einen beendeten Versuch hat (frühester `finished`). Workshops
+    nie automatisch. Sonst `NEEDS-ACTION`; markiert `CANCELLED`.
+  - Änderungen des Nutzers an einer Aufgabe (z. B. Häkchen) bleiben, bis sich die Aufgabe bei uns ändert; dann wird sie
+    mit `If-Match` überschrieben (Einwegsync). Eine gelöschte Aufgabe legt die nächste Runde neu an; eigene Aufgaben des
+    Nutzers in dieser Liste werden wie fremde Ressourcen gelöscht.
+  - Bestätigung je Bestand und Markierung gelten unverändert; eine Aufgabe gehört zum Bestand ihres Kurses und ist
+    markiert, wenn ihr Fälligkeitstermin markiert ist.
+  - Mögliche Erweiterung, nicht umgesetzt: An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 
 ### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D293; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
 
@@ -648,8 +705,9 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   gelöschter Kurs bleibt so im Manifest und ist im nächsten Gesamtlauf wieder fällig.
 - **Kalender (D289):** Der Sync trägt jeden Bestand, den er bewusst entfernt, mit Zeitpunkt in `retired_stores` ein
   (höchstens 500, ohne neue State-Version) und entfernt den Schlüssel, sobald er den Bestand wieder schreibt; §5.5.
-  Eine Bestätigung je Bestand statt nach einem Lauf mit Exit 0 für andere Zurückstellungen des Kalenders folgt in
-  einem eigenen Paket nach AP G (D293; provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07, F-DEL1).
+  Die Bestätigung je Bestand statt nach einem Lauf mit Exit 0 (D293; vom Nutzer entschieden 2026-11-07, D310) regelt
+  §5.5 „Bestätigung je Bestand“: Die Löschphase liefert dafür die bestätigten Bestände, der Lauf vermerkt sie in
+  `runs[].stores` (D317); zurückgestellte Termine markiert der Kalender (D311).
 - **Temp-Dateien:** unverändert nach D159 (Aufräumen nur journalisierter `.tmp-<8 hex>` zu Beginn jedes Laufs).
 - **Log und Exit (D292):** `step=deleted` je Bereich und Art mit `count`; `step=deletion_deferred` (`warning`,
   `error=deletion_deferred`, `comparison` `h2`, `h3`, `mass` oder `window`); `step=deletion_confirmed`;
@@ -1284,6 +1342,12 @@ weil EC4 sie gegen den Code prüft. Neue Werte in vorhandenen Feldern: `step=del
 `foreign_content`, `not_regular`), `step=delete` (mit `os_error`), `metric=failed_requests`, `comparison=minimum`.
 Im F-Bericht kann ein Bereich den Status `deferred` haben.
 
+**Nachtrag 2026-11-07 (D321, provisorisch; Plan calendar-confirmation §7):** Keine neuen Fehlercodes und Felder. Neue
+Werte im Kalenderdienst: `comparison` ∈ `unconfirmed`, `missing`, `invalid` für `calendar_deletion_deferred` (statt
+`kh0`, `kh1a`, `kh2`, `kh3`); `step=tasks_created`, `step=tasks_adopted`; `metric` ∈ `items_marked`, `tasks_events`,
+`tasks_created`, `tasks_updated`, `tasks_deleted`, `tasks_unchanged`, `tasks_skipped`, `tasks_failed`,
+`tasks_deferred`, `tasks_kept_by_user`, `tasks_marked`, `tasks_completed`.
+
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
@@ -1321,10 +1385,11 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E13 | Abbruch per Signal (D72) | SIGTERM bzw. SIGINT → Exit 143 bzw. 130, `run_aborted` und genau ein `run_end`; keine `.tmp-*`, Ablagesperre frei, `state/` gültig, kein Lauf-Vermerk; F-Bericht unvollständig mit `run_aborted` (OD17) |
 | E14 | Englische Außenverträge (D68, D75–D80) | `check-contracts` meldet keinen alten Namen; Positivliste, Stufen, Fehlerkatalog und F-Bericht-Schlüssel aus §7.3 gleich dem Code; alte Auswahlvariablen und ein alter Abgabe-Wurzelordner wirken nicht (D157, [Plan](plans/user-decisions.md) §8, UD14); alte CLI-Optionen und alte Zeilen der Zugangsdatei → Exit 4 (alte Namen: Plan §3, §4.2); altes Log → F-Bericht unvollständig; `state.json` aus dbfee4f lädt unverändert; Ablage-Pfade und Terminwerte gegenüber dbfee4f unverändert; Hilfe englisch ([Plan](plans/english-contracts.md) §7, EC1–EC15) |
 | E15 | Lesbare Ablage (D69, D81–D93) | jedes Segment unter `data/` plattformsicher, ohne Quell-ID, Pfade ≤ 200 bzw. Ordner ≤ 160 UTF-16-Einheiten und ohne Dubletten nach Groß-/Kleinschreibung; keine Maschinendatei außer `events.json` und `timetable.json`, keine leere Markdown-Datei; `instructions.md`, `events.md` und `grades.md` ohne PANDA-Bedienelemente und Menütext; Umbenennen in PANDA verschiebt ohne Download, Videos und offene Aufträge folgen; synthetischer Altbestand wird in einem Schritt umgestellt, ohne Download, mit gleichen SHA-256, idempotent und nach Abbruch fortsetzbar ([Plan](plans/readability.md) §10, RD1–RD29; der Fall `--dry-run` entfällt mit D158) |
-| E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16) |
+| E16 | Kalender (D96–D108) | gegen einen lokalen CalDAV-Mock: Kalender angelegt bzw. übernommen, andere Collections unberührt; jeder Termin außer `unknown` genau eine Ressource mit stabiler UID; Zeitpunkte, Ganztägiges und Zeitumstellung nach §5.5; fremde und veraltete Ressourcen gelöscht, nie ohne `If-Match`; keine Löschung bei Erstlauf, verlorenem State, ungültigem Bestand oder Einbruch, auch nicht nach Pilot- oder Einzelquellenlauf, ausgeführt erst nach Gesamtlauf mit Exit 0 und `scope: full`; unveränderter Stand → kein Schreib-Request; Schnappschuss nur unter der Ablagesperre, kein DAV-Request unter ihr; K1–K5 positiv und negativ, Uni-Hosts im Kalender-Client und DAV-Host im Sync-Client abgelehnt; `DAV_PASSWORD` in keinem Ausgabekanal; alle drei `DAV_*` leer → kein Log, kein Request, Dienst wartet untätig; teilweise gesetzt → `validate-env` Exit 4 ([Plan](plans/calendar-sync.md) §13, CS1–CS16); ab der Umsetzung des Plans calendar-confirmation gelten für Löschen und Zurückstellen E22 statt „Einbruch“ und „Exit 0“ |
 | E17 | Zugangsdaten als Umgebungsvariablen und `validate-env` (D112–D116) | Sync liest `IMT_USER`/`IMT_PASS` aus der Umgebung und entfernt sie danach, leere Werte und Steuerzeichen → Exit 4 vor Requests; synthetische Werte aller Umgebungsvariablen erscheinen in keinem Log, keinem `state/`, keiner Ablage und keiner Konsolenausgabe eines Einstiegs, auch nicht kodiert; Compose-Vertrag: kein `env_file`, kein `.env`-Mount, keine Secrets, jeder Dienst nur seine Variablen, bestehende Compose-Standards bleiben, sonst `${VAR:-}`; `validate-env` mit denselben Ausdrücken, alle Dienste hängen von `validate-env` ab; `validate-env`: jede Variable mit eigener Prüfung, Meldung nennt die Variable, nie den Wert, Exit 4; Docker-Abnahme: synthetisches Passwort mit Sonderzeichen bytegleich zum bisherigen Lader, `read_only` bleibt, `.env` ohne `DAV_*` → Compose bricht nicht ab, Kalender aus ([Plan](plans/calendar-sync.md) §3a, §3b, CS17–CS20) |
 | E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
+| E22 | Bestätigung je Bestand, Markierung, Aufgabenliste (D310–D324) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; ohne Gesamtlauf mit bestätigtem Bestand, bei fehlendem Bestand ohne `retired_stores` und bei ungültigem Bestand bleibt dessen Stand im Kalender, andere Bestände gleichen weiter ab; nach Verlust von `state/` löscht der erste Gesamtlauf nichts; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Laufende und Runde → Folgeläufe = Lauf ohne Kill ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC24) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -1345,6 +1410,10 @@ enthält kein Secret und beantwortet zusammen mit dem Operatorabgleich die Live-
 mit Dienstkonto. Prüfung im Client: Termine mit richtigen Zeiten und Kurskategorien; ein von Hand angelegter
 Termin ist nach der nächsten Vollrunde weg; ein zweiter Start ohne Änderung schreibt nichts; ein falsches Passwort
 ergibt `dav_auth_failed` und keinen zweiten Versuch innerhalb von 60 min (Plan calendar-sync §13 L1–L4, O21).
+Ab der Umsetzung des Plans calendar-confirmation zusätzlich: Ein zurückgestellter Termin erscheint als abgesagt bzw.
+mit `CANCELED` und verschwindet nach dem nächsten Gesamtlauf; die Aufgabenliste zeigt in aCalendar+ die Fälligkeit und
+den Beginn in Beschreibung bzw. Titel, ein Häkchen bleibt bis zur nächsten Änderung bei uns (Plan calendar-confirmation
+§13 L-CC1, L-CC2).
 
 ## 9. Offene Punkte
 
@@ -1368,7 +1437,7 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O18 | Zeigt die Bewertungsübersicht auf PANDA die Spalte Feedback (`report_user_showfeedback`)? | Feedback-Text fehlt, wenn nicht | Live-Check |
 | O19 | Enthält das ICS Schließtermine aus Nutzer- und Gruppen-Overrides? | für Termine wie bisher; für Reviews nur Ersatz, wenn die Kursseite keinen Schließtermin zeigt (D155 Annahme i) | Live-Check |
 | O20 | Behebt der Stückabruf den YouTube-Abbruch, und liefert googlevideo ohne starken `ETag` stabile Stücke? [V] | Stückabruf mit Bindung nach §5.2, kein Einantwort-Fallback | Live-Check im Pilot mit einem verlinkten YouTube-Video: vollständig geladen, kein `net_body`-Fehler, keine Ablehnung, kein `youtube_validator`, Y3-Zahl passend zu 1 + ⌈Größe / 10 MiB⌉ je Spur; sonst F9 |
-| O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
+| O21 | Unterstützt der Radicale des Nutzers MKCALENDAR, PROPFIND `Depth: 1` mit `getetag`, Basic über TLS und `current-user-principal` auf `/` oder `/.well-known/caldav`, und liefert er auf PUT einen starken `ETag`? [V] Ab calendar-confirmation auch: legt er eine Collection nur mit `VTODO` an, und wie zeigt der Client des Nutzers `STATUS:CANCELLED` und `VTODO` mit `DTSTART`? | Mock mit beiden Varianten; fehlender ETag wird aus der nächsten Liste übernommen, fehlendes MKCALENDAR meldet `dav_calendar_create_failed` | Live Kalender (§8); nur `https` nach D109 |
 | O22 | Zeigt PANDA auf jeder Kursseite die Aktivitätsdaten (`showactivitydates`, `course/format/classes/output/local/content/cm.php` Z. 222–233)? Nur sie enthalten den Schließtermin eines Tests mit Overrides [V] | Ersatz aus `events.json` (O19), sonst kein Schließtermin; ein verpasster Phasenwechsel lässt das Review auf dem Stand vor Testende (D155 Annahme i) | Live-Check: Kursseiten der eingeschriebenen Kurse mit Test |
 | O23 | Liefern Fremdformate wie Tiles oder Grid auf PANDA eine Kursseite `page-course-view-<format>` mit `#module-<id>` bzw. eine Abschnittsseite `course/section.php`? [V] | Kursseite für jedes Format; fehlende cms über Abschnittsseiten, sonst fehlen nur deren Kursseitenteile (D234, D240) | Live-Beobachtung, sobald ein solcher Kurs vorkommt; bisher nur `format-topics` beobachtet |
 | O24 | Welche Form haben Links auf ViMP-Videoseiten in PANDA-Texten, und welche Parameter trägt ein `atto_vimp`-Iframe? [V] | Links nur Beschriftung; Iframe mit Parametern außerhalb von V1 → nur dieses Medium übersprungen (D237) | geschwärzte Kopie einer Seite mit ViMP im Text |
