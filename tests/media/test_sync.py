@@ -401,3 +401,33 @@ def test_a_file_never_takes_another_manifest_path_oc23(net, environment):
     r = process([MediaLink(Kind.FILE, P7_URL, 1, root / "data/kurs")], environment)
     (path,) = r.files
     assert path != root / "data/kurs/Blatt 1.pdf" and path.name.startswith("Blatt 1~")
+
+
+def test_new_source_of_a_flat_activity_never_overwrites_the_old_file_ocr_r6(net, environment):
+    """Codex review round 2, OCR-R6 (plan R13): the activity's file comes from a new source path; the old file and its
+    state entry stay, the new version is stored under `~<8 hex>` until the deletion control (AP G)."""
+    import hashlib
+    from upb_sync_core.storage.state import FileEntry, save
+    root = environment.storage.root
+    old_source = "/pluginfile.php/55/mod_resource/content/0/old.pdf"
+    new_url = P7_URL.replace("Blatt%201.pdf", "new.pdf").replace("/content/0/", "/content/1/")
+    u = urlsplit(new_url)
+    from upb_sync_core.net.context import Origin
+    environment.context.remember_link(new_url, Origin(rule="P5", course=1))
+    net.server.routes[("GET", u.hostname, u.path)] = range_route(b"NEW VERSION")
+    _flat_state(environment, {7: "data/kurs/A.pdf"})
+    state = load(environment.storage)
+    (root / "data/kurs").mkdir(parents=True)
+    (root / "data/kurs/A.pdf").write_bytes(b"OLD VERSION")
+    state.files.append(FileEntry(old_source, None, 11, None, hashlib.sha256(b"OLD VERSION").hexdigest(),
+                                 "data/kurs/A.pdf"))
+    save(environment.storage, state)
+    r = process([MediaLink(Kind.FILE, new_url, 1, root / "data/kurs", 7, name="A.pdf")], environment)
+    assert r.complete
+    assert (root / "data/kurs/A.pdf").read_bytes() == b"OLD VERSION"
+    state = load(environment.storage)
+    paths = {f.source_path: f.local_path for f in state.files}
+    assert paths[old_source] == "data/kurs/A.pdf"
+    new = paths[u.path]
+    assert new.startswith("data/kurs/A~") and new.endswith(".pdf") and (root / new).read_bytes() == b"NEW VERSION"
+    assert state.manifest["activities"]["7"]["path"] == new

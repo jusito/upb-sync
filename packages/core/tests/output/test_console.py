@@ -47,6 +47,7 @@ def test_limit_writes_one_truncated_line_then_nothing_oc13(tmp_path, capsys):
         c.mirror(f"[upb-sync][INFO] step=line value={n}")
     lines = _lines(tmp_path / "logs/sync/console-2026-11-06.log")
     assert lines[-1].endswith(TRUNCATED) and sum(TRUNCATED in l for l in lines) == 1
+    assert (tmp_path / "logs/sync/console-2026-11-06.log").stat().st_size <= 200  # OCR-R7: the closing line fits
     assert capsys.readouterr().err == ""
     again = Console("sync", tmp_path / "logs", clock=Clock(datetime(2026, 11, 6, tzinfo=UTC)), limit=200)
     size = (tmp_path / "logs/sync/console-2026-11-06.log").stat().st_size
@@ -181,3 +182,23 @@ def test_rotation_tolerates_a_file_removed_by_another_process_ocr_r4(tmp_path, c
     Console("sync", tmp_path / "logs", clock=Clock(datetime(2026, 11, 6, tzinfo=UTC))).mirror("a")
     assert capsys.readouterr().err == ""
     assert _lines(folder / "console-2026-11-06.log") == ["2026-11-06T00:00:00.000000Z a"]
+
+
+LIMITED = ("import sys; from datetime import UTC, datetime; from upb_sync_core.output.console import Console; "
+           "c = Console('sync', sys.argv[1], clock=lambda: datetime(2026, 11, 6, tzinfo=UTC), limit=int(sys.argv[3])); "
+           "[c.mirror(f'[upb-sync][INFO] step=line metric={sys.argv[2]} value={n}') for n in range(3000)]")
+
+
+@pytest.mark.parametrize("limit", [200, 5000, 65536])
+def test_concurrent_writers_keep_the_byte_limit_and_close_once_ocr_r7(tmp_path, limit):
+    """Codex review round 2, OCR-R7: size check and write are one step across processes; the file never exceeds the
+    limit and ends with exactly one closing line."""
+    (tmp_path / "logs").mkdir()
+    processes = [subprocess.Popen([sys.executable, "-c", LIMITED, str(tmp_path / "logs"), name, str(limit)])
+                 for name in ("a", "b", "c")]
+    assert [p.wait(timeout=120) for p in processes] == [0, 0, 0]
+    path = tmp_path / "logs/sync/console-2026-11-06.log"
+    lines = _lines(path)
+    assert path.stat().st_size <= limit
+    assert sum(TRUNCATED in l for l in lines) == 1 and lines[-1].endswith(TRUNCATED)
+    assert all(l.split(" ", 1)[1].startswith("[upb-sync][") for l in lines)

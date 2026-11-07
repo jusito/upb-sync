@@ -99,3 +99,55 @@ def test_every_entry_point_installs_the_guards_first(monkeypatch, entry):
     monkeypatch.setattr(module, "install_guards", first)
     with pytest.raises(_First):
         module.main(["--synthetic-invalid-argument"])
+
+
+# Codex review round 2, OCR-R5: a run channel whose log write fails must not let Python print the exception.
+
+FAILING_LOG = """
+import os, sys, threading, types, warnings
+from pathlib import Path
+from upb_sync_core.output import log as logmod
+from upb_sync_core.secret.register import SecretRegister
+secret = os.environ["GUARD_SECRET"]
+logmod.install_guards()
+log = logmod.Log.open_in(Path(os.environ["GUARD_TMP"]), SecretRegister(), strict=False)
+class Broken:
+    def write(self, text):
+        raise OSError(28, "No space left on device")
+    def flush(self):
+        pass
+    def close(self):
+        pass
+log._file = Broken()
+logmod.install_error_channels(log)
+case = os.environ["GUARD_CASE"]
+if case == "thread":
+    def fail():
+        raise ValueError(f"thread {secret}")
+    t = threading.Thread(target=fail); t.start(); t.join()
+elif case == "unraisable":
+    class Leaky:
+        def __del__(self):
+            raise ValueError(f"del {secret}")
+    Leaky()
+elif case == "warning":
+    warnings.simplefilter("always")
+    warnings.showwarning = logmod._show_warning
+    warnings.warn(f"warn {secret}")
+raise RuntimeError(f"main {secret}")
+"""
+
+
+@pytest.mark.parametrize("case", ["main", "thread", "unraisable", "warning"])
+def test_run_channels_with_a_failing_log_never_print_the_exception_ocr_r5(tmp_path, case):
+    secret = "SYNTHETIC-" + secrets.token_hex(12)
+    env = {**os.environ, "GUARD_SECRET": secret, "GUARD_CASE": case, "GUARD_TMP": str(tmp_path),
+           "SYNC_ROOT": str(tmp_path)}
+    result = subprocess.run([sys.executable, "-c", FAILING_LOG], env=env, capture_output=True, timeout=60)
+    variants = _variants(secret)
+    assert not _hit(result.stdout, variants) and not _hit(result.stderr, variants), result.stderr.decode()[-2000:]
+    lines = result.stderr.decode().splitlines()
+    assert lines and all(LINE.fullmatch(line) for line in lines), lines
+    assert "Traceback" not in result.stderr.decode() and "Error in sys.excepthook" not in result.stderr.decode()
+    assert lines[-1] == "[upb-sync][ERROR] error=internal_error location=other:exception"
+    assert len(lines) == (1 if case == "main" else 2)

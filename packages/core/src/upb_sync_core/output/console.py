@@ -1,11 +1,14 @@
 """Console file per service (plan operator-config §6.1, D175 B, D211): the checked stderr lines, also in a file.
 
 `logs/<service>/console-<YYYY-MM-DD>.log` (date UTC of each line), one `os.write` per line with an UTC timestamp,
-at most `limit` bytes per file, files older than `keep_days` removed in the own folder only. The file receives only
-lines that already went checked to stderr; `Console` checks nothing itself. Any `OSError` turns the mirror off for
-the rest of the process with one fixed line on stderr; it never raises and never changes an exit code.
+at most `limit` bytes per file including the closing line (size check and write under `.console.lock`, so that
+concurrent processes of one service keep the limit too), files older than `keep_days` removed in the own folder
+only. The file receives only lines that already went checked to stderr; `Console` checks nothing itself. Any
+`OSError` turns the mirror off for the rest of the process with one fixed line on stderr; it never raises and never
+changes an exit code.
 """
 
+import fcntl
 import os
 import re
 import stat
@@ -18,7 +21,9 @@ KEEP_DAYS = 14
 TRUNCATED = "[upb-sync][WARN] step=console_truncated"
 UNAVAILABLE = "[upb-sync][WARN] step=console_unavailable"
 _NAME = re.compile(r"console-([0-9]{4}-[0-9]{2}-[0-9]{2})\.log")
-_FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+_FLAGS = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+_LOCK_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+LOCK = ".console.lock"  # one per service folder; rotation leaves it, it never grows
 
 
 def _utcnow() -> datetime:
@@ -94,18 +99,28 @@ class Console:
             self._rotate(today)
             self._rotated.add(today)
         payload = f"{stamp(now)} {line}\n".encode("utf-8")
-        fd = os.open(self.folder / f"console-{today.isoformat()}.log", _FLAGS, 0o640)
+        closing = f"{stamp(now)} {TRUNCATED}\n".encode("utf-8")
+        # One step across processes: size check and write under a lock beside the files (Codex review round 2,
+        # OCR-R7); every line leaves room for the closing line, so the file never passes the limit.
+        lock = os.open(self.folder / LOCK, _LOCK_FLAGS, 0o640)
         try:
-            size = os.fstat(fd).st_size
-            if size >= self.limit:
-                self._full.add(today)
-                return
-            if size + len(payload) > self.limit:
-                payload = f"{stamp(now)} {TRUNCATED}\n".encode("utf-8")
-                self._full.add(today)
-            os.write(fd, payload)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            fd = os.open(self.folder / f"console-{today.isoformat()}.log", _FLAGS, 0o640)
+            try:
+                size = os.fstat(fd).st_size
+                ending = TRUNCATED.encode() + b"\n"
+                closed = size >= len(ending) and os.pread(fd, len(ending), size - len(ending)) == ending
+                if closed or size + len(closing) > self.limit:
+                    self._full.add(today)
+                    return
+                if size + len(payload) + len(closing) > self.limit:
+                    payload = closing
+                    self._full.add(today)
+                os.write(fd, payload)
+            finally:
+                os.close(fd)
         finally:
-            os.close(fd)
+            os.close(lock)
 
 
 _ACTIVE: Console | None = None

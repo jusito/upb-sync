@@ -206,8 +206,8 @@ class _DiscardingHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             self._log.event(level=_severity(record), error=ErrorCode.LIBRARY_LOG, location=logger_location(record.name))
-        except Exception:
-            pass
+        except BaseException:  # the run log failed: the checked line on stderr instead (OCR-R5)
+            _guard(_severity(record), ErrorCode.LIBRARY_LOG, lambda: logger_location(record.name))
 
     def handleError(self, record) -> None:  # never print a traceback with a message
         pass
@@ -261,25 +261,33 @@ def untame_libraries() -> None:
 # Error channels (plan §2.3): only class or category and location.
 
 
+def _active(level: str, error: ErrorCode, location) -> None:
+    """A run channel writes into the run log; when that fails, the guard writes the checked line instead. A hook
+    never raises: Python would then print the original exception with its content (Codex review round 2, OCR-R5)."""
+    try:
+        _ACTIVE.event(level=level, error=error, location=location())
+    except BaseException:
+        _guard(level, error, location)
+
+
 def _excepthook(type, val, tb) -> None:
     if _ACTIVE is not None and val is not None:
-        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=channel_location(val))
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(val))
 
 
 def _thread_excepthook(args) -> None:
     if _ACTIVE is not None and args.exc_value is not None:
-        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=channel_location(args.exc_value))
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(args.exc_value))
 
 
 def _unraisablehook(args) -> None:
     if _ACTIVE is not None:  # never `args.object` or `args.err_msg`
-        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR,
-                      location=channel_location(getattr(args, "exc_value", None)))
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(getattr(args, "exc_value", None)))
 
 
 def _show_warning(message, category, filename, lineno, file=None, line=None) -> None:
     if _ACTIVE is not None:
-        _ACTIVE.event(level="warning", error=ErrorCode.PYTHON_WARNING, location=warning_location(category))
+        _active("warning", ErrorCode.PYTHON_WARNING, lambda: warning_location(category))
 
 
 def install_error_channels(log: Log) -> None:

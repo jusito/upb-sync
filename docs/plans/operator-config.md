@@ -688,4 +688,23 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
       (`flatten_deferred`). Rot: 1 failed; grün.
     - OCR-R4 (low) Rotation ohne Toleranz für eine Datei, die ein zweiter Prozess desselben Dienstes gerade entfernt;
       der Spiegel ging aus. Jetzt wird `FileNotFoundError` je Eintrag übergangen. Rot: 1 failed; grün.
-  - Runde 2: ausstehend.
+  - Runde 2 (Codex nach D71): OCR-R1 bis OCR-R4 als behoben bestätigt; nicht freigabefähig, 1 high, 1 medium, 1 low.
+    Eingearbeitet, je Test zuerst:
+    - OCR-R5 (high) Die Laufkanäle aus `install_error_channels` riefen `_ACTIVE.event()` ohne Schutz; schlug das
+      Schreiben ins Lauf-Log fehl, warf der Hook, und Python druckte „Error in sys.excepthook“ samt ursprünglichem
+      Traceback mit dem Ausnahmetext auf stderr (D176, OC15). Jetzt schreibt jeder Laufkanal (auch der
+      `logging`-Handler des Laufs) bei einem Fehler über den Wächter die geprüfte Zeile bzw. die feste Ersatzzeile; ein
+      Hook wirft nie. Rot: 4 failed (`test_run_channels_with_a_failing_log_never_print_the_exception_ocr_r5`:
+      `excepthook`, Thread, unraisable, Warnung, je als Unterprozess mit synthetischem Secret); grün.
+    - OCR-R6 (medium) `_index` ersetzte die echte Quelle eines Pfads durch den Manifest-Halter, und die Verarbeitung
+      setzte den eigenen Pfad danach auf die neue Quelle; `reserve` sah die vorhandene Datei einer anderen Quelle nicht
+      und überschrieb sie (gegen R13). Jetzt `occupied` (echte Quellen) und `held` (Manifest-Halter) getrennt; `reserve`
+      sieht je Link die echten Quellen und die Manifest-Pfade anderer Elemente, der Pfad der eigenen Aktivität bleibt so
+      belegt, wie seine echte Quelle sagt. Rot: 1 failed (`test_new_source_of_a_flat_activity_never_overwrites_the_old_file_ocr_r6`:
+      alte Bytes überschrieben); grün: alte Datei und Eintrag bleiben, die neue Fassung liegt unter `~<8 hex>`.
+    - OCR-R7 (low) Die Abschlusszeile wurde ohne Platzprüfung geschrieben, und Größenprüfung und Schreiben waren
+      zwischen Prozessen nicht synchron (OC13 mit Grenze 200 ergab 257 Byte). Jetzt hält jede Zeile Platz für die
+      Abschlusszeile frei, Prüfung und Schreiben laufen unter `flock` auf `logs/<dienst>/.console.lock`, und eine
+      abgeschlossene Datei erkennt auch ein anderer Prozess. Rot: 4 failed (OC13 mit Byte-Grenze; drei Prozesse
+      gleichzeitig mit Grenze 200, 5000, 65536); grün.
+  - Runde 3: ausstehend.
