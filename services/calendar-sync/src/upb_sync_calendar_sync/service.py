@@ -36,6 +36,8 @@ METRICS = ("calendar_events", "items_created", "items_updated", "items_deleted",
            "items_failed", "items_marked", "items_orphaned",
            "tasks_events", "tasks_created", "tasks_updated", "tasks_deleted", "tasks_unchanged", "tasks_skipped",
            "tasks_failed", "tasks_kept_by_user", "tasks_marked", "tasks_completed", "tasks_orphaned")
+# The positive list of the count lines after a change (plan calendar-confirmation §7; spec §7.3)
+LOGGED = tuple(name for name in METRICS if name not in ("calendar_events", "items_unchanged"))
 
 
 def utc_now() -> datetime:
@@ -342,11 +344,11 @@ class Calendar:
         m = result.metrics
         self.log.event(step="reconcile_end", comparison=result.status, metric="calendar_events",
                        value=m["calendar_events"], count=m["items_unchanged"])
-        # A round without a change writes exactly this one line (§11); the counts follow only after a change.
-        if not any(m[name] for name in ("items_created", "items_updated", "items_deleted", "items_failed")):
+        # A round without a change writes exactly this one line (§11, D149); the counts follow only after a change.
+        if not any(m[f"{prefix}_{name}"] for prefix in ("items", "tasks")
+                   for name in ("created", "updated", "deleted", "failed")):
             return
-        for name in ("items_created", "items_updated", "items_deleted", "items_skipped", "items_failed",
-                     "items_marked", "items_orphaned"):
+        for name in LOGGED:
             if m[name]:
                 self.log.event(step="reconcile_end", metric=name, value=m[name])
 

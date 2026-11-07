@@ -771,3 +771,36 @@ def test_start_reached_digest_changes_and_one_put_without_prefix_cc23(tmp_path, 
         l.tick()
     assert len(w.mock.requests) == count
     w.close()
+
+
+# CC13 (plan calendar-confirmation §7; D149, D321): reconcile_end lines from a positive list, after a change only
+
+def test_metrics_after_a_change_only_from_the_positive_list_cc13(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.defer("event:course-72243:panda:event:501")
+    w.mock.add_item("foreign.ics")
+    calendar.round(w.snapshot())
+    lines = [z for z in w.lines() if z.get("step") == "reconcile_end"]
+    assert all(z["metric"] in service.LOGGED or z["metric"] == "calendar_events" for z in lines)
+    last = {z["metric"]: z["value"] for z in lines[lines.index([z for z in lines if z["metric"] == "calendar_events"][-1]):]}
+    assert last == {"calendar_events": 5, "items_updated": 1, "items_deleted": 1, "items_marked": 1,
+                    "tasks_events": 2, "tasks_updated": 1, "tasks_unchanged": 1, "tasks_marked": 1}
+    def ends():
+        return [z for z in w.lines() if z.get("step") == "reconcile_end"]
+    count = len(ends())
+    w.mock.user_edit(task(CMID + 1))
+    result = calendar.round(w.snapshot())  # only the user changed something: one line
+    assert result.metrics["tasks_kept_by_user"] == 1 and len(ends()) == count + 1
+    assert not any(z.get("step") == "calendar_deletion_deferred" for z in w.lines())
+
+
+def test_calendar_deletion_deferred_only_with_invalid_cc13(world):
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    (world.root / "state" / "events" / "course-1.json").write_text("{broken")
+    world.set_tombstones(raw="{kaputt")
+    calendar.round(world.snapshot())
+    (line,) = [z for z in world.lines() if z.get("step") == "calendar_deletion_deferred"]
+    assert (line["level"], line["comparison"], line["count"]) == ("warning", "invalid", 2)
