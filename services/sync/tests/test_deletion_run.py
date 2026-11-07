@@ -1,0 +1,635 @@
+"""Deletion phase (spec §5.6; plan deletion §3, §4, §7, §8): DEL1–DEL9, DEL12, DEL14, DEL22, DEL24.
+
+Most cases build a synthetic storage (manifest, state entries and files) and call `deletion.run` with the reading of
+one course, as the CLI does after every source wrote. Foreign files are in every scenario: a note, `.stignore`, a
+symlink to a file outside the root, a `.stfolder` folder.
+"""
+
+import errno
+import hashlib
+import io
+import json
+import os
+import secrets
+
+import pytest
+
+from helpers.kills import Injector, injected, snapshot
+from upb_sync import deletion
+from upb_sync.deletion import CourseReading, Readings
+from upb_sync_core.output.log import Log
+from upb_sync_core.run import Area, AreaStatus, exit_code
+from upb_sync_core.secret.register import SecretRegister
+from upb_sync_core.storage import state as status
+from upb_sync_core.storage.state import FileEntry
+from upb_sync_core.storage.storage import Storage
+
+C = 980011
+COURSE = "data/WS2026-27/Kurs"
+SEC = f"{COURSE}/01 Abschnitt"
+NOW = "2026-11-07T10:00:00Z"
+FOREIGN = ("notiz.txt", ".stignore", "x.sync-conflict-20261107-1.pdf", ".tmp-x")
+
+
+class World:
+    """A storage with one course: sections, activities and files with state entries."""
+
+    def __init__(self, tmp_path):
+        self.root = tmp_path / "root"
+        for name in ("data", "state", "logs"):
+            (self.root / name).mkdir(parents=True)
+        self.outside = tmp_path / "outside.txt"
+        self.outside.write_bytes(b"outside")
+        self.register = SecretRegister()
+        self.stderr = io.StringIO()
+        self.log = Log.open_in(self.root / "logs", self.register, strict=True, stderr=self.stderr)
+        self.storage = Storage(self.root, self.register, self.log)
+        self.state = status.State()
+        m = self.state.manifest
+        m["courses"][str(C)] = {"path": COURSE, "semester": "WS2026-27", "shortname": "K", "fullname": "Kurs",
+                                "url": "u"}
+        m["sections"]["10"] = {"course": C, "parent": None, "position": 1, "title": "A", "path": SEC}
+        (self.root / SEC).mkdir(parents=True)
+
+    def activity(self, cmid, name, *, flat=False, section=10, module="resource"):
+        path = f"{self.state.manifest['sections'][str(section)]['path']}/{name}"
+        entry = {"course": C, "section": section, "position": 1, "name": name, "module": module, "url": "u",
+                 "path": path}
+        if flat:
+            entry["file"] = True
+        else:
+            (self.root / path).mkdir(parents=True, exist_ok=True)
+            (self.root / path / "instructions.md").write_text("# A")
+        self.state.manifest["activities"][str(cmid)] = entry
+        return path
+
+    def file(self, rel, body=None, source=None):
+        body = body if body is not None else rel.encode()
+        (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / rel).write_bytes(body)
+        self.state.files.append(FileEntry(source or "/pluginfile.php/1/" + rel.rsplit("/", 1)[1].replace(" ", "_"),
+                                          None, len(body), None, hashlib.sha256(body).hexdigest(), rel))
+        return rel
+
+    def foreign(self, folder):
+        for name in FOREIGN:
+            (self.root / folder / name).write_bytes(name.encode())
+        (self.root / folder / "link.txt").symlink_to(self.outside)
+        (self.root / folder / ".stfolder").mkdir()
+
+    def save(self):
+        status.save(self.storage, self.state)
+
+    def baseline(self, *names, **metrics):
+        """Health baselines; by default 0 for every metric of the course area: a baseline exists (no first run)
+        and H2 and H3 never hit, so only M decides."""
+        for name in names or (f"panda:course:{C}",):
+            for metric, value in (metrics or {"files": 0, "activities": 0, "sections": 0}).items():
+                self.state.health[f"{name}:{metric}"] = value
+
+    def reading(self, **change):
+        targets = {f.local_path for f in self.state.files}
+        values = dict(course=C, complete=True, sections=frozenset({10}),
+                      activities=frozenset(int(k) for k in self.state.manifest["activities"]), seen=frozenset(targets),
+                      kept=frozenset(), announcements=frozenset(int(k) for k in self.state.manifest["announcements"]))
+        values.update(change)
+        values.setdefault("metrics", {"sections": len(values["sections"]), "activities": len(values["activities"]),
+                                      "files": len(values["seen"])})
+        return CourseReading(**values)
+
+    def run(self, reading=None, *, areas=None, scope="full", readings=None):
+        areas = areas if areas is not None else [Area(f"panda:course:{C}", AreaStatus.COMPLETE),
+                                                 Area(f"panda:announcements:{C}", AreaStatus.COMPLETE)]
+        readings = readings or Readings(courses={C: reading or self.reading()})
+        result = deletion.run(self.storage, self.log, areas, readings, scope, now=NOW)
+        self.state = status.load(self.storage)
+        return result
+
+    def lines(self):
+        (file,) = (self.root / "logs").glob("*.log")
+        return [json.loads(z) for z in file.read_text().splitlines()]
+
+    def steps(self, step):
+        return [z for z in self.lines() if z.get("step") == step]
+
+    def exists(self, rel):
+        return os.path.lexists(self.root / rel)
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World(tmp_path)
+    yield w
+    w.log.close()
+
+
+def _foreign_unchanged(world, folder):
+    for name in FOREIGN:
+        assert (world.root / folder / name).read_bytes() == name.encode()
+    assert os.readlink(world.root / folder / "link.txt") == str(world.outside)
+    assert world.outside.read_bytes() == b"outside" and (world.root / folder / ".stfolder").is_dir()
+
+
+# DEL3: a vanished file, a part of an unfinished download
+
+def test_vanished_file_goes_with_its_entry_and_logs_a_count_del3(world):
+    a = world.activity(1, "Folien")
+    keep = world.file(f"{a}/a.pdf")
+    gone = world.file(f"{a}/b.pdf")
+    world.baseline(files=2)
+    world.save()
+    areas = world.run(world.reading(seen=frozenset({keep})))
+    assert exit_code(areas) == 0
+    assert world.exists(keep) and not world.exists(gone)
+    assert [f.local_path for f in world.state.files] == [keep]
+    (line,) = world.steps("deleted")
+    assert (line["comparison"], line["count"], line["ids"], line["source"]) == ("file", 1, [C], "panda")
+    assert "data/" not in json.dumps(world.lines())
+
+
+def test_part_of_an_unfinished_download_goes_with_its_raw_file_ds_r3_del3(world):
+    a = world.activity(1, "Folien")
+    world.state.parts["a" * 16] = {"target": f"{a}/c.pdf", "source_path": "/pluginfile.php/1/c.pdf", "length": 3}
+    (world.root / "state/parts").mkdir()
+    (world.root / "state/parts" / ("a" * 16 + ".part")).write_bytes(b"abc")
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset()))
+    assert world.state.parts == {} and not (world.root / "state/parts" / ("a" * 16 + ".part")).exists()
+
+
+# DEL2: only own content
+
+def test_foreign_content_stays_and_holds_its_folder_del2(world):
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    world.foreign(a)
+    world.baseline()
+    world.save()
+    world.run(world.reading(activities=frozenset(), seen=frozenset()))
+    assert not world.exists(f"{a}/a.pdf") and not world.exists(f"{a}/instructions.md")
+    _foreign_unchanged(world, a)
+    assert "1" not in world.state.manifest["activities"]  # nothing own is left below its path
+    (skip,) = world.steps("deletion_skipped")
+    assert (skip["comparison"], skip["ids"], skip["count"]) == ("foreign_content", [C], 1)
+
+
+def test_own_path_as_symlink_stays_and_its_entry_goes_del2(world):
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    world.file(f"{a}/b.pdf")
+    os.unlink(world.root / a / "b.pdf")
+    os.symlink(world.outside, world.root / a / "b.pdf")
+    world.baseline(files=2)
+    world.save()
+    world.run(world.reading(seen=frozenset({f"{a}/a.pdf"})))
+    assert os.readlink(world.root / a / "b.pdf") == str(world.outside) and world.outside.read_bytes() == b"outside"
+    assert [f.local_path for f in world.state.files] == [f"{a}/a.pdf"]
+    (skip,) = world.steps("deletion_skipped")
+    assert skip["comparison"] == "not_regular"
+
+
+def test_folder_through_a_symlink_is_never_followed_del2(world, tmp_path):
+    outside = tmp_path / "outside-folder"
+    outside.mkdir()
+    (outside / "a.pdf").write_bytes(b"own name, foreign place")
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/sub/a.pdf")
+    (world.root / a / "sub/a.pdf").unlink()
+    (world.root / a / "sub").rmdir()
+    (world.root / a / "sub").symlink_to(outside)
+    world.baseline()
+    world.save()
+    world.run(world.reading(activities=frozenset()))
+    assert (outside / "a.pdf").read_bytes() == b"own name, foreign place"
+    assert (world.root / a / "sub").is_symlink()
+
+
+# DEL4: parts not read on purpose stay
+
+def test_kept_subtrees_stay_byte_identical_del4(world):
+    a = world.activity(1, "Aufgabe", module="assign")
+    own = world.file(f"{a}/my-submission/loesung.pdf")
+    (world.root / a / "my-submission/online-text.md").write_text("Text")
+    q = world.activity(2, "Test", module="quiz")
+    world.state.manifest["reviews"]["5"] = {"course": C, "cmid": 2, "number": 1, "path": f"{q}/review-1.md"}
+    (world.root / q / "review-1.md").write_text("Review")
+    review_file = world.file(f"{q}/review-1/bild.png")
+    other = world.file(f"{COURSE}/02 Weg/x.pdf")
+    world.baseline()
+    world.save()
+    before = snapshot(world.root, "data")
+    world.run(world.reading(seen=frozenset(), kept=frozenset({a, f"{q}/review-1.md", f"{q}/review-1"})))
+    after = snapshot(world.root, "data")
+    assert {k: v for k, v in before.items() if k.startswith((a, q))} == {
+        k: v for k, v in after.items() if k.startswith((a, q))}
+    assert world.exists(own) and world.exists(review_file) and not world.exists(other)
+
+
+def test_incomplete_announcements_keep_the_folder_and_the_rest_goes_del4(world):
+    world.state.manifest["announcements"]["7"] = {"course": C, "date": "2026-10-01", "title": "N",
+                                                  "path": f"{COURSE}/announcements/2026-10-01 N.md"}
+    (world.root / COURSE / "announcements").mkdir()
+    (world.root / COURSE / "announcements/2026-10-01 N.md").write_text("N")
+    attachment = world.file(f"{COURSE}/announcements/2026-10-01 N/a.pdf")
+    gone = world.file(f"{SEC}/x.pdf")
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(), announcements=None),
+              areas=[Area(f"panda:course:{C}", AreaStatus.COMPLETE)])
+    assert world.exists(attachment) and world.exists(f"{COURSE}/announcements/2026-10-01 N.md")
+    assert "7" in world.state.manifest["announcements"] and not world.exists(gone)
+
+
+# DEL5: activity, section, D40 content
+
+def test_vanished_activity_folder_and_flat_file_go_with_entries_del5(world):
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/sub/a.pdf")
+    (world.root / a / "my-submission").mkdir()
+    (world.root / a / "my-submission/online-text.md").write_text("T")
+    flat = world.activity(2, "Blatt.pdf", flat=True)
+    world.file(flat)
+    world.activity(3, "Bleibt")
+    world.baseline(activities=3)
+    world.save()
+    world.run(world.reading(activities=frozenset({3}), seen=frozenset()))
+    assert not world.exists(a) and not world.exists(flat)
+    assert set(world.state.manifest["activities"]) == {"3"} and world.state.files == []
+    counts = {z["comparison"]: z["count"] for z in world.steps("deleted")}
+    assert counts == {"activity": 2, "file": 2}
+
+
+def test_empty_vanished_section_is_removed_del5(world):
+    sub = f"{SEC}/01 Unter"
+    world.state.manifest["sections"]["11"] = {"course": C, "parent": 10, "position": 1, "title": "U", "path": sub}
+    (world.root / sub).mkdir()
+    world.baseline()
+    world.save()
+    world.run(world.reading(sections=frozenset({10})))
+    assert not world.exists(sub) and set(world.state.manifest["sections"]) == {"10"}
+    areas = world.run(world.reading(sections=frozenset()))  # 1 → 0 sections: H3 defers
+    assert exit_code(areas) == 2 and world.exists(SEC)
+    world.run(world.reading(sections=frozenset()))  # confirmed
+    assert not world.exists(SEC) and world.state.manifest["sections"] == {}
+
+
+def test_d40_content_of_a_vanished_activity_stays_with_its_entry_del5(world):
+    q = world.activity(2, "Test", module="quiz")
+    world.state.manifest["reviews"]["5"] = {"course": C, "cmid": 2, "number": 1, "path": f"{q}/review-1.md"}
+    (world.root / q / "review-1.md").write_text("Review")
+    (world.root / q / "feedback.md").write_text("Gut")
+    review_file = world.file(f"{q}/review-1/bild.png")
+    other = world.file(f"{q}/aufgabe.pdf")
+    world.baseline()
+    world.save()
+    world.run(world.reading(activities=frozenset(), sections=frozenset(), seen=frozenset()))
+    assert world.exists(f"{q}/review-1.md") and world.exists(review_file) and world.exists(f"{q}/feedback.md")
+    assert not world.exists(other) and not world.exists(f"{q}/instructions.md")
+    assert "2" in world.state.manifest["activities"] and "5" in world.state.manifest["reviews"]
+    assert "10" in world.state.manifest["sections"]  # the D40 content below holds the section
+
+
+# DEL6: announcements
+
+def test_removed_announcement_goes_with_attachments_and_entry_del6(world):
+    world.state.manifest["announcements"]["7"] = {"course": C, "date": "2026-10-01", "title": "N",
+                                                  "path": f"{COURSE}/announcements/2026-10-01 N.md"}
+    (world.root / COURSE / "announcements").mkdir()
+    (world.root / COURSE / "announcements/2026-10-01 N.md").write_text("N")
+    world.file(f"{COURSE}/announcements/2026-10-01 N/a.pdf")
+    world.baseline(f"panda:announcements:{C}", announcements=0)
+    world.baseline()
+    world.save()
+    world.run(world.reading(announcements=frozenset(), seen=frozenset()))
+    assert not world.exists(f"{COURSE}/announcements") and world.state.manifest["announcements"] == {}
+    assert world.state.files == []
+    assert {z["comparison"] for z in world.steps("deleted")} == {"announcement"}
+
+
+# DEL8: an incomplete area holds only itself
+
+def test_incomplete_course_keeps_everything_and_a_complete_one_deletes_del8(world):
+    a = world.activity(1, "Folien")
+    gone = world.file(f"{a}/a.pdf")
+    other = 980013
+    world.state.manifest["courses"][str(other)] = {"path": "data/WS2026-27/B", "semester": "WS2026-27",
+                                                   "shortname": "B", "fullname": "B", "url": "u"}
+    b_file = world.file("data/WS2026-27/B/x.pdf")
+    world.baseline(f"panda:course:{C}", f"panda:course:{other}")
+    world.save()
+    before = snapshot(world.root, "data")
+    readings = Readings(courses={C: world.reading(seen=frozenset()),
+                                 other: world.reading(course=other, sections=frozenset(), activities=frozenset(),
+                                                      seen=frozenset())})
+    areas = world.run(readings=readings, areas=[Area(f"panda:course:{C}", AreaStatus.INCOMPLETE,
+                                                     "download_incomplete"),
+                                                Area(f"panda:course:{other}", AreaStatus.COMPLETE)])
+    assert exit_code(areas) == 1
+    assert world.exists(gone) and not world.exists(b_file)
+    assert {k: v for k, v in snapshot(world.root, "data").items() if k.startswith(COURSE)} == {
+        k: v for k, v in before.items() if k.startswith(COURSE)}
+
+
+# DEL12: defer and confirm
+
+def _eight_files(world):
+    a = world.activity(1, "Folien")
+    return [world.file(f"{a}/{n}.pdf") for n in "abcdefgh"]
+
+
+def test_mass_deletion_is_deferred_then_confirmed_del12(world):
+    files = _eight_files(world)
+    world.baseline(files=8)
+    world.save()
+    tree = snapshot(world.root, "data")
+    areas = world.run(world.reading(seen=frozenset(files[5:])))
+    assert exit_code(areas) == 2 and snapshot(world.root, "data") == tree
+    entry = world.state.deferred[f"panda:course:{C}"]
+    assert entry == {"since": NOW, "rule": "h2", "candidates": sorted(f"file:{f}" for f in files[:5])}
+    assert world.state.health[f"panda:course:{C}:files"] == 8  # the baseline stays
+    (line,) = world.steps("deletion_deferred")
+    assert (line["level"], line["error"], line["comparison"], line["metric"], line["value"], line["count"]) == (
+        "warning", "deletion_deferred", "h2", "files", 3, 5)
+    areas = world.run(world.reading(seen=frozenset(files[5:])))
+    assert exit_code(areas) == 0 and all(not world.exists(f) for f in files[:5]) and world.state.deferred == {}
+    (line,) = world.steps("deletion_confirmed")
+    assert (line["comparison"], line["count"]) == ("h2", 5)
+    assert world.state.health[f"panda:course:{C}:files"] == 3
+
+
+def test_recovered_inventory_drops_the_deferral_del12(world):
+    files = _eight_files(world)
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(files[5:])))
+    areas = world.run(world.reading())
+    assert exit_code(areas) == 0 and world.state.deferred == {} and all(world.exists(f) for f in files)
+
+
+def test_incomplete_area_keeps_its_deferral_del12(world):
+    files = _eight_files(world)
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(files[5:])))
+    deferred = world.state.deferred
+    world.run(world.reading(seen=frozenset(files[5:])), areas=[Area(f"panda:course:{C}", AreaStatus.INCOMPLETE)])
+    assert world.state.deferred == deferred and all(world.exists(f) for f in files)
+
+
+def test_changing_candidates_are_checked_again_ds_r1_del12(world):
+    files = _eight_files(world)
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(files[5:])))
+    assert len(world.state.deferred[f"panda:course:{C}"]["candidates"]) == 5
+    areas = world.run(world.reading(seen=frozenset(files[:5])))  # A–E back, F–H missing (3 of 8 is < 50 %)
+    assert exit_code(areas) == 0 and all(not world.exists(f) for f in files[5:])
+    assert world.state.deferred == {}
+
+
+def test_partial_overlap_confirms_the_overlap_ds_r1_del12(world):
+    a = world.activity(1, "Folien")
+    files = [world.file(f"{a}/{n}.pdf") for n in "abcdef"]
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(files[3:])))  # A–C deferred (3 of 6)
+    areas = world.run(world.reading(seen=frozenset(files[:2])))  # C–F missing: C confirmed, D–F new (3 of 6)
+    assert exit_code(areas) == 2
+    assert not world.exists(files[2]) and all(world.exists(f) for f in files[3:])
+    assert world.state.deferred[f"panda:course:{C}"]["candidates"] == sorted(f"file:{f}" for f in files[3:])
+    assert world.state.deferred[f"panda:course:{C}"]["rule"] == "mass"
+
+
+def test_partial_runs_never_confirm_del12(world):
+    files = _eight_files(world)
+    world.baseline()
+    world.save()
+    world.run(world.reading(seen=frozenset(files[5:])))
+    before = snapshot(world.root, "data", "state")
+    world.run(world.reading(seen=frozenset(files[5:])), scope="partial")
+    assert snapshot(world.root, "data", "state") == before
+
+
+# DEL14: first run, lost state
+
+def test_first_run_deletes_nothing_and_sets_the_baseline_del14(world):
+    a = world.activity(1, "Folien")
+    gone = world.file(f"{a}/a.pdf")
+    world.save()
+    areas = world.run(world.reading(seen=frozenset()))
+    assert exit_code(areas) == 0 and world.exists(gone)
+    assert world.state.health[f"panda:course:{C}:files"] == 0 and world.state.deferred == {}
+    world.run(world.reading(seen=frozenset()))
+    assert not world.exists(gone)
+
+
+def test_lost_state_leaves_old_files_as_foreign_del14(world):
+    a = world.activity(1, "Folien")
+    old = world.file(f"{a}/a.pdf")
+    world.baseline()
+    world.state.files = []  # the state no longer knows the file
+    world.save()
+    world.run(world.reading(seen=frozenset(), activities=frozenset()))
+    assert world.exists(old) and "1" not in world.state.manifest["activities"]
+
+
+# DEL22: OSError
+
+def test_eacces_keeps_file_and_entry_and_the_rest_goes_del22(world, monkeypatch):
+    a = world.activity(1, "Folien")
+    files = [world.file(f"{a}/{n}.pdf") for n in "ab"]
+    world.baseline()
+    world.save()
+    with injected(monkeypatch, Injector(at=1, error=errno.EACCES, only={"unlink"})):
+        areas = world.run(world.reading(seen=frozenset()))
+    assert exit_code(areas) == 1
+    assert world.exists(files[0]) and not world.exists(files[1])
+    assert [f.local_path for f in world.state.files] == [files[0]]
+    (line,) = [z for z in world.lines() if z.get("step") == "delete"]
+    assert (line["level"], line["error"], line["ids"]) == ("error", "os_error", [C])
+    areas = world.run(world.reading(seen=frozenset()))
+    assert exit_code(areas) == 0 and not world.exists(files[0]) and world.state.files == []
+
+
+def test_eacces_inside_a_vanished_activity_keeps_its_entry_del22(world, monkeypatch):
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    world.baseline()
+    world.save()
+    with injected(monkeypatch, Injector(at=1, error=errno.EACCES, only={"unlink"})):
+        world.run(world.reading(activities=frozenset(), seen=frozenset()))
+    assert "1" in world.state.manifest["activities"] and world.exists(f"{a}/a.pdf")
+    world.run(world.reading(activities=frozenset(), seen=frozenset()))
+    assert "1" not in world.state.manifest["activities"] and not world.exists(a)
+
+
+# DEL24: secrets in foreign names
+
+def test_secret_in_a_foreign_name_reaches_no_output_del24(world, capsys):
+    from helpers.secret_scan import _hit, _variants
+
+    secret = secrets.token_hex(12)
+    world.register.remember(secret)
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    (world.root / a / f"notiz-{secret}.txt").write_text("x")
+    (world.root / a / f"ordner-{secret}").mkdir()
+    world.baseline()
+    world.save()
+    world.run(world.reading(activities=frozenset(), seen=frozenset()))
+    assert world.exists(f"{a}/notiz-{secret}.txt")
+    out = capsys.readouterr()
+    for text in (out.out, out.err, world.stderr.getvalue(), (world.root / "state/state.json").read_text(),
+                 *(p.read_text() for p in (world.root / "logs").glob("*.log"))):
+        assert not _hit(text.encode(), _variants(secret))
+
+
+# DEL1: a partial scope changes nothing at all
+
+def test_partial_scope_changes_neither_tree_nor_state_del1(world):
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    world.baseline()
+    world.save()
+    before = snapshot(world.root, "data", "state")
+    world.run(world.reading(seen=frozenset(), activities=frozenset()), scope="partial")
+    assert snapshot(world.root, "data", "state") == before
+
+
+# DEL1: only a full run deletes (the CLI with sources that report a due deletion)
+
+class _Fake:
+    needs_credentials = False
+
+    def __init__(self, name, world, **window):
+        self.name, self.world = name, world
+        self.readings = {}
+
+    def sync(self, environment):
+        if self.name != "panda":
+            return [Area(self.name, AreaStatus.COMPLETE)]
+        self.readings = {C: self.world.reading(activities=frozenset(), seen=frozenset())}
+        return [Area("panda:course-list", AreaStatus.COMPLETE), Area(f"panda:course:{C}", AreaStatus.COMPLETE),
+                Area(f"panda:announcements:{C}", AreaStatus.COMPLETE)]
+
+
+def _mtimes(root):
+    return {p: p.lstat().st_mtime_ns for p in (root / "data").rglob("*")}
+
+
+@pytest.mark.parametrize("arguments", [["--source", "panda"], ["--source", "panda", "--course", str(C)],
+                                       ["--source", "paul"]])
+def test_partial_runs_delete_nothing_and_a_full_run_deletes_del1(world, monkeypatch, arguments):
+    from upb_sync import cli
+
+    a = world.activity(1, "Folien")
+    world.file(f"{a}/a.pdf")
+    world.foreign(SEC)
+    world.baseline()
+    world.save()
+    (world.root / "config").mkdir()
+    monkeypatch.setenv("SYNC_ROOT", str(world.root))
+    for name in ("panda", "paul", "uni-web"):
+        monkeypatch.setitem(cli.SOURCES, name, lambda name=name, **window: _Fake(name, world, **window))
+    tree, mtimes = snapshot(world.root, "data"), _mtimes(world.root)
+    before = json.loads((world.root / "state/state.json").read_text())
+    assert cli.main(arguments) == 0
+    assert snapshot(world.root, "data") == tree and _mtimes(world.root) == mtimes
+    after = json.loads((world.root / "state/state.json").read_text())
+    assert [r["scope"] for r in after.pop("runs")] == ["partial"] and before.pop("runs") == []
+    assert after == before
+    assert cli.main([]) == 0
+    assert not world.exists(a) and json.loads((world.root / "state/state.json").read_text())["runs"][-1]["scope"] == "full"
+    _foreign_unchanged(world, SEC)
+
+
+# Full runs of the real PANDA source against the test server, then the deletion phase (DEL5, DEL9)
+
+def _full_run(course, root=None):
+    """`upb-sync` without selection for PANDA: every course, then the deletion phase as the CLI calls it."""
+    from upb_sync.sources.panda import PandaSource
+    from helpers.media_course import NOW as PANDA_NOW
+
+    u = course.environment(root)
+    source = PandaSource(now=PANDA_NOW)
+    areas = source.sync(u)
+    return deletion.run(u.storage, u.log, areas, Readings.of([source]), "full"), u
+
+
+def _course_areas_complete(areas):
+    bad = [(a.name, a.error) for a in areas if a.status is not AreaStatus.COMPLETE and a.name != "panda:encoding"]
+    assert not bad, bad
+
+
+@pytest.fixture
+def media_course(panda, net):
+    from helpers.media_course import MediaCourse
+
+    return MediaCourse(panda, net)
+
+
+def _resource_course(course, *, text=True, version=1):
+    from helpers.media_course import source
+
+    course.serve(source("x.pdf", version), f"%PDF Fassung {version}".encode() * 50)
+    course.redirects[9900301] = source("x.pdf", version)
+    if text:
+        course.texts[9900301] = "<p>Bitte lesen.</p>"
+    else:
+        course.texts.pop(9900301, None)
+    course.set([(9700301, "General", []), (9700302, "Teil", [(9900301, "Lecture 1", "resource"),
+                                                             (9900302, "Blatt", "page")])])
+    course.pages[9900302] = "<p>Seite</p>"
+
+
+def test_vanished_resource_goes_in_a_full_run_of_the_real_source_del5(media_course):
+    course = media_course
+    _resource_course(course)
+    areas, u = _full_run(course)
+    _course_areas_complete(areas)
+    state = status.load(u.storage)
+    folder = u.storage.root / state.manifest["activities"]["9900301"]["path"]
+    assert (folder / "x.pdf").is_file()
+    note = folder / "notiz.txt"
+    note.write_text("meins")
+    course.set([(9700301, "General", []), (9700302, "Teil", [(9900302, "Blatt", "page")])])
+    areas, u = _full_run(course)  # its only file goes from 1 to 0: H3 defers
+    assert exit_code(areas) == 2 and (folder / "x.pdf").is_file()
+    assert {a.name for a in areas if a.status is AreaStatus.DEFERRED} == {"panda:course:980013"}
+    areas, u = _full_run(course)  # the same state again: confirmed
+    _course_areas_complete(areas)
+    state = status.load(u.storage)
+    assert "9900301" not in state.manifest["activities"] and not (folder / "x.pdf").exists()
+    assert note.read_text() == "meins" and not (folder / "instructions.md").exists()
+    assert not any(f.local_path.startswith(folder.relative_to(u.storage.root).as_posix()) for f in state.files)
+
+
+@pytest.mark.parametrize("text", [True, False], ids=["folder", "fold"])
+def test_older_version_goes_and_the_new_one_takes_its_name_del9(media_course, text):
+    course = media_course
+    _resource_course(course)
+    areas, u = _full_run(course)  # first full run: baselines only
+    _course_areas_complete(areas)
+    root = u.storage.root
+    state = status.load(u.storage)
+    folder = root / state.manifest["activities"]["9900301"]["path"]
+    assert (folder / "x.pdf").read_bytes().startswith(b"%PDF Fassung 1")
+    _resource_course(course, text=text, version=2)
+    areas, u = _full_run(course)  # the new version beside the old one, the old one goes at the end of the run
+    _course_areas_complete(areas)
+    newer = [p for p in folder.iterdir() if p.name.startswith("x~")]
+    assert len(newer) == 1 and newer[0].read_bytes().startswith(b"%PDF Fassung 2")
+    assert not (folder / "x.pdf").exists()
+    inode = newer[0].stat().st_ino
+    start = len(course.file_requests())
+    areas, u = _full_run(course)  # the new version takes the name; nothing is loaded again
+    _course_areas_complete(areas)
+    state = status.load(u.storage)
+    entry = state.manifest["activities"]["9900301"]
+    if text:
+        assert (folder / "x.pdf").stat().st_ino == inode and not newer[0].exists()
+    else:
+        assert entry.get("file") is True and (root / entry["path"]).stat().st_ino == inode and not folder.exists()
+    assert all(r.endswith("x.pdf") for r in course.file_requests(start))  # at most a revalidation
+    assert [f for f in state.files if "~" in f.local_path] == []

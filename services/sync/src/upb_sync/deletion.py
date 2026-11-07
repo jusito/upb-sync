@@ -1,10 +1,33 @@
 """Deletion phase at the end of a full run (spec §5.6; plan deletion §3–§8; D280–D292).
 
-Only own content is deleted, only regular files (never through a symlink), folders only by `rmdir` when empty; nothing
-outside `data/` and `state/` of SYNC_ROOT is touched.
+Only own content is deleted (D281): a file with a state entry at its path, a path of a manifest entry, a generated file
+with a reserved adapter name in a folder the manifest holds, an event store and its copy in `data/`. Only regular files
+go (`Storage.delete_file`, never through a symlink), folders only by `rmdir` when empty
+(`Storage.remove_empty_folder`); `Storage.delete` (`rmtree`) is never called. Nothing is read, changed or deleted
+outside these paths; foreign content keeps its folder (`deletion_skipped`).
+
+Order (D290): deletions in `data/` and `state/events/` first, then one state save that forgets what went, then the raw
+files of dropped parts. A kill in between leaves entries on missing files: the next full run derives the same
+deletions again and a missing file counts as deleted.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import PurePosixPath
+
+from upb_sync_core import health
+from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.run import Area, AreaStatus
+from upb_sync_core.storage import manifest as manifest_schema
+from upb_sync_core.storage import state as status
+from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
+
+INSTRUCTIONS = "instructions.md"
+FEEDBACK = "feedback.md"
+MY_SUBMISSION = "my-submission"
+ONLINE_TEXT = "online-text.md"
+ANNOUNCEMENTS = "announcements"
 
 
 @dataclass(frozen=True)
@@ -20,3 +43,381 @@ class CourseReading:
     kept: frozenset[str]  # subtrees the run did not read on purpose: nothing below them is due
     announcements: frozenset[int] | None  # IDs of the completely read news forum, else None
     metrics: dict = field(default_factory=dict)  # sections, activities, files (plan §4.1)
+
+
+@dataclass
+class Readings:
+    """What the sources of a run read, collected by the CLI after every source has written."""
+
+    courses: dict[int, CourseReading] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, sources) -> "Readings":
+        readings = cls()
+        for source in sources:
+            readings.courses.update(getattr(source, "readings", {}))
+        return readings
+
+
+def _below(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder + "/")
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass
+class _Area:
+    """One area of the phase: its candidates, its verdict and what each candidate deletes."""
+
+    name: str
+    ids: list
+    source: str | None
+    metrics: dict
+    local: dict
+    candidates: dict  # key → callable that deletes it and returns True when everything of it went
+    mass_rule: str = "mass"
+    verdict: health.Verdict | None = None
+    rule_before: str | None = None  # the rule of the deferral this run confirms
+    failed: set = field(default_factory=set)
+    done: Counter = field(default_factory=Counter)
+
+
+class _Phase:
+    def __init__(self, storage, log, state, *, now: str):
+        self.storage, self.log, self.state, self.now = storage, log, state, now
+        self.root = storage.root
+        self.failures: set[str] = set()  # paths whose deletion raised an OSError: they and their holders stay
+        self.raw: set[str] = set()  # part keys whose raw files go after the state save
+        self.skipped: Counter = Counter()  # (ids, comparison) → count
+
+    # File operations: only regular files and empty folders below data/
+
+    def _error(self, rel, ids) -> None:
+        self.failures.add(rel)
+        self.log.event(level="error", step="delete", error=ErrorCode.OS_ERROR, ids=ids)
+
+    def remove_file(self, rel: str, ids) -> str:
+        """'gone' (deleted or missing), 'not_regular' (a symlink, folder or anything else stays) or 'failed'. A path
+        that failed once in this run is not tried again."""
+        if rel in self.failures:
+            return "failed"
+        try:
+            if self.storage.delete_file(self.root / rel):
+                return "gone"
+        except PathInvalid:  # a symlink on the way: never followed
+            pass
+        except OSError:
+            self._error(rel, ids)
+            return "failed"
+        self.skipped[(tuple(ids), "not_regular")] += 1
+        return "not_regular"
+
+    def remove_folder(self, rel: str, ids) -> bool:
+        """True when the folder is gone; a folder with anything in it stays."""
+        try:
+            return self.storage.remove_empty_folder(self.root / rel)
+        except PathInvalid:
+            return False
+        except OSError:
+            self._error(rel, ids)
+            return False
+
+    def exists(self, rel: str) -> bool:
+        try:
+            self.storage._parts(self.root / rel, ("data",))
+        except PathInvalid:
+            return True  # a symlink on the way: something foreign is there
+        return (self.root / rel).is_dir() or (self.root / rel).is_symlink() or (self.root / rel).exists()
+
+    def failed_below(self, rel: str) -> bool:
+        return any(_below(f, rel) for f in self.failures)
+
+    # State index
+
+    def targets(self) -> set[str]:
+        """Every file, part and recipient target of the state (plan §3.3, §3.6)."""
+        found = {f.local_path for f in self.state.files}
+        found |= {p["target"] for p in self.state.parts.values() if p.get("target")}
+        for job in self.state.encoding_jobs.values():
+            found |= {c["target"] for c in job["copies"]}
+        return found
+
+    def manifest_paths(self) -> set[str]:
+        return set(manifest_schema.paths(self.state.manifest))
+
+    def own_left(self, rel: str, *, besides: str | None = None) -> bool:
+        """Something own is still at or below `rel` (a target, another manifest path or a failed deletion)."""
+        if self.failed_below(rel):
+            return True
+        if any(_below(t, rel) for t in self.targets()):
+            return True
+        return any(_below(p, rel) and p != besides for p in self.manifest_paths())
+
+    def prune(self, rel: str, ids, stop: str) -> None:
+        """`rmdir` the folders between a deleted file and `stop` (exclusive), as long as they are empty and no
+        manifest path."""
+        held = self.manifest_paths()
+        folder = str(PurePosixPath(rel).parent)
+        while _below(folder, stop) and folder != stop and folder not in held:
+            if not self.remove_folder(folder, ids):
+                return
+            folder = str(PurePosixPath(folder).parent)
+
+    # Targets (plan §3.3, §3.6)
+
+    def drop_target(self, rel: str, ids, stop: str) -> bool:
+        """The file at a target and its entries; a recipient of an encoding job leaves the job, the first remaining
+        copy becomes the main target, a job without recipients goes with its input parts (raw files after the
+        save). True when the target is forgotten."""
+        if self.remove_file(rel, ids) == "failed":
+            return False
+        state = self.state
+        state.files = [f for f in state.files if f.local_path != rel]
+        inputs = {k for job in state.encoding_jobs.values() for k in job["inputs"]}
+        for key, part in list(state.parts.items()):
+            if part.get("target") == rel and key not in inputs:  # an unfinished download
+                del state.parts[key]
+                self.raw.add(key)
+        for key, job in list(state.encoding_jobs.items()):
+            job["copies"] = [c for c in job["copies"] if c["target"] != rel]
+            main = state.parts.get(job["inputs"][0], {}).get("target")
+            if main != rel:
+                continue
+            if job["copies"]:  # promotion (DS-R7): keys, inputs and source content stay
+                new = job["copies"].pop(0)
+                for k in job["inputs"]:
+                    if state.parts.get(k, {}).get("target") == rel:
+                        state.parts[k]["target"] = new["target"]
+                job["course"], job["cmid"] = new["course"], new["cmid"]
+            else:
+                del state.encoding_jobs[key]
+                for k in job["inputs"]:
+                    state.parts.pop(k, None)
+                    self.raw.add(k)
+        self.prune(rel, ids, stop)
+        return True
+
+    def drop_generated(self, rel: str, ids) -> bool:
+        return self.remove_file(rel, ids) != "failed"
+
+    # Saving
+
+    def save(self) -> None:
+        status.save(self.storage, self.state)
+        for key in sorted(self.raw):
+            if key not in self.state.parts and not any(key in j["inputs"] for j in self.state.encoding_jobs.values()):
+                try:
+                    self.storage.delete_part(self.root / "state" / "parts" / f"{key}.part")
+                except (OSError, PathInvalid):
+                    pass  # unreferenced: the cleanup at the next start removes it (plan known-bugs)
+
+
+# Course content (plan §3.3)
+
+def _course_areas(phase: _Phase, reading: CourseReading, course_path: str) -> list[_Area]:
+    state = phase.state
+    m = state.manifest
+    course = reading.course
+    ids = [course]
+    activities = {int(k): e for k, e in m["activities"].items() if e["course"] == course}
+    sections = {int(k): e for k, e in m["sections"].items() if e["course"] == course}
+    announcements = {int(k): e for k, e in m["announcements"].items() if e["course"] == course}
+    reviews = [e for e in m["reviews"].values() if e["course"] == course]
+    protected = set(reading.kept)
+    if reading.announcements is None:
+        protected.add(f"{course_path}/{ANNOUNCEMENTS}")
+    vanished = {cmid: e for cmid, e in activities.items() if cmid not in reading.activities}
+    d40 = {}
+    for cmid, entry in vanished.items():
+        keep = {p for r in reviews if r["cmid"] == cmid for p in (r["path"], r["path"].removesuffix(".md"))}
+        if not entry.get("file") and (phase.root / entry["path"] / FEEDBACK).is_file():
+            keep.add(f"{entry['path']}/{FEEDBACK}")
+        if keep:
+            d40[cmid] = keep
+            protected |= keep
+    gone_news = {} if reading.announcements is None else {
+        i: e for i, e in announcements.items() if i not in reading.announcements}
+    protected |= {e["path"].removesuffix(".md") for e in gone_news.values()}  # attachments go with their post
+    targets = sorted(t for t in phase.targets() if _below(t, course_path))
+    files = [t for t in targets if t not in reading.seen and not any(_below(t, p) for p in protected)]
+
+    def file(rel):
+        return lambda: phase.drop_target(rel, ids, course_path)
+
+    def activity(cmid, entry):
+        def run():  # after the files: its targets are file candidates of the same area
+            path, keep = entry["path"], d40.get(cmid, set())
+            if entry.get("file"):
+                if not phase.failed_below(path) and path not in phase.targets():
+                    phase.drop_generated(path, ids)
+            else:
+                phase.drop_generated(f"{path}/{INSTRUCTIONS}", ids)
+                phase.drop_generated(f"{path}/{MY_SUBMISSION}/{ONLINE_TEXT}", ids)
+                phase.remove_folder(f"{path}/{MY_SUBMISSION}", ids)
+            if keep:  # D283: the entry and the D40 content stay until the course is deleted
+                return not phase.failed_below(path)
+            if not entry.get("file"):
+                phase.remove_folder(path, ids)
+            if phase.own_left(path, besides=path):
+                return False
+            if phase.exists(path):
+                phase.skipped[(tuple(ids), "foreign_content")] += 1
+            del m["activities"][str(cmid)]
+            return True
+        return run
+
+    def section(sid, entry):
+        def run():
+            path = entry["path"]
+            phase.remove_folder(path, ids)
+            if phase.own_left(path, besides=path):
+                return False
+            if phase.exists(path):
+                phase.skipped[(tuple(ids), "foreign_content")] += 1
+            del m["sections"][str(sid)]
+            return True
+        return run
+
+    def announcement(i, entry):
+        def run():
+            md, stem = entry["path"], entry["path"].removesuffix(".md")
+            for t in sorted(t for t in phase.targets() if _below(t, stem)):
+                phase.drop_target(t, ids, stem)
+            phase.drop_generated(md, ids)
+            phase.remove_folder(stem, ids)
+            if phase.own_left(stem) or phase.failed_below(md):
+                return False
+            if phase.exists(stem):
+                phase.skipped[(tuple(ids), "foreign_content")] += 1
+            del m["announcements"][str(i)]
+            phase.remove_folder(f"{course_path}/{ANNOUNCEMENTS}", ids)
+            return True
+        return run
+
+    candidates = {f"file:{t}": file(t) for t in files}
+    candidates.update({f"activity:{cmid}": activity(cmid, e) for cmid, e in vanished.items()})
+    # deepest sections last in the order of execution: a subsection before its parent
+    for sid, e in sorted(sections.items(), key=lambda item: -item[1]["path"].count("/")):
+        if sid not in reading.sections:
+            candidates[f"section:{sid}"] = section(sid, e)
+    course_area = _Area(f"panda:course:{course}", ids, "panda", dict(reading.metrics),
+                        {"file": len(targets), "activity": len(activities), "section": len(sections)}, candidates)
+    result = [course_area]
+    if reading.announcements is not None:
+        result.append(_Area(f"panda:announcements:{course}", ids, "panda",
+                            {"announcements": len(reading.announcements)}, {"announcement": len(announcements)},
+                            {f"announcement:{i}": announcement(i, e) for i, e in gone_news.items()}))
+    return result
+
+
+# Decision, execution and logs
+
+_ORDER = {"announcement": 0, "file": 1, "activity": 2, "section": 3, "event": 4, "course": 5, "semester": 6}
+
+
+def _decide(phase: _Phase, area: _Area, scope: str) -> None:
+    prefix = area.name + ":"
+    baseline = {k[len(prefix):]: v for k, v in phase.state.health.items() if k.startswith(prefix)}
+    before = phase.state.deferred.get(area.name, {}).get("candidates", [])
+    area.verdict = health.decide(area.name, baseline or None, area.metrics, area.local, set(area.candidates),
+                                 set(before), scope, mass_rule=area.mass_rule)
+
+
+def _execute(phase: _Phase, area: _Area) -> None:
+    position = {key: n for n, key in enumerate(area.candidates)}
+    for key in sorted(area.verdict.execute, key=lambda k: (_ORDER[health.kind(k)], position[k])):
+        if area.candidates[key]():
+            area.done[health.kind(key)] += 1
+        else:
+            area.failed.add(key)
+
+
+def _remember(phase: _Phase, area: _Area) -> bool:
+    """Deferred candidates and baseline of a decided area; True when it stays deferred."""
+    v, state = area.verdict, phase.state
+    before = state.deferred.get(area.name)
+    remaining = set(v.defer) | (set(v.confirmed) & area.failed)
+    if remaining:
+        rule = v.rule if v.defer else before["rule"]
+        since = before["since"] if before else phase.now
+        state.deferred[area.name] = {"since": since, "rule": rule, "candidates": sorted(remaining)}
+    else:
+        state.deferred.pop(area.name, None)
+    if v.set_baseline and not remaining and not area.failed:
+        prefix = area.name + ":"
+        for key in [k for k in state.health if k.startswith(prefix)]:
+            del state.health[key]
+        state.health.update({prefix + metric: value for metric, value in area.metrics.items()})
+    return bool(v.defer)
+
+
+def _log(phase: _Phase, area: _Area) -> None:
+    v, log = area.verdict, phase.log
+    for kind, count in sorted(area.done.items()):
+        log.event(step="deleted", source=area.source, ids=area.ids, comparison=kind, count=count)
+    if v.confirmed - area.failed:
+        log.event(step="deletion_confirmed", source=area.source, ids=area.ids, comparison=area.rule_before,
+                  count=len(v.confirmed - area.failed))
+    if v.defer:
+        log.event(level="warning", step="deletion_deferred", error=ErrorCode.DELETION_DEFERRED, source=area.source,
+                  ids=area.ids, comparison=v.rule, metric=_metric(v.metric), value=v.value, count=len(v.defer))
+
+
+def _metric(name: str | None) -> str | None:
+    """A log identifier: `panda-ics:events` → `panda_ics_events`."""
+    return None if name is None else "".join(c if c.isalnum() else "_" for c in name)
+
+
+def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now: str | None = None) -> list[Area]:
+    """The deletion phase (plan §3.1): returns the areas with deferred and failed ones changed. A partial run
+    changes nothing."""
+    if scope != health.FULL:
+        return areas
+    status_of = {a.name: a.status for a in areas}
+    try:
+        state = status.load(storage)
+    except (OSError, ValueError):
+        log.event(level="error", step="delete", error=ErrorCode.STORAGE_WRITE_ERROR)
+        return [*areas, Area("deletion", AreaStatus.INCOMPLETE, ErrorCode.STORAGE_WRITE_ERROR)]
+    phase = _Phase(storage, log, state, now=now or _now())
+    decided: list[_Area] = []
+    for course, reading in sorted(readings.courses.items()):
+        entry = state.manifest["courses"].get(str(course))
+        if entry is None:
+            continue
+        for area in _course_areas(phase, reading, entry["path"]):
+            if status_of.get(area.name) is AreaStatus.COMPLETE:
+                decided.append(area)
+    for area in decided:
+        _decide(phase, area, scope)
+        area.rule_before = state.deferred.get(area.name, {}).get("rule")
+    for area in decided:
+        _execute(phase, area)
+    deferred, failed = set(), set()
+    for area in decided:
+        if _remember(phase, area):
+            deferred.add(area.name)
+        if area.failed:
+            failed.add(area.name)
+    try:
+        phase.save()
+    except (OSError, ValueError, PathInvalid, SecretInOutput):
+        log.event(level="error", step="delete", error=ErrorCode.STORAGE_WRITE_ERROR)
+        return [*areas, Area("deletion", AreaStatus.INCOMPLETE, ErrorCode.STORAGE_WRITE_ERROR)]
+    for area in decided:
+        _log(phase, area)
+    for (ids, comparison), count in sorted(phase.skipped.items()):
+        log.event(step="deletion_skipped", ids=list(ids), comparison=comparison, count=count)
+    result = []
+    for a in areas:
+        if a.name in failed:
+            a = Area(a.name, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR)
+        elif a.name in deferred and a.status is AreaStatus.COMPLETE:
+            a = Area(a.name, AreaStatus.DEFERRED, ErrorCode.DELETION_DEFERRED)
+        result.append(a)
+    known = {a.name for a in areas}
+    result += [Area(n, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR) for n in sorted(failed - known)]
+    result += [Area(n, AreaStatus.DEFERRED, ErrorCode.DELETION_DEFERRED) for n in sorted(deferred - known - failed)]
+    return result

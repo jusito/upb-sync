@@ -26,6 +26,7 @@ from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.secret.credentials import DEFAULT_PATH, CredentialsMissing
 from upb_sync_core.secret.credentials import load as load_credentials
 from upb_sync_core import run
+from upb_sync import deletion
 from upb_sync_core.run import EXIT_USAGE, EXIT_ERROR, Area, AreaStatus, RunAborted, exit_code
 from upb_sync_core.net.client import PolicyClient
 from upb_sync_core.net.context import Context, request_failure_rate_exceeded
@@ -292,10 +293,14 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
 
     if context.aborted is not None:  # D35, N-18: an abort always means exit 1
         log.event(level="error", error=context.aborted)
-    code = exit_code(areas, error=context.aborted is not None)
-    _ignore_signals()  # end section: record and run_end are always written completely (plan §4.6)
+    # Deletion phase and end section (plan deletion §3.1, D280): signals are ignored from here on, so the deletions,
+    # the state save, the record and run_end are always complete; a signal before ended the run without deleting.
+    _ignore_signals()
     # Plan calendar-sync §7 (D117): only a run without source and course selection reads everything.
     scope = "partial" if arguments.source or arguments.course is not None else "full"
+    if context.aborted is None:
+        areas[:] = deletion.run(storage, log, areas, deletion.Readings.of(sources), scope)
+    code = exit_code(areas, error=context.aborted is not None)
     state.record_run(storage, exit_code=code, scope=scope)
     log.event(step="run_end", metric="exit_code", value=code, count=len(areas))
     return code
