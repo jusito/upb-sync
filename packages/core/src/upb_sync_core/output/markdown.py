@@ -54,14 +54,14 @@ def markdown(html, register, local=None):
             if tag == 'iframe' and host in ('panda.uni-paderborn.de', 'panda.upb.de') and path == '/h5p/embed.php':
                 return H5P
             url = destination(url)
-            alt = links.replace_links(node.get('alt', ''), register)
+            caption = links.replace_links(node.get('alt', ''), register)
             if isinstance(url, links.HostOnly):  # D232: label or alt text and the bare host, no link
-                label = text.strip() if tag == 'a' else alt.strip()
+                label = text.strip() if tag == 'a' else caption.strip()
                 return f'{label} ({url})' if label else str(url)
             if tag == 'a' and host == 'videos.uni-paderborn.de' and path != '/media/embed':
                 # without a label the link disappears like every removed link (RD16)
                 return f'{text.strip()} {VIMP_ONLINE}' if text.strip() else ''
-            label = text.strip() if tag == 'a' else (alt if 'alt' in node.attrs else '' if url == links.REMOVED else
+            label = text.strip() if tag == 'a' else (caption if 'alt' in node.attrs else '' if url == links.REMOVED else
                                                      'Bild' if tag == 'img' else 'Video')
             if url == links.REMOVED:
                 return label  # the label without the link; without a label the link disappears (§6.1)

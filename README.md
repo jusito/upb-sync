@@ -634,6 +634,47 @@ spielt `state/` und `data/` **gemeinsam** aus derselben Sicherung zurück. Nie n
 teilweise umbenanntes `data/` zurückspielen: Der alte State fände seine Ordner nicht mehr, und der nächste
 Lauf legte Ordner und Dateien doppelt an. Einen alten Abgabe-Wurzelordner liest die Umstellung nicht (D154).
 
+### Abdeckung: was gespiegelt wird und was nicht
+
+Stand des Pakets moodle-coverage (D230–D245, Plan [moodle-coverage](docs/plans/moodle-coverage.md)); die
+Ausformungen außer D230–D233 sind provisorisch.
+
+- **Gelesen:** Datei (`resource`) und Link (`url`) immer mit `redirect=1`, also bei jeder Anzeige direkt die Datei bzw.
+  nur das Ziel (D241); Ordner, Textseite, ViMP, Aufgabe (mit A1), Buch über die Druckansicht (nur die Kapitel, D243),
+  Test-Reviews, das Nachrichtenforum und Labels. Kursseiten jedes Formats; fehlen sichtbare Aktivitäten auf der
+  Kursseite (Layout „ein Abschnitt pro Seite“), lädt der Lauf je betroffenem Abschnitt einmal dessen Abschnittsseite
+  (D240). Leitet die Kursseite auf eine Aktivität des Kurses um (Format „Einzelaktivität“), gibt es keine
+  Kursseitentexte.
+- **Eingeschränkte Aktivitäten** („ausgegraut“, D235) erhalten keinen Ordner und keinen Request, nur eine Zeile
+  `- <Name> (gesperrt): <Verfügbarkeitstext>` unter ihrem Abschnitt in der Kurs-`instructions.md`. Wird sie
+  freigeschaltet, entsteht ihr Ordner an ihrer festen Position.
+- **Ohne eigene Seite** (z. B. Ordner „auf Kursseite anzeigen“, D236): kein Request; Text und Dateien kommen von der
+  Kursseite, der Dateibaum steht nicht in der Beschreibung.
+- **Nicht gespiegelt** (D230, D233, D244): Foren außer dem Nachrichtenforum, Wiki, H5P, Glossar, Datenbank, Lektion,
+  SCORM, externe Tools, BigBlueButton, Abstimmung, Feedback, Workshop und unbekannte Module. Keine Requests; ihre
+  `instructions.md` trägt den Abschnitt „Hinweis“ mit „<Art>: nicht gespiegelt (nur in PANDA).“, das Log eine Zeile
+  `step=activity_unsupported`. Nie abgerufen werden u. a. `mod/wiki/*`, `mod/lesson/*`, `mod/scorm/*`, `mod/lti/*`
+  und `h5p/embed.php`.
+- **Eingebettet:** ViMP-Iframes aus Kurs- und Abschnittsseite, Textseiten, Büchern und Ankündigungen werden geladen
+  (Quell-ID `vimp/k<16 Hex>` aus dem Schlüssel, der Schlüssel selbst nie gespeichert, D237); ein Link auf eine
+  ViMP-Seite bleibt „<Beschriftung> (ViMP-Video, nur online)“. YouTube auch als `youtube-nocookie.com/embed/<id>` und
+  `youtube.com/shorts/<id>`, immer über `watch?v=<id>` (D231); Vimeo und andere Dienste bleiben Links. Audio wird als
+  Datei mit eigenem Namen geladen, nicht kodiert (D239). H5P im Text erscheint als „[H5P-Inhalt – nur in PANDA]“
+  (D242). Dateien aus `mod_<x>/intro` und `mod_book/chapter` werden geladen; Dateilinks anderer Komponenten
+  bleiben Links und werden je Kurs gezählt (`metric=file_links_not_loaded`, D238).
+- **Uni-Links (D232, Option A):** Ein Link auf `www.uni-paderborn.de`, `uni-paderborn.de`, `www.upb.de` oder `upb.de`
+  bleibt als Beschriftung mit bloßem Host stehen, z. B. „Vorlesungsverzeichnis (www.uni-paderborn.de)“, ohne Pfad,
+  Query und Fragment; das gilt auch für Titel und Namen in Pfaden. Jeder andere Uni-Host außer PANDA bleibt
+  „[Link entfernt]“.
+- **Robustheit (D234):** Ein Element, das der Lauf nicht erkennt (Aktivitätsseite, Buch, Abschnittsseite, Text der
+  Kursseite, Datumszeilen, eingebettetes Medium, Ankündigungsforum), überspringt nur sich selbst: Log `warning`
+  `step=element_skipped` mit `comparison=<Klasse>` und `error=<Ursache>`, der Kurs wird mit allem anderen geschrieben,
+  sein Bereich ist unvollständig (Exit 1). Der bisherige Stand des Elements bleibt: eine Aktivität behält ihre
+  Beschreibung und Form, die Kurs-`instructions.md` bleibt, wenn ein Teil der Kurs- oder Abschnittsseite fehlt, die
+  Ankündigungen bleiben, wenn das Forum unbekannt ist. Den ganzen Kurs lassen weiter scheitern: ungültiges
+  `get_state`, eine nicht erkannte Kursseite, ein `#module-<id>`, das `get_state` nicht kennt, Secrets (auch ein nicht
+  merkbarer ViMP-Schlüssel) und nicht bildbare Pfade.
+
 ### Test-Reviews und eigene Abgaben
 
 **Test-Reviews (D140–D143, D155, D156):** Für jeden Test fragt der Lauf die IDs der eigenen Versuche aus
