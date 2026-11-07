@@ -62,10 +62,13 @@ Abnahmekriterien der Spec-Phase:
   provisorisch; Statusnotizen an D106, D149, D289, D293, D308. Neue Vertragsänderung request-policy §2.7 (Nachtrag
   Aufgabenliste, reviewpflichtig).
 - **Fragen an den Nutzer:** F-CC1 (PUTs unabhängig von der Bestätigung), F-CC2 (ganze Kurse markieren), F-CC3
-  (Schreibweise `CANCELED`), F-CC4 (alte, nie abgegebene Aufgaben), D316 (Beginn A/B/C); Plan §14.
+  (Schreibweise `CANCELED`), F-CC4 (alte, nie abgegebene Aufgaben), D316 (Beginn A/B/C); alle provisorisch mit der
+  Empfehlung, Nutzer gefragt 2026-11-07 (Tabelle „Offene Fragen“ in decisions.md, Plan §14).
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher ebenso); `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py` 26 passed; `tests/test_architecture.py`,
   `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed.
+- **Integration:** `main` eb381fc (small-follow-ups, D309) per `git merge --no-ff main` in den Branch; Konflikt am
+  Ende der Entscheidungstabelle gelöst (D308 mit Statusnotiz, D309 aus `main`, danach D310–D324).
 - **Review-Runden:** Runde 1 ausstehend.
 - **Nutzerentscheidungen nach dem Review:** ausstehend.

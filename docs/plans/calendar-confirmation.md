@@ -473,14 +473,15 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 ## 14. Annahmen und offene Fragen
 
 - Entschieden (Nutzer 2026-11-07): D310–D315.
-- Provisorisch, Nutzer gefragt: D316 (Beginn, Entwurf A+B).
-- Provisorisch (Annahme des Root, nachträglich zu bestätigen): D317–D324.
-- **F-CC1** (Grundsatz): Sollen Änderungen und neue Termine eines nicht bestätigten Bestands sofort in den Kalender
-  (D320, empfohlen) oder erst nach seiner Bestätigung (Vorschlag des Root „bleibt unverändert“)?
-- **F-CC2** (nachrangig): Markierung auch für alle Termine und Aufgaben eines Kurses oder Semesterteils, dessen
-  Löschung zurückgestellt ist (D319, empfohlen ja)?
-- **F-CC3** (Schreibweise): Beschreibungszeile `CANCELED` wie vom Nutzer geschrieben; der RFC-Wert ist `CANCELLED`.
-  Empfehlung: wie geschrieben lassen (D312).
-- **F-CC4** (nachrangig): Aufgaben auch für längst vergangene, nie abgegebene Aktivitäten (empfohlen ja, spiegeln;
-  sie entfallen mit dem Kurs) oder erst ab einem Stichtag?
-- **Beginn (D316):** A, A+B (Entwurf, empfohlen) oder A+C; Nutzer gefragt über den Root.
+- Provisorisch — Annahme des Root, nachträglich zu bestätigen: D317, D318, D321, D323, D324.
+- Provisorisch mit Empfehlung, Nutzer gefragt 2026-11-07 (Tabelle „Offene Fragen“ in decisions.md):
+  - **Beginn (D316):** A, A+B oder A+C; Empfehlung und Entwurf A+B.
+  - **F-CC1:** Änderungen und neue Termine eines nicht bestätigten Bestands sofort (D320, Empfehlung) oder erst nach
+    seiner Bestätigung (Vorschlag des Root „bleibt unverändert“)?
+  - **F-CC2:** Markierung auch für alle Termine und Aufgaben eines Kurses oder Semesterteils, dessen Löschung
+    zurückgestellt ist (D319, Empfehlung ja)?
+  - **F-CC3:** Beschreibungszeile `CANCELED` wie vom Nutzer geschrieben; der RFC-Wert ist `CANCELLED` (D312,
+    Empfehlung: so lassen).
+  - **F-CC4:** Aufgaben auch für längst vergangene, nie abgegebene Aktivitäten (D322, Empfehlung ja, spiegeln; sie
+    entfallen mit dem Kurs) oder erst ab einem Stichtag?
+- Ändert eine Antwort die Empfehlung, passt der Root Plan und Spec vor Schritt 1 an (für D316 nur §6.5 und CC22).
