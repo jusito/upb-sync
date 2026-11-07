@@ -636,8 +636,8 @@ Lauf legte Ordner und Dateien doppelt an. Einen alten Abgabe-Wurzelordner liest 
 
 ### Abdeckung: was gespiegelt wird und was nicht
 
-Stand des Pakets moodle-coverage (D230–D245, Plan [moodle-coverage](docs/plans/moodle-coverage.md)); die
-Ausformungen außer D230–D233 sind provisorisch.
+Stand des Pakets moodle-coverage (D230–D245, D250–D255, Plan [moodle-coverage](docs/plans/moodle-coverage.md));
+alle Ausformungen hat der Nutzer am 2026-11-07 entschieden.
 
 - **Gelesen:** Datei (`resource`) und Link (`url`) immer mit `redirect=1`, also bei jeder Anzeige direkt die Datei bzw.
   nur das Ziel (D241); Ordner, Textseite, ViMP, Aufgabe (mit A1), Buch über die Druckansicht (nur die Kapitel, D243),

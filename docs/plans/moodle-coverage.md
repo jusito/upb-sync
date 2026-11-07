@@ -409,14 +409,12 @@ steht in `tests/fixtures/panda/herkunft.json` mit `"synthetisch": true` und `"qu
 
 ## 15. Root-Annahmen und offene Fragen
 
-Nutzer (2026-11-07): „Deine Vorschläge passen so.“ Damit entschieden: D232 mit Ausformung A (Beschriftung und
-bloßer Host; Frage 13 beantwortet), D234 (Übersprung nur des Elements, Exit 1), D235 (eingeschränkte Aktivität als eine
-Zeile), D237 (ViMP in Texten, ViMP-Links nur als Beschriftung), D243 (Bücher über die Druckansicht), die
-Umsetzungsentscheidungen D250–D255 (D255 mit der Ausnahme für Ordner mit Dateibaum auf der Kursseite) sowie aus
-operator-config D216 („KW 12“, „Lab1“ ohne eigene Nummerierung) und D217 (Abflachen nur für `resource`, eine ältere
-Fassung im Ordner verhindert das Abflachen bis AP G). Weiter provisorisch nach der Regel des Nutzers vom 2026-11-04
-(Zitat bei D142), mit Optionen in `decisions.md`: die Ausformungen von D230 und D231 sowie D236, D238–D242, D244 und
-D245. Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 (Druckwerkzeug).
+Nutzer (2026-11-07): „Deine Vorschläge passen so.“ Das gilt für alle Vorschläge dieses Pakets: D230–D245 mit allen
+Ausformungen (D232 mit Ausformung A, Frage 13 beantwortet; D245 bleibt einem späteren Paket überlassen, D254) und die
+Umsetzungsentscheidungen D250–D255 (D255 mit der Ausnahme für Ordner mit Dateibaum auf der Kursseite) sind entschieden,
+ebenso aus operator-config D216 („KW 12“, „Lab1“ ohne eigene Nummerierung) und D217 (Abflachen nur für `resource`, eine
+ältere Fassung im Ordner verhindert das Abflachen bis AP G). Keine Ausformung dieses Pakets ist mehr provisorisch.
+Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 (Druckwerkzeug).
 
 ## Abschluss
 
@@ -470,7 +468,7 @@ D245. Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter)
   statt Fehler; `resource`/`url`-Seiten mit 200 sind unbekannt (MC15). Test-Szenarien ergänzen `url` in `get_state`
   (`with_view_urls`), weil die geschwärzten Samples und älteren Szenarien es nicht hatten; `coverage_course` sendet
   `state_abdeckung.json` unverändert.
-- **Abweichungen und Ausformungen (D250–D254, provisorisch — Annahme des Root, nachträglich zu bestätigen):**
+- **Abweichungen und Ausformungen (D250–D254; entschieden, Nutzer 2026-11-07: „Deine Vorschläge passen so.“):**
   - D250: Eine schließende Klammer am URL-Ende wird auch abgetrennt, wenn die URL weniger öffnende als schließende
     enthält (sonst gingen PANDA-Links in „(siehe URL)“ verloren).
   - D251: ViMP-Link ohne Beschriftung entfällt (RD16); Verfügbarkeitstext nur in voller Fassung (`.collapsed-content`
