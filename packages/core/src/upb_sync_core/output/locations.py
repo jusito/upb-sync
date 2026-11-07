@@ -73,6 +73,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.deletion:exists',
     'upb_sync.deletion:failed_below',
     'upb_sync.deletion:file',
+    'upb_sync.deletion:forget',
     'upb_sync.deletion:manifest_paths',
     'upb_sync.deletion:of',
     'upb_sync.deletion:own_left',
