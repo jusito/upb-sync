@@ -623,3 +623,28 @@ def test_kill_while_a_long_resource_unfolds_oc24(panda, net, monkeypatch, tmp_pa
     course = _long(panda, net, text=False)
     kinds, failures = run_kill_matrix(course, tmp_path, monkeypatch, _add_text(course))
     assert failures == [], (len(kinds), failures)
+
+
+@pytest.mark.parametrize('move', ['section renamed', 'subsection moved'])
+def test_kill_while_folding_and_the_section_moves_ocr_r1(panda, net, monkeypatch, tmp_path, move):
+    """Code review round 1, OCR-R1: fold and a section or subsection move in the same run, kill at every point."""
+    course = MediaCourse(panda, net)
+    course.serve(source('lecture1.pdf'), b'%PDF Vorlesung' * 40)
+    course.redirects[9900301] = source('lecture1.pdf')
+    course.texts[9900301] = '<p>Bitte lesen.</p>'
+    resource = [(9900301, 'Lecture 1', 'resource')]
+    if move == 'section renamed':
+        course.set([(9700301, 'General', []), (9700302, 'Teil', resource)])
+    else:
+        course.set([(9700301, 'General', []), (9700302, 'Teil', []), (9700303, 'Zwei', []),
+                    (9700304, 'Unter', resource, 9700302)])
+
+    def change():
+        del course.texts[9900301]
+        if move == 'section renamed':
+            course.set([(9700301, 'General', []), (9700302, 'Kapitel', resource)])
+        else:
+            course.set([(9700301, 'General', []), (9700302, 'Teil', []), (9700303, 'Zwei', []),
+                        (9700304, 'Unter', resource, 9700303)])
+    kinds, failures = run_kill_matrix(course, tmp_path, monkeypatch, change)
+    assert 'rename' in kinds and failures == [], (move, len(kinds), failures)

@@ -663,4 +663,29 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
   Export; L-OC5 „Machine Learning for Biometrics“ als Zusatzkurs → `L1`, `L2`, `L3` ohne `NN `, sofern alle zählenden
   Elemente nummeriert sind; L-OC6 eine Folie ohne Kurstext liegt als `NN <aktivität>.pdf` im Abschnittsordner, beim
   Wechsel ohne erneuten Download.
-- **Review-Runden:** ausstehend (unabhängiges Codereview nach D71).
+- **Integration:** `main` (`3899c32`: moodle-coverage-spec, scheduler-spec, nur Doku) in `ed65de4` integriert; Konflikt nur
+  in der Statuszeile von `docs/spec.md` (beide Deltas von `main` bleiben, dazu der Umsetzungsvermerk); keine kollidierenden
+  D-Nummern; volle Suite 4022 passed.
+- **Review-Runden:**
+  - Runde 1 (frischer Claude-Reviewer nach D71, weil Codex bis 2026-11-07 08:20 im Nutzungslimit war, Probe des Root
+    2026-11-07 06:48; Proben unter `/tmp/ocr-review/probe/`): nicht freigabefähig, 1 high, 1 medium, 2 low. Eingearbeitet,
+    je Test zuerst:
+    - OCR-R1 (high) `_changes` hielt Datei und alten Ordner einer einklappenden Aktivität als absolute Pfade von vor
+      den Abschnittsverschiebungen; zog im selben Lauf ihr Abschnitt oder Unterabschnitt um, verschob Schritt 2 nichts,
+      die Datei wurde neu geladen und der alte Ordner blieb. Jetzt sucht die Platzierung Datei und alten Ordner je Gruppe
+      im aktuellen State (`_own_file`), auch für `leaving` und `leave_folders`. Rot: 2 failed
+      (`test_fold_while_its_section_moves_ocr_r1`, Abschnitt umbenannt, Unterabschnitt verschoben); grün. Neue
+      Kill-Matrizen (je 42 Punkte) fanden dazu: Nach einem Kill vor Schritt 2, aber nach der Abschnittsverschiebung band
+      `recover_placement` die Aktivität an die Datei im alten Ordner; jetzt nur, wenn die Datei ihren Ordner verlassen
+      hat. Rot: 2 failed (Punkt 8); grün.
+    - OCR-R2 (medium) `taken` war nach dem aktuellen Ordner geschlüsselt, `paths_for` sucht nach dem Wunschordner; und
+      `_current` übernahm eine Datei am Wunschpfad, die `state.files` einer anderen Quelle zuordnet. Jetzt `taken` nach
+      dem Wunschordner (über die Abschnittsverschiebungen) und keine Übernahme einer Datei einer anderen Quelle. Rot:
+      1 failed (`test_file_of_another_source_at_the_flat_name_ocr_r2[True]`; ohne Umbenennung schon grün); grün.
+    - OCR-R3 (low) Schritt 2 verschob die Datei vor der Kollisionsprüfung; eine fremde Datei am flachen Namen ließ jeden
+      Lauf mit Exit 1 enden und die Datei unter dem Temp-Namen. Jetzt prüft `flatten` den flachen Namen im heutigen
+      Ordner; liegt dort etwas, das der State niemandem zuordnet, bleibt die Aktivität ein Ordner
+      (`flatten_deferred`). Rot: 1 failed; grün.
+    - OCR-R4 (low) Rotation ohne Toleranz für eine Datei, die ein zweiter Prozess desselben Dienstes gerade entfernt;
+      der Spiegel ging aus. Jetzt wird `FileNotFoundError` je Eintrag übergangen. Rot: 1 failed; grün.
+  - Runde 2: ausstehend.

@@ -1928,3 +1928,108 @@ def test_skipped_activity_keeps_its_form_moodle_coverage(panda, net):
     finally:
         panda_module.flatten = original
     del skipped
+
+
+# Code review round 1 (OCR-R1 to OCR-R3): folding while its section moves, a file of another source at the flat
+# name, a foreign file at the flat name.
+
+def _data_files(root):
+    return sorted(p.relative_to(root / 'data').as_posix() for p in (root / 'data').rglob('*') if p.is_file())
+
+
+@pytest.mark.parametrize('move', ['section renamed', 'subsection moved'])
+def test_fold_while_its_section_moves_ocr_r1(panda, net, move):
+    """OCR-R1: the fold finds its file and its old folder where the section move put them; no new download."""
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    course.serve(source('lecture1.pdf'), b'%PDF Vorlesung 1' * 50)
+    course.redirects[9900301] = source('lecture1.pdf')
+    course.texts[9900301] = '<p>Bitte lesen.</p>'
+    resource = [(9900301, 'Lecture 1', 'resource')]
+    if move == 'section renamed':
+        course.set([(9700301, 'General', []), (9700302, 'Teil', resource)])
+    else:
+        course.set([(9700301, 'General', []), (9700302, 'Teil', []), (9700303, 'Zwei', []),
+                    (9700304, 'Unter', resource, 9700302)])
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    folder = _activity(course)['path']
+    inode = (root / folder / 'lecture1.pdf').stat().st_ino
+    del course.texts[9900301]
+    if move == 'section renamed':
+        course.set([(9700301, 'General', []), (9700302, 'Kapitel', resource)])
+    else:
+        course.set([(9700301, 'General', []), (9700302, 'Teil', []), (9700303, 'Zwei', []),
+                    (9700304, 'Unter', resource, 9700303)])
+    assert exit_code(course.run()) == 0
+    entry = _activity(course)
+    flat = root / entry['path']
+    assert entry['file'] is True and flat.stat().st_ino == inode  # moved, not downloaded again
+    assert ('/02 Kapitel/' if move == 'section renamed' else '/03 Zwei/') in entry['path']
+    assert [f for f in _data_files(root) if 'Lecture 1' in f] == [flat.relative_to(root / 'data').as_posix()]
+    assert not [p for p in (root / 'data').rglob('*Lecture 1') if p.is_dir()]  # the old folder is gone
+    assert [f.local_path for f in load(course.u.storage).files] == [entry['path']]
+    assert not list(root.rglob('.tmp-*')) and not (root / 'state/placement.json').exists()
+
+
+SECTION_FILE = '/pluginfile.php/960013/course/section/9700302/01%20Lecture%201.pdf'
+
+
+@pytest.mark.parametrize('rename', [False, True])
+def test_file_of_another_source_at_the_flat_name_ocr_r2(panda, net, rename):
+    """OCR-R2: a section file `01 Lecture 1.pdf` beside the folder `01 Lecture 1/`; the fold never takes it, also
+    when the section is renamed in the same run."""
+    from helpers.media_course import MediaCourse, source
+    course = MediaCourse(panda, net)
+    original = course._course
+
+    def with_section_file(request):
+        reply = original(request)
+        reply.body = reply.body.replace(
+            b'<li class="section" data-id="9700302"><div class="summary">Abschnittstext</div>',
+            f'<li class="section" data-id="9700302"><div class="summary">Abschnittstext '
+            f'<a href="https://panda.uni-paderborn.de{SECTION_FILE}">Folien</a></div>'.encode())
+        return reply
+    course._course = with_section_file
+    course.serve(SECTION_FILE, b'SECTIONFILE' * 20)
+    course.serve(source('lecture1.pdf'), b'RESOURCE....' * 20)
+    course.redirects[9900301] = source('lecture1.pdf')
+    course.texts[9900301] = '<p>Bitte lesen.</p>'
+    course.set([(9700301, 'General', []), (9700302, 'Teil', [(9900301, 'Lecture 1', 'resource')])])
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    (section_file,) = [p for p in (root / 'data').rglob('01 Lecture 1.pdf')]
+    inode = section_file.stat().st_ino
+    del course.texts[9900301]
+    course.set([(9700301, 'General', []), (9700302, 'Kapitel' if rename else 'Teil',
+                                           [(9900301, 'Lecture 1', 'resource')])])
+    for _ in range(2):
+        assert exit_code(course.run()) == 0
+        entry = _activity(course)
+        section = root / entry['path'].rsplit('/', 1)[0]
+        assert entry['file'] is True and entry['path'].endswith('/01 Lecture 1 (2).pdf')
+        assert (section / '01 Lecture 1.pdf').read_bytes() == b'SECTIONFILE' * 20
+        assert (section / '01 Lecture 1.pdf').stat().st_ino == inode
+        assert (root / entry['path']).read_bytes() == b'RESOURCE....' * 20
+        assert not [p for p in (root / 'data').rglob('*~*')]
+
+
+def test_foreign_file_at_the_flat_name_defers_the_fold_ocr_r3(panda, net):
+    """OCR-R3: a file outside the state at the flat name: the activity stays a folder (flatten_deferred), exit 0,
+    its file stays visible; once the foreign file is gone, the fold follows."""
+    course = _single(panda, net)
+    root = course.u.storage.root
+    assert exit_code(course.run()) == 0
+    folder = root / _activity(course)['path']
+    foreign = folder.parent / '01 Lecture 1.pdf'
+    foreign.write_bytes(b'FOREIGN')
+    del course.texts[9900301]
+    for _ in range(2):
+        start = len(net.log_lines())
+        assert exit_code(course.run()) == 0
+        assert 'file' not in _activity(course) and (folder / 'lecture1.pdf').is_file()
+        assert foreign.read_bytes() == b'FOREIGN' and not list(root.rglob('.tmp-move-*'))
+        assert [z['ids'] for z in net.log_lines()[start:] if z.get('step') == 'flatten_deferred'] == [[980013, 9900301]]
+    foreign.unlink()
+    assert exit_code(course.run()) == 0
+    assert _activity(course)['file'] is True and not folder.exists()

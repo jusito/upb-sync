@@ -78,8 +78,11 @@ class Console:
             except ValueError:
                 continue
             path = self.folder / name
-            if day < today - timedelta(days=self.keep_days) and stat.S_ISREG(os.lstat(path).st_mode):
-                os.unlink(path)
+            try:  # another process of the same service may rotate at the same moment (OCR-R4)
+                if day < today - timedelta(days=self.keep_days) and stat.S_ISREG(os.lstat(path).st_mode):
+                    os.unlink(path)
+            except FileNotFoundError:
+                continue
 
     def _write(self, line: str) -> None:
         now = self.clock()

@@ -177,6 +177,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.panda.writing:_fits',
     'upb_sync.sources.panda.writing:_fold_done',
     'upb_sync.sources.panda.writing:_folder',
+    'upb_sync.sources.panda.writing:_foreign_at_wish',
     'upb_sync.sources.panda.writing:_foreign_content',
     'upb_sync.sources.panda.writing:_grade_items',
     'upb_sync.sources.panda.writing:_graded',

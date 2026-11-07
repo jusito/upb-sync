@@ -51,13 +51,22 @@ class MediaCourse:
         return int(parse_qs(urlsplit(request.path).query)['id'][0])
 
     def set(self, sections):
-        """`sections`: (section ID, title, [(cmid, name, module)]) in order."""
+        """`sections`: (section ID, title, [(cmid, name, module)][, parent section ID]) in order; a subsection sits in
+        its parent's list as a delegate activity 99<section ID>."""
+        rows = [(s[0], s[1], s[2], s[3] if len(s) > 3 else None) for s in sections]
+        cms, out = [], []
+        for sid, title, items, parent in rows:
+            ids = [str(c) for c, _, _ in items] + [f'99{c}' for c, _, _, p in rows if p == sid]
+            out.append({'id': str(sid), 'title': title, 'visible': True, 'cmlist': ids})
+            cms += [{'id': str(c), 'name': n, 'module': m, 'sectionid': str(sid), 'uservisible': True}
+                    for c, n, m in items]
+        for sid, title, _, parent in rows:
+            if parent is not None:
+                cms.append({'id': f'99{sid}', 'name': title, 'module': 'subsection', 'sectionid': str(parent),
+                            'uservisible': True, 'hasdelegatedsection': True, 'delegatesectionid': str(sid)})
         self.scenario.statuses[COURSE] = {
-            'course': {'id': str(COURSE), 'editmode': False, 'sectionlist': [str(s) for s, _, _ in sections]},
-            'section': [{'id': str(s), 'title': t, 'visible': True, 'cmlist': [str(c) for c, _, _ in items]}
-                        for s, t, items in sections],
-            'cm': [{'id': str(c), 'name': n, 'module': m, 'sectionid': str(s), 'uservisible': True}
-                   for s, _, items in sections for c, n, m in items]}
+            'course': {'id': str(COURSE), 'editmode': False, 'sectionlist': [s['id'] for s in out]},
+            'section': out, 'cm': cms}
 
     def serve(self, path, body, *, content_type='application/octet-stream'):
         """With ETag and Last-Modified: an unchanged file is revalidated by a GET whose body is not written."""
