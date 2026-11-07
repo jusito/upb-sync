@@ -1244,7 +1244,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
 
-**Fehlerkatalog** (129 Codes):
+**Fehlerkatalog** (131 Codes):
 
 | Gruppe | Codes |
 |---|---|
@@ -1253,8 +1253,8 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | Policy, allgemeine Regeln | `policy_url`, `policy_schema`, `policy_port`, `policy_host`, `policy_method`, `policy_path`, `policy_no_rule`, `policy_forbidden`, `parameter_unknown`, `parameter_duplicate`, `parameter_missing`, `parameter_value`, `parameter_conflict`, `sesskey_inadmissible`, `lang_inadmissible`, `body_invalid`, `batch_invalid`, `header_inadmissible` |
 | Policy, Bedingungen | `only_as_redirect`, `role_missing`, `course_attribution`, `a1_missing`, `origin_missing`, `login_limit`, `paul_session`, `ytdlp_call_missing`, `blocked_d42`, `blocked_n27`, `blocked_o6` |
 | Umleitungen | `redirect_destination_rejected`, `redirect_limit` |
-| Netz | `net_timeout`, `net_error`, `response_too_large` |
-| Ablage | `path_invalid`, `migration_failed` |
+| Netz | `net_timeout`, `net_error`, `response_too_large`, `request_failure_rate` |
+| Ablage | `path_invalid`, `migration_failed`, `deletion_deferred` |
 | Termine | `ics_invalid`, `month_view_unknown`, `timezone_unknown`, `date_unreadable`, `event_label_unknown`, `event_time_deviation`, `event_ambiguous`, `events_inventory_invalid` |
 | PAUL, Uni-Web, Fristen | `paul_login_form`, `paul_login_chain`, `paul_page_unknown`, `paul_version`, `paul_month_missing`, `paul_date_unknown`, `paul_exams_unknown`, `paul_exam_id_collision`, `ics_timezone`, `uniweb_table_unknown`, `deadlines_page_unknown`, `rules_check`, `rules_invalid`, `rules_missing`, `rule_reference_missing`, `semester_boundaries_fallback` |
 | PANDA | `login_form_unknown`, `password_expiring`, `session_lost`, `page_unrecognized`, `report_incomplete`, `course_unknown`, `course_list_incomplete`, `structure_deviation`, `role_teaching`, `role_unclear`, `grade_unknown`, `submission_unknown`, `announcements_unknown`, `review_unknown` |

@@ -355,6 +355,9 @@ scheduler_state_invalid = "scheduler_state_invalid"
 # Plan readability (§8): new codes, no old name
 migration_pending = "migration_pending"
 migration_failed = "migration_failed"
+# Plan deletion (D285, D292): new codes, no old name
+request_failure_rate = "request_failure_rate"
+deletion_deferred = "deletion_deferred"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.

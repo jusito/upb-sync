@@ -209,3 +209,30 @@ def test_single_file_layout_oc22(panda, net, clips):
         "02 Vorlesung/02 Aufzeichnung.mp4", "02 Vorlesung/03 Blatt", "02 Vorlesung/03 Blatt/blatt.pdf",
         "02 Vorlesung/03 Blatt/instructions.md", "03 Folien", "03 Folien/L1 Intro.pdf", "03 Folien/L2 Basics.pdf",
         "events.json", "events.md", "instructions.md"]
+
+
+DELETION_SNAPSHOT = Path(__file__).parent / "fixtures/golden/storage-deletion.json"
+
+
+def test_layout_after_deletions_with_retired_stores_del25(tmp_path):
+    """DEL25 (plan deletion §9): tree and state key paths after a run that deleted a course, a semester part and a
+    vanished file, with `retired_stores`, `health` and a deferred area."""
+    import test_deletion_kills as k
+
+    root = tmp_path / "golden"
+    b = k.Builder(root)
+    k._k6_build(b)
+    k.run_once(root, k.SCENARIOS["K6"])
+    k1 = tmp_path / "k1"
+    k._k1_build(k.Builder(k1))
+    k.run_once(k1, k.Scenario(k._k1_build, k._k1_readings, k._course_areas(k.C, k.D)))
+    k8 = tmp_path / "k8"
+    k._k8_build(k.Builder(k8))
+    layout = {name: {"data": sorted(p.relative_to(r / "data").as_posix() for p in (r / "data").rglob("*")),
+                     "state": sorted(_key_paths(json.loads((r / "state/state.json").read_text(encoding="utf-8"))))}
+              for name, r in (("course", root), ("files", k1), ("deferred", k8))}
+    if os.environ.get("GOLDEN_WRITE") == "1":
+        DELETION_SNAPSHOT.write_text(json.dumps(layout, indent=1, ensure_ascii=False, sort_keys=True) + "\n",
+                                     encoding="utf-8")
+    assert layout == json.loads(DELETION_SNAPSHOT.read_text(encoding="utf-8"))
+    assert "retired_stores" in layout["course"]["state"] and "deferred.<hash>" not in layout["deferred"]["state"]

@@ -34,3 +34,10 @@ def in_scope(course, semester, *, today, semesters, extra, boundaries) -> bool:
     if course.id in extra or course.inprogress or semester == "unassigned":
         return True
     return _index(semester) >= _index(semester_of(today, boundaries)) - (semesters - 1)
+
+
+def oldest_in_window(today, *, semesters, boundaries) -> str:
+    """The oldest semester the window keeps: the current one and the N-1 before it (plan deletion §5.1)."""
+    index = _index(semester_of(today, boundaries)) - (semesters - 1)
+    year = index // 2
+    return f"WS{year}-{(year + 1) % 100:02d}" if index % 2 else f"SS{year}"

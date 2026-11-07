@@ -327,3 +327,24 @@ def test_calendar_log_is_no_evidence_for_the_live_check():
         (logs / "20261105T100000Z.log").write_text("")
         (logs / "calendar-20261105T100001Z.log").write_text("")
         assert {p.name for p in module._logs(Path(directory))} == {"20261105T100000Z.log"}
+
+
+# Plan deletion §6 (D289; DEL18): the snapshot reads retired_stores; a round deletes a retired store's events
+
+def test_round_deletes_the_events_of_a_retired_store_del18(world):
+    import json as _json
+    from calendar_fixtures import event_json as _event
+
+    world.set_inventory("course-1", [_event(f"panda:event:{10 + i}", day=5 + i) for i in range(3)])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    assert len(world.mock.names()) == 5
+    world.remove_inventory("course-1")
+    state = _json.loads((world.root / "state/state.json").read_text())
+    state["retired_stores"] = {"course-1": "2026-11-05T11:00:00Z"}
+    (world.root / "state/state.json").write_text(_json.dumps(state))
+    assert world.snapshot().retired == {"course-1"}
+    calendar.round(world.snapshot())
+    assert len(world.mock.names()) == 2
+    assert not any(z.get("step") == "calendar_deletion_deferred" for z in world.lines())
+    assert all("if-match" in r.headers for r in world.mock.writes() if r.method == "DELETE")

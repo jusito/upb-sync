@@ -398,3 +398,114 @@ def test_track_content_key_is_a_digest(environment, key, ok):
     e = state.FileEntry('youtube/AbCdEfGhIj0', None, 3, None, '0'*64, 'data/v.mp4', True, [track])
     state.save(storage, state.State(files=[e]))
     assert state.load(storage).files[0] == e
+
+
+# Plan deletion §4.1, §4.5, §6 (DEL19): health, deferred candidates and retired stores
+
+RETIRED = "2026-11-07T10:00:00Z"
+
+
+def _write_state(root, **fields):
+    (root / "state/state.json").write_text(json.dumps({"version": 2, **fields}), encoding="utf-8")
+
+
+def test_retired_stores_roundtrip_and_optional_del19(environment):
+    root, _, storage = environment
+    _write_state(root)
+    assert state.load(storage).retired_stores == {}
+    s = state.State(retired_stores={"course-980011": RETIRED, "general-WS2025-26": RETIRED,
+                                    "timetable-SS2026": RETIRED})
+    state.save(storage, s)
+    unparsed = json.loads((root / "state/state.json").read_text())
+    assert unparsed["retired_stores"]["course-980011"] == RETIRED
+    assert state.load(storage).retired_stores == s.retired_stores
+    state.save(storage, state.State())
+    assert "retired_stores" not in json.loads((root / "state/state.json").read_text())  # empty: not written
+
+
+@pytest.mark.parametrize("retired", [
+    [],
+    {"course-0": RETIRED},
+    {"courses-1": RETIRED},
+    {"course-1": "2026-11-07T10:00:00"},
+    {"course-1": "2026-11-07T10:00:00.000000Z"},
+    {"course-1": 1},
+    {"course-1": "gestern"},
+])
+def test_retired_stores_invalid_del19(environment, retired):
+    root, _, storage = environment
+    _write_state(root, retired_stores=retired)
+    with pytest.raises(ValueError):
+        state.load(storage)
+    with pytest.raises((ValueError, TypeError, AttributeError)):
+        state.save(storage, state.State(retired_stores=retired))
+
+
+def test_retired_stores_bounded_to_500_oldest_go_del19(environment):
+    root, _, storage = environment
+    many = {f"course-{i}": f"2026-11-07T10:{i // 60 % 60:02d}:{i % 60:02d}Z" for i in range(1, 502)}
+    _write_state(root, retired_stores=many)
+    with pytest.raises(ValueError):
+        state.load(storage)
+    s = state.State(retired_stores=dict(many))
+    state.save(storage, s)
+    kept = state.load(storage).retired_stores
+    assert len(kept) == 500 and "course-1" not in kept and "course-501" in kept
+    s = state.State()
+    for i in range(1, 502):
+        state.retire_store(s, f"course-{i}", f"2026-11-07T10:{i // 60 % 60:02d}:{i % 60:02d}Z")
+    assert len(s.retired_stores) == 500 and "course-1" not in s.retired_stores
+
+
+def test_health_with_foreign_legacy_keys_loads_and_save_drops_them_del19(environment):
+    root, _, storage = environment
+    _write_state(root, health={"kurse": 3, "panda:course-list:courses": 4, "panda:course:980011:files": 7,
+                               "panda:announcements:980011:announcements": 2,
+                               "events:course-980011:panda-ics:events": 5,
+                               "events:general-WS2026-27:uni-web:events": 1, "uni-web:table:rows": 9,
+                               "events:course-1:fremd:events": 1})
+    s = state.load(storage)
+    assert s.health["kurse"] == 3
+    state.save(storage, s)
+    assert json.loads((root / "state/state.json").read_text())["health"] == {
+        "panda:course-list:courses": 4, "panda:course:980011:files": 7,
+        "panda:announcements:980011:announcements": 2, "events:course-980011:panda-ics:events": 5,
+        "events:general-WS2026-27:uni-web:events": 1, "uni-web:table:rows": 9}
+
+
+def test_health_values_are_numbers_del19(environment):
+    root, _, storage = environment
+    _write_state(root, health={"panda:course-list:courses": "4"})
+    with pytest.raises(ValueError):
+        state.load(storage)
+
+
+def test_deferred_empty_list_loads_as_empty_and_object_roundtrip_del19(environment):
+    root, _, storage = environment
+    _write_state(root, deferred=[])
+    assert state.load(storage).deferred == {}
+    s = state.State(deferred={"panda:course:980011": {"since": RETIRED, "rule": "mass",
+                                                      "candidates": ["file:data/a/b.pdf", "activity:9900001"]}})
+    state.save(storage, s)
+    written = json.loads((root / "state/state.json").read_text())["deferred"]
+    assert written["panda:course:980011"]["candidates"] == ["activity:9900001", "file:data/a/b.pdf"]  # sorted
+    assert state.load(storage).deferred == written
+
+
+@pytest.mark.parametrize("deferred", [
+    ["panda:course-list"],
+    {"panda:course-list": {"since": RETIRED, "rule": "kh2", "candidates": ["course:1"]}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": ["1"]}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": ["fremd:1"]}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": ["course:1", "course:1"]}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": ["course:"]}},
+    {"panda:course-list": {"since": "gestern", "rule": "window", "candidates": ["course:1"]}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": ["course:1"], "x": 1}},
+    {"panda:course-list": {"since": RETIRED, "rule": "window", "candidates": []}},
+    {"": {"since": RETIRED, "rule": "window", "candidates": ["course:1"]}},
+])
+def test_deferred_invalid_del19(environment, deferred):
+    root, _, storage = environment
+    _write_state(root, deferred=deferred)
+    with pytest.raises(ValueError):
+        state.load(storage)

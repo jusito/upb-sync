@@ -18,7 +18,7 @@ from upb_sync_core.events.model import Event,Date,TimePoint,Unknown,Source,Subso
 from upb_sync_core.events.semester import SemesterBoundary,semester_of,name
 from upb_sync_core.events.times import from_local_time,BERLIN
 from upb_sync_core.events.store import read,write
-from upb_sync_core.events.merge import merge
+from upb_sync_core.events.merge import Resolution, check_executable, merge
 from upb_sync_core.events.panda import EVENTS,GENERAL,TIMETABLE
 
 W1='https://'+rules.HOST_UNIWEB+'/zv/3-3/studienorganisation/termine/'
@@ -132,7 +132,12 @@ def prepare_uni_web(environment,unparsed,*,now):
     boundaries=_boundaries(state);lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})
     try:
         if unparsed.events is None:raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
-        lines=read_events(unparsed.events);boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
+        lines=read_events(unparsed.events)
+        if not any(z.label=='semester' for z in lines) and 'uni-web:table:rows' not in state.health:
+            # D286 (2): without a baseline a table without semester row is no legitimate inventory
+            environment.log.event(level='error',source='uni-web',error=ErrorCode.UNIWEB_TABLE_UNKNOWN,comparison='minimum')
+            raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
+        boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
         lectures={name(z.kind,z.year):{'begin':z.begin.isoformat(),'end':z.finish.isoformat()} for z in lines if z.label=='lecture-period'}
         for z in lines:
             sem=name(z.kind,z.year);key='general-'+sem
@@ -170,26 +175,42 @@ def _plan(name,files,full,areas,fetches,metrics,warnings,bq):
     return SourcesPlan(name,files,frozenset(full),tuple(areas),fetches,metrics,tuple(sorted(set(warnings))),bq)
 
 
-def _write(environment,plan,state,*,complete,delete):
+def resolve_sources(plan,delete,executable=None):
+    """Target state per store of PAUL or Uni-Web, without writing (plan deletion §3.5): `merge` per file as in `_write`;
+    no moves between files, so `phase_one` is `final`."""
+    check_executable(plan,executable)
+    result={}
+    for key,d in plan.files.items():
+        if d.inventory.status=='locked':continue
+        together=merge(d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete},
+                       executable=None if executable is None else executable[key])
+        result[key]=Resolution(together.events,together.events,frozenset())
+    return result
+
+
+def _write(environment,plan,state,*,complete,delete,executable=None):
+    """`executable`: see `write_panda`; the second write of the deletion phase logs no warnings and metrics."""
     if not complete<=plan.complete or not delete<=complete:raise ValueError('deletion/completeness release')
+    resolution=resolve_sources(plan,delete,executable)
     areas=[replace(b,status=AreaStatus.INCOMPLETE) if b.status==AreaStatus.COMPLETE and plan.area_sources.get(b.name) not in complete and b.name in plan.area_sources else b for b in plan.areas]
-    for error in plan.warnings:environment.log.event(level='warning',source=plan.name,error=error,location='upb_sync.sources.uni_web:_write')
+    if executable is None:
+        for error in plan.warnings:environment.log.event(level='warning',source=plan.name,error=error,location='upb_sync.sources.uni_web:_write')
     try:
-        for key,d in plan.files.items():
-            if d.inventory.status=='locked':continue
-            together=merge(d.inventory.events,d.new,{h:a for h,a in d.coverage.items() if h in delete})
-            write(environment.storage,environment.register,key,d.path,together.events)
+        for key,r in resolution.items():
+            write(environment.storage,environment.register,key,plan.files[key].path,r.final)
+            state.retired_stores.pop(key,None)  # written again: no longer removed on purpose (D289)
     except (OSError,SecretInOutput):
         environment.log.event(level='error',source=plan.name,error=ErrorCode.INTERNAL_ERROR,location='upb_sync.sources.uni_web:_write')
         return [*areas,Area(plan.name+':write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
     for key,(subsource,payload,files) in plan.fetches.items():
         if subsource in complete and all(plan.files[k].inventory.status!='locked' for k in files):state.fetches[key]=dict(payload)
-    for key,val in plan.metrics.items():environment.log.event(level='info',source=plan.name,metric=key,value=val)
+    if executable is None:
+        for key,val in plan.metrics.items():environment.log.event(level='info',source=plan.name,metric=key,value=val)
     return areas
 
 
-def write_uni_web(environment,plan,state,*,complete,delete=frozenset()):
-    return _write(environment,plan,state,complete=complete,delete=delete)
+def write_uni_web(environment,plan,state,*,complete,delete=frozenset(),executable=None):
+    return _write(environment,plan,state,complete=complete,delete=delete,executable=executable)
 
 
 class UniWebSource:
@@ -208,6 +229,7 @@ class UniWebSource:
             except NET_ERROR:payload.append(None)
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         plan=prepare_uni_web(environment,UniWebRaw(*payload),now=now)
+        self.events_plan=plan  # for the deletion phase (plan deletion §3.5)
         areas=write_uni_web(environment,plan,state,complete=plan.complete)
         state_module.save(environment.storage,state)
         return areas

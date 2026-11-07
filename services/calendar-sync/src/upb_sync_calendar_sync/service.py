@@ -146,7 +146,8 @@ class Calendar:
         listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()
                    if name not in unremovable}
         p = reconcile.plan(desired, listing, st["items"], st["deferred"], snap.runs,
-                           invalid_inventories=bool(snap.invalid), present_keys=snap.present_keys, now=stamp(now))
+                           invalid_inventories=bool(snap.invalid), present_keys=snap.present_keys, now=stamp(now),
+                           retired=snap.retired)
         for name in p.without_etag:
             self.log.event(level="warning", error=ErrorCode.DAV_RESPONSE_INVALID, step="calendar_item_without_etag")
         for name in p.collections:
