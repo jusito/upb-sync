@@ -540,5 +540,91 @@ unter `tmp_path` schreibt und nach Vorgabe endet oder auf ein Signal wartet.
 
 ## Abschluss
 
-Wird von der Umsetzung vor der letzten Gate-Runde ausgefüllt: Auftrag (Plan-Commit), Basis-Commit, Commits,
-Review-Runden mit Befunden, Abnahme (Suite, Docker), Live-Check, Nutzerentscheidungen.
+Umsetzung durch einen Subagenten im Worktree `.local/agents/worktrees/scheduler`, Branch `feat/scheduler`, 2026-11-07.
+
+- **Auftrag (Root, 2026-11-07):** Paket `scheduler` test-first und schrittweise nach diesem Plan umsetzen (SCH1–SCH17,
+  §8, §10). Ziel in den Worten des Nutzers (D190): „Warum endet der service eigentlich bei einem Fehler? Ich möchte
+  eigentlich im .env evt via cron format angeben wann er sich aktualisieren soll und dann läuft er eben. Außer evt bei
+  kritischen Fehlern sollte er komplett stoppen, username password funktioniert seit 24 Stunden nicht oder so.“
+  Nutzerentscheidungen 2026-11-07 („Deine Vorschläge passen so.“): Standard täglich 03:00; Halt bei `login_refused`
+  nach 72 h (SCH-R1 (b)); eine PAUL-Abweisung hält alles an; `Restarting` sichtbar; Sperre wie vorgeschlagen (12 h);
+  kein Testlauf mit falschem Passwort. Eingetragen in D190, D193, D194, im Intent (Nachtrag) und in diesem Plan
+  (Commit `e4a01c5`). Umgesetzt ab Plan-Stand `56490aa` plus `e4a01c5`.
+- **Basis-Commit:** `56490aa` (Tag `pkg/scheduler/start`); `main` unverändert, keine Integration von `main` nötig.
+- **Commits, rot und grün je Schritt:**
+
+  | Schritt | Commit | rot (Test zuerst) | grün |
+  |---|---|---|---|
+  | 0 Nutzerentscheidungen | `e4a01c5` docs(scheduler) | — | Doku-Tests 26 passed |
+  | 1 §3.1 Cron | `839af06` feat(schedule) | Sammelfehler (Modul fehlt) | `test_schedule.py` 67 passed |
+  | 2 §3.2 `SYNC_SCHEDULE` | `017e352` feat(config) | 16 failed (env_checks, validate-env, Vorlage, Compose) | 218 passed; `tests/` 692 passed |
+  | 3 §5.2 `login_refused` | `a43d9f4` feat(sync)! | Sammelfehler `test_cli.py` (Code fehlt), sonst 26 failed (Session, PAUL, `run`, F-Bericht) | Schrittbefehl 1068 passed |
+  | 4 §4.6 Stand, Sperren | `38dc9b5` feat(storage) | Sammelfehler (Sperrname fehlt) | `packages/core/tests/storage` 429 passed |
+  | 5 §4.3, §5.1 Planung | `3fc3c9d` feat(sync) | Sammelfehler (Modul fehlt) | `test_schedule_plan.py` 97 passed |
+  | 6 Zeitplaner, Compose | `1fbb13d` feat(sync)! | Sammelfehler in `test_scheduler.py`, `_manual`, `_kills`; Prozesstests ohne Modul | Zeitplanertests 25 + 13 + 6 + 26 passed; volle Suite 4408 passed, 1 failed (`test_project_scripts`: neuer Konsolenbefehl, Erwartung ergänzt) |
+  | 7 §6 Doku | `3cf9f00` docs | — (nur Doku) | Doku-, Englisch-, Layout-, Compose-, Vorlagentests 89 passed; `check-contracts` 0 |
+  | 8 Abschluss, D260, D261 | dieser Commit | — | siehe Abnahme |
+
+- **Abnahme (Suite):** `uv sync --offline --frozen` im Worktree; volle Suite mit `.venv/bin` auf `PATH` auf dem
+  Endstand: **4408 passed, 1 failed in 741 s** (auf `3cf9f00` mit D260/D261 im Arbeitsbaum). Der eine
+  Fehlschlag ist vorbestehend und zeitabhängig: `test_old_log_with_writing_is_read_like_without_the_field_ud17`
+  vergleicht zwei F-Berichte samt `wall_time_ms` (1 gegen 0 ms); er scheitert auch auf `main` allein aufgerufen und
+  besteht im Lauf seiner Datei (45 passed); dieses Paket ändert ihn nicht. Der Stand nach Schritt 6 (`1fbb13d`) hatte
+  4408 passed und nur den inzwischen angepassten Skripttest rot. `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde,
+  `scripts/dev/generate_locations.py --check` ohne Abweichung (je Schritt mit `--write` erneuert),
+  `uv lock --offline --check` ohne Änderung.
+- **Abnahme (Docker):** Wegwerf-Harness `.local/agents/scratch/scheduler/docker_acceptance.py` (nicht versioniert;
+  `git clone --no-hardlinks` in `/tmp`, eigenes Projekt `upbschaccept<hex>`, Wegwerf-Tags mit Abbruch bei
+  Produktions-Tag, nur projekteigene benannte Volumes, kein Bind-Mount, `sync` mit `network_mode: none`, synthetische
+  `.env` aus der Vorlage mit Markern in `IMT_USER`/`IMT_PASS`) auf Commit `3cf9f00` (Code gleich dem Endstand):
+  **37 passed, 0 failed**, danach 0 Volumes und 0 Images des Projekts. Ein erster Lauf auf `1fbb13d` hatte 36/37: Die
+  Prüfung des Halts las `State.ExitCode` in einem Augenblick, in dem der neu gestartete Container lief (Harness-Fehler,
+  nicht der Code); der zweite Lauf wartet auf `Restarting (5)`. Beobachtet:
+  - frische Volumes, `docker compose up -d`: `sync` bleibt `Up`; `run_planned comparison=first_start`, Lauf endet mit
+    Exit 1 (kein Netz), `sync_run_end … value=1 comparison=error`, danach `run_planned comparison=slot` mit dem
+    nächsten 03:00 Europe/Berlin in UTC (`2026-11-08T02:00:00Z`);
+  - `docker compose restart sync`: kein Lauf, `scheduler_stop comparison=sigterm`, dann `run_planned comparison=slot`;
+    `docker compose logs --no-log-prefix sync` = Konsolendatei ohne Zeitstempel (22/22 Zeilen); Root-Dateisystem
+    schreibgeschützt, Nutzer `1000:1000`, `init`;
+  - `SYNC_SCHEDULE` auf eine Minute drei Minuten voraus, unquotiert und quotiert: kommt bytegleich im Container an,
+    `run_planned` mit dieser Minute, vorher kein Lauf, zur Minute genau ein Lauf;
+  - `docker compose run --rm sync` bei laufendem Dienst: Exit 4 `scheduler_busy`; `docker compose run --rm sync
+    --once`: ein Lauf, Exit 1;
+  - Ablagesperre von einem zweiten Container gehalten, `--resume`, `up -d`: der Lauf wartet; `docker compose stop
+    sync` nach 1,2 s, Zeitplaner Exit 0, Kind `run_aborted comparison=sigterm`, `sync_run_end value=143
+    comparison=aborted`;
+  - Halt im Stand (geschrieben mit `state.save_scheduler_state` in einem Hilfscontainer): `docker compose ps` zeigt
+    `Restarting (5)`, je Start genau die Zeile `error=scheduler_halted comparison=login_refused at=…`, kein Lauflog;
+    `docker compose run --rm sync --resume` Exit 0, danach `Up` und ein Lauf binnen 1 min;
+  - Marker in keinem Volume (`data`, `logs`, `state`, roh, Base64, Hex, URL-kodiert) und nicht in `docker compose logs`;
+    alle 27 Einträge in den Volumes gehören `1000:1000`; `state/sync-scheduler.json` gültig;
+  - `SYNC_SCHEDULE="*/5 * * * *"`: `validate-env` stoppt mit `[validate-env] ERROR SYNC_SCHEDULE: must name exactly
+    one minute`, kein Dienst startet.
+- **Live-Check (Nutzer):** L-SCH1 entfällt (Nutzerentscheidung 2026-11-07). L-SCH2: `SYNC_SCHEDULE` auf eine nahe Minute
+  setzen, `docker compose up -d`, in `docker compose logs sync` die Zeilen `run_planned … at=<Minute in UTC>`, zur
+  Minute `sync_run_start`/`sync_run_end` und danach den nächsten Termin prüfen. L-SCH3: `docker compose stop sync` über
+  einen Termin, danach `docker compose up -d` → genau ein Lauf `comparison=catch_up`.
+- **Abweichungen und Ausformungen:**
+  - D260 (provisorisch): Die Lauf-ID erscheint nicht in den Zeilen des Zeitplaners (Kompaktzeile ohne `run`, §7.3);
+    SCH10 prüft deshalb je Lauf eine frische `SYNC_RUN_ID` im Kind, nicht die Gleichheit mit der Zeitplanerzeile.
+  - D261 (provisorisch): `comparison=no_slot` für einen Ausdruck ohne Termin in neun Jahren; `--force` allein oder
+    doppelt ist `invalid_call`, mit `--help`/`--source uni-web` wirkungslos; Signal vor neuem Halt → Exit 0, der Halt
+    wirkt beim nächsten Start; 0,1 s Takt für Sperren mit 10 s Wartezeit.
+  - SCH12 „Uni-Web läuft“ nach einer PANDA-Abweisung: Der Code hält Uni-Web nach jedem Abbruch (D35) wie bisher mit
+    `run_halted` an (`uni_web.py`); der Test prüft genau zwei Requests (P1, P2), keinen PAUL-Login und Exit 3. Kein
+    neues Verhalten, Planaussage korrigiert.
+  - SCH17 (2) mit vertauschten Rollen (Handlauf zuerst): Der Dienst wartet dann nicht auf die Laufsperre, weil der
+    Vorab-Vermerk des Handlaufs ihn sofort `login_backoff` planen lässt (SCH-R6); der Prozesstest prüft das. Das Warten
+    eines Handlaufs hinter einem Dienstlauf (`run_lock_wait`) zeigt der Prozesstest; das Warten des Dienstes selbst auf
+    die Laufsperre ist nicht mit echten Prozessen geprüft (dieselbe Funktion `_run_lock`). Den Fall „Dienst plant,
+    Handlauf setzt danach die Sperre“ prüfen die In-Prozess-Tests mit falscher Uhr (SCH-R6, auch mit Kill).
+  - Docker-Abnahme „`run_aborted` im Lauflog“: Wartet das Kind noch auf die Ablagesperre, ist sein Lauflog nicht offen;
+    die Zeile steht dann nur auf stderr und in der Konsolendatei (D72, unverändert). `run_aborted` im Lauflog prüft der
+    Prozesstest mit dem echten `upb-sync` mitten im Download (SCH9).
+  - SCH5 „Uhr springt 5 h vor“: ein Lauf; `slots_skipped` zählt die Termine nach dem eigenen bis zum Ende des Laufs
+    (4 bei stündlich, der eigene Termin zählt nicht).
+  - Exit 4 eines Handlaufs hebt die Sperre auf (§5.1 „Sperre wie oben“), die Folge bleibt.
+  - `upb-sync-scheduler` darf als einziges Modul außerhalb von `net/subprocesses.py` `subprocess` nutzen
+    (Architekturtest `ALLOWED_PROCESS`); ein eigener Test erlaubt dort nur `Popen(args)` mit `START` und
+    `execvp(START)`.
+- **Review-Runden:** ausstehend (unabhängiges Codereview nach D71).
