@@ -90,35 +90,51 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 ### 3.1 Vertrag
 
 - **Datei:** `state/event-tombstones.json`, `{"version": 1, "removed": {"<bestand>": {"<id>": {"at": "<UTC>",
-  "activity": <cmid> | null}}}}`. Eine Datei für alle Bestände, außerhalb von `state/events/` (der Kalender und der
-  Sync lesen dort nur `<key>.json`); `events.json` und das Bestandsschema ändern sich nicht. Bestand nach
-  `EVENTS_KEY`, ID nach dem Muster der Termin-IDs (spec §4.2), `at` UTC `JJJJ-MM-TTThh:mm:ssZ`, `activity` die
-  `activity` des entfernten Termins.
-- **Wann:** `events/store.write` vergleicht die IDs der bisherigen State-Kopie mit den IDs, die es schreibt. Jede ID,
-  die verschwindet, erhält einen Tombstone mit der Laufzeit; der Grund spielt keine Rolle (freigegebene Löschung,
-  Ersetzung, Umzug in einen anderen Bestand, Ersatz eines PAUL-Monats). Jede ID, die (wieder) geschrieben wird,
-  verliert ihren Tombstone in diesem Bestand. Ein neuer Bestand ohne State-Kopie erzeugt keine Tombstones. Ein
-  Neuaufbau nach Verlust erzeugt also keine, ebenso wenig ein Pilot.
-- **Reihenfolge:** erst die Bestandsdatei (State-Kopie, dann `data/`), danach die Tombstone-Datei, atomar über
-  `Storage.write_json`. Ein Abbruch dazwischen lässt eine Ressource im Kalender stehen (R5), löscht aber nie zu viel:
-  Ein Tombstone steht nur für eine ID, die die Bestandsdatei schon nicht mehr enthält.
+  "activity": <cmid> | null, "type": "<typ>"}}}}`. Eine Datei für alle Bestände, außerhalb von `state/events/` (der
+  Kalender und der Sync lesen dort nur `<key>.json`); `events.json` und das Bestandsschema ändern sich nicht. Bestand
+  nach `EVENTS_KEY`, ID nach dem Muster der Termin-IDs (spec §4.2), `at` UTC `JJJJ-MM-TTThh:mm:ssZ`, `activity` und
+  `type` die Werte des entfernten Termins.
+- **Vorgänger:** Maßgeblich ist allein die State-Kopie `state/events/<key>.json` vor dem Schreiben (nicht die Kopie in
+  `data/`, die `read` sonst ersatzweise nimmt). Fehlt sie oder ist sie ungültig, hat der Bestand **keinen Vorgänger**.
+- **Schreiben eines Bestands** (`events/store.write`), in dieser Reihenfolge, jeder Schritt atomar über
+  `Storage.write_json` und nur, wenn er etwas ändert (Review-Runde 4, CCS-R5):
+  1. *Ohne Vorgänger:* alle Tombstones dieses Bestands verwerfen (Tombstone-Datei schreiben). Ein Neuaufbau nach
+     Verlust, ein Pilot auf leerem State und ein neuer Bestand beginnen so ohne alte Tombstones.
+     *Mit Vorgänger:* die Tombstones aller IDs entfernen, die dieser Schreibvorgang (wieder) schreibt.
+  2. Bestandsdateien schreiben (State-Kopie, dann `data/`).
+  3. *Nur mit Vorgänger:* für jede ID des Vorgängers, die nicht mehr geschrieben wird, einen Tombstone mit der
+     Laufzeit anlegen; der Grund spielt keine Rolle (freigegebene Löschung, Ersetzung, Umzug in einen anderen Bestand,
+     Ersatz eines PAUL-Monats).
+- **Warum jeder Abbruch harmlos ist:** Ein Tombstone entsteht erst, nachdem die Bestandsdatei die ID nicht mehr enthält
+  (Schritt 3 nach 2), und verschwindet, bevor sie die ID wieder enthält (Schritt 1 vor 2). Ein Abbruch zwischen den
+  Schritten hinterlässt daher höchstens einen fehlenden Tombstone (die Ressource bleibt als Rest, R5), nie einen
+  veralteten. Nach einem Verlust des Bestands verwirft Schritt 1 alle alten Tombstones, bevor der neue Bestand
+  geschrieben wird; ein alter Tombstone kann also nie einen neu aufgebauten Bestand treffen.
+- **Geltungsbereich:** Alle regulären Schreibwege für Bestände laufen über `events/store.write`: die Quellen
+  (`write_panda`, `_write` für PAUL und Uni-Web) und die Löschphase (`_write_events`). Daneben schreibt nur die
+  einmalige Umstellung `storage/migration.py` (Version 1 → 2, `state/termine/` → `state/events/`) Bestände direkt.
+  Sie läuft nur auf einem State ohne Version 2 und vor jedem Request; ihre Bestände haben keinen Vorgänger. Sie
+  erzeugt keine Tombstones und löscht vor ihrem ersten Bestandsschreiben eine vorhandene `state/event-tombstones.json`
+  (es kann keine geben; die Regel schließt den Fall nur ab, Test CC26).
 - **Bestandslöschung:** `_drop_store` entfernt mit dem Bestand dessen Tombstones (der Kalender nutzt dann
   `retired_stores`).
 - **Bereinigen:** Beim Schreiben entfallen Tombstones älter als 90 Tage; höchstens 20 000 Einträge, die ältesten
   fallen weg. Ein Kalender, der länger aussetzt, lässt die betroffenen Ressourcen stehen (R5).
 - **Prüfung:** Die Datei geht durch dieselbe Secretprüfung wie die Bestände (IDs können Freitext enthalten,
   `paul:exam:<LV>:<Bezeichnung>`). Eine ungültige Datei liest der Sync als leer, meldet `events_inventory_invalid`
-  (`comparison=tombstones`) und überschreibt sie beim nächsten Entfernen; verlorene Tombstones bedeuten nur
+  (`comparison=tombstones`) und überschreibt sie beim nächsten Schritt 1 oder 3; verlorene Tombstones bedeuten nur
   stehenbleibende Ressourcen.
 - Keine neue State-Version, kein neues Feld in `state.json`; der Sync liest die Datei sonst nicht.
 
 ### 3.2 Umsetzung
 
-- `events/store.py`: `write` liest vor dem Schreiben die IDs (und `activity`) der State-Kopie; nach beiden
-  Bestandsdateien ruft es `tombstones.record(storage, key, removed, kept, now)` auf. Neues Modul
-  `events/tombstones.py` (lesen, prüfen, vermerken, bereinigen, schreiben). Die Laufzeit kommt vom Aufrufer (eine Zeit je
-  Lauf), damit Tests sie festlegen können.
+- `events/store.py`: `write` liest vor dem Schreiben die State-Kopie (IDs, `activity`, `type`) und ruft
+  `tombstones.before_write(storage, key, previous, written_ids)` (Schritt 1), schreibt die Bestandsdateien und ruft
+  `tombstones.after_write(storage, key, removed, now)` (Schritt 3). Neues Modul `events/tombstones.py` (lesen, prüfen,
+  verwerfen, vermerken, bereinigen, schreiben). Die Laufzeit kommt vom Aufrufer (eine Zeit je Lauf).
 - `deletion._drop_store`: nach erfolgreichem Entfernen `tombstones.forget(storage, key)`.
+- `storage/migration.py` `execute`: vor dem ersten Schreibvorgang `rewrite` nach `state/events/` eine vorhandene
+  Tombstone-Datei entfernen.
 - Keine Änderung an `merge`, `resolve_panda`, Löschphase, Schutzregeln oder `runs`.
 
 ## 4. Kalender und Aufgabenliste: Löschen (D327)
@@ -137,14 +153,14 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 | # | Fall | Folge |
 |---|---|---|
 | D1 | Tombstone `(key, id)`, Bestand `key` vorhanden und gültig, `id` nicht in ihm, Ressource `name(key, id)` in der Liste | DELETE mit `If-Match` |
-| D1t | Tombstone `(key, id)` mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` ableitbar, Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match` |
+| D1t | Tombstone `(key, id)` eines **Fälligkeitstermins** (`type` ∈ `submission`, `closes`) mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` mehr ableitbar, Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match`. Tombstones anderer Termine der Aktivität (`opens`, `cutoff`, Beurteilung) löschen nie eine Aufgabe (Review-Runde 4, CCS-R5) |
 | D2 | Bestand fehlt und steht in `retired_stores` (D289) | DELETE jeder eigenen Ressource, die der Dienststand diesem Bestand zuordnet |
-| D3 | Termin bzw. Aktivität steht im gültigen Bestand, ist aber nicht (mehr) darstellbar (`unknown`, zu groß, Secret; Aufgabe ohne Fälligkeit) und ihre Ressource steht in der Liste | DELETE mit `If-Match` |
+| D3 | Termin steht im gültigen Bestand, ergibt aber keine Ressource mehr (`unknown`, zu groß, Secret), und seine Ressource steht im Kalender | DELETE mit `If-Match`. Gilt nur für Termine: eine Aufgabe, die nicht ableitbar ist, ohne dass ein Fälligkeitstermin einen Tombstone hat, bleibt (D8; Review-Runde 4, CCS-R6) |
 | D4 | fremde Ressource (Name nicht `<32 hex>.ics`) | DELETE mit `If-Match` in jeder Runde (D98 unverändert; Frage F-CC5) |
 | D5 | Tombstone `(key, id)`, aber `id` steht wieder im Bestand | nichts (der Bestand gewinnt) |
 | D6 | Bestand ungültig | keine DELETEs und keine PUTs für ihn; `calendar_deletion_deferred`, `comparison=invalid`; Runde `incomplete` |
 | D7 | Tombstone-Datei ungültig | kein D1/D1t in dieser Runde; `comparison=invalid`; Runde `incomplete` |
-| D8 | jede andere eigene Ressource, die nicht Soll ist (Bestand fehlt ohne `retired_stores`, teilweise neu aufgebaut, Dienststand verloren, vor dem Update gelöscht, Tombstone abgelaufen) | bleibt; Kennzahl `items_orphaned` bzw. `tasks_orphaned`; der Operator kann sie von Hand löschen (R5) |
+| D8 | jede andere eigene Ressource, die nicht Soll ist (Bestand fehlt ohne `retired_stores`, teilweise neu aufgebaut, Dienststand verloren, vor dem Update gelöscht, Tombstone abgelaufen; Aufgabe, deren Fälligkeitstermin ohne Tombstone fehlt) | bleibt; Kennzahl `items_orphaned` bzw. `tasks_orphaned`; der Operator kann sie von Hand löschen (R5) |
 
 - **PUTs** (Anlegen, Ändern, Markieren, Erledigen) laufen für jeden gültigen Bestand in jeder Runde, wie bisher.
 - **Unverändert:** KH1 (kein `state.json`, ungültig, andere Version oder `migration.json` → keine Runde),
@@ -156,6 +172,10 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
   Aus Runde 1 und 2 entfallen außerdem „bestätigte Bestände“ (`runs[].stores`, D317), die Regeln L1–L7 (D318), die
   Eigenschaft `X-UPB-SYNC-STORE` und der REPORT K6 (D325).
 - Der Dienststand bleibt für ETag und Inhalts-Hash (calendar-sync §6.4) und für D2 nötig; für D1, D1t, D3 und D4 nicht.
+- **D1t über den Typ statt über die gemerkte ID:** Der Dienst müsste die ID des Fälligkeitstermins sonst im
+  Dienststand merken und verlöre sie mit ihm. Die Typprüfung ist gleich sicher: Eine Aufgabe entfällt nur, wenn
+  keiner ihrer Fälligkeitstermine mehr im Bestand steht und der Sync einen davon in der laufenden Linie des Bestands
+  ausdrücklich entfernt hat (nach einem Verlust verwirft Schritt 1 alle alten Tombstones).
 
 ### 4.3 Fälle
 
@@ -164,7 +184,10 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 | Szenario 3: A dauerhaft Exit 1, B verliert 6 von 10 | Sync löscht im nächsten Lauf; Kalender löscht, wenn KH2 nicht greift, sonst nie (kein Exit 0) | Lauf 1: Sync stellt zurück, Kalender markiert die 6. Lauf 2: Sync entfernt sie, 6 Tombstones → 6 DELETEs (D1) |
 | Erstlauf, Pilot, Einzelquelle | KH0: nichts | kein Entfernen aus einer State-Kopie → keine Tombstones → nichts gelöscht |
 | `state/` ganz verloren | KH1, KH0 bis Exit 0, KH2 | Tombstones, Bestände und Dienststand weg → nichts gelöscht; neu aufgebaute Bestände ergeben PUTs; alte Ressourcen bleiben (D8, R5) |
-| Bestand A verloren, per Pilot oder bei ausfallender Teilquelle teilweise neu aufgebaut, B bestätigt (CCS-R1, Runden 1–3) | KH3/KH0 | Neuaufbau ohne State-Kopie → keine Tombstones; künftiger Termin X der ausgefallenen Teilquelle bleibt (D8); liest ein späterer Lauf X wieder, ist X Soll; entfernt der Sync X später ausdrücklich, folgt D1 |
+| Bestand A verloren, per Pilot oder bei ausfallender Teilquelle teilweise neu aufgebaut (CCS-R1, CCS-R5) | KH3/KH0 | Neuaufbau ohne Vorgänger → alte Tombstones von A verworfen, keine neuen; künftiger Termin X der ausgefallenen Teilquelle bleibt (D8); liest ein späterer Lauf X wieder, ist X Soll; entfernt der Sync X später ausdrücklich, folgt D1 |
+| Öffnungstermin O einer Aktivität entfernt (Tombstone), Fälligkeitstermin D bleibt; später Verlust und Teilneuaufbau ohne D (CCS-R5 A) | — | Tombstone von O verworfen (Schritt 1); und selbst ohne Verlust löscht er die Aufgabe nie (kein Fälligkeitstyp) → Aufgabe bleibt (D8) |
+| X wieder geschrieben, Abbruch danach; später Verlust und Teilneuaufbau ohne X (CCS-R5 B) | — | Tombstone von X vor dem Schreiben entfernt (Schritt 1); nach dem Verlust ohnehin alle verworfen → X bleibt |
+| Pilot nach Verlust liefert nur den Öffnungstermin einer Aktivität (Teilquelle der Fälligkeit aus) (CCS-R6) | — | Aufgabe nicht ableitbar, aber kein Tombstone eines Fälligkeitstermins → bleibt (D8) |
 | Dienststand verloren | KH0/KH2 nach Verlust | D1, D1t, D3 und D4 unverändert (Namen berechenbar); nur D2 betrifft nach dem Verlust keine Ressource mehr (D8) |
 | Teilquelle fällt dauerhaft aus (z. B. Monatsansicht) (CCS-R3) | Exit 1, nie bestätigt | die übrigen Teilquellen löschen wie im Sync; was der Sync wegen fehlender Abdeckung behält, bleibt auch im Kalender |
 | ein Bestand ungültig | keine DELETEs in der ganzen Runde | nur er bleibt unverändert (D6); andere löschen weiter |
@@ -206,7 +229,7 @@ Eine **Aufgabe** ist markiert, wenn ihr Fälligkeitstermin (§6.1) markiert ist.
 1. Lauf N: Der Sync stellt `event:<key>:<id>` zurück; der Termin bleibt im Bestand. Runde danach: PUT mit
    Markierung.
 2. Lauf N+1: Der Sync bestätigt und entfernt den Termin; `store.write` legt den Tombstone an. Runde: DELETE (D1);
-   ebenso die Aufgabe, deren Fälligkeitstermin er war, wenn sie nicht mehr ableitbar ist (D1t).
+   war er ein Fälligkeitstermin und ist die Aufgabe nicht mehr ableitbar, auch sie (D1t).
 3. Liefert die Quelle den Termin in Lauf N+1 wieder, verwirft der Sync den Kandidaten (`drop`, D284 (5)). Runde: PUT
    ohne Markierung.
 4. Ein Lauf, in dem der Bereich nicht entschieden wird, lässt `state.deferred` und damit die Markierung stehen.
@@ -345,12 +368,12 @@ Schalter „VTODO abgelehnt“; End-to-End-Harness wie deletion §9 (`services/s
 
 | # | Pflicht | Test (Datei) | Erwartung |
 |---|---|---|---|
-| CC1 | Tombstone je Entfernen (D326) | `packages/core/tests/events/test_tombstones.py` (neu), `test_store.py` | `write` mit weniger IDs → je fehlender ID ein Tombstone mit Laufzeit und `activity`; gleiche oder mehr IDs → keiner; erster Schreibvorgang ohne State-Kopie → keiner; ID wieder geschrieben → ihr Tombstone entfällt; Bestandsdateien bytegleich wie vor dem Paket |
+| CC1 | Tombstone je Entfernen (D326) | `packages/core/tests/events/test_tombstones.py` (neu), `test_store.py` | mit Vorgänger: weniger IDs → je fehlender ID ein Tombstone mit Laufzeit, `activity` und `type`; gleiche oder mehr IDs → keiner; wieder geschriebene ID → ihr Tombstone entfällt; ohne Vorgänger (State-Kopie fehlt oder ungültig, Kopie nur in `data/`) → alle Tombstones des Bestands verworfen, keine neuen; Bestandsdateien bytegleich wie vor dem Paket; Tombstone-Datei nur geschrieben, wenn sich etwas ändert |
 | CC2 | Gründe (D326) | `services/sync/tests/test_deletion.py`, `packages/core/tests/events/test_panda_events.py` | freigegebene Löschung, Ersetzung `panda:cm:` → `panda:event:`, Umzug zwischen Beständen (Tombstone nur im alten Bestand), Ersatz eines PAUL-Monats → je Tombstone; zurückgestellter Kandidat, Pilot, Einzelquelle, Erstlauf, Neuaufbau nach Verlust → keiner |
-| CC3 | Bereinigen und Grenzen | `test_tombstones.py` | älter als 90 Tage → entfernt; über 20 000 → älteste entfernt; `_drop_store` → Tombstones des Bestands entfernt; ungültige Datei → leer gelesen, `events_inventory_invalid` (`comparison=tombstones`), beim nächsten Entfernen neu geschrieben; synthetisches Secret in einer ID → kein Schreiben (wie Bestand) |
+| CC3 | Bereinigen, Grenzen, Reihenfolge (CCS-R5) | `test_tombstones.py` | älter als 90 Tage → entfernt; über 20 000 → älteste entfernt; `_drop_store` → Tombstones des Bestands entfernt; ungültige Datei → leer gelesen, `events_inventory_invalid` (`comparison=tombstones`), beim nächsten Schritt 1 oder 3 neu geschrieben; Secret in einer ID → kein Schreiben; Spion auf `write_json`: Schritt 1 (Verwerfen bzw. Entfernen wieder geschriebener IDs) vor den Bestandsdateien, Schritt 3 (neue Tombstones) danach |
 | CC4 | Löschregeln D1–D8 (D327) | `services/calendar-sync/tests/test_reconcile.py` | jede Zeile §4.2 positiv und negativ, für beide Collections; PUTs laufen in jeder Zeile; eigene Ressource ohne Tombstone, nicht Soll → nie DELETE, gezählt als `orphaned`; Namen ohne Dienststand berechnet; kein Wert `kh*`, keine Bestätigung über `runs` |
 | CC5 | Szenario 3 | `test_reconcile.py`, `test_service.py` | `runs` nur mit Exit 1; Bestand B ohne 6 Termine, 6 Tombstones → 6 DELETEs; Ressourcen von A ohne Tombstones bleiben; 60 % eigene Löschungen → kein Zurückstellen |
-| CC6 | Verlust und Neuaufbau (CCS-R1) | `test_service.py` | für beide Collections: `state/` ganz leer → 0 DELETE außer Fremdem; Bestand A fehlt → 0 DELETE für A; A per Pilot bzw. ohne eine Teilquelle neu aufgebaut, B mit Tombstones → nur B gelöscht, künftiger Termin X von A bleibt über weitere Gesamtläufe; Teilquelle wieder gelesen → X ist Soll, kein PUT-Fehler; entfernt der Sync X danach ausdrücklich → DELETE; `calendar-sync.json` verloren → D1, D1t, D3, D4 unverändert |
+| CC6 | Verlust, Neuaufbau, alte Tombstones (CCS-R1, CCS-R5) | `test_service.py`, `services/sync/tests/test_calendar_confirmation.py` | für beide Collections: `state/` ganz leer → 0 DELETE außer Fremdem; Bestand A fehlt → 0 DELETE für A; A per Pilot bzw. ohne eine Teilquelle neu aufgebaut, B mit Tombstones → nur B gelöscht, künftiger Termin X von A bleibt über weitere Gesamtläufe; **alter Tombstone überlebt nicht:** Tombstone für X (bzw. für den Öffnungstermin O einer Aktivität) von vor dem Verlust, `state/events/A.json` gelöscht, Teilneuaufbau ohne X bzw. ohne den Fälligkeitstermin → Tombstone verworfen, Termin X und Aufgabe bleiben; `calendar-sync.json` verloren → D1, D1t, D3, D4 unverändert |
 | CC7 | Dauerhaft fehlende Teilquelle (CCS-R3) | `services/sync/tests/test_calendar_confirmation.py` (neu) | Monatsansicht fällt in jedem Lauf aus: Termine, die ICS und HTML vollständig abdecken und der Sync entfernt, werden im Kalender gelöscht; Termine, die der Sync mangels Abdeckung behält, bleiben in beiden |
 | CC8 | Ungültige Eingaben | `test_reconcile.py`, `test_service.py` | ungültiger Bestand → für ihn weder PUT noch DELETE, andere normal, `comparison=invalid`, `incomplete` (ersetzt KH1a); ungültige Tombstone-Datei → kein D1/D1t, D2–D4 laufen, `incomplete` |
 | CC9 | Markierung im Body (D312) | `test_ical.py` | `STATUS:CANCELLED` genau einmal, auch bei `binding: false` und bei erledigter Aufgabe; `DESCRIPTION` beginnt mit `CANCELED\n`; Escaping, Faltung, CRLF; deterministisch; `sha256` markiert ≠ unmarkiert; unmarkierter Termin bytegleich zum Golden-Body vor dem Paket |
@@ -362,7 +385,7 @@ Schalter „VTODO abgelehnt“; End-to-End-Harness wie deletion §9 (`services/s
 | CC15 | Kill-Matrix Sync (§9.1) | `services/sync/tests/test_deletion_kills.py` | jede Zeile §9.1 |
 | CC16 | Kill- und Fehler-Matrix Dienst (§9.2, §9.3) | `services/calendar-sync/tests/test_round.py`, `test_service_process.py` | jede Zeile §9.2, §9.3 |
 | CC17 | Bestehende Tests | B9 | KH-Tests durch CC4–CC11 ersetzt; `test_deletion_kills.py` K6 erwartet nach dem Kill keinen DELETE (statt `kh3`) und nach `retired_stores` das Löschen; CS6 unverändert grün bis auf die Zeile „nur nach §7“ |
-| CC18 | Aufgaben bilden (D313, D322) | `services/calendar-sync/tests/test_ical.py`, `test_tasks.py` (neu) | Tabelle §6.1 je Modul; Modul aus `url` (anderes Modul, fehlende URL, `id` ≠ `activity` → keine); mehrere Termine eines Typs → frühester; `unknown`-Fälligkeit → keine Aufgabe (und D3, wenn eine Ressource besteht); Beginn mit anderem Werttyp oder nicht früher → kein `DTSTART`; Aktivität fehlt im Manifest → Titel des Fälligkeitstermins, offen; **CCS-R2:** Aktivität verschwunden, Fälligkeitstermin zurückgestellt → Aufgabe bleibt markiert; erst sein Tombstone → DELETE (D1t); Ersetzung des Fälligkeitstermins → Aufgabe bleibt; Tabelle §6.2 je Eigenschaft; UID verschieden vom Termin gleicher ID |
+| CC18 | Aufgaben bilden und löschen (D313, D322, CCS-R5, CCS-R6) | `services/calendar-sync/tests/test_ical.py`, `test_tasks.py` (neu) | Tabelle §6.1 je Modul; Modul aus `url` (anderes Modul, fehlende URL, `id` ≠ `activity` → keine); mehrere Termine eines Typs → frühester; Beginn mit anderem Werttyp oder nicht früher → kein `DTSTART`; Aktivität fehlt im Manifest → Titel des Fälligkeitstermins, offen; Aktivität verschwunden, Fälligkeitstermin zurückgestellt → Aufgabe bleibt markiert; Tombstone des Fälligkeitstermins und keine Aufgabe mehr ableitbar → DELETE (D1t); Tombstone des Öffnungs- oder `cutoff`-Termins → nie DELETE; nur Öffnungs- oder `cutoff`-Termin vorhanden, Fälligkeitstermin fehlt ohne Tombstone (auch `unknown`) → Aufgabe bleibt (D8, nicht D3); Ersetzung des Fälligkeitstermins → Aufgabe bleibt; Tabelle §6.2 je Eigenschaft; UID verschieden vom Termin gleicher ID |
 | CC19 | Erledigt (D314, D323) | `services/sync/tests/sources/test_panda_assign.py`, `packages/core/tests/storage/test_manifest.py`, `test_tasks.py` | Klasse `submissionstatussubmitted` (auch Gruppenabgabe) → `submitted` gesetzt und über Läufe gleich; `new`, `draft`, `reopened`, ohne Klasse → entfernt; Seite nicht gelesen → bleibt; Schema `_STAMP`; Test mit `finished` → `COMPLETED` frühester Wert; Workshop nie; `STATUS:COMPLETED`, `COMPLETED`, `PERCENT-COMPLETE:100`; offen → `NEEDS-ACTION` ohne `COMPLETED` |
 | CC20 | Häkchen des Nutzers (§6.4) | `test_reconcile.py`, `test_service.py` | fremder ETag bei gleichem eigenem `sha` → 0 Requests über drei Runden; unsere Änderung → PUT mit `If-Match`; vom Nutzer gelöscht → PUT mit `If-None-Match: *`; Kalender-Termine weiter nach calendar-sync §6.2 überschrieben |
 | CC21 | Collection und Policy (D324) | `test_dav.py`, `net/test_policy_dav.py` | `<auf>` 404 → genau ein MKCALENDAR mit nur `VTODO` und Anzeigename; vorhanden mit `VTODO` → übernommen; nur `VEVENT` → `dav_calendar_invalid`, Kalender trotzdem abgeglichen; K1–K5 auf `<auf>` positiv; andere Pfade, `<home>` selbst, Kind einer anderen Collection, REPORT → abgelehnt, Δ0 |
@@ -370,6 +393,7 @@ Schalter „VTODO abgelehnt“; End-to-End-Harness wie deletion §9 (`services/s
 | CC23 | Beginn Option B (D316) | `test_tasks.py`, `test_service.py` | vor dem Beginn Präfix `[ab TT.MM.] `; Uhr über den Beginn gestellt → Digest ändert sich, nächster Takt → genau ein PUT ohne Präfix; danach kein weiterer PUT |
 | CC24 | KH4 je Collection | `test_service.py` | Server lehnt jeden `VTODO`-PUT ab → Teil Aufgabenliste endet nach KH4, Kalender schreibt und löscht weiter |
 | CC25 | Update (D328) | `test_service.py` | Kalender mit Ressourcen eines Builds vor dem Paket, darunter eine, deren Termin vor dem Update entfernt wurde: erste Runde → 0 PUT für unveränderte Termine, 0 DELETE für die alte, `items_orphaned` = 1; Fremdes wie bisher gelöscht |
+| CC26 | Umstellung Version 1 → 2 (D326) | `packages/core/tests/storage/test_migration.py` | Umstellung schreibt Bestände ohne Tombstones; eine vorhandene `state/event-tombstones.json` ist vor dem ersten Bestandsschreiben entfernt; danach erzeugt der erste Lauf für die umgestellten Bestände Tombstones nur für IDs, die er entfernt |
 
 ## 9. Fehlerinjektion
 
@@ -379,15 +403,18 @@ Injektion wie deletion §10 (`Injector` an jedem Schreibvorgang). Referenz: ders
 
 | # | Kill nach … | Zustand danach | Erwartung |
 |---|---|---|---|
-| KS1 | State-Kopie eines Bestands, vor `data/` | ID fehlt im Bestand, kein Tombstone | Runde: kein DELETE (Ressource bleibt, `orphaned`); Folgelauf schreibt `data/` gleich, erzeugt keinen Tombstone (State-Kopie hat die ID schon nicht mehr); Rest wie R5 |
-| KS2 | beiden Bestandsdateien, vor der Tombstone-Datei | wie KS1 | wie KS1 (bewusst so: nie ein Tombstone vor dem Entfernen) |
-| KS3 | Tombstone-Datei (atomar) | alt oder neu, nie halb | mit neuer Datei = Referenz |
+| KS1 | Schritt 3 fehlt: Bestandsdateien geschrieben, vor der Tombstone-Datei | ID fehlt im Bestand, kein Tombstone | Runde: kein DELETE (Ressource bleibt, `orphaned`); Folgelauf erzeugt keinen Tombstone (der Vorgänger hat die ID schon nicht mehr); Rest wie R5 |
+| KS1a | State-Kopie geschrieben, vor `data/` | wie KS1 | wie KS1; `data/` wird im Folgelauf gleich geschrieben |
+| KS2 | Schritt 1 (Tombstone einer wieder geschriebenen ID entfernt), vor den Bestandsdateien | kein Tombstone, ID noch nicht im Bestand | Runde: kein DELETE, kein PUT; Folgelauf schreibt die ID → PUT; nie ein veralteter Tombstone (CCS-R5 B) |
+| KS2a | Schritt 1 ohne Vorgänger (alle Tombstones des Bestands verworfen), vor den Bestandsdateien | Bestand fehlt, keine Tombstones | Runde: nichts gelöscht; Folgelauf baut den Bestand ohne Tombstones auf |
+| KS3 | Tombstone-Datei (atomar, Schritt 1 oder 3) | alt oder neu, nie halb | mit neuer Datei = Referenz |
 | KS4 | Phase 1 eines Umzugs (Zielbestand geschrieben, alte Kopie noch da) | ID in beiden Beständen, kein Tombstone | Runde: Ressource im Zielbestand angelegt, alte bleibt; Folgelauf entfernt die alte Kopie mit Tombstone → DELETE; Ergebnis = Referenz |
 | KS5 | State-Speichern der Löschphase (`state.deferred`) | Bestände und Tombstones neu, `state.deferred` alt | Markierungen alt bis zum nächsten Lauf; Löschungen nach Tombstones = Referenz |
 | KS6 | State-Speichern des Kurses mit neuem `submitted` | Manifest alt oder neu (atomar) | Aufgabe offen bzw. erledigt; der nächste Lauf setzt denselben Wert |
 
 Für jede Zeile: Der Kalender löscht nie eine Ressource, deren ID die Bestandsdatei noch enthält oder für die der Sync
-nichts entfernt hat.
+nichts entfernt hat, und nie eine Aufgabe, deren Fälligkeitstermin nicht ausdrücklich entfernt wurde. Zusätzlich je
+Zeile: danach Verlust von `state/events/<key>.json` und Teilneuaufbau ohne die betroffene ID → kein DELETE.
 
 ### 9.2 Kill-Matrix Dienst (Runde)
 
@@ -433,7 +460,8 @@ synthetische `.env`, kein Uni-Verkehr). Seed per `compose run` bei gestopptem `c
 3. H1 Markierung: `state.deferred` hält `event:course-72243:panda:event:2`, `runs` nur mit Exit 1 → Ressource von
    Termin 2 mit `STATUS:CANCELLED` und `DESCRIPTION:CANCELED\n…`, die anderen nicht.
 4. H2 Tombstone (Szenario 3): Termin 2 aus dem Bestand entfernt, Tombstone `(course-72243, panda:event:2)`,
-   `deferred` leer → Ressource gelöscht; ebenso die Aufgabe, deren Fälligkeitstermin entfernt wurde.
+   `deferred` leer → Ressource gelöscht; ebenso die Aufgabe, deren Fälligkeitstermin entfernt wurde (`type`
+   `submission`); ein Tombstone nur des Öffnungstermins der anderen Aktivität lässt deren Aufgabe stehen.
 5. H3 Wiederauftauchen: Termin 3 markiert, dann wieder ohne → Bytes bis auf `DTSTAMP`/`LAST-MODIFIED` gleich der
    ursprünglichen Ressource.
 6. H4 Ohne Tombstone: Termin 4 aus dem Bestand entfernt ohne Tombstone → Ressource bleibt, `items_orphaned` = 1;
@@ -453,7 +481,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 | # | Schritt | Prüfung → erwartet |
 |---|---|---|
 | 0 | Dieses Doku-Delta (Paket `calendar-confirmation-spec`) → Review (Codex, sonst D71-Ersatz) → Freigabe nach D71; Antwort des Nutzers zu D316 und F-CC5 abwarten oder Empfehlung umsetzen (Blocker-Regel) | Review ohne high/critical; `git diff --check` sauber; Doku-Tests und `check-contracts` grün |
-| 1 | `feat(events): record a tombstone for every event removed from a store` (CC1–CC3, CC15 KS1–KS4) | `uv run pytest packages/core/tests/events services/sync/tests -q` grün |
+| 1 | `feat(events): record a tombstone for every event removed from a store` (CC1–CC3, CC26, CC15 KS1–KS4); Umstellung entfernt eine Tombstone-Datei vor dem ersten Bestandsschreiben | `uv run pytest packages/core/tests/events services/sync/tests -q` grün |
 | 2 | `feat(panda): remember when the own submission was submitted` (CC19 Sync-Teil, KS6) | `uv run pytest services/sync/tests packages/core/tests/storage -q` grün |
 | 3 | `feat(calendar-sync): mark deferred events as cancelled` (CC9) | `test_ical.py` grün |
 | 4 | `feat(calendar-sync): read tombstones, markers, activities and reviews` (Schnappschuss, Digest) | `test_snapshot.py` grün |
@@ -486,7 +514,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 
 ## 13. Definition of Done
 
-- `uv run pytest -q` grün ohne Netz; jede Zeile CC1–CC25 hat einen Test, jede Zeile aus §9 ist abgedeckt.
+- `uv run pytest -q` grün ohne Netz; jede Zeile CC1–CC26 hat einen Test, jede Zeile aus §9 ist abgedeckt.
 - `rename_to_english.py check` und `check-contracts` je 0 Befunde; `tests/test_contract_docs.py` grün (spec §7.3
   Nachtrag gleich dem Code).
 - Docker-Abnahme §10 bestanden (Bericht nur „gleich“/Exit-Codes/Zahlen), durch einen Subagenten, vom Root abgenommen.

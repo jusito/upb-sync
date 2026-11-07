@@ -73,7 +73,7 @@ Abnahmekriterien der Spec-Phase:
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher ebenso); `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py` 26 passed; `tests/test_architecture.py`,
   `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed. Nach der
-  Integration von `main` und nach den Runden 1, 2 und 3: sauber, je 0 Befunde, dieselben Tests samt
+  Integration von `main` und nach den Runden 1 bis 4: sauber, je 0 Befunde, dieselben Tests samt
   `packages/core/tests/output/test_pilot_report.py` 203 passed.
 - **Integration:** `main` eb381fc (small-follow-ups, D309) per `git merge --no-ff main` in den Branch; Konflikt am
   Ende der Entscheidungstabelle gelöst (D308 mit Statusnotiz, D309 aus `main`, danach D310–D324).
@@ -134,5 +134,22 @@ Abnahmekriterien der Spec-Phase:
     weil D98 eine Nutzerentscheidung ist. Plan neu gefasst (§1–§4, §5.3, §6.3, §6.4, §7–§14; Tests CC1–CC25,
     Kill-Matrix Sync KS1–KS6 mit Abbruch zwischen Bestands- und Tombstone-Datei, Docker H1–H8); spec §5.5, §5.6,
     §7.3, E22; request-policy §2.7 (K6 entfernt); D326–D328 neu, D317, D318, D320, D325 ersetzt.
-  - Runde 4 ausstehend.
+  - Runde 4 (Codex über den Root, 2026-11-07, auf Commit 2631915): CCS-R1 bis CCS-R4 behoben; 2 neue high. Eingearbeitet
+    nach dem Vorschlag des Root, geprüft und übernommen:
+    - CCS-R5 (high) Tombstones eines verlorenen Bestands wirkten nach dem Neuaufbau weiter: (A) Tombstone des
+      Öffnungstermins O mit `activity=c` löschte über D1t die Aufgabe, obwohl der Fälligkeitstermin D nie entfernt
+      wurde und nur im Teilneuaufbau fehlte; (B) ID X wieder geschrieben, Abbruch vor dem Entfernen ihres alten
+      Tombstones, später Verlust und Teilneuaufbau ohne X → X gelöscht. Jetzt: Schreibreihenfolge je Bestand (1) erst
+      Tombstones wieder geschriebener IDs entfernen bzw. ohne gültige State-Kopie als Vorgänger alle Tombstones des
+      Bestands verwerfen, (2) Bestandsdateien, (3) neue Tombstones; ein Abbruch hinterlässt nur fehlende, nie veraltete
+      Tombstones. D1t löscht eine Aufgabe nur nach dem Tombstone eines Fälligkeitstermins (`type` `submission` bzw.
+      `closes`, Tombstone trägt jetzt `type`); geprüft über den Typ statt über eine gemerkte ID, damit kein Dienststand
+      nötig ist. Geltungsbereich des einzigen Schreibers auf die regulären Wege begrenzt; die Umstellung Version 1 → 2
+      ist ausdrücklich genannt (keine Tombstones, vorher eine vorhandene Datei entfernen). Plan §3.1, §3.2, §4.2 D1t,
+      §4.3, §5.3, CC1, CC3, CC6, CC26 (neu), KS1–KS3 (KS1a, KS2a neu, je Zeile zusätzlich Verlust und Teilneuaufbau),
+      Docker H2; spec §5.5, E22; D326, D327.
+    - CCS-R6 (high) D3 löschte eine Aufgabe ohne Tombstone, wenn ein Pilot nach Verlust nur den Öffnungstermin lieferte.
+      Jetzt gilt D3 nur für Termine; eine nicht ableitbare Aufgabe ohne Tombstone eines Fälligkeitstermins bleibt (D8).
+      Plan §4.2 D3, D8, §4.3, CC18; spec §5.5; D327.
+  - Runde 5 ausstehend.
 - **Nutzerentscheidungen nach dem Review:** ausstehend.
