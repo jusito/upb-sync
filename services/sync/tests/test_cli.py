@@ -742,6 +742,68 @@ def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root
     assert line["count"] == 1
 
 
+def _parts(root, state=None):
+    folder = root / "state" / "parts"
+    folder.mkdir()
+    for key in ("0123456789abcdef", "fedcba9876543210"):
+        (folder / f"{key}.part").write_bytes(b"roh")
+    if state is not None:
+        (root / "state" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return folder
+
+
+def test_sync_removes_unreferenced_parts_under_the_lock_at_start_kb2(root, monkeypatch):
+    """Plan known-bugs: a raw file that no state entry references (a kill in the encoding service between its state
+    commit and the unlink) goes at the start of every run under the storage lock, before the sources; a referenced
+    one stays."""
+    from upb_sync_core.storage import lock as lock_module
+    from upb_sync_core.storage.state import VERSION
+    folder = _parts(root, {"version": VERSION, "parts": {"fedcba9876543210": {"length": 3, "complete": True}}})
+    seen = []
+
+    def check(u):
+        seen.append(sorted(p.name for p in folder.iterdir()))
+        return [Area("uni-web", AreaStatus.COMPLETE)]
+
+    original = lock_module.take
+    held = []
+    monkeypatch.setattr(lock_module, "take", lambda *a, **kw: held.append(1) or original(*a, **kw))
+    _set_source(monkeypatch, check)
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert seen == [["fedcba9876543210.part"]] and held
+    (line,) = [z for z in _log(root) if z.get("step") == "part_cleanup"]
+    assert line["count"] == 1
+
+
+def test_blocked_sync_keeps_a_part_in_writing_kb2(root, monkeypatch):
+    """The running sync writes a raw file before its state entry exists; a second sync waits for the storage lock
+    and ends without touching it."""
+    from upb_sync_core.storage import lock
+    time_of_day = {"jetzt": 0.0}
+
+    def sleep(s):
+        time_of_day["jetzt"] += s
+
+    monkeypatch.setattr(lock, "_clock", lambda: time_of_day["jetzt"])
+    monkeypatch.setattr(lock, "_sleep", sleep)
+    holder = lock.take(root)
+    folder = _parts(root)
+    try:
+        assert cli.main(["--source", "uni-web"]) == 4
+    finally:
+        holder.release()
+    assert sorted(p.name for p in folder.iterdir()) == ["0123456789abcdef.part", "fedcba9876543210.part"]
+
+
+def test_unreadable_state_removes_no_part_kb2(root, monkeypatch):
+    """Without a readable state.json nothing counts as unreferenced."""
+    from upb_sync_core.storage.state import VERSION
+    folder = _parts(root, {"version": VERSION, "parts": {"fedcba9876543210": {"unknown": 1}}})
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    cli.main(["--source", "uni-web"])
+    assert sorted(p.name for p in folder.iterdir()) == ["0123456789abcdef.part", "fedcba9876543210.part"]
+
+
 # OC3 (plan operator-config §3.1; D170, D171): upb-sync reads the semester window and the extra courses itself.
 
 @pytest.mark.parametrize("env", [{"SYNC_SEMESTERS": "0"}, {"SYNC_SEMESTERS": "100"}, {"SYNC_SEMESTERS": ""},
