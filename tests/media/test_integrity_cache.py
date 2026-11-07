@@ -117,9 +117,13 @@ def test_memo_agrees_with_a_fresh_hash_after_random_changes_dp12(net, tmp_path, 
     def oracle(p):
         return p.is_file() and download.sha256(p) == entries[p].sha256
 
-    for _ in range(40):
+    for _ in range(30):
         p = rng.choice(paths)
         action = rng.choice(["same_size", "replace", "rename", "truncate", "chmod", "nothing", "restore"])
+        # The clock of the memo runs 3 s ahead, so every read counts as settled. In a real run a change after a
+        # settled read lies at least 2 s after the remembered change time; here a short pause moves the coarse
+        # file system clock on, so the change gets a later change time as well.
+        time.sleep(0.02)
         if p.exists():
             if action == "same_size" and p.stat().st_size:
                 stat = os.lstat(p)

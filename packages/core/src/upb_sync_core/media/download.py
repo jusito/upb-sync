@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import re
+import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote_to_bytes, urljoin, urlsplit
@@ -23,6 +25,7 @@ HTML_EXTENSIONS = ("html", "htm", "xhtml")
 # as an assignment, at most 64 whitespace characters before `=`.
 _MOODLE_PAGE = re.compile(rb'(?<![a-z0-9_$.])m\.cfg\s{0,64}=|sesskey|logintoken|page-login-index|data-rel="fatalerror"')
 _OVERLAP = 128  # longer than the longest possible finding plus the lookbehind character
+_RACY_NS = 2_000_000_000  # a digest is remembered only for a file changed at least 2 s before the read (D181)
 
 
 def _close(reply, *, report: bool = False) -> None:
@@ -57,6 +60,10 @@ def sha256(path: Path) -> str:
     for chunk in read(path):
         h.update(chunk)
     return h.hexdigest()
+
+
+def _stat_key(status: os.stat_result) -> tuple:
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
 
 
 def strong(etag: str | None) -> bool:
@@ -207,6 +214,8 @@ class Loader:
         self.client, self.storage, self.state = client, storage, state
         # cmid → final path of a single-file activity, written with the next save (plan operator-config §5a.3)
         self.bindings: dict[str, str] = {}
+        # path → (lstat key, SHA-256): one integrity hash per file and run (plan download-passes §5, D181)
+        self._digests: dict[Path, tuple[tuple, str]] = {}
 
     def apply_bindings(self, state: State) -> None:
         """OCAS-R2: the activity entry holds the final path in the same save that first uses it."""
@@ -295,7 +304,23 @@ class Loader:
 
     def intact(self, destination: Path, entry) -> bool:
         self.storage._parts(destination, ("data",))
-        return bool(entry and destination.is_file() and sha256(destination) == entry.sha256)
+        return bool(entry and destination.is_file() and self.file_sha256(destination) == entry.sha256)
+
+    def file_sha256(self, path: Path) -> str:
+        """SHA-256 of a stored file, read once per run while `lstat` stays the same (D181). Remembered only when
+        `lstat` before and after the read agree and the change time lies at least 2 s before the read began, so a
+        change in the same clock tick is never hidden (the "racy" rule of git)."""
+        key = _stat_key(os.lstat(path))
+        known = self._digests.get(path)
+        if known is not None and known[0] == key:
+            return known[1]
+        start = time.time_ns()
+        digest = sha256(path)
+        if _stat_key(os.lstat(path)) == key and key[4] <= start - _RACY_NS:
+            self._digests[path] = (key, digest)
+        else:
+            self._digests.pop(path, None)
+        return digest
 
     def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, source_path=None, second=None):
         # After a folder change by B, the old resource-bound part may live on.
@@ -579,7 +604,7 @@ class Loader:
         if not encoded:
             # Do not replace identical bytes without a validator again.
             digest = r.checked.sha256 if r.checked is not None else sha256(r.part)
-            if not destination.exists() or sha256(destination) != digest:
+            if not destination.exists() or self.file_sha256(destination) != digest:
                 def entry(temp, written):
                     self.check_entry(r, destination, written)
 
