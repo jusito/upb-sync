@@ -221,6 +221,14 @@ einen anderen Ursprung wird nie angefragt.
 - **Nebenwirkungen:** K2, K4 und K5 schreiben, aber nur in den Kalender `<kal>` auf dem Server des Nutzers. Das
   ist erlaubt (D98). Garantie 1 „nur lesen“ für die Quellen bleibt unberührt. Der Dienst setzt keine
   Eigenschaften (`PROPPATCH`) und fasst andere Collections nicht an.
+- **Aufgabenliste (Nachtrag 2026-11-07, D313 entschieden, D324 provisorisch; gilt ab der Umsetzung des Plans
+  [calendar-confirmation](plans/calendar-confirmation.md) §6.6):** `<auf>` = `<home>upb-sync-tasks/` ist eine zweite
+  Collection mit denselben Regeln: K1 auch auf `<auf>`; K2 auch auf `<auf>`, nur nach K1 404 auf genau `<auf>`, fester
+  Body mit `displayname` `UPB Sync Aufgaben`, `supported-calendar-component-set` nur `VTODO`, `calendar-timezone`
+  Europe/Berlin; K3 auf `<kal>` oder `<auf>`; K4 auf `<kal><32 kleine hex>.ics` (genau ein `VEVENT`) oder
+  `<auf><32 kleine hex>.ics` (genau ein `VTODO`); K5 auf ein direktes Kind von `<kal>` bzw. `<auf>` aus dem letzten K3
+  derselben Collection. Keine neue Methode, kein neuer Header; andere Collections bleiben unberührt. K2, K4 und K5
+  schreiben damit auch in `<auf>` (D98).
 
 ## 3. Nebenwirkungen erlaubter Abrufe
 
