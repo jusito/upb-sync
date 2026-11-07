@@ -11,6 +11,7 @@ import json
 import os
 import random
 import secrets
+import threading
 from pathlib import Path
 
 import pytest
@@ -182,6 +183,35 @@ def _ends(proof):
     return ends
 
 
+class _OwnedLock:
+    """The register lock, knowing its owner thread: a second thread waiting in remember() holds it only later."""
+
+    def __init__(self):
+        import threading
+        self._lock, self.owner = threading.Lock(), None
+
+    def acquire(self, blocking=True, timeout=-1):
+        import threading
+        got = self._lock.acquire(blocking, timeout)
+        if got:
+            self.owner = threading.get_ident()
+        return got
+
+    def release(self):
+        self.owner = None
+        self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
 class _Recorder:
     """`os` of the storage module: records each call with the lock state of the register and, per opened file, what
     os.write wrote and under which variant set; `hooks` run before a call (name → callable)."""
@@ -199,7 +229,7 @@ class _Recorder:
         def call(*args, **kw):
             if name in self.hooks:
                 self.hooks[name](*args)
-            self.calls.append((name, self.register._lock.locked()))
+            self.calls.append((name, self.register._lock.owner == threading.get_ident()))
             if name == "write":
                 self._open[args[0]].extend(bytes(args[1]))
                 self.variants_at_write.append(self.register._variants)
@@ -217,7 +247,16 @@ class _Recorder:
 
 @pytest.fixture
 def recorder(monkeypatch, register):
+    monkeypatch.setattr(register, "_lock", _OwnedLock())
     r = _Recorder(register)
+    for name in ("contains", "contains_structure", "remember", "stream_checker"):
+        original = getattr(register, name)
+
+        def spy(*args, _original=original, _name=name, **kw):
+            r.calls.append((_name, register._lock.owner == threading.get_ident()))
+            return _original(*args, **kw)
+
+        monkeypatch.setattr(register, name, spy)
     monkeypatch.setattr(storage_module, "os", r)
     return r
 

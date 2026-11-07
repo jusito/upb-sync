@@ -208,6 +208,82 @@ class Storage:
             os.unlink(entry)
         return sha256
 
+    def copy_part(self, path: Path, proof: PartProof, *, before_replace) -> str:
+        """Take a checked part over into data/ without a second check (plan download-passes §3.2, D180).
+
+        Only with a proof of this storage whose checker saw no growth of the register: the part is read block by
+        block, and a block reaches the temp file only when its length and SHA-256 equal the proof and the register
+        is still unchanged; that check and the write, and the check and `os.replace`, each run under the register
+        lock. After the last block the part must end. Any deviation (other bytes, shorter, longer, unreadable,
+        grown register) deletes the temp file and takes the full path of `write_stream`. Returns the SHA-256."""
+        parts = self._parts(path, (DATA,))
+        source = Path(proof.path)
+        # the part's folder like every state path; the part itself is opened with O_NOFOLLOW below (a symlink falls
+        # back to the full check, as before)
+        if (self._parts(source.parent, (STATE,)) != (STATE, "parts") or _PART_FILE.fullmatch(source.name) is None):
+            raise PathInvalid
+        destination = Path(path)
+        if proof.storage is not self or not proof.checker.unchanged():
+            return self.write_stream(destination, _read(source), before_replace=before_replace)
+        while True:
+            temp_name = f".tmp-{secrets.token_hex(4)}"
+            if not os.path.lexists(destination.parent / temp_name):
+                break
+        self._check_names(*parts, temp_name)
+        self._create_dir(destination.parent)
+        temp = destination.parent / temp_name
+        entry = self._journal_temp(temp)
+        created = False
+        try:
+            try:
+                fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666)
+                created = True
+                try:
+                    self._copy_blocks(source, fd, proof)
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                before_replace(temp, proof.sha256)
+                with proof.checker.held() as unchanged:
+                    if not unchanged:
+                        raise _Deviation
+                    os.replace(temp, destination)
+            except _Deviation:
+                temp.unlink(missing_ok=True)
+                created = False
+                os.unlink(entry)
+                entry = None
+                return self.write_stream(destination, _read(source), before_replace=before_replace)
+        except BaseException:
+            if created:
+                temp.unlink(missing_ok=True)
+            if entry is not None:
+                entry.unlink(missing_ok=True)
+            raise
+        self._fsync_folder(destination.parent)
+        os.unlink(entry)
+        return proof.sha256
+
+    def _copy_blocks(self, source: Path, fd: int, proof: PartProof) -> None:
+        """Each block of the proof from the part into `fd`, only when it matches; `_Deviation` otherwise."""
+        try:
+            part = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            raise _Deviation from None
+        try:
+            for length, digest in proof.blocks:
+                block = _read_exactly(part, length)
+                if len(block) != length or hashlib.sha256(block).digest() != digest:
+                    raise _Deviation
+                with proof.checker.held() as unchanged:
+                    if not unchanged:
+                        raise _Deviation
+                    _write_all(fd, block)
+            if _read_exactly(part, 1):
+                raise _Deviation  # longer than proven
+        finally:
+            os.close(part)
+
     # Journal of temp files in data/ (code review rounds 1 to 3, UD-R1, D159 (7)): one entry per temp file below
     # state/temp-journal/, `<temp path relative to the root>\n`, written and synced before the temp file exists and
     # removed after the rename. After a kill the start of the next sync deletes the regular file at a journaled path;
@@ -503,6 +579,30 @@ class Storage:
             os.rmdir(path)
         elif os.path.lexists(path):
             os.unlink(path)
+
+
+class _Deviation(Exception):
+    """The part or the register differs from the proof: take the full path."""
+
+
+def _read(path: Path):
+    with open(path, "rb") as file:
+        while chunk := file.read(65536):
+            yield chunk
+
+
+def _read_exactly(fd: int, length: int) -> bytes:
+    """Up to `length` bytes, fewer only at the end of the file; an OSError is a deviation."""
+    out = bytearray()
+    try:
+        while len(out) < length:
+            chunk = os.read(fd, length - len(out))
+            if not chunk:
+                break
+            out += chunk
+    except OSError:
+        raise _Deviation from None
+    return bytes(out)
 
 
 def _write_all(fd: int, data: bytes) -> None:

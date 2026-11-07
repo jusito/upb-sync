@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote_to_bytes, urljoin, urlsplit
 
-from upb_sync_core.storage.storage import Storage, PathInvalid, SecretInOutput
+from upb_sync_core.storage.storage import PartProof, Storage, PathInvalid, SecretInOutput
 from upb_sync_core.media.file_class import extension
 from upb_sync_core.storage.state import FileEntry, State, load, save
 from upb_sync_core.output.errors import ErrorCode
@@ -198,6 +198,8 @@ class Download:
     source_content_sha256: str | None = None
     job: str | None = None  # Cache hit: open encoding job for this target (plan Medien-zweistufig §4.4)
     _encoding_proof: FileEntry | None = field(default=None, init=False, repr=False)
+    # what the checker released into the part, only in memory: never in state, log or an exception (D180)
+    checked: PartProof | None = field(default=None, repr=False)
 
 
 class Loader:
@@ -271,10 +273,10 @@ class Loader:
             valid = False
         return (k, e) if valid else None
 
-    def _check_cache(self, part: Path) -> None:
+    def _check_cache(self, part: Path) -> PartProof:
         """Repeated secret check of an unreferenced source cache, read-only; a hit deletes it (as before)."""
         try:
-            self.storage.check_part(part)
+            return self.storage.check_part(part)
         except SecretInOutput:
             self.storage.delete_part(part)
             raise
@@ -456,7 +458,7 @@ class Loader:
                     and before.get("version") == version
                     and sha256(part) == before.get("sha256")
                 ):
-                    self._check_cache(part)
+                    r.checked = self._check_cache(part)
                     if html_p7:
                         self._reject_moodle_page(part, key)
                     if legacy is not None and before.get("source_identity") == legacy:
@@ -500,6 +502,7 @@ class Loader:
                 if html_p7:
                     self._reject_moodle_page(part, key)
                 self._save(part_key=key)
+                r.checked = proof
                 self._check_vimp_inventory(r, old)
                 return r
         raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
@@ -575,11 +578,15 @@ class Loader:
             return
         if not encoded:
             # Do not replace identical bytes without a validator again.
-            digest = sha256(r.part)
+            digest = r.checked.sha256 if r.checked is not None else sha256(r.part)
             if not destination.exists() or sha256(destination) != digest:
-                digest = self.storage.write_stream(
-                    destination, read(r.part),
-                    before_replace=lambda temp, written: self.check_entry(r, destination, written))
+                def entry(temp, written):
+                    self.check_entry(r, destination, written)
+
+                if r.checked is not None:
+                    digest = self.storage.copy_part(destination, r.checked, before_replace=entry)
+                else:
+                    digest = self.storage.write_stream(destination, read(r.part), before_replace=entry)
         else:
             digest = sha256(destination)
         self.enter(r, destination, sha256=digest, encoded=encoded, tracks=tracks)
