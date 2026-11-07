@@ -151,3 +151,20 @@ def test_vanished_row_is_a_candidate_and_goes_only_when_executable_del10(d_envir
     assert state.retired_stores=={'course-1':'2026-11-01T10:00:00Z'}  # written again: no longer retired
     with pytest.raises(ValueError):
         write_uni_web(u,p2,State(),complete=p.complete,delete=p.complete,executable={})
+
+
+def test_table_without_semester_row_and_without_baseline_is_incomplete_minimum_del14(d_environment,monkeypatch):
+    import json
+    from upb_sync.sources import uni_web
+    from upb_sync_core.run import AreaStatus
+    u=d_environment;prepare(u)
+    real=uni_web.read_events
+    monkeypatch.setattr(uni_web,'read_events',lambda text:tuple(z for z in real(text) if z.label!='semester'))
+    p=prepare_uni_web(u,unparsed(),now=NOW)
+    table=next(a for a in p.areas if a.name=='uni-web:table')
+    assert (table.status,table.error)==(AreaStatus.INCOMPLETE,'uniweb_table_unknown')
+    lines=[json.loads(z) for f in (u.storage.root/'logs').glob('*.log') for z in f.read_text().splitlines()]
+    assert [(z['level'],z['error']) for z in lines if z.get('comparison')=='minimum']==[('error','uniweb_table_unknown')]
+    save(u.storage,State(health={'uni-web:table:rows':5}))
+    p=prepare_uni_web(u,unparsed(),now=NOW)
+    assert next(a for a in p.areas if a.name=='uni-web:table').status==AreaStatus.COMPLETE

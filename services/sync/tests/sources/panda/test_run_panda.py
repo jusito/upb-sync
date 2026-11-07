@@ -2072,3 +2072,55 @@ def test_course_reading_kept_holds_reviews_not_loaded_again(panda, net, monkeypa
     source = PandaSource(now=NOW)
     assert exit_code(source.sync(fresh_run(u,net)))==0
     assert {quiz+'/review-1.md', quiz+'/review-1'} <= source.readings[980011].kept
+
+
+# Plan deletion §5.1, §4.4 (DEL15 DS-R4, DEL14): the course list of a run for the deletion phase
+
+def test_listing_takes_inprogress_and_semester_only_from_this_run_ds_r4_del15(panda, net):
+    from upb_sync_core.storage.state import save
+
+    u, r = panda
+    window_scenario(r)
+    assert exit_code(PandaSource(now=NOW, semesters=2).sync(u)) == 0  # 980020 synced while in the window
+    state = load(u.storage)
+    state.courses['980020']['inprogress'] = True  # an old stored value
+    save(u.storage, state)
+    source = PandaSource(now=NOW)
+    assert exit_code(source.sync(fresh_run(u, net))) == 0
+    listing = source.listing
+    assert listing.listed == {980011, 980013, 980020} and listing.kept == {980011, 980013}
+    assert listing.oldest == 'WS2026-27' and listing.before_window('SS2026') and not listing.before_window('WS2026-27')
+    state = load(u.storage)
+    assert state.courses['980020']['inprogress'] is False and state.courses['980020']['semester'] == 'SS2026'
+    assert PandaSource(now=NOW, semesters=2).listing is None
+
+
+def test_pilot_and_incomplete_list_report_no_listing_del15(panda, net):
+    u, r = panda
+    window_scenario(r)
+    pilot = PandaSource(course=980011, now=NOW)
+    pilot.sync(u)
+    assert pilot.listing is None
+    complete = r.functions[TIMELINE]
+    r.functions[TIMELINE] = lambda a: {'courses': None} if a['classification'] == 'inprogress' else complete(a)
+    source = PandaSource(now=NOW)
+    source.sync(fresh_run(u, net))
+    assert source.listing is None
+
+
+def test_empty_course_list_without_baseline_is_incomplete_minimum_del14(panda, net):
+    from upb_sync_core.storage.state import save
+
+    u, r = panda
+    s = PandaScenario(r, four=False)
+    s.courses.clear()
+    result = PandaSource(now=NOW).sync(u)
+    area = next(b for b in result if b.name == 'panda:course-list')
+    assert (area.status, area.error) == (AreaStatus.INCOMPLETE, ErrorCode.COURSE_LIST_INCOMPLETE)
+    (line,) = [z for z in net.log_lines() if z.get('comparison') == 'minimum']
+    assert (line['level'], line['error'], line['source']) == ('error', 'course_list_incomplete', 'panda')
+    state = load(u.storage)
+    state.health['panda:course-list:courses'] = 2
+    save(u.storage, state)
+    result = PandaSource(now=NOW).sync(fresh_run(u, net))
+    assert next(b for b in result if b.name == 'panda:course-list').status == AreaStatus.COMPLETE

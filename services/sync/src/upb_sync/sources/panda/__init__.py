@@ -20,7 +20,7 @@ from upb_sync.sources.panda.role import check_role
 from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, flatten, paths_for,
                                             review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
-from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope
+from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope, oldest_in_window
 from upb_sync.sources.panda.session import NET_ERROR, Session
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
@@ -28,7 +28,7 @@ from upb_sync_core.events import panda as events
 from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDestinations, Page
 from upb_sync_core.events.semester import semester_of
 from upb_sync_core.events.store import read as read_inventory
-from upb_sync.deletion import CourseReading
+from upb_sync.deletion import CourseListing, CourseReading
 
 # ValueError: a state or manifest check of one course (review N5) makes only that course incomplete.
 _EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid, ValueError)
@@ -67,6 +67,7 @@ class PandaSource:
         self.pending_files = {}
         self.readings = {}  # course ID → CourseReading (plan deletion §3.3)
         self.events_plan = None  # the events plan of this run, for the deletion phase (plan deletion §3.5)
+        self.listing = None  # the complete course list of a run without course selection (plan deletion §5.1)
         self._course_dirs = {}
         self._texts = {}
 
@@ -78,6 +79,7 @@ class PandaSource:
         self.pending_files = {}
         self.readings = {}
         self.events_plan = None
+        self.listing = None
         self._texts = {}
         self._unparsed = {}
         try:
@@ -95,6 +97,10 @@ class PandaSource:
             u.log.event(level='error', source='panda', error=code)
             return [_area('panda:course-list', code)]
         areas = [_area('panda:course-list', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
+        if course_list.complete and not course_list.courses and 'panda:course-list:courses' not in state.health:
+            # D286 (2): without a baseline an empty course list is no legitimate empty inventory
+            u.log.event(level='error', source='panda', error=ErrorCode.COURSE_LIST_INCOMPLETE, comparison='minimum')
+            areas = [_area('panda:course-list', ErrorCode.COURSE_LIST_INCOMPLETE)]
         destinations = {}
         frequency = Counter(k.shortname for k in course_list.courses)
         # C must also recognize excluded courses to discard their ICS events.
@@ -107,8 +113,18 @@ class PandaSource:
             if not courses:
                 return [*areas, _area('panda:course-selection', ErrorCode.COURSE_UNKNOWN)]
         semesters = {k.id: attribution(k, boundaries=self.boundaries) for k in course_list.courses}
+        if course_list.complete:  # DS-R4: in progress and semester of a listed course only from this list
+            for k in course_list.courses:
+                if str(k.id) in state.courses:
+                    state.courses[str(k.id)].update(inprogress=k.inprogress, semester=semesters[k.id],
+                                                    shortname=k.shortname)
         if self.course is None:
             courses = self._window(u, course_list, semesters, now)
+            if areas[0].status is AreaStatus.COMPLETE:
+                today = berlin_date(now)
+                self.listing = CourseListing(
+                    frozenset(k.id for k in course_list.courses), frozenset(k.id for k in courses),
+                    oldest_in_window(today, semesters=self.semesters, boundaries=self.boundaries))
         # Course folders of the whole course list: equal names get a counter by course ID (plan readability §5.3).
         try:
             self._course_dirs = course_dirs(u.storage, state.manifest, [

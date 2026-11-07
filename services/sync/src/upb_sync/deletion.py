@@ -11,6 +11,7 @@ files of dropped parts. A kill in between leaves entries on missing files: the n
 deletions again and a missing file counts as deleted.
 """
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -58,6 +59,7 @@ class Readings:
 
     courses: dict[int, CourseReading] = field(default_factory=dict)
     events: list = field(default_factory=list)  # (source name, events plan) in the order the sources wrote
+    listing: "CourseListing | None" = None  # the course list of a run without course selection
 
     @classmethod
     def of(cls, sources) -> "Readings":
@@ -66,6 +68,8 @@ class Readings:
             readings.courses.update(getattr(source, "readings", {}))
             if getattr(source, "events_plan", None) is not None:
                 readings.events.append((source.name, source.events_plan))
+            if getattr(source, "listing", None) is not None:
+                readings.listing = source.listing
         return readings
 
 
@@ -90,6 +94,8 @@ class _Area:
     mass_rule: str = "mass"
     verdict: health.Verdict | None = None
     rule_before: str | None = None  # the rule of the deferral this run confirms
+    os_error: bool = False  # a deletion of the area raised an OSError: the area is incomplete
+    lines: list = field(default_factory=list)  # (ids, comparison, count): one `deleted` line per course
     failed: set = field(default_factory=set)
     done: Counter = field(default_factory=Counter)
 
@@ -412,6 +418,161 @@ def _write_events(phase: _Phase, event_areas: list[_Area], jobs) -> list[Area]:
     return problems
 
 
+# Courses and semester parts (plan §5; D287, D288)
+
+_GENERATED = ("instructions.md", "events.json", "events.md", "grades.md", "feedback.md")
+_SEMESTER = re.compile(r"WS[0-9]{4}-[0-9]{2}|SS[0-9]{4}")
+
+
+def _semester_index(semester: str) -> int | None:
+    """… SS2026 < WS2026-27 < SS2027 …; None for anything else (`unassigned`)."""
+    if not isinstance(semester, str) or _SEMESTER.fullmatch(semester) is None:
+        return None
+    return 2 * int(semester[2:6]) + semester.startswith("WS")
+
+
+@dataclass(frozen=True)
+class CourseListing:
+    """The complete course list of a run without course selection (plan §5.1): `listed` every course in it, `kept`
+    those spec §5.4 keeps from this run's list alone (in progress, in the window or later, extra course,
+    unassigned), `oldest` the oldest semester of the window, `delivered` event stores a source wrote events into in
+    this run (D302)."""
+
+    listed: frozenset[int]
+    kept: frozenset[int]
+    oldest: str
+    delivered: frozenset[str] = frozenset()
+
+    def before_window(self, semester: str) -> bool:
+        index = _semester_index(semester)
+        return index is not None and index < _semester_index(self.oldest)
+
+
+def _store_path(phase, key):
+    return phase.root / "state" / "events" / f"{key}.json"
+
+
+def _drop_store(phase: _Phase, key: str, ids) -> bool:
+    """The authoritative store of a course or semester; on success the key goes to `retired_stores` (D289)."""
+    try:
+        phase.storage.delete_state(_store_path(phase, key))
+    except (OSError, PathInvalid):
+        phase._error(f"state/events/{key}.json", ids)
+        return False
+    status.retire_store(phase.state, key, phase.now)
+    return True
+
+
+def _forget_course_areas(state, course: int) -> None:
+    names = (f"panda:course:{course}", f"panda:announcements:{course}", f"events:course-{course}")
+    for key in [k for k in state.health if k.startswith(tuple(n + ":" for n in names))]:
+        del state.health[key]
+    for name in names:
+        state.deferred.pop(name, None)
+
+
+def _delete_course(phase: _Phase, course: int, area: _Area) -> bool:
+    """D287 (2) with the resumption contract (DS-R2): every single deletion stands alone; what went is forgotten,
+    what failed keeps its entries and holders, the course stays in the manifest until nothing own of it is left."""
+    state, m, ids = phase.state, phase.state.manifest, [course]
+    folder = m["courses"][str(course)]["path"]
+    mine = {kind: {k: e for k, e in m[kind].items() if e["course"] == course}
+            for kind in ("sections", "activities", "announcements", "reviews")}
+    files = 0
+    for t in sorted(t for t in phase.targets() if _below(t, folder)):
+        if phase.drop_target(t, ids, folder):
+            files += 1
+    folders = {folder} | {e["path"] for e in mine["sections"].values()}
+    folders |= {e["path"] for e in mine["activities"].values() if not e.get("file")}
+    for path in sorted(folders):
+        for name in _GENERATED:
+            phase.drop_generated(f"{path}/{name}", ids)
+        phase.drop_generated(f"{path}/{MY_SUBMISSION}/{ONLINE_TEXT}", ids)
+    for kind in ("reviews", "announcements"):
+        for e in mine[kind].values():
+            phase.drop_generated(e["path"], ids)
+    for e in mine["activities"].values():
+        if e.get("file") and e["path"] not in phase.targets():
+            phase.drop_generated(e["path"], ids)
+    store = _drop_store(phase, f"course-{course}", ids)
+    stems = {e["path"].removesuffix(".md") for kind in ("reviews", "announcements") for e in mine[kind].values()}
+    extra = {f"{p}/{MY_SUBMISSION}" for p in folders} | {f"{folder}/{ANNOUNCEMENTS}"}
+    for path in sorted(folders | stems | extra, key=lambda p: (-p.count("/"), p)):
+        if phase.exists(path):
+            phase.remove_folder(path, ids)
+    for kind in ("reviews", "announcements", "activities", "sections"):
+        for key, e in sorted(mine[kind].items(), key=lambda item: -item[1]["path"].count("/")):
+            path = e["path"]
+            stem = path.removesuffix(".md") if kind in ("reviews", "announcements") else path
+            if not phase.failed_below(path) and not phase.own_left(stem, besides=path):
+                del m[kind][key]
+    left = any(e["course"] == course for kind in mine for e in m[kind].values())
+    if not store or left or phase.own_left(folder, besides=folder):
+        return False
+    if phase.exists(folder):
+        phase.skipped[(tuple(ids), "foreign_content")] += 1
+    else:
+        phase.prune(folder, ids, "data")  # the semester folder, when nothing else is in it
+    del m["courses"][str(course)]
+    m["grade_items"].pop(str(course), None)
+    state.courses.pop(str(course), None)
+    _forget_course_areas(state, course)
+    area.lines.append((ids, "course", files))
+    return True
+
+
+def _delete_semester(phase: _Phase, semester: str, area: _Area) -> bool:
+    """D288: the general part and both stores of a semester before the window, once no course folder of it is left."""
+    base = f"data/{semester}"
+    if any(_below(e["path"], base) for e in phase.state.manifest["courses"].values()):
+        return False
+    ok = all(phase.drop_generated(f"{base}/general/{name}", []) for name in ("events.json", "events.md",
+                                                                           "timetable.json"))
+    ok = all([_drop_store(phase, f"{kind}-{semester}", []) for kind in ("general", "timetable")]) and ok
+    for path in (f"{base}/general", base):
+        if phase.exists(path):
+            phase.remove_folder(path, [])
+    if phase.exists(f"{base}/general"):
+        phase.skipped[((), "foreign_content")] += 1
+    if ok:
+        area.lines.append(([], "semester", 1))
+    return ok
+
+
+def _semesters(phase: _Phase) -> set[str]:
+    """Semesters with a general part in `data/` or a store in `state/events/`."""
+    found = {p.parent.name for p in (phase.root / "data").glob("*/general") if p.is_dir() and not p.is_symlink()}
+    found |= {p.stem.split("-", 1)[1] for p in (phase.root / "state" / "events").glob("*.json")
+              if p.stem.startswith(("general-", "timetable-"))}
+    return {s for s in found if _SEMESTER.fullmatch(s)}
+
+
+def _course_list_area(phase: _Phase, listing: CourseListing, delivered: set[str]) -> _Area:
+    """Area `panda:course-list` (plan §5.1, §5.2): due courses of spec §5.4 row 6 and semester parts before the
+    window; the window protection counts both against all units."""
+    state, m = phase.state, phase.state.manifest
+    area = _Area("panda:course-list", [], "panda", {"courses": len(listing.listed)}, {}, {}, mass_rule="window")
+    units, due = 0, []
+    for key, entry in sorted(m["courses"].items(), key=lambda item: int(item[0])):
+        course = int(key)
+        if _below(entry["path"], "data/unassigned") or state.courses.get(key, {}).get("role") != "student":
+            continue  # rows 5 and 1a: a stored role teaching, unclear or none protects (D301)
+        units += 1
+        if course not in listing.kept:
+            due.append(course)
+    remaining = {e["path"] for k, e in m["courses"].items() if int(k) not in due}
+    semesters = sorted(_semesters(phase))
+    units += len(semesters)
+    for course in due:
+        area.candidates[f"course:{course}"] = lambda course=course: _delete_course(phase, course, area)
+    for semester in semesters:
+        if (listing.before_window(semester) and not any(_below(p, f"data/{semester}") for p in remaining)
+                and not {f"general-{semester}", f"timetable-{semester}"} & (delivered | listing.delivered)):
+            area.candidates[f"semester:{semester}"] = lambda semester=semester: _delete_semester(phase, semester, area)
+    area.local = {"unit": units}
+    return area
+
+
 # Decision, execution and logs
 
 _ORDER = {"announcement": 0, "file": 1, "activity": 2, "section": 3, "event": 4, "course": 5, "semester": 6}
@@ -427,11 +588,13 @@ def _decide(phase: _Phase, area: _Area, scope: str) -> None:
 
 def _execute(phase: _Phase, area: _Area) -> None:
     position = {key: n for n, key in enumerate(area.candidates)}
+    errors = len(phase.failures)
     for key in sorted(area.verdict.execute, key=lambda k: (_ORDER[health.kind(k)], position[k])):
         if area.candidates[key]():
             area.done[health.kind(key)] += 1
         else:
             area.failed.add(key)
+    area.os_error = len(phase.failures) > errors
 
 
 def _remember(phase: _Phase, area: _Area) -> bool:
@@ -455,8 +618,11 @@ def _remember(phase: _Phase, area: _Area) -> bool:
 
 def _log(phase: _Phase, area: _Area) -> None:
     v, log = area.verdict, phase.log
+    for ids, comparison, count in area.lines:
+        log.event(step="deleted", source=area.source, ids=ids, comparison=comparison, count=count)
     for kind, count in sorted(area.done.items()):
-        log.event(step="deleted", source=area.source, ids=area.ids, comparison=kind, count=count)
+        if kind not in ("course", "semester"):  # one line per course and semester part instead
+            log.event(step="deleted", source=area.source, ids=area.ids, comparison=kind, count=count)
     if v.confirmed - area.failed:
         log.event(step="deletion_confirmed", source=area.source, ids=area.ids, comparison=area.rule_before,
                   count=len(v.confirmed - area.failed))
@@ -498,11 +664,22 @@ def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now:
         _execute(phase, area)
     problems = _write_events(phase, event_areas, jobs)
     decided += event_areas
+    if readings.listing is not None and status_of.get("panda:course-list") is AreaStatus.COMPLETE:
+        delivered = {k for _, plan in readings.events for k, d in plan.files.items() if d.new}
+        course_list = _course_list_area(phase, readings.listing, delivered)
+        _decide(phase, course_list, scope)
+        course_list.rule_before = state.deferred.get(course_list.name, {}).get("rule")
+        _execute(phase, course_list)
+        decided.append(course_list)
+    if status_of.get("uni-web:table") is AreaStatus.COMPLETE:  # the baseline of the minimum rule (D286 (2))
+        rows = next((plan.metrics.get("uniweb_rows") for name, plan in readings.events if name == "uni-web"), None)
+        if rows is not None:
+            state.health["uni-web:table:rows"] = rows
     deferred, failed = set(), set()
     for area in decided:
         if _remember(phase, area):
             deferred.add(area.name)
-        if area.failed:
+        if area.os_error:
             failed.add(area.name)
     try:
         phase.save()
@@ -522,7 +699,6 @@ def run(storage, log, areas: list[Area], readings: Readings, scope: str, *, now:
         result.append(a)
     known = {a.name for a in areas}
     result += problems
-    result += [Area(n, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR) for n in sorted(failed - known)
-               if not n.startswith("events:")]
+    result += [Area(n, AreaStatus.INCOMPLETE, ErrorCode.OS_ERROR) for n in sorted(failed - known)]
     result += [Area(n, AreaStatus.DEFERRED, ErrorCode.DELETION_DEFERRED) for n in sorted(deferred - known - failed)]
     return result

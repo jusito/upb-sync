@@ -132,7 +132,12 @@ def prepare_uni_web(environment,unparsed,*,now):
     boundaries=_boundaries(state);lectures=state.fetches.get('uni-web',{}).get('lecture_periods',{})
     try:
         if unparsed.events is None:raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
-        lines=read_events(unparsed.events);boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
+        lines=read_events(unparsed.events)
+        if not any(z.label=='semester' for z in lines) and 'uni-web:table:rows' not in state.health:
+            # D286 (2): without a baseline a table without semester row is no legitimate inventory
+            environment.log.event(level='error',source='uni-web',error=ErrorCode.UNIWEB_TABLE_UNKNOWN,comparison='minimum')
+            raise UniWebError(ErrorCode.UNIWEB_TABLE_UNKNOWN)
+        boundaries=tuple(SemesterBoundary(name(z.kind,z.year),z.begin,z.finish) for z in lines if z.label=='semester')
         lectures={name(z.kind,z.year):{'begin':z.begin.isoformat(),'end':z.finish.isoformat()} for z in lines if z.label=='lecture-period'}
         for z in lines:
             sem=name(z.kind,z.year);key='general-'+sem

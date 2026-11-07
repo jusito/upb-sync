@@ -708,3 +708,232 @@ def test_a_small_removal_is_executed_at_once_del10(world):
     _panda_events(world, {980001: eight})
     _panda_events(world, {980001: eight[:7]})  # one missing, small: deleted
     assert _store(world, 980001) == {f"panda:event:{i}" for i in eight[:7]}
+
+
+# DEL15–DEL17, DEL22 (DS-R2): courses outside the window and semester parts (plan §5)
+
+from upb_sync.deletion import CourseListing  # noqa: E402
+
+OLD = "SS2025"
+
+
+def _course(world, course, *, semester=OLD, role="student", files=1, unassigned=False):
+    """A synced course with a section, an activity, files, generated files and its event store."""
+    folder = f"data/unassigned/K{course}" if unassigned else f"data/{semester}/K{course}"
+    m = world.state.manifest
+    m["courses"][str(course)] = {"path": folder, "semester": semester, "shortname": f"K{course}",
+                                 "fullname": "K", "url": "u"}
+    m["sections"][str(course * 10)] = {"course": course, "parent": None, "position": 1, "title": "S",
+                                       "path": f"{folder}/01 S"}
+    m["activities"][str(course * 10 + 1)] = {"course": course, "section": course * 10, "position": 1, "name": "A",
+                                             "module": "resource", "url": "u", "path": f"{folder}/01 S/A"}
+    (world.root / folder / "01 S/A").mkdir(parents=True)
+    for name in ("instructions.md", "grades.md", "events.json", "events.md"):
+        (world.root / folder / name).write_text(name)
+    (world.root / folder / "01 S/A/instructions.md").write_text("i")
+    for n in range(files):
+        world.file(f"{folder}/01 S/A/f{n}.pdf")
+    (world.root / "state/events").mkdir(exist_ok=True)
+    (world.root / f"state/events/course-{course}.json").write_text('{"events": []}')
+    world.state.courses[str(course)] = {"semester": semester, "shortname": f"K{course}", "inprogress": False,
+                                        "role": role}
+    return folder
+
+
+def _general(world, semester):
+    (world.root / f"data/{semester}/general").mkdir(parents=True, exist_ok=True)
+    for name in ("events.json", "events.md", "timetable.json"):
+        (world.root / f"data/{semester}/general/{name}").write_text(name)
+    (world.root / "state/events").mkdir(exist_ok=True)
+    for key in (f"general-{semester}", f"timetable-{semester}"):
+        (world.root / f"state/events/{key}.json").write_text('{"events": []}')
+
+
+def _listing(listed=(), kept=(), oldest="WS2026-27", delivered=()):
+    return CourseListing(frozenset(listed), frozenset(kept), oldest, frozenset(delivered))
+
+
+def _course_list_run(world, listing, *, complete=True, baseline=True):
+    if baseline:
+        world.state.health["panda:course-list:courses"] = 0
+        world.save()
+    areas = [Area("panda:course-list", AreaStatus.COMPLETE if complete else AreaStatus.INCOMPLETE)]
+    return world.run(areas=areas, readings=Readings(listing=listing))
+
+
+def _without_course_section(world):
+    """The fixture's own course C stays (row 4) and is not part of the scenarios here."""
+    world.state.manifest["courses"].clear()
+    world.state.manifest["sections"].clear()
+
+
+def test_course_of_row_6_goes_with_everything_and_its_store_is_retired_del15(world):
+    _without_course_section(world)
+    folder = _course(world, 1, files=2)
+    world.save()
+    areas = _course_list_run(world, _listing(listed={1}))
+    assert exit_code(areas) == 0
+    assert not world.exists(folder) and not world.exists(f"data/{OLD}")
+    s = world.state
+    assert s.manifest["courses"] == {} and s.manifest["sections"] == {} and s.manifest["activities"] == {}
+    assert s.files == [] and "1" not in s.courses and not (world.root / "state/events/course-1.json").exists()
+    assert s.retired_stores == {"course-1": NOW}
+    (line,) = [z for z in world.steps("deleted") if z["comparison"] == "course"]
+    assert (line["ids"], line["count"]) == ([1], 2)
+
+
+@pytest.mark.parametrize("case", ["teaching", "unclear", "no_role", "kept", "unassigned", "incomplete_list"])
+def test_protected_courses_stay_byte_identical_del15(world, case):
+    _without_course_section(world)
+    role = {"teaching": "teaching", "unclear": "unclear", "no_role": None}.get(case, "student")
+    folder = _course(world, 1, role=role, unassigned=case == "unassigned")
+    if role is None:
+        del world.state.courses["1"]["role"]
+    world.save()
+    before = snapshot(world.root, "data", "state")
+    _course_list_run(world, _listing(listed={1}, kept={1} if case == "kept" else ()),
+                     complete=case != "incomplete_list")
+    after = snapshot(world.root, "data", "state")
+    assert {k: v for k, v in after.items() if k != "state/state.json"} == {
+        k: v for k, v in before.items() if k != "state/state.json"}
+    assert world.exists(folder) and "1" in world.state.manifest["courses"]
+
+
+def test_course_vanished_from_the_list_goes_unless_unassigned_or_teaching_del15(world):
+    _without_course_section(world)
+    gone = _course(world, 1)
+    unassigned = _course(world, 2, unassigned=True)
+    teaching = _course(world, 3, role="teaching")
+    world.save()
+    _course_list_run(world, _listing())
+    assert not world.exists(gone) and world.exists(unassigned) and world.exists(teaching)
+
+
+def test_first_run_of_the_course_list_deletes_no_course_ds_r5_del14(world):
+    _without_course_section(world)
+    folder = _course(world, 1)
+    world.save()
+    _course_list_run(world, _listing(listed={1}), baseline=False)
+    assert world.exists(folder) and world.state.health["panda:course-list:courses"] == 1
+    _course_list_run(world, _listing(listed={1}), baseline=False)
+    assert not world.exists(folder)
+
+
+def test_window_protection_defers_then_confirms_exactly_these_del16(world):
+    _without_course_section(world)
+    for c in range(1, 7):
+        _course(world, c, semester="WS2026-27" if c > 4 else OLD)
+    world.save()
+    listing = _listing(listed=range(1, 7), kept={5, 6})
+    areas = _course_list_run(world, listing)
+    assert exit_code(areas) == 2 and len(world.state.manifest["courses"]) == 6
+    entry = world.state.deferred["panda:course-list"]
+    assert entry["rule"] == "window" and entry["candidates"] == ["course:1", "course:2", "course:3", "course:4"]
+    (line,) = world.steps("deletion_deferred")
+    assert (line["comparison"], line["count"]) == ("window", 4)
+    areas = _course_list_run(world, _listing(listed=range(1, 7), kept={6}))  # 5 is due now, too: new
+    assert exit_code(areas) == 0  # 1 new of 2 units left: released
+    assert set(world.state.manifest["courses"]) == {"6"} and world.state.deferred == {}
+
+
+def test_one_course_of_six_goes_at_once_del16(world):
+    _without_course_section(world)
+    for c in range(1, 7):
+        _course(world, c, semester="WS2026-27" if c > 1 else OLD)
+    world.save()
+    assert exit_code(_course_list_run(world, _listing(listed=range(1, 7), kept=range(2, 7)))) == 0
+    assert "1" not in world.state.manifest["courses"]
+
+
+def test_last_course_of_a_semester_takes_its_general_part_along_del17(world):
+    _without_course_section(world)
+    _course(world, 1)
+    _general(world, OLD)
+    world.save()
+    _course_list_run(world, _listing(listed={1}))
+    assert not world.exists(f"data/{OLD}") and not (world.root / f"state/events/general-{OLD}.json").exists()
+    assert set(world.state.retired_stores) == {"course-1", f"general-{OLD}", f"timetable-{OLD}"}
+    assert {z["comparison"] for z in world.steps("deleted")} == {"course", "semester"}
+
+
+def test_an_extra_course_of_the_semester_keeps_the_general_part_del17(world):
+    _without_course_section(world)
+    _course(world, 1)
+    extra = _course(world, 2)
+    _general(world, OLD)
+    world.save()
+    _course_list_run(world, _listing(listed={1, 2}, kept={2}))
+    assert world.exists(extra) and world.exists(f"data/{OLD}/general/events.json")
+
+
+def test_a_semester_a_source_delivers_again_stays_del17(world):
+    _without_course_section(world)
+    _general(world, OLD)
+    world.save()
+    _course_list_run(world, _listing(delivered={f"general-{OLD}"}))
+    assert world.exists(f"data/{OLD}/general/events.json")
+    _course_list_run(world, _listing())
+    assert not world.exists(f"data/{OLD}")
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_eacces_in_a_course_deletion_keeps_what_holds_the_file_ds_r2_del22(world, monkeypatch, confirmed):
+    _without_course_section(world)
+    folder = _course(world, 1, files=2)
+    if confirmed:
+        world.state.deferred["panda:course-list"] = {"since": NOW, "rule": "window", "candidates": ["course:1"]}
+    world.save()
+    failing = f"{folder}/01 S/A/f0.pdf"
+    real = os.unlink
+
+    def unlink(path, *a, **kw):
+        if str(path).endswith(failing):
+            raise OSError(errno.EACCES, "nein")
+        return real(path, *a, **kw)
+
+    from upb_sync_core.storage import storage as storage_module
+    monkeypatch.setattr(storage_module.os, "unlink", unlink)
+    areas = _course_list_run(world, _listing(listed={1}))
+    assert exit_code(areas) == 1
+    s = world.state
+    assert world.exists(failing) and not world.exists(f"{folder}/01 S/A/f1.pdf")
+    assert not (world.root / "state/events/course-1.json").exists() and "course-1" in s.retired_stores
+    assert "1" in s.manifest["courses"] and "1" in s.courses and [f.local_path for f in s.files] == [failing]
+    assert "11" in s.manifest["activities"] and "10" in s.manifest["sections"]
+    assert (s.deferred.get("panda:course-list", {}).get("candidates") == ["course:1"]) is confirmed
+    monkeypatch.undo()
+    areas = _course_list_run(world, _listing(listed={1}))
+    assert exit_code(areas) == 0 and not world.exists(folder) and world.state.manifest["courses"] == {}
+    assert world.state.deferred == {} and "1" not in world.state.courses
+
+
+def test_full_run_sets_the_baseline_of_the_uni_web_table_del14(world):
+    from types import SimpleNamespace
+
+    plan = SimpleNamespace(metrics={"uniweb_rows": 4}, files={}, complete=frozenset(), area_sources={})
+    world.save()
+    world.run(areas=[Area("uni-web:table", AreaStatus.COMPLETE)], readings=Readings(events=[("uni-web", plan)]))
+    assert world.state.health["uni-web:table:rows"] == 4
+
+
+def test_course_leaving_the_window_goes_in_the_second_full_run_of_the_real_source_del15(panda, net):
+    from sources.panda.test_run_panda import NOW as PANDA_NOW, fresh_run, window_scenario
+    from upb_sync.sources.panda import PandaSource
+
+    u, r = panda
+    window_scenario(r)
+
+    def full(environment, semesters):
+        source = PandaSource(now=PANDA_NOW, semesters=semesters)
+        areas = source.sync(environment)
+        return deletion.run(environment.storage, environment.log, areas, Readings.of([source]), "full", now=NOW)
+
+    assert exit_code(full(u, 2)) == 0  # 980020 in the window; the first full run sets the baselines
+    root = u.storage.root
+    folder = root / status.load(u.storage).manifest["courses"]["980020"]["path"]
+    assert folder.is_dir() and (root / "state/events/course-980020.json").is_file()
+    assert exit_code(full(fresh_run(u, net), 1)) == 0
+    state = status.load(u.storage)
+    assert "980020" not in state.manifest["courses"] and "980020" not in state.courses and not folder.exists()
+    assert not (root / "state/events/course-980020.json").exists() and "course-980020" in state.retired_stores
+    assert {"980011", "980013"} <= set(state.manifest["courses"])
