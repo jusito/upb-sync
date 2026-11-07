@@ -60,13 +60,15 @@ def test_unchanged_inventory_zero_writes_and_exactly_two_requests_on_the_next_ro
     before = len(world.mock.requests)
     calendar = world.calendar()  # a new process: discovery (K1) and the listing (K3), no write
     calendar.round(world.snapshot())
+    tasks = world.mock.calendar_path("upb-sync-tasks/")
     assert [(r.method, r.headers.get("depth")) for r in world.mock.requests[before:]] == [("PROPFIND", "0")] * 3 + [
-        ("PROPFIND", "1")]
+        ("PROPFIND", "1"), ("PROPFIND", "0"), ("PROPFIND", "1")]
     count = len(world.mock.requests)
-    calendar.round(world.snapshot())  # the same process: calendar URL cached → K1 on it and K3 (§10)
+    calendar.round(world.snapshot())  # the same process: URLs cached → K1 on each and K3 (§10; calendar-confirmation H8)
     assert [(r.method, r.path, r.headers.get("depth")) for r in world.mock.requests[count:]] == [
-        ("PROPFIND", world.mock.calendar_path(), "0"), ("PROPFIND", world.mock.calendar_path(), "1")]
-    assert len(world.mock.writes()) == 1 + 5  # MKCALENDAR and the five PUTs of the first round
+        ("PROPFIND", world.mock.calendar_path(), "0"), ("PROPFIND", world.mock.calendar_path(), "1"),
+        ("PROPFIND", tasks, "0"), ("PROPFIND", tasks, "1")]
+    assert len(world.mock.writes()) == 2 + 5  # MKCALENDAR of both collections and the five PUTs of the first round
     ends = [l for l in world.lines() if l.get("step") == "reconcile_end"]
     assert ends[-1]["comparison"] == "complete" and ends[-1]["count"] == 5 and "metric" in ends[-1]
 
@@ -138,7 +140,7 @@ def test_rewritten_data_no_permanent_put(world):
     calendar = world.calendar()
     for _ in range(3):
         calendar.round(world.snapshot())
-    assert len(world.mock.writes()) == 1 + 3  # MKCALENDAR and one PUT per event, then never again
+    assert len(world.mock.writes()) == 2 + 3  # MKCALENDAR of both collections and one PUT per event, then never
 
 
 def test_lost_service_state_one_put_with_if_match_per_target(world):

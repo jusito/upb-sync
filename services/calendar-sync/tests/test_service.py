@@ -133,7 +133,7 @@ def test_second_round_without_change_only_after_60_min_with_two_requests(world):
     clock.t = 1000.0 + 3600
     l.tick()
     assert [(r.method, r.headers.get("depth")) for r in world.mock.requests[count:]] == [("PROPFIND", "0"),
-                                                                                      ("PROPFIND", "1")]
+                                                                                      ("PROPFIND", "1")] * 2
 
 
 def test_changed_inventory_or_new_run_starts_a_round_at_the_next_tick(world):
@@ -144,7 +144,7 @@ def test_changed_inventory_or_new_run_starts_a_round_at_the_next_tick(world):
     world.write_state()
     clock.t += 60
     l.tick()
-    assert len(world.mock.requests) == count + 2
+    assert len(world.mock.requests) == count + 4  # K1 and K3 per collection
 
 
 def test_log_does_not_grow_without_an_event(world):
@@ -316,7 +316,7 @@ def test_sync_holding_the_storage_lock_20_min_service_waits_and_sends_nothing(wo
     monkeypatch.setattr(lock, "_sleep", fake_sleep)
     l, _ = loop(world)
     l.tick()
-    assert len(waits) == 240 and set(waits) == {5.0} and len(world.mock.writes()) == 3
+    assert len(waits) == 240 and set(waits) == {5.0} and len(world.mock.writes()) == 4
 
 
 def test_stop_while_waiting_for_the_storage_lock(world, monkeypatch):
@@ -424,7 +424,7 @@ def test_whole_state_lost_or_store_missing_nothing_deleted_but_foreign_cc6(world
     world.remove_inventory("course-1")  # store A missing, no retired_stores
     start = len(world.mock.requests)
     calendar.round(world.snapshot())
-    assert writes_since(world, start) == [("DELETE", "foreign.ics", world.mock.requests[-1].headers["if-match"])]
+    assert [(m, n) for m, n, _ in writes_since(world, start)] == [("DELETE", "foreign.ics")]
     for path in (world.root / "state").rglob("*.json"):  # state/ lost: a fresh state.json, nothing else
         path.unlink()
     world.inventories.clear()
@@ -545,5 +545,229 @@ def test_update_from_version_1_no_put_no_delete_one_orphan_foreign_deleted_cc12_
     assert [(m, n) for m, n, _ in writes_since(world, start)] == [("DELETE", "foreign.ics")]
     assert result.metrics["items_orphaned"] == 1 and result.metrics["items_unchanged"] == 2
     st = world.service_state()
-    assert st["version"] == 2 and "deferred" not in st and st["tasks"] is None
+    assert st["version"] == 2 and "deferred" not in st and st["tasks"]["items"] == {}
     assert own("course-1", "panda:event:7") in st["items"]
+
+
+# Plan calendar-confirmation §6 (D313, D314, D316, D324): the task list beside the calendar
+
+from upb_sync_calendar_sync import tasks as task_module  # noqa: E402
+
+TASKS = "upb-sync-tasks/"
+CMID = 3516727
+
+
+def activity_events(cmid=CMID, module="assign", due="submission", base=500):
+    link = f"https://panda.uni-paderborn.de/mod/{module}/view.php?id={cmid}"
+    return [event_json(f"panda:event:{base}", "Öffnet", day=2, hour=8, type="opens", activity=cmid, url=link,
+                       course=72243),
+            event_json(f"panda:event:{base + 1}", "Fällig", day=20, type=due, activity=cmid, url=link, course=72243)]
+
+
+def task(cmid=CMID, key="course-72243"):
+    return task_module.task_name(key, cmid) + ".ics"
+
+
+@pytest.fixture
+def tasks_world(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 5, 10, tzinfo=UTC))
+    w = World(tmp_path)
+    w.set_inventory("course-72243", [event_json("panda:event:1", "A", day=3), *activity_events(),
+                                     *activity_events(CMID + 1, "quiz", "closes", base=600)])
+    yield w
+    w.close()
+
+
+from datetime import UTC, datetime  # noqa: E402
+
+
+def test_task_list_created_with_two_tasks_beside_the_unchanged_calendar_cc18_cc21(tasks_world):
+    w = tasks_world
+    result = w.calendar().round(w.snapshot())
+    mk = [r for r in w.mock.requests if r.method == "MKCALENDAR"]
+    assert [r.path for r in mk] == ["/upb-sync/upb-sync/", "/upb-sync/upb-sync-tasks/"]
+    assert b"<D:displayname>UPB Sync Aufgaben</D:displayname>" in mk[1].body and b'name="VTODO"' in mk[1].body
+    assert b'name="VEVENT"' not in mk[1].body
+    assert set(w.mock.names(TASKS)) == {task(), task(CMID + 1)} and len(w.mock.names()) == 5
+    assert result.status == "complete" and result.metrics["tasks_created"] == 2
+    st = w.service_state()
+    assert set(st["tasks"]["items"]) == {task(), task(CMID + 1)}
+    assert [l["step"] for l in w.lines() if l.get("step", "").startswith("tasks_")] == ["tasks_created"]
+    order = [(r.method, r.path.split("/")[2]) for r in w.mock.requests if r.method in ("PUT", "DELETE")]
+    assert order == sorted(order, key=lambda o: o[1] == "upb-sync-tasks")  # calendar first, then the task list
+
+
+def test_existing_vtodo_list_adopted_and_vevent_only_list_invalid_calendar_reconciled_anyway_cc21(tmp_path,
+                                                                                               monkeypatch):
+    monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 5, 10, tzinfo=UTC))
+    for kind, expected in (("vtodo", "complete"), ("calendar", "incomplete")):
+        w = World(tmp_path / kind)
+        w.set_inventory("course-72243", activity_events())
+        w.mock.add_calendar(kind, segment=TASKS)
+        result = w.calendar().round(w.snapshot())
+        assert [r.path for r in w.mock.requests if r.method == "MKCALENDAR"] == ["/upb-sync/upb-sync/"]
+        assert len(w.mock.names()) == 2 and result.status == expected
+        if kind == "calendar":
+            assert w.mock.names(TASKS) == {}
+            assert any(l.get("error") == "dav_calendar_invalid" and l.get("step") == "tasks" for l in w.lines())
+        else:
+            assert set(w.mock.names(TASKS)) == {task()}
+            assert any(l.get("step") == "tasks_adopted" for l in w.lines())
+        w.close()
+
+
+def test_mkcalendar_of_the_task_list_fails_calendar_reconciled_kf7(tasks_world):
+    w = tasks_world
+    w.mock.status_for[("MKCALENDAR", "/upb-sync/upb-sync-tasks/")] = 403
+    result = w.calendar().round(w.snapshot())
+    assert result.status == "incomplete" and len(w.mock.names()) == 5 and w.mock.names(TASKS) == {}
+    assert any(l.get("error") == "dav_calendar_create_failed" for l in w.lines())
+
+
+def test_user_change_kept_until_ours_changes_deleted_task_created_again_cc20(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    for _ in range(3):
+        start = len(w.mock.requests)
+        result = calendar.round(w.snapshot())
+        assert writes_since(w, start) == []
+    assert result.metrics["tasks_kept_by_user"] == 1 and b"STATUS:COMPLETED" in w.mock.names(TASKS)[task()][1]
+    events = w.inventories["course-72243"]
+    events[2]["time"]["start"] = "2026-11-21T10:00:00+01:00"  # our side changes the due time
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    writes = writes_since(w, start)
+    assert ("PUT", task(), w.mock.requests[start:][-1].headers.get("if-match")) in writes
+    assert b"STATUS:NEEDS-ACTION" in w.mock.names(TASKS)[task()][1]
+    del w.mock.items["/upb-sync/upb-sync-tasks/" + task()]  # the user deletes it
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    (put,) = [r for r in w.mock.requests[start:] if r.method == "PUT"]
+    assert put.headers.get("if-none-match") == "*" and put.path.endswith(task())
+
+
+def test_events_are_overwritten_in_the_calendar_as_before_cc20(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    path = "/upb-sync/upb-sync/" + own("course-72243", "panda:event:1")
+    w.mock.items[path] = ('"user"', w.mock.items[path][1])
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert [(m, n, h) for m, n, h in writes_since(w, start)] == [("PUT", own("course-72243", "panda:event:1"),
+                                                                  '"user"')]
+
+
+def test_due_tombstone_deletes_the_task_opens_tombstone_never_cc18(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    events = w.inventories["course-72243"]
+    w.set_inventory("course-72243", [e for e in events if e["id"] != "panda:event:600"])  # opens of the quiz
+    w.set_tombstones({"course-72243": {"panda:event:600": {"at": "2026-11-05T09:00:00Z", "activity": CMID + 1,
+                                                           "type": "opens"}}})
+    calendar.round(w.snapshot())
+    assert set(w.mock.names(TASKS)) == {task(), task(CMID + 1)}
+    w.set_inventory("course-72243", [e for e in events if e["id"] not in ("panda:event:600", "panda:event:501")])
+    w.set_tombstones({"course-72243": {"panda:event:600": {"at": "2026-11-05T09:00:00Z", "activity": CMID + 1,
+                                                           "type": "opens"},
+                                       "panda:event:501": {"at": "2026-11-05T09:00:00Z", "activity": CMID,
+                                                           "type": "submission"}}})
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    deletes = sorted(n for m, n, _ in writes_since(w, start) if m == "DELETE")
+    assert deletes == sorted([task(), own("course-72243", "panda:event:501")])
+    assert set(w.mock.names(TASKS)) == {task(CMID + 1)}
+
+
+def test_vanished_activity_with_a_deferred_due_event_stays_marked_then_tombstone_deletes_cc18(tasks_world):
+    w = tasks_world
+    w.manifest["activities"][str(CMID)] = {"course": 72243, "section": 1, "position": 1, "name": "Blatt 1",
+                                           "module": "assign", "path": "data/WS2026-27/Krypto/A",
+                                           "url": f"https://panda.uni-paderborn.de/mod/assign/view.php?id={CMID}",
+                                           "submitted": "2026-11-04T08:00:00Z"}
+    w.write_state()
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    assert b"STATUS:COMPLETED" in w.mock.names(TASKS)[task()][1]
+    del w.manifest["activities"][str(CMID)]  # the deletion phase removed the activity entry
+    w.defer("event:course-72243:panda:event:500", "event:course-72243:panda:event:501")
+    calendar.round(w.snapshot())
+    body = w.mock.names(TASKS)[task()][1]
+    assert b"STATUS:CANCELLED" in body and b"SUMMARY:Krypto: F\xc3\xa4llig" in body and b"COMPLETED:" not in body
+    w.defer()
+    w.set_inventory("course-72243", [e for e in w.inventories["course-72243"] if e.get("activity") != CMID])
+    w.set_tombstones({"course-72243": {"panda:event:500": "opens", "panda:event:501": {
+        "at": "2026-11-05T09:00:00Z", "activity": CMID, "type": "submission"}}})
+    calendar.round(w.snapshot())
+    assert set(w.mock.names(TASKS)) == {task(CMID + 1)}
+
+
+def test_due_event_missing_without_tombstone_task_stays_d8_cc18(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.set_inventory("course-72243", [e for e in w.inventories["course-72243"] if e["id"] != "panda:event:501"])
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert writes_since(w, start) == [] and result.metrics["tasks_orphaned"] == 1
+    events = w.inventories["course-72243"]
+    w.set_inventory("course-72243", events + [event_json("panda:event:501", "Fällig", day=20, type="submission",
+                                                         activity=CMID, kind="unknown", course=72243)])
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())  # unknown due time: the event goes (D3), the task stays (no D3 for tasks)
+    assert [(m, n) for m, n, _ in writes_since(w, start)] == [("DELETE", own("course-72243", "panda:event:501"))]
+    assert task() in w.mock.names(TASKS)
+
+
+def test_retired_store_deletes_its_tasks_d2(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.remove_inventory("course-72243")
+    w.retired = {"course-72243": "2026-11-05T11:00:00Z"}
+    w.write_state()
+    calendar.round(w.snapshot())
+    assert w.mock.names(TASKS) == {} and w.mock.names() == {}
+
+
+def test_kh4_per_collection_task_list_ends_calendar_goes_on_cc24(tasks_world):
+    w = tasks_world
+    w.set_inventory("course-72243", [*w.inventories["course-72243"],
+                                     *activity_events(CMID + 2, base=700), *activity_events(CMID + 3, base=800)])
+    calendar = w.calendar()
+    w.mock.reject_vtodo = True
+    w.mock.add_calendar()
+    w.mock.add_item("foreign.ics")
+    result = calendar.round(w.snapshot())
+    assert result.status == "incomplete" and result.metrics["tasks_failed"] == 3
+    assert result.metrics["items_created"] == 9 and "foreign.ics" not in w.mock.names()
+    assert w.mock.names(TASKS) == {}
+
+
+def test_start_reached_digest_changes_and_one_put_without_prefix_cc23(tmp_path, monkeypatch):
+    clock_now = [datetime(2026, 11, 2, 6, 59, tzinfo=UTC)]  # 07:59 in Berlin, the start is 08:00
+    monkeypatch.setattr(service, "utc_now", lambda: clock_now[0])
+    w = World(tmp_path)
+    w.set_inventory("course-72243", activity_events())
+    l, clock = loop(w)
+    l.tick()
+    assert b"SUMMARY:[ab 02.11.] Krypto: F\xc3\xa4llig" in w.mock.names(TASKS)[task()][1]
+    count = len(w.mock.requests)
+    clock.t += 60
+    l.tick()
+    assert len(w.mock.requests) == count  # nothing changed: no round
+    clock_now[0] = datetime(2026, 11, 2, 7, 0, tzinfo=UTC)
+    clock.t += 60
+    l.tick()
+    puts = [r for r in w.mock.requests[count:] if r.method == "PUT"]
+    assert len(puts) == 1 and puts[0].path.endswith(task()) and b"SUMMARY:Krypto: F\xc3\xa4llig" in puts[0].body
+    count = len(w.mock.requests)
+    for _ in range(3):
+        clock.t += 60
+        l.tick()
+    assert len(w.mock.requests) == count
+    w.close()

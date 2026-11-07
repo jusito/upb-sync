@@ -208,13 +208,14 @@ def item(key: str, event: Event, names: Names, register: SecretRegister, now: da
     return Item(item_name(key, event.id) + ".ics", key, payload, content_sha256(payload))
 
 
-def mkcalendar_body(displayname: str) -> bytes:
-    """Fixed K2 body (plan §4 item 4): display name, VEVENT only, the Europe/Berlin VTIMEZONE."""
+def mkcalendar_body(displayname: str, component: str = "VEVENT") -> bytes:
+    """Fixed K2 body (plan §4 item 4): display name, only `component` (VEVENT; VTODO for the task list, plan
+    calendar-confirmation §6.6), the Europe/Berlin VTIMEZONE."""
     timezone = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:" + PRODID + "\r\n" + VTIMEZONE + "END:VCALENDAR\r\n"
     timezone = timezone.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
             '<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop>'
             f'<D:displayname>{displayname}</D:displayname>'
-            '<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>'
+            f'<C:supported-calendar-component-set><C:comp name="{component}"/></C:supported-calendar-component-set>'
             f'<C:calendar-timezone>{timezone}</C:calendar-timezone>'
             '</D:prop></D:set></C:mkcalendar>\n').encode("utf-8")

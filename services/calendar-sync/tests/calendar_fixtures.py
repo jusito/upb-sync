@@ -99,7 +99,8 @@ class World:
         return snapshot.read(self.root)
 
     def dav_rules(self):
-        return rules.DavRules(HOST, PORT, self.start, ical.mkcalendar_body(dav.DISPLAYNAME))
+        return rules.DavRules(HOST, PORT, self.start, ical.mkcalendar_body(dav.DISPLAYNAME),
+                              ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
 
     def client(self, dav_rules, transport=None):
         base = transport or httpx.MockTransport(self.mock.handle)

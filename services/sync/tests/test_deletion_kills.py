@@ -672,7 +672,8 @@ def _calendar(root):
     register.remember(mock.secret)
     register.remember(authorization.split()[1])
     log = Log.open_in(root / "logs", register, strict=True, stderr=io.StringIO(), prefix="calendar-")
-    dav_rules = rules.DavRules(HOST, PORT, "/", ical.mkcalendar_body(dav.DISPLAYNAME))
+    dav_rules = rules.DavRules(HOST, PORT, "/", ical.mkcalendar_body(dav.DISPLAYNAME),
+                               ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
 
     def round_():
         client = DavClient(dav_rules, log, Transport(httpx.MockTransport(mock.handle)), authorization)
