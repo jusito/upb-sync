@@ -747,7 +747,8 @@ alle Ausformungen hat der Nutzer am 2026-11-07 entschieden.
   Kursseitentexte.
 - **Eingeschränkte Aktivitäten** („ausgegraut“, D235) erhalten keinen Ordner und keinen Request, nur eine Zeile
   `- <Name> (gesperrt): <Verfügbarkeitstext>` unter ihrem Abschnitt in der Kurs-`instructions.md`. Wird sie
-  freigeschaltet, entsteht ihr Ordner an ihrer festen Position.
+  freigeschaltet, entsteht ihr Ordner an ihrer festen Position. Wird eine bisher sichtbare Aktivität eingeschränkt,
+  entfällt ihr Ordner wie der einer verschwundenen Aktivität (Abschnitt „Löschen“, D309).
 - **Ohne eigene Seite** (z. B. Ordner „auf Kursseite anzeigen“, D236): kein Request; Text und Dateien kommen von der
   Kursseite, der Dateibaum steht nicht in der Beschreibung.
 - **Nicht gespiegelt** (D230, D233, D244): Foren außer dem Nachrichtenforum, Wiki, H5P, Glossar, Datenbank, Lektion,

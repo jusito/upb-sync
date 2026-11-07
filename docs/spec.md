@@ -625,6 +625,9 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   liest (D39), ein nicht neu geladenes Review (D155), `announcements/` bei unvollständigem
   `panda:announcements:<id>`; Zeilen der Bewertungsübersicht bleiben nach D40. `unassigned/` und Kurse der Zeilen 1a, 3,
   4 und 5 von §5.4 werden nie gelöscht.
+
+  Eine bisher sichtbare Aktivität, die PANDA einschränkt (`uservisible: false`, D235), gilt als verschwunden, obwohl
+  `get_state` sie weiter nennt; ihr Ordner entfällt wie in der Zeile Aktivität (D309).
 - **Ältere Fassungen (D291):** Eine Datei, die unter neuem Quellpfad ersetzt wurde, ist eine verschwundene Datei. Im
   nächsten Lauf erhält die neue Fassung ihren Namen ohne `~<8 hex>` (Umbenennen über das Manifest, ohne Neudownload),
   und eine dann einklappbare Aktivität wird eingeklappt (D217). Ein `~<8 hex>` aus dem Kürzen (D90) bleibt.

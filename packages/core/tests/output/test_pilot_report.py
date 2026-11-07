@@ -1,8 +1,10 @@
 import io
 import json
+from datetime import UTC, datetime
 
 import pytest
 
+from upb_sync_core.output import log as log_module
 from upb_sync_core.output.log import Log
 from upb_sync_core.output.pilot_report import evaluate, log_areas
 from upb_sync_core.secret.register import SecretRegister
@@ -260,7 +262,10 @@ def test_report_without_mode_ud17(tmp_path):
     assert 'mode' not in report and report['complete'] is True
 
 
-def test_old_log_with_writing_is_read_like_without_the_field_ud17(tmp_path):
+def test_old_log_with_writing_is_read_like_without_the_field_ud17(tmp_path, monkeypatch):
+    # Fixed log clock: otherwise `wall_time_ms` of the two logs differs when one is written slower (flaky).
+    frozen = datetime(2026, 11, 7, tzinfo=UTC)
+    monkeypatch.setattr(log_module, '_now', lambda: frozen)
     a, b = tmp_path / 'a', tmp_path / 'b'
     a.mkdir(); b.mkdir()
     old = evaluate(_with_start(a, 'writing'), source='panda', course=980011)
