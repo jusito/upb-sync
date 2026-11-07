@@ -541,5 +541,170 @@ URL-kodiert) über `data/`, `logs/` (rekursiv, auch `logs/<dienst>/`), `state/`,
 
 ## Abschluss
 
-Wird von der Umsetzung vor der letzten Gate-Runde ausgefüllt: Auftrag (Plan-Commit), Basis-Commit, Commits,
-Review-Runden mit Befunden, Abnahme (Suite, Docker), Nutzerentscheidungen, Übergabe an AP G (D172).
+- **Auftrag:** Root an den Umsetzungs-Subagenten (2026-11-06): Paket `operator-config` nach diesem Plan samt Nachtrag
+  (OC1–OC24, Schritte 0–8 und 4a), D170–D176 und D210–D217, spec §4, §5.4, §6, §7.1, §8; Test zuerst, systematische
+  Fehlerinjektion mit `tests/helpers/kills.py`, Secret-Tests für Konsolendatei und alle Wächterkanäle, Docker-Abnahme
+  nach §10 mit Wegwerf-Harness; kein Merge, kein Done-Tag. Umgesetzt ab Plan-Commit `58971c6` (Merge des Nachtrags).
+  Nachtrag des Root während der Umsetzung (Hinweis aus `moodle-coverage-spec`): die Entscheidung flach/Ordner mit
+  einer optionalen Menge übersprungener Aktivitäten, die ihre Form behalten (siehe Vorbereitung unten).
+- **Basis:** `58971c6` (`main`), Tag `pkg/operator-config/start`; Branch `feat/operator-config`.
+- **Commits** (je Schritt einer, über die Hooks):
+
+  | Schritt | Commit | Rot (Test zuerst) | Grün |
+  |---|---|---|---|
+  | 1 §3.1 | `f829f3f` feat(config) | 84 failed, 220 passed (Env-Checks, validate-env, CLI, Start, Compose, CS19) | 319 passed (dieselben Dateien, dazu Signal- und Kanaltests) |
+  | 2 §3.2–§3.4 | `1543cb7` feat(panda) | OC4: Sammelfehler (`in_scope` fehlt); OC5/OC6: 3 failed, 5 passed | 530 passed (`services/sync/tests/sources`, `test_cli.py`, `tests/sources`) |
+  | 3 §4 | `75f72dc` docs(config)! | 31 failed, 127 passed | 666 passed (`tests`, Env-Checks, Leser) |
+  | 4 §5 | `b5e0a9e` feat(storage) | OC8: 34 failed; OC9/OC10: 13 failed | 1148 passed (`packages/core/tests/storage`, `services/sync/tests`, `tests/sources`) |
+  | 4a §5a | `1ec6f2e` feat(storage) | `test_writing.py` Sammelfehler (`single_files` fehlt); 20 failed (Manifest 1, Kalender 1, Lauf 13, Kills 2, Medien 2, Golden 1); 9 Kill-Matrizen grün als Regressionswächter | volle Suite 3951 passed |
+  | 5 §6.3 | `dbb5bee` fix(output) | Orte 2 failed; `test_errors.py` Sammelfehler; Log 3 failed + 4 errors; Architektur 3 failed; Kanäle 3 failed (die Reproduktion OC-R1 grün) | volle Suite 3996 passed |
+  | 6 §6.1, §6.2 | `03a3f54` feat(output) | `test_console.py` Sammelfehler; 18 failed | volle Suite 4021 passed |
+  | 7 Doku | `7f31bc5` docs | — | `check-contracts` 0; `test_contract_docs.py`, Layout, Englisch 26 passed |
+  | 8 Befund Endsuite | `b923cc3` fix(output) | neuer Test „Ordner gleichzeitig angelegt“ 1 failed | `test_console.py` 14 passed, 12 Wiederholungen ohne Befund |
+  | 8 Abnahme | dieser Abschluss | — | siehe Abnahme |
+
+- **Fehlerinjektion** (`helpers.kills.Injector`: jede mutierende Dateioperation der Ablage ist ein Kill-Punkt, auch
+  Journal schreiben und entfernen, `create_folder` des Temp-Ordners, jedes State-Speichern, `delete_file` von
+  `instructions.md`, `rmdir` des alten Ordners und `_follow` der Medienverarbeitung; danach zwei Folgeläufe, Endstand
+  gleich dem Lauf ohne Kill: `data/` bytegleich, Aktivitäten-Manifest, Dateien mit SHA-256, Teile, Auftragsziele, keine
+  `.tmp-move-*`, kein Journal, kein Temp-Journal-Eintrag; bei Ein- und Ausklappen zusätzlich jede Datei mit einem Inode von
+  vor dem Lauf, also kein Neudownload). Alle Matrizen ohne Befund:
+
+  | Szenario | Punkte | Art |
+  |---|---|---|
+  | OC11 Präfix → eigene Nummerierung / zurück / Kettentausch / Unterabschnitt / Abschnitte | 21 / 24 / 23 / 23 / 25 | Platzierung (`sync` ohne Medien), mit Reviews |
+  | OC20 Einklappen / Ausklappen | 29 / 39 | ganzer Lauf mit Downloads |
+  | OC20 Video mit offenem Auftrag einklappen / ausklappen | 27 / 37 | ganzer Lauf |
+  | OC20 Kettentausch mit Einklappen und D174-Wechsel | 31 | ganzer Lauf |
+  | OC23 gleiche Quelle: Umbenennen / Ausklappen / Einklappen | 27 / 39 / 29 | ganzer Lauf |
+  | OC24 Ausklappen an der Pfadgrenze | 39 | ganzer Lauf, Storage-Spion |
+
+  Dazu OC24 Wiederaufnahme: Kill unmittelbar nach dem Verschieben in `.tmp-move-m<cmid>`, dann längerer Wunschordner →
+  Umbenennung in `temp` vor der zweiten Phase, alle Ziele ≤ 200/160. Die Matrizen fanden zwei Fehler, beide behoben:
+  (1) ein Kill zwischen `.tmp-move-r<cmid>` und dem Wunschpfad band die Aktivität an den Temp-Namen, die Endung ging
+  verloren → der Temp-Name einer Einzeldatei trägt jetzt die Endung (`.tmp-move-r<cmid>.pdf`); (2) eine Wiederaufnahme mit
+  der Datei schon in `.tmp-move-m<cmid>` legte einen zweiten Temp-Ordner darin an → der vorhandene wird weiterbenutzt.
+- **Abnahme (Suite):** `uv sync --offline --frozen`; volle Suite auf `03a3f54` 4021 passed in 705 s. Die Endsuite auf dem
+  Doku-Stand fand einmal `test_two_processes_write_every_line_once_and_whole_oc13` rot (1 failed, 4020 passed): Zwei
+  Prozesse eines Dienstes legten `logs/<dienst>/` gleichzeitig an, der zweite meldete `console_unavailable` und schrieb
+  nicht mehr. Behoben in `b923cc3` (`mkdir` duldet einen vorhandenen Ordner, die `lstat`-Prüfung bleibt) mit
+  deterministischem Test. Danach volle Suite auf `b923cc3` **4022 passed in 685 s**; `rename_to_english.py check` 0,
+  `check-contracts` 0, `uv lock --offline --check` ohne Änderung, `scripts/dev/generate_locations.py --check` 0. Dieser
+  Abschluss ändert nur Doku (README-Rest OC-R5, D175, Plan).
+- **Abnahme (Docker):** Wegwerf-Harness `.local/agents/scratch/operator-config/docker_acceptance.py` (nicht versioniert;
+  `git clone --no-hardlinks` in `/tmp`, eigene Projekte `upbocaccept<hex>`, Wegwerf-Tags mit Abbruch bei Produktions-Tag,
+  nur projekteigene Volumes, kein Bind-Mount, `sync` mit `network_mode: none`, synthetische `.env` aus der Vorlage) auf
+  Commit `7f31bc5`: **38 passed, 0 failed**, danach 0 Volumes und 0 Images der Projekte (`b923cc3` ändert danach nur das
+  gleichzeitige Anlegen des Konsolenordners; keine neue Docker-Abnahme). Beobachtet:
+  - Compose: `SYNC_SEMESTERS`, `SYNC_EXTRA_COURSES` nur bei `sync` und `validate-env`; `validate-env` als `1000:1000` mit
+    genau dem Volume `logs`.
+  - Frische Volumes, `.env` aus der Vorlage mit nur `IMT_USER`/`IMT_PASS`: `validate-env` besteht; erster Start ohne
+    Konsolendatei, `console_unavailable` in `docker compose logs`; nach `initialize-storage` zweiter Start mit
+    `logs/validate-env/console-2026-11-07.log` (11 Zeilen dieses Starts).
+  - `encode-videos` mit ungültigem `VIDEO_PRESET`: `Restarting` (5 Neustarts), alle 5 Startzeilen in einer Konsolendatei,
+    ≤ 4 MiB.
+  - `calendar-sync` aus: `calendar_disabled` in `logs/calendar-sync/console-<datum>.log`.
+  - `sync --source uni-web` ohne Netz: Exit 1 mit Netzfehler; `docker compose logs --no-log-prefix sync` = Konsolendatei
+    ohne Zeitstempel (12/12 Zeilen); alle 9 Einträge unter `logs/` gehören `1000:1000`; Root-Dateisystem
+    schreibgeschützt.
+  - `SYNC_SEMESTERS=0`: `validate-env` Exit 4 mit `[validate-env] ERROR SYNC_SEMESTERS: must be a number from 1 to 99`.
+  - `SYNC_UID=SYNC_GID=1234`: `validate-env` läuft als `1234:1234`; erster Start ohne Datei mit `console_unavailable`;
+    zweiter Start: Konsolendatei `1234:1234`, Modus `0640`; `logs/` und alle Einträge ohne root-Eigentum.
+    `SYNC_UID=0`: `ERROR SYNC_UID`, nichts geschrieben, `initialize-storage` startet nicht. `SYNC_UID=abc`: Compose endet
+    mit Exit 1, alle Container nur `Created`, keiner läuft.
+  - OC-R5 (`SYNC_UID` bzw. `SYNC_GID` = frischer `SENSITIVE-MARKER-<16 hex>`): kein Dienst startet. Docker gibt den Marker
+    wieder in der Ausgabe von `docker compose up` und in `docker inspect` (`.State.Error`) des Containers; nicht in
+    `docker compose logs`, nicht in den Docker-Events; in keinem Volume (`data`, `logs`, `state`, roh, Base64, Hex,
+    URL-kodiert) und keiner Datei des Projekts. Als Rest in README „Betrieb im Detail“ und D175 eingetragen.
+- **Abweichungen und Ausformungen:**
+  - Ort der Entscheidung flach/Ordner (§5a.1): nicht in `write_course`, sondern in `writing.flatten`, das
+    `PandaSource._course` nach dem Lesen der Seiten und vor `review_drafts` und `write_course` ruft; so bauen alle Pfade
+    (Reviews, Entwürfe, Kurstext-Links) auf den endgültigen Zielen auf. `single_files` bleibt die reine Funktion
+    (Kurstext und seine Links, Seiten, Bestandstermine, Bewertungen, `skipped`).
+  - OC10/OC19 „0 Datei-Requests“: Der Loader prüft eine bekannte Datei jedes Laufs mit einem GET nach (bestehend); ein
+    Neudownload ist ausgeschlossen über gleiche Inodes, mtimes und Bytes, die Tests zählen nur die Nachprüfung.
+  - Journal (§5a.4): `leave` hält je Ordner Pfad, Inode und cmid (nicht nur den Pfad), damit ein Ordner auch nach einem
+    Ausweichen unter `.tmp-move-l<cmid>` gefunden wird; Dateieinträge tragen `cmid` und `flat`; `recover_placement`
+    bindet eine eingeklappte Datei an ihre Aktivität (`file: true`), wenn sie ihren Ordner schon verlassen hatte.
+  - Temp-Name einer Einzeldatei mit Endung (`.tmp-move-r<cmid><endung>`), Befund der Kill-Matrix (siehe oben).
+  - `CoursePaths.files` ist ein `dict` cmid → Quellpfad (statt `frozenset`); `paths_for(..., flat=, taken=)`: in einem
+    Ordner mit Einzeldatei sind die Namen anderer Dateien dieses Ordners belegt, damit eine nach einer Kollision gebundene
+    Datei beim nächsten Lauf nicht auf einen belegten Namen umbenannt wird (OC18: `01 Lecture~<hex>.mp4` →
+    `01 Lecture (2).mp4`).
+  - Bindung (OCAS-R2): Weil der Loader beim Speichern `state.json` neu lädt und nur seine Einträge übernimmt, hält
+    `Loader.bindings` den Pfad, bis ein Speichern (Loader, `enqueue`, `add_copy`, Auftrag entfernen) ihn mitschreibt.
+    Hat eine flache Aktivität keinen Dateiinhalt (offener Auftrag, Teil), folgen deren Ziele einer Umbenennung.
+  - Fallback der `location` ist `other:exception` statt `unknown:unknown` (EC7-Test angepasst), wie §6.3 verlangt.
+  - Die Konsolendatei spiegelt nur Zeilen eines Logs auf dem Prozess-stderr; ein Log mit eigenem Strom (Tests) spiegelt
+    nicht. `console.stamp` und der Log-Zeitstempel formatieren ohne `strftime`, das beim Beenden des Interpreters ein
+    Modul importiert und scheiterte (Befund OC15); ein Wächter wirft nie, notfalls feste Zeile.
+  - Kill-Bilder lassen `state/.tmp-<8 hex>` eines getöteten State-Speicherns aus (bestehend: D159 journalisiert nur
+    `data/`).
+  - Testorte: OC15-Subprozessfälle in `tests/test_console_secrets.py` mit `tests/helpers/guard_cases.py`; OC23 auf
+    Medienebene in `tests/media/test_sync.py` (`services/sync/tests/media/test_sync.py` gibt es nicht); OC5 „scope full“ in
+    `test_cli.py`; Laufhelfer `tests/helpers/media_course.py`. Ein autouse-Fixture setzt nach jedem Test Kanäle,
+    Root-Logger und Konsole zurück, weil Einstiege sie prozessweit setzen. Tests, die `logs/` auflisteten, zählen jetzt nur
+    Lauf-Logs (`*.log`).
+- **Vorbereitung für moodle-coverage (Hinweis des Root):** `flatten(..., skipped=frozenset())` und
+  `single_files(..., skipped)`: eine übersprungene Aktivität behält ihre Form, flach (ohne Link in diesem Lauf, Endung aus
+  dem gebundenen Pfad) oder Ordner; Test `test_skipped_activity_keeps_its_form_moodle_coverage`. Noch ruft kein Code mit
+  `skipped` auf; moodle-coverage übergibt die übersprungenen cmids.
+- **Annahmen (provisorisch, Root):** D213 (Wegfall der Semesterüberschreibung), D216 (Ausdruck, „KW 12“ nicht
+  nummeriert), D217 (1)–(9) wie spezifiziert umgesetzt; keine neue D-Nummer nötig.
+- **Nutzerentscheidungen:** D210–D215 entschieden (2026-11-06); offen beim Nutzer die vier Fragen aus
+  [operator-config-addendum-spec](operator-config-addendum-spec.md).
+- **Übergabe an AP G (D172):** Kurse außerhalb des Fensters werden nur nicht mehr abgerufen; Löschen erst nach einer
+  vollständigen Kursliste ohne Auswahl, mit der Schutzregel nach H2; ein verkleinertes Fenster darf nicht viele Kurse auf
+  einmal löschen (R9). Ein von `flatten_deferred` liegengelassener alter Ordner (R13) wartet auf dieselbe Löschsteuerung.
+- **Live-Check durch den Nutzer:** L-OC1 Lauf mit Standard: im Log nur Kurse des aktuellen Semesters (plus
+  `inprogress`) abgerufen, ältere mit `step=course_skipped comparison=outside_window`; L-OC2 eine ID in
+  `SYNC_EXTRA_COURSES` → abgerufen; L-OC3 „Real World Crypto Engineering“ → Abschnittsordner ohne `NN `; L-OC4 nach dem
+  Lauf `logs/sync/`, `logs/encode-videos/`, `logs/calendar-sync/`, `logs/validate-env/` mit Konsolendateien, ohne
+  Export; L-OC5 „Machine Learning for Biometrics“ als Zusatzkurs → `L1`, `L2`, `L3` ohne `NN `, sofern alle zählenden
+  Elemente nummeriert sind; L-OC6 eine Folie ohne Kurstext liegt als `NN <aktivität>.pdf` im Abschnittsordner, beim
+  Wechsel ohne erneuten Download.
+- **Integration:** `main` (`3899c32`: moodle-coverage-spec, scheduler-spec, nur Doku) in `ed65de4` integriert; Konflikt nur
+  in der Statuszeile von `docs/spec.md` (beide Deltas von `main` bleiben, dazu der Umsetzungsvermerk); keine kollidierenden
+  D-Nummern; volle Suite 4022 passed.
+- **Review-Runden:**
+  - Runde 1 (frischer Claude-Reviewer nach D71, weil Codex bis 2026-11-07 08:20 im Nutzungslimit war, Probe des Root
+    2026-11-07 06:48; Proben unter `/tmp/ocr-review/probe/`): nicht freigabefähig, 1 high, 1 medium, 2 low. Eingearbeitet,
+    je Test zuerst:
+    - OCR-R1 (high) `_changes` hielt Datei und alten Ordner einer einklappenden Aktivität als absolute Pfade von vor
+      den Abschnittsverschiebungen; zog im selben Lauf ihr Abschnitt oder Unterabschnitt um, verschob Schritt 2 nichts,
+      die Datei wurde neu geladen und der alte Ordner blieb. Jetzt sucht die Platzierung Datei und alten Ordner je Gruppe
+      im aktuellen State (`_own_file`), auch für `leaving` und `leave_folders`. Rot: 2 failed
+      (`test_fold_while_its_section_moves_ocr_r1`, Abschnitt umbenannt, Unterabschnitt verschoben); grün. Neue
+      Kill-Matrizen (je 42 Punkte) fanden dazu: Nach einem Kill vor Schritt 2, aber nach der Abschnittsverschiebung band
+      `recover_placement` die Aktivität an die Datei im alten Ordner; jetzt nur, wenn die Datei ihren Ordner verlassen
+      hat. Rot: 2 failed (Punkt 8); grün.
+    - OCR-R2 (medium) `taken` war nach dem aktuellen Ordner geschlüsselt, `paths_for` sucht nach dem Wunschordner; und
+      `_current` übernahm eine Datei am Wunschpfad, die `state.files` einer anderen Quelle zuordnet. Jetzt `taken` nach
+      dem Wunschordner (über die Abschnittsverschiebungen) und keine Übernahme einer Datei einer anderen Quelle. Rot:
+      1 failed (`test_file_of_another_source_at_the_flat_name_ocr_r2[True]`; ohne Umbenennung schon grün); grün.
+    - OCR-R3 (low) Schritt 2 verschob die Datei vor der Kollisionsprüfung; eine fremde Datei am flachen Namen ließ jeden
+      Lauf mit Exit 1 enden und die Datei unter dem Temp-Namen. Jetzt prüft `flatten` den flachen Namen im heutigen
+      Ordner; liegt dort etwas, das der State niemandem zuordnet, bleibt die Aktivität ein Ordner
+      (`flatten_deferred`). Rot: 1 failed; grün.
+    - OCR-R4 (low) Rotation ohne Toleranz für eine Datei, die ein zweiter Prozess desselben Dienstes gerade entfernt;
+      der Spiegel ging aus. Jetzt wird `FileNotFoundError` je Eintrag übergangen. Rot: 1 failed; grün.
+  - Runde 2 (Codex nach D71): OCR-R1 bis OCR-R4 als behoben bestätigt; nicht freigabefähig, 1 high, 1 medium, 1 low.
+    Eingearbeitet, je Test zuerst:
+    - OCR-R5 (high) Die Laufkanäle aus `install_error_channels` riefen `_ACTIVE.event()` ohne Schutz; schlug das
+      Schreiben ins Lauf-Log fehl, warf der Hook, und Python druckte „Error in sys.excepthook“ samt ursprünglichem
+      Traceback mit dem Ausnahmetext auf stderr (D176, OC15). Jetzt schreibt jeder Laufkanal (auch der
+      `logging`-Handler des Laufs) bei einem Fehler über den Wächter die geprüfte Zeile bzw. die feste Ersatzzeile; ein
+      Hook wirft nie. Rot: 4 failed (`test_run_channels_with_a_failing_log_never_print_the_exception_ocr_r5`:
+      `excepthook`, Thread, unraisable, Warnung, je als Unterprozess mit synthetischem Secret); grün.
+    - OCR-R6 (medium) `_index` ersetzte die echte Quelle eines Pfads durch den Manifest-Halter, und die Verarbeitung
+      setzte den eigenen Pfad danach auf die neue Quelle; `reserve` sah die vorhandene Datei einer anderen Quelle nicht
+      und überschrieb sie (gegen R13). Jetzt `occupied` (echte Quellen) und `held` (Manifest-Halter) getrennt; `reserve`
+      sieht je Link die echten Quellen und die Manifest-Pfade anderer Elemente, der Pfad der eigenen Aktivität bleibt so
+      belegt, wie seine echte Quelle sagt. Rot: 1 failed (`test_new_source_of_a_flat_activity_never_overwrites_the_old_file_ocr_r6`:
+      alte Bytes überschrieben); grün: alte Datei und Eintrag bleiben, die neue Fassung liegt unter `~<8 hex>`.
+    - OCR-R7 (low) Die Abschlusszeile wurde ohne Platzprüfung geschrieben, und Größenprüfung und Schreiben waren
+      zwischen Prozessen nicht synchron (OC13 mit Grenze 200 ergab 257 Byte). Jetzt hält jede Zeile Platz für die
+      Abschlusszeile frei, Prüfung und Schreiben laufen unter `flock` auf `logs/<dienst>/.console.lock`, und eine
+      abgeschlossene Datei erkennt auch ein anderer Prozess. Rot: 4 failed (OC13 mit Byte-Grenze; drei Prozesse
+      gleichzeitig mit Grenze 200, 5000, 65536); grün.
+  - Runde 3: ausstehend.

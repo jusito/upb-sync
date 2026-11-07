@@ -163,3 +163,34 @@ def test_retired_submission_sections_are_dropped_ud10(storage):
     assert raw["version"] == 2
     with pytest.raises(ValueError):
         manifest.check({**loaded.manifest, "submissions": {}})
+
+
+# OC21 (plan operator-config §5a.4; D217 (5)): an activity can be a single file with `file: true`.
+
+def _flat(m):
+    entry = m["activities"]["3516727"]
+    entry.update(module="resource", path=entry["path"] + ".pdf", file=True)
+    entry.pop("status")
+    return m
+
+
+def test_flat_activity_is_valid_oc21(storage):
+    m = _flat(example())
+    manifest.check(m)
+    state.save(storage, state.State(manifest=m))
+    assert state.load(storage).manifest["activities"]["3516727"]["file"] is True
+    manifest.check(example())  # a state without `file` stays valid
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m["activities"]["3516727"].update(file=False),
+    lambda m: m["activities"]["3516727"].update(file="true"),
+    lambda m: m["activities"]["3516727"].update(file=1),
+    lambda m: m["sections"]["869334"].update(file=True),
+    lambda m: m["courses"]["72243"].update(file=True),
+])
+def test_flat_activity_invalid_forms_oc21(change):
+    m = _flat(example())
+    change(m)
+    with pytest.raises(ValueError):
+        manifest.check(m)

@@ -17,10 +17,10 @@ from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.reviews import STEP as REVIEW_STEP, quiz_reviews
 from upb_sync.sources.panda.role import check_role
-from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, paths_for,
+from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, flatten, paths_for,
                                             review_drafts, write_activity_texts, write_course, write_reviews)
 from upb_sync.sources.panda.pages import PandaError, date_lines
-from upb_sync.sources.panda.semester import attribution
+from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope
 from upb_sync.sources.panda.session import NET_ERROR, Session
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
@@ -55,10 +55,11 @@ class PandaSource:
     name = "panda"
     needs_credentials = True
 
-    def __init__(self, *, course_options=None, boundaries=(), now=None, course=None, clock=None):
+    def __init__(self, *, boundaries=(), now=None, course=None, clock=None, semesters=1, extra=frozenset()):
         self.course = course
+        self.semesters = semesters  # semester window and extra courses without a course (plan operator-config §3.2)
+        self.extra = frozenset(extra)
         self.clock = clock  # local clock of the review phase (D155); None: the system clock
-        self.course_options = course_options or {}
         self.boundaries = tuple(boundaries)
         self.now = now
         self.confirmed_files = {}
@@ -100,10 +101,13 @@ class PandaSource:
             courses = tuple(k for k in courses if k.id == self.course)
             if not courses:
                 return [*areas, _area('panda:course-selection', ErrorCode.COURSE_UNKNOWN)]
+        semesters = {k.id: attribution(k, boundaries=self.boundaries) for k in course_list.courses}
+        if self.course is None:
+            courses = self._window(u, course_list, semesters, now)
         # Course folders of the whole course list: equal names get a counter by course ID (plan readability §5.3).
         try:
             self._course_dirs = course_dirs(u.storage, state.manifest, [
-                (k, attribution(k, self.course_options.get(k.id), boundaries=self.boundaries)) for k in course_list.courses])
+                (k, semesters[k.id]) for k in course_list.courses])
         except PathInvalid:
             self._course_dirs = {}  # each course then names itself and fails alone
         for course in courses:
@@ -140,6 +144,24 @@ class PandaSource:
         status.save(u.storage, current)
         return areas
 
+    def _window(self, u, course_list, semesters, now):
+        """Plan operator-config §3.2 (D170, D171, D214): only courses in the window; nothing else changes."""
+        today = berlin_date(now)
+        selected = []
+        for course in course_list.courses:
+            if in_scope(course, semesters[course.id], today=today, semesters=self.semesters, extra=self.extra,
+                        boundaries=self.boundaries):
+                selected.append(course)
+            else:
+                u.log.event(level='info', source='panda', step='course_skipped', comparison='outside_window',
+                            ids=[course.id])
+        if course_list.complete:
+            listed = {k.id for k in course_list.courses}
+            for course_id in sorted(self.extra - listed):
+                u.log.event(level='warning', source='panda', step='extra_course', error=ErrorCode.COURSE_UNKNOWN,
+                            ids=[course_id])
+        return tuple(selected)
+
     def _activity_texts(self, u, state, destinations):
         """After the events step: activity instructions with the deadlines of the valid inventory (§6.6).
 
@@ -158,7 +180,7 @@ class PandaSource:
 
     def _course(self, s, course, state, now):
         u = s.u
-        semester = attribution(course, self.course_options.get(course.id), boundaries=self.boundaries)
+        semester = attribution(course, boundaries=self.boundaries)
         entry = {**state.courses.get(str(course.id), {}), 'semester':semester, 'shortname':course.shortname,
                    'inprogress':course.inprogress, 'role':Role.UNCLEAR.value}
         state.courses[str(course.id)] = entry
@@ -223,6 +245,9 @@ class PandaSource:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        # Plan operator-config §5a (D217): single-file activities and the final paths, before any output.
+        destinations, pages = flatten(u, state, course, semester, structure, destinations, page, pages, known_events,
+                                      role.rows, self._course_dirs.get(course.id))
         drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
         links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
                                                      role.rows, tuple(announcements), state)

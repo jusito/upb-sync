@@ -353,7 +353,7 @@ def test_productive_panda_youtube_redirect_and_strict_f_report(net,tmp_path,clip
     state_now['heartbeat']=status.timestamp(datetime.now(UTC))
     status.save_service_state(Storage(tmp_path,SecretRegister(),net.log),state_now)
     assert cli.main(['--source','panda','--course','980011']) == 0
-    (log,)= [p for p in (tmp_path/'logs').iterdir() if p.stat().st_size and
+    (log,)= [p for p in (tmp_path / 'logs').glob("*.log") if p.stat().st_size and
               json.loads(p.read_text().splitlines()[0])['run']=='fedcba9876543210']
     report=evaluate(log,source='panda',course=980011)
     assert report['complete'] and report['requests']['Y3']==8  # per track head and one piece, each via redirect

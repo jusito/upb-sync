@@ -26,7 +26,7 @@ def root(tmp_path, monkeypatch):
 
 
 def _log(root):
-    (file,) = (root / "logs").iterdir()
+    (file,) = (root / "logs").glob("*.log")
     return [json.loads(z) for z in file.read_text(encoding="utf-8").splitlines()]
 
 
@@ -117,9 +117,10 @@ def test_exception_exit_1_only_class_and_location(root, monkeypatch, capsys):
 
     _set_source(monkeypatch, raises)
     assert cli.main(["--source", "uni-web"]) == 1
-    content = next((root / "logs").iterdir()).read_text(encoding="utf-8")
+    content = next((root / "logs").glob("*.log")).read_text(encoding="utf-8")
     assert secret not in content and secret not in capsys.readouterr().err
-    assert any(z.get("error") == ErrorCode.INTERNAL_ERROR and z["location"].endswith(":raises") for z in _log(root))
+    # a test function is no own source: only the fixed location leaves (plan operator-config §6.3, OC-R4)
+    assert any(z.get("error") == ErrorCode.INTERNAL_ERROR and z.get("location") == "other:exception" for z in _log(root))
 
 
 @pytest.mark.parametrize(
@@ -230,6 +231,8 @@ def test_env_mode_loads_exact_values_and_removes_them_cs17(root, monkeypatch):
     class Source:
         name='panda'
         needs_credentials=True
+        def __init__(self,**window):
+            pass
         def sync(self,u):
             assert u.credentials.user=='synthetic-user'
             assert u.credentials.user_password=='synthetic-$-"pass\\ #\'=ü'
@@ -326,7 +329,7 @@ def test_pending_files_per_course_logged(root, monkeypatch):
         name = "panda"
         needs_credentials = False
 
-        def __init__(self):
+        def __init__(self, **window):
             self.confirmed_files = {}
             self.pending_files = {}
 
@@ -390,7 +393,7 @@ def test_help_is_english_ec6():
 def test_old_options_are_invalid_calls_ec6(root, capsys, args):
     assert cli.main(args) == 4
     assert "error=invalid_call" in capsys.readouterr().err
-    assert not list((root / "logs").iterdir())
+    assert not list((root / "logs").glob("*.log"))
 
 
 def test_run_start_names_version_and_commit_od9(root, monkeypatch, tmp_path_factory):
@@ -436,7 +439,7 @@ def test_signal_right_after_installing_the_handler_ends_with_143(root, monkeypat
     monkeypatch.setattr(signal, "signal", install)
     assert cli.main(["--source", "uni-web"]) == 143
     assert capsys.readouterr().err.splitlines() == ["[upb-sync][WARN] error=run_aborted comparison=sigterm"]
-    assert list((root / "logs").iterdir()) == []
+    assert list((root / "logs").glob("*.log")) == []
 
 
 def test_signal_while_logging_an_internal_error_is_ignored(root, monkeypatch):
@@ -485,6 +488,9 @@ def test_new_environment_names_for_root_run_id_and_credentials(root, monkeypatch
         name = 'panda'
         needs_credentials = True
 
+        def __init__(self, **window):
+            pass
+
         def sync(self, u):
             assert u.credentials.user == 'synthetic-user'
             return [Area('panda', AreaStatus.COMPLETE)]
@@ -505,7 +511,7 @@ def test_old_environment_names_change_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv('PANDA_RUN_ID', 'not-checked-any-more')  # rl8: old-env-name
     _set_source(monkeypatch, lambda u: [Area('uni-web', AreaStatus.COMPLETE)])
     assert cli.main(['--source', 'uni-web']) == 0
-    assert list((tmp_path / 'logs').iterdir()) and not list((elsewhere / 'logs').iterdir())
+    assert list((tmp_path / 'logs').glob("*.log")) and not list((elsewhere / 'logs').glob("*.log"))
 
 
 @pytest.fixture
@@ -527,7 +533,7 @@ def test_old_mount_path_stops_before_lock_log_and_requests(root, monkeypatch, ca
     assert cli.main(['--source', 'uni-web']) == 4
     err = capsys.readouterr().err
     assert err.splitlines() == ['[upb-sync][ERROR] error=old_mount_path'] and str(old_mount) not in err
-    assert not list((root / 'logs').iterdir())
+    assert not list((root / 'logs').glob("*.log"))
 
 
 def test_help_stays_available_with_old_mount_path(old_mount):
@@ -617,7 +623,7 @@ def test_placement_recovery_failure_is_reported(root):
 ])
 def test_run_records_its_scope_cs7(root, monkeypatch, arguments, scope):
     class Stub(_Source):
-        def __init__(self, course=None):
+        def __init__(self, course=None, **window):
             super().__init__(lambda u: [Area(self.name, AreaStatus.COMPLETE)])
 
     class Panda(Stub):
@@ -734,3 +740,115 @@ def test_sync_removes_journaled_temp_leftovers_under_the_lock_at_start_ud20(root
     assert not (root / "state" / "temp-quarantine").exists()
     (line,) = [z for z in _log(root) if z.get("step") == "temp_cleanup"]
     assert line["count"] == 1
+
+
+# OC3 (plan operator-config §3.1; D170, D171): upb-sync reads the semester window and the extra courses itself.
+
+@pytest.mark.parametrize("env", [{"SYNC_SEMESTERS": "0"}, {"SYNC_SEMESTERS": "100"}, {"SYNC_SEMESTERS": ""},
+                                 {"SYNC_EXTRA_COURSES": "synthetic-invalid-secret"}, {"SYNC_EXTRA_COURSES": "7,7"}])
+@pytest.mark.parametrize("arguments", [[], ["--source", "panda"], ["--source", "panda", "--course", "980011"]])
+def test_invalid_window_exit_4_before_log_and_request_oc3(root, monkeypatch, capsys, env, arguments):
+    def forbidden(*a, **kw):
+        raise AssertionError("an invalid call must end before side effects")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cli, "_directories_ready", forbidden)
+    monkeypatch.setattr(cli, "load_credentials", forbidden)
+    monkeypatch.setattr(cli.Transport, "send", forbidden)
+    assert cli.main(arguments) == 4
+    err = capsys.readouterr().err
+    assert "error=invalid_call" in err and "synthetic-invalid-secret" not in err
+    assert list((root / "logs").glob("*.log")) == []
+
+
+@pytest.mark.parametrize("arguments", [[], ["--source", "panda"]])
+def test_valid_window_arrives_at_the_panda_adapter_oc3(root, monkeypatch, arguments):
+    seen = []
+
+    class Panda:
+        name = "panda"
+        needs_credentials = False
+
+        def __init__(self, **options):
+            seen.append(options)
+
+        def sync(self, u):
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
+    monkeypatch.setitem(cli.SOURCES, "panda", Panda)
+    for name in ("paul", "uni-web"):
+        monkeypatch.setitem(cli.SOURCES, name, type(name, (), {
+            "name": name, "needs_credentials": False, "sync": lambda self, u, name=name: [Area(name, AreaStatus.COMPLETE)]}))
+    monkeypatch.setenv("SYNC_SEMESTERS", "3")
+    monkeypatch.setenv("SYNC_EXTRA_COURSES", "12,345")
+    assert cli.main(arguments) == 0
+    assert seen == [{"semesters": 3, "extra": frozenset({12, 345})}]
+
+
+def test_window_defaults_without_variables_oc3(root, monkeypatch):
+    seen = []
+
+    class Panda:
+        name = "panda"
+        needs_credentials = False
+
+        def __init__(self, **options):
+            seen.append(options)
+
+        def sync(self, u):
+            return [Area("panda:course-list", AreaStatus.COMPLETE)]
+    monkeypatch.setitem(cli.SOURCES, "panda", Panda)
+    monkeypatch.delenv("SYNC_SEMESTERS", raising=False)
+    monkeypatch.delenv("SYNC_EXTRA_COURSES", raising=False)
+    assert cli.main(["--source", "panda"]) == 0
+    assert cli.main(["--source", "panda", "--course", "980011"]) == 0
+    assert seen == [{"semesters": 1, "extra": frozenset()}, {"course": 980011}]  # the pilot ignores the window
+
+
+def test_help_names_the_window_variables_oc3():
+    result = _cli("--help")
+    assert result.returncode == 0
+    assert "SYNC_SEMESTERS" in result.stdout and "SYNC_EXTRA_COURSES" in result.stdout
+
+
+def test_window_variables_keep_the_full_scope_oc5(root, monkeypatch):
+    """OC5 (plan operator-config §3.3, D117): a run without source and course stays `full` with any window."""
+    class Stub(_Source):
+        def __init__(self, course=None, **window):
+            super().__init__(lambda u: [Area(self.name, AreaStatus.COMPLETE)])
+
+    class Panda(Stub):
+        name = 'panda'
+
+    monkeypatch.setattr(cli, 'SOURCES', {'panda': Panda, 'uni-web': Stub})
+    monkeypatch.setenv('SYNC_SEMESTERS', '2')
+    monkeypatch.setenv('SYNC_EXTRA_COURSES', '12')
+    assert cli.main([]) == 0
+    runs = json.loads((root / 'state' / 'state.json').read_text(encoding='utf-8'))['runs']
+    assert runs[-1]['scope'] == 'full'
+
+
+# OC14 (plan operator-config §6.2): the console file holds exactly the checked stderr lines.
+
+@pytest.mark.parametrize("arguments, env", [
+    (["--synthetic-option"], {}),  # an invalid call before any log
+    (["--source", "uni-web"], {"SYNC_RUN_ID": "invalid"}),
+    (["--source", "uni-web"], {"missing": "state"}),  # directory error before the log
+])
+def test_console_file_equals_stderr_before_the_log_oc14(tmp_path, arguments, env):
+    from helpers.console_lines import console_lines
+    root = tmp_path
+    for name in ("data", "logs", "state", "config"):
+        if env.get("missing") != name:
+            (root / name).mkdir()
+    result = _cli(*arguments, env={"SYNC_ROOT": str(root), **{k: v for k, v in env.items() if k != "missing"}})
+    assert result.returncode == 4 and result.stderr
+    assert console_lines(root, "sync") == result.stderr.splitlines()
+
+
+def test_console_file_equals_stderr_of_a_run_oc14(root, monkeypatch, capsys):
+    from helpers.console_lines import console_lines
+    _set_source(monkeypatch, lambda u: [Area("uni-web", AreaStatus.COMPLETE)])
+    assert cli.main(["--source", "uni-web"]) == 0
+    err = capsys.readouterr().err.splitlines()
+    assert any("step=run_end" in line for line in err)
+    assert console_lines(root, "sync") == err

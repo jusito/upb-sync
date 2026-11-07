@@ -21,7 +21,8 @@ from upb_sync_core.net import policy, rules
 from upb_sync_core.net.client import DavClient, NetError, PolicyRejected, ResponseTooLarge
 from upb_sync_core.net.transport import Transport
 from upb_sync_core.output.errors import ErrorCode, location_of
-from upb_sync_core.output.log import Log, install_error_channels, tame_libraries, untame_libraries
+from upb_sync_core.output import console
+from upb_sync_core.output.log import Log, install_error_channels, install_guards, tame_libraries, untame_libraries
 from upb_sync_core.run import EXIT_ERROR, EXIT_USAGE
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.storage import lock, state as status
@@ -383,6 +384,8 @@ def _directories_ready(root, message: Log) -> bool:
 def main(argv: list[str] | None = None, *, transport=None) -> int:
     """`calendar-sync` without arguments. Exit 4 only before the log (stderr only), 0 after a signal and in the
     disabled mode; otherwise it does not end."""
+    install_guards()  # plan operator-config §6.3 (D176)
+    console.install("calendar-sync")  # plan operator-config §6.2: the checked lines also in logs/calendar-sync/
     argv = sys.argv[1:] if argv is None else list(argv)
     register = SecretRegister()
     message = Log.only_stderr(register, strict=False)
@@ -417,7 +420,7 @@ def main(argv: list[str] | None = None, *, transport=None) -> int:
 
 
 def _serve(settings, root, register, log, stop, transport) -> int:
-    old_channels = (sys.excepthook, threading.excepthook, warnings.showwarning)
+    old_channels = (sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning)
     service_lock = None
     client = None
     try:
@@ -452,5 +455,5 @@ def _serve(settings, root, register, log, stop, transport) -> int:
             service_lock.release()
         log.event(step="service_end")
         untame_libraries()
-        sys.excepthook, threading.excepthook, warnings.showwarning = old_channels
+        sys.excepthook, threading.excepthook, sys.unraisablehook, warnings.showwarning = old_channels
         log.close()

@@ -92,7 +92,7 @@ def test_default_without_hostprep_with_restricted_init():
 
 def test_bind_opt_in_touches_no_initializer_mounts():
     c=_load(OVERRIDE)
-    assert set(c['services'])=={'sync','encode-videos','calendar-sync'}
+    assert set(c['services'])=={'sync','encode-videos','calendar-sync','validate-env'}
     for service in c['services'].values():
         for mount in service['volumes']:
             assert mount['type']=='bind' and mount['bind']['create_host_path'] is False
@@ -142,7 +142,7 @@ def test_encoder_settings_only_for_the_encoding_service_od6():
         if name not in ('encode-videos','validate-env'):
             assert not any(k.startswith('VIDEO_') for k in (service.get('environment') or {})), name
     lines=(ROOT/'template.env').read_text().splitlines()
-    assert 'VIDEO_PRESET=veryslow' in lines and 'VIDEO_THREADS=auto' in lines
+    assert '# VIDEO_PRESET=veryslow' in lines and '# VIDEO_THREADS=auto' in lines  # optional with default (D173)
 
 
 OLD_ENV=('PANDA_SOURCE','PANDA_DRY_RUN','PANDA_VIDEO_MAX_MIB','PANDA_ROOT','PANDA_RUN_ID','PANDA_CREDENTIALS_FILE','PANDA_CREDENTIALS_FORMAT')  # rl8: old-env-name
@@ -159,7 +159,7 @@ def test_new_environment_names_only_rl12():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('SYNC_SOURCE=','PANDA_COURSE='):
+    for line in ('# SYNC_SOURCE=','# PANDA_COURSE='):  # optional with default (D173)
         assert line in template.splitlines()
 
 
@@ -169,8 +169,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
         text=(ROOT/rel).read_text()
         assert '/srv/panda' not in text, rel  # rl8: old-mount-path
     for service,definition in [*_project()['services'].items(),*_load(OVERRIDE)['services'].items()]:
-        if service=='validate-env':
-            assert 'volumes' not in definition and 'configs' not in definition
+        if service=='validate-env':  # only logs/ for its console file (plan operator-config §6.2, OC16)
+            assert [m['target'] for m in definition['volumes']]==['/srv/upb-sync/logs'] and 'configs' not in definition
             continue
         targets=[m['target'] for m in definition.get('volumes',[])]+[c['target'] for c in definition.get('configs',[])]
         assert targets and all(t.startswith('/srv/upb-sync/') for t in targets), service
@@ -179,8 +179,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','VIDEO_PRESET',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -224,7 +224,10 @@ def test_validate_env_checks_every_variable_with_the_expression_of_its_user_cs18
     validate=c['services']['validate-env']
     assert validate['network_mode']=='none' and validate['read_only'] is True and validate['restart']=='no'
     assert validate['entrypoint']==['validate-env'] and validate['image']=='upb-sync-util:local'
-    assert not {'volumes','secrets','configs','env_file','depends_on','command'}&validate.keys()
+    assert not {'secrets','configs','env_file','depends_on','command'}&validate.keys()
+    # OC16 (plan operator-config §6.2): exactly the volume logs, the user of sync
+    assert validate['volumes']==[{'type':'volume','source':'logs','target':'/srv/upb-sync/logs'}]
+    assert validate['user']==c['services']['sync']['user']
     assert list(validate['environment'])==list(CHECKED)
     for name,service in c['services'].items():
         for variable,value in (service.get('environment') or {}).items():
@@ -290,3 +293,31 @@ def test_without_sync_dry_run_ud17():
     for service in _project()['services'].values():
         assert 'SYNC_DRY_RUN' not in (service.get('environment') or {})
     assert 'SYNC_DRY_RUN' not in (ROOT / 'template.env').read_text() and 'SYNC_DRY_RUN' not in CHECKS
+
+
+def test_window_variables_only_for_sync_and_validate_env_oc16():
+    """OC16 (plan operator-config §3.1): SYNC_SEMESTERS and SYNC_EXTRA_COURSES with the same expression, nowhere else."""
+    c=_project()
+    for name,service in c['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_SEMESTERS']=='${SYNC_SEMESTERS:-1}' and env['SYNC_EXTRA_COURSES']=='${SYNC_EXTRA_COURSES:-}', name
+        else:
+            assert not {'SYNC_SEMESTERS','SYNC_EXTRA_COURSES'}&set(env), name
+
+
+def test_validate_env_console_file_oc16():
+    """OC16 (plan operator-config §6.2): validate-env runs as SYNC_UID:SYNC_GID with logs/; the override binds it;
+    initialize-storage is unchanged; the util image sets SYNC_ROOT."""
+    c=_project()
+    validate,init=c['services']['validate-env'],c['services']['initialize-storage']
+    assert validate['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and validate['network_mode']=='none'
+    assert validate['read_only'] is True and 'env_file' not in validate
+    assert init['user']=='0:0' and [m['source'] for m in init['volumes']]==['data','logs','state']
+    override=_load(OVERRIDE)['services']['validate-env']
+    sync={m['target']:m['source'] for m in _load(OVERRIDE)['services']['sync']['volumes']}
+    assert [(m['type'],m['target'],m['source']) for m in override['volumes']]==[
+        ('bind','/srv/upb-sync/logs',sync['/srv/upb-sync/logs'])]
+    assert override['volumes'][0]['bind']['create_host_path'] is False
+    dockerfile=(ROOT/'services/util/Dockerfile').read_text()
+    assert 'SYNC_ROOT=/srv/upb-sync' in dockerfile

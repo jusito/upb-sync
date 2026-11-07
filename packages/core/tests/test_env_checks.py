@@ -8,10 +8,11 @@ import pytest
 from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
-VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE',
+VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
              'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
+         'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
@@ -43,7 +44,7 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-                 'SYNC_SOURCE', 'PANDA_COURSE'):
+                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -142,6 +143,7 @@ def test_dav_password_special_characters_pass():
 def test_rule_texts_are_fixed_and_english():
     rules = set()
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
+               'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
@@ -159,3 +161,76 @@ def test_old_selection_variables_are_not_checked_ud14():
 def test_video_max_mib_is_not_checked_ud22():
     """D159: no size limit; validate-env does not check VIDEO_MAX_MIB."""
     assert 'VIDEO_MAX_MIB' not in CHECKS
+
+
+# OC1 (plan operator-config §3.1; D170, D171, D214): the semester window and the extra courses.
+
+FIFTY = ','.join(str(n) for n in range(1001, 1051))
+
+
+@pytest.mark.parametrize('value, valid', [
+    *[(v, True) for v in ('1', '2', '9', '10', '99')],
+    *[(v, False) for v in ('', '0', '00', '01', '100', '-1', ' 1', '1 ', '1.0', 'abc', '\u0661', '1\n', '+1')],
+])
+def test_sync_semesters_oc1(value, valid):
+    rule = CHECKS['SYNC_SEMESTERS']({**VALID, 'SYNC_SEMESTERS': value})
+    if valid:
+        assert rule is None, value
+    else:
+        assert rule == 'must be a number from 1 to 99', value
+
+
+@pytest.mark.parametrize('value, valid', [
+    *[(v, True) for v in ('', '7', '12,345', FIFTY, '9' * 18, '1,' + '9' * 18)],
+    *[(v, False) for v in ('0', '12,', ',12', '12,,13', '12 ,13', '12, 13', '12,12', FIFTY + ',2000', '9' * 19,
+                          '1e3', ' ', '012', '12;13', '\u0661', '7\n', '-7')],
+])
+def test_sync_extra_courses_oc1(value, valid):
+    rule = CHECKS['SYNC_EXTRA_COURSES']({**VALID, 'SYNC_EXTRA_COURSES': value})
+    if valid:
+        assert rule is None, value
+    else:
+        assert rule == 'must be empty or up to 50 different positive course IDs separated by commas', value
+
+
+def test_course_selection_returns_the_checked_values_oc1():
+    assert env_checks.course_selection({}) == (1, frozenset())
+    assert env_checks.course_selection({'SYNC_SEMESTERS': '3', 'SYNC_EXTRA_COURSES': '12,345'}) == (
+        3, frozenset({12, 345}))
+    assert env_checks.course_selection({'SYNC_SEMESTERS': '99', 'SYNC_EXTRA_COURSES': ''}) == (99, frozenset())
+
+
+@pytest.mark.parametrize('env', [{'SYNC_SEMESTERS': '0'}, {'SYNC_SEMESTERS': ''},
+                                 {'SYNC_EXTRA_COURSES': '12,12'}, {'SYNC_EXTRA_COURSES': 'synthetic-secret-value'}])
+def test_course_selection_raises_without_the_value_oc1(env):
+    with pytest.raises(ValueError) as error:
+        env_checks.course_selection(env)
+    assert error.value.args == ()
+
+
+# OC7 (plan operator-config §4, OC-R2): one table of defaults; a missing variable and its default act alike.
+
+def test_defaults_table_names_every_checked_variable_oc7():
+    assert set(env_checks.DEFAULTS) == set(CHECKS)
+    assert all(isinstance(v, str) for v in env_checks.DEFAULTS.values())
+
+
+@pytest.mark.parametrize('name', VARIABLES)
+def test_missing_and_default_give_the_same_check_result_oc7(name):
+    base = {**VALID}
+    base.pop(name)
+    assert CHECKS[name](base) == CHECKS[name]({**base, name: env_checks.DEFAULTS[name]})
+
+
+def test_service_readers_read_missing_as_default_oc7():
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync_calendar_sync import config
+    from upb_sync_encode_videos import encoder_settings
+    defaults = env_checks.DEFAULTS
+    assert env_checks.course_selection({}) == env_checks.course_selection(
+        {n: defaults[n] for n in ('SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES')})
+    assert encoder_settings.read({}) == encoder_settings.read(
+        {n: defaults[n] for n in ('VIDEO_PRESET', 'VIDEO_THREADS')})
+    assert encoder_settings.read({}) == encoder_settings.EncoderSettings(defaults['VIDEO_PRESET'], defaults['VIDEO_THREADS'])
+    assert config.load({}, SecretRegister()) is None
+    assert config.load({n: defaults[n] for n in env_checks.DAV}, SecretRegister()) is None

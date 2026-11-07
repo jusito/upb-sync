@@ -217,3 +217,19 @@ def test_review_folder_fits_the_reserve_at_k_999999():
     name = paths.shorten("Ein sehr langer Dateiname einer Abbildung in einer Frage " * 4 + ".png",
                          paths.file_budget(folder), file=True)
     assert name.endswith(".png") and folder + 1 + paths.units(name) <= 200
+
+
+# OC8 (plan operator-config §5; D174, D216): an element numbers itself.
+
+@pytest.mark.parametrize('name', ['00 Intro', '01_Certificates2', '03-TLS', '03 TLS', '1. Einführung', '7',
+                                  '12–Teil', 'L1 Intro', 'L1', 'W2-Übung', 'V01', 'T01_Intro', 'KW12 Plan',
+                                  'MP3 Player', 'H2 Database'])  # the last two: documented false hits (D216)
+def test_numbered_oc8(name):
+    assert paths.numbered(name), name
+
+
+@pytest.mark.parametrize('name', ['Lecture 1', 'TLS', 'General', 'ABC1', 'Lab1', 'KW 12', 'L 1 Intro', 'L1a Intro',
+                                  'L1234 x', 'Ü1 Intro', '3D-Druck', '2026 Rückblick', 'WS2026-27 Intro',
+                                  'Exercise 04', '١ Intro', 'L١ Intro', '', ' 01 Intro', '1234'])
+def test_not_numbered_oc8(name):
+    assert not paths.numbered(name), name

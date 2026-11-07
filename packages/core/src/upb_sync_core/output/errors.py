@@ -1,7 +1,8 @@
 """Fixed error catalog and code location (`ort`) for log and state.
 
 Errors leave only as a code from this catalog and as `ort` = `module:function`
-in outputs, never as free text or `str(exc)` (spec.md §7.1).
+in outputs, never as free text or `str(exc)` (spec.md §7.1). A location is a versioned string of the own source
+or a fixed form (plan operator-config §6.3).
 """
 
 from enum import StrEnum
@@ -148,19 +149,59 @@ class ErrorCode(StrEnum):
     CALENDAR_DELETION_DEFERRED = "calendar_deletion_deferred"
 
 
-UNKNOWN = "unknown:unknown"
+# Plan operator-config §6.3 (D176, OC-R4): the only first segments a location may name; the rest never goes out.
+KNOWN_LOGGERS = frozenset({
+    "upb_sync", "upb_sync_core", "upb_sync_util", "upb_sync_encode_videos", "upb_sync_calendar_sync", "httpx",
+    "httpcore", "h11", "yt_dlp", "urllib3", "charset_normalizer", "bs4", "yaml", "asyncio", "concurrent", "py",
+    "root"})
+BUILTIN_WARNINGS = frozenset({
+    "Warning", "UserWarning", "DeprecationWarning", "PendingDeprecationWarning", "SyntaxWarning", "RuntimeWarning",
+    "FutureWarning", "ImportWarning", "UnicodeWarning", "BytesWarning", "ResourceWarning", "EncodingWarning"})
+OTHER_EXCEPTION = "other:exception"
+
+
+def _segment(name) -> str | None:
+    segment = name.split(".")[0] if isinstance(name, str) else None
+    return segment if segment in KNOWN_LOGGERS else None
+
+
+def logger_location(name) -> str:
+    """`<first segment>:log` of a known logger, else `other:log`."""
+    segment = _segment(name)
+    return f"{segment}:log" if segment else "other:log"
+
+
+def warning_location(category) -> str:
+    """`builtins:<name>` of a built-in warning class, else `other:warning`."""
+    if isinstance(category, type) and category.__module__ == "builtins" and category.__name__ in BUILTIN_WARNINGS:
+        return f"builtins:{category.__name__}"
+    return "other:warning"
+
+
+def _innermost(exc):
+    tb = getattr(exc, "__traceback__", None)
+    if tb is None:
+        return None
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    return tb.tb_frame
+
+
+def channel_location(exc) -> str:
+    """Hook channels (`excepthook`, `threading.excepthook`, `unraisablehook`): `<first segment>:exception` of the
+    innermost frame's module when that segment is known, else `other:exception`; never a module path or a function."""
+    frame = _innermost(exc)
+    segment = _segment(frame.f_globals.get("__name__")) if frame is not None else None
+    return f"{segment}:exception" if segment else OTHER_EXCEPTION
 
 
 def location_of(exc: BaseException) -> str:
-    """`module:function` of the innermost traceback location, without the exception text."""
-    tb = exc.__traceback__
-    if tb is None:
-        return UNKNOWN
-    while tb.tb_next is not None:
-        tb = tb.tb_next
-    return location_of_frame(tb.tb_frame)
-
-
-def location_of_frame(frame) -> str:
-    module_name = frame.f_globals.get("__name__") or "unknown"
-    return f"{module_name}:{frame.f_code.co_name}"
+    """`module:function` of the innermost traceback location when it is a pair of the own source (`KNOWN_LOCATIONS`),
+    else `channel_location`; never the exception text (D66, plan operator-config §6.3)."""
+    from upb_sync_core.output.locations import KNOWN_LOCATIONS
+    frame = _innermost(exc)
+    if frame is not None:
+        candidate = f"{frame.f_globals.get('__name__')}:{frame.f_code.co_name}"
+        if candidate in KNOWN_LOCATIONS:
+            return candidate
+    return channel_location(exc)

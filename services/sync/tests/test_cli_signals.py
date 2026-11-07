@@ -135,7 +135,10 @@ def test_signal_while_waiting_for_the_storage_lock(root, testserver):
         held.release()
     assert process.returncode == 143 and out == ""
     assert err.splitlines() == ["[upb-sync][WARN] error=run_aborted comparison=sigterm"]
-    assert list((root / "logs").iterdir()) == [] and len(testserver.requests) == 0
+    assert len(testserver.requests) == 0
+    # OC14 (plan operator-config §6.2): no run log, but the console file with the same line
+    from helpers.console_lines import console_lines
+    assert [p.name for p in (root / "logs").iterdir()] == ["sync"] and console_lines(root, "sync") == err.splitlines()
 
 
 def test_signal_in_the_end_section_keeps_the_regular_end(root, testserver):

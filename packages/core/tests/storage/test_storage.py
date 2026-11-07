@@ -105,7 +105,7 @@ def test_secret_reports_error_in_log(storage, root, register):
     register.remember(secret)
     with pytest.raises(SecretInOutput):
         storage.write(root / "data" / "a.txt", secret)
-    content = next((root / "logs").iterdir()).read_text(encoding="utf-8")
+    content = next((root / "logs").glob("*.log")).read_text(encoding="utf-8")
     assert ErrorCode.SECRET_IN_OUTPUT in content
     assert secret not in content
 
@@ -260,7 +260,7 @@ def test_stream_reasons_preserve_old_inventory_and_clean_up(storage, root, regis
     assert info.value.comparison == comparison
     assert info.value.args == ()
     assert info.value.step == {"strom": "secret_stream", "part": "secret_part_stream", "resume": "secret_part_resume"}[mode]
-    line = json.loads(next((root / "logs").iterdir()).read_text().splitlines()[-1])
+    line = json.loads(next((root / "logs").glob("*.log")).read_text().splitlines()[-1])
     assert line["comparison"] == comparison
     assert line["error"] == "secret_in_output"
     channels = json.dumps(line) + log._stderr.getvalue()
@@ -295,7 +295,7 @@ def test_legacy_stream_exception_without_diagnosis_stays_safe(storage, root, reg
             storage.write_stream(destination, [b"neu"])
     assert info.value.comparison is None
     assert info.value.args == ()
-    line = json.loads(next((root / "logs").iterdir()).read_text().splitlines()[-1])
+    line = json.loads(next((root / "logs").glob("*.log")).read_text().splitlines()[-1])
     assert "comparison" not in line
     assert "comparison=" not in log._stderr.getvalue()
     assert _no_temp(root)
@@ -401,7 +401,7 @@ def test_journaled_leftover_is_deleted_beside_a_user_look_alike_d159_7(storage, 
     assert not left.exists() and _journal(root) == [] and not (root / "state" / "temp-quarantine").exists()
     assert (folder / ".tmp-0123abcd").read_bytes() == b"Nutzerdatei"
     log.close()
-    (line,) = _lines(next((root / "logs").iterdir()), "temp_cleanup")
+    (line,) = _lines(next((root / "logs").glob("*.log")), "temp_cleanup")
     assert line["count"] == 1
 
 
@@ -501,7 +501,7 @@ def test_invalid_journal_entries_touch_no_file_ud_r5(storage, root, text, log):
     assert (root / "state" / ".tmp-0123abcd").read_bytes() == b"Zustand"
     assert _journal(root) == []
     log.close()
-    assert [z.get("comparison") for z in _lines(next((root / "logs").iterdir()), "temp_cleanup")] == ["journal_invalid"]
+    assert [z.get("comparison") for z in _lines(next((root / "logs").glob("*.log")), "temp_cleanup")] == ["journal_invalid"]
 
 
 def test_temp_leftover_removal_error_is_a_warning_and_goes_on_ud20(storage, root, monkeypatch, log):

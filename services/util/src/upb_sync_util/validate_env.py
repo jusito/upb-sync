@@ -3,21 +3,48 @@
 
 Runs every check of `env_checks.CHECKS`, also after the first error. One line per check on stderr, then every
 error again as a summary; the lines name the variable and the rule, never the value (D114). Exit 0 or 4.
+Every line goes through `emit` (plan operator-config §6.2).
 """
 
 import os
 import sys
 
 from upb_sync_core import env_checks
+from upb_sync_core.output import console
+from upb_sync_core.output.log import install_guards
+from upb_sync_core.secret.register import SecretRegister
 
 PREFIX = "[validate-env]"
+SECRETS = ("IMT_USER", "IMT_PASS", "DAV_PASSWORD")
+_REGISTER = SecretRegister()
+
+
+def _remember(environ) -> None:
+    """The values that pass their own check: a line that would contain one is replaced (plan operator-config §6.2)."""
+    global _REGISTER
+    _REGISTER = SecretRegister()
+    for name in SECRETS:
+        if env_checks.CHECKS[name](environ) is None and environ.get(name):
+            _REGISTER.remember(environ[name])
+
+
+def emit(line: str) -> None:
+    """The one writer of validate-env: the checked line on stderr, then into the console file (plan §6.2)."""
+    if _REGISTER.contains(line):
+        line = f"{PREFIX} ERROR secret_filtered"
+    sys.stderr.write(line + "\n")
+    sys.stderr.flush()
+    console.mirror(line)
 
 
 def main(argv=None, environ=None) -> int:
+    install_guards()  # plan operator-config §6.3 (D176)
+    console.install("validate-env", owner_required=True)
     argv = sys.argv[1:] if argv is None else list(argv)
     environ = os.environ if environ is None else environ
+    _remember(environ)
     if argv:
-        print(f"{PREFIX} ERROR call: validate-env takes no arguments", file=sys.stderr)
+        emit(f"{PREFIX} ERROR call: validate-env takes no arguments")
         return 4
     errors = []
     disabled = env_checks.calendar_disabled(environ)
@@ -26,16 +53,16 @@ def main(argv=None, environ=None) -> int:
             continue
         rule = check(environ)
         if rule is None:
-            print(f"{PREFIX} OK {name}", file=sys.stderr)
+            emit(f"{PREFIX} OK {name}")
         else:
             errors.append(f"{PREFIX} ERROR {name}: {rule}")
-            print(errors[-1], file=sys.stderr)
+            emit(errors[-1])
     if disabled:
-        print(f"{PREFIX} OK DAV_*: calendar disabled", file=sys.stderr)
+        emit(f"{PREFIX} OK DAV_*: calendar disabled")
     if errors:
-        print(f"{PREFIX} {len(errors)} error(s):", file=sys.stderr)
+        emit(f"{PREFIX} {len(errors)} error(s):")
         for line in errors:
-            print(line, file=sys.stderr)
+            emit(line)
         return 4
     return 0
 

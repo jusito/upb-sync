@@ -580,3 +580,302 @@ def test_pre_move_into_a_subsection_renamed_in_the_same_run(panda):
     assert p2.sections[970003].name == '01 Neu' and not (p.sections[970003]).exists()
     assert (p2.activities[x] / 'eigen.txt').read_text() == 'x' and p2.activities[x].parent == p2.sections[970003]
     assert p2.activities[y].is_dir() and not list(root.rglob('.tmp-move-*'))
+
+
+# OC9, OC10 (plan operator-config §5; D174, D210, D216): folders whose elements number themselves get no `NN `.
+
+def numbered_course(sections, labels=()):
+    """`sections`: (section ID, title, parent section ID or None, [(cmid, name)]) in order; a subsection sits in its
+    parent's list as a delegate activity 99<section ID>; `labels`: cmids of label activities."""
+    cms, out = [], []
+    for sid, title, parent, items in sections:
+        ids = [str(i) for i, _ in items] + [f'99{c}' for c, _, p, _ in sections if p == sid]
+        out.append({'id': str(sid), 'title': title, 'visible': True, 'cmlist': ids})
+        cms += [{'id': str(i), 'name': n, 'module': 'label' if i in labels else 'page', 'sectionid': str(sid),
+                 'uservisible': True} for i, n in items]
+    for sid, title, parent, _ in sections:
+        if parent is not None:
+            cms.append({'id': f'99{sid}', 'name': title, 'module': 'subsection', 'sectionid': str(parent),
+                        'uservisible': True, 'hasdelegatedsection': True, 'delegatesectionid': str(sid)})
+    return structure_of({'course': {'id': '980011', 'sectionlist': [s['id'] for s in out if s['id']], 'editmode': False},
+                         'section': out, 'cm': cms}, 980011)
+
+
+def names_of(u, s, state=None):
+    p = paths_for(u.storage, COURSE, SEM, s, (state or State()).manifest)
+    return ({i: path.name for i, path in p.sections.items()}, {i: path.name for i, path in p.activities.items()})
+
+
+B6 = [(1, 'General', None, []), (2, '03 TLS', None, [(11, '03 TLS'), (12, 'Exercise 04'), (13, 'Material Tutorial 04'),
+                                                       (14, '03-TLS'), (15, '01_Certificates2'), (16, '01_Certificates2'),
+                                                       (17, 'Tutorial 04'), (18, 'Tutorial 04')]),
+      (3, '02 Certificates', None, []), (4, '01 Certificates', None, []), (5, '00 Intro & Intro Crypto', None, [])]
+
+
+def test_real_world_crypto_engineering_sections_without_prefix_oc9(panda):
+    u, _ = panda
+    sections, activities = names_of(u, numbered_course(B6))
+    assert [sections[i] for i in (1, 2, 3, 4, 5)] == ['General', '03 TLS', '02 Certificates', '01 Certificates',
+                                                      '00 Intro & Intro Crypto']
+    assert [activities[i] for i in range(11, 19)] == ['01 03 TLS', '02 Exercise 04', '03 Material Tutorial 04',
+                                                      '04 03-TLS', '05 01_Certificates2', '06 01_Certificates2',
+                                                      '07 Tutorial 04', '08 Tutorial 04']
+
+
+@pytest.mark.parametrize('titles, expected', [
+    (['00 Allgemein', '01 A', 'Zwei'], ['01 00 Allgemein', '02 01 A', '03 Zwei']),  # section 0 numbered counts
+    (['00 Allgemein', '01 A', '02 B'], ['00 Allgemein', '01 A', '02 B']),
+    (['General', '01 Intro'], ['01 General', '02 01 Intro']),  # only one counting element
+    (['General', '01 Intro', '02 Basics'], ['General', '01 Intro', '02 Basics']),
+    (['General', 'L1 Intro', 'L2 Basics', 'L3 Features'], ['General', 'L1 Intro', 'L2 Basics', 'L3 Features']),
+    (['General', 'L1 Intro', 'Lecture 2'], ['01 General', '02 L1 Intro', '03 Lecture 2']),
+    (['01 Intro', 'General', '02 Basics'], ['01 01 Intro', '02 General', '03 02 Basics']),  # only position 1
+])
+def test_group_rule_on_the_course_level_oc9(panda, titles, expected):
+    u, _ = panda
+    sections, _ = names_of(u, numbered_course([(i, t, None, []) for i, t in enumerate(titles, 1)]))
+    assert [sections[i] for i in range(1, len(titles) + 1)] == expected
+
+
+@pytest.mark.parametrize('items, expected', [
+    ([(11, 'Allgemein'), (12, '01 A'), (13, '02 B')], ['01 Allgemein', '02 01 A', '03 02 B']),  # no exception here
+    ([(11, '01 A'), (12, '02 B')], ['01 A', '02 B']),
+    ([(11, '01 A')], ['01 01 A']),
+    ([(11, '01 Slides'), (12, '01 Slides')], ['01 Slides', '01 Slides (2)']),
+    ([(12, '01 slides'), (11, '01 Slides')], ['01 slides (2)', '01 Slides']),  # casefold, counter by ID
+    ([(11, '01 Café'), (12, '01 Café')], ['01 Café', '01 Café (2)']),  # NFC
+])
+def test_group_rule_for_activities_oc9(panda, items, expected):
+    u, _ = panda
+    _, activities = names_of(u, numbered_course([(1, 'General', None, []), (2, 'Teil', None, items)]))
+    assert [activities[i] for i, _ in items] == expected
+
+
+def test_labels_do_not_count_and_subsections_form_their_own_group_oc9(panda):
+    u, _ = panda
+    s = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, '01 A'), (19, 'Hinweis'), (12, '02 B')]),
+                         (3, 'L1 Intro', 2, []), (4, 'L2 Basics', 2, [])], labels=(19,))
+    sections, activities = names_of(u, s)
+    assert (activities[11], activities[12]) == ('01 A', '02 B') and 19 not in activities
+    assert (sections[3], sections[4]) == ('L1 Intro', 'L2 Basics')
+    s = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, 'A')]), (3, 'L1 Intro', 2, []),
+                         (4, 'Basics', 2, [])])
+    sections, activities = names_of(u, s)
+    assert activities[11] == '01 A' and (sections[3], sections[4]) == ('02 L1 Intro', '03 Basics')
+
+
+def test_name_held_by_a_foreign_manifest_entry_gets_the_next_counter_oc9(panda):
+    u, _ = panda
+    state = State()
+    s = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, '01 A'), (12, '02 B')])])
+    _, activities = names_of(u, s, state)
+    parent = f'data/{SEM}/Kurs/02 Teil'
+    state.manifest['activities']['9900077'] = {'course': 980011, 'section': 2, 'position': 9, 'name': 'Alt',
+                                                'module': 'page', 'url': 'u', 'path': f'{parent}/01 A'}
+    _, activities = names_of(u, s, state)
+    assert (activities[11], activities[12]) == ('01 A (2)', '02 B')
+
+
+def test_shortening_limit_unchanged_oc9(panda):
+    u, _ = panda
+    long = '01 ' + 'Sehr langer Titel ' * 6
+    _, activities = names_of(u, numbered_course([(1, 'General', None, []),
+                                                (2, 'Teil', None, [(11, long), (12, '02 ' + 'x' * 100)])]))
+    assert units(activities[11]) == 64 and activities[11].startswith('01 Sehr') and '~' in activities[11]
+    assert units(activities[12]) == 64
+
+
+def _numbered_files(u, state, s):
+    root = u.storage.root
+    run(u, state, s, pages={})
+    for key, entry in state.manifest['activities'].items():
+        payload = f'Datei {key}'.encode()
+        (root / entry['path'] / 'eigen.pdf').write_bytes(payload)
+        state.files.append(FileEntry(f'/pluginfile.php/{key}/mod_page/content/0/eigen.pdf', None, len(payload), None,
+                                     hashlib.sha256(payload).hexdigest(), f"{entry['path']}/eigen.pdf"))
+    status.save(u.storage, state)
+
+
+def test_switch_without_reload_and_back_oc10(panda):
+    """Run 1 with prefix, run 2 all numbered → renamed, files and state follow; run 3 with a new element → back."""
+    u, _ = panda
+    root = u.storage.root
+    state = State()
+    first = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, '01 A'), (12, 'Zwei')])])
+    _numbered_files(u, state, first)
+    folder = root / state.manifest['activities']['11']['path']
+    assert folder.name == '01 01 A'
+    (folder / 'review-1.md').write_text('Review')
+    (folder / 'review-1').mkdir()
+    (folder / 'my-submission').mkdir()
+    state.manifest['reviews']['990001'] = {'course': 980011, 'cmid': 11, 'number': 1,
+                                           'path': f"{state.manifest['activities']['11']['path']}/review-1.md"}
+    state.encoding_jobs['a' * 16] = {
+        'inputs': ['a' * 16], 'source_content_sha256': '1' * 64, 'source_path': 'vimp/m106',
+        'version': {'etag': None, 'size': 1, 'last_modified': None}, 'source_identity': None, 'tracks': [],
+        'audio': None, 'duration': None, 'course': 980011, 'cmid': 11, 'since': '2026-11-03T09:00:00.000000Z',
+        'copies': [{'target': f"{state.manifest['activities']['11']['path']}/v.mp4", 'course': 980011, 'cmid': 11}]}
+    status.save(u.storage, state)
+    second = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, '01 A'), (12, '02 Zwei')])])
+    run(u, state, second, pages={})
+    state = status.load(u.storage)
+    a = state.manifest['activities']['11']['path']
+    assert a.endswith('/02 Teil/01 A') and state.manifest['activities']['12']['path'].endswith('/02 Teil/02 Zwei')
+    assert (root / a / 'eigen.pdf').read_bytes() == b'Datei 11' and (root / a / 'review-1').is_dir()
+    assert (root / a / 'my-submission').is_dir() and (root / a / 'review-1.md').read_text() == 'Review'
+    assert sorted(f.local_path for f in state.files) == sorted(
+        f"{state.manifest['activities'][k]['path']}/eigen.pdf" for k in ('11', '12'))
+    assert state.manifest['reviews']['990001']['path'] == f'{a}/review-1.md'
+    assert state.encoding_jobs['a' * 16]['copies'][0]['target'] == f'{a}/v.mp4'
+    third = numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(11, '01 A'), (12, '02 Zwei'),
+                                                                          (13, 'Neu')])])
+    run(u, state, third, pages={})
+    state = status.load(u.storage)
+    assert state.manifest['activities']['11']['path'].endswith('/02 Teil/01 01 A')
+    assert (root / state.manifest['activities']['11']['path'] / 'eigen.pdf').read_bytes() == b'Datei 11'
+    assert not list(root.rglob('.tmp-move-*'))
+
+
+def test_chain_swap_into_a_name_held_before_oc10(panda):
+    """Y is now called `02 Intro`; X held that name (with prefix) before and moves on."""
+    u, _ = panda
+    root = u.storage.root
+    state = State()
+    X, Y = 11, 12
+    _numbered_files(u, state, numbered_course([(1, 'General', None, []),
+                                               (2, 'Teil', None, [(Y, 'Vorwort'), (X, 'Intro')])]))
+    assert state.manifest['activities'][str(X)]['path'].endswith('/02 Teil/02 Intro')
+    run(u, state, numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(Y, '02 Intro'), (X, '01 Start')])]),
+        pages={})
+    state = status.load(u.storage)
+    assert state.manifest['activities'][str(Y)]['path'].endswith('/02 Teil/02 Intro')
+    assert state.manifest['activities'][str(X)]['path'].endswith('/02 Teil/01 Start')
+    for key in (X, Y):
+        assert (root / state.manifest['activities'][str(key)]['path'] / 'eigen.pdf').read_bytes() == f'Datei {key}'.encode()
+    assert not list(root.rglob('.tmp-move-*'))
+
+
+# OC17, OC18 (plan operator-config §5a; D217): a `resource` with one file and without instructions is a file.
+
+from pathlib import Path  # noqa: E402
+
+from upb_sync.media.job import Kind, MediaLink  # noqa: E402
+from upb_sync.sources.panda.writing import single_files  # noqa: E402
+
+PF = 'https://panda.uni-paderborn.de/pluginfile.php/960013/mod_resource/content/1'
+
+
+def flat_structure(*items):
+    """`items`: (cmid, name, module) in one section `Teil` after `General`."""
+    return numbered_course([(1, 'General', None, []), (2, 'Teil', None, [(c, n) for c, n, _ in items])]) \
+        if all(m == 'page' for *_, m in items) else _modules(items)
+
+
+def _modules(items):
+    out = [{'id': '1', 'title': 'General', 'visible': True, 'cmlist': []},
+           {'id': '2', 'title': 'Teil', 'visible': True, 'cmlist': [str(c) for c, _, _ in items]}]
+    cms = [{'id': str(c), 'name': n, 'module': m, 'sectionid': '2', 'uservisible': True} for c, n, m in items]
+    return structure_of({'course': {'id': '980011', 'sectionlist': ['1', '2'], 'editmode': False},
+                         'section': out, 'cm': cms}, 980011)
+
+
+def link(cmid, name='folie.pdf', kind=Kind.FILE, url=None):
+    return MediaLink(kind, url or f'{PF}/{name}', 980011, Path('/x'), cmid)
+
+
+class _Event:
+    def __init__(self, activity):
+        self.activity = activity
+
+
+def decide(items, pages, *, texts=None, links=None, events=(), graded=frozenset(), skipped=frozenset()):
+    return single_files(flat_structure(*items), pages, links or {}, texts or {}, events, graded, skipped)
+
+
+def test_resource_with_one_file_is_flat_oc17():
+    one = ActivityPage('', (link(11),))
+    assert decide([(11, 'Folie', 'resource')], {11: one}) == {11: one.links[0]}
+    html = ActivityPage('<a href="x">Folie</a>', (link(11, 'a.pdf'),))  # HTML page with one pluginfile link
+    assert decide([(11, 'Folie', 'resource')], {11: html}) == {11: html.links[0]}
+    video = ActivityPage('', (link(11, 'v.mp4', Kind.VIDEO),))
+    assert decide([(11, 'Folie', 'resource')], {11: video}) == {11: video.links[0]}
+
+
+@pytest.mark.parametrize('case', ['course text', 'event', 'graded', 'two links', 'page and course text image',
+                                  'youtube', 'vimp', 'no link', 'not read', 'skipped', 'same url twice'])
+def test_resource_stays_a_folder_oc17(case):
+    one = ActivityPage('', (link(11),))
+    pages, kw = {11: one}, {}
+    if case == 'course text':
+        kw['texts'] = {11: 'Bitte bis Freitag lesen.'}
+    elif case == 'event':
+        kw['events'] = (_Event(11),)
+    elif case == 'graded':
+        kw['graded'] = frozenset({11})
+    elif case == 'two links':
+        pages = {11: ActivityPage('', (link(11), link(11, 'b.pdf')))}
+    elif case == 'page and course text image':
+        kw['links'] = {11: (link(11, 'bild.png'),)}
+    elif case == 'youtube':
+        pages = {11: ActivityPage('', (link(11, kind=Kind.YOUTUBE, url='https://www.youtube.com/watch?v=abcdefghijk'),))}
+    elif case == 'vimp':
+        pages = {11: ActivityPage('', (link(11, kind=Kind.VIMP, url='https://videos.uni-paderborn.de/media/embed'),))}
+    elif case == 'no link':
+        pages = {11: ActivityPage('<p>Text</p>', ())}
+    elif case == 'not read':
+        pages = {}
+    elif case == 'skipped':
+        kw['skipped'] = frozenset({11})
+    if case == 'same url twice':  # page and course text with the same URL count once, but the text is instructions
+        kw['links'], kw['texts'] = {11: (link(11),)}, {11: '[Folie](x)'}
+    assert decide([(11, 'Folie', 'resource')], pages, **kw) == {}, case
+
+
+def test_course_text_with_the_same_url_counts_once_oc17():
+    one = ActivityPage('', (link(11),))
+    assert decide([(11, 'Folie', 'resource')], {11: one}, links={11: (link(11),)}, texts={11: ''}) == {11: one.links[0]}
+
+
+@pytest.mark.parametrize('module', ['folder', 'vimp', 'url', 'page', 'assign'])
+def test_other_modules_stay_folders_oc17(module):
+    assert decide([(11, 'Folie', module)], {11: ActivityPage('', (link(11),))}) == {}
+
+
+def flat_names(u, items, flat, state=None):
+    p = paths_for(u.storage, COURSE, SEM, flat_structure(*items), (state or State()).manifest, flat=flat)
+    return {i: path.relative_to(p.sections[2]).as_posix() for i, path in p.activities.items()}, p
+
+
+def test_flat_name_from_the_activity_oc18(panda):
+    u, _ = panda
+    names, p = flat_names(u, [(11, 'Lecture 1 - Introduction', 'resource'), (12, 'Slides', 'resource'),
+                              (13, 'Ohne', 'resource'), (14, 'Ordner', 'folder')], {11: '.pdf', 12: '.pdf', 13: ''})
+    assert names == {11: '01 Lecture 1 - Introduction.pdf', 12: '02 Slides.pdf', 13: '03 Ohne', 14: '04 Ordner'}
+    assert set(p.files) == {11, 12, 13}
+
+
+def test_flat_files_count_in_the_group_rule_oc18(panda):
+    u, _ = panda
+    names, _ = flat_names(u, [(11, 'L1 Intro', 'resource'), (12, 'L2 Basics', 'folder')], {11: '.pdf'})
+    assert names == {11: 'L1 Intro.pdf', 12: 'L2 Basics'}
+
+
+def test_flat_name_uniqueness_oc18(panda):
+    u, _ = panda
+    names, _ = flat_names(u, [(12, 'L1 Slides', 'resource'), (11, 'L1 Slides', 'resource')], {11: '.pdf', 12: '.pdf'})
+    assert names == {11: 'L1 Slides.pdf', 12: 'L1 Slides (2).pdf'}
+    names, _ = flat_names(u, [(11, '03 TLS', 'folder'), (12, '03 TLS', 'resource')], {12: '.pdf'})
+    assert names == {11: '03 TLS', 12: '03 TLS.pdf'}  # a folder and a file of the same stem do not collide
+    names, _ = flat_names(u, [(11, 'L1 A', 'resource'), (12, 'L1 a', 'resource')], {11: '.PDF', 12: '.pdf'})
+    assert names == {11: 'L1 A.PDF', 12: 'L1 a (2).pdf'}  # casefold
+    names, _ = flat_names(u, [(11, 'instructions', 'resource')], {11: '.md'})
+    assert names[11] != 'instructions.md'
+
+
+def test_flat_name_is_shortened_to_the_file_limit_oc18(panda):
+    u, _ = panda
+    long = 'Sehr langer Titel einer Vorlesungsfolie ' * 8
+    names, p = flat_names(u, [(11, long, 'resource')], {11: '.pdf'})
+    rel = p.activities[11].relative_to(u.storage.root / 'data').as_posix()
+    assert units(rel) <= 200 and names[11].endswith('.pdf') and '~' in names[11]
+    assert units(p.activities[11].name) == units(names[11])

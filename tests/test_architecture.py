@@ -38,7 +38,9 @@ YTDLP = "upb_sync_core/net/ytdlp.py"
 
 def _write_allowed(where: str) -> bool:
     # initialize_storage.py (util image) creates the storage roots as a one-shot root job before every service
+    # console.py writes the console file of a service below logs/<service>/ (plan operator-config §6.1)
     return where.startswith("upb_sync_core/storage/") or where in ("upb_sync_core/output/log.py",
+                                                                   "upb_sync_core/output/console.py",
                                                                    "upb_sync_util/initialize_storage.py")
 
 
@@ -363,3 +365,109 @@ def test_no_submissions_root_in_code_compose_or_templates_ud12():
              for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
              if "submissions" in line.lower() and not _SUBMISSIONS_ALLOWED.search(line)]
     assert found == []
+
+
+# Plan operator-config §6.3 (D176, Codex review round 2): no own code writes to stderr past the checked line.
+
+STDERR_ALLOWED_FILES = {"upb_sync_core/output/log.py", "upb_sync_core/output/console.py"}
+STDERR_ALLOWED_FUNCTIONS = {("upb_sync_util/validate_env.py", "emit")}
+# the one fixed line of initialize-storage, a pure string literal (it runs as root before any log, D121)
+STDERR_LITERAL_PRINT = {("upb_sync_util/initialize_storage.py",
+                         '{"level":"error","error":"directory_not_writable","step":"initialize_storage"}')}
+_LOGGING_FORBIDDEN = {"StreamHandler", "basicConfig"}
+
+
+def _stderr_kind(node, resolved) -> str | None:
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        m = resolved(node.value)
+        if m == "sys" and node.attr in ("stderr", "__stderr__"):
+            return "stderr"
+        if m == "traceback" and node.attr.startswith("print_"):
+            return "traceback"
+        if m == "logging" and node.attr in _LOGGING_FORBIDDEN:
+            return "logging"
+        if m == "faulthandler" and node.attr == "enable":
+            return "faulthandler"
+    if isinstance(node, ast.ImportFrom):
+        names = {a.name for a in node.names}
+        if node.module == "sys" and names & {"stderr", "__stderr__"}:
+            return "stderr"
+        if node.module == "traceback" and any(n.startswith("print_") for n in names):
+            return "traceback"
+        if node.module == "logging" and names & _LOGGING_FORBIDDEN:
+            return "logging"
+        if node.module == "faulthandler" and "enable" in names:
+            return "faulthandler"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) \
+            and resolved(node.func.value) == "os" and node.func.attr == "write" and node.args \
+            and isinstance(node.args[0], ast.Constant) and node.args[0].value == 2:
+        return "stderr"
+    return None
+
+
+def _literal_print(node) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print" \
+        and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
+
+
+def stderr_findings(roots) -> list[str]:
+    """Every unchecked write to stderr in `roots` (`<member>/src/<package>` or `services/*/scripts`), via `ast`."""
+    findings = []
+    for root in roots:
+        for file in sorted(root.rglob("*.py")):
+            where = f"{root.name}/{file.relative_to(root).as_posix()}"
+            if where in STDERR_ALLOWED_FILES:
+                continue
+            tree = ast.parse(file.read_text(encoding="utf-8"))
+            aliases = _aliases(tree)
+
+            def resolved(name):
+                return aliases.get(name.id, name.id)
+            allowed = set()
+            for function in ast.walk(tree):
+                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and \
+                        (where, function.name) in STDERR_ALLOWED_FUNCTIONS:
+                    allowed |= {id(n) for n in ast.walk(function)}
+                if _literal_print(function) and (where, function.args[0].value) in STDERR_LITERAL_PRINT:
+                    allowed |= {id(n) for n in ast.walk(function)}
+            for node in ast.walk(tree):
+                kind = _stderr_kind(node, resolved)
+                if kind and id(node) not in allowed:
+                    findings.append(f"{where}:{node.lineno}: {kind}")
+    return findings
+
+
+STDERR_ROOTS = [*PACKAGES, *sorted(ROOT.glob("services/*/scripts"))]
+
+
+def test_no_unchecked_stderr_writes():
+    assert stderr_findings(STDERR_ROOTS) == []
+
+
+def test_stderr_allowances_are_used():
+    """Positive file: the allowed sites really write to stderr; otherwise the rule checks nothing."""
+    assert "sys.stderr" in (CORE / "output" / "log.py").read_text(encoding="utf-8")
+    assert "def emit" in (UTIL / "validate_env.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("insertion, kind", [
+    ("import sys\nsys.stderr.write('x')", "stderr"),
+    ("import sys\nprint('x', file=sys.stderr)", "stderr"),
+    ("import os\nos.write(2, b'x')", "stderr"),
+    ("import traceback\ntraceback.print_exc()", "traceback"),
+    ("from traceback import print_exception", "traceback"),
+    ("import logging\nlogging.basicConfig()", "logging"),
+    ("import logging as l\nl.getLogger().addHandler(l.StreamHandler())", "logging"),
+    ("import faulthandler\nfaulthandler.enable()", "faulthandler"),
+    ("from sys import stderr", "stderr"),
+])
+def test_inserted_stderr_write_is_reported(tmp_path, insertion, kind):
+    """Negative file: an inserted write in an own module, in a script, and beside the allowed function."""
+    for package, file in ((CORE, "run.py"), (UTIL, "validate_env.py"), (UTIL, "initialize_storage.py")):
+        copy_item = tmp_path / package.name
+        shutil.rmtree(copy_item, ignore_errors=True)
+        shutil.copytree(package, copy_item)
+        destination = copy_item / file
+        destination.write_text(destination.read_text(encoding="utf-8") + "\n" + insertion + "\n", encoding="utf-8")
+        findings = stderr_findings([copy_item])
+        assert any(f.startswith(f"{package.name}/{file}") and f.endswith(kind) for f in findings), findings

@@ -5,7 +5,7 @@ Second line: the SecretRegister checks every finished line; a match replaces
 the line with `error=secret_filtered`.
 
 Target: `logs/<UTC timestamp>.log` (encoding service: `logs/encoding-<UTC timestamp>.log`), compact also
-on stderr. stdout stays empty.
+on stderr and, from there, in the console file of the service (plan operator-config §6). stdout stays empty.
 """
 
 import json
@@ -20,7 +20,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from upb_sync_core.build_info import COMMIT, UNKNOWN, VERSION
-from upb_sync_core.output.errors import ErrorCode, location_of
+from upb_sync_core.output import console
+from upb_sync_core.output.errors import ErrorCode, channel_location, logger_location, warning_location
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.net.rules import host_known
 
@@ -92,6 +93,7 @@ class Log:
         self.run = run
         self._strict = strict
         self._stderr = stderr if stderr is not None else sys.stderr
+        self._mirror = stderr is None  # only lines on the process stderr go to the console file (plan §6.2)
         self._lock = threading.Lock()
         self._net = Counter()
 
@@ -153,7 +155,7 @@ class Log:
                       value=sent, count=rejected)
 
     def _write(self, fields: dict) -> None:
-        head = {"time": _now().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "run": self.run}
+        head = {"time": console.stamp(_now()), "run": self.run}
         line = {**head, "level": "info", **fields}
         text = json.dumps({k: line[k] for k in ORDER if k in line}, ensure_ascii=False)
         compact = self._compact(line)
@@ -167,6 +169,8 @@ class Log:
                 self._file.flush()
             self._stderr.write(compact + "\n")
             self._stderr.flush()
+            if self._mirror:
+                console.mirror(compact)
 
     @staticmethod
     def _compact(line: dict) -> str:
@@ -185,15 +189,13 @@ class Log:
 # Library logging (plan §2.3): remove handlers, discard messages.
 
 _ROOT_HANDLER: logging.Handler | None = None
+_GUARD_HANDLER: logging.Handler | None = None
 _ACTIVE: Log | None = None
 _SEVERITY_FROM_LEVEL = ((logging.ERROR, "error"), (logging.WARNING, "warning"), (0, "info"))
 
 
-def _location_from_logger_name(name: str) -> str:
-    module_name = re.sub(r"[^A-Za-z0-9_.]", "_", name or "root")[:100]
-    if not re.match(r"[A-Za-z_]", module_name):
-        module_name = "_" + module_name[:99]
-    return f"{module_name}:log"
+def _severity(record: logging.LogRecord) -> str:
+    return next(s for level, s in _SEVERITY_FROM_LEVEL if record.levelno >= level)
 
 
 class _DiscardingHandler(logging.Handler):
@@ -202,19 +204,30 @@ class _DiscardingHandler(logging.Handler):
         self._log = log
 
     def emit(self, record: logging.LogRecord) -> None:
-        severity = next(s for level, s in _SEVERITY_FROM_LEVEL if record.levelno >= level)
         try:
-            self._log.event(level=severity, error=ErrorCode.LIBRARY_LOG, location=_location_from_logger_name(record.name))
-        except Exception:
-            pass
+            self._log.event(level=_severity(record), error=ErrorCode.LIBRARY_LOG, location=logger_location(record.name))
+        except BaseException:  # the run log failed: the checked line on stderr instead (OCR-R5)
+            _guard(_severity(record), ErrorCode.LIBRARY_LOG, lambda: logger_location(record.name))
 
     def handleError(self, record) -> None:  # never print a traceback with a message
         pass
 
 
-def tame_libraries(log: Log) -> None:
-    """Call at startup and after every third-party import (in E after `yt_dlp`)."""
-    global _ROOT_HANDLER
+class _GuardHandler(logging.Handler):
+    """Outside a run (plan operator-config §6.3, OC-R1): level, `library_log` and the fixed location only; never
+    `msg`, `args` or `exc_info`."""
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        _guard(_severity(record), ErrorCode.LIBRARY_LOG, lambda: logger_location(record.name))
+
+    def handleError(self, record) -> None:
+        pass
+
+
+def _root_only(handler: logging.Handler) -> None:
     logging.lastResort = None
     for logger in list(logging.root.manager.loggerDict.values()):
         if isinstance(logger, logging.Logger):
@@ -224,36 +237,57 @@ def tame_libraries(log: Log) -> None:
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
-    _ROOT_HANDLER = _DiscardingHandler(log)
-    root.addHandler(_ROOT_HANDLER)
+    root.addHandler(handler)
     root.setLevel(logging.WARNING)
 
 
+def tame_libraries(log: Log) -> None:
+    """Call at startup and after every third-party import (in E after `yt_dlp`)."""
+    global _ROOT_HANDLER
+    _ROOT_HANDLER = _DiscardingHandler(log)
+    _root_only(_ROOT_HANDLER)
+
+
 def untame_libraries() -> None:
+    """The run's handler goes; with guards installed the guard handler takes over again (never a bare root)."""
     global _ROOT_HANDLER
     if _ROOT_HANDLER is not None:
         logging.getLogger().removeHandler(_ROOT_HANDLER)
         _ROOT_HANDLER = None
+    if _GUARD_HANDLER is not None:
+        _root_only(_GUARD_HANDLER)
 
 
 # Error channels (plan §2.3): only class or category and location.
 
 
+def _active(level: str, error: ErrorCode, location) -> None:
+    """A run channel writes into the run log; when that fails, the guard writes the checked line instead. A hook
+    never raises: Python would then print the original exception with its content (Codex review round 2, OCR-R5)."""
+    try:
+        _ACTIVE.event(level=level, error=error, location=location())
+    except BaseException:
+        _guard(level, error, location)
+
+
 def _excepthook(type, val, tb) -> None:
     if _ACTIVE is not None and val is not None:
-        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(val))
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(val))
 
 
 def _thread_excepthook(args) -> None:
     if _ACTIVE is not None and args.exc_value is not None:
-        _ACTIVE.event(level="error", error=ErrorCode.INTERNAL_ERROR, location=location_of(args.exc_value))
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(args.exc_value))
+
+
+def _unraisablehook(args) -> None:
+    if _ACTIVE is not None:  # never `args.object` or `args.err_msg`
+        _active("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(getattr(args, "exc_value", None)))
 
 
 def _show_warning(message, category, filename, lineno, file=None, line=None) -> None:
     if _ACTIVE is not None:
-        name = re.sub(r"[^A-Za-z0-9_]", "_", getattr(category, "__name__", "Warning"))
-        module_name = re.sub(r"[^A-Za-z0-9_.]", "_", getattr(category, "__module__", "unknown"))
-        _ACTIVE.event(level="warning", error=ErrorCode.PYTHON_WARNING, location=f"{module_name}:{name}")
+        _active("warning", ErrorCode.PYTHON_WARNING, lambda: warning_location(category))
 
 
 def install_error_channels(log: Log) -> None:
@@ -261,4 +295,54 @@ def install_error_channels(log: Log) -> None:
     _ACTIVE = log
     sys.excepthook = _excepthook
     threading.excepthook = _thread_excepthook
+    sys.unraisablehook = _unraisablehook
     warnings.showwarning = _show_warning
+
+
+# Guards (plan operator-config §6.3, D176): from the first line of every entry point until the process ends, every
+# channel of Python writes only the checked compact line on stderr.
+
+_GUARD_FALLBACK = "[upb-sync][ERROR] error=internal_error location=other:exception\n"
+
+
+def _guard(level: str, error: ErrorCode, location) -> None:
+    """One checked line on stderr; a guard never raises (an exception in a hook makes Python print a traceback),
+    not even while the interpreter shuts down: then only the fixed fallback line, or nothing."""
+    try:
+        Log.only_stderr(SecretRegister(), strict=False).event(level=level, error=error, location=location())
+    except BaseException:
+        try:
+            sys.stderr.write(_GUARD_FALLBACK)
+            sys.stderr.flush()
+            console.mirror(_GUARD_FALLBACK.rstrip("\n"))
+        except BaseException:
+            pass
+
+
+def _guard_excepthook(type, val, tb) -> None:
+    _guard("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(val))
+
+
+def _guard_thread_excepthook(args) -> None:
+    if args.exc_type is not SystemExit:
+        _guard("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(args.exc_value))
+
+
+def _guard_unraisablehook(args) -> None:
+    _guard("error", ErrorCode.INTERNAL_ERROR, lambda: channel_location(getattr(args, "exc_value", None)))
+
+
+def _guard_show_warning(message, category, filename, lineno, file=None, line=None) -> None:
+    _guard("warning", ErrorCode.PYTHON_WARNING, lambda: warning_location(category))
+
+
+def install_guards() -> None:
+    """Replace `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook`, `warnings.showwarning` and the
+    handlers of `logging` (with `lastResort` off) by channels that write fixed lines only (OC-R1)."""
+    global _GUARD_HANDLER
+    sys.excepthook = _guard_excepthook
+    threading.excepthook = _guard_thread_excepthook
+    sys.unraisablehook = _guard_unraisablehook
+    warnings.showwarning = _guard_show_warning
+    _GUARD_HANDLER = _GuardHandler()
+    _root_only(_GUARD_HANDLER)

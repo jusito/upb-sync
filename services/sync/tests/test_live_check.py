@@ -239,7 +239,7 @@ def test_new_service_log_file_changes_the_f_report_not(facade):
     for report in (a, b):
         del report['run'], report['wall_time_ms']
     assert a == b and a['complete'] is True
-    assert any(p.name.startswith('encoding-') for p in (facade/'logs').iterdir())
+    assert any(p.name.startswith('encoding-') for p in (facade / 'logs').glob("*.log"))
 
 
 def test_short_answer_for_invalid_call_ec8(capsys):

@@ -13,6 +13,15 @@ def nn(i: int) -> str:
     return f"{i:02d}"
 
 
+# D174, D216: up to two ASCII letters, one to three ASCII digits, then a separator or the end (`L1 Intro`, `03-TLS`).
+NUMBERED = re.compile(r"(?:[A-Za-z]{1,2})?[0-9]{1,3}(?:[ ._\-–]|\Z)", re.ASCII)
+
+
+def numbered(name: str) -> bool:
+    """The cleaned name (`safe_name`) begins with its own number (plan operator-config §5)."""
+    return NUMBERED.match(name) is not None
+
+
 def collision(name: str, source_path: str) -> str:
     """Name collision inside an activity: `~<8 hex>` from the SHA-256 of the source path."""
     stem, extension = os.path.splitext(name)
@@ -116,11 +125,12 @@ def with_counter(name: str, n: int, *, file: bool = False) -> str:
     return f"{stem} ({n}){extension}"
 
 
-def unique(entries, occupied=(), *, file: bool = False) -> dict:
+def unique(entries, occupied=(), *, file: bool = False, files=None) -> dict:
     """§5.3: name groups with equal base name; ascending source ID gets the first free name.
 
     `entries` are (source ID, base name) pairs; `occupied` names are taken (reserved names, other
-    manifest paths, foreign entries). Groups are handled in the order of their folded base name.
+    manifest paths, foreign entries). Groups are handled in the order of their folded base name. `files`: the
+    source IDs whose name is a file name (counter before the extension); without it `file` holds for all.
     """
     taken = {fold(n) for n in occupied}
     groups = {}
@@ -129,10 +139,11 @@ def unique(entries, occupied=(), *, file: bool = False) -> dict:
     result = {}
     for group in sorted(groups):
         for key, base in sorted(groups[group], key=lambda e: e[0]):
+            is_file = file if files is None else key in files
             n = 1
-            while fold(with_counter(base, n, file=file)) in taken:
+            while fold(with_counter(base, n, file=is_file)) in taken:
                 n += 1
-            result[key] = with_counter(base, n, file=file)
+            result[key] = with_counter(base, n, file=is_file)
             taken.add(fold(result[key]))
     return result
 

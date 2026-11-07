@@ -29,6 +29,7 @@ VALUES = {
 FINDINGS = [VALUES["IMT_USER"], VALUES["IMT_PASS"], f"dav-{TOKEN}.example.org", f"synthetic-path-{TOKEN}",
             VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN]
 ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "",
+               "SYNC_SEMESTERS": "2", "SYNC_EXTRA_COURSES": "12,345",
                "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
                "SYNC_UID": "1000", "SYNC_GID": "1000"}
 VARIANTS = set().union(*(_variants(v) for v in FINDINGS))
@@ -77,7 +78,7 @@ def test_start_adapter_and_sync_against_the_mock_then_the_report(root, testserve
     returncode, _, _ = _run(root, code, {"SYNC_CREDENTIALS_FORMAT": "env", "TESTSERVER_PORT": str(testserver.port)})
     assert returncode == 1
     assert any(r.host == "panda.uni-paderborn.de" for r in testserver.requests)  # the run reached the login
-    (log,) = (root / "logs").iterdir()
+    (log,) = (root / "logs").glob("*.log")
     report = (f"import importlib.util; spec = importlib.util.spec_from_file_location('live_check', "
               f"{str(SYNC_SCRIPTS / 'live_check.py')!r}); m = importlib.util.module_from_spec(spec); "
               "spec.loader.exec_module(m); sys.exit(m.main())")
@@ -89,7 +90,7 @@ def test_encoding_service_until_sigterm(root):
     code, _, _ = _run(root, "from upb_sync_encode_videos.encoding_service import main; sys.exit(main([]))",
                       stop_after=2)
     assert code == 0
-    assert [p.name.startswith("encoding-") for p in (root / "logs").iterdir()] == [True]
+    assert [p.name.startswith("encoding-") for p in (root / "logs").glob("*.log")] == [True]
 
 
 def test_initialize_storage(root):

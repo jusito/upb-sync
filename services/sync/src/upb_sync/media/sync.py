@@ -31,27 +31,66 @@ class _Run:
         self._index(u)
 
     def _index(self, u):
+        """`destinations`: (folder, source path, owner) → path; the owner is the cmid of a single-file activity whose
+        file it is (plan operator-config §5a.3, OCAS-R1), else None. `occupied` holds the real source of each path;
+        `held` the manifest element of each manifest path, kept apart (Codex review round 2, OCR-R6)."""
+        root = u.storage.root
+        manifest = self.loader.state.manifest
+        flat = {root / e["path"]: int(k) for k, e in manifest["activities"].items() if e.get("file")}
         self.occupied = {}
+        self.held = {}
         self.destinations = {}
         for entry in self.loader.state.files:
-            destination = u.storage.root / entry.local_path
+            destination = root / entry.local_path
             u.storage._parts(destination, ("data",))
             self.occupied[destination] = entry.source_path
             if entry.source_path.startswith("/pluginfile.php/"):
-                self.destinations[(destination.parent, entry.source_path)] = destination
+                self.destinations[(destination.parent, entry.source_path, flat.get(destination))] = destination
         for part in self.loader.state.parts.values():
             if part.get("target") and part.get("source_path"):
-                destination = u.storage.root / part["target"]
+                destination = root / part["target"]
                 u.storage._parts(destination, ("data",))
                 self.occupied.setdefault(destination, part["source_path"])
                 if part["source_path"].startswith("/pluginfile.php/"):
-                    self.destinations[(destination.parent, part["source_path"])] = destination
+                    self.destinations[(destination.parent, part["source_path"], flat.get(destination))] = destination
         # Copy targets of open jobs are known only in the queue.
         for job in self.loader.state.encoding_jobs.values():
             for copy_item in job["copies"]:
                 destination = u.storage.root / copy_item["target"]
                 u.storage._parts(destination, ("data",))
                 self.occupied.setdefault(destination, job["source_path"])
+        for name in ("courses", "sections", "activities", "announcements", "reviews"):
+            for key, entry in manifest[name].items():
+                self.held[root / entry["path"]] = _held(name, key)
+
+
+def _view(run, owner=None) -> dict:
+    """What `reserve` must treat as taken for a link: the real sources, and every manifest path of another element
+    (OCAS-R1). The manifest path of the link's own activity stays as its real source says: free, its own file, or a
+    file of another source (an older version, plan R13), which then is a collision (Codex review round 2, OCR-R6)."""
+    mine = _held("activities", owner) if owner is not None else None
+    view = dict(run.occupied)
+    for path, holder in run.held.items():
+        if holder != mine:
+            view[path] = holder
+    return view
+
+
+def _reserve(run, destination, source_path, owner, base):
+    final = reserve(destination, source_path, _view(run, owner), base=base)
+    run.occupied[final] = source_path
+    return final
+
+
+def _held(kind, key) -> str:
+    """The occupant of a manifest path: no file of another element ever gets it (OCAS-R1)."""
+    return f"manifest:{kind}:{key}"
+
+
+def _bind(run, u, cmid, destination) -> None:
+    """OCAS-R2: the activity entry of a single file holds the final path, saved with the first state that uses it."""
+    run.loader.bindings[str(cmid)] = destination.relative_to(u.storage.root).as_posix()
+    run.loader.apply_bindings(run.loader.state)
 
 
 def _run(u):
@@ -103,8 +142,11 @@ def _follow(run, u, old: Path | None, new: Path) -> None:
     manifest_schema.carry(run.loader.state, old.relative_to(u.storage.root).as_posix(),
                           new.relative_to(u.storage.root).as_posix())
     save(u.storage, run.loader.state)
+    run.loader.saved(run.loader.state)
     if old in run.occupied:
         run.occupied[new] = run.occupied.pop(old)
+    if old in run.held:
+        run.held[new] = run.held.pop(old)
     for key, value in list(run.destinations.items()):
         if value == old:
             run.destinations[key] = new
@@ -204,8 +246,8 @@ def process(links, environment) -> MediaResult:
         try:
             if link.kind == Kind.YOUTUBE:
                 vid = video_id(link.url)
-                destination = reserve(link.dir / video_names[(link.dir, f"youtube/{vid}")], f"youtube/{vid}",
-                                      run.occupied, base=data)
+                destination = _reserve(run, link.dir / video_names[(link.dir, f"youtube/{vid}")], f"youtube/{vid}",
+                                       None, data)
                 _follow(run, u, _known(run, u, link.dir, f"youtube/{vid}"), destination)
                 file_class = "video"
                 u.storage._parts(destination, ("data",))
@@ -248,28 +290,33 @@ def process(links, environment) -> MediaResult:
             if link.kind == Kind.VIMP:
                 url, duration = prepare(link, u)
                 source_path = f"vimp/m{link.cmid}"
-                destination = reserve(link.dir / video_names[(link.dir, source_path)], source_path, run.occupied,
-                                      base=data)
+                destination = _reserve(run, link.dir / video_names[(link.dir, source_path)], source_path, None, data)
                 _follow(run, u, _known(run, u, link.dir, source_path), destination)
                 file_class = "video"
             else:
                 url = link.url
-                original = raw_destination(url, link.dir, base=data)
+                owner = link.cmid if link.name is not None else None  # single-file activity (OCAS-R1)
+                original = link.dir / link.name if owner is not None else raw_destination(url, link.dir, base=data)
                 source_path = urlsplit(url).path
-                known = run.destinations.get((original.parent, source_path))
+                key = (original.parent, source_path, owner)
+                known = run.destinations.get(key)
                 if known is not None:
                     # A known path stays only while it is the wish name (§5.4); the suffix keeps the type.
                     wish = as_video(original) if known.suffix == ".mp4" != original.suffix else original
-                    wish = reserve(wish, source_path, run.occupied, base=data)
+                    wish = _reserve(run, wish, source_path, owner, data)
                     _follow(run, u, known, wish)
                     known = wish
+                    if owner is not None:
+                        _bind(run, u, owner, wish)
 
                 def choose_destination(is_video):
                     candidate = as_video(original) if is_video or link.kind == Kind.VIDEO else original
                     if known is not None and known.suffix == candidate.suffix:
                         candidate = known
-                    final_destination = reserve(candidate, source_path, run.occupied, base=data)
-                    run.destinations[(original.parent, source_path)] = final_destination
+                    final_destination = _reserve(run, candidate, source_path, owner, data)
+                    run.destinations[key] = final_destination
+                    if owner is not None:
+                        _bind(run, u, owner, final_destination)
                     return final_destination
 
                 destination = choose_destination(True) if link.kind == Kind.VIDEO else known or original

@@ -4,6 +4,8 @@
 `review-<k>.md`; after a load also the phase, `finished`, the close used, the grade digest and the SHA-256 of the
 written file (D155). An entry without them counts as changed.
 
+An activity with `file: true` is a single file at `path`, not a folder (plan operator-config §5a, D217).
+
 Keys are Moodle IDs as decimal strings. Paths are relative to the root, below `data/`,
 without `.`, `..` or empty parts; no path occurs twice. `title` and `name` are the source values.
 """
@@ -99,7 +101,8 @@ def check(manifest) -> None:
     for entry in manifest["activities"].values():
         _entry(entry, {"course": _id, "section": _id, "position": lambda v: type(v) is int, "name": _text,
                        "module": _text, "url": _text, "path": data},
-               {"status": lambda v: isinstance(v, dict) and all(_text(k) and _text(x) for k, x in v.items())})
+               {"status": lambda v: isinstance(v, dict) and all(_text(k) and _text(x) for k, x in v.items()),
+                "file": lambda v: v is True})  # a single-file activity is a file (plan operator-config §5a, D217)
     for entry in manifest["announcements"].values():
         _entry(entry, {"course": _id, "date": lambda v: _text(v) and _DATE.fullmatch(v) is not None, "title": _text,
                        "path": lambda v: data(v) and v.endswith(".md")})

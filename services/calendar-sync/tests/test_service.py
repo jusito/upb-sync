@@ -48,7 +48,7 @@ def test_invalid_configuration_exit_4_before_the_log_ten_starts(root, monkeypatc
             monkeypatch.setenv(name, value)
         assert service.main([]) == 4
     err = capsys.readouterr().err
-    assert err.count(f"error={error}") == 10 and calls == [] and list((root / "logs").iterdir()) == []
+    assert err.count(f"error={error}") == 10 and calls == [] and list((root / "logs").glob("*.log")) == []
     for value in {**ENV, **env}.values():
         if len(value) >= 4 and value not in ("upb-sync",):
             assert value not in err
@@ -63,7 +63,7 @@ def test_arguments_and_unwritable_directories_exit_4(root, monkeypatch, capsys):
         monkeypatch.setenv(name, value)
     (root / "state").rmdir()
     assert service.main([]) == 4
-    assert "error=directory_missing" in capsys.readouterr().err and list((root / "logs").iterdir()) == []
+    assert "error=directory_missing" in capsys.readouterr().err and list((root / "logs").glob("*.log")) == []
 
 
 def test_reads_no_imt_value(root, monkeypatch):
@@ -90,13 +90,13 @@ def test_all_dav_empty_disabled_one_stderr_line_no_log_no_request_until_the_sign
     assert service.main([]) == 0
     assert time.monotonic() - begin >= 1.4
     err = capsys.readouterr().err.splitlines()
-    assert err == ["[upb-sync][INFO] step=calendar_disabled"] and calls == [] and list((root / "logs").iterdir()) == []
+    assert err == ["[upb-sync][INFO] step=calendar_disabled"] and calls == [] and list((root / "logs").glob("*.log")) == []
 
 
 def test_only_dav_user_is_no_disabled_mode(root, monkeypatch, capsys):
     monkeypatch.setenv("DAV_USER", "upb-sync")
     assert service.main([]) == 4
-    assert "calendar_disabled" not in capsys.readouterr().err and list((root / "logs").iterdir()) == []
+    assert "calendar_disabled" not in capsys.readouterr().err and list((root / "logs").glob("*.log")) == []
 
 
 # Loop with a patched clock (CS6 schedule, CS11)
