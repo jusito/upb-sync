@@ -56,7 +56,9 @@ def test_unrecognized_course_page_no_html_completeness(panda, net, monkeypatch):
 
     def before(u,unparsed,destinations,*,now):
         seen.extend(unparsed.courses)
-        assert 980011 not in destinations.courses
+        # moodle-coverage D240: cms missing on the course page lead to section pages; skipped, they leave the course
+        # written but its date lines incomplete
+        assert 980011 in destinations.courses
         return original(u,unparsed,destinations,now=now)
 
     monkeypatch.setattr(c,'prepare_panda',before)

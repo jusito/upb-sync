@@ -103,5 +103,40 @@
   "quelle": "synthetisch aus html/quiz_review.html (Plan user-decisions UD6): Gesamtfeedback mit mod_quiz/feedback in der Zusammenfassung, Datei im Feedback von Slot 2 (question/answerfeedback, forcedownload=1), zweite skizze.png in Slot 3, Bild aus mod_resource, Bild einer fremden Nutzungs-ID und eine qtype_ddimageortext-Datei; alle Namen, IDs und Inhalte erfunden",
   "synthetisch": true,
   "datum": "2026-11-05"
+ },
+ "ajax/state_abdeckung.json": {
+  "quelle": "Moodle 4.5 core_courseformat\\output\\local\\state\\{course,section,cm} (export_for_template), synthetisch: Kurs 980013 mit Label, Textseite, Datei, Ordner auf der Kursseite ohne url, eingeschränkten cms (uservisible false), Aufgabe, Buch, Wiki, H5P, Forum, Drittanbieter foo_bar, Lektion, SCORM, LTI, Glossar, sectionurl je Abschnitt; Namen und IDs erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_abdeckung.html": {
+  "quelle": "Moodle 4.5 course/format/templates/local/content*.mustache, content/section/cmitem.mustache, content/cm/availability.mustache, mod/folder/templates/folder.mustache, synthetisch zu ajax/state_abdeckung.json; Texte erfunden (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_einzelseite.html": {
+  "quelle": "Moodle 4.5 Layout ein Abschnitt pro Seite (course/format/classes/output/local/content/section.php Z. 218–236, cmsummary), synthetisch zu ajax/state_abdeckung.json: Abschnitt 0 vollständig, sonst Zusammenfassung (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/abschnitt_2.html": {
+  "quelle": "Moodle 4.5 Abschnittsseite course/section.php (body page-course-view-section-topics, single-section-page), synthetisch zu ajax/state_abdeckung.json (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/abschnitt_3.html": {
+  "quelle": "Moodle 4.5 Abschnittsseite course/section.php (body page-course-view-section-topics, single-section-page), synthetisch zu ajax/state_abdeckung.json (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "html/kurs_tiles.html": {
+  "quelle": "Moodle 4.5 Kursseite eines Fremdformats (body page-course-view-tiles) mit Standard-cmitem [V, O23], synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
+ },
+ "http/kurs_einzelaktivitaet.json": {
+  "quelle": "Moodle 4.5 course/format/singleactivity/lib.php Z. 489: 303 der Kursseite auf die Aktivität, synthetisch (Plan moodle-coverage §9)",
+  "synthetisch": true,
+  "datum": "2026-11-07"
  }
 }

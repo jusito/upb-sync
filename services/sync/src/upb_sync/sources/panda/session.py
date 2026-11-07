@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -18,6 +19,13 @@ PANDA = "https://panda.uni-paderborn.de"
 HTML_LIMIT = 8 * 1024 * 1024
 AJAX_LIMIT = 16 * 1024 * 1024
 NET_ERROR = (NetError, ResponseTooLarge, ReplyWithheld, PolicyRejected)
+_MOVED = (301, 302, 303, 307, 308)
+
+
+@dataclass(frozen=True)
+class Moved:
+    """A 3xx reply of P4 that the run does not follow (plan moodle-coverage §4.1): its target, after `urljoin`."""
+    url: str
 
 
 class Session:
@@ -125,14 +133,17 @@ class Session:
         if destination.hostname == "panda.uni-paderborn.de" and destination.path == "/login/index.php":
             self.abort(ErrorCode.SESSION_LOST)
 
-    def page(self, path, type, *, course=None, cmid=None):
+    def page(self, path, type, *, course=None, cmid=None, moved=False, format=None):
+        """`moved`: a 3xx reply is returned as `Moved`, never followed (after the check for a lost session)."""
         with self.u.client.send("GET", urljoin(PANDA, path), course=course) as reply:
             self.note_reply(reply)
             self.check_redirect(reply)
+            if moved and reply.status in _MOVED:
+                return Moved(urljoin(reply.url, reply.head.get("location", "")))
             if reply.status != 200:
                 raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
             try:
-                return read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid)
+                return read(reply.content(HTML_LIMIT), type, course=course, cmid=cmid, format=format)
             except PandaError as exc:
                 if exc.error == ErrorCode.SESSION_LOST:
                     self.abort(exc.error)

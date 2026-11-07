@@ -141,3 +141,14 @@ def test_general_events_md_like_course_without_activity():
         '| 12.10.2026–05.02.2027 | Vorlesungszeit \\| WS | Vorlesungszeit |',
         '| Di, 10.11.2026, 23:59 (unverbindlich) | Anmeldung | Anmeldung |']
     assert views.general_events_md('WS2026-27', []) is None
+
+
+def test_folder_on_the_course_page_without_tree_and_buttons_mc8():
+    """Plan moodle-coverage §5.2 (D236): the description of a folder shown on the course page has neither the file
+    tree nor the download button."""
+    html = ('<div class="activity-altcontent"><p>Unterlagen zur Woche.</p><div class="singlebutton navitem">'
+            '<form action="https://panda.uni-paderborn.de/mod/folder/download_folder.php"><button>Herunterladen</button>'
+            '</form></div><div class="box generalbox foldertree"><ul><li><a href="https://panda.uni-paderborn.de/'
+            'pluginfile.php/9600404/mod_folder/content/0/blatt1.pdf">blatt1.pdf</a></li></ul></div></div>')
+    text = markdown(views.clean_description(html, 'Material'), SecretRegister())
+    assert text == 'Unterlagen zur Woche.\n'

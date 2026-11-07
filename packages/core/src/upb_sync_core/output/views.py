@@ -24,7 +24,8 @@ NOT_SHOWN = 'Nicht mehr in PANDA angezeigt'
 _WEEKDAYS = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
 _HEADING = re.compile(r'#{1,6}(\s.*)?')
 _REMOVE = ('.activity-information', '.completion-info', '.automatic-completion-conditions', '.activity-dates',
-           '[data-region="activity-information"]', '[data-region="activity-dates"]')
+           '[data-region="activity-information"]', '[data-region="activity-dates"]',
+           '.foldertree', '.navitem')  # file tree and buttons of a folder on the course page (moodle-coverage D236)
 
 
 def is_empty(text: str) -> bool:

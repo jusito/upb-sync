@@ -11,6 +11,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from bs4 import BeautifulSoup
+
 from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import migration
 from upb_sync_core.storage import state as status
@@ -897,6 +899,20 @@ def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
     return numbers
 
 
+def _restricted_line(u, course_page, restricted) -> str:
+    """`- <Name> (gesperrt): <Verfügbarkeitstext>` (D235), the text from the availability region of the cm in one line;
+    of a shortened text only the full version."""
+    node = course_page.select_one(f'#module-{restricted.id} [data-region="availabilityinfo"]')
+    text = ''
+    if node is not None:
+        node = BeautifulSoup(str(node), 'html.parser')
+        for part in node.select('.collapsed-content'):
+            part.decompose()
+        text = ' '.join(markdown(str(node), u.register).split())
+    name = replace_links(restricted.name, u.register)
+    return f'- {name} (gesperrt): {text}' if text else f'- {name} (gesperrt)'
+
+
 def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
                  skips=None):
     """Writes the course after complete reading; returns the media links and the activity texts.
@@ -930,10 +946,14 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                 dir = destinations.sections[a.id] if label else destinations.activities[cm.id]
                 links.extend(media_links(str(node), u, rule='P4', course=course.id, dir=dir, cmid=cm.id,
                                          owner=a.title if label else cm.name, skips=skips))
+        lines = [_restricted_line(u, course_page, r) for r in structure.restricted if r.topic == a.id]
+        if lines:  # plan moodle-coverage §4.2 (D235): after the texts of the section
+            parts.append('\n'.join(lines))
         sections.append((0 if a.parents is None else 1, a.title, parts))
     url = PANDA+f'/course/view.php?id={course.id}'
-    drafts.append((destinations.course/INSTRUCTIONS,
-                   views.course_instructions(replace_links(course.fullname, u.register), url, sections)))
+    if skips is None or not skips.course_page:  # §3.3: a part is missing, the last version stays
+        drafts.append((destinations.course/INSTRUCTIONS,
+                       views.course_instructions(replace_links(course.fullname, u.register), url, sections)))
     by_cmid = {r.cmid: r for r in grades if r.cmid is not None}
     for a in structure.activities:
         if a.module == 'label':

@@ -56,8 +56,8 @@ def _attempts(payload, quizzes, requested):
 
 def check_role(session, structure):
     course = structure.course
-    for cmid, type in structure.module.items():
-        session.u.context.assign_cm(cmid, course, type)
+    # plan moodle-coverage §8: the sections of the course may be loaded by P4 as section pages
+    session.u.context.set_structure(course, structure.module, [t.id for t in structure.topics])
     cmids = {i for i, type in structure.module.items() if type in ('quiz', 'assign')}
     teaching = structure.editmode
     checked, warnings = {}, True
