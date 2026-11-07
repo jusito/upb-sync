@@ -527,4 +527,12 @@ Offene Fakten: O23 (Fremdformate), O24 (ViMP-Links, `atto_vimp`-Parameter), O25 
   `upbmcaccept17d130c4` hing an `up sync` und wurde nach Stopp seines Containers aufgeräumt) auf `fb2d039`, Projekt
   `upbmcaccept82ae0983`: **18 passed, 0 failed**, `sync --once` ohne Netz Exit 1, danach 0 Volumes und 0 Images des
   Projekts.
+- **Review-Runde 2** (Codex, 2026-11-07, auf dem integrierten Stand): Urteil freigabefähig, MCR-R1 bis MCR-R5
+  erledigt; ein neuer Befund, behoben Test zuerst:
+
+  | Befund | Commit | Rot | Grün |
+  |---|---|---|---|
+  | MCR-R6 (mittel) `urljoin` außerhalb der Fehlerbehandlung: ein nicht auflösbarer Link (`https://[kaputt`) vor einem gültigen Bild brach `media_links()` und `markdown()` mit `ValueError` ab, der ganze Kurs scheiterte | `7324889` fix(panda) | 6 failed (`test_activities.py`, `test_markdown.py`: `ValueError: Invalid IPv6 URL`) | Auflösung innerhalb der Knotengrenze, Knoten als `embedded_media`/`page_unrecognized` übersprungen, das Bild daneben geladen; in `markdown()` ein entfernter Link mit Beschriftung; 6 passed, volle Suite 5012 passed in 848 s |
+
+  Danach: `rename_to_english.py check` 0, `check-contracts` 0, `generate_locations.py --check` 0, Doku-Tests grün.
 - **Weitere Review-Runden:** ausstehend.
