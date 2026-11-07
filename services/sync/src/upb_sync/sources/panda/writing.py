@@ -23,6 +23,7 @@ from upb_sync.media.folders import RESERVED_NAMES, raw_destination
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.reviews import render_review
+from upb_sync.sources.panda.skips import Skips
 from upb_sync.sources.panda.session import PANDA
 
 ANNOUNCEMENTS = "announcements"
@@ -275,7 +276,7 @@ def flatten(u, state, course, semester, structure, destinations, course_page, pa
         if node:
             texts[a.id] = markdown(views.clean_description(str(node), a.name), u.register)
             links[a.id] = media_links(str(node), u, rule='P4', course=course.id, dir=destinations.activities[a.id],
-                                      cmid=a.id)
+                                      cmid=a.id, skips=Skips(u, course.id, log=False))
     chosen = single_files(structure, pages, links, texts, known_events, _graded(state, grades), skipped)
     for cmid in skipped:
         entry = manifest.get(str(cmid))
@@ -896,11 +897,14 @@ def review_numbers(manifest, cmid, ids, read) -> dict[int, int]:
     return numbers
 
 
-def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state):
+def write_course(u, course, semester, structure, destinations, course_page, pages, grades, announcements, state,
+                 skips=None):
     """Writes the course after complete reading; returns the media links and the activity texts.
 
     `grades`: the P13 rows of the course (GradeRow). Quiz reviews: `review_drafts` before, `write_reviews` after the
-    downloads (plan user-decisions §5.2).
+    downloads (plan user-decisions §5.2). `skips` (plan moodle-coverage §3.3): the skipped elements of this run; a
+    skipped activity keeps its description. `announcements` None: the news forum is unknown in this run, nothing of
+    the announcements changes.
     """
     root = u.storage.root
     drafts = []
@@ -915,7 +919,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         element = course_page.select_one(f'li.section[data-id="{a.id}"], li.section[data-sectionid="{a.id}"]')
         summary = element.select_one('.summarytext, .summary') if element else None
         links.extend(media_links(str(summary or ''), u, rule='P4', course=course.id,
-                                dir=destinations.sections[a.id], owner=a.title))
+                                dir=destinations.sections[a.id], owner=a.title, skips=skips))
         parts = [md(str(summary or ''))]
         for cm in structure.activities:
             node = course_page.select_one(f'#module-{cm.id} .activity-altcontent') if cm.topic == a.id else None
@@ -925,7 +929,7 @@ def write_course(u, course, semester, structure, destinations, course_page, page
                     parts.append(md(str(node)))
                 dir = destinations.sections[a.id] if label else destinations.activities[cm.id]
                 links.extend(media_links(str(node), u, rule='P4', course=course.id, dir=dir, cmid=cm.id,
-                                         owner=a.title if label else cm.name))
+                                         owner=a.title if label else cm.name, skips=skips))
         sections.append((0 if a.parents is None else 1, a.title, parts))
     url = PANDA+f'/course/view.php?id={course.id}'
     drafts.append((destinations.course/INSTRUCTIONS,
@@ -949,10 +953,11 @@ def write_course(u, course, semester, structure, destinations, course_page, page
             description = course_text
         elif not views.is_empty(course_text) and _plain(course_text) not in _plain(description):
             description = description.strip() + '\n\n' + course_text  # no detail is lost (review R3)
+        skipped = skips is not None and a.id in skips.activities
         texts.append(ActivityText(dir/INSTRUCTIONS, a.id, replace_links(a.name, u.register), a.module,
                                   PANDA+f'/mod/{a.module}/view.php?id={a.id}',
                                   _status(u, state, a.id, page), description,
-                                  a.module in PAGE_DESCRIPTIONS and page is None))
+                                  (a.module in PAGE_DESCRIPTIONS and page is None) or skipped))
         if page is not None and page.assignment_page:  # plan quiz-submissions §5.1, user-decisions §3.3 (D154)
             # a generated file like every other (D86): a completely read page without online text removes it
             text = None if page.online_text is None else views.online_text_md(replace_links(a.name, u.register),
@@ -961,8 +966,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
         grade = by_cmid.get(a.id)
         if grade and md(grade.feedback).strip():
             drafts.append((dir/FEEDBACK, md(grade.feedback)))
-    stems = announcement_stems(u, state, destinations.course, announcements)
-    for a in announcements:
+    stems = announcement_stems(u, state, destinations.course, announcements) if announcements is not None else None
+    for a in announcements or ():
         stem = stems[a.id]
         drafts.append((stem.with_name(stem.name + '.md'), md(a.html)))
         links.extend(replace(link, dir=stem, owner=stem.name) for link in a.links)
@@ -980,7 +985,8 @@ def write_course(u, course, semester, structure, destinations, course_page, page
     journal = _Journal(u, state, course.id)
     try:
         place(u, state, course, destinations, journal)
-        _place_announcements(u, state, stems, journal)
+        if stems is not None:
+            _place_announcements(u, state, stems, journal)
     finally:
         status.save(u.storage, state)  # renames already done stay recorded
         leave_folders(u, journal)
@@ -1166,7 +1172,7 @@ def _entries(u, state, course, semester, structure, destinations, pages, stems, 
         if status is not None:
             entry["status"] = status
         entries["activities"][str(a.id)] = entry
-    for a in announcements:
+    for a in announcements or ():
         stem = stems[a.id]
         entries["announcements"][str(a.id)] = {"course": course.id, "date": a.date, "title": clean(a.title),
                                                "path": _rel(root, stem.with_name(stem.name + '.md'))}

@@ -12,6 +12,11 @@ class PandaError(Exception):
         self.error = error
 
 
+class SecretUnmemorable(PandaError):
+    """A key or token in a text that the register cannot remember (too short): the whole course fails, no element
+    boundary catches it (plan moodle-coverage §3.4)."""
+
+
 def read(unparsed, type, *, course=None, cmid=None):
     soup = BeautifulSoup(unparsed, "html.parser")
     body = soup.body

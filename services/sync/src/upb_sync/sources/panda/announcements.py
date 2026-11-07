@@ -44,7 +44,7 @@ def _preferences(session):
         raise PandaError(ErrorCode.FORUM_PREFERENCE)
 
 
-def read_forum(session, course, cmid, dir):
+def read_forum(session, course, cmid, dir, skips=None):
     _preferences(session)
     discussions = set()
     p = 0
@@ -100,7 +100,7 @@ def read_forum(session, course, cmid, dir):
                         html.append('<p><a href="'+escape(attachment['url'], quote=True)+'">'+escape(attachment['filename'])+'</a></p>')
                 text = '\n'.join(html)
                 links = media_links(text, session.u, rule='P11', course=course,
-                                   dir=dir, cmid=cmid)
+                                   dir=dir, cmid=cmid, skips=skips)
                 result.append(Announcement(did, date_value.isoformat(), roots[0]['subject'], text, links))
         return tuple(result)
     except (ValueError, KeyError, TypeError, OverflowError, OSError):

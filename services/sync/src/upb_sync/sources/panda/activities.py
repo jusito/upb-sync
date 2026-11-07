@@ -12,7 +12,8 @@ from upb_sync_core.secret.register import SecretTooShort
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync_core.net.client import DestinationReadOnly
 from upb_sync_core.net.context import Origin, video_id
-from upb_sync.sources.panda.pages import PandaError, date_lines, read
+from upb_sync.sources.panda.pages import PandaError, SecretUnmemorable, date_lines, read
+from upb_sync.sources.panda.skips import ELEMENT_ERRORS
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
 from upb_sync_core.events.panda import Page
 
@@ -37,46 +38,61 @@ class ActivityPage:
     online_text: str | None = None  # HTML of the own online text (plan quiz-submissions §5.1)
 
 
-def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None):
+def media_links(html, environment, *, rule, course, dir, cmid=None, owner=None, skips=None):
+    """Proven media links of a text. With `skips` (plan moodle-coverage §3.1), a node that the run does not recognize
+    gives no link and is recorded as `embedded_media`; every other node and the text stay."""
     soup = BeautifulSoup(html, 'html.parser')
     result = {}
     for node in soup.select('a[href], img[src], source[src], video[src], iframe[src]'):
-        url = urljoin(PANDA, node.get('href') or node.get('src'))
         try:
-            parts = urlsplit(url)
-            query = parse_qs(parts.query, keep_blank_values=True)
-        except ValueError:
+            found = _media_node(node, environment, rule)
+        except ELEMENT_ERRORS as exc:
+            if skips is None:
+                raise
+            skips.skip('embedded_media', exc, cmid)
             continue
-        if 'lang' in query:
+        if found is None:
             continue
-        if parts.scheme != 'https' or parts.username or parts.password:
-            continue
-        kind = None
-        if parts.hostname == 'panda.uni-paderborn.de' and parts.path.startswith('/pluginfile.php/'):
-            if '/assignfeedback_' in parts.path:
-                continue
-            kind = Kind.VIDEO if node.name in ('video', 'source') or 'mediafallbacklink' in node.get('class', []) else Kind.FILE
-        elif parts.hostname == 'videos.uni-paderborn.de' and parts.path == '/media/embed':
-            for key in ('key', 'token'):
-                for secret in query.get(key, []):
-                    try:
-                        environment.register.remember(secret)
-                    except SecretTooShort:
-                        raise PandaError(ErrorCode.PAGE_UNRECOGNIZED) from None
-            if node.name != 'iframe':
-                continue
-            if rule != 'P5':
-                raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-            kind = Kind.VIMP
-        elif video_id(url) is not None:
-            kind = Kind.YOUTUBE
-        if kind is None:
-            continue
+        url, kind = found
         environment.context.remember_link(url, Origin(rule=rule, course=course))
         before = result.get(url)
         if before is None or kind == Kind.VIDEO:
             result[url] = MediaLink(kind, url, course, Path(dir), cmid, owner)
     return tuple(result.values())
+
+
+def _media_node(node, environment, rule):
+    """(URL, kind) of one media node, or None."""
+    url = urljoin(PANDA, node.get('href') or node.get('src'))
+    try:
+        parts = urlsplit(url)
+        query = parse_qs(parts.query, keep_blank_values=True)
+    except ValueError:
+        return None
+    if 'lang' in query:
+        return None
+    if parts.scheme != 'https' or parts.username or parts.password:
+        return None
+    kind = None
+    if parts.hostname == 'panda.uni-paderborn.de' and parts.path.startswith('/pluginfile.php/'):
+        if '/assignfeedback_' in parts.path:
+            return None
+        kind = Kind.VIDEO if node.name in ('video', 'source') or 'mediafallbacklink' in node.get('class', []) else Kind.FILE
+    elif parts.hostname == 'videos.uni-paderborn.de' and parts.path == '/media/embed':
+        for key in ('key', 'token'):
+            for secret in query.get(key, []):
+                try:
+                    environment.register.remember(secret)
+                except SecretTooShort:
+                    raise SecretUnmemorable(ErrorCode.PAGE_UNRECOGNIZED) from None
+        if node.name != 'iframe':
+            return None
+        if rule != 'P5':
+            raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
+        kind = Kind.VIMP
+    elif video_id(url) is not None:
+        kind = Kind.YOUTUBE
+    return None if kind is None else (url, kind)
 
 
 def _without_controls(node) -> str:
@@ -87,7 +103,7 @@ def _without_controls(node) -> str:
     return copy.find().decode_contents()
 
 
-def read_activity(session, activity, course, dir):
+def read_activity(session, activity, course, dir, skips=None):
     u = session.u
     cmid, type = activity.id, activity.module
     if type in ('quiz', 'workshop'):
@@ -106,7 +122,8 @@ def read_activity(session, activity, course, dir):
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
                 html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(activity.name)+'</a>'
-                links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name) if video_id(destination.url) else ()
+                links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
+                                    skips=skips) if video_id(destination.url) else ()
                 return ActivityPage(html, links)
             destination = urljoin(url, reply.head.get('location', ''))
             parts = urlsplit(destination)
@@ -130,7 +147,7 @@ def read_activity(session, activity, course, dir):
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
         own = ''.join(_without_controls(node) for node in status.select(_OWN_FILES))
         own_links = media_links(own, u, rule='P5', course=course, dir=Path(dir)/MY_SUBMISSION, cmid=cmid,
-                                owner=activity.name)
+                                owner=activity.name, skips=skips)
         if BeautifulSoup(own, 'html.parser').select('a[href]') and not own_links:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
         text = status.select_one(_ONLINE_TEXT_FULL) or status.select_one(_ONLINE_TEXT_SUMMARY)
@@ -140,9 +157,10 @@ def read_activity(session, activity, course, dir):
             online_text = None
         if online_text is not None:  # embedded files of the online text only; other links stay links
             own_links += tuple(l for l in media_links(online_text, u, rule='P5', course=course,
-                                                      dir=Path(dir)/MY_SUBMISSION, cmid=cmid, owner=activity.name)
+                                                      dir=Path(dir)/MY_SUBMISSION, cmid=cmid, owner=activity.name, skips=skips)
                                if l.kind in (Kind.FILE, Kind.VIDEO) and _ONLINE_TEXT_FILES in urlsplit(l.url).path)
-        links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)+own_links
+        links = media_links(str(intro), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
+                            skips=skips) + own_links
         payload = date_lines(main, cmid, type, activity.name, Page.ASSIGNMENT)
         status_values = {}
         for row in status.select('tr'):
@@ -160,7 +178,8 @@ def read_activity(session, activity, course, dir):
         content = main
     if content is None:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-    links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name)
+    links = media_links(str(content), u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
+                        skips=skips)
     if type in ('resource', 'vimp') and not links:
         raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
     return ActivityPage(str(content), links)

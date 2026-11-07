@@ -22,6 +22,7 @@ from upb_sync.sources.panda.writing import (course_dirs, drop_not_own_files, fla
 from upb_sync.sources.panda.pages import PandaError, date_lines
 from upb_sync.sources.panda.semester import attribution, berlin_date, in_scope
 from upb_sync.sources.panda.session import NET_ERROR, Session
+from upb_sync.sources.panda.skips import ELEMENT_ERRORS, Skips
 from upb_sync.sources.panda.structure import check_course_page, structure_of
 from upb_sync_core.events import months_to_read
 from upb_sync_core.events import panda as events
@@ -206,8 +207,14 @@ class PandaSource:
                           ids=[course.id])
             return None, []
         check_course_page(structure, page)
-        payload = tuple(d for a in structure.activities for d in date_lines(
-            page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
+        skips = Skips(u, course.id)  # plan moodle-coverage §3 (D234): an unknown element skips only itself
+        payload = []
+        for a in structure.activities:
+            try:
+                payload.extend(date_lines(page.select_one(f'#module-{a.id}'), a.id, a.module, a.name, Page.COURSE))
+            except ELEMENT_ERRORS as exc:
+                skips.skip('activity_dates', exc, a.id)
+        payload = tuple(payload)
         self._unparsed[course.id] = replace(self._unparsed[course.id], cmids=structure.cmids, payload=payload)
         destinations = paths_for(u.storage, course, semester, structure, state.manifest,
                                  self._course_dirs.get(course.id))
@@ -225,13 +232,24 @@ class PandaSource:
             if a.module == 'label':
                 continue
             if a.module == 'forum':
-                announcements.extend(read_forum(s, course.id, a.id, destinations.course))
+                try:
+                    found = read_forum(s, course.id, a.id, destinations.course, skips)
+                except ELEMENT_ERRORS as exc:
+                    skips.skip('announcements', exc, a.id)
+                    announcements = None  # unknown in this run: nothing of the announcements changes (§3.3)
+                    continue
+                if announcements is not None:
+                    announcements.extend(found)
                 continue
             if a.module == 'assign':
                 if a.id not in role.a1:
                     continue
                 u.context.set_a1(a.id)
-            result = read_activity(s, a, course.id, destinations.activities[a.id])
+            try:
+                result = read_activity(s, a, course.id, destinations.activities[a.id], skips)
+            except ELEMENT_ERRORS as exc:
+                skips.skip('activity_page', exc, a.id)
+                continue
             pages[a.id] = result
             if a.module == 'quiz' and attempts_valid:
                 try:
@@ -244,13 +262,14 @@ class PandaSource:
             if result.assignment_page:
                 old = self._unparsed[course.id]
                 self._unparsed[course.id] = replace(old, assignment_pages=old.assignment_pages|{a.id}, payload=old.payload+result.payload)
-        self._unparsed[course.id] = replace(self._unparsed[course.id], complete=True)
+        self._unparsed[course.id] = replace(self._unparsed[course.id], complete=not skips.dates)
         # Plan operator-config §5a (D217): single-file activities and the final paths, before any output.
         destinations, pages = flatten(u, state, course, semester, structure, destinations, page, pages, known_events,
-                                      role.rows, self._course_dirs.get(course.id))
+                                      role.rows, self._course_dirs.get(course.id), frozenset(skips.activities))
         drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
-        links, self._texts[course.id] = write_course(u, course, semester, structure, destinations, page, pages,
-                                                     role.rows, tuple(announcements), state)
+        links, self._texts[course.id] = write_course(
+            u, course, semester, structure, destinations, page, pages, role.rows,
+            None if announcements is None else tuple(announcements), state, skips)
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])
@@ -265,9 +284,9 @@ class PandaSource:
         self.pending_files[course.id] = set(result.pending)
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
-        code = code or review_error
+        code = skips.first or code or review_error  # §3.5: the first cause of a skipped element first
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
-                            _area(f'panda:announcements:{course.id}')]
+                            _area(f'panda:announcements:{course.id}', skips.announcements)]
 
     def _calendar(self, s, state, now):
         ics, months = None, None

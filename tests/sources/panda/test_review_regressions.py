@@ -85,7 +85,10 @@ def test_r2_missing_preferences_in_full_path(panda, net, monkeypatch, ux, mode, 
     fake_media(monkeypatch,net)
     result=PandaSource(now=NOW).sync(u)
     assert exit_code(result)==(0 if ok else 1)
-    assert ('980011' in load(u.storage).manifest['courses'])==ok
+    # moodle-coverage D234: the news forum is an element of its own; the course is written either way
+    assert '980011' in load(u.storage).manifest['courses']
+    area = next(b for b in result if b.name=='panda:announcements:980011')
+    assert area.error == (None if ok else ErrorCode.FORUM_PREFERENCE)
     assert any(a.path.startswith('/mod/forum/view.php') for a in net.server.requests)==ok
     assert not any(b'core_user_set_' in a.body or b'core_user_update_' in a.body for a in net.server.requests)
 
