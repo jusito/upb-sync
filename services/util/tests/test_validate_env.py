@@ -150,3 +150,17 @@ def test_no_console_file_as_root_or_with_a_foreign_owner_oc16(tmp_path, capsys, 
     assert [l for l in lines if "console_unavailable" not in l] == [f"[validate-env] OK {n}" for n in env_checks.CHECKS if n not in env_checks.DAV] + [
         "[validate-env] OK DAV_*: calendar disabled"]
     assert list((tmp_path / "logs").iterdir()) == []
+
+
+@pytest.mark.parametrize('bad, rule', [
+    ('*/5 * * * *', 'must name exactly one minute'),
+    ('0 3 * * MON', 'must use numbers, *, a-b, lists and /n within the field limits'),
+])
+def test_sync_schedule_sch4(capsys, bad, rule):
+    """SCH4 (plan scheduler §3.2): SYNC_SCHEDULE is checked like every other variable, without its value."""
+    code, lines = run(capsys, {**VALID, 'SYNC_SCHEDULE': '30 5 * * *'})
+    assert code == 0 and '[validate-env] OK SYNC_SCHEDULE' in lines
+    code, lines = run(capsys, {**VALID, 'SYNC_SCHEDULE': bad})
+    assert code == 4
+    assert lines.count(f'[validate-env] ERROR SYNC_SCHEDULE: {rule}') == 2
+    assert not any(bad in line for line in lines)

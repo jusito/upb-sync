@@ -20,8 +20,14 @@ class ErrorCode(StrEnum):
     RUN_HALTED = "run_halted"
     RUN_ABORTED = "run_aborted"
     LOGIN_FAILED = "login_failed"
+    LOGIN_REFUSED = "login_refused"  # the source answered and refused, cause open (D194)
     PASSWORD_EXPIRED = "password_expired"
     FORUM_PREFERENCE = "forum_preference"
+    # Scheduler (plan scheduler §4.7, D191–D194)
+    LOGIN_BLOCKED = "login_blocked"
+    SCHEDULER_HALTED = "scheduler_halted"
+    SCHEDULER_BUSY = "scheduler_busy"
+    SCHEDULER_STATE_INVALID = "scheduler_state_invalid"
     # Log and secrets
     SECRET_FILTERED = "secret_filtered"
     SECRET_IN_OUTPUT = "secret_in_output"

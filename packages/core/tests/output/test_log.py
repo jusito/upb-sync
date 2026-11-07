@@ -353,3 +353,23 @@ def test_lines_of_the_deletion_phase_are_strictly_valid_del23(tmp_path):
     log.close()
     lines = next(tmp_path.iterdir()).read_text().splitlines()
     assert len(lines) == 7 and "data/" not in "".join(lines)
+
+
+# SCH16 (plan scheduler §4.7): `at`, an UTC instant in seconds, after `count`.
+
+@pytest.mark.parametrize("value", ["2026-11-09T02:00:00Z", "1999-12-31T23:59:59Z"])
+def test_at_admitted(tmp_path, register, stderr, value):
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="run_planned", comparison="slot", count=1, at=value)
+    log.close()
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert line["at"] == value
+    assert stderr.getvalue().strip() == f"[upb-sync][INFO] step=run_planned comparison=slot count=1 at={value}"
+
+
+@pytest.mark.parametrize("value", ["2026-11-09T02:00:00.000000Z", "2026-11-09 02:00:00Z", "2026-11-09T02:00:00",
+                                   "2026-11-09T02:00:00+00:00", 1, None.__class__.__name__, "x"])
+def test_at_rejected_strict(tmp_path, register, stderr, value):
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    with pytest.raises(LogFieldInadmissible):
+        log.event(step="run_planned", at=value)

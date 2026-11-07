@@ -9,10 +9,10 @@ from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
-             'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
+             'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
-         'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '',
+         'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
@@ -44,7 +44,7 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES'):
+                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_SCHEDULE'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -143,7 +143,7 @@ def test_dav_password_special_characters_pass():
 def test_rule_texts_are_fixed_and_english():
     rules = set()
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
-               'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x',
+               'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
@@ -234,3 +234,30 @@ def test_service_readers_read_missing_as_default_oc7():
     assert encoder_settings.read({}) == encoder_settings.EncoderSettings(defaults['VIDEO_PRESET'], defaults['VIDEO_THREADS'])
     assert config.load({}, SecretRegister()) is None
     assert config.load({n: defaults[n] for n in env_checks.DAV}, SecretRegister()) is None
+
+
+# SCH4 (plan scheduler §3.2; D190): SYNC_SCHEDULE with the parser of the scheduler, daily 03:00 by default.
+
+def test_sync_schedule_default_is_daily_at_three_sch4():
+    assert env_checks.DEFAULTS['SYNC_SCHEDULE'] == '0 3 * * *'
+    for env in ({}, {'SYNC_SCHEDULE': ''}, {'SYNC_SCHEDULE': '0 3 * * *'}):
+        assert env_checks.sync_schedule(env) is None, env
+        assert env_checks.schedule(env) == env_checks.schedule({'SYNC_SCHEDULE': '0 3 * * *'})
+    assert env_checks.schedule({'SYNC_SCHEDULE': '30 5 * * 0'}).minute == 30
+
+
+@pytest.mark.parametrize('value, rule', [
+    ('* * * * *', 'must name exactly one minute'),
+    ('*/5 * * * *', 'must name exactly one minute'),
+    ('0 3 * *', 'must be five cron fields: minute hour day month weekday'),
+    ('0 3 * * SUN', 'must use numbers, *, a-b, lists and /n within the field limits'),
+    ('0 0 30 2 *', 'never matches a calendar day'),
+    ('0 3 * * 0' + ' ' * 112, 'must not be longer than 120 characters'),
+])
+def test_sync_schedule_rule_without_value_sch4(value, rule):
+    assert env_checks.sync_schedule({'SYNC_SCHEDULE': value}) == rule
+    assert CHECKS['SYNC_SCHEDULE']({**VALID, 'SYNC_SCHEDULE': value}) == rule
+    from upb_sync_core.schedule import ScheduleInvalid
+    with pytest.raises(ScheduleInvalid) as raised:
+        env_checks.schedule({'SYNC_SCHEDULE': value})
+    assert raised.value.args == (rule,)

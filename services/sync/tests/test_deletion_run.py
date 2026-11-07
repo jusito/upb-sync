@@ -944,3 +944,19 @@ def test_course_leaving_the_window_goes_in_the_second_full_run_of_the_real_sourc
     assert "980020" not in state.manifest["courses"] and "980020" not in state.courses and not folder.exists()
     assert not (root / "state/events/course-980020.json").exists() and "course-980020" in state.retired_stores
     assert {"980011", "980013"} <= set(state.manifest["courses"])
+
+
+def test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1():
+    """A slot of the scheduler and `--once` start `upb-sync-start` without arguments; without SYNC_SOURCE and
+    PANDA_COURSE that is `upb-sync` without selection, i.e. `scope: full` (plan deletion §11, plan scheduler)."""
+    import importlib.util
+    from helpers.paths import SYNC_SCRIPTS
+    from upb_sync import scheduler
+
+    spec = importlib.util.spec_from_file_location("start_sync", SYNC_SCRIPTS / "start_sync.py")
+    start = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(start)
+    env = {"SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1"}
+    assert scheduler._call([])[:2] == ("service", []) and scheduler._call(["--once"])[:2] == ("manual", [])
+    assert start.arguments([], env) == []  # → cli scope "full"
+    assert start.arguments([], {**env, "SYNC_SOURCE": "panda"}) == ["--source", "panda"]  # → "partial"

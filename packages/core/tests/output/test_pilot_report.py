@@ -285,3 +285,17 @@ def test_deferred_area_is_reported_with_its_status_del23(tmp_path):
     report = evaluate(path, source='panda', course=980011)
     assert {'type': 'course', 'ids': [980011], 'status': 'deferred', 'error': 'deletion_deferred'} in report['areas']
     assert report['complete'] is False
+
+
+@pytest.mark.parametrize('code', [0, 1, 2, 3, 4, 130, 143])
+def test_run_end_with_every_process_code_sch12(tmp_path, code):
+    """Plan scheduler §5.2 (SCH12): run_end with exit 3 (login refused) is valid evidence."""
+    path = evidence(tmp_path)
+    lines = path.read_text().splitlines()
+    end = json.loads(lines[-1])
+    assert end['step'] == 'run_end'
+    end['value'] = code
+    path.write_text('\n'.join([*lines[:-1], json.dumps(end)]) + '\n')
+    report = evaluate(path, source='panda', course=980011)
+    assert report['exit_code'] == code
+    assert 'log_field_inadmissible' not in report['errors']

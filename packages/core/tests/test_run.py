@@ -25,3 +25,13 @@ def test_exit_mapping(statuses, error, expected):
 
 def test_call_error_is_4():
     assert EXIT_USAGE == 4
+
+
+def test_refused_is_3_before_1_and_2_sch12():
+    """Plan scheduler §5.2 (D194): a refused login ends with 3, before an incomplete or deferred area."""
+    from upb_sync_core.run import EXIT_REFUSED
+    assert EXIT_REFUSED == 3
+    for statuses in ([V], [V, U], [V, Z], []):
+        areas = [Area(f"b{i}", z) for i, z in enumerate(statuses)]
+        assert exit_code(areas, error=True, refused=True) == 3
+    assert exit_code([Area("b", V)], refused=False) == 0

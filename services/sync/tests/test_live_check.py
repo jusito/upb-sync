@@ -104,7 +104,7 @@ def test_facade_call_error_4_no_process(facade, args):
     assert not (facade/'aufrufe.json').exists()
 
 
-@pytest.mark.parametrize('code,expected', [(0,1),(1,1),(4,4),(124,124),(-signal.SIGTERM,143),(-signal.SIGINT,130)])
+@pytest.mark.parametrize('code,expected', [(0,1),(1,1),(3,3),(4,4),(124,124),(-signal.SIGTERM,143),(-signal.SIGINT,130)])
 def test_exactly_one_run_exit_and_raw_output_discarded(facade, code, expected):
     result = call(facade, '--source','panda','--course','980011',code=code)
     assert result.returncode == expected

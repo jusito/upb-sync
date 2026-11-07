@@ -614,8 +614,16 @@ es erneut (`test_encoding_service.py`).
 
 **Live-Check (Nutzer, nach dem Merge):** L-DEL1 erster Gesamtlauf → keine `deleted`-Zeile, nur Basen; L-DEL2 zweiter
 Gesamtlauf → `deleted`-Zeilen für Verschwundenes, Kurse außerhalb des Fensters gelöscht oder `deletion_deferred` mit
-`window` (Exit 2); L-DEL3 bei Zurückstellung dritter Gesamtlauf (`docker compose run --rm sync`) →
+`window` (Exit 2); L-DEL3 bei Zurückstellung dritter Gesamtlauf (Zeitplan oder `docker compose run --rm sync --once`) →
 `deletion_confirmed`, ältere Kurse weg; L-DEL4 Kalender ohne Termine gelöschter Kurse.
+
+**Integration von `main` 470f097 (scheduler, Auftrag des Root 2026-11-07).** Merge `chore(deletion): integrate main`:
+in `cli.py` läuft die Löschphase nach dem Ignorieren der Signale und vor `exit_code(…, refused=…)`, sodass Exit 3
+`login_refused` vor 1 und 2 bleibt und der Zeitplaner Exit 2 als `ok` wertet; Katalog 131 Codes; README nennt
+`--once` als Handlauf. Ein Lauf des Zeitplans und `--once` starten `upb-sync-start` ohne Argumente, also ohne Auswahl
+`scope: full` mit Löschphase (Test `test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1`).
+D-Nummern ohne Kollision (scheduler D260–D261, deletion D280–D308). Suite und Docker-Abnahme der Integration stehen im
+Bericht an den Root und im nächsten Review-Gate.
 
 **Review-Runden.** Ausstehend (unabhängiges Codereview nach D71).
 

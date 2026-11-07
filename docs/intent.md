@@ -65,6 +65,9 @@ wird nur, was beim Ansehen nichts verändert; einen laufenden Testversuch öffne
   Nachtrag 2026-11-03 (Nutzer, freigegeben 2026-11-03): Preset `veryslow` als Standard, per
   `VIDEO_PRESET` auf `medium` umstellbar (D64).
 - Schonender Abruf: wenige Requests; PANDA und PAUL laufen jeden Sonntag.
+  Nachtrag 2026-11-07 (Nutzer: „Deine Vorschläge passen so.“, D190): Der Sync läuft dauerhaft nach dem Zeitplan `SYNC_SCHEDULE` aus der
+  `.env`; Standard ist täglich 03:00 statt sonntags. Wenige Requests bleiben das Ziel: höchstens ein Lauf je
+  Stunde, und nach einer abgewiesenen Anmeldung frühestens nach 12 h ein neuer Versuch.
 - Jeder Lauf schreibt Logs in ein per Bind-Mount eingebundenes Verzeichnis
   `logs/`, damit Fehler direkt daraus untersucht werden können.
 - Nachtrag 2026-11-04 (Nutzer, D120–D125; vom Nutzer freigegeben 2026-11-04, „Approve“, D134): Das Projekt heißt UPB Sync, weil es
