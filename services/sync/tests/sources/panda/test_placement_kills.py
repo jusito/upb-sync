@@ -258,3 +258,94 @@ def test_reviews_and_their_files_move_with_the_activity_at_every_kill_point(pand
         if (picture(v), review_picture(v)) != expected:
             failures.append((k, points[k - 1], 'layout'))
     assert not failures, (scenario, len(points), failures)
+
+
+# OC11 (plan operator-config §5, §7): switching the `NN ` prefix of a group, with a kill at every mutating file
+# operation of the storage layer (helpers.kills: every rename, every state save, writing and removing the
+# placement journal, every folder creation and deletion); two runs later the end equals the run without a kill.
+
+from helpers.kills import Injector, Killed, injected, snapshot  # noqa: E402
+
+NUMBERING = {
+    'prefix to own numbering': (course([(1, 'General', None, []), (2, 'Teil', None, [(X, '01 A'), (Y, 'Zwei')])]),
+                                course([(1, 'General', None, []), (2, 'Teil', None, [(X, '01 A'), (Y, '02 Zwei')])])),
+    'own numbering to prefix': (course([(1, 'General', None, []), (2, 'Teil', None, [(X, '01 A'), (Y, '02 Zwei')])]),
+                                course([(1, 'General', None, []), (2, 'Teil', None, [(X, '01 A'), (Y, '02 Zwei'),
+                                                                                     (Z, 'Neu')])])),
+    'chain swap': (course([(1, 'General', None, []), (2, 'Teil', None, [(Y, 'Vorwort'), (X, 'Intro')])]),
+                   course([(1, 'General', None, []), (2, 'Teil', None, [(Y, '02 Intro'), (X, '01 Start')])])),
+    'subsection group': (course([(1, 'General', None, []), (2, 'Teil', None, []), (3, 'L1 Intro', 2, [(X, A)]),
+                                 (4, 'Basics', 2, [(Y, A)])]),
+                         course([(1, 'General', None, []), (2, 'Teil', None, []), (3, 'L1 Intro', 2, [(X, A)]),
+                                 (4, 'L2 Basics', 2, [(Y, A)])])),
+    'sections of the course': (course([(1, 'General', None, []), (2, 'Eins', None, [(X, A)]), (3, '02 Zwei', None, [(Y, A)])]),
+                               course([(1, 'General', None, []), (2, '01 Eins', None, [(X, A)]),
+                                       (3, '02 Zwei', None, [(Y, A)])])),
+}
+
+
+def sync_cleaning(u, s):
+    """`sync` with the start of a CLI run: journaled temp leftovers of a kill go first (D159 (7))."""
+    u.storage.remove_temp_leftovers()
+    sync(u, s)
+
+
+def full_picture(u):
+    root = u.storage.root
+    state = status_module.load(u.storage)
+    # A killed state save leaves `state/.tmp-<8 hex>` (only data/ is journaled, D159 (7)); it is no part of the layout.
+    leftovers = [p.relative_to(root).as_posix() for p in root.rglob('*')
+                 if (p.name.startswith('.tmp-') and p.parent != root / 'state') or p.name == 'placement.json'
+                 or (p.parent.name == 'temp-journal' and p.is_file())]
+    files = sorted((f.source_path, f.local_path, f.sha256) for f in state.files)
+    return snapshot(root, 'data'), state.manifest, files, state.parts, state.encoding_jobs, leftovers
+
+
+def kill_matrix(u, tmp_path, monkeypatch, prepare_root, run_after, picture_of=full_picture):
+    """The run `run_after` once without a kill, then once per kill point and two runs after it."""
+    clean = root_for(u, tmp_path / 'clean')
+    prepare_root(clean)
+    counter = Injector()
+    with injected(monkeypatch, counter):
+        run_after(clean)
+    expected = picture_of(clean)
+    assert not expected[-1], expected[-1]
+    failures = []
+    for k in range(1, counter.count + 1):
+        v = root_for(u, tmp_path / f'k{k}')
+        prepare_root(v)
+        with injected(monkeypatch, Injector(at=k)):
+            try:
+                run_after(v)
+            except Killed:
+                pass
+        try:
+            run_after(v)
+            run_after(v)
+        except Exception as exc:  # noqa: BLE001 - every escaping exception is a finding
+            failures.append((k, counter.kinds[k - 1], type(exc).__name__))
+            continue
+        got = picture_of(v)
+        if got != expected:
+            failures.append((k, counter.kinds[k - 1], 'layout', _difference(got, expected)))
+    return counter.kinds, failures
+
+
+def _difference(got, expected):
+    """A short description of the first differing part of two pictures, for the failure message."""
+    for i, (a, b) in enumerate(zip(got, expected)):
+        if a != b:
+            if isinstance(a, dict) and isinstance(b, dict):
+                keys = sorted(set(a) ^ set(b)) or sorted(k for k in a if a[k] != b[k])
+                return i, keys[:4]
+            return i, str(a)[:200], str(b)[:200]
+    return None
+
+
+@pytest.mark.parametrize('scenario', list(NUMBERING))
+def test_kill_while_the_prefix_switches_oc11(panda, monkeypatch, tmp_path, scenario):
+    u, _ = panda
+    before, after = NUMBERING[scenario]
+    kinds, failures = kill_matrix(u, tmp_path, monkeypatch, lambda v: prepare_with_reviews(v, before),
+                                  lambda v: sync_cleaning(v, after))
+    assert 'rename' in kinds and failures == [], (scenario, len(kinds), failures)

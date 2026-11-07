@@ -134,3 +134,48 @@ def test_readable_storage_layout_platform_safe_and_stable(net, testserver, paul_
         assert not names & OLD_NAMES
     assert any(e["time.kind"] == "unknown" for f in paul_uniweb["events"].values() for e in f["events"]) or \
         any(e["time.kind"] == "unknown" for f in panda["events"].values() for e in f["events"])
+
+
+def _course_980013(scenario, sections):
+    """`sections`: (section ID, title, [(cmid, name, module)]) of course 980013 in order."""
+    scenario.statuses[980013] = {
+        "course": {"id": "980013", "editmode": False, "sectionlist": [str(s) for s, _, _ in sections]},
+        "section": [{"id": str(s), "title": t, "visible": True, "cmlist": [str(c) for c, _, _ in items]}
+                    for s, t, items in sections],
+        "cm": [{"id": str(c), "name": n, "module": m, "sectionid": str(s), "uservisible": True}
+               for s, _, items in sections for c, n, m in items]}
+
+
+def _course_layout(net, root, sections):
+    for name in ("data", "state"):
+        (root / name).mkdir(parents=True)
+    credentials = Credentials(secrets.token_hex(10), secrets.token_hex(12))
+    for val in (credentials.user, credentials.user_password):
+        net.register.remember(val)
+    u = Environment(net.client, net.context, Storage(root, net.register, net.log), net.log, net.register, credentials)
+    scenario = PandaScenario(PandaRoutes(net.server), four=False)
+    _course_980013(scenario, sections)
+    PandaSource(course=980013, now=NOW).sync(u)
+    course = root / "data" / "unassigned" / "Zweiter Kurs"
+    assert tree_problems(root / "data") == []
+    return sorted(p.relative_to(course).as_posix() for p in course.rglob("*"))
+
+
+def test_own_numbering_layout_oc12(net, testserver, tmp_path):
+    """OC12 (plan operator-config §5, D174, D210): the sections of „Real World Crypto Engineering“ (B6)."""
+    sections = [(9700101, "General", [(9900101, "Kursinfo", "page")]),
+                (9700102, "03 TLS", [(9900102, "03 TLS", "page"), (9900103, "Exercise 04", "page"),
+                                     (9900104, "03-TLS", "page")]),
+                (9700103, "02 Certificates", [(9900105, "01_Certificates2", "page"), (9900106, "01_Certificates2", "page")]),
+                (9700104, "01 Certificates", []),
+                (9700105, "00 Intro & Intro Crypto", [(9900107, "L1 Intro", "page"), (9900108, "L2 Basics", "page")])]
+    assert _course_layout(net, tmp_path / "golden", sections) == [
+        "00 Intro & Intro Crypto", "00 Intro & Intro Crypto/L1 Intro", "00 Intro & Intro Crypto/L1 Intro/instructions.md",
+        "00 Intro & Intro Crypto/L2 Basics", "00 Intro & Intro Crypto/L2 Basics/instructions.md",
+        "01 Certificates",
+        "02 Certificates", "02 Certificates/01_Certificates2", "02 Certificates/01_Certificates2 (2)",
+        "02 Certificates/01_Certificates2 (2)/instructions.md", "02 Certificates/01_Certificates2/instructions.md",
+        "03 TLS", "03 TLS/01 03 TLS", "03 TLS/01 03 TLS/instructions.md", "03 TLS/02 Exercise 04",
+        "03 TLS/02 Exercise 04/instructions.md", "03 TLS/03 03-TLS", "03 TLS/03 03-TLS/instructions.md",
+        "General", "General/01 Kursinfo", "General/01 Kursinfo/instructions.md",
+        "events.json", "events.md", "instructions.md"]

@@ -13,6 +13,15 @@ def nn(i: int) -> str:
     return f"{i:02d}"
 
 
+# D174, D216: up to two ASCII letters, one to three ASCII digits, then a separator or the end (`L1 Intro`, `03-TLS`).
+NUMBERED = re.compile(r"(?:[A-Za-z]{1,2})?[0-9]{1,3}(?:[ ._\-–]|\Z)", re.ASCII)
+
+
+def numbered(name: str) -> bool:
+    """The cleaned name (`safe_name`) begins with its own number (plan operator-config §5)."""
+    return NUMBERED.match(name) is not None
+
+
 def collision(name: str, source_path: str) -> str:
     """Name collision inside an activity: `~<8 hex>` from the SHA-256 of the source path."""
     stem, extension = os.path.splitext(name)

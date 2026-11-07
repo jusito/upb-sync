@@ -108,13 +108,14 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None) -
     course_dir = course_dir or course_dirs(storage, manifest, [(course, semester)])[course.id]
     members = {("courses", course.id)} | {("sections", t.id) for t in structure.topics} | {
         ("activities", a.id) for a in structure.activities if a.module != "label"}
-    children = {}
+    found = {}
     for t in structure.topics:
         kind = "sections" if t.parents is None else "subsections"
-        children.setdefault(t.parents, []).append((kind, t.id, f"{paths.nn(t.position)} {paths.safe_name(t.title)}"))
+        found.setdefault(t.parents, []).append((kind, t.id, t.position, paths.safe_name(t.title)))
     for a in structure.activities:
         if a.module != "label":
-            children.setdefault(a.topic, []).append(("activities", a.id, f"{paths.nn(a.position)} {paths.safe_name(a.name)}"))
+            found.setdefault(a.topic, []).append(("activities", a.id, a.position, paths.safe_name(a.name)))
+    children = {key: _prefixed(key, items) for key, items in found.items()}
     folders = {None: course_dir}
     sections, activities = {}, {}
     for key in [None, *(t.id for t in structure.topics)]:
@@ -131,6 +132,15 @@ def paths_for(storage, course, semester, structure, manifest, course_dir=None) -
             else:
                 sections[i] = folders[i] = parent / name
     return CoursePaths(course_dir, sections, activities)
+
+
+def _prefixed(parent, items):
+    """D174, D210: `NN ` only unless at least two counting elements of the group all number themselves; on the
+    course level a section at position 1 that does not number itself does not count (`General`)."""
+    counting = [name for kind, _, position, name in items
+                if not (parent is None and position == 1 and not paths.numbered(name))]
+    own = len(counting) >= 2 and all(paths.numbered(name) for name in counting)
+    return [(kind, i, name if own else f"{paths.nn(position)} {name}") for kind, i, position, name in items]
 
 
 # §5.4 finding and renaming

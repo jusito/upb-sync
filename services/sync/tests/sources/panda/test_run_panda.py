@@ -1565,3 +1565,36 @@ def test_course_falling_out_of_the_window_keeps_everything_oc6(panda, net):
             {k: v for k, v in state.manifest['sections'].items() if v['path'].startswith(str(course_folder.relative_to(root)))}) == entries
     written = [p for p in (*root.joinpath('data').rglob('*'), *root.joinpath('state').rglob('*')) if p.is_file()]
     assert not any(b'Fensterfremd' in p.read_bytes() for p in written)
+
+
+def test_numbering_switch_moves_without_download_oc10(panda, net):
+    """OC10 (plan operator-config §5): run 1 with prefix, run 2 all numbered → renamed, no download, same bytes."""
+    import hashlib
+    from helpers.media_course import MediaCourse, source
+    from helpers.panda_routes import PANDA
+    course = MediaCourse(panda, net)
+    for n in (1, 2):
+        course.serve(source(f'folie{n}.pdf', n), f'%PDF Folie {n}'.encode())
+        course.pages[9900200 + n] = f'<a href="{PANDA}{source(f"folie{n}.pdf", n)}">Folie</a>'
+    course.set([(9700201, 'General', []), (9700202, 'Teil', [(9900201, '01 A', 'page'), (9900202, 'Zwei', 'page')])])
+    assert exit_code(course.run()) == 0
+    root = u_root = course.u.storage.root
+    state = load(course.u.storage)
+    first = state.manifest['activities']['9900202']['path']
+    assert first.endswith('/02 Teil/02 Zwei') and len(course.file_requests()) == 2
+    digests = {f.local_path.rsplit('/', 1)[1]: f.sha256 for f in state.files}
+    before = course.identities()
+    start = len(net.server.requests)
+    course.set([(9700201, 'General', []), (9700202, 'Teil', [(9900201, '01 A', 'page'), (9900202, '05 Zwei', 'page')])])
+    assert exit_code(course.run()) == 0
+    after = course.identities()  # moved, not loaded again: same inodes, mtimes and bytes
+    assert {i: (m, b) for i, (_, m, b) in after.items()} == {i: (m, b) for i, (_, m, b) in before.items()}
+    assert len(course.file_requests(start)) == 2  # the revalidation of both files only
+    state = load(course.u.storage)
+    assert state.manifest['activities']['9900202']['path'].endswith('/02 Teil/05 Zwei')
+    assert state.manifest['activities']['9900201']['path'].endswith('/02 Teil/01 A')
+    assert first.endswith('/02 Zwei')
+    for f in state.files:
+        assert hashlib.sha256((u_root / f.local_path).read_bytes()).hexdigest() == f.sha256 == digests[f.local_path.rsplit('/', 1)[1]]
+        assert f.local_path.startswith(state.manifest['activities'][str(9900200 + int(f.local_path[-5]))]['path'])
+    assert not (root / first).exists()
