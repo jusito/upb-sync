@@ -711,3 +711,65 @@ def test_one_checker_over_the_file_bytes_of_a_new_file_dp3(net, loader, monkeypa
     l.confirm(l.load(P7_URL, 1, destination), destination)
     assert destination.read_bytes() == payload
     assert count() == 1
+
+
+# Plan download-passes §3 (DP4, DP5, DP9): the register grows between download and takeover; a reused part
+
+
+def _new_file(net, loader, payload):
+    l, a = loader
+    destination = a.root / "data/x.pdf"
+    route(net, header={"ETag": '"v1"'}, body=payload)
+    return l, a, destination, l.load(P7_URL, 1, destination)
+
+
+def test_register_grows_before_confirm_with_the_secret_in_the_file_dp4(net, loader):
+    from upb_sync_core.storage.storage import SecretInOutput
+    import random
+    secret = "geheim-" + random.Random(5).randbytes(8).hex()
+    payload = random.Random(6).randbytes(200_000) + secret.encode() + b"Ende"
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember(secret)
+    with pytest.raises(SecretInOutput):
+        l.confirm(r, destination)
+    assert list((a.root / "data").rglob("*")) == []  # no file, no temp file
+    assert [z["step"] for z in net.log_lines() if z.get("error") == "secret_in_output"] == ["secret_stream"]
+
+
+def test_register_grows_without_the_secret_in_the_file_takes_the_full_path_dp5(net, loader, monkeypatch):
+    import random
+    payload = random.Random(7).randbytes(300_000)
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember("geheim-" + random.Random(8).randbytes(8).hex())
+    count = _file_checkers(monkeypatch, payload)
+    l.confirm(r, destination)
+    assert count() == 1  # checked again under the grown register
+    assert destination.read_bytes() == payload
+    (entry,) = l.state.files
+    assert entry.sha256 == __import__("hashlib").sha256(payload).hexdigest() and entry.local_path == "data/x.pdf"
+
+
+def test_reused_part_is_checked_once_dp9(net, loader, monkeypatch):
+    import random
+    payload = random.Random(9).randbytes(300_000)
+    l, a, destination, r = _new_file(net, loader, payload)
+    assert r.part.read_bytes() == payload  # a part from an earlier run, never confirmed
+    later = Loader(net.client, a, l.state)
+    count = _file_checkers(monkeypatch, payload)
+    r = later.load(P7_URL, 1, destination)
+    later.confirm(r, destination)
+    assert destination.read_bytes() == payload
+    assert count() == 1  # check_part; the takeover does not check again
+
+
+def test_reused_part_with_a_register_secret_is_deleted_dp9(net, loader):
+    from upb_sync_core.storage.storage import SecretInOutput
+    import random
+    secret = "geheim-" + random.Random(12).randbytes(8).hex()
+    payload = random.Random(13).randbytes(100_000) + secret.encode()
+    l, a, destination, r = _new_file(net, loader, payload)
+    net.register.remember(secret)
+    later = Loader(net.client, a, l.state)
+    with pytest.raises(SecretInOutput):
+        later.load(P7_URL, 1, destination)
+    assert not r.part.exists() and not destination.exists()

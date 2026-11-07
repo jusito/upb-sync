@@ -157,3 +157,280 @@ def test_copy_part_checks_target_and_part_paths_dp10(storage, root, register):
     with pytest.raises(SecretInOutput):
         storage.copy_part(root / "data" / secret / "x.bin", proof, before_replace=lambda temp, d: None)
     assert list((root / "data").iterdir()) == []
+
+
+# DP6–DP8: what the fast path writes and when
+
+from upb_sync_core.storage import storage as storage_module  # noqa: E402
+
+
+def _data(seed, size=3 * MIB + 100_000):
+    return random.Random(seed).randbytes(size)
+
+
+def _written(storage, root, data, chunk=65536):
+    proof = storage.write_part(_part(root), [data[i:i + chunk] for i in range(0, len(data), chunk)])
+    assert len(proof.blocks) == 4
+    return proof
+
+
+def _ends(proof):
+    ends, at = set(), 0
+    for n, _ in proof.blocks:
+        at += n
+        ends.add(at)
+    return ends
+
+
+class _Recorder:
+    """`os` of the storage module: records each call with the lock state of the register and, per opened file, what
+    os.write wrote and under which variant set; `hooks` run before a call (name → callable)."""
+
+    def __init__(self, register):
+        self.register, self.calls, self.hooks = register, [], {}
+        self.files, self._open = [], {}
+        self.variants_at_write = []
+
+    def __getattr__(self, name):
+        attribute = getattr(os, name)
+        if not callable(attribute):
+            return attribute
+
+        def call(*args, **kw):
+            if name in self.hooks:
+                self.hooks[name](*args)
+            self.calls.append((name, self.register._lock.locked()))
+            if name == "write":
+                self._open[args[0]].extend(bytes(args[1]))
+                self.variants_at_write.append(self.register._variants)
+            result = attribute(*args, **kw)
+            if name == "open":
+                self._open[result] = bytearray()
+                self.files.append(self._open[result])
+            return result
+
+        return call
+
+    def locked_calls(self):
+        return {name for name, locked in self.calls if locked}
+
+
+@pytest.fixture
+def recorder(monkeypatch, register):
+    r = _Recorder(register)
+    monkeypatch.setattr(storage_module, "os", r)
+    return r
+
+
+def _temps(root):
+    return [p for p in (root / "data").rglob(".tmp-*")]
+
+
+def _fast_bytes(recorder):
+    """What the fast path wrote into its temp files: os.write outside the journal (the fallback writes through
+    `open`, never os.write)."""
+    return [bytes(b) for b in recorder.files if b and not bytes(b).startswith(b"data/")]
+
+
+def test_fast_path_holds_the_lock_only_for_write_and_replace_dp6(storage, root, register, recorder):
+    data = _data(20)
+    proof = _written(storage, root, data)
+    recorder.calls.clear()
+    destination = root / "data" / "k" / "x.bin"
+    storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+    assert destination.read_bytes() == data
+    assert recorder.locked_calls() == {"write", "replace"}
+    (fast,) = _fast_bytes(recorder)
+    assert fast == data
+    assert all(v is register._variants is proof.checker._variants for v in recorder.variants_at_write)
+
+
+@pytest.mark.parametrize("k", [0, 1, 2])
+@pytest.mark.parametrize("secret_in_file", [False, True])
+def test_register_grows_after_block_k_falls_back_dp6a(storage, root, register, recorder, k, secret_in_file):
+    secret = "geheim-" + random.Random(21).randbytes(8).hex()
+    data = bytearray(_data(22))
+    if secret_in_file:
+        at = len(data) - 1000  # in the last block, after block k
+        data[at:at + len(secret)] = secret.encode()
+    data = bytes(data)
+    proof = _written(storage, root, data)
+    reads = []
+
+    def read(fd, n):
+        reads.append(fd)
+        if len(reads) == k + 2:  # the read of block k + 1
+            register.remember(secret)
+
+    recorder.hooks["read"] = read
+    destination = root / "data" / "k" / "x.bin"
+    if secret_in_file:
+        with pytest.raises(SecretInOutput):
+            storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert not destination.exists()
+    else:
+        storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert destination.read_bytes() == data
+    (fast, *_) = _fast_bytes(recorder) or [b""]
+    assert len(fast) == sum(n for n, _ in proof.blocks[:k + 1]) and data.startswith(fast)
+    assert _temps(root) == [] and not list((root / "state" / "temp-journal").iterdir())
+
+
+@pytest.mark.parametrize("where", ["write", "replace"])
+@pytest.mark.parametrize("order", ["remember_first", "section_first"])
+@pytest.mark.parametrize("secret_in_file", [False, True])
+def test_race_with_a_second_thread_dp6bc(storage, root, register, recorder, monkeypatch, where, order,
+                                         secret_in_file):
+    import threading
+    secret = "geheim-" + random.Random(23).randbytes(8).hex()
+    data = bytearray(_data(24))
+    if secret_in_file:
+        data[len(data) - 1000:len(data) - 1000 + len(secret)] = secret.encode()
+    data = bytes(data)
+    proof = _written(storage, root, data)
+    checker_type = type(proof.checker)
+    held = checker_type.held
+    state = {"sections": 0, "blocked": None, "thread": None}
+    target = 1 if where == "write" else len(proof.blocks) + 1  # the section of block 0, or of the rename
+
+    def counted_held(self):
+        state["sections"] += 1
+        if order == "remember_first" and state["sections"] == target:
+            thread = threading.Thread(target=register.remember, args=(secret,))
+            thread.start()
+            thread.join()
+        return held(self)
+
+    def inside(*args):
+        if order == "section_first" and state["thread"] is None and state["sections"] == target:
+            thread = threading.Thread(target=register.remember, args=(secret,))
+            thread.start()
+            thread.join(0.2)
+            state["blocked"], state["thread"] = thread.is_alive(), thread
+
+    monkeypatch.setattr(checker_type, "held", counted_held)
+    recorder.hooks[where] = inside
+    destination = root / "data" / "k" / "x.bin"
+    fails = secret_in_file and not (order == "section_first" and where == "replace")
+    if fails:
+        with pytest.raises(SecretInOutput):
+            storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert not destination.exists()
+    else:
+        storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert destination.read_bytes() == data
+    if state["thread"] is not None:
+        state["thread"].join()
+        assert state["blocked"] is True  # remember() waited for the section
+    fast = b"".join(_fast_bytes(recorder))
+    expected = {("remember_first", "write"): 0, ("section_first", "write"): proof.blocks[0][0],
+                ("remember_first", "replace"): len(data), ("section_first", "replace"): len(data)}[(order, where)]
+    assert len(fast) == expected and data.startswith(fast)
+    assert recorder.locked_calls() <= {"write", "replace"}
+    assert _temps(root) == []
+
+
+@pytest.mark.parametrize("change", ["flip_first", "flip_middle", "flip_last", "append", "truncate", "secret_file",
+                                    "symlink"])
+def test_changed_part_is_never_written_by_the_fast_path_dp7(storage, root, register, recorder, tmp_path, change):
+    secret = "geheim-" + random.Random(25).randbytes(8).hex()
+    data = _data(26)
+    proof = _written(storage, root, data)
+    ends = sorted(_ends(proof))
+    part = _part(root)
+    current = bytearray(data)
+    changed_at = 0
+    if change.startswith("flip"):
+        changed_at = {"flip_first": 5, "flip_middle": ends[0] + 5, "flip_last": ends[-2] + 5}[change]
+        current[changed_at] ^= 0xFF
+    elif change == "append":
+        current += b"mehr"
+        changed_at = len(data)
+    elif change == "truncate":
+        del current[-10:]
+        changed_at = len(current)
+    elif change == "secret_file":
+        current = bytearray(data[:100] + secret.encode() + data[100:])
+        register.remember(secret)
+        changed_at = 100
+    current = bytes(current)
+    if change == "symlink":
+        outside = tmp_path / "outside.part"
+        outside.write_bytes(data)
+        part.unlink()
+        part.symlink_to(outside)
+        current, changed_at = data, 0
+    else:
+        replacement = part.with_name("neu")
+        replacement.write_bytes(current)
+        os.replace(replacement, part)  # a new inode
+    destination = root / "data" / "k" / "x.bin"
+    recorder.files.clear()
+    if change == "secret_file":
+        with pytest.raises(SecretInOutput):
+            storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert not destination.exists()
+    else:
+        digest = storage.copy_part(destination, proof, before_replace=lambda temp, d: None)
+        assert destination.read_bytes() == current and digest == hashlib.sha256(current).hexdigest()
+    fast = b"".join(_fast_bytes(recorder))
+    assert data.startswith(fast) and len(fast) <= changed_at and len(fast) in _ends(proof) | {0}
+    assert _temps(root) == []
+
+
+def _fresh(tmp_path, name):
+    r = tmp_path / name
+    for d in ("data/k", "state", "logs"):
+        (r / d).mkdir(parents=True)
+    reg = SecretRegister()
+    reg.remember(secrets.token_hex(12))
+    s = Storage(r, reg, Log.only_stderr(reg, strict=False, stderr=io.StringIO()))
+    s.write(r / "data/k/x.bin", b"alt")
+    return r, reg, s
+
+
+@pytest.mark.parametrize("path", ["fast", "fallback"])
+def test_kill_and_error_at_every_point_of_copy_part_dp8(tmp_path, monkeypatch, path):
+    """Every mutating operation of copy_part (journal entry, temp file, block writes, fsync, rename, entry removal) is
+    a kill point, writes also torn, plus EACCES/ENOSPC/EIO: the target is the old or the new file, never half; a temp
+    file left holds a prefix of the released bytes; the cleanup leaves no temp file and no journal entry."""
+    import errno
+    import shutil
+    from helpers.kills import Injector, Killed, injected
+
+    data = _data(30, 2 * MIB + 5000)
+
+    def prepared(name):
+        r, reg, s = _fresh(tmp_path, name)
+        proof = s.write_part(_part(r), [data[i:i + 65536] for i in range(0, len(data), 65536)])
+        if path == "fallback":
+            reg.remember(secrets.token_hex(12))  # grown: the full check runs
+        return r, s, proof
+
+    r0, s0, proof0 = prepared("count")
+    counter = Injector()
+    with monkeypatch.context() as m, injected(m, counter):
+        s0.copy_part(r0 / "data/k/x.bin", proof0, before_replace=lambda temp, d: None)
+    kinds = counter.kinds
+    assert {"create", "write", "fsync", "rename", "unlink"} <= set(kinds), kinds
+    cases = [(at, False, None) for at in range(1, len(kinds) + 1)]
+    cases += [(at, True, None) for at, k in enumerate(kinds, 1) if k == "write"]
+    cases += [(at, False, e) for e in (errno.EACCES, errno.ENOSPC, errno.EIO) for at in range(1, len(kinds) + 1)]
+    failures = []
+    for at, torn, error in cases:
+        r, s, proof = prepared(f"c-{at}-{torn}-{error}")
+        with monkeypatch.context() as m, injected(m, Injector(at, torn=torn, error=error)):
+            try:
+                s.copy_part(r / "data/k/x.bin", proof, before_replace=lambda temp, d: None)
+            except (Killed, OSError):
+                pass
+        if (r / "data/k/x.bin").read_bytes() not in (b"alt", data):
+            failures.append((at, torn, error, "half"))
+        left = _temps(r)
+        if len(left) > 1 or any(not data.startswith(p.read_bytes()) for p in left):
+            failures.append((at, torn, error, kinds[at - 1], "temp", len(left)))
+        s.remove_temp_leftovers()
+        if _temps(r) or list((r / "state" / "temp-journal").iterdir()):
+            failures.append((at, torn, error, kinds[at - 1], "left after cleanup"))
+        shutil.rmtree(r)
+    assert not failures, (kinds, failures)
