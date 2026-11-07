@@ -2033,3 +2033,42 @@ def test_foreign_file_at_the_flat_name_defers_the_fold_ocr_r3(panda, net):
     foreign.unlink()
     assert exit_code(course.run()) == 0
     assert _activity(course)['file'] is True and not folder.exists()
+
+
+# Plan deletion §3.3 (step 4): what each course read, for the deletion phase
+
+def test_course_reading_reports_structure_targets_and_kept_subtrees(panda, net, monkeypatch):
+    from upb_sync.deletion import CourseReading
+
+    u,r = panda
+    scenario = PandaScenario(r,four=False)
+    scenario.graded.add(9900023)  # A1 closed: the assignment page is not read (D39)
+    fake_media(monkeypatch,net)
+    source = PandaSource(now=NOW)
+    assert exit_code(source.sync(u))==0
+    state = load(u.storage)
+    reading = source.readings[980011]
+    assert isinstance(reading, CourseReading) and reading.course == 980011 and reading.complete
+    assert reading.sections == frozenset({9700010+980011})
+    assert reading.activities == frozenset({9900001,9900023,9900003,9900004,9900061})
+    assert reading.seen == frozenset({'data/download.pdf'})
+    assert reading.announcements == frozenset()
+    assert state.manifest['activities']['9900023']['path'] in reading.kept
+    assert reading.metrics == {'sections': 1, 'activities': 4, 'files': 1}
+    assert source.readings[980013].activities == frozenset({9900045})
+
+
+def test_course_reading_kept_holds_reviews_not_loaded_again(panda, net, monkeypatch):
+    from upb_sync_core.storage.state import save
+
+    u,r = panda
+    PandaScenario(r,four=False)
+    fake_media(monkeypatch,net)
+    assert exit_code(PandaSource(now=NOW).sync(u))==0
+    state = load(u.storage)
+    quiz = state.manifest['activities']['9900003']['path']
+    state.manifest['reviews']['930001'] = {'course':980011,'cmid':9900003,'number':1,'path':quiz+'/review-1.md'}
+    save(u.storage,state)
+    source = PandaSource(now=NOW)
+    assert exit_code(source.sync(fresh_run(u,net)))==0
+    assert {quiz+'/review-1.md', quiz+'/review-1'} <= source.readings[980011].kept

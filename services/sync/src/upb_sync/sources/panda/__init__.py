@@ -28,6 +28,7 @@ from upb_sync_core.events import panda as events
 from upb_sync_core.events.panda import CourseEventsRaw, PandaEventsRaw, PandaDestinations, Page
 from upb_sync_core.events.semester import semester_of
 from upb_sync_core.events.store import read as read_inventory
+from upb_sync.deletion import CourseReading
 
 # ValueError: a state or manifest check of one course (review N5) makes only that course incomplete.
 _EXPECTED = (PandaError, *NET_ERROR, OSError, SecretInOutput, PathInvalid, ValueError)
@@ -64,6 +65,7 @@ class PandaSource:
         self.now = now
         self.confirmed_files = {}
         self.pending_files = {}
+        self.readings = {}  # course ID → CourseReading (plan deletion §3.3)
         self._course_dirs = {}
         self._texts = {}
 
@@ -73,6 +75,7 @@ class PandaSource:
         s = Session(u, self.clock)
         self.confirmed_files = {}
         self.pending_files = {}
+        self.readings = {}
         self._texts = {}
         self._unparsed = {}
         try:
@@ -266,8 +269,30 @@ class PandaSource:
         u.log.event(level='info', source='panda', metric='activities', value=len(structure.activities), ids=[course.id])
         code = None if result.complete else next(iter(result.error), ErrorCode.DOWNLOAD_INCOMPLETE)
         code = code or review_error
+        self.readings[course.id] = self._reading(u, state, course, structure, destinations, pages, drafts,
+                                                 announcements, result, complete=code is None)
         return destinations.course, [_area(f'panda:course:{course.id}', code), _area(f'panda:grades:{course.id}'),
                             _area(f'panda:announcements:{course.id}')]
+
+    def _reading(self, u, state, course, structure, destinations, pages, drafts, announcements, result, *, complete):
+        """Plan deletion §3.3. `kept`: the folder of every activity whose page this run did not read on purpose
+        (assignment behind the A1 gate, D39; D300), and every review of the course this run did not load again
+        (D155)."""
+        root = u.storage.root
+        rel = lambda path: path.relative_to(root).as_posix()
+        kept = {rel(destinations.activities[a.id]) for a in structure.activities
+                if a.module not in ('label', 'forum') and a.id not in pages and a.id in destinations.activities}
+        loaded = {d.attempt for d in drafts}
+        for attempt, entry in status.load(u.storage).manifest['reviews'].items():
+            if entry['course'] == course.id and int(attempt) not in loaded:
+                kept |= {entry['path'], entry['path'].removesuffix('.md')}
+        seen = frozenset(rel(p) for p in (*result.files, *result.pending))
+        return CourseReading(course.id, complete, frozenset(t.id for t in structure.topics),
+                             frozenset(a.id for a in structure.activities), seen, frozenset(kept),
+                             frozenset(a.id for a in announcements),
+                             {'sections': len(structure.topics),
+                              'activities': sum(a.module != 'label' for a in structure.activities),
+                              'files': len(seen)})
 
     def _calendar(self, s, state, now):
         ics, months = None, None
