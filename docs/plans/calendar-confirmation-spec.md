@@ -1,8 +1,9 @@
-# Plan calendar-confirmation-spec: Spec-Phase Bestätigung je Bestand, Markierung, Aufgabenliste
+# Plan calendar-confirmation-spec: Spec-Phase Löschen nach Tombstones, Markierung, Aufgabenliste
 
 Status: Spec-Phase 2026-11-07, Freigabe nach D71 · Umsetzung: [calendar-confirmation](calendar-confirmation.md) ·
 Grundlage: [decisions.md](../decisions.md) D310–D315 (Nutzer, entschieden), D316 (provisorisch, Nutzer gefragt),
-D317–D325 (provisorisch — Annahme des Root); Code `main` 13b7d76.
+D319, D321–D324, D326–D328 (provisorisch — Annahme bzw. Entscheidung des Root); D317, D318, D320, D325 in Runde 3
+ersetzt; Code `main` 13b7d76.
 
 ## Auftrag
 
@@ -54,21 +55,25 @@ Abnahmekriterien der Spec-Phase:
   (`mod/assign/classes/output/renderer.php`, `mod/assign/locallib.php`, nur lesend); RFC 5545 (§3.6.2, §3.8.1.8,
   §3.8.1.11, §3.8.2.1, §3.8.2.3). Befunde im Plan §2 (B1–B12). `main` steht inzwischen bei d61c164 mit D309
   (small-follow-ups); keine Überschneidung mit D310–D324.
-- **Ergebnis:** KH0, KH2, KH3 und die Bestätigung über Exit 0 entfallen; KH1 bleibt, KH1a wird auf den ungültigen
-  Bestand eingeengt, KH4 gilt je Collection (D318). Der Sync vermerkt bestätigte Bestände in `runs[].stores` (D317) und
-  am Aufgabeneintrag `submitted` (D323). Abweichung vom Zielbild des Root: Anlegen und Ändern bleiben unabhängig von der
-  Bestätigung (D320, Frage F-CC1).
-- **Neue Entscheidungen:** D310–D315 entschieden (Nutzer), D316 provisorisch (Nutzer gefragt), D317–D325
-  provisorisch (D325 seit Runde 2); Statusnotizen an D106, D149, D289, D293, D308. Neue Vertragsänderung request-policy §2.7 (Nachtrag
-  Aufgabenliste, reviewpflichtig).
-- **Fragen an den Nutzer:** F-CC1 (PUTs unabhängig von der Bestätigung), F-CC2 (ganze Kurse markieren), F-CC3
-  (Schreibweise `CANCELED`), F-CC4 (alte, nie abgegebene Aufgaben), D316 (Beginn A/B/C); alle provisorisch mit der
-  Empfehlung, Nutzer gefragt 2026-11-07 (Tabelle „Offene Fragen“ in decisions.md, Plan §14).
+- **Ergebnis (Stand Runde 3):** Der Kalender leitet Löschungen nicht mehr per Diff ab. Der Sync hinterlässt für jede aus
+  einem Bestand entfernte Termin-ID einen Tombstone (D326); der Kalender löscht nur nach Tombstones, `retired_stores`,
+  nicht mehr darstellbaren Terminen und fremden Ressourcen (D327); alles andere bleibt als Rest (D328). KH0, KH2, KH3
+  und die Bestätigung über Exit 0 entfallen; KH1 bleibt, KH1a wird auf den ungültigen Bestand eingeengt, KH4 gilt je
+  Collection. Markierung zurückgestellter Termine (D311, D319) und Aufgabenliste (D313–D316, D322–D324) wie zuvor;
+  der Sync merkt am Aufgabeneintrag `submitted` (D323).
+- **Entscheidungen:** D310–D315 entschieden (Nutzer), D316 provisorisch (Nutzer gefragt), D319, D321–D324 und
+  D326–D328 provisorisch; D317, D318, D320, D325 in Runde 3 ersetzt bzw. gegenstandslos; Statusnotizen an D106, D149,
+  D289, D293, D308, D310, D311, D315. Vertragsänderung request-policy §2.7: nur der Nachtrag Aufgabenliste
+  (reviewpflichtig); K6 aus Runde 2 wieder entfernt.
+- **Fragen an den Nutzer:** D316 (Beginn A/B/C), F-CC2 (ganze Kurse markieren), F-CC3 (Schreibweise `CANCELED`),
+  F-CC4 (alte, nie abgegebene Aufgaben), alle provisorisch mit der Empfehlung, Nutzer gefragt 2026-11-07; F-CC1
+  gegenstandslos seit Runde 3; neu F-CC5 (fremde Ressourcen weiter löschen nach D98 oder nie); dazu die Information,
+  dass D310 seit Runde 3 über Tombstones umgesetzt wird (Tabelle „Offene Fragen“ in decisions.md, Plan §14).
 - **Proben (Drafter, 2026-11-07, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (vorher ebenso); `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py` 26 passed; `tests/test_architecture.py`,
   `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py` 131 passed. Nach der
-  Integration von `main`, nach Runde 1 und nach Runde 2: sauber, je 0 Befunde, dieselben Tests samt
+  Integration von `main` und nach den Runden 1, 2 und 3: sauber, je 0 Befunde, dieselben Tests samt
   `packages/core/tests/output/test_pilot_report.py` 203 passed.
 - **Integration:** `main` eb381fc (small-follow-ups, D309) per `git merge --no-ff main` in den Branch; Konflikt am
   Ende der Entscheidungstabelle gelöst (D308 mit Statusnotiz, D309 aus `main`, danach D310–D324).
@@ -110,5 +115,24 @@ Abnahmekriterien der Spec-Phase:
       (Übergang fehlt → teilweise neu, nicht bestätigt → bestätigt, beide Collections), CC11, CC25 (Altbestand),
       CC26 (K6), KF8, KF9, KK6, Docker H8, R5, R5a; spec §5.5, §7.3, E22; request-policy §2.7 K6; D317, D318, D325
       (neu).
-  - Runde 3 ausstehend.
+  - Runde 3 (Codex über den Root, 2026-11-07, auf Commit 31a204e): nicht freigabefähig; CCS-R2 bleibt behoben.
+    Befunde:
+    - CCS-R1 (high, weiter offen) Eine Bestätigung aus einem Gesamtlauf vor dem Verlust galt nach einem teilweisen
+      Neuaufbau per Pilot weiter; X (per K6 richtig zugeordnet) wäre nach L1 gelöscht worden, bevor ein neuer
+      Gesamtlauf die fehlende Teilquelle bemerkt.
+    - CCS-R3 (high, neu) D317 „vollständig gelesen“ hätte bei dauerhaft ausfallender Teilquelle (z. B. Monatsansicht)
+      jedes reguläre Löschen in intakten Beständen gesperrt, für alle Kursbestände.
+    - CCS-R4 (medium, neu) Ein Altbestand ohne `X-UPB-SYNC-STORE` hätte in jeder Runde K6 ausgelöst (kein negatives
+      Gedächtnis aus Name und ETag).
+    Entscheidung des Root (2026-11-07): Der Kalender leitet Löschungen nicht mehr per Diff ab, er führt die
+    ausdrücklichen Löschungen des Syncs aus („soll synchronisieren, nicht clever sein“). Eingearbeitet: Tombstones in
+    `state/event-tombstones.json` aus `events/store.write` für jedes Entfernen einer ID, Reihenfolge Bestand vor
+    Tombstone, Bereinigen nach 90 Tagen (D326); Löschregeln D1–D8 (D327): Tombstone, `retired_stores`, nicht mehr
+    darstellbar, fremd; alles andere bleibt als Rest mit Kennzahl `items_orphaned`; Übergang ohne alte Logik (D328).
+    Damit entfallen `runs[].stores` (D317), L1–L7 (D318), K6 und `X-UPB-SYNC-STORE` (D325) und F-CC1 (D320). Fremde
+    Ressourcen werden nach D98 weiter gelöscht; die Empfehlung des Root (nie löschen) geht als F-CC5 an den Nutzer,
+    weil D98 eine Nutzerentscheidung ist. Plan neu gefasst (§1–§4, §5.3, §6.3, §6.4, §7–§14; Tests CC1–CC25,
+    Kill-Matrix Sync KS1–KS6 mit Abbruch zwischen Bestands- und Tombstone-Datei, Docker H1–H8); spec §5.5, §5.6,
+    §7.3, E22; request-policy §2.7 (K6 entfernt); D326–D328 neu, D317, D318, D320, D325 ersetzt.
+  - Runde 4 ausstehend.
 - **Nutzerentscheidungen nach dem Review:** ausstehend.

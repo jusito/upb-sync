@@ -229,12 +229,6 @@ einen anderen Ursprung wird nie angefragt.
   `<auf><32 kleine hex>.ics` (genau ein `VTODO`); K5 auf ein direktes Kind von `<kal>` bzw. `<auf>` aus dem letzten K3
   derselben Collection. Keine neue Methode, kein neuer Header; andere Collections bleiben unberührt. K2, K4 und K5
   schreiben damit auch in `<auf>` (D98).
-- **K6 (Nachtrag 2026-11-07, D325 provisorisch, Review-Runde 2 calendar-confirmation-spec; gilt ab der Umsetzung des
-  Plans calendar-confirmation §7):** REPORT `calendar-multiget` (RFC 4791 §7.9) auf `<kal>` oder `<auf>`, ohne
-  `Depth`, `Content-Type: application/xml; charset=utf-8`, fester Body mit `DAV:getetag` und `C:calendar-data` und
-  1–100 `DAV:href`, jedes ein direktes Kind derselben Collection aus dem letzten K3 mit Namen `<32 kleine hex>.ics`.
-  Nur lesend; gesendet nur für eigene Löschkandidaten ohne Eintrag im Dienststand (nach dessen Verlust). Antwort 207
-  höchstens 8 MiB, `<!DOCTYPE`/`<!ENTITY` nicht geparst; aus `calendar-data` wird nur `X-UPB-SYNC-STORE` gelesen.
 
 ## 3. Nebenwirkungen erlaubter Abrufe
 
