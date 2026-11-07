@@ -10,21 +10,39 @@ import os
 import sys
 
 from upb_sync_core import env_checks
+from upb_sync_core.output import console
 from upb_sync_core.output.log import install_guards
+from upb_sync_core.secret.register import SecretRegister
 
 PREFIX = "[validate-env]"
+SECRETS = ("IMT_USER", "IMT_PASS", "DAV_PASSWORD")
+_REGISTER = SecretRegister()
+
+
+def _remember(environ) -> None:
+    """The values that pass their own check: a line that would contain one is replaced (plan operator-config §6.2)."""
+    global _REGISTER
+    _REGISTER = SecretRegister()
+    for name in SECRETS:
+        if env_checks.CHECKS[name](environ) is None and environ.get(name):
+            _REGISTER.remember(environ[name])
 
 
 def emit(line: str) -> None:
-    """The one writer of validate-env (plan operator-config §6.2)."""
+    """The one writer of validate-env: the checked line on stderr, then into the console file (plan §6.2)."""
+    if _REGISTER.contains(line):
+        line = f"{PREFIX} ERROR secret_filtered"
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
+    console.mirror(line)
 
 
 def main(argv=None, environ=None) -> int:
     install_guards()  # plan operator-config §6.3 (D176)
+    console.install("validate-env", owner_required=True)
     argv = sys.argv[1:] if argv is None else list(argv)
     environ = os.environ if environ is None else environ
+    _remember(environ)
     if argv:
         emit(f"{PREFIX} ERROR call: validate-env takes no arguments")
         return 4

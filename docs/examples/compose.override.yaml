@@ -1,4 +1,5 @@
-# Opt-in für vorhandene Hostbestände in Sync, Kodier- und Kalenderdienst; Initialisierung sieht sie nicht.
+# Opt-in für vorhandene Hostbestände in Sync, Kodier- und Kalenderdienst, validate-env nur logs/; Initialisierung
+# sieht sie nicht.
 # Als compose.override.yaml in den Repository-Root kopieren; Compose lädt sie dann automatisch.
 services:
   sync:
@@ -45,5 +46,12 @@ services:
       - type: bind
         source: ./.local/export/state
         target: /srv/upb-sync/state
+        bind:
+          create_host_path: false
+  validate-env:
+    volumes:
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/upb-sync/logs
         bind:
           create_host_path: false

@@ -15,7 +15,8 @@ def run(capsys, env, argv=()):
     code = validate_env.main(list(argv), dict(env))
     captured = capsys.readouterr()
     assert captured.out == ''
-    return code, captured.err.splitlines()
+    # without a logs/ of this UID the console reports itself once (plan operator-config §6.2, tested in OC14–OC16)
+    return code, [l for l in captured.err.splitlines() if l != '[upb-sync][WARN] step=console_unavailable']
 
 
 def test_all_valid_calendar_disabled(capsys):
@@ -97,3 +98,55 @@ def test_semester_window_and_extra_courses_oc2(capsys, name, bad, rule):
     assert lines.count(f'[validate-env] ERROR {name}: {rule}') == 2  # the line and the summary
     assert '[validate-env] 1 error(s):' in lines
     assert not any(bad in line.split(': ', 1)[-1] for line in lines if ' ERROR ' in line)
+
+
+
+# OC14–OC16 (plan operator-config §6.2): the console file of validate-env, its secret filter and its owner rule.
+
+def _process(tmp_path, env):
+    import os
+    import subprocess
+    import sys
+    return subprocess.run([sys.executable, "-c", "import sys; from upb_sync_util.validate_env import main; sys.exit(main())"],
+                          capture_output=True, text=True, timeout=60,
+                          env={**os.environ, **VALID, **env, "SYNC_ROOT": str(tmp_path)})
+
+
+def test_console_file_equals_stderr_oc14(tmp_path):
+    from helpers.console_lines import console_lines
+    (tmp_path / "logs").mkdir()
+    for env, code in (({}, 0), ({"SYNC_SEMESTERS": "0"}, 4)):
+        result = _process(tmp_path, env)
+        assert result.returncode == code
+    lines = console_lines(tmp_path, "validate-env")
+    assert lines and lines == [l for l in lines if l.startswith("[validate-env] ")]
+    assert lines.count("[validate-env] ERROR SYNC_SEMESTERS: must be a number from 1 to 99") == 2
+
+
+def test_secret_values_in_lines_are_filtered_oc15(tmp_path):
+    """The name of a variable as its value: every line that would contain the value is replaced (no value out)."""
+    from helpers.console_lines import console_lines
+    (tmp_path / "logs").mkdir()
+    plain = _process(tmp_path / "x", {})
+    result = _process(tmp_path, {"IMT_PASS": "IMT_PASS", "IMT_USER": "OK SYNC"})
+    assert result.returncode == plain.returncode == 0
+    lines = result.stderr.splitlines()
+    assert "[validate-env] ERROR secret_filtered" in lines
+    assert not [l for l in lines if "IMT_PASS" in l or "OK SYNC" in l]
+    assert console_lines(tmp_path, "validate-env") == lines
+
+
+@pytest.mark.parametrize("case", ["root", "foreign owner"])
+def test_no_console_file_as_root_or_with_a_foreign_owner_oc16(tmp_path, capsys, monkeypatch, case):
+    from upb_sync_core.output import console
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setenv("SYNC_ROOT", str(tmp_path))
+    import os
+    uid = os.geteuid()
+    monkeypatch.setattr(console.os, "geteuid", (lambda: 0) if case == "root" else (lambda: uid + 1))
+    code = validate_env.main([], dict(VALID))
+    lines = capsys.readouterr().err.splitlines()
+    assert code == 0 and lines.count("[upb-sync][WARN] step=console_unavailable") == 1
+    assert [l for l in lines if "console_unavailable" not in l] == [f"[validate-env] OK {n}" for n in env_checks.CHECKS if n not in env_checks.DAV] + [
+        "[validate-env] OK DAV_*: calendar disabled"]
+    assert list((tmp_path / "logs").iterdir()) == []

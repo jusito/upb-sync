@@ -63,6 +63,8 @@ def test_every_channel_before_in_and_after_the_run_and_at_exit(tmp_path):
     assert "SYNTHETIC_MODULE_SECRET" not in joined and "SYNTHETIC_EXCEPTION_SECRET" not in joined
     # before the run, at exit and after it: the same lines; the end exception goes through the guard
     assert lines[-1].startswith("[upb-sync][") and result.returncode == 1
+    from helpers.console_lines import console_lines
+    assert console_lines(tmp_path / "root", "sync") == lines  # OC15: the console file holds the same checked lines
 
 
 def test_without_guards_logging_leaks_reproduction_oc_r1(tmp_path):

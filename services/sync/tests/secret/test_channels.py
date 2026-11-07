@@ -92,7 +92,7 @@ def test_no_secret_in_any_channel(testserver, tmp_path):
         assert not (course / file).exists()
     assert not any(n.startswith(".tmp-") for n in os.listdir(course))
 
-    (log_file,) = (root / "logs").iterdir()
+    (log_file,) = (root / "logs").glob("*.log")
     lines = [json.loads(z) for z in log_file.read_text(encoding="utf-8").splitlines()]
     error = [z.get("error") for z in lines]
     assert error.count("secret_in_output") == 8, lines

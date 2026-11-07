@@ -58,3 +58,16 @@ def test_help_is_english_ec6(capsys):
     out = capsys.readouterr().out
     assert 'Environment:' in out and 'Exit codes:' in out and '/srv/upb-sync' in out
     assert not [w for w in GERMAN_HELP_WORDS if re.search(rf'\b{w}\b', out)]
+
+
+
+def test_no_console_file_oc14(tmp_path):
+    """OC14 (plan operator-config §6.2): initialize-storage writes nothing below logs/."""
+    import os
+    import subprocess
+    import sys
+    (tmp_path / "logs").mkdir()
+    result = subprocess.run([sys.executable, "-c", "import sys; from upb_sync_util.initialize_storage import main; "
+                             "sys.exit(main(['--uid', '1000', '--gid', '1000']))"], capture_output=True, text=True,
+                            env={**os.environ, "SYNC_ROOT": str(tmp_path)}, timeout=60)
+    assert result.returncode == 4 and list((tmp_path / "logs").iterdir()) == []

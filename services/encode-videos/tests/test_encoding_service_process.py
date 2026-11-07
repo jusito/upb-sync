@@ -109,7 +109,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
         second = start(root, fake_ffmpeg)
         try:
             wait_until(lambda: load(_Storage(root).storage).encoding_jobs == {})
-            wait_until(lambda: any('"service_waiting"' in p.read_text() for p in (root / "logs").iterdir()))
+            wait_until(lambda: any('"service_waiting"' in p.read_text() for p in (root / "logs").glob("*.log")))
             assert finish(first) == 0
             time.sleep(0.5)  # the second one takes over the service lock and finds nothing left
         finally:
@@ -121,7 +121,7 @@ def test_two_services_strict_serial_second_waits(root, fake_ffmpeg, clips):
     assert len(starts) == 3 and max(s["gleichzeitig"] for s in starts) == 1
     assert all(not any(".storage.lock" in fd for fd in s["fds"]) for s in starts)
     assert sorted(p.name for p in (root / "data/kurs").iterdir()) == ["v0.mp4", "v1.mp4", "v2.mp4"]
-    logs = sorted((root / "logs").iterdir())
+    logs = sorted((root / "logs").glob("*.log"))
     assert len(logs) == 2 and all(p.name.startswith("encoding-") for p in logs)
     waits = sorted(sum(json.loads(z).get("step") == "service_waiting" for z in p.read_text().splitlines())
                     for p in logs)
@@ -192,4 +192,13 @@ def test_sigterm_on_wait_on_storage_lock(root, fake_ffmpeg, clips):
 def test_argument_exit_4_without_log_file(root, fake_ffmpeg):
     p = start(root, fake_ffmpeg, "irgendwas")
     assert p.wait(30) == 4
-    assert list((root / "logs").iterdir()) == []
+    assert list((root / "logs").glob("*.log")) == []
+
+
+def test_console_file_equals_stderr_of_a_start_error_oc14(root):
+    """OC14 (plan operator-config §6.2): every start line of the encoding service is in logs/encode-videos/."""
+    from helpers.console_lines import console_lines
+    result = subprocess.run([sys.executable, "-c", START], capture_output=True, text=True, timeout=60,
+                            env={**os.environ, "SYNC_ROOT": str(root), "VIDEO_PRESET": "synthetic-invalid"})
+    assert result.returncode == 4 and "error=invalid_call" in result.stderr
+    assert console_lines(root, "encode-videos") == result.stderr.splitlines()

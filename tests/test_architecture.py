@@ -38,7 +38,9 @@ YTDLP = "upb_sync_core/net/ytdlp.py"
 
 def _write_allowed(where: str) -> bool:
     # initialize_storage.py (util image) creates the storage roots as a one-shot root job before every service
+    # console.py writes the console file of a service below logs/<service>/ (plan operator-config §6.1)
     return where.startswith("upb_sync_core/storage/") or where in ("upb_sync_core/output/log.py",
+                                                                   "upb_sync_core/output/console.py",
                                                                    "upb_sync_util/initialize_storage.py")
 
 

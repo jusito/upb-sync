@@ -92,7 +92,7 @@ def test_sync_then_encoding_service_without_secret_in_logs_state_data_and_stderr
     assert scanner.match == []
     assert not _hit(stderr.getvalue().encode(), variants)
     assert (tmp_path / "data/kurs/video.mp4").is_file()
-    assert any(p.name.startswith("encoding-") for p in (tmp_path / "logs").iterdir())
+    assert any(p.name.startswith("encoding-") for p in (tmp_path / "logs").glob("*.log"))
 
 
 def test_ytdlp_warnings_and_exceptions_discard_urls(net, capsys):

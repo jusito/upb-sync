@@ -422,7 +422,7 @@ def test_start_error_exit_4_before_the_log(root_main, monkeypatch, capsys, case)
     finally:
         (root_main / "state").chmod(0o755)
     logs = root_main / "logs"
-    assert not logs.exists() or list(logs.iterdir()) == []
+    assert not logs.exists() or list(logs.glob("*.log")) == []  # no run log; the console file of OC14 may exist
     assert capsys.readouterr().out == ""
 
 
@@ -436,7 +436,7 @@ def test_invalid_encoder_setting_exit_4_before_log_and_lock(root_main, monkeypat
     monkeypatch.setattr(encoding_service.Service, "start", lambda *a, **kw: pytest.fail("Dienst gestartet"))
     for _ in range(10):
         assert encoding_service.main([]) == 4
-    assert list((root_main / "logs").iterdir()) == []
+    assert list((root_main / "logs").glob("*.log")) == []
     assert not (root_main / "state/.encoding-service.lock").exists()
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -454,7 +454,7 @@ def test_main_logs_the_encoder_settings_at_service_start(root_main, monkeypatch,
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(encoding_service.Service, "tick", lambda self: os.kill(os.getpid(), 15) or 0.01)
     assert encoding_service.main([]) == 0
-    (log,) = (root_main / "logs").iterdir()
+    (log,) = (root_main / "logs").glob("*.log")
     lines = [json.loads(z) for z in log.read_text().splitlines()]
     expected = ("medium", "1") if environ.get("VIDEO_PRESET") else ("veryslow", "auto")
     assert (lines[0]["step"], lines[0]["video_preset"], lines[0]["video_threads"]) == ("service_start", *expected)
@@ -510,7 +510,7 @@ def test_main_loads_no_credentials_file_and_ends_on_signal(root_main, monkeypatc
     monkeypatch.setattr(credentials, "load", forbidden)
     monkeypatch.setattr(encoding_service.Service, "tick", lambda self: os.kill(os.getpid(), 15) or 0.01)
     assert encoding_service.main([]) == 0
-    (log,) = (root_main / "logs").iterdir()
+    (log,) = (root_main / "logs").glob("*.log")
     assert log.name.startswith("encoding-") and log.name.endswith(".log")
     steps = [json.loads(z).get("step") for z in log.read_text().splitlines()]
     assert steps[0] == "service_start" and steps[-1] == "service_end"
@@ -1124,7 +1124,7 @@ def test_old_mount_path_stops_before_the_log(root_main, monkeypatch, capsys, tmp
     assert encoding_service.main([]) == 4
     err = capsys.readouterr().err
     assert "error=old_mount_path" in err and str(old) not in err
-    assert not list((root_main / "logs").iterdir()) and not (root_main / "state/.encoding-service.lock").exists()
+    assert not list((root_main / "logs").glob("*.log")) and not (root_main / "state/.encoding-service.lock").exists()
     old.rmdir()
     monkeypatch.setattr(encoding_service.Service, "start", lambda self: None)
     monkeypatch.setattr(encoding_service.Service, "run", lambda self: 0)

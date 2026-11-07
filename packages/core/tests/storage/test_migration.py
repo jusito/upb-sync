@@ -47,7 +47,7 @@ def migrate(root):
 
 
 def lines(root):
-    return [json.loads(line) for f in sorted((root / "logs").iterdir()) for line in f.read_text().splitlines()]
+    return [json.loads(line) for f in sorted((root / "logs").glob("*.log")) for line in f.read_text().splitlines()]
 
 
 def tree_hash(base: Path) -> str:

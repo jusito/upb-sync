@@ -3,7 +3,8 @@
 name: upb-sync
 
 services:
-  # Prüft jede Variable der .env einzeln vor jedem Start; ohne Netz, Volumes und Secrets (D115, D116).
+  # Prüft jede Variable der .env einzeln vor jedem Start; ohne Netz und Secrets (D115, D116); nur logs/ für die
+  # Konsolendatei, als Dienstnutzer (plan operator-config §6.2).
   # Jede Variable mit demselben Ausdruck wie im nutzenden Dienst (plan calendar-sync §3a).
   validate-env:
     build:
@@ -21,6 +22,7 @@ services:
       - no-new-privileges:true
     network_mode: none
     entrypoint: [validate-env]
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
     environment:
       IMT_USER: "${IMT_USER:-}"
       IMT_PASS: "${IMT_PASS:-}"
@@ -35,6 +37,10 @@ services:
       DAV_SERVER: "${DAV_SERVER:-}"
       DAV_USER: "${DAV_USER:-}"
       DAV_PASSWORD: "${DAV_PASSWORD:-}"
+    volumes:
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
 
   initialize-storage:
     build:

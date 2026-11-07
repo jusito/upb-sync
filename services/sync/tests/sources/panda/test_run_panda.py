@@ -294,7 +294,7 @@ def test_cli_pilot_through_productive_bce_to_validated_report(panda, net, monkey
     monkeypatch.setattr(cli, 'Transport', lambda: Transport(net.redirected))
     monkeypatch.setitem(cli.SOURCES, 'panda', lambda course: PandaSource(course=course, now=NOW))
     assert cli.main(['--source', 'panda', '--course', '980011']) == 0
-    logs = [p for p in (u.storage.root/'logs').iterdir()
+    logs = [p for p in (u.storage.root/'logs').glob('*.log')
             if p.stat().st_size and json.loads(p.read_text().splitlines()[0])['run'] == 'fedcba9876543210']
     assert len(logs) == 1
     report = evaluate(logs[0], source='panda', course=980011, run='fedcba9876543210')

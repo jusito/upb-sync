@@ -142,3 +142,16 @@ def test_valid_window_variables_pass_oc3():
     start = load()
     env = {'SYNC_SEMESTERS': '3', 'SYNC_EXTRA_COURSES': '12,345'}
     assert start.arguments([], env) == [] and start.arguments(['--source', 'uni-web'], env) == ['--source', 'uni-web']
+
+
+def test_console_file_equals_stderr_oc14(tmp_path):
+    """OC14 (plan operator-config §6.2): a start error of upb-sync-start goes to logs/sync/ as well."""
+    import os
+    import subprocess
+    import sys
+    from helpers.console_lines import console_lines
+    (tmp_path / 'logs').mkdir()
+    result = subprocess.run([sys.executable, str(SYNC_SCRIPTS / 'start_sync.py')], capture_output=True, text=True,
+                            env={**os.environ, 'SYNC_ROOT': str(tmp_path), 'SYNC_UID': '0'}, timeout=60)
+    assert result.returncode == 4 and result.stderr.splitlines() == ['[upb-sync][ERROR] error=invalid_call']
+    assert console_lines(tmp_path, 'sync') == result.stderr.splitlines()

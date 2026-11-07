@@ -44,7 +44,7 @@ VARIANTS = set().union(*(_variants(v) for v in (PASSWORD, BASIC, f"Basic {BASIC}
 def test_no_secret_in_any_channel_and_a_secret_title_is_never_sent(tmp_path):
     world = World(tmp_path)
     world.close()
-    for path in (tmp_path / "logs").iterdir():
+    for path in (tmp_path / "logs").glob("*.log"):
         path.unlink()
     world.mock.secret = PASSWORD
     world.set_inventory("course-72243", [event_json("panda:event:1", "frei", day=3),
@@ -54,7 +54,7 @@ def test_no_secret_in_any_channel_and_a_secret_title_is_never_sent(tmp_path):
            "DAV_PASSWORD": PASSWORD}
     try:
         code, out, err, scanner = run_service(tmp_path, env, server.port, lambda: any(
-            "reconcile_end" in p.read_text() for p in (tmp_path / "logs").iterdir()))
+            "reconcile_end" in p.read_text() for p in (tmp_path / "logs").glob("*.log")))
     finally:
         server.stop()
     assert code == 0 and out == b""
@@ -62,7 +62,7 @@ def test_no_secret_in_any_channel_and_a_secret_title_is_never_sent(tmp_path):
     assert {r.method for r in world.mock.requests} >= {"PROPFIND", "MKCALENDAR", "PUT"}
     assert len([r for r in world.mock.requests if r.method == "PUT"]) == 1
     assert not any(PASSWORD.encode() in r.body for r in world.mock.requests)
-    (log,) = (tmp_path / "logs").iterdir()
+    (log,) = (tmp_path / "logs").glob("*.log")
     errors = [json.loads(z).get("error") for z in log.read_text().splitlines()]
     assert "secret_in_output" in errors
     assert not _hit((tmp_path / "state" / "calendar-sync.json").read_bytes(), VARIANTS)
@@ -71,16 +71,16 @@ def test_no_secret_in_any_channel_and_a_secret_title_is_never_sent(tmp_path):
 def test_network_error_logged_only_as_code(tmp_path):
     world = World(tmp_path)
     world.close()
-    for path in (tmp_path / "logs").iterdir():
+    for path in (tmp_path / "logs").glob("*.log"):
         path.unlink()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]  # closed again: connection refused
     env = {"DAV_SERVER": f"https://dav-{TOKEN}.example.org:8443/", "DAV_USER": "upb-sync", "DAV_PASSWORD": PASSWORD}
     code, out, err, scanner = run_service(tmp_path, env, port, lambda: any(
-        "net_error" in p.read_text() for p in (tmp_path / "logs").iterdir()))
+        "net_error" in p.read_text() for p in (tmp_path / "logs").glob("*.log")))
     assert code == 0 and scanner.match == [] and not _hit(err, VARIANTS)
-    (log,) = (tmp_path / "logs").iterdir()
+    (log,) = (tmp_path / "logs").glob("*.log")
     text = log.read_text() + err.decode()
     assert "net_error" in text
     for word in ("Errno", "refused", "127.0.0.1", "ConnectError", "Traceback"):

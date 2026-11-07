@@ -78,6 +78,8 @@ def python_channels():
     for handler in handlers:
         root.addHandler(handler)
     root.setLevel(level)
+    from upb_sync_core.output import console
+    console.uninstall()
 
 
 @pytest.fixture(autouse=True)

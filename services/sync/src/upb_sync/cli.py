@@ -19,6 +19,7 @@ from upb_sync_core.storage import lock, migration, state
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput, Storage
 from upb_sync.sources.panda.writing import recover_placement
 from upb_sync_core.output.errors import ErrorCode, location_of
+from upb_sync_core.output import console
 from upb_sync_core.output.log import Log, install_error_channels, install_guards, tame_libraries, untame_libraries
 from upb_sync_core.output.pilot_report import log_areas
 from upb_sync_core.secret.register import SecretRegister
@@ -103,6 +104,7 @@ def _log_aborted(log: Log, aborted: RunAborted) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     install_guards()  # plan operator-config §6.3: every channel checked from the first line (D176)
+    console.install("sync")  # plan operator-config §6.2: the checked lines also in logs/sync/
     old_handlers = {}
     try:
         # As the very first step, before the directory check and the lock wait (plan ops-diagnostics §4.6);

@@ -56,7 +56,7 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source):
         assert len(testserver.requests)==22  # 7 login + 2 lists + C4 + 6*(C5,C7).
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
-    logs=[json.loads(z) for p in (root/'logs').iterdir() for z in p.read_text().splitlines()]
+    logs=[json.loads(z) for p in (root / 'logs').glob("*.log") for z in p.read_text().splitlines()]
     request_rules=[z['rule'] for z in logs if 'status' in z]
     assert request_rules==(['W1','W2'] if source=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6)
     assert not any(z.get('error') in ('policy_forbidden','policy_no_rule','internal_error') for z in logs)
@@ -79,7 +79,7 @@ def test_productive_report_discards_damaged_request_evidence(tmp_path,testserver
     from upb_sync_core.output.pilot_report import evaluate
     r,root,_ = cli_run(tmp_path,testserver,source)
     assert r.returncode == 0
-    (log,) = (root/'logs').iterdir()
+    (log,) = (root / 'logs').glob("*.log")
     report = evaluate(log,source=source)
     assert report['complete'] is True
     assert sum(report['requests'].values()) == len(testserver.requests)
@@ -118,7 +118,7 @@ def test_metric_names_ec12(tmp_path, testserver, paul_mock, source, prefixes):
     from upb_sync_core.events.model import Subsource
     r, root, _ = cli_run(tmp_path, testserver, source)
     assert r.returncode == 0
-    metrics = {z['metric'] for p in (root/'logs').iterdir() for z in map(json.loads, p.read_text().splitlines())
+    metrics = {z['metric'] for p in (root / 'logs').glob("*.log") for z in map(json.loads, p.read_text().splitlines())
                if 'metric' in z}
     assert all(any(m.startswith(p) for m in metrics) for p in prefixes)
     assert not any(m.startswith(('paul_pruefungen', 'paul_sitzungen', 'uniweb_zeilen')) for m in metrics)

@@ -5,7 +5,7 @@ Second line: the SecretRegister checks every finished line; a match replaces
 the line with `error=secret_filtered`.
 
 Target: `logs/<UTC timestamp>.log` (encoding service: `logs/encoding-<UTC timestamp>.log`), compact also
-on stderr. stdout stays empty.
+on stderr and, from there, in the console file of the service (plan operator-config §6). stdout stays empty.
 """
 
 import json
@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from upb_sync_core.build_info import COMMIT, UNKNOWN, VERSION
+from upb_sync_core.output import console
 from upb_sync_core.output.errors import ErrorCode, channel_location, logger_location, warning_location
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.net.rules import host_known
@@ -92,6 +93,7 @@ class Log:
         self.run = run
         self._strict = strict
         self._stderr = stderr if stderr is not None else sys.stderr
+        self._mirror = stderr is None  # only lines on the process stderr go to the console file (plan §6.2)
         self._lock = threading.Lock()
         self._net = Counter()
 
@@ -153,7 +155,7 @@ class Log:
                       value=sent, count=rejected)
 
     def _write(self, fields: dict) -> None:
-        head = {"time": _now().strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "run": self.run}
+        head = {"time": console.stamp(_now()), "run": self.run}
         line = {**head, "level": "info", **fields}
         text = json.dumps({k: line[k] for k in ORDER if k in line}, ensure_ascii=False)
         compact = self._compact(line)
@@ -167,6 +169,8 @@ class Log:
                 self._file.flush()
             self._stderr.write(compact + "\n")
             self._stderr.flush()
+            if self._mirror:
+                console.mirror(compact)
 
     @staticmethod
     def _compact(line: dict) -> str:
@@ -302,6 +306,7 @@ def _guard(level: str, error: ErrorCode, location) -> None:
         try:
             sys.stderr.write(_GUARD_FALLBACK)
             sys.stderr.flush()
+            console.mirror(_GUARD_FALLBACK.rstrip("\n"))
         except BaseException:
             pass
 

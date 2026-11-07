@@ -30,7 +30,7 @@ def storage(tmp_path):
 
 
 def _lines(root):
-    (file,) = (root / "logs").iterdir()
+    (file,) = (root / "logs").glob("*.log")
     import json
     return [json.loads(z) for z in file.read_text().splitlines()]
 

@@ -28,7 +28,7 @@ DAV = {"DAV_SERVER": ORIGIN + "/", "DAV_USER": "upb-sync", "DAV_PASSWORD": "synt
 def world(tmp_path):
     w = World(tmp_path)
     w.close()  # the in-process log of the builder is not needed here: only the child writes logs/
-    for path in (tmp_path / "logs").iterdir():
+    for path in (tmp_path / "logs").glob("*.log"):
         path.unlink()
     w.set_inventory("course-72243", [event_json(f"panda:event:{i}", f"T{i}", day=i) for i in range(1, 6)])
     server = w.mock.serve()
@@ -46,7 +46,7 @@ def start(root, env, port=None):
 
 
 def service_logs(root):
-    return sorted(p for p in (root / "logs").iterdir() if p.name.startswith("calendar-"))
+    return sorted(p for p in (root / "logs").glob("*.log") if p.name.startswith("calendar-"))
 
 
 def lines(path):
@@ -73,7 +73,10 @@ def test_disabled_runs_idle_until_the_signal_then_exit_0(tmp_path, number):
     out, err = process.communicate(timeout=10)
     assert process.returncode == 0 and out == ""
     assert err.splitlines() == ["[upb-sync][INFO] step=calendar_disabled"]
-    assert list((tmp_path / "logs").iterdir()) == []
+    # OC14 (plan operator-config §6.2): no run log, the console file with the same line
+    from helpers.console_lines import console_lines
+    assert [p.name for p in (tmp_path / "logs").iterdir()] == ["calendar-sync"]
+    assert console_lines(tmp_path, "calendar-sync") == err.splitlines()
 
 
 def test_only_dav_user_exit_4_before_the_log(tmp_path):
@@ -81,7 +84,7 @@ def test_only_dav_user_exit_4_before_the_log(tmp_path):
         (tmp_path / name).mkdir()
     process = start(tmp_path, {"DAV_USER": "upb-sync"})
     out, err = process.communicate(timeout=20)
-    assert process.returncode == 4 and "calendar_disabled" not in err and list((tmp_path / "logs").iterdir()) == []
+    assert process.returncode == 4 and "calendar_disabled" not in err and list((tmp_path / "logs").glob("*.log")) == []
 
 
 def test_round_then_sigterm_exit_0_with_service_end(world):
