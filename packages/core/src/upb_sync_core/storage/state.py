@@ -428,7 +428,8 @@ _CALENDAR_FIELDS_1 = frozenset({"version", "calendar_sha256", "items", "deferred
 _ITEM_NAME = re.compile(r"[0-9a-f]{32}\.ics")
 _RESOURCE_NAME = re.compile(r"[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,255}")
 _EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
-_COURSE_KEY = re.compile(r"course-[1-9][0-9]{0,17}")
+# Task keys: course stores, and general stores for registration phases (plan calendar-tweaks §4, D348)
+_TASK_KEY = re.compile(r"course-[1-9][0-9]{0,17}|general-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
 
 
@@ -462,7 +463,7 @@ def check_calendar_state(d) -> None:
     _check(t is None or (isinstance(t, dict) and set(t) == {"calendar_sha256", "items"}
                          and _is_sha(t["calendar_sha256"])), "calendar state tasks")
     if t is not None:
-        _check_items(t["items"], _COURSE_KEY)
+        _check_items(t["items"], _TASK_KEY)
 
 
 def _from_version_1(d) -> dict:

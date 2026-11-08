@@ -963,7 +963,9 @@ def expected_transition():
         *(("course-72243", f"panda:event:{n}") for n in (500, 501, 600, 700))]}
     calendar |= {("upb-sync", "PUT", marker(p), "create") for p in ("begin", "end")}
     calendar |= {("upb-sync", "DELETE", own(GENERAL, i), "delete") for i in (SEMESTER_ID, LECTURE_ID)}
-    return calendar
+    task_list = {("upb-sync-tasks", "PUT", task_module.task_name(GENERAL, i) + ".ics", "create")  # step 4 (§4)
+                 for i in ("rules:WS2026-27:lv-phase-2", "rules:WS2026-27:pruefung-phase-2")}
+    return calendar | task_list
 
 
 def test_transition_writes_only_a_changed_comparison_content_ct6(tmp_path, monkeypatch):
@@ -985,3 +987,113 @@ def test_transition_writes_only_a_changed_comparison_content_ct6(tmp_path, monke
 
 
 NOW_CT6 = datetime(2026, 11, 5, 10, tzinfo=UTC)
+
+
+# CT8 (plan calendar-tweaks §4.3; D348): registration tasks are created and deleted like the calendar decides
+
+PHASE_ID = "rules:WS2026-27:lv-phase-2"
+
+
+def rule(event_id=PHASE_ID, type_="registration", kind="time-point"):
+    time = {"kind": "time-point", "start": "2026-11-02T08:00:00+01:00", "end": "2026-11-30T23:59:00+01:00"}
+    if kind == "unknown":
+        time = {"kind": "unknown", "raw_text": "irgendwann"}
+    return {"id": event_id, "source": "rules", "subsources": ["rules"], "type": type_, "title": "Anmeldung",
+            "time": time, "binding": False, "attribution": "open", "fetched": "2026-11-01T00:00:00Z",
+            "scope": "general"}
+
+
+def phase_task(event_id=PHASE_ID, key=GENERAL):
+    return task_module.task_name(key, event_id) + ".ics"
+
+
+@pytest.fixture
+def phase_world(tasks_world):
+    tasks_world.set_inventory(GENERAL, [rule(), rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+    return tasks_world
+
+
+def test_registration_gives_a_task_deregistration_none_ct8(phase_world):
+    w = phase_world
+    result = w.calendar().round(w.snapshot())
+    assert set(w.mock.names(TASKS)) == {task(), task(CMID + 1), phase_task()}
+    assert result.metrics["tasks_created"] == 3
+    body = w.mock.names(TASKS)[phase_task()][1]
+    assert b"STATUS:NEEDS-ACTION\r\n" in body and b"Art: Anmeldung" in body and b"CATEGORIES:Allgemein\r\n" in body
+    assert own(GENERAL, PHASE_ID) in w.mock.names()  # the bar stays in the calendar as well
+
+
+@pytest.mark.parametrize("change", ["tombstone", "retired", "unknown"])
+def test_registration_task_deleted_by_tombstone_retired_store_or_without_task_ct8(phase_world, change):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    if change == "tombstone":
+        w.set_inventory(GENERAL, [rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+        w.set_tombstones({GENERAL: {PHASE_ID: "registration"}})
+    elif change == "retired":
+        w.remove_inventory(GENERAL)
+        w.retired = {GENERAL: "2026-11-05T11:00:00Z"}
+        w.write_state()
+    else:
+        w.set_inventory(GENERAL, [rule(kind="unknown"), rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert ("tasks", "DELETE", phase_task()) in {(c.split("-")[-1], m, n) for c, m, n, _ in writes_by_part(w, start)}
+    assert phase_task() not in w.mock.names(TASKS) and {task(), task(CMID + 1)} <= set(w.mock.names(TASKS))
+
+
+def test_registration_task_stays_without_tombstone_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.set_inventory(GENERAL, [])
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert writes_by_part(w, start) == set() and result.metrics["tasks_orphaned"] == 1
+    assert phase_task() in w.mock.names(TASKS)
+
+
+def test_invalid_store_neither_put_nor_delete_for_its_tasks_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    (w.root / "state" / "events" / f"{GENERAL}.json").write_text("{", encoding="utf-8")
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1")])
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    found = writes_by_part(w, start)
+    assert {(c, m, n) for c, m, n, _ in found} == {("upb-sync", "PUT", own("general-SS2027", "rules:SS2027:lv-phase-1")),
+                                                    ("upb-sync-tasks", "PUT",
+                                                     phase_task("rules:SS2027:lv-phase-1", "general-SS2027"))}
+    assert result.status == "incomplete" and phase_task() in w.mock.names(TASKS)
+
+
+def test_invalid_tombstone_file_only_d1_waits_for_tasks_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1")])
+    calendar.round(w.snapshot())
+    w.set_inventory(GENERAL, [rule("rules:WS2026-27:lv-abmeldung", "deregistration")])  # lv-phase-2 removed
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1", kind="unknown"), rule("rules:SS2027:lv-phase-2")])
+    w.set_inventory("general-SS2028", [])
+    w.set_tombstones(raw="{")
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    found = {(c, m, n) for c, m, n, _ in writes_by_part(w, start) if c == "upb-sync-tasks"}
+    assert found == {("upb-sync-tasks", "DELETE", phase_task("rules:SS2027:lv-phase-1", "general-SS2027")),  # D3
+                     ("upb-sync-tasks", "PUT", phase_task("rules:SS2027:lv-phase-2", "general-SS2027"))}
+    assert phase_task() in w.mock.names(TASKS) and result.status == "incomplete"
+
+
+def test_marked_registration_task_cancelled_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    for deferral in (f"event:{GENERAL}:{PHASE_ID}", "semester:WS2026-27"):
+        w.defer(deferral)
+        calendar.round(w.snapshot())
+        assert b"STATUS:CANCELLED\r\n" in w.mock.names(TASKS)[phase_task()][1], deferral
+        w.defer()
+        calendar.round(w.snapshot())
+        assert b"STATUS:NEEDS-ACTION\r\n" in w.mock.names(TASKS)[phase_task()][1], deferral

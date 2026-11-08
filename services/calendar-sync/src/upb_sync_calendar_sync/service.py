@@ -207,6 +207,7 @@ class Calendar:
                     st, hashlib.sha256((self.client.origin + path).encode("utf-8")).hexdigest())
                 children = self._list(path, tasks=True)
                 released = set() if snap.tombstones_invalid else tasks.released(snap.tombstones, snap.inventories, set(found))
+                released |= tasks.without_task(snap.inventories, set(found))  # D3 of registration tasks (D7 too)
                 ended = self._part("tasks", path, children, tasks_desired, st["tasks"]["items"], released, snap,
                                    result, touched_412)
             except dav.DavError as error:

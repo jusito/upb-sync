@@ -9,7 +9,8 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from upb_sync_core.events.model import (Attribution, Date, Event, EventType, Source, Subsource, TimePoint, Unknown)
+from upb_sync_core.events.model import (Attribution, Caveat, Date, Event, EventType, Source, Subsource, TimePoint,
+                                        Unknown)
 from upb_sync_core.events.times import BERLIN
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_calendar_sync import ical, tasks
@@ -281,3 +282,104 @@ def test_no_d1t_while_any_due_event_of_the_activity_stays_in_the_store_cci_r1(le
     assert derive([left, OPENS]) == {}
     assert tasks.released(tombstone, {KEY: (left, OPENS)}, set()) == set()
     assert tasks.released(tombstone, {KEY: (OPENS,)}, set()) == {tasks.task_name(KEY, CMID) + ".ics"}
+
+
+# CT7, CT8 (plan calendar-tweaks §4; D343, D348): registration phases of a general store as tasks
+
+GENERAL = "general-WS2026-27"
+PHASE_ID = "rules:WS2026-27:lv-phase-2"
+
+
+def phase(type=EventType.REGISTRATION, when=None, *, id=PHASE_ID, **kw):
+    values = dict(id=id, source=Source.RULES, subsources=frozenset({Subsource.RULES}), type=type,
+                  title="LV-An- und -Abmeldung, Phase 2", binding=False, attribution=Attribution.OPEN, fetched=FETCHED,
+                  time=when or TimePoint(datetime(2026, 10, 1, 8, 0, tzinfo=BERLIN),
+                                         datetime(2026, 10, 31, 23, 59, tzinfo=BERLIN)), scope="general")
+    values.update(kw)
+    return Event(**values)
+
+
+def phase_task(event=None, marked=frozenset()):
+    event = event or phase()
+    found = tasks.derive({GENERAL: (event,)}, names(), {}, marked)
+    assert list(found) == [(GENERAL, event.id)]
+    return found[(GENERAL, event.id)]
+
+
+def test_registration_task_properties_ct7():
+    task = phase_task()
+    v = vtodo(task, now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["DUE;TZID=Europe/Berlin"] == "20261031T235900" and v["DTSTART;TZID=Europe/Berlin"] == "20261001T080000"
+    assert v["SUMMARY"] == "LV-An- und -Abmeldung\\, Phase 2" and v["CATEGORIES"] == "Allgemein"
+    assert v["DESCRIPTION"] == "Ab: 01.10.2026 08:00\\nArt: Anmeldung\\nQuelle: Regel (unverbindlich)"
+    assert v["STATUS"] == "NEEDS-ACTION" and "URL" not in v and "COMPLETED" not in v
+    assert v["UID"] == tasks.task_name(GENERAL, PHASE_ID) + "@upb-sync"
+    assert task.completed is None and not task.marked
+
+
+def test_registration_task_as_a_date_ct7():
+    v = vtodo(phase_task(phase(when=Date(date(2027, 3, 1), date(2027, 3, 12)))), now=datetime(2027, 3, 2, tzinfo=UTC))
+    assert v["DUE;VALUE=DATE"] == "20270312" and v["DTSTART;VALUE=DATE"] == "20270301"
+    assert v["DESCRIPTION"].startswith("Ab: 01.03.2027\\nArt: Anmeldung\\n")
+
+
+def test_registration_without_an_end_is_due_at_its_start_ct7():
+    v = vtodo(phase_task(phase(when=TimePoint(datetime(2026, 11, 20, 8, 0, tzinfo=BERLIN)))))
+    assert v["DUE;TZID=Europe/Berlin"] == "20261120T080000" and not any(k.startswith("DTSTART") for k in v)
+
+
+def test_registration_task_caveat_hint_link_and_other_source_ct7():
+    caveat = phase(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR}),
+                   when=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN), ambiguous=True))
+    description = vtodo(phase_task(caveat))["DESCRIPTION"]
+    assert description.endswith("Art: Anmeldung\\nQuelle: Regel (unverbindlich)\\nVorbehalt: Stichtag unklar\\n"
+                                "Hinweis: Uhrzeit in der Zeitumstellung mehrdeutig")
+    link = "https://example.org/info"  # canonical under the link rule (test_ical)
+    web = phase(id="uni-web:WS2026-27:registration", source=Source.UNI_WEB, subsources=frozenset({Subsource.UNI_WEB}),
+                binding=True, url=link)
+    v = vtodo(phase_task(web), now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["URL"] == link and v["DESCRIPTION"].endswith(f"Quelle: Uni-Web\\nLink: {link}")
+
+
+@pytest.mark.parametrize("key, event", [
+    (GENERAL, phase(EventType.DEREGISTRATION)),
+    (GENERAL, phase(when=Unknown("irgendwann"))),
+    (KEY, phase()),
+    ("timetable-WS2026-27", phase()),
+], ids=["deregistration", "unknown", "course_store", "timetable"])
+def test_no_registration_task_ct7(key, event):
+    assert tasks.derive({key: (event,)}, names(), {}, frozenset()) == {}
+
+
+def test_registration_name_from_the_task_domain_apart_from_panda_tasks_ct7():
+    n = hashlib.sha256(f"upb-sync-tasks-v1\0{GENERAL}\0{PHASE_ID}".encode()).hexdigest()[:32]
+    assert tasks.task_name(GENERAL, PHASE_ID) == n
+    assert n not in {tasks.task_name(k, c) for k in (KEY, GENERAL) for c in (CMID, CMID + 1, 3516728)}
+    assert tasks.item(phase_task(), names(), SecretRegister(), NOW).name == n + ".ics"
+
+
+def test_registration_prefix_before_the_start_and_digest_ct7():
+    task = phase_task()
+    before = datetime(2026, 10, 1, 5, 59, tzinfo=UTC)  # 07:59 in Berlin
+    assert vtodo(task, now=before)["SUMMARY"] == "[ab 01.10.] LV-An- und -Abmeldung\\, Phase 2"
+    assert tasks.started({(GENERAL, PHASE_ID): task}, before) == []
+    assert tasks.started({(GENERAL, PHASE_ID): task}, datetime(2026, 10, 1, 6, 0, tzinfo=UTC)) == [
+        tasks.task_name(GENERAL, PHASE_ID)]
+
+
+def test_marked_registration_task_cancelled_never_completed_ct8():
+    v = vtodo(phase_task(marked=frozenset({(GENERAL, PHASE_ID)})), now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["STATUS"] == "CANCELLED" and v["DESCRIPTION"].startswith("CANCELED\\nAb: 01.10.2026 08:00\\nArt: Anmeldung")
+
+
+def test_registration_task_released_by_tombstone_or_without_task_ct8():
+    name = tasks.task_name(GENERAL, PHASE_ID) + ".ics"
+    removed = {GENERAL: {PHASE_ID: {"at": "2026-11-05T09:00:00Z", "activity": None, "type": "registration"}}}
+    assert tasks.released(removed, {GENERAL: ()}, set()) == {name}  # (1) the valid store no longer holds it
+    assert tasks.released(removed, {GENERAL: (phase(),)}, {(GENERAL, PHASE_ID)}) == set()  # back again
+    assert tasks.released(removed, {}, set()) == set()  # store missing or invalid
+    unknown = phase(when=Unknown("irgendwann"))
+    assert tasks.without_task({GENERAL: (unknown,)}, set()) == {name}  # (3) in the store, but no task
+    assert tasks.without_task({GENERAL: (phase(EventType.DEREGISTRATION),)}, set()) == {name}
+    assert tasks.without_task({GENERAL: (phase(),)}, {(GENERAL, PHASE_ID)}) == set()
+    assert tasks.without_task({KEY: (DUE,)}, set()) == set()  # PANDA tasks keep their own rules (CCI-R1)

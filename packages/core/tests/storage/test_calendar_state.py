@@ -70,7 +70,7 @@ def test_missing_is_none(storage):
     lambda d: d.update(last_round={"time": "2026-11-05T10:00:00Z"}),
     lambda d: d["tasks"].update(extra=1), lambda d: d["tasks"].update(calendar_sha256="x"),
     lambda d: d["tasks"]["items"].update({"x.ics": d["tasks"]["items"][NAME]}),
-    lambda d: d["tasks"]["items"][NAME].update(key="general-WS2026-27"), lambda d: d.update(tasks=[]),
+    lambda d: d["tasks"]["items"][NAME].update(key="timetable-WS2026-27"), lambda d: d.update(tasks=[]),
 ])
 def test_unknown_field_or_invalid_value_counts_as_missing(storage, change):
     payload = valid()
@@ -79,6 +79,14 @@ def test_unknown_field_or_invalid_value_counts_as_missing(storage, change):
     assert state.load_calendar_state(storage) is None
     with pytest.raises(ValueError):
         state.save_calendar_state(storage, payload)
+
+
+def test_task_of_a_general_store_is_valid_ct7(storage):
+    """CT7 (plan calendar-tweaks §4; D348): registration tasks belong to `general-<sem>`."""
+    payload = valid()
+    payload["tasks"]["items"][NAME]["key"] = "general-WS2026-27"
+    state.save_calendar_state(storage, payload)
+    assert state.load_calendar_state(storage) == payload
 
 
 def test_not_json_or_unreadable_counts_as_missing(storage):
