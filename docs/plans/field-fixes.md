@@ -140,7 +140,10 @@ Aussetzer von PANDA nicht den Rest des Laufs kostet.
 - Commits: 655cc62 und f4affa0 (Teil 1), acb927b und 5eb0e9b (A), 73f3f7f und 9d550fb (B), danach Wortliste und dieser
   Plan.
 - Entscheidungen: D370, D371, D372 und D373, alle provisorisch als Annahme des Root, nachträglich zu bestätigen.
-- Abnahme: siehe unten (volle Suite und Prüfskripte). Docker-Abnahme entfällt, weil Compose und Images unverändert
-  sind.
+- Abnahme: Volle Suite (`.venv/bin` im `PATH`, auf 9d550fb): 5366 passed (940 s). Auf 39795f9 erneut die
+  Doku- und Vertragstests (`test_rename_to_english`, `test_contract_docs`, `test_english_contracts`, `test_locations`,
+  `test_repository_layout`): 50 passed. Ebenfalls auf 39795f9 sauber bzw. ohne Befund: `rename_to_english.py check`
+  und `check-contracts` mit 0 Befunden, `generate_locations.py --check`, `uv lock --offline --check` und
+  `git diff --check`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind.
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: keine neuen; D370 bis D373 warten auf Bestätigung.
