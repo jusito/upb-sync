@@ -7,6 +7,8 @@ or a fixed form (plan operator-config §6.3).
 
 from enum import StrEnum
 
+import httpx
+
 
 class ErrorCode(StrEnum):
     # Run and call
@@ -166,6 +168,21 @@ BUILTIN_WARNINGS = frozenset({
     "Warning", "UserWarning", "DeprecationWarning", "PendingDeprecationWarning", "SyntaxWarning", "RuntimeWarning",
     "FutureWarning", "ImportWarning", "UnicodeWarning", "BytesWarning", "ResourceWarning", "EncodingWarning"})
 OTHER_EXCEPTION = "other:exception"
+_OWN = frozenset({"upb_sync", "upb_sync_core", "upb_sync_util", "upb_sync_encode_videos", "upb_sync_calendar_sync"})
+# Plan field-fixes-2 §1 (D411): a location in third-party code names the exception class, but only from this list,
+# by exact type; the name is fixed when this module loads (never from the raised object, never the message).
+_NAMED_EXCEPTIONS = {
+    **{t: t.__name__ for t in (
+        ValueError, TypeError, KeyError, IndexError, LookupError, AttributeError, RuntimeError, AssertionError,
+        NotImplementedError, RecursionError, OverflowError, ZeroDivisionError, OSError, UnicodeError,
+        UnicodeEncodeError, UnicodeDecodeError, StopIteration)},
+    **{t: t.__name__ for t in (
+        httpx.DecodingError, httpx.TooManyRedirects, httpx.InvalidURL, httpx.CookieConflict, httpx.StreamConsumed,
+        httpx.StreamClosed, httpx.ResponseNotRead, httpx.RequestNotRead, httpx.ConnectTimeout, httpx.ReadTimeout,
+        httpx.WriteTimeout, httpx.PoolTimeout, httpx.ConnectError, httpx.ReadError, httpx.WriteError,
+        httpx.CloseError, httpx.RemoteProtocolError, httpx.LocalProtocolError, httpx.ProxyError,
+        httpx.UnsupportedProtocol)},
+}
 
 
 def _segment(name) -> str | None:
@@ -197,10 +214,14 @@ def _innermost(exc):
 
 def channel_location(exc) -> str:
     """Hook channels (`excepthook`, `threading.excepthook`, `unraisablehook`): `<first segment>:exception` of the
-    innermost frame's module when that segment is known, else `other:exception`; never a module path or a function."""
+    innermost frame's module when that segment is known, else `other:exception`; never a module path or a function.
+    For a known third-party segment `<segment>:<class>` when the exact class is in `_NAMED_EXCEPTIONS` (D411)."""
     frame = _innermost(exc)
     segment = _segment(frame.f_globals.get("__name__")) if frame is not None else None
-    return f"{segment}:exception" if segment else OTHER_EXCEPTION
+    if segment is None:
+        return OTHER_EXCEPTION
+    named = _NAMED_EXCEPTIONS.get(type(exc)) if segment not in _OWN else None
+    return f"{segment}:{named or 'exception'}"
 
 
 def location_of(exc: BaseException) -> str:

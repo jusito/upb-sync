@@ -163,7 +163,7 @@ Abbruch über der Grenze (`open_encoding_boundary`); `variant_finding_and_encodi
 Die Kennungen enthalten keine Secretwerte oder Registrierungsherkunft. Grenzen und
 Schreibschutz bleiben unverändert; ohne Grundkennung bleibt die Ursache unbekannt.
 `net_head` beziehungsweise `net_body` nennen in `comparison` eine feste HTTPX-Kategorie,
-etwa `connect_error`, `read_error`, `remote_protocol_error` oder `read_timeout`;
+etwa `connect_error`, `read_error`, `remote_protocol_error`, `decoding_error` oder `read_timeout`;
 unbekannte Transportfehler werden `transport_error`. Diese zusätzlichen Diagnosezeilen
 zählen keine weiteren Requests. Fehlercodes und Exit-Codes bleiben erhalten; URLs,
 Quelltexte, Titel, Dateinamen und ursprüngliche Exceptiontexte werden nicht ausgegeben.
@@ -250,7 +250,8 @@ entfernt der Dienst in seinem eigenen Ordner. Ist der Ordner nicht beschreibbar 
 einmal `step=console_unavailable` auf stderr und läuft unverändert weiter. `initialize-storage` schreibt keine Datei.
 Von jedem Einstieg an schreiben Pythons Fehler-, Warn- und `logging`-Kanäle nur feste Zeilen (`internal_error`,
 `python_warning`, `library_log`) mit fester `location`: ein Paar `<modul>:<funktion>` des eigenen Quelltexts, sonst nur
-das bekannte erste Segment (`upb_sync_core:exception`, `httpx:log`, `builtins:UserWarning`) oder `other:exception`,
+das bekannte erste Segment (`upb_sync_core:exception`, `httpx:log`, `builtins:UserWarning`; bei fremdem Code mit
+der Ausnahmeklasse aus einer festen Liste, etwa `httpx:UnicodeEncodeError`, D411) oder `other:exception`,
 `other:log`, `other:warning` (D176). Rest: Was fremder Code roh auf stderr schreibt und Dockers eigene Ereignisse
 (Neustart, OOM-Kill) stehen nur in `docker compose logs`, nicht in der Konsolendatei.
 

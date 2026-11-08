@@ -114,6 +114,31 @@ def test_every_output_is_known_or_fixed_property():
         function = "".join(rng.choices(string.ascii_letters, k=8))
         exc = _raise_in({"__name__": name}) if function else None
         location = errors.location_of(exc)
-        assert location in KNOWN_LOCATIONS or location == "other:exception" or (
-            location.endswith(":exception") and location.split(":")[0] in errors.KNOWN_LOGGERS), (name, location)
+        segment, _, kind = location.partition(":")
+        assert location in KNOWN_LOCATIONS or location == "other:exception" or (segment in errors.KNOWN_LOGGERS and (
+            kind == "exception" or kind in errors._NAMED_EXCEPTIONS.values())), (name, location)  # D411
         assert "SYNTHETIC_EXCEPTION_SECRET" not in location
+
+
+# Plan field-fixes-2 §1 (D411): a location in third-party code names the exception class from a fixed list
+
+def test_third_party_location_names_a_listed_exception_class():
+    import httpx
+    with pytest.raises(UnicodeEncodeError) as caught:
+        httpx.Headers([("Content-Disposition", "inline; filename=\"Übung.pdf\"")])
+    assert errors.location_of(caught.value) == errors.channel_location(caught.value) == "httpx:UnicodeEncodeError"
+    with pytest.raises(httpx.DecodingError) as caught:
+        httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=b"no gzip").read()
+    assert errors.location_of(caught.value) == "httpx:DecodingError"
+
+
+def test_unlisted_or_derived_class_and_own_code_stay_fixed():
+    class SYNTHETIC_EXCEPTION_SECRET(ValueError):
+        pass
+    exec("def fail(t):\n    raise t()\n", scope := {"__name__": "httpx._models"})
+    for kind, expected in ((SYNTHETIC_EXCEPTION_SECRET, "httpx:exception"), (KeyError, "httpx:KeyError")):
+        with pytest.raises(kind) as caught:
+            scope["fail"](kind)
+        assert errors.channel_location(caught.value) == expected
+    exc = _raise_in({"__name__": "upb_sync_core.output.log"})
+    assert errors.channel_location(exc) == "upb_sync_core:exception"  # own code: a pair or the fixed form

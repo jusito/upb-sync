@@ -1963,5 +1963,6 @@ words = [
     "faculties", "shipped", "chooses", "deselected", "arrive", "transp", "bar", "evening", "cancels",
     "alarms", "valarm", "halfway", "reminder", "reminders", "compared", "ever", "our", "passing", "snoozed", "winter",
     "have", "instants", "receivers", "timed", "half", "dated", "bars", "agree", "derived",
-    "unreachable", "php", "resets", "flaky", "omits", "fixes"
+    "unreachable", "php", "resets", "flaky", "omits", "fixes",
+    "division", "consumed", "gzip", "compress", "party", "unlisted", "pdf"
 ]
