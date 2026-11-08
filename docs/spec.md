@@ -711,9 +711,11 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Ein Tombstone (D1) gibt alle drei frei. D3 gilt je Name: Was ein Termin des Bestands in dieser Runde nicht ergibt
     (Semester; der bisherige Einzelname einer Vorlesungszeit; ein Termin ohne Zeitpunkt), ist freigegeben. Ein Termin
     `semester` zählt nicht als `items_skipped`.
-  - **Übergang:** Mit dem Update ändern sich die Inhalte fast aller Termine (`TRANSP` ausdrücklich); jede Ressource
-    wird einmal mit `If-Match` neu geschrieben. Semester-Einträge und der bisherige Balken der Vorlesungszeit
-    werden nach D3 gelöscht.
+  - **Übergang (Review-Runde 1, CTS-R3):** Neu geschrieben wird nur, was sich im Vergleichsinhalt ändert: jeder
+    Termin als `time-point` (bisher ohne `TRANSP`) und jede Phase mit Uhrzeit, je einmal mit `If-Match`. Ganztägige
+    Termine außer Semester und Vorlesungszeit bleiben bytegleich (`TRANSP:TRANSPARENT` trugen sie schon) und ohne
+    Request. Semester-Einträge und der bisherige Balken der Vorlesungszeit werden nach D3 gelöscht, die Marker
+    angelegt.
 - **Anmeldephasen als Aufgaben (Nachtrag 2026-11-08, D343 entschieden, D348 provisorisch; gilt ab der Umsetzung des
   Plans calendar-tweaks):** Nutzer: „Anmeldephase ist Aufgabe, ja, Abmeldung nicht.“
   - Je Termin `type = registration` mit Zeitpunkt (`time.kind` ≠ `unknown`) in einem Bestand `general-<sem>` eine
@@ -762,8 +764,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     sich dadurch nicht.
   - Änderungen des Nutzers an Erinnerungen (Schlummern, Löschen, eigene) bleiben wie ein Häkchen, bis sich die Aufgabe
     bei uns ändert; dann überschreibt der PUT sie (D345, wie D314).
-  - Mit dem Update erhält jede offene Aufgabe Erinnerungen, ihr Inhalt ändert sich also einmal: ein Häkchen des
-    Nutzers an einer bei uns offenen Aufgabe wird dabei einmal überschrieben (D314).
+  - Mit dem Update erhält jede offene Aufgabe Erinnerungen, ihr Vergleichsinhalt ändert sich also einmal: ein Häkchen
+    des Nutzers an einer bei uns offenen Aufgabe wird dabei einmal überschrieben (D314). Erledigte und markierte
+    Aufgaben tragen keine Erinnerungen und bleiben ohne Request.
 
 ### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D293; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
 

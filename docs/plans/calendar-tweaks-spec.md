@@ -64,4 +64,17 @@ Abnahmekriterien der Spec-Phase:
   `tests/test_architecture.py`, `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`,
   `packages/core/tests/test_run.py`, `packages/core/tests/output/test_pilot_report.py` 221 passed. Nach der Übernahme
   von F-CT1–F-CT3 (D351) erneut: sauber, je 0 Befunde, dieselben Tests 221 passed.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - **Runde 1 (Codex, 2026-11-08, auf 42a4f1a):** Urteil freigabefähig; drei Befunde medium, alle eingearbeitet:
+    - CTS-R1: Plan §4.3 hatte die Folgen von ungültigem Bestand (D6) und ungültiger Tombstone-Datei (D7) vertauscht.
+      Jetzt wie D327: ungültiger Bestand → für ihn weder PUT noch DELETE; ungültige Tombstone-Datei → nur das Löschen
+      nach Tombstone entfällt. CT8 um den zweiten Fall erweitert.
+    - CTS-R2: CT11 erwartete nach S eine Erinnerung bei F, die §6.1 mit Beginn nicht vorsieht. Jetzt: nach S nur die
+      künftige H, nach H keine; ohne Beginn getrennt mit F − 24 h.
+    - CTS-R3: „jede Ressource einmal neu“ beim Übergang war falsch. Plan §3.3, R4, README-Hinweis, spec §5.5
+      „Übergang“ und „Erinnerungen“, D350 beschreiben jetzt nur den geänderten Vergleichsinhalt (Termine und Phasen
+      mit Uhrzeit, offene Aufgaben); CT6 prüft, dass ein unveränderter ganztägiger Termin sowie eine erledigte und eine
+      markierte Aufgabe keinen PUT erhalten.
+    Proben danach: `git diff --cached --check` sauber, `check` und `check-contracts` je 0 Befunde, dieselben Tests 221
+    passed.
+  - Weitere Runden: ausstehend.

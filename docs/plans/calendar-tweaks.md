@@ -82,9 +82,18 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
   Runde ergibt, freigegeben (Semester: alle drei; Vorlesungszeit: `n`; Termin ohne Zeitpunkt oder > 64 KiB: alle drei;
   sonst die zwei Marker-Namen). Ressourcen, die es nicht gibt, kosten nichts (Freigabe gilt nur für gelistete Namen).
 - **D2, D4, D8** unverändert; der Dienststand ordnet jedem Marker den Bestand `key` zu.
-- **Übergang:** Erste Runde nach dem Update: je Semester ein DELETE (Semester), je Vorlesungszeit ein DELETE (alter
-  Balken) und zwei PUT (Marker), alle übrigen Termine ein PUT mit `If-Match` (Inhalt geändert, B1). Keine Rückfrage;
-  KH4 (> 10 % Schreibfehler) gilt wie bisher.
+- **Übergang (Review-Runde 1, CTS-R3: nur geänderter Vergleichsinhalt):** Ein PUT folgt nur, wo sich der Vergleichsinhalt
+  (Body ohne `DTSTAMP`/`LAST-MODIFIED`, bei Aufgaben mit allen Erinnerungen der Regel, §6.3) ändert. Erste Runde nach
+  dem Update:
+  - PUT mit `If-Match`: jeder Termin als `time-point` (bisher ohne `TRANSP`, B1; Fristen verlieren zudem ein
+    `DTEND`) und jede Phase mit Uhrzeit (wird ganztägig);
+  - DELETE: je Semester-Termin seine Ressource, je Vorlesungszeit der alte Balken (D3); PUT mit `If-None-Match: *`:
+    zwei Marker je Vorlesungszeit, jede neue Anmeldeaufgabe;
+  - kein Request: ganztägige Termine (`date`) außer Semester und Vorlesungszeit; ihr Body bleibt bytegleich, weil
+    `TRANSP:TRANSPARENT` schon an derselben Stelle steht und keine Zeile hinzukommt (§3.1);
+  - Aufgaben: PUT nur für offene (`NEEDS-ACTION`), weil ihre Vergleichsfassung jetzt Erinnerungen hat; erledigte und
+    markierte bleiben ohne Request (keine Erinnerungen, §6.1);
+  - keine Rückfrage; KH4 (> 10 % Schreibfehler) gilt wie bisher.
 
 ## 4. Anmeldephasen als Aufgaben (D343, D348)
 
@@ -115,8 +124,10 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
 - (1) Tombstone `(key, id)` eines gültigen `general-<sem>`, der die ID nicht mehr hält → `t(key, id)` frei.
 - (2) Bestand fehlt und steht in `retired_stores` → D2 wie bisher über den Dienststand.
 - (3) Termin steht im gültigen Bestand, ergibt aber keine Aufgabe (`unknown`, anderer `type`) → `t(key, id)` frei.
-- Sonst bleibt die Aufgabe (D8, `tasks_orphaned`). Ein ungültiger Bestand oder eine ungültige Tombstone-Datei setzt nur
-  (1) bzw. alles für diesen Bestand aus (D6, D7).
+- Sonst bleibt die Aufgabe (D8, `tasks_orphaned`).
+- Ungültige Eingaben wie D327 (Review-Runde 1, CTS-R1): ein ungültiger Bestand (D6) → für seine Aufgaben weder PUT noch
+  DELETE, andere Bestände laufen weiter; eine ungültige Tombstone-Datei (D7) → nur Löschen nach Tombstone (1) entfällt,
+  (2), (3), Anlegen und Ändern laufen. Die Runde ist in beiden Fällen `incomplete`.
 
 ## 5. Fakultätsauswahl `SYNC_FACULTIES` (D342, D349, D351)
 
@@ -165,7 +176,8 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
   Eintrag, Vorlesungszeit als zwei Marker; Phasen als Ganztagsbalken mit Uhrzeit in der Beschreibung; Anmeldephasen als
   Aufgabe; Fristen als Zeitpunkt ohne Dauer; Erinnerungen in Aufgaben (Beginn, Halbzeit ab 2 Tagen Spanne, sonst 1 Tag
   vorher; nie in der Vergangenheit; eigene Änderungen an Erinnerungen bleiben bis zur nächsten Änderung bei uns);
-  Hinweis zum einmaligen Neuschreiben nach dem Update (Häkchen offener Aufgaben einmal überschrieben).
+  Hinweis zum einmaligen Neuschreiben nach dem Update (Termine mit Uhrzeit, Phasen mit Uhrzeit, offene Aufgaben; Häkchen
+  offener Aufgaben einmal überschrieben).
 
 ## 6. Erinnerungen (D345–D347)
 
@@ -227,12 +239,12 @@ DAV-Mock und Harness wie calendar-confirmation §8.
 | CT3 | Phasen (D343) | `test_ical.py` | `registration`/`deregistration` als `time-point` 08:00 Tag A – 23:59 Tag B → `DTSTART;VALUE=DATE:A`, `DTEND;VALUE=DATE:B+1`, `Zeitraum: … 08:00 – … 23:59` direkt nach `Art:`; ohne `end` → ein Tag, `Ab: …`; als `date` → ohne Zeile `Zeitraum`; Tagesgrenze in Berlin (UTC-Abend) richtig; T−2-Abmeldung → ein Tag |
 | CT4 | Semester, Marker (D341) | `test_ical.py`, `test_service.py` | `semester` → kein Item, `items_skipped` unverändert; `lecture-period` → zwei Items mit Namen `m(begin)`, `m(end)`, festen Titeln, `Zeitraum`, ein Tag je Marker; markiert → beide `CANCELLED` |
 | CT5 | Namen und D1/D3 (§3.3) | `test_reconcile.py`, `test_service.py` | Tombstone einer Vorlesungszeit → beide Marker gelöscht; alter Einzelname `n` einer Vorlesungszeit gelistet → DELETE (D3); Semester-Ressource gelistet → DELETE; Termin wird `unknown` → alle drei Namen frei; `m` ≠ `n` für alle IDs der Fixtures |
-| CT6 | Übergang | `test_service.py` | Kalender mit Bodies eines Builds vor dem Paket: erste Runde → PUT mit `If-Match` für jeden geänderten Termin, DELETE für Semester und alten Balken, PUT für Marker; zweite Runde → 0 Schreib-Requests |
+| CT6 | Übergang (§3.3) | `test_service.py` | Kalender und Aufgabenliste mit Bodies eines Builds vor dem Paket: erste Runde → PUT mit `If-Match` für jeden Termin als `time-point` und jede Phase mit Uhrzeit, DELETE für Semester und alten Balken, PUT für Marker und neue Anmeldeaufgaben, PUT für offene Aufgaben; **kein PUT** für einen unveränderten ganztägigen Termin (z. B. `lecture-free`) und für eine erledigte sowie eine markierte Aufgabe (Body bytegleich bis auf Stempel); zweite Runde → 0 Schreib-Requests |
 | CT7 | Anmeldeaufgaben bilden (D343, D348) | `services/calendar-sync/tests/test_tasks.py` | `registration` in `general-<sem>` → Aufgabe mit Tabelle §4.2 je Eigenschaft; `deregistration` → keine; `unknown` → keine; `registration` in `course-<id>` → keine; Name `t(key, id)` verschieden von jedem PANDA-Aufgabennamen der Fixtures; nie `COMPLETED`; Präfix vor dem Beginn und Digest wie CC23 |
-| CT8 | Anmeldeaufgaben löschen (§4.3) | `test_tasks.py`, `test_service.py` | Tombstone der Regel-ID → DELETE; `retired_stores` → DELETE; Termin `unknown` → DELETE (D3); Bestand ungültig → nichts; Termin fehlt ohne Tombstone → bleibt, `tasks_orphaned`; markiert (`event:`, `semester:`) → `CANCELLED`, keine Erinnerungen |
+| CT8 | Anmeldeaufgaben löschen (§4.3) | `test_tasks.py`, `test_service.py` | Tombstone der Regel-ID → DELETE; `retired_stores` → DELETE; Termin `unknown` → DELETE (D3); Bestand ungültig → für ihn weder PUT noch DELETE, andere Bestände normal, `incomplete` (D6); Tombstone-Datei ungültig → kein DELETE nach Tombstone, aber DELETE nach `retired_stores` und D3 sowie PUT neuer Aufgaben laufen, `incomplete` (D7); Termin fehlt ohne Tombstone → bleibt, `tasks_orphaned`; markiert (`event:`, `semester:`) → `CANCELLED`, keine Erinnerungen |
 | CT9 | Erinnerungen (D345, D347) | `test_tasks.py` | Tabelle §6.1: Beginn und Halbzeit bei Spanne ≥ 2 Tagen; nur Beginn bei kürzerer Spanne; ohne Beginn F − 24 h; `date` → 08:00 Berlin (Sommer- und Winterzeit, UTC richtig); Beginn ohne `DTSTART` (anderer Werttyp) zählt; erledigt, markiert → keine; `VEVENT` → nie `VALARM` (Suche über alle CT1–CT4-Bodies) |
 | CT10 | Form (D346) | `test_tasks.py` | genau `ACTION:DISPLAY`, `TRIGGER;VALUE=DATE-TIME:<…Z>`, `DESCRIPTION` = Titel ohne Präfix; kein `AUDIO`, `EMAIL`, `REPEAT`, `DURATION`, `UID` im `VALARM`; Faltung, Escaping, CRLF; aufsteigend; gleiche Zeitpunkte einmal |
-| CT11 | Vergangenheit (D347 (5)) | `test_tasks.py`, `test_service.py` | `now` nach S → nur H und F-Erinnerungen im Body; `sha256` gleich für `now` vor und nach S (bei gleichem Präfix); Uhr über H gestellt → Digest gleich, 0 Requests über drei Takte; danach Fälligkeit geändert → genau ein PUT ohne verstrichene Erinnerungen |
+| CT11 | Vergangenheit (D347 (5)) | `test_tasks.py`, `test_service.py` | mit Beginn (Spanne ≥ 2 Tage): `now` vor S → S und H; `now` nach S, vor H → nur H; `now` nach H → kein `VALARM`; ohne Beginn: `now` vor F − 24 h → genau F − 24 h, danach → kein `VALARM`; `sha256` gleich für `now` vor und nach S und nach H (bei gleichem Präfix); Uhr über H gestellt → Digest gleich, 0 Requests über drei Takte; danach Fälligkeit geändert → genau ein PUT ohne verstrichene Erinnerungen |
 | CT12 | Häkchen und Erinnerungen des Nutzers (D345) | `test_reconcile.py`, `test_service.py` | Nutzer ändert eine Erinnerung (fremder ETag, gleiches eigenes `sha`) → 0 Requests; unsere Änderung → PUT mit `If-Match`, Erinnerungen nach Regel |
 | CT13 | Fakultätsauswahl im Sync (D342, D349, D351) | `services/sync/tests/sources/test_uni_web_source.py`, `services/sync/tests/deadlines/` | `non-kw` → keine `faculty-kw`-Regel im Bestand, `pruefung-phase-1` da; `kw` → `faculty-kw`-Regeln und `lv-phase-1`/`-2` (Feld `faculties`), `pruefung-phase-1-kw` mit Beginn aus `pruefung-phase-1`, `pruefung-phase-1` fehlt; `non-kw,kw` und `kw,non-kw` → alle; Wechsel `non-kw,kw` → `non-kw` in einem Gesamtlauf → Regeltermine entfernt, Tombstones vorhanden; in einem Pilot → nichts gelöscht; Regeldatei: `faculties` leer, mit Wiederholung, unbekanntem Wert oder als Text → `rules_invalid`; ohne Feld Zuordnung nach `scope`; ausgelieferte Regeldatei gültig, `lv-phase-1`/`-2` mit beiden |
 | CT14 | Variable (D342, D349) | `packages/core/tests/test_env_checks.py`, `services/util/tests/test_validate_env.py`, `services/sync/tests/test_start_sync.py`, `services/sync/tests/test_cli.py`, `tests/test_template_env.py`, `tests/test_compose_contract.py`, `tests/test_env_values_never_written.py` | gültig: leer, `non-kw`, `kw`, `non-kw,kw`, `kw,non-kw`; ungültig: `KW`, `kw,kw`, `kw, non-kw`, `wiwi`, `,kw`, Steuerzeichen → Name ohne Wert in der Ausgabe, Exit 4 im Sync vor Requests; Compose nur Sync und `validate-env` mit `${SYNC_FACULTIES:-non-kw}`; Vorlage `# SYNC_FACULTIES=non-kw` mit Erklärung; Wert nie in Logs oder `state/` |
@@ -286,7 +298,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 | R1 | Ein Programm ignoriert `TRANSP` bei Ganztagsterminen oder zeigt sie immer als belegt (aCalendar+ nicht geprüft) | `TRANSP` ausdrücklich in jedem `VEVENT`; Live-Prüfung L-CT1 |
 | R2 | Programme unterstützen `VALARM` in `VTODO` verschieden: Android-Kalenderprovider über DAVx5 kennt für Termine meist nur „Minuten vor Beginn“; Aufgaben gehen über DAVx5 an eine Aufgaben-App (jtx Board, tasks.org, OpenTasks) mit eigener Unterstützung; aCalendar+ nicht geprüft | absolute Zeitpunkte (D346) sind die einfachste Form; Live-Prüfung L-CT2; fällt sie schlecht aus, Option B von D346 |
 | R3 | Einwegsync: vom Nutzer geänderte Erinnerungen und Häkchen werden bei unserer nächsten Änderung überschrieben | entschieden (D345, D314); README nennt es |
-| R4 | Mit dem Update ändert sich jede Ressource einmal: ein PUT je Termin, Häkchen offener Aufgaben einmal überschrieben | einmalig; README-Hinweis; KH4 begrenzt Fehlerkaskaden |
+| R4 | Mit dem Update ändert sich der Vergleichsinhalt vieler Ressourcen einmal (§3.3): jeder Termin mit Uhrzeit, jede Phase mit Uhrzeit, jede offene Aufgabe; Häkchen offener Aufgaben werden dabei einmal überschrieben | einmalig; ganztägige Termine, erledigte und markierte Aufgaben bleiben ohne Request (CT6); README-Hinweis; KH4 begrenzt Fehlerkaskaden |
 | R5 | Ein Programm meldet beim ersten Abruf verpasste Erinnerungen nach | Erinnerungen in der Vergangenheit werden nie gesendet (D347 (5)) |
 | R6 | Zeitpunkt ohne Dauer: manche Programme zeigen ihn als 0-Minuten-Termin oder ohne Uhrzeitbalken | so entschieden (D344); Aufgabe trägt die Fälligkeit zusätzlich |
 | R7 | Eine allgemeine Regel, die auch für KW gilt, fehlt bei `kw` allein, wenn ihr das Feld `faculties` fehlt (B3) | D351: `lv-phase-1`/`-2` mit beiden; bei der Prüfung der Regeldatei je Semester `faculties` mitprüfen (README) |
