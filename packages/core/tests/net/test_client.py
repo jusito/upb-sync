@@ -151,6 +151,29 @@ def test_empty_cookie_value_deletes_without_abort(net):
     assert net.context.aborted is None
 
 
+
+def test_php_deletion_placeholder_is_no_secret_d371(net):
+    """Field run 2026-11-08: Moodle deletes `MOODLEID1_` at every login with PHP's placeholder value `deleted`
+    (`lib/sessionlib.php` set_moodle_cookie, `setcookie(…, '', time() - HOURSECS)`). Registered as a secret, it filtered
+    every `step=deleted` line of the deletion phase and every text with that word."""
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={
+        "Set-Cookie": "MOODLEID1_=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; path=/"})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert not net.register.contains("deleted")
+    net.log.event(step="deleted", source="panda", ids=[61860], comparison="course", count=3)
+    assert net.log_lines()[-1]["step"] == "deleted"
+
+
+@pytest.mark.parametrize("cookie", ["MOODLEID1_=deleted; path=/", "flag=geheimwert; Max-Age=0; path=/"])
+def test_other_cookie_values_stay_secrets_d371(net, cookie):
+    """Only the placeholder of a deleting cookie is exempt; the same word as a live value, or another value of a
+    deleting cookie, stays a secret."""
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": cookie})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert net.register.contains(cookie.split(";")[0].split("=")[1])
+
 @pytest.mark.parametrize("location", ["/mod/quiz/attempt.php?attempt=5&cmid=109", "/mod/quiz/view.php?id=109",
                                       "/course/view.php?id=1", "/login/index.php"])
 def test_p12_redirect_is_never_followed(net, location):

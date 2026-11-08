@@ -92,6 +92,29 @@ def test_secret_in_line_is_filtered(tmp_path, register, stderr):
     assert json.loads(content)["error"] == ErrorCode.SECRET_FILTERED
 
 
+
+@pytest.mark.parametrize("field,value", [("step", "deleted"), ("comparison", "course"), ("ids", [61860])])
+def test_filtered_line_names_the_matching_field_d372(tmp_path, register, stderr, field, value):
+    """Field run 2026-11-08: eight `secret_filtered` lines without any hint; the line names the field whose value the
+    register matched (a fixed field name, never the value), so the operator can tell which line was dropped."""
+    register.remember("deleted" if field == "step" else "course" if field == "comparison" else "61860")
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="deleted" if field != "step" else value, source="panda", ids=[61860] if field == "ids" else [1],
+              comparison="course", count=3)
+    log.close()
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert line["error"] == ErrorCode.SECRET_FILTERED and line["comparison"] == field
+    assert set(line) == {"time", "run", "level", "error", "comparison"}
+
+
+def test_filtered_line_omits_a_field_name_the_register_matches_d372(tmp_path, register, stderr):
+    register.remember("step")
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="step_x")
+    log.close()
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert line["error"] == ErrorCode.SECRET_FILTERED and "comparison" not in line
+
 def test_library_logging_is_tamed(tmp_path, register, stderr):
     secret = secrets.token_hex(10)
     register.remember(secret)
