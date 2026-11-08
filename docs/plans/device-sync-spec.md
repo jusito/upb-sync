@@ -61,7 +61,7 @@ Abnahmekriterien der Spec-Phase:
   Plan §2 (B1–B11); Notiz `.local/agents/research/syncthing-device-sync.md`.
 - **Ergebnis:** spec §5.7 (neu), Nachträge in §1, §2 (Garantien 1 und 3), §5.2, §6 (Vorlage, `validate-env`), §6.1
   (Layout), §8 (E23), §9 (O28); Plan [device-sync](device-sync.md) mit DS1–DS11, Docker-Abnahme A0–A14,
-  Live-Checks L-DS1–L-DS5 (Stand nach Review-Runde 1); D390–D399; F-DS1–F-DS4.
+  Live-Checks L-DS1–L-DS5 (Stand nach Review-Runde 1); D390–D400; F-DS1–F-DS4.
 - **Abweichungen vom Auftrag (Drafter):**
   - Image: ein dünnes eigenes Image auf dem gepinnten offiziellen Image (nur `COPY` der Skripte und der
     `.stignore`-Vorlage) statt des offiziellen Images mit Skripten als Compose-Configs. Grund: Datei-Configs sind
@@ -71,12 +71,28 @@ Abnahmekriterien der Spec-Phase:
     `tests/test_template_env.py` verlangt Gleichheit von Vorlage, Compose und `env_checks.DEFAULTS`; ein
     README-Abschnitt zu einem Dienst, den es noch nicht gibt, wäre falsch. Wortlaut im Plan §12.
   - Neue Grenze gefunden: Das GUI-Passwort in der `.env` erweitert die Ausnahme in AGENTS.md (D57) um ein drittes
-    Secret. Deshalb F-DS4 an den Nutzer; Ausweichweg in D396.
-- **Entscheidungen:** D390 (Syncthing, eigener Dienst, IDs in der `.env`, automatische Konfiguration) und D399
-  (Abnahme mit zwei Instanzen) entschieden (Nutzer 2026-11-08); D391–D398 provisorisch; Geräte-IDs keine Secrets
+    Secret. Deshalb F-DS4 an den Nutzer; entschieden mit D400 (Passwort je Start im `tmpfs`, keine Änderung an
+    AGENTS.md).
+- **Nutzerentscheidung F-DS4 (2026-11-08, über den Root, wörtlich):** zuerst „Generiere für syncthing einfach ein pw
+  und pack es in eine Datei, die im compose.yml konfiguriert ist als env.“, am selben Tag ersetzt durch „Lass die
+  syncthing Datei doch einfach in einem Volume, oder im nicht persistenten Teil und wird neu generiert bei neuem
+  container. Ist doch egal.“ Umgesetzt als D400 (nicht persistente Variante):
+  - `start_syncthing.sh` erzeugt bei jedem Start ein neues Passwort (32 Zeichen aus `/dev/urandom`) und setzt es über
+    stdin, bevor eine Instanz startet.
+  - Ablage in `/run/syncthing/gui-password` auf einem `tmpfs` (0600, Dienstnutzer); Lesen mit
+    `docker compose exec syncthing cat /run/syncthing/gui-password`.
+  - Es gibt keine Variable, keine Hostdatei, kein `env_file` und keinen Eintrag in der `.env`. `validate-env` prüft
+    nichts dazu, und AGENTS.md ändert sich nicht.
+  - Eine Zwischenfassung mit erzeugter Hostdatei über `env_file` wurde nicht committet.
+  - Geändert: spec §2 (Garantie 3), §5.7, §6; D396 neu gefasst; Plan §1, §3.2, §5.2, §6 (Schritte 2–4), §8 (A13,
+    A14), §10 (DS2, DS3, DS4, DS6), §11 (Schritt 0 P9, Schritt 1), §12, §13 (R15), §15.
+- **F-DS1 bis F-DS3:** Empfehlungen übernommen, provisorisch, empfohlen, Nutzer gefragt 2026-11-08, keine
+  Gegenstimme (D394, D398).
+- **Entscheidungen:** D390 (Syncthing, eigener Dienst, IDs in der `.env`, automatische Konfiguration), D399 (Abnahme
+  mit zwei Instanzen) und D400 (GUI-Passwort je Start) entschieden (Nutzer 2026-11-08); D391–D398 provisorisch; Geräte-IDs keine Secrets
   (D394) provisorisch.
 - **Fragen an den Nutzer:** F-DS1 (Port 22000, anderer Host), F-DS2 (globale Discovery und Relays), F-DS3 (entfernte
-  Geräte löschen), F-DS4 (GUI-Passwort in der `.env`). Lesart von „1. Die Antwort ist "Ja!"“ (D390) prüft der Root.
+  Geräte löschen): Empfehlungen übernommen, keine Gegenstimme; F-DS4 entschieden (D400). Lesart von „1. Die Antwort ist "Ja!"“ (D390) prüft der Root.
 - **Proben (Drafter, 2026-11-08, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde (zuvor ein Befund „alter Vertragsname“ im Plan §5.3,
   behoben); `tests/test_contract_docs.py`, `tests/test_english_contracts.py`, `tests/test_repository_layout.py`,

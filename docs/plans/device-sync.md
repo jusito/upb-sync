@@ -1,7 +1,7 @@
 # Plan device-sync: Gerätesync mit Syncthing
 
 Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71 · Spec-Paket: [device-sync-spec](device-sync-spec.md)
-· Grundlage: [decisions.md](../decisions.md) D390 und D399 (Nutzer, entschieden 2026-11-08), D391–D398 (provisorisch);
+· Grundlage: [decisions.md](../decisions.md) D390, D399 und D400 (Nutzer, entschieden 2026-11-08), D391–D398 (provisorisch);
 D114, D116, D120, D132, D159, D173, D175, D281; [spec.md](../spec.md) §5.7 und die dort genannten Stellen in §1, §2,
 §5.2, §6, §6.1, §8 (E23), §9 (O28) · Code `main` 97c2e47.
 
@@ -21,8 +21,8 @@ via docker.“
 2. Er liest `data/` nur. Einzige Schreibstelle sind `.stfolder` und `.stignore` beim ersten Einrichten (D393).
 3. Er konfiguriert Ordner und Geräte bei jedem Start selbst; auf dem Server ist kein GUI-Schritt nötig. Daten fließen
    erst nach vollständigem Abgleich und wirksamen Ignorierregeln (D393, D395).
-4. Die GUI ist nur auf `127.0.0.1` erreichbar und durch ein Passwort aus der `.env` geschützt; das Passwort erscheint
-   in keiner Ausgabe (D396).
+4. Die GUI ist nur auf `127.0.0.1` erreichbar und durch ein bei jedem Start neu erzeugtes Passwort geschützt, das
+   nur im `tmpfs` des Containers liegt und in keiner Ausgabe erscheint (D396, D400).
 5. Ohne Profil ändert sich nichts.
 6. Docker-Abnahme mit zwei Syncthing-Instanzen, ohne Netz außerhalb des Testnetzes (D399).
 
@@ -134,8 +134,9 @@ services:
     user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
     entrypoint: [start_syncthing.sh]
     environment:
-      SYNCTHING_GUI_PASSWORD: "${SYNCTHING_GUI_PASSWORD:-}"
       SYNCTHING_DEVICES: "${SYNCTHING_DEVICES:-}"
+    tmpfs:   # GUI-Passwort je Start (D400); nicht persistent, nur der Dienstnutzer
+      - /run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700
     ports:
       - {target: 8384, published: "8384", host_ip: 127.0.0.1, protocol: tcp}
       - {target: 22000, published: "22000", protocol: tcp}
@@ -165,6 +166,9 @@ Hinweise für die Umsetzung:
   `validate-env` erhält sie nicht. Die Tests in B9 bekommen dafür eine Ausnahme nur für diese zwei Namen und nur in
   `syncthing-init` (DS4).
 - Containerpfade: `/var/syncthing` ist Ausnahme (D392); Test RL13 erhält sie nur für das Volume `syncthing`.
+- `tmpfs` `/run/syncthing` (D400): Docker übergibt `uid`, `gid` und `mode` als Mount-Optionen an `tmpfs`; Probe P9
+  bestätigt das mit `read_only: true`. Geht es nicht, dann `mode=1777` für den Ordner; die Datei bleibt 0600 und
+  gehört dem Dienstnutzer.
 - Override-Vorlage `docs/examples/compose.override.yaml`: `syncthing-init` und `syncthing` erhalten denselben
   Hostbind für `data/` (in `syncthing` mit `read_only: true`).
 
@@ -241,10 +245,23 @@ geht auch `mkdir` auf dem Host. Probe P6 bestätigt den Befehl.
 - `env_checks.syncthing_devices_list(env)` liefert die geprüften Paare `(name|None, id)` für Tests; das Skript parst
   selbst (sh), die volle Prüfung liegt in `validate-env`.
 
-### 5.2 `SYNCTHING_GUI_PASSWORD` (`env_checks.syncthing_gui_password`)
+### 5.2 GUI-Passwort je Start (D396, D400)
 
-Leer gültig; sonst `_secret_rule` wie `IMT_PASS` (keine Steuerzeichen, mindestens `MIN_LENGTH` Bytes). In
-`validate_env.SECRETS` (Register). `DEFAULTS` erhält beide Namen mit `""`.
+Nutzer (2026-11-08): „Lass die syncthing Datei doch einfach in einem Volume, oder im nicht persistenten Teil und wird
+neu generiert bei neuem container. Ist doch egal.“ (ersetzt die erste Antwort zu F-DS4, D400)
+
+- Keine Variable, keine Hostdatei, kein `env_file`, kein Eintrag in der `.env`; `env_checks`, `validate-env` und
+  `template.env` kennen kein GUI-Passwort.
+- `start_syncthing.sh` (Schritt 3 in §6) erzeugt bei jedem Start einen neuen Wert: `pw=$(tr -dc 'A-Za-z0-9'
+  </dev/urandom | head -c 32)`. Er prüft, dass genau 32 Zeichen ankamen, sonst Exit 1. `pw` ist eine nicht
+  exportierte Shellvariable.
+- Setzen: `printf '%s\n' "$pw" | syncthing generate --no-port-probing --gui-user=upb-sync --gui-password=-`
+  (`printf` ist eingebaut, kein Argument eines neuen Prozesses), vor jeder Syncthing-Instanz.
+- Ablegen: `umask 077`; Temp-Datei `/run/syncthing/.gui-password.<pid>` schreiben, dann `mv` auf
+  `/run/syncthing/gui-password` (atomar, 0600, Eigentümer der Dienstnutzer). Danach `unset pw`.
+- Lesen durch den Operator: `docker compose exec syncthing cat /run/syncthing/gui-password` (läuft als Dienstnutzer).
+- Lebensdauer: Der `tmpfs` beginnt mit jedem Containerstart leer (neu erstellt oder neu gestartet). Jeder Start setzt
+  einen neuen Wert, der vorige gilt nicht mehr. In `config.xml` steht nur der bcrypt-Hash.
 
 ### 5.3 Abgleich: `configure_syncthing.sh`
 
@@ -279,11 +296,10 @@ steht dann nie in einem Argument (Vermerk im Abschluss).
 Jede Syncthing-Instanz dieses Dienstes startet nur über dieses Skript (Einstieg nach §3.2). Kein `set -x`.
 
 1. Argumente: keine (sonst Exit 4).
-2. `SYNCTHING_GUI_PASSWORD` leer → Zeile `[syncthing] ERROR SYNCTHING_GUI_PASSWORD: must not be empty`, Exit 4.
-3. `.stignore` wirksam (§4.2), sonst Exit 4.
-4. Passwort: `printf '%s\n' "$SYNCTHING_GUI_PASSWORD" | syncthing generate --no-port-probing --gui-user=upb-sync
-   --gui-password=-` (`printf` ist eingebaut, kein Argument eines neuen Prozesses). Exit ≠ 0 → Zeile
-   `[syncthing] ERROR generate failed`, Exit 1. Danach `unset SYNCTHING_GUI_PASSWORD`.
+2. `.stignore` wirksam (§4.2), sonst Exit 4.
+3. Neues Passwort nach §5.2 erzeugen und über stdin mit `syncthing generate` setzen.
+4. Passwort nach §5.2 in `/run/syncthing/gui-password` ablegen, `unset pw`. Jeder Fehler in 3 oder 4 → Zeile
+   `[syncthing] ERROR gui password failed` (ohne Wert), Exit 1, keine Instanz gestartet.
 5. Vorläufige Instanz: `syncthing serve --paused --no-restart --no-upgrade --no-browser
    --gui-address=127.0.0.1:8384 &`; `trap` für TERM und INT beendet sie (`kill -TERM`, `wait`) und endet mit 143
    bzw. 130. Warten auf `/rest/noauth/health` höchstens 60 s, sonst Fehler.
@@ -301,10 +317,10 @@ Jede Syncthing-Instanz dieses Dienstes startet nur über dieses Skript (Einstieg
 |---|---|---|---|
 | vor der Freigabe | 5, 6 oder ein `paused set false` eines Geräts in 7 | Ordner pausiert, nichts wurde gesendet | Instanz beenden, Exit 4 bzw. 1 |
 | während der Freigabe | `paused set false` des Ordners meldet einen Fehler | unbestimmt: Syncthing kann die Änderung übernommen haben | Instanz beenden, Exit 1; wurde sie übernommen, gilt die Zeile darunter |
-| nach der Freigabe | 8 (`operations shutdown` scheitert, oder die Instanz endet nicht in 10 s) oder 9 (`exec` scheitert) | Ordner frei, Geräte genau nach der in 6 abgeglichenen Liste, `.stignore` in 3 geprüft | Instanz beenden (TERM, nach 10 s KILL), Exit 1, kein `exec`, kein weiterer Start im selben Lauf |
+| nach der Freigabe | 8 (`operations shutdown` scheitert, oder die Instanz endet nicht in 10 s) oder 9 (`exec` scheitert) | Ordner frei, Geräte genau nach der in 6 abgeglichenen Liste, `.stignore` in 2 geprüft | Instanz beenden (TERM, nach 10 s KILL), Exit 1, kein `exec`, kein weiterer Start im selben Lauf |
 
 Nach einer erfolgreichen Freigabe darf die vorläufige Instanz bis zu ihrem Ende Daten senden, aber nur an die
-Geräte, die Schritt 6 abgeglichen hat, und nur mit der in Schritt 3 geprüften `.stignore`. Das gilt auch, wenn
+Geräte, die Schritt 6 abgeglichen hat, und nur mit der in Schritt 2 geprüften `.stignore`. Das gilt auch, wenn
 Schritt 8 scheitert. Eine zweite Instanz neben ihr startet nie: `exec` folgt nur auf ein bestätigtes Ende der
 vorläufigen Instanz (`wait` mit Exit-Code). Zusätzlich hält Syncthing selbst eine Sperre auf das Home-Verzeichnis
 (`flock` auf die Sperrdatei in `syncthingMain`, `cmd/syncthing/main.go`; ein zweiter `serve` endet mit Fehler).
@@ -321,7 +337,7 @@ vorläufigen Instanz (`wait` mit Exit-Code). Zusätzlich hält Syncthing selbst 
 | `docker compose stop`/`down` | SIGTERM an den Hauptprozess (Schritt 9) bzw. an das Skript (Trap) | Ende ohne Freigabe einer neuen Konfiguration |
 
 Damit gilt: Daten fließen nur aus einer Instanz, deren Start die Schritte 1–6 vollständig bestanden hat. Sie gehen
-nur an die in Schritt 6 abgeglichenen Geräte, mit der in Schritt 3 geprüften `.stignore`.
+nur an die in Schritt 6 abgeglichenen Geräte, mit der in Schritt 2 geprüften `.stignore`.
 
 **Logs (D397):** nur stdout/stderr; Syncthing selbst loggt auf stdout (`STLOGFILE` Standard `-`). Die Skripte geben
 nur feste Zeilen, Geräte-IDs und Zähler aus.
@@ -364,7 +380,7 @@ die fremde Datei `data/WS2026-27/<kurs>/notiz.txt` an.
 
 **Produktionskonfiguration (DSS-R4):** statisch, ohne Start. `docker compose config` ohne Profil am Commit gegen
 dieselbe Ausgabe an `pkg/device-sync/start` (synthetische `.env`): alle Dienste, Volumes und Netze gleich; einzige
-Abweichung sind die zwei neuen Umgebungsvariablen von `validate-env`.
+Abweichung ist die neue Umgebungsvariable `SYNCTHING_DEVICES` von `validate-env`.
 
 | Nr. | Prüfung | bestanden, wenn |
 |---|---|---|
@@ -381,8 +397,8 @@ Abweichung sind die zwei neuen Umgebungsvariablen von `validate-env`.
 | A10 | Fehler vor und während des Abgleichs (DSS-R2) | Ausgang: B gepaart und abgeglichen. (a) vor dem Entfernen: Liste ohne B, aber mit der eigenen ID von A → Exit 4 vor jeder Änderung, `Restarting`; neue Datei `x2` in `data/` erreicht B in 2 min nicht, und `config.xml` im Volume zeigt den Ordner pausiert (ein Hilfscontainer liest nur dieses Attribut); (b) während des Entfernens: Liste ohne B; der Harness beendet das Skript per `docker exec … kill -KILL <pid des Skripts>` nach der Zeile `server device ID` mit Verzögerungen 0, 0,2, 0,5, 1 und 2 s; nach jedem Abbruch startet Docker selbst neu (`RestartCount` steigt), und `x3` erreicht B nie; am Ende ist B entfernt (wie A9) |
 | A11 | Automatische Neustarts | B in der Liste: (a) `docker exec … kill -KILL <pid von syncthing serve>` → Container endet, Docker startet neu, Zeilen zeigen erneut pausierten Start, Abgleich und `released`; neue Datei `y1` kommt danach bei B an; (b) „Restart“ über die CLI von A (`operations restart`) → derselbe Weg; (c) zwischen zwei solchen Neustarts B aus der Liste entfernt (`.env` geändert, nur `docker compose restart`, ohne Neuerstellen) → Umgebung unverändert, B bleibt geteilt; mit `up -d` (neu erstellt) entfernt, `y2` nie bei B |
 | A12 | Marker-Schutz | Override tauscht `data` von `syncthing` gegen ein leeres Wegwerf-Volume, `up -d` → Ordnerfehler „marker missing“ bzw. `.stignore`-Fehler (Exit 4); B behält alle Dateien (keine Löschung übertragen) |
-| A13 | Secrets | Passwort mit `$$`, `\"`, `#`, Leerzeichen und Umlaut (synthetisch): GUI-Anmeldung per `curl -u` aus einem Hilfscontainer im Netz-Namensraum von A gelingt (200), mit falschem 401; der Klartext steht in keiner Ausgabe von `docker compose logs` (alle Dienste), in keiner Datei der Volumes `syncthing`, `data`, `logs` und nicht in `/proc/<pid>/environ` von `syncthing serve` (nur bytegleich verglichen, nie ausgegeben); `config.xml` enthält einen bcrypt-Hash |
-| A14 | `validate-env` | `SYNCTHING_DEVICES` mit falschem Prüfzeichen bzw. `SYNCTHING_GUI_PASSWORD` mit Steuerzeichen → Exit 4, Zeile mit dem Namen, Wert nicht in Ausgabe und `logs/`; leeres Passwort mit Profil → `syncthing` `Restarting` mit der festen Zeile, `syncthing-init` und `validate-env` Exit 0 |
+| A13 | GUI-Passwort (D400) | `docker compose exec syncthing cat /run/syncthing/gui-password` liefert 32 Zeichen `[A-Za-z0-9]` (nur Länge und Zeichenklasse ausgegeben); GUI-Anmeldung per `curl -u` aus einem Hilfscontainer im Netz-Namensraum von A gelingt (200), mit falschem 401; Datei 0600, Eigentümer `SYNC_UID`, Ordner 0700 auf `tmpfs` (`/proc/mounts`); als anderer Nutzer (`exec -u 4242`) nicht lesbar; `docker compose restart syncthing` → neuer Wert, der alte ergibt 401; der Wert steht in keiner Ausgabe von `docker compose logs` (alle Dienste), in keiner Datei der Volumes `syncthing`, `data`, `logs`, nicht im Image, nicht in `docker inspect` (Environment, Argumente) und nicht in `/proc/<pid>/environ` oder `/proc/<pid>/cmdline` eines Prozesses im Container (nur bytegleich verglichen, nie ausgegeben); `config.xml` enthält einen bcrypt-Hash |
+| A14 | `validate-env` | `SYNCTHING_DEVICES` mit falschem Prüfzeichen → Exit 4, Zeile mit dem Namen, Wert nicht in Ausgabe und `logs/`; `syncthing-init` und `syncthing` starten dann nicht; `docker compose config` (nur im Harness): kein Dienst hat `SYNCTHING_GUI_PASSWORD` oder `env_file` |
 
 Bestanden, wenn alle Punkte grün sind. Was ein Punkt nicht zeigen kann (etwa A1 die tatsächliche Erreichbarkeit von
 `127.0.0.1:8384` auf dem Host, weil der Devcontainer nicht im Host-Netz läuft), steht im Abschluss und geht in die
@@ -403,23 +419,27 @@ Live-Checks.
 | ID | Pflicht | Datei | Fälle |
 |---|---|---|---|
 | DS1 | Grammatik `SYNCTHING_DEVICES` (D394) | `packages/core/tests/test_env_checks.py` | leer gültig; 1 und 20 Einträge gültig, 21 ungültig; `name=ID` und nur `ID`; Kleinbuchstaben, ohne `-`, 9 Gruppen, Zeichen `0`/`1`/`8`, falsches Prüfzeichen (je Block) ungültig; Leerzeichen, leerer Eintrag (`,,`, Komma am Ende), doppelte ID, doppelter Name, Name mit Leerzeichen oder 33 Zeichen ungültig; Regeltext enthält keinen Wert; IDs aus Probe P1 |
-| DS2 | `SYNCTHING_GUI_PASSWORD` (D396) | `test_env_checks.py`, `services/util/tests/test_validate_env.py` | leer gültig; Steuerzeichen, zu kurz ungültig; gültiges Passwort ins Register (eine Zeile mit dem Wert wird `secret_filtered`); Fehlerzeile nennt nur den Namen; `CHECKS` und `DEFAULTS` enthalten beide Namen |
-| DS3 | Vorlage (D173, D391) | `tests/test_template_env.py` | `# COMPOSE_PROFILES=`, `# SYNCTHING_DEVICES=`, `# SYNCTHING_GUI_PASSWORD=""` je genau einmal mit Erklärung; `COMPOSE_PROFILES` als einzige nicht interpolierte Variable erlaubt (Selbsttest: eine zweite solche Variable ist ein Befund); Standards = Compose = `DEFAULTS` |
-| DS4 | Compose (D391, D392, D396, D398) | `tests/test_compose_contract.py` | Root-`include` um `services/syncthing/compose.yaml`; genau zwei Dienste, nur mit Profil `device-sync`; Image `upb-sync-syncthing:local`, `pull_policy: build`, Build wie die übrigen; Sicherheitswerte je Dienst ausgeschrieben; **`entrypoint` gesetzt und kein `command`** (`syncthing-init` `[/bin/entrypoint.sh, initialize_syncthing.sh]`, `syncthing` `[start_syncthing.sh]`, DSS-R1); `syncthing-init`: `user 0:0`, `network_mode: none`, `cap_add` genau `CHOWN`, `SETUID`, `SETGID`, `data` beschreibbar, `environment` genau `PUID`/`PGID` aus `SYNC_UID`/`SYNC_GID`; `syncthing`: `data` mit `read_only: true`, Volume `syncthing` unter `/var/syncthing`, kein `logs`/`state`, Ports genau wie §7, Netz `syncthing`, `environment` genau `SYNCTHING_GUI_PASSWORD`, `SYNCTHING_DEVICES`, `restart: unless-stopped`; `validate-env` prüft beide neuen Variablen mit demselben Ausdruck; kein `IMT_*`/`DAV_*` in Syncthing-Diensten; kein anderer Dienst erhält `SYNCTHING_*`; Override-Vorlage bindet `data` in beide (in `syncthing` `read_only`) |
+| DS2 | Kein GUI-Passwort in der Konfiguration (D400) | `tests/test_compose_contract.py`, `tests/test_template_env.py`, `packages/core/tests/test_env_checks.py` | `SYNCTHING_GUI_PASSWORD` kommt in keiner Compose-Datei, nicht in `template.env`, nicht in `env_checks` (`CHECKS`, `DEFAULTS`) und nicht in `validate_env.SECRETS` vor; kein Dienst hat `env_file` |
+| DS3 | Vorlage (D173, D391) | `tests/test_template_env.py` | `# COMPOSE_PROFILES=` und `# SYNCTHING_DEVICES=` je genau einmal mit Erklärung; `COMPOSE_PROFILES` als einzige nicht interpolierte Variable erlaubt (Selbsttest: eine zweite solche Variable ist ein Befund); Standards = Compose = `DEFAULTS` |
+| DS4 | Compose (D391, D392, D396, D398) | `tests/test_compose_contract.py` | Root-`include` um `services/syncthing/compose.yaml`; genau zwei Dienste, nur mit Profil `device-sync`; Image `upb-sync-syncthing:local`, `pull_policy: build`, Build wie die übrigen; Sicherheitswerte je Dienst ausgeschrieben; **`entrypoint` gesetzt und kein `command`** (`syncthing-init` `[/bin/entrypoint.sh, initialize_syncthing.sh]`, `syncthing` `[start_syncthing.sh]`, DSS-R1); `syncthing-init`: `user 0:0`, `network_mode: none`, `cap_add` genau `CHOWN`, `SETUID`, `SETGID`, `data` beschreibbar, `environment` genau `PUID`/`PGID` aus `SYNC_UID`/`SYNC_GID`; `syncthing`: `data` mit `read_only: true`, Volume `syncthing` unter `/var/syncthing`, kein `logs`/`state`, Ports genau wie §7, Netz `syncthing`, `environment` genau `SYNCTHING_DEVICES`, `tmpfs` genau `/run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700` (D400), `restart: unless-stopped`; `validate-env` prüft `SYNCTHING_DEVICES` mit demselben Ausdruck; kein `IMT_*`/`DAV_*` in Syncthing-Diensten; kein anderer Dienst erhält `SYNCTHING_*`; Override-Vorlage bindet `data` in beide (in `syncthing` `read_only`) |
 | DS5 | Layout und Dockerfile (D391) | `tests/test_repository_layout.py`, `tests/test_build_contract.py` | `services/syncthing` mit `Dockerfile`, `Dockerfile.dockerignore`, `compose.yaml`, ohne `pyproject.toml` (einzige Ausnahme); `FROM syncthing/syncthing:2.1.7@sha256:<64 hex> AS runtime` (Tag und Digest, nie ohne Digest); `ENTRYPOINT ["start_syncthing.sh"]` und `CMD []` (DSS-R1); kein `RUN`, kein `USER`; `.dockerignore` lässt nur `scripts/` und `config/` des Dienstes zu |
-| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: Passwort nur auf stdin von `generate`, nie in Argumenten, nicht in der Umgebung von `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; leeres Passwort, Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2, DSS-R6), je Zeitpunkt nach §6: (a) vor der Freigabe (Abgleich, `paused set false` eines Geräts): kein `paused set false` für den Ordner; (b) beim `paused set false` des Ordners; (c) nach der Freigabe (`operations shutdown` scheitert; Instanz endet nicht in 10 s, Stub ignoriert TERM): TERM und danach KILL an die vorläufige Instanz. In allen drei Fällen: vorläufige Instanz beendet, kein zweites `serve`, kein `exec`, Exit ≠ 0. In jedem Lauf (mit und ohne Fehler) steht der `paused set false` des Ordners nach dem letzten ändernden Aufruf des Abgleichs und nach der `.stignore`-Prüfung, und er betrifft nur Geräte der Liste**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; Ausgabe enthält das Passwort nie |
+| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: **GUI-Passwort (D400):** 32 Zeichen `[A-Za-z0-9]`, nur auf stdin von `generate`, nie in Argumenten oder der Umgebung eines Aufrufs; `generate` vor dem ersten `serve` (also vor jeder Freigabe); zwei Starts ergeben verschiedene Werte; `/run/syncthing/gui-password` (im Test über die Pfadzeile, siehe unten) enthält genau den an `generate` gegebenen Wert, Modus 0600, Eigentümer der aufrufende Nutzer, keine Temp-Datei übrig; `/dev/urandom` liefert zu wenig, `generate` scheitert oder Ablage scheitert → Exit 1 ohne `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2, DSS-R6), je Zeitpunkt nach §6: (a) vor der Freigabe (Abgleich, `paused set false` eines Geräts): kein `paused set false` für den Ordner; (b) beim `paused set false` des Ordners; (c) nach der Freigabe (`operations shutdown` scheitert; Instanz endet nicht in 10 s, Stub ignoriert TERM): TERM und danach KILL an die vorläufige Instanz. In allen drei Fällen: vorläufige Instanz beendet, kein zweites `serve`, kein `exec`, Exit ≠ 0. In jedem Lauf (mit und ohne Fehler) steht der `paused set false` des Ordners nach dem letzten ändernden Aufruf des Abgleichs und nach der `.stignore`-Prüfung, und er betrifft nur Geräte der Liste**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; stdout und stderr enthalten das Passwort in keinem Fall |
 | DS7 | `initialize_syncthing.sh` (D393) | `test_syncthing_scripts.py` | ohne `config.xml`: `.stfolder` und `.stignore` angelegt, `.stignore` bytegleich mit der Vorlage; vorhandene `.stignore` bytegleich; vorhandener `.stfolder` (auch als Datei) bleibt; mit `config.xml`: `data/` unverändert (Baum, Inhalte, `mtime`); `data/` fremder Eigentümer → Exit 4; Argument → Exit 4 |
 | DS8 | `configure_syncthing.sh` (D394, D395) | `test_syncthing_scripts.py` | Stub mit Zustand für die bestätigten CLI-Befehle: leerer Start → Ordner pausiert angelegt, `sendonly` usw., Geräte und Freigaben genau nach Liste, Optionen; Löschen vor Anlegen; zweiter Lauf ohne Änderung → keine ändernden Aufrufe; entferntes Gerät → gelöscht; Name geändert → gesetzt; eigene ID → Exit 4 ohne ändernden Aufruf; kein Aufruf ändert `paused` außer beim Anlegen; `STGUIADDRESS` bei keinem CLI-Aufruf gesetzt; CLI-Fehler → Exit 1; Ausgabe nur feste Zeilen, IDs und Zähler |
 | DS9 | `.stignore`-Prüfung (D393, DSS-R3) | `test_syncthing_scripts.py` | bestanden: Vorlage; Vorlage mit CRLF; Kommentare und Leerzeilen davor; eigene Regeln, `!.tmp-x` und `#include x` dahinter. Blockiert (Exit 4, feste Zeile, Datei bytegleich, kein `serve`): fehlt, Symlink, Ordner, leer, nur Kommentare, andere erste Regel, `!.tmp-x` davor, `#include x` davor, ` (?d).tmp-*` mit Leerzeichen, `(?d).tmp-*x`, BOM am Anfang |
 | DS10 | Ablage bleibt fremd (D281, D393) | `services/sync/tests/test_deletion_run.py`, `packages/core/tests/storage/test_storage.py` | `data/.stfolder/` und `data/.stignore` auf oberster Ebene bleiben nach Löschlauf (auch Semester außerhalb des Fensters) und Aufräumen der Temp-Dateien bytegleich |
 | DS11 | Skriptstil | `tests/test_syncthing_scripts.py` | `sh -n` je Skript; Modus 0755 im Repository; `#!/bin/sh`, `set -eu`; kein `set -x`; kein `curl`/`wget` außer in der REST-Ausweichlösung (§5.3) |
 
+Feste Pfade (`/srv/upb-sync/data`, `/var/syncthing`, `/run/syncthing`, `/usr/local/share/upb-sync/stignore`) stehen
+je Skript in einer Zeile am Anfang. Die Tests DS6–DS9 laufen mit Kopien der Skripte, in denen nur diese Zeilen auf
+temporäre Ordner zeigen. Im Produktcode gibt es dafür keinen Schalter.
+
 ## 11. Schritte (Test zuerst; je Schritt ein Conventional Commit)
 
 | Nr. | Inhalt | Prüfung |
 |---|---|---|
-| 0 | Probe am gepinnten Image mit den Compose-Dateien dieses Plans in einem Wegwerfprojekt (kein Produktcode; Ergebnis in den Abschluss): P1 drei Geräte-IDs per `syncthing generate` in Wegwerf-Volumes; P2 CLI-Befehle aus §5.3 gegen eine laufende Wegwerf-Instanz (mit `env -u STGUIADDRESS`), auch `device-id` und `paused set`; P3 Ordner `sendonly` auf schreibgeschütztem Mount mit `.stfolder` bleibt `idle`, `read_only: true` ohne `tmpfs` (sonst `tmpfs: /tmp` und Vermerk); P4 `.stfolder` als leerer Ordner genügt; P5 **genau die Compose-Kombination aus §3.2** (Image-`ENTRYPOINT`/`CMD`, `entrypoint:` je Dienst): `syncthing-init` übereignet nur die Volume-Wurzel und läuft als Dienstnutzer, `syncthing` startet `start_syncthing.sh` (Prozessbaum), kein `/bin/syncthing` mit Skript als Argument; P6 Marker-Befehl aus §4.3; P7 `serve --paused`: kein Gerät verbindet sich, kein Index wird gesendet, bis die Freigabe erfolgt (B mit gültiger Freigabe als Gegenstelle); P8 `--no-restart`: Absturz (KILL) und `operations restart` beenden den Container, Docker startet neu | Befehle und Ergebnisse im Abschluss; keine Abweichung von §3–§7 oder Abweichung mit Begründung |
-| 1 | `feat(util): check the Syncthing variables` (DS1, DS2, DS3 ohne Compose-Teil): `env_checks`, `validate_env.SECRETS`, `services/util/compose.yaml` (`validate-env` erhält beide), `template.env` (Wortlaut §12) | `uv run pytest packages/core/tests/test_env_checks.py services/util/tests tests/test_template_env.py tests/test_compose_contract.py -q` grün |
+| 0 | Probe am gepinnten Image mit den Compose-Dateien dieses Plans in einem Wegwerfprojekt (kein Produktcode; Ergebnis in den Abschluss): P1 drei Geräte-IDs per `syncthing generate` in Wegwerf-Volumes; P2 CLI-Befehle aus §5.3 gegen eine laufende Wegwerf-Instanz (mit `env -u STGUIADDRESS`), auch `device-id` und `paused set`; P3 Ordner `sendonly` auf schreibgeschütztem Mount mit `.stfolder` bleibt `idle`, `read_only: true` ohne `tmpfs` (sonst `tmpfs: /tmp` und Vermerk); P4 `.stfolder` als leerer Ordner genügt; P5 **genau die Compose-Kombination aus §3.2** (Image-`ENTRYPOINT`/`CMD`, `entrypoint:` je Dienst): `syncthing-init` übereignet nur die Volume-Wurzel und läuft als Dienstnutzer, `syncthing` startet `start_syncthing.sh` (Prozessbaum), kein `/bin/syncthing` mit Skript als Argument; P6 Marker-Befehl aus §4.3; P7 `serve --paused`: kein Gerät verbindet sich, kein Index wird gesendet, bis die Freigabe erfolgt (B mit gültiger Freigabe als Gegenstelle); P8 `--no-restart`: Absturz (KILL) und `operations restart` beenden den Container, Docker startet neu; P9 `tmpfs` `/run/syncthing` mit `uid`, `gid`, `mode=0700` unter `read_only: true` gehört dem Dienstnutzer und ist nach `docker compose restart` leer; `tr`, `head` und `/dev/urandom` im Image (busybox) liefern 32 Zeichen | Befehle und Ergebnisse im Abschluss; keine Abweichung von §3–§7 oder Abweichung mit Begründung |
+| 1 | `feat(util): check the Syncthing device list` (DS1, DS2, DS3 ohne Compose-Teil): `env_checks` (`SYNCTHING_DEVICES`), `services/util/compose.yaml` (`validate-env` erhält `SYNCTHING_DEVICES`), `template.env` (Wortlaut §12) | `uv run pytest packages/core/tests/test_env_checks.py services/util/tests tests/test_template_env.py tests/test_compose_contract.py -q` grün |
 | 2 | `feat(syncthing): add the device sync service` (DS4–DS9, DS11): `services/syncthing/*`, Root-`compose.yaml`, Override-Vorlage, Tests | `uv run pytest tests -q` grün; `docker compose config --quiet` mit und ohne Profil (synthetische `.env`) |
 | 3 | `test(sync): keep Syncthing markers at the storage root` (DS10) | Test grün ohne Produktänderung (sonst Befund an den Root) |
 | 4 | `docs: describe the device sync` (README-Abschnitt §12, Hinweis bei „Lesbare Ablage“ und Syncthing-Absätzen; spec §5.7 an Proben angleichen) | `git diff --check`; `check-contracts` 0; Doku-Tests grün |
@@ -431,21 +451,21 @@ Live-Checks.
 `template.env`, nach dem Kalenderblock:
 
 ```
-# Optional: Gerätesync mit Syncthing (spec §5.7). Zum Einschalten COMPOSE_PROFILES=device-sync einkommentieren,
-# SYNCTHING_GUI_PASSWORD und SYNCTHING_DEVICES setzen. Leer = Gerätesync aus. Wirkt nach docker compose up -d.
+# Optional: Gerätesync mit Syncthing (spec §5.7). Zum Einschalten COMPOSE_PROFILES=device-sync einkommentieren und
+# SYNCTHING_DEVICES setzen. Leer = Gerätesync aus. Wirkt nach docker compose up -d. Das GUI-Passwort erzeugt der
+# Dienst bei jedem Start selbst: docker compose exec syncthing cat /run/syncthing/gui-password
 # COMPOSE_PROFILES=
-# Passwort der Syncthing-GUI (Nutzer upb-sync, nur http://127.0.0.1:8384 auf dem Server). Syntax wie IMT_PASS:
-# Doublequotes, jedes Dollarzeichen als $$.
-# SYNCTHING_GUI_PASSWORD=""
 # Geräte, mit denen data/ geteilt wird: Geräte-ID oder name=Geräte-ID, kommagetrennt ohne Leerzeichen, höchstens 20,
 # z. B. laptop=AAAAAAA-…,phone=BBBBBBB-…. Nicht aufgeführte Geräte entfernt der Server beim nächsten Start.
 # SYNCTHING_DEVICES=
 ```
 
-README, neuer Abschnitt „Gerätesync (Syncthing)“: Einschalten (drei Zeilen der `.env`, `docker compose up -d`; eine
+README, neuer Abschnitt „Gerätesync (Syncthing)“: Einschalten (zwei Zeilen der `.env`, `docker compose up -d`; eine
 Änderung der `.env` wirkt erst mit `up -d`, nicht mit `restart`); Server-ID (`docker compose logs syncthing` oder
 `docker compose exec syncthing syncthing device-id`); auf jedem Gerät Server hinzufügen, Freigabe `UPB Sync` als
-Receive Only mit Papierkorb-Versionierung annehmen bzw. „Auto Accept“; Geräte entfernen; GUI per SSH-Tunnel; was der
+Receive Only mit Papierkorb-Versionierung annehmen bzw. „Auto Accept“; Geräte entfernen; GUI per SSH-Tunnel mit
+Nutzer `upb-sync` und dem Passwort aus `docker compose exec syncthing cat /run/syncthing/gui-password` (jeder Start
+des Containers setzt ein neues, ein altes Browser-Login gilt dann nicht mehr); was der
 Abgleich bei jedem Start zurücksetzt und dass jeder Start pausiert beginnt (D395); Ports, Hostport ändern, feste
 Adresse; Marker und `.stignore` (einmalig angelegt, erste Regel muss `(?d).tmp-*` bleiben, sonst startet der Dienst
 nicht; nicht in der GUI änderbar, weil `data/` nur lesend eingebunden ist; nach einer Änderung im Hostverzeichnis
@@ -474,6 +494,7 @@ neuen Abschnitt.
 | R12 | Image-Entrypoint ändert sein Verhalten als root | P5; Digest gepinnt; nur `syncthing-init` nutzt ihn |
 | R13 | Andere Dienste erreichen die GUI | eigenes Netz; GUI mit Passwort; API-Schlüssel nur im Volume |
 | R14 | Zwei Syncthing-Starts je Containerstart verlängern den Start | nur Sekunden; Option B in D395 als Ausweg |
+| R15 | Das GUI-Passwort ändert sich bei jedem Containerstart; ein gespeichertes Browser-Passwort passt dann nicht | vom Nutzer so gewählt (D400); README nennt den Befehl zum Auslesen |
 
 ## 14. Definition of Done
 
@@ -487,9 +508,11 @@ neuen Abschnitt.
 ## 15. Annahmen und offene Fragen
 
 - Provisorisch: D391–D398 (Annahmen des Root bzw. des Drafters); Geräte-IDs sind keine Secrets (D394).
-- F-DS1 Port 22000 und anderer Host, F-DS2 Discovery und Relays, F-DS3 Löschen entfernter Geräte, F-DS4
-  `SYNCTHING_GUI_PASSWORD` in der `.env` (Erweiterung der Ausnahme in AGENTS.md, D57) ([decisions.md](../decisions.md)
-  Offene Fragen). Ohne Zustimmung zu F-DS4 entfällt die Variable (Ausweichweg in D396); Schritt 1 wartet darauf.
+- F-DS1 (Port 22000, Override bei Konflikt), F-DS2 (Discovery und Relays an) und F-DS3 (entfernte Geräte löschen):
+  Empfehlungen übernommen, provisorisch, empfohlen, Nutzer gefragt 2026-11-08, keine Gegenstimme
+  ([decisions.md](../decisions.md) Offene Fragen, D394, D398).
+- F-DS4 entschieden (Nutzer 2026-11-08): neues GUI-Passwort je Start im `tmpfs` des Containers (D400); keine
+  Änderung an AGENTS.md.
 - Lesart von „1. Die Antwort ist "Ja!"“ als Zustimmung zu Syncthing (D390), vom Root gegen seine Frage zu prüfen.
 
 ## Abschluss
