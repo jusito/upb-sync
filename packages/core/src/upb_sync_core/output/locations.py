@@ -943,6 +943,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.output.log:_guard_thread_excepthook',
     'upb_sync_core.output.log:_guard_unraisablehook',
     'upb_sync_core.output.log:_integer',
+    'upb_sync_core.output.log:_matching_field',
     'upb_sync_core.output.log:_now',
     'upb_sync_core.output.log:_number',
     'upb_sync_core.output.log:_root_only',

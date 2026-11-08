@@ -32,6 +32,7 @@ _METHODS = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
 _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RULES if r.final_destination}
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 _REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
+_DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") with an expiry in the past
 
 
 class PolicyRejected(Exception):
@@ -198,15 +199,17 @@ class PolicyClient:
             name, sep, val = pair.strip().partition("=")
             if not sep or not name:
                 continue
-            try:
-                self._register.remember(val)
-            except SecretTooShort:
-                return False
-            new_items.append((name, val, attribute))
-        for name, val, attribute in new_items:
+            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            # D371: PHP's placeholder of a deleting cookie (Moodle drops `MOODLEID1_` at every login) is no secret
+            if not (deleted and val == _DELETION_PLACEHOLDER):
+                try:
+                    self._register.remember(val)
+                except SecretTooShort:
+                    return False
+            new_items.append((name, val, attribute, deleted))
+        for name, val, attribute, deleted in new_items:
             if rules.is_y_host(host):
                 continue  # Policy §1.8: Y hosts get no cookies, so do not store any either
-            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
             jar = self._cookies.setdefault(host, {})
             if deleted or not val:
                 jar.pop(name, None)

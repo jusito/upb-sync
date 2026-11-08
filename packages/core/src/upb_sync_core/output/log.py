@@ -162,7 +162,10 @@ class Log:
         text = json.dumps({k: line[k] for k in ORDER if k in line}, ensure_ascii=False)
         compact = self._compact(line)
         if self._register.contains_structure(line) or self._register.contains(text) or self._register.contains(compact):
+            field = self._matching_field(line)
             line = {**head, "level": "error", "error": ErrorCode.SECRET_FILTERED.value}
+            if field is not None:
+                line["comparison"] = field
             text = json.dumps(line, ensure_ascii=False)
             compact = self._compact(line)
         with self._lock:
@@ -173,6 +176,20 @@ class Log:
             self._stderr.flush()
             if self._mirror:
                 console.mirror(compact)
+
+    def _matching_field(self, line: dict) -> str | None:
+        """D372: the name of the first field whose value alone the register matches; a field name is fixed code text,
+        never a value. None when only the combination of fields matches or the register matches the name itself."""
+        for name in ORDER:
+            if name not in line:
+                continue
+            single = {name: line[name]}
+            if ((self._register.contains_structure(single)
+                 or self._register.contains(json.dumps(single, ensure_ascii=False))
+                 or self._register.contains(self._compact(single)))
+                    and not self._register.contains(name)):
+                return name
+        return None
 
     @staticmethod
     def _compact(line: dict) -> str:
