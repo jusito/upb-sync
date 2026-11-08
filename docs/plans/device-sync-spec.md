@@ -144,7 +144,8 @@ Abnahmekriterien der Spec-Phase:
       Abgleich“, D395, Runde-1-Eintrag zu DSS-R2 oben.
     Proben danach (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0
     Befunde, dieselben Tests 222 passed.
-  - **Runde 3:** Ergebnis und Befunde liegen dem Drafter nicht vor; der Root trägt sie nach.
+  - **Runde 3 (Codex, 2026-11-08, auf 6427b43, Baum bb6f216):** Urteil freigabefähig; keine neuen Befunde. DSS-R6
+    gelöst, DSS-R1 bis DSS-R5 bleiben gelöst (Angaben des Root).
   - **Runde 4 (Codex, 2026-11-08, auf cf144ba):** Urteil freigabefähig; zwei Befunde medium, eingearbeitet:
     - DSS-R7: Der Ausweichweg `mode=1777` für `/run/syncthing`, falls Probe P9 scheitert, widersprach spec §5.7, DS4
       und A13 (Ordner 0700, im Besitz des Dienstnutzers). Der Ausweichweg ist gestrichen. Scheitert P9, stoppt die
