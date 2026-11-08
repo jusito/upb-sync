@@ -1,8 +1,8 @@
 # Plan calendar-tweaks-spec: Spec-Phase Belegt und frei, Phasen, Anmeldeaufgaben, Fakultätsauswahl, Erinnerungen
 
 Status: Spec-Phase 2026-11-08, Freigabe nach D71 · Umsetzung: [calendar-tweaks](calendar-tweaks.md) · Grundlage:
-[decisions.md](../decisions.md) D340–D345 (Nutzer, entschieden 2026-11-08), D346–D350 (provisorisch — Annahme des
-Root, nachträglich zu bestätigen); Code `main` f9eff6d.
+[decisions.md](../decisions.md) D340–D345 (Nutzer, entschieden 2026-11-08), D346–D351 (provisorisch; die Antworten zu
+F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08); Code `main` f9eff6d.
 
 ## Auftrag
 
@@ -47,18 +47,21 @@ Abnahmekriterien der Spec-Phase:
   §3.8.2.7, §3.8.6.3 (rfc-editor.org, 2026-11-08). Befunde im Plan §2 (B1–B10).
 - **Ergebnis:** spec §3.1 (Fakultätsauswahl), §5.5 (Nachträge „Darstellung je Art“, „Anmeldephasen als Aufgaben“,
   „Erinnerungen in der Aufgabenliste“ mit Optionen), §6 (`SYNC_FACULTIES`, Vorlage, `validate-env`); Plan
-  [calendar-tweaks](calendar-tweaks.md) mit CT1–CT16; D340–D350; F-CT1–F-CT3.
+  [calendar-tweaks](calendar-tweaks.md) mit CT1–CT16; D340–D351; F-CT1–F-CT3.
 - **Abweichung vom Auftrag (Drafter):** `template.env` und README sind in dieser Phase nicht geändert. Grund:
   `tests/test_template_env.py` verlangt, dass jede Variable der Vorlage auch in Compose und `env_checks.DEFAULTS`
   steht; eine Vorlagenzeile ohne Code macht den Doku-Test rot, und ein README-Absatz zu einer Variable, die noch
   nicht wirkt, wäre falsch. Der Wortlaut beider steht im Plan §5.2 und kommt in Schritt 1 zusammen mit Compose und
   `env_checks`.
-- **Entscheidungen:** D340–D345 entschieden (Nutzer 2026-11-08); D346–D350 provisorisch.
+- **Entscheidungen:** D340–D345 entschieden (Nutzer 2026-11-08); D346–D351 provisorisch.
 - **Fragen an den Nutzer:** F-CT1 (KW allein verliert die allgemeinen LV-Phasen), F-CT2 (Prüfung nur mit Datum frei),
-  F-CT3 (Halbzeit ab 2 Tagen, 08:00 für Daten), je mit Empfehlung in decisions.md.
+  F-CT3 (Halbzeit ab 2 Tagen, 08:00 für Daten). Auf Anweisung des Root (2026-11-08) mit der Empfehlung übernommen,
+  provisorisch, empfohlen, Nutzer gefragt 2026-11-08: F-CT1 Option B als D351 (optionales Feld `faculties` je Regel, `lv-phase-1`/`-2` für
+  beide), F-CT2 frei (D350), F-CT3 ja (D347). Die Abweichung zu `template.env` und README hat der Root angenommen.
 - **Proben (Drafter, 2026-11-08, auf dem gestagten Entwurf):** `git diff --cached --check` sauber;
   `rename_to_english.py check` und `check-contracts` je 0 Befunde; `tests/test_contract_docs.py`,
   `tests/test_english_contracts.py`, `tests/test_repository_layout.py`, `tests/test_template_env.py`,
   `tests/test_architecture.py`, `tests/test_compose_contract.py`, `tests/test_rename_to_english.py`,
-  `packages/core/tests/test_run.py`, `packages/core/tests/output/test_pilot_report.py` 221 passed.
+  `packages/core/tests/test_run.py`, `packages/core/tests/output/test_pilot_report.py` 221 passed. Nach der Übernahme
+  von F-CT1–F-CT3 (D351) erneut: sauber, je 0 Befunde, dieselben Tests 221 passed.
 - **Review-Runden:** ausstehend.

@@ -2,7 +2,7 @@
 
 Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71 · Spec-Paket:
 [calendar-tweaks-spec](calendar-tweaks-spec.md) · Grundlage: [decisions.md](../decisions.md) D340–D345 (Nutzer,
-entschieden 2026-11-08), D346–D350 (provisorisch — Annahme des Root, nachträglich zu bestätigen); D104, D313, D314,
+entschieden 2026-11-08), D346–D351 (provisorisch; die Antworten zu F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08); D104, D313, D314,
 D316, D319, D322, D327; [spec.md](../spec.md) §3.1, §5.5 (Nachträge „Darstellung je Art“, „Anmeldephasen als
 Aufgaben“, „Erinnerungen in der Aufgabenliste“), §6 · setzt das Paket [calendar-confirmation](calendar-confirmation.md)
 voraus (auf `main`, f9eff6d).
@@ -21,7 +21,8 @@ Voschläge?“
 2. Semester ohne Eintrag; Vorlesungszeit als zwei ganztägige Marker (D341).
 3. An- und Abmeldephasen als freier Ganztagsbalken; Anmeldephasen zusätzlich als Aufgabe (D343, D348).
 4. Fristtermine als freier Zeitpunkt ohne Dauer; Aufgabe und Termin bleiben beide (D344).
-5. Fakultätsauswahl `SYNC_FACULTIES` für die Fristen-Regeln (D342, D349).
+5. Fakultätsauswahl `SYNC_FACULTIES` für die Fristen-Regeln, mit optionalem Feld `faculties` je Regel (D342, D349,
+   D351).
 6. Erinnerungen (`VALARM`) nur in Aufgaben: Beginn, Halbzeit, ohne Beginn 1 Tag vorher (D345–D347).
 
 **Nicht Teil:** Änderungen an `events.json` (Schema, Zeiten), an request-policy §2.7 (kein neuer Request, K4 lässt
@@ -34,7 +35,7 @@ Terminen; `AUDIO`, `EMAIL`, RFC 9074.
 |---|---|---|
 | B1 | `ical.body` setzt `TRANSP:TRANSPARENT` nur für `Date`; ein `TimePoint` hat kein `TRANSP` und gilt nach RFC 5545 §3.8.2.7 als `OPAQUE` | Regelphasen mit `times` (z. B. `lv-phase-1` 08:00–23:59 über vier Wochen) erscheinen als wochenlang belegter Block; Uni-Web-Termine (immer `Date`) waren schon frei. Ursache der Beobachtung „beschäftigt“ |
 | B2 | `uni_web.py` `_rule_events`: `RuleResult` mit `time_start` → `TimePoint(begin+time_start, finish+time_end)`, sonst `Date(begin, finish)` | Phasen kommen je nach Beleg als Zeitpunkt oder als Datum; die Darstellung muss beide abdecken. `times` gibt es nur für `WS`/`SS` (LV-Phasen) bzw. nur für `WS2026-27` (Prüfungsphasen) |
-| B3 | `deadline-rules.yaml`: `pruefung-phase-1` (`general`) und `pruefung-phase-1-kw` (`faculty-kw`, Beginn = Beginn von `pruefung-phase-1`), `lv-abmeldung` und `lv-abmeldung-kw`; `lv-phase-1`/`-2` sind `registration` und haben kein KW-Gegenstück; `pruefung-phase-2` ist `teaching-units` | Ursache „Prüfungsanmeldung Phase 1 und KW Phase 1“; Filter nach Berechnung, damit `pruefung-phase-1-kw` seinen Bezug behält; F-CT1 |
+| B3 | `deadline-rules.yaml`: `pruefung-phase-1` (`general`) und `pruefung-phase-1-kw` (`faculty-kw`, Beginn = Beginn von `pruefung-phase-1`), `lv-abmeldung` und `lv-abmeldung-kw`; `lv-phase-1`/`-2` sind `registration` und haben kein KW-Gegenstück; `pruefung-phase-2` ist `teaching-units` | Ursache „Prüfungsanmeldung Phase 1 und KW Phase 1“; Filter nach Berechnung, damit `pruefung-phase-1-kw` seinen Bezug behält; `lv-phase-1`/`-2` gelten für beide (D351) |
 | B4 | Uni-Web liefert je Semester `semester`, `lecture-period`, `lecture-free` (Weihnachten) als `Date`, Bestand `general-<sem>` | Semestergrenzen bleiben im Bestand (Bezug der Regeln, `semester_of`), nur der Kalender lässt sie weg |
 | B5 | `service._desired` erzeugt je Termin genau ein Item, `unrepresentable` = `item_name(key, id)` bei `None`; `reconcile.tombstone_names` berechnet einen Namen je Tombstone | Für zwei Marker und D3 je Name müssen beide Stellen eine Namensmenge je Termin kennen (§3.3) |
 | B6 | Policy `_dav_rejected`-Prüfung des PUT-Bodys zählt nur `BEGIN:VEVENT`/`BEGIN:VTODO` (`policy.py` Z. 612–616) | `VALARM` in einem `VTODO` passiert K4 ohne Policy-Änderung; Test CT15 hält das fest |
@@ -117,7 +118,7 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
 - Sonst bleibt die Aufgabe (D8, `tasks_orphaned`). Ein ungültiger Bestand oder eine ungültige Tombstone-Datei setzt nur
   (1) bzw. alles für diesen Bestand aus (D6, D7).
 
-## 5. Fakultätsauswahl `SYNC_FACULTIES` (D342, D349)
+## 5. Fakultätsauswahl `SYNC_FACULTIES` (D342, D349, D351)
 
 ### 5.1 Sync
 
@@ -126,8 +127,13 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
   `frozenset`.
 - `start_sync.arguments` prüft `SYNC_FACULTIES` mit den übrigen Sync-Werten; `cli.py` liest den Wert aus der Umgebung,
   ungültig → Exit 4 (`invalid_call`) vor Requests.
-- `uni_web._rule_events`: nach `calculate(...)` nur `RuleResult` mit `faculty(scope) ∈ faculties` in Events wandeln;
-  `faculty("faculty-kw") = "kw"`, sonst `"non-kw"`. Die Berechnung selbst bleibt (Bezüge, `ReferenceMissing`).
+- Regeldatei (D351): `rule_file.py` lässt das optionale Feld `faculties` zu (nicht leere Liste aus `non-kw`, `kw`,
+  ohne Wiederholung; sonst `rules_invalid`); Version bleibt 2. `RuleResult` erhält `faculties` (`frozenset`): das Feld,
+  sonst `{"kw"}` für `scope: faculty-kw` und `{"non-kw"}` für alle anderen. `services/sync/config/deadline-rules.yaml`:
+  `lv-phase-1` und `lv-phase-2` erhalten `faculties: [non-kw, kw]`, `checked` bleibt (keine fachliche Neuprüfung der
+  Fristen-Seite).
+- `uni_web._rule_events`: nach `calculate(...)` nur `RuleResult` mit `result.faculties & faculties` in Events wandeln.
+  Die Berechnung selbst bleibt (Bezüge, `ReferenceMissing`).
 - Löschen: Ein abgewählter Regeltermin fehlt im neuen Regelsatz; die Löschphase entfernt ihn nach §5.6 (Bereich
   `rules:<sem>` vollständig, Schutz M/H2/H3, Tombstone). Ein Pilot oder Einzelquellenlauf löscht nicht (D280).
 
@@ -147,10 +153,14 @@ Wie spec §5.5 „Darstellung je Art“. Klassen in `ical`:
   anpassen, falls sich D-Nummern ändern):
 
   > **Fakultät (D342):** `SYNC_FACULTIES` in der `.env` wählt, welche Regeln in den allgemeinen Teil kommen: `non-kw`
-  > (Standard; alle Regeln außer `scope: faculty-kw`), `kw` (nur `faculty-kw`) oder `non-kw,kw` (beide). Berechnet
+  > (Standard; alle Regeln außer `scope: faculty-kw`), `kw` (nur `faculty-kw`) oder `non-kw,kw` (beide). Das
+  > optionale Regelfeld `faculties: [non-kw, kw]` ordnet eine Regel ausdrücklich zu; so gelten die LV-Phasen 1 und 2
+  > für beide (D351). Berechnet
   > werden immer alle Regeln; abgewählte Regeltermine verschwinden im nächsten Gesamtlauf aus Ablage und Kalender. Ein
   > ungültiger Wert stoppt `validate-env` mit `[validate-env] ERROR SYNC_FACULTIES: …`, ohne den Wert zu nennen.
 
+- README, Abschnitt „PAUL, Uni-Web und Fristen“: in der Aufzählung der Regelfelder „optional `end`, `times`,
+  `caveat`, `note` und `faculties`“.
 - README, Abschnitt „Kalender (CalDAV)“, Punkte ergänzen: belegt nur Termine mit Dauer, sonst frei; Semester ohne
   Eintrag, Vorlesungszeit als zwei Marker; Phasen als Ganztagsbalken mit Uhrzeit in der Beschreibung; Anmeldephasen als
   Aufgabe; Fristen als Zeitpunkt ohne Dauer; Erinnerungen in Aufgaben (Beginn, Halbzeit ab 2 Tagen Spanne, sonst 1 Tag
@@ -224,7 +234,7 @@ DAV-Mock und Harness wie calendar-confirmation §8.
 | CT10 | Form (D346) | `test_tasks.py` | genau `ACTION:DISPLAY`, `TRIGGER;VALUE=DATE-TIME:<…Z>`, `DESCRIPTION` = Titel ohne Präfix; kein `AUDIO`, `EMAIL`, `REPEAT`, `DURATION`, `UID` im `VALARM`; Faltung, Escaping, CRLF; aufsteigend; gleiche Zeitpunkte einmal |
 | CT11 | Vergangenheit (D347 (5)) | `test_tasks.py`, `test_service.py` | `now` nach S → nur H und F-Erinnerungen im Body; `sha256` gleich für `now` vor und nach S (bei gleichem Präfix); Uhr über H gestellt → Digest gleich, 0 Requests über drei Takte; danach Fälligkeit geändert → genau ein PUT ohne verstrichene Erinnerungen |
 | CT12 | Häkchen und Erinnerungen des Nutzers (D345) | `test_reconcile.py`, `test_service.py` | Nutzer ändert eine Erinnerung (fremder ETag, gleiches eigenes `sha`) → 0 Requests; unsere Änderung → PUT mit `If-Match`, Erinnerungen nach Regel |
-| CT13 | Fakultätsauswahl im Sync (D342, D349) | `services/sync/tests/sources/test_uni_web_source.py`, `services/sync/tests/deadlines/` | `non-kw` → keine `faculty-kw`-Regel im Bestand, `pruefung-phase-1` da; `kw` → nur `faculty-kw`, `pruefung-phase-1-kw` mit Beginn aus `pruefung-phase-1`; `non-kw,kw` und `kw,non-kw` → alle; Wechsel `non-kw,kw` → `non-kw` in einem Gesamtlauf → Regeltermine entfernt, Tombstones vorhanden; in einem Pilot → nichts gelöscht |
+| CT13 | Fakultätsauswahl im Sync (D342, D349, D351) | `services/sync/tests/sources/test_uni_web_source.py`, `services/sync/tests/deadlines/` | `non-kw` → keine `faculty-kw`-Regel im Bestand, `pruefung-phase-1` da; `kw` → `faculty-kw`-Regeln und `lv-phase-1`/`-2` (Feld `faculties`), `pruefung-phase-1-kw` mit Beginn aus `pruefung-phase-1`, `pruefung-phase-1` fehlt; `non-kw,kw` und `kw,non-kw` → alle; Wechsel `non-kw,kw` → `non-kw` in einem Gesamtlauf → Regeltermine entfernt, Tombstones vorhanden; in einem Pilot → nichts gelöscht; Regeldatei: `faculties` leer, mit Wiederholung, unbekanntem Wert oder als Text → `rules_invalid`; ohne Feld Zuordnung nach `scope`; ausgelieferte Regeldatei gültig, `lv-phase-1`/`-2` mit beiden |
 | CT14 | Variable (D342, D349) | `packages/core/tests/test_env_checks.py`, `services/util/tests/test_validate_env.py`, `services/sync/tests/test_start_sync.py`, `services/sync/tests/test_cli.py`, `tests/test_template_env.py`, `tests/test_compose_contract.py`, `tests/test_env_values_never_written.py` | gültig: leer, `non-kw`, `kw`, `non-kw,kw`, `kw,non-kw`; ungültig: `KW`, `kw,kw`, `kw, non-kw`, `wiwi`, `,kw`, Steuerzeichen → Name ohne Wert in der Ausgabe, Exit 4 im Sync vor Requests; Compose nur Sync und `validate-env` mit `${SYNC_FACULTIES:-non-kw}`; Vorlage `# SYNC_FACULTIES=non-kw` mit Erklärung; Wert nie in Logs oder `state/` |
 | CT15 | Policy (B6) | `packages/core/tests/net/test_policy_dav.py` | K4 auf `<auf>` mit `VTODO` samt drei `VALARM` → zugelassen; `VEVENT` im selben Body weiter abgelehnt |
 | CT16 | Bestehende Tests | — | Golden-Bodies in `test_ical.py`, `test_tasks.py` und der Acceptance-Erwartung bewusst neu (TRANSP, kein `DTEND` bei Fristen, Erinnerungen); CC9 „unmarkiert bytegleich zum Golden-Body vor dem Paket“ gilt gegen den neuen Golden-Body |
@@ -259,8 +269,8 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 
 | # | Schritt | Prüfung → erwartet |
 |---|---|---|
-| 0 | Dieses Doku-Delta (Paket `calendar-tweaks-spec`) → Review (Codex, sonst D71-Ersatz) → Freigabe nach D71; Antworten zu F-CT1–F-CT3 abwarten oder Empfehlung umsetzen (Blocker-Regel) | Review ohne high/critical; `git diff --check` sauber; Doku-Tests und `check-contracts` grün |
-| 1 | `feat(sync): choose the faculties of the deadline rules` (CT13, CT14): `env_checks`, `start_sync`, `cli`, `uni_web._rule_events`, beide Compose-Dateien, `template.env`, README-Absatz §5.2 | `uv run pytest packages/core/tests/test_env_checks.py services/util/tests services/sync/tests tests/test_template_env.py tests/test_compose_contract.py tests/test_env_values_never_written.py -q` grün |
+| 0 | Dieses Doku-Delta (Paket `calendar-tweaks-spec`) → Review (Codex, sonst D71-Ersatz) → Freigabe nach D71; F-CT1–F-CT3 sind mit der Empfehlung umgesetzt (provisorisch, Nutzer gefragt 2026-11-08) | Review ohne high/critical; `git diff --check` sauber; Doku-Tests und `check-contracts` grün |
+| 1 | `feat(sync): choose the faculties of the deadline rules` (CT13, CT14): `env_checks`, `start_sync`, `cli`, `rule_file`, `deadline-rules.yaml`, `uni_web._rule_events`, beide Compose-Dateien, `template.env`, README-Absatz §5.2 | `uv run pytest packages/core/tests/test_env_checks.py services/util/tests services/sync/tests tests/test_template_env.py tests/test_compose_contract.py tests/test_env_values_never_written.py -q` grün |
 | 2 | `feat(calendar-sync)!: mark only appointments with a duration as busy` (CT1–CT3) | `test_ical.py` grün |
 | 3 | `feat(calendar-sync): show the lecture period as two markers and drop semester entries` (CT4–CT6) | `uv run pytest services/calendar-sync/tests -q` grün |
 | 4 | `feat(calendar-sync): add registration phases to the task list` (CT7, CT8) | `test_tasks.py`, `test_service.py` grün |
@@ -279,7 +289,7 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 | R4 | Mit dem Update ändert sich jede Ressource einmal: ein PUT je Termin, Häkchen offener Aufgaben einmal überschrieben | einmalig; README-Hinweis; KH4 begrenzt Fehlerkaskaden |
 | R5 | Ein Programm meldet beim ersten Abruf verpasste Erinnerungen nach | Erinnerungen in der Vergangenheit werden nie gesendet (D347 (5)) |
 | R6 | Zeitpunkt ohne Dauer: manche Programme zeigen ihn als 0-Minuten-Termin oder ohne Uhrzeitbalken | so entschieden (D344); Aufgabe trägt die Fälligkeit zusätzlich |
-| R7 | `SYNC_FACULTIES=kw` allein verliert die allgemeinen LV-Phasen (B3) | F-CT1 (Empfehlung: Feld `faculties` je Regel); README nennt die Zuordnung |
+| R7 | Eine allgemeine Regel, die auch für KW gilt, fehlt bei `kw` allein, wenn ihr das Feld `faculties` fehlt (B3) | D351: `lv-phase-1`/`-2` mit beiden; bei der Prüfung der Regeldatei je Semester `faculties` mitprüfen (README) |
 | R8 | Wechsel der Auswahl entfernt mehrere Regeltermine auf einmal; M (≥ 50 % und ≥ 3) stellt zurück | so gewollt (§5.6): markiert im Kalender, bestätigt im nächsten Gesamtlauf |
 | R9 | Phase mit Uhrzeit verliert im Balken die Uhrzeit | Zeile `Zeitraum: …` in der Beschreibung; Aufgabe fällig mit Uhrzeit |
 | R10 | 08:00 für Daten ohne Uhrzeit passt nicht jedem | F-CT3; eine Konstante |
@@ -302,11 +312,11 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 ## 12. Annahmen und offene Fragen
 
 - Entschieden (Nutzer 2026-11-08): D340–D345.
-- Provisorisch — Annahme des Root, nachträglich zu bestätigen: D346 (Form absolut), D347 (08:00, Halbzeit-Schwelle,
-  Vergangenheit), D348 (Anmeldeaufgaben), D349 (Filter im Sync), D350 (Klassen, Prüfung nur mit Datum frei).
-- Offen, an den Nutzer (Tabelle „Offene Fragen“ in decisions.md): F-CT1 (KW allein verliert LV-Phasen; Empfehlung
-  Feld `faculties` je Regel), F-CT2 (Prüfung nur mit Datum frei; Empfehlung frei), F-CT3 (Halbzeit ab 2 Tagen,
-  08:00; Empfehlung ja).
+- Provisorisch — Annahme des Root, nachträglich zu bestätigen: D346 (Form absolut), D347 (Vergangenheit), D348
+  (Anmeldeaufgaben), D349 (Filter im Sync), D350 (Klassen).
+- provisorisch, empfohlen, Nutzer gefragt 2026-11-08 (Root, Tabelle „Offene Fragen“ in decisions.md): F-CT1 Option B, Feld `faculties` je Regel,
+  `lv-phase-1`/`-2` für beide (D351); F-CT2 Prüfung nur mit Datum frei (D350); F-CT3 Halbzeit ab 2 Tagen und 08:00 für
+  Daten (D347).
 - Ändert eine Antwort die Empfehlung, passt der Root Plan und Spec vor Schritt 1 an.
 
 ## Abschluss
