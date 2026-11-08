@@ -213,6 +213,7 @@ _EXPECTED = (
     YtDlpRejected,
     YtdlpLock,
     OSError,
+    ValueError,  # D370 (provisional): an internal error of one file skips only that file, with its location
 )
 
 

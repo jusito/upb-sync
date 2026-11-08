@@ -151,6 +151,29 @@ def test_empty_cookie_value_deletes_without_abort(net):
     assert net.context.aborted is None
 
 
+
+def test_php_deletion_placeholder_is_no_secret_d371(net):
+    """Field run 2026-11-08: Moodle deletes `MOODLEID1_` at every login with PHP's placeholder value `deleted`
+    (`lib/sessionlib.php` set_moodle_cookie, `setcookie(…, '', time() - HOURSECS)`). Registered as a secret, it filtered
+    every `step=deleted` line of the deletion phase and every text with that word."""
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={
+        "Set-Cookie": "MOODLEID1_=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; path=/"})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert not net.register.contains("deleted")
+    net.log.event(step="deleted", source="panda", ids=[61860], comparison="course", count=3)
+    assert net.log_lines()[-1]["step"] == "deleted"
+
+
+@pytest.mark.parametrize("cookie", ["MOODLEID1_=deleted; path=/", "flag=geheimwert; Max-Age=0; path=/"])
+def test_other_cookie_values_stay_secrets_d371(net, cookie):
+    """Only the placeholder of a deleting cookie is exempt; the same word as a live value, or another value of a
+    deleting cookie, stays a secret."""
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": cookie})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert net.register.contains(cookie.split(";")[0].split("=")[1])
+
 @pytest.mark.parametrize("location", ["/mod/quiz/attempt.php?attempt=5&cmid=109", "/mod/quiz/view.php?id=109",
                                       "/course/view.php?id=1", "/login/index.php"])
 def test_p12_redirect_is_never_followed(net, location):
@@ -199,3 +222,57 @@ def test_net_error_counts_and_policy_rejection_does_not_del13(net):
     with pytest.raises(PolicyRejected):
         net.client.send("GET", "https://example.org/")
     assert net.context.request_failures(None) == (1, 1)
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+def test_connect_error_skips_further_requests_to_the_host_d373(net, monkeypatch, failure):
+    """Field run 2026-11-08: twelve V1 requests in a row ended with `connect_error` after 1–2 ms. After three connect
+    errors in a row, the run sends nothing more to that host; every other host stays reachable. A timeout while
+    connecting is a slow host, not an unreachable one: the next request is sent."""
+    from upb_sync_core.net.response import NetError
+
+    sent = []
+    handle = net.redirected.handle_request
+
+    def unreachable(request):
+        if request.url.host == "videos.uni-paderborn.de":
+            sent.append(request.url.host)
+            raise failure("synthetic")
+        return handle(request)
+
+    monkeypatch.setattr(net.redirected, "handle_request", unreachable)
+    for _ in range(5):
+        with pytest.raises(NetError):
+            net.client.send("GET", V1_URL, course=1)
+    with net.client.send("GET", f"{P}/my/courses.php") as reply:
+        assert reply.status == 200
+    skipped = [z for z in net.log_lines() if z.get("step") == "net_skipped"]
+    if failure is httpx.ConnectError:
+        assert sent == ["videos.uni-paderborn.de"] * 3
+        assert len(skipped) == 2 and all(z["comparison"] == "host_unreachable" and z["ids"] == [1] for z in skipped)
+    else:
+        assert len(sent) == 5 and not skipped
+
+
+def test_a_reply_between_connect_errors_resets_the_count_d373(net, monkeypatch):
+    from upb_sync_core.net.response import NetError
+
+    sent, fail = [], iter([True, True, False, True, True, False])
+    handle = net.redirected.handle_request
+
+    def flaky(request):
+        if request.url.host == "panda.uni-paderborn.de":
+            sent.append(1)
+            if next(fail):
+                raise httpx.ConnectError("synthetic")
+        return handle(request)
+
+    monkeypatch.setattr(net.redirected, "handle_request", flaky)
+    for failing in (True, True, False, True, True, False):
+        if failing:
+            with pytest.raises(NetError):
+                net.client.send("GET", f"{P}/my/courses.php")
+        else:
+            with net.client.send("GET", f"{P}/my/courses.php"):
+                pass
+    assert len(sent) == 6

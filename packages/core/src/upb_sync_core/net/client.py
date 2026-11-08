@@ -32,6 +32,8 @@ _METHODS = ("GET", "POST", "PUT", "HEAD", "DELETE", "PATCH", "OPTIONS")
 _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RULES if r.final_destination}
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 _REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
+UNREACHABLE_AFTER = 3  # connect errors in a row after which a run sends nothing more to the host (D373)
+_DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") with an expiry in the past
 
 
 class PolicyRejected(Exception):
@@ -141,6 +143,9 @@ class PolicyClient:
             raise PolicyRejected(result.error, result.rule)
 
         rule = result.rule
+        if self._context.connect_errors[host] >= UNREACHABLE_AFTER:  # D373: the host is unreachable in this run
+            self._net_diagnosis("net_skipped", "host_unreachable", course)
+            raise NetError("net")
         self._context.record(rule.id, course)  # before sending: counts even on timeout (N-18)
         if result.a4_destination is not None:
             self._context.bind_a4(result.a4_destination)
@@ -155,9 +160,13 @@ class PolicyClient:
             kind = "net"
             klass = net_class(exc)
         duration_ms = int((time.monotonic() - begin) * 1000)
+        if kind is None:
+            self._context.connect_errors.pop(host, None)
         self._context.record_request(self._source, failed=kind is not None or response.status_code == 429
                                      or response.status_code >= 500)
         if kind is not None:  # outside the except block: no __context__ with a URL
+            if klass == "connect_error":
+                self._context.connect_errors[host] += 1
             self._net_diagnosis("net_head", klass, course)
             self._log_event(method=method, host=host, level="error", rule=rule.id, duration_ms=duration_ms,
                                 error=ErrorCode.NET_TIMEOUT if kind == "timeout" else ErrorCode.NET_ERROR)
@@ -198,15 +207,17 @@ class PolicyClient:
             name, sep, val = pair.strip().partition("=")
             if not sep or not name:
                 continue
-            try:
-                self._register.remember(val)
-            except SecretTooShort:
-                return False
-            new_items.append((name, val, attribute))
-        for name, val, attribute in new_items:
+            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            # D371: PHP's placeholder of a deleting cookie (Moodle drops `MOODLEID1_` at every login) is no secret
+            if not (deleted and val == _DELETION_PLACEHOLDER):
+                try:
+                    self._register.remember(val)
+                except SecretTooShort:
+                    return False
+            new_items.append((name, val, attribute, deleted))
+        for name, val, attribute, deleted in new_items:
             if rules.is_y_host(host):
                 continue  # Policy §1.8: Y hosts get no cookies, so do not store any either
-            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
             jar = self._cookies.setdefault(host, {})
             if deleted or not val:
                 jar.pop(name, None)
