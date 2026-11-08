@@ -353,6 +353,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.panda:_calendar',
     'upb_sync.sources.panda:_course',
     'upb_sync.sources.panda:_error',
+    'upb_sync.sources.panda:_log_error',
     'upb_sync.sources.panda:_reading',
     'upb_sync.sources.panda:_section_pages',
     'upb_sync.sources.panda:_single_activity',

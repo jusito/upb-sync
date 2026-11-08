@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
-from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.run import Area, AreaStatus
 from upb_sync_core.media import encoding
 from upb_sync.media import sync as media
@@ -52,6 +52,12 @@ def _error(exc):
     if isinstance(exc, PathInvalid):
         return ErrorCode.PATH_INVALID
     return ErrorCode.INTERNAL_ERROR
+
+
+def _log_error(u, exc, code, **fields):
+    """An internal error names its code location (D176, plan field-fixes); every other cause is its code."""
+    u.log.event(level='error', source='panda', error=code,
+                location=location_of(exc) if code == ErrorCode.INTERNAL_ERROR else None, **fields)
 
 
 def _area(name, error=None):
@@ -130,14 +136,14 @@ class PandaSource:
         except _EXPECTED as exc:
             code = _error(exc)
             u.context.abort(code)
-            u.log.event(level='error', source='panda', error=code)
+            _log_error(u, exc, code)
             return [_area('panda:course-list', code)]
         state = status.load(u.storage)
         try:
             course_list = read_courses(s)
         except _EXPECTED as exc:
             code = _error(exc)
-            u.log.event(level='error', source='panda', error=code)
+            _log_error(u, exc, code)
             return [_area('panda:course-list', code)]
         areas = [_area('panda:course-list', None if course_list.complete else ErrorCode.COURSE_LIST_INCOMPLETE)]
         if course_list.complete and not course_list.courses and 'panda:course-list:courses' not in state.health:
@@ -187,7 +193,7 @@ class PandaSource:
                 code = _error(exc)
                 if course.id in self._unparsed:
                     self._unparsed[course.id] = replace(self._unparsed[course.id], complete=False)
-                u.log.event(level='error', source='panda', error=code, ids=[course.id])
+                _log_error(u, exc, code, ids=[course.id])
                 areas.extend(_area(f'panda:{part}:{course.id}', code) for part in ('course', 'grades', 'announcements'))
             # E persists its own file state; do not overwrite its changes.
             current = status.load(u.storage)
@@ -241,7 +247,7 @@ class PandaSource:
             try:
                 write_activity_texts(u, state, texts, inventory.events)
             except _EXPECTED as exc:
-                u.log.event(level='error', source='panda', error=_error(exc), ids=[course_id])
+                _log_error(u, exc, _error(exc), ids=[course_id])
 
     def _course(self, s, course, state, now):
         u = s.u
@@ -405,7 +411,7 @@ class PandaSource:
         try:
             ics = s.calendar_ics()
         except _EXPECTED as exc:
-            s.u.log.event(level='error', source='panda', error=_error(exc))
+            _log_error(s.u, exc, _error(exc))
         if s.u.context.aborted is not None:
             return ics, months
         try:
