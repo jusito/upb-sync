@@ -1958,5 +1958,6 @@ words = [
     "age", "dropping", "fewer", "forgets", "predecessor", "pruned", "tombstone", "tombstones", "canceled", "cancelled",
     "unmarked", "marking", "lifecycle", "orphan", "orphaned", "assigns", "unrepresentable",
     "task", "tasks", "todo", "allows", "dtstart", "begins", "several", "earliest", "overwritten", "reached",
-    "derive", "completed", "derivable", "vtodo", "reconciled", "ours", "addendum"
+    "derive", "completed", "derivable", "vtodo", "reconciled", "ours", "addendum",
+    "middle", "lasting", "rebuilt", "future", "rebuild"
 ]

@@ -587,6 +587,65 @@ def test_ks_tombstones_at_every_point_never_stale(tmp_path, monkeypatch, variant
                                  if variant == "remove" else {"panda:event:9000005"}}
 
 
+@pytest.mark.parametrize("variant", ["remove", "readd", "rebuild"])
+def test_ks_calendar_after_a_kill_deletes_only_after_tombstones_and_never_after_a_rebuild(tmp_path, monkeypatch,
+                                                                                          variant):
+    """§9.1 for every row: after a kill at any point the calendar never deletes a resource whose ID the store still
+    holds or that the sync did not remove (no task without a removed due event either); then a loss of the state
+    copy and a rebuild without the IDs in question deletes nothing."""
+    from upb_sync_core.events.store import write
+    from upb_sync_calendar_sync import ical, tasks
+
+    template = tmp_path / "template"
+    delivered = _ks_template(template, variant)
+    scenario = Scenario(lambda b: None, lambda r: Readings(), [], events=_ks_events(delivered))
+    counter = Injector()
+    probe = tmp_path / "probe"
+    shutil.copytree(template, probe)
+    run_once(probe, scenario, counter, monkeypatch)
+    failures, deleting = [], 0
+    for k in range(1, counter.count + 1):
+        v = tmp_path / f"kc{k}"
+        shutil.copytree(template, v)
+        mock, round_, lines, log = _calendar(v)
+        try:
+            round_()  # the calendar of the state before the run
+            try:
+                run_once(v, scenario, Injector(at=k), monkeypatch)
+            except Killed:
+                pass
+            start = len(mock.requests)
+            round_()
+            deleted = {r.path.rsplit("/", 1)[1] for r in mock.requests[start:] if r.method == "DELETE"}
+            book = _tombstone_book(v)
+            stores = {}
+            for key in ("course-980001", "general-WS2026-27"):
+                path = v / f"state/events/{key}.json"
+                stores[key] = {e["id"] for e in json.loads(path.read_text())["events"]} if path.exists() else set()
+            allowed = {ical.item_name(key, i) + ".ics" for key, ids in book.items() for i in ids - stores.get(key, set())}
+            allowed |= {tasks.task_name(key, 9900000 + int(i.rsplit(":", 1)[1]) % 1000) + ".ics"
+                        for key, ids in book.items() for i in ids - stores.get(key, set())}
+            held = {ical.item_name(key, i) + ".ics" for key, ids in stores.items() for i in ids}
+            if not deleted <= allowed or deleted & held:
+                failures.append((k, counter.kinds[k - 1], sorted(deleted - allowed), sorted(deleted & held)))
+            deleting += bool(deleted)
+            # loss of the state copy of A and a rebuild without the IDs in question: nothing goes
+            register = SecretRegister()
+            storage = Storage(v, register, Log.only_stderr(register, strict=True, stderr=io.StringIO()))
+            (v / "state/events/course-980001.json").unlink(missing_ok=True)
+            write(storage, register, "course-980001", v / "data/WS2026-27/A/events.json", [])
+            start = len(mock.requests)
+            round_()
+            if any(r.method == "DELETE" for r in mock.requests[start:]):
+                failures.append((k, counter.kinds[k - 1], "delete after the rebuild"))
+        finally:
+            log.close()
+        shutil.rmtree(v)
+    assert not failures, failures[:5]
+    assert deleting if variant == "remove" else True  # the matrix covers rounds that delete after tombstones
+    _record(f"KS-calendar-{variant}", counter.kinds, counter.count)
+
+
 # K6 course deletion (with OSError then kill, DS-R2); K7 semester part
 
 def _k6_build(b):
