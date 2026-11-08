@@ -153,7 +153,7 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 | # | Fall | Folge |
 |---|---|---|
 | D1 | Tombstone `(key, id)`, Bestand `key` vorhanden und gültig, `id` nicht in ihm, Ressource `name(key, id)` in der Liste | DELETE mit `If-Match` |
-| D1t | Tombstone `(key, id)` eines **Fälligkeitstermins** (`type` ∈ `submission`, `closes`) mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` mehr ableitbar, Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match`. Tombstones anderer Termine der Aktivität (`opens`, `cutoff`, Beurteilung) löschen nie eine Aufgabe (Review-Runde 4, CCS-R5) |
+| D1t | Tombstone `(key, id)` eines **Fälligkeitstermins** (`type` ∈ `submission`, `closes`) mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` mehr ableitbar, kein Fälligkeitstermin von `c` mehr im Bestand (auch keiner mit `unknown`; Code-Review Runde 1, CCI-R1), Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match`. Tombstones anderer Termine der Aktivität (`opens`, `cutoff`, Beurteilung) löschen nie eine Aufgabe (Review-Runde 4, CCS-R5) |
 | D2 | Bestand fehlt und steht in `retired_stores` (D289) | DELETE jeder eigenen Ressource, die der Dienststand diesem Bestand zuordnet |
 | D3 | Termin steht im gültigen Bestand, ergibt aber keine Ressource mehr (`unknown`, zu groß, Secret), und seine Ressource steht im Kalender | DELETE mit `If-Match`. Gilt nur für Termine: eine Aufgabe, die nicht ableitbar ist, ohne dass ein Fälligkeitstermin einen Tombstone hat, bleibt (D8; Review-Runde 4, CCS-R6) |
 | D4 | fremde Ressource (Name nicht `<32 hex>.ics`) | DELETE mit `If-Match` in jeder Runde (D98 unverändert; Frage F-CC5) |
@@ -615,4 +615,10 @@ Plan-Commit 3cfaa2d.
 
 ### Review-Runden
 
-Ausstehend (Codex nach AGENTS.md, sonst D71-Ersatz).
+**Runde 1** (Codex, Codereview auf 4f27ff8): nicht freigabefähig, ein Befund.
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| CCI-R1 | high | `tasks.released` (D1t) prüfte nicht, ob noch ein anderer Fälligkeitstermin derselben Aktivität im Bestand steht; mit `derive`, das `unknown` ausschließt, löschte eine Ersetzung `panda:cm:<c>:submission` → `panda:event:<n>` mit späterem `unknown` des Nachfolgers die Aufgabe (von Codex mit regulärem Schreiber und Dienst gegen den DAV-Mock reproduziert: `tasks_deleted: 1`), D3 traf also indirekt Aufgaben | test-first: Tabellentest in `test_tasks.py` (Nachfolger `submission`/`closes` mit `unknown`, Fälligkeitstermin ohne URL) und Regressionstest im Dienst (Ersetzung → bekannter Nachfolger → derselbe mit `unknown`: Aufgabe und Häkchen bleiben), rot: 5 failed, der Dienstest mit `tasks_deleted` 1; D1t gibt nur noch frei, wenn kein Fälligkeitstermin (`submission`, `closes`) der Aktivität mehr im Bestand steht, gleich mit welchem Zeitpunkt; spec §5.5, D327 und §4.2 D1t um diesen Satz präzisiert |
+
+Weitere Runden: ausstehend.

@@ -172,16 +172,20 @@ def item(task: Task, names: Names, register: SecretRegister, now: datetime) -> i
     return ical.Item(task_name(task.key, task.cmid) + ".ics", task.key, payload, ical.content_sha256(payload))
 
 
-def released(tombstones: dict, stores: dict[str, set[str]], derivable: set) -> set[str]:
-    """D1t: a tombstone of a due event (`submission`, `closes`) with activity c in a present, valid store that no
-    longer holds the ID, and no task (key, c) derivable any more. Tombstones of other events never delete a task."""
+def released(tombstones: dict, stores: dict, derivable: set) -> set[str]:
+    """D1t: a tombstone of a due event (`submission`, `closes`) with activity c in a present, valid store (`stores`:
+    key → events) that no longer holds the ID, no task (key, c) derivable any more, and no due event of c left in the
+    store, whatever its time (code review round 1, CCI-R1: D3 never reaches a task). Tombstones of other events
+    never delete a task."""
     found = set()
     for key, removed in tombstones.items():
         if key not in stores or _COURSE_KEY.fullmatch(key) is None:
             continue
+        held = {e.id for e in stores[key]}
+        due_left = {e.activity for e in stores[key] if e.type in DUE_TYPES and e.activity is not None}
         for event_id, entry in removed.items():
             cmid = entry["activity"]
-            if entry["type"] in DUE_TYPES and cmid is not None and event_id not in stores[key] \
-                    and (key, cmid) not in derivable:
+            if entry["type"] in DUE_TYPES and cmid is not None and event_id not in held \
+                    and (key, cmid) not in derivable and cmid not in due_left:
                 found.add(task_name(key, cmid) + ".ics")
     return found

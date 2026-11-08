@@ -804,3 +804,40 @@ def test_calendar_deletion_deferred_only_with_invalid_cc13(world):
     calendar.round(world.snapshot())
     (line,) = [z for z in world.lines() if z.get("step") == "calendar_deletion_deferred"]
     assert (line["level"], line["comparison"], line["count"]) == ("warning", "invalid", 2)
+
+
+def test_replaced_due_event_whose_successor_turns_unknown_keeps_the_task_and_the_tick_cci_r1(tasks_world):
+    """Code review round 1, CCI-R1 with the regular writer: `panda:cm:<c>:submission` is replaced by a
+    `panda:event:` successor (tombstone of the old ID, the task stays); then only the time of the successor becomes
+    unknown. The task and the tick of the user stay (no D3 for tasks, D1t blocked by the remaining due event)."""
+    from upb_sync_core.events.model import from_json
+    from upb_sync_core.events.store import write
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.secret.register import SecretRegister
+    from upb_sync_core.storage.storage import Storage
+
+    w = tasks_world
+    register = SecretRegister()
+    storage = Storage(w.root, register, Log.only_stderr(register, strict=True))
+    data = w.root / "data/WS2026-27/Krypto/events.json"
+    link = f"https://panda.uni-paderborn.de/mod/assign/view.php?id={CMID}"
+    old = [e for e in w.inventories["course-72243"] if e["id"] != "panda:event:501"]
+    cm = event_json(f"panda:cm:{CMID}:submission", "Fällig", day=20, type="submission", activity=CMID, url=link,
+                    course=72243, subsources=["panda-html"])
+    write(storage, register, "course-72243", data, from_json({"version": 2, "events": old + [cm]}))
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    successor = event_json("panda:event:999", "Fällig", day=20, type="submission", activity=CMID, url=link,
+                           course=72243)
+    write(storage, register, "course-72243", data, from_json({"version": 2, "events": old + [successor]}))
+    assert f"panda:cm:{CMID}:submission" in json.loads((w.root / "state/event-tombstones.json").read_text())[
+        "removed"]["course-72243"]
+    calendar.round(w.snapshot())
+    assert task() in w.mock.names(TASKS)
+    unknown = event_json("panda:event:999", "Fällig", type="submission", activity=CMID, url=link, course=72243,
+                         kind="unknown")
+    write(storage, register, "course-72243", data, from_json({"version": 2, "events": old + [unknown]}))
+    result = calendar.round(w.snapshot())
+    assert result.metrics["tasks_deleted"] == 0 and task() in w.mock.names(TASKS)
+    assert b"STATUS:COMPLETED" in w.mock.names(TASKS)[task()][1]  # the tick of the user stays

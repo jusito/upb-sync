@@ -256,7 +256,7 @@ def test_date_start_prefix_until_the_day_begins_cc23():
 def test_released_only_by_a_due_tombstone_of_a_valid_store_without_a_derivable_task_cc18():
     def removal(event_id, type, activity=CMID):
         return {event_id: {"at": "2026-11-05T09:00:00Z", "activity": activity, "type": type}}
-    stores = {KEY: set()}
+    stores = {KEY: (OPENS,)}  # stores: key → events of the valid stores
     name = tasks.task_name(KEY, CMID) + ".ics"
     assert tasks.released({KEY: removal("panda:event:1", "submission")}, stores, set()) == {name}
     assert tasks.released({KEY: removal("panda:event:1", "closes")}, stores, set()) == {name}
@@ -264,5 +264,20 @@ def test_released_only_by_a_due_tombstone_of_a_valid_store_without_a_derivable_t
         assert tasks.released({KEY: removal("panda:event:1", type)}, stores, set()) == set()
     assert tasks.released({KEY: removal("panda:event:1", "submission")}, stores, {(KEY, CMID)}) == set()
     assert tasks.released({KEY: removal("panda:event:1", "submission")}, {}, set()) == set()  # store missing/invalid
-    assert tasks.released({KEY: removal("panda:event:1", "submission")}, {KEY: {"panda:event:1"}}, set()) == set()
+    assert tasks.released({KEY: removal("panda:event:1", "submission")}, {KEY: (DUE,)}, set()) == set()
     assert tasks.released({KEY: removal("panda:event:1", "submission", None)}, stores, set()) == set()
+
+
+@pytest.mark.parametrize("left", [
+    event(999, EventType.SUBMISSION, Unknown("später")),  # the successor of a replacement, time unknown (CCI-R1)
+    event(999, EventType.CLOSES, Unknown("später")),
+    event(999, EventType.SUBMISSION, at(21), url=None),  # a due event the module rule does not count
+], ids=["submission_unknown", "closes_unknown", "without_url"])
+def test_no_d1t_while_any_due_event_of_the_activity_stays_in_the_store_cci_r1(left):
+    """Code review round 1, CCI-R1: a tombstone of a replaced due event never deletes the task while another due
+    event of the same activity is still in the store, also when it gives no task (D3 never reaches tasks)."""
+    tombstone = {KEY: {f"panda:cm:{CMID}:submission": {"at": "2026-11-05T09:00:00Z", "activity": CMID,
+                                                        "type": "submission"}}}
+    assert derive([left, OPENS]) == {}
+    assert tasks.released(tombstone, {KEY: (left, OPENS)}, set()) == set()
+    assert tasks.released(tombstone, {KEY: (OPENS,)}, set()) == {tasks.task_name(KEY, CMID) + ".ics"}
