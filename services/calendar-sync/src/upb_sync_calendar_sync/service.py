@@ -142,22 +142,24 @@ class Calendar:
             else snap.digest
 
     def _desired(self, snap: Snapshot, now: datetime, metrics: dict) -> tuple[dict, set]:
-        """The target set, and the names of events that no longer give a resource (D3)."""
+        """The target set, and the names an event of a valid store does not give in this round (D3 per name, plan
+        calendar-tweaks §3.3: a semester all three, a lecture period its single name, an unknown event all three)."""
         desired, unrepresentable = {}, set()
         for key in sorted(snap.inventories):
             for event in snap.inventories[key]:
                 marked = (key, event.id) in snap.marked
                 try:
-                    item = ical.item(key, event, snap.names, self.register, now, marked=marked)
+                    found = ical.items(key, event, snap.names, self.register, now, marked=marked)
                 except ical.SecretInBody:
                     self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
-                    item = None
-                if item is None:
+                    found = None
+                if found is None:
                     metrics["items_skipped"] += 1
-                    unrepresentable.add(ical.item_name(key, event.id) + ".ics")
-                    continue
-                desired[item.name] = reconcile.Desired(item.key, item.body, item.sha256)
-                metrics["items_marked"] += marked
+                    found = []
+                for item in found:
+                    desired[item.name] = reconcile.Desired(item.key, item.body, item.sha256)
+                    metrics["items_marked"] += marked
+                unrepresentable |= ical.event_names(key, event.id) - {item.name for item in found}
         return desired, unrepresentable
 
     def _tasks_desired(self, found: dict, snap: Snapshot, now: datetime, metrics: dict) -> dict:
@@ -191,7 +193,7 @@ class Calendar:
                            comparison="invalid", count=len(snap.invalid) + snap.tombstones_invalid)
         stores = {key: {e.id for e in events} for key, events in snap.inventories.items()}
         released = set() if snap.tombstones_invalid else reconcile.tombstone_names(
-            snap.tombstones, stores, lambda key, i: ical.item_name(key, i) + ".ics")
+            snap.tombstones, stores, ical.event_names)
         result = Result(reconcile.COMPLETE, metrics=metrics)
         touched_412: set = set()
         ended = self._part("items", calendar, children, desired, st["items"], released | unrepresentable, snap,

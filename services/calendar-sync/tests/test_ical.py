@@ -343,3 +343,72 @@ def test_marked_phase_keeps_bar_and_cancels_ct3():
     v = vevent(payload)
     assert v["STATUS"] == "CANCELLED" and v["DTSTART;VALUE=DATE"] == "20261120" and v["DTEND;VALUE=DATE"] == "20261124"
     assert v["DESCRIPTION"].startswith("CANCELED\\nArt: Anmeldung\\nZeitraum: 20.11.2026 10:00 – 23.11.2026 12:00")
+
+
+# CT4, CT5 (plan calendar-tweaks §3.1, §3.2; D341): no resource for a semester, two markers for the lecture period;
+# the three possible names of an event
+
+LECTURE = dict(id="uni-web:WS2026-27:lecture-period", source=Source.UNI_WEB, subsources=frozenset({Subsource.UNI_WEB}),
+               type=EventType.LECTURE_PERIOD, title="Vorlesungszeit*", time=Date(date(2026, 10, 12), date(2027, 2, 5)))
+GENERAL = "general-WS2026-27"
+
+
+def items(key=GENERAL, marked=False, **kw):
+    return ical.items(key, event(**kw), NAMES, SecretRegister(), NOW, marked=marked)
+
+
+@pytest.mark.parametrize("time", [Date(date(2026, 10, 1), date(2027, 3, 31)), TimePoint(H10, H12)])
+def test_semester_gives_no_resource_ct4(time):
+    assert items(**{**LECTURE, "id": "uni-web:WS2026-27:semester", "type": EventType.SEMESTER, "time": time}) == []
+
+
+def test_lecture_period_gives_two_all_day_markers_ct4():
+    begin, end = items(**LECTURE)
+    assert begin.name == ical.marker_name(GENERAL, LECTURE["id"], "begin") + ".ics"
+    assert end.name == ical.marker_name(GENERAL, LECTURE["id"], "end") + ".ics"
+    assert begin.key == end.key == GENERAL
+    for found, title, first in ((begin, "Vorlesungsbeginn", "20261012"), (end, "Vorlesungsende", "20270205")):
+        v = vevent(found.body)
+        assert v["UID"] == found.name.removesuffix(".ics") + "@upb-sync"
+        assert v["SUMMARY"] == title and v["CATEGORIES"] == "Allgemein" and "STATUS" not in v
+        assert dt_keys(found.body) == {"DTSTART;VALUE=DATE": first,
+                                       "DTEND;VALUE=DATE": f"{date.fromisoformat(first) + timedelta(days=1):%Y%m%d}"}
+        assert transp(found.body) == "TRANSPARENT" and "VALARM" not in found.body.decode()
+        assert v["DESCRIPTION"] == "Art: Vorlesungszeit\\nZeitraum: 12.10.2026 – 05.02.2027\\nQuelle: Uni-Web"
+        assert found.sha256 == ical.content_sha256(found.body)
+
+
+def test_lecture_period_as_a_time_point_takes_the_days_in_berlin_ct4():
+    begin, end = items(**{**LECTURE, "time": TimePoint(datetime(2026, 10, 11, 23, 30, tzinfo=UTC).astimezone(BERLIN),
+                                                       datetime(2027, 2, 5, 18, 0, tzinfo=BERLIN))})
+    assert dt_keys(begin.body)["DTSTART;VALUE=DATE"] == "20261012" and dt_keys(end.body)["DTSTART;VALUE=DATE"] == "20270205"
+    assert "Zeitraum: 12.10.2026 – 05.02.2027" in vevent(begin.body)["DESCRIPTION"]
+
+
+def test_marked_lecture_period_marks_both_markers_ct4():
+    for found in items(marked=True, **LECTURE):
+        v = vevent(found.body)
+        assert v["STATUS"] == "CANCELLED" and v["DESCRIPTION"].startswith("CANCELED\\nArt: Vorlesungszeit\\n")
+
+
+def test_other_events_give_one_item_or_none_ct4():
+    (one,) = items("course-72243")
+    assert one == ical.item("course-72243", event(), NAMES, SecretRegister(), NOW)
+    assert items(time=Unknown("irgendwann")) is None and items(**{**LECTURE, "time": Unknown("x")}) is None
+    assert items(title="x" * (70 * 1024)) is None
+
+
+def test_marker_name_hash_and_names_of_an_event_ct5():
+    digest = hashlib.sha256(f"upb-sync-calendar-v1\0{GENERAL}\0{LECTURE['id']}\0begin".encode()).hexdigest()[:32]
+    assert ical.marker_name(GENERAL, LECTURE["id"], "begin") == digest
+    assert ical.event_names(GENERAL, LECTURE["id"]) == {
+        ical.item_name(GENERAL, LECTURE["id"]) + ".ics", ical.marker_name(GENERAL, LECTURE["id"], "begin") + ".ics",
+        ical.marker_name(GENERAL, LECTURE["id"], "end") + ".ics"}
+
+
+@pytest.mark.parametrize("key, event_id", [
+    (GENERAL, "uni-web:WS2026-27:lecture-period"), (GENERAL, "uni-web:WS2026-27:semester"),
+    ("general-SS2027", "uni-web:SS2027:lecture-period"), ("course-72243", "panda:event:1"),
+    (GENERAL, "rules:WS2026-27:lv-phase-1"), ("timetable-WS2026-27", "paul:session:abc")])
+def test_three_names_always_differ_ct5(key, event_id):
+    assert len(ical.event_names(key, event_id)) == 3

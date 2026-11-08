@@ -46,6 +46,7 @@ APPOINTMENTS = frozenset({EventType.COURSE_EVENT, EventType.EXAM, EventType.STAR
 DEADLINES = frozenset({EventType.SUBMISSION, EventType.OPENS, EventType.CLOSES, EventType.CUTOFF,
                        EventType.GRADING_OPENS, EventType.GRADING_CLOSES})
 PHASES = frozenset({EventType.REGISTRATION, EventType.DEREGISTRATION})
+MARKERS = {"begin": "Vorlesungsbeginn", "end": "Vorlesungsende"}  # D341: fixed titles of the two markers
 CANCELED = "CANCELED"  # the first description line of a marked resource, spelled as the user wrote it (D312, F-CC3)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
 _STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
@@ -62,6 +63,17 @@ class Item:
 def item_name(key: str, event_id: str) -> str:
     """32 lowercase hex digits; unique per calendar because IDs are only unique per inventory (D104)."""
     return hashlib.sha256(f"{DOMAIN}\0{key}\0{event_id}".encode("utf-8")).hexdigest()[:32]
+
+
+def marker_name(key: str, event_id: str, part: str) -> str:
+    """A marker of the lecture period (plan calendar-tweaks §3.2, D341): `part` is `begin` or `end`; a third NUL
+    keeps it apart from `item_name`."""
+    return hashlib.sha256(f"{DOMAIN}\0{key}\0{event_id}\0{part}".encode("utf-8")).hexdigest()[:32]
+
+
+def event_names(key: str, event_id: str) -> set[str]:
+    """The three possible resource names of an event, whatever its type (plan calendar-tweaks §3.2, §3.3)."""
+    return {item_name(key, event_id) + ".ics", *(marker_name(key, event_id, p) + ".ics" for p in MARKERS)}
 
 
 def content_sha256(body: bytes) -> str:
@@ -160,16 +172,19 @@ def _course_id(key: str, event: Event) -> int | None:
 
 
 def body(key: str, event: Event, names: Names, register: SecretRegister, now: datetime, *,
-         marked: bool = False) -> bytes | None:
+         marked: bool = False, part: str | None = None) -> bytes | None:
     """The resource body, or None when the event has no point in time (`unknown`) or exceeds 64 KiB. `marked`: the
     sync defers its deletion (plan calendar-confirmation §5.2; D312): `STATUS:CANCELLED` instead of any other
-    status and the first description line `CANCELED`; an unmarked body stays byte-equal to the one before."""
+    status and the first description line `CANCELED`; an unmarked body stays byte-equal to the one before. `part`:
+    one marker of a lecture period (`begin`, `end`; plan calendar-tweaks §3.1), one free day with a fixed title."""
     if isinstance(event.time, Unknown):
         return None
-    name = item_name(key, event.id)
+    name = item_name(key, event.id) if part is None else marker_name(key, event.id, part)
     course = _course_id(key, event)
     course_name = names.course_name(course)
     summary = f"{course_name}: {event.title}" if _COURSE_KEY.fullmatch(key) and course_name else event.title
+    if part is not None:
+        summary = MARKERS[part]
     if key.startswith("general-"):
         category = "Allgemein"
     elif key.startswith("timetable-"):
@@ -184,7 +199,13 @@ def body(key: str, event: Event, names: Names, register: SecretRegister, now: da
     lasting = isinstance(time, TimePoint) and time.finish is not None and \
         time.finish.astimezone(UTC) > time.start.astimezone(UTC)
     busy = lasting and event.type in APPOINTMENTS
-    if event.type in PHASES or isinstance(time, Date):
+    if part is not None:
+        first, last = _days(time)
+        day = first if part == "begin" else last
+        lines.append(f"DTSTART;VALUE=DATE:{day:%Y%m%d}")
+        lines.append(f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}")
+        period = f"Zeitraum: {first:%d.%m.%Y} – {last:%d.%m.%Y}"
+    elif event.type in PHASES or isinstance(time, Date):
         first, last = _days(time)
         lines.append(f"DTSTART;VALUE=DATE:{first:%Y%m%d}")
         lines.append(f"DTEND;VALUE=DATE:{last + timedelta(days=1):%Y%m%d}")
@@ -230,14 +251,26 @@ class SecretInBody(Exception):
 
 
 def item(key: str, event: Event, names: Names, register: SecretRegister, now: datetime, *,
-         marked: bool = False) -> Item | None:
+         marked: bool = False, part: str | None = None) -> Item | None:
     """None: skipped (`items_skipped`); SecretInBody: never sent."""
-    payload = body(key, event, names, register, now, marked=marked)
+    payload = body(key, event, names, register, now, marked=marked, part=part)
     if payload is None:
         return None
     if register.contains(payload):
         raise SecretInBody
-    return Item(item_name(key, event.id) + ".ics", key, payload, content_sha256(payload))
+    name = item_name(key, event.id) if part is None else marker_name(key, event.id, part)
+    return Item(name + ".ics", key, payload, content_sha256(payload))
+
+
+def items(key: str, event: Event, names: Names, register: SecretRegister, now: datetime, *,
+          marked: bool = False) -> list[Item] | None:
+    """The resources of one event (plan calendar-tweaks §3.1, D341): none for a semester, the two markers for a
+    lecture period, otherwise one. None: skipped (`items_skipped`); SecretInBody: never sent."""
+    if event.type == EventType.SEMESTER:
+        return []
+    found = [item(key, event, names, register, now, marked=marked, part=part)
+             for part in (MARKERS if event.type == EventType.LECTURE_PERIOD else (None,))]
+    return None if None in found else found
 
 
 def mkcalendar_body(displayname: str, component: str = "VEVENT") -> bytes:

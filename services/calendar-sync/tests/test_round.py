@@ -245,9 +245,9 @@ def scenario(world):
     events[1]["title"] = "geändert"
     world.set_inventory("course-72243", events[:5] + [event_json("panda:event:999", "Neu", day=27)])
     world.set_tombstones({"course-72243": {"panda:event:6": "submission"}})  # the sync removed it (D326)
-    world.set_inventory("general-WS2026-27", [event_json("uni-web:WS2026-27:semester", "Semester", kind="date",
-                                                                 source="uni-web", subsources=["uni-web"],
-                                                                 type="semester")])
+    world.set_inventory("general-WS2026-27", [event_json("uni-web:WS2026-27:lecture-free-christmas", "Weihnachten",
+                                                         kind="date", source="uni-web", subsources=["uni-web"],
+                                                         type="lecture-free")])  # CT4: a semester gives no resource
 
 
 @pytest.mark.parametrize("phase", ["before", "after"])

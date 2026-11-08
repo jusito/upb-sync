@@ -99,7 +99,15 @@ def test_tombstone_names_d1_only_for_a_valid_store_without_the_id_d5():
     tombstones = {"course-1": {"panda:event:1": {}, "panda:event:2": {}}, "course-2": {"panda:event:3": {}},
                   "course-3": {"panda:event:4": {}}}
     stores = {"course-1": {"panda:event:2"}, "course-3": set()}  # course-2 missing or invalid
-    assert tombstone_names(tombstones, stores, n) == {"course-1/panda:event:1", "course-3/panda:event:4"}
+    assert tombstone_names(tombstones, stores, lambda key, i: {n(key, i)}) == {"course-1/panda:event:1",
+                                                                              "course-3/panda:event:4"}
+
+
+def test_tombstone_releases_every_name_of_the_event_ct5():
+    """CT5 (plan calendar-tweaks §3.3, D1): a tombstone releases all possible names of its event."""
+    tombstones = {"general-WS2026-27": {"uni-web:WS2026-27:lecture-period": {}}}
+    names = tombstone_names(tombstones, {"general-WS2026-27": set()}, lambda key, i: {f"{i}/n", f"{i}/b", f"{i}/e"})
+    assert names == {"uni-web:WS2026-27:lecture-period/" + x for x in "nbe"}
 
 
 @pytest.mark.parametrize("remembered", [True, False])
