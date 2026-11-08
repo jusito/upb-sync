@@ -1,2 +1,19 @@
-<!-- rekonstruiert, nicht beobachtet; O-D1, AP-D §2.3 -->
-<form method="post" action="/IdentityServer/Account/Login"><input name="ReturnUrl" value="{{RETURNURL}}"><input name="CancelUrl" value="{{RETURNURL}}"><input name="Username" value=""><input name="Password" value=""><input name="RememberLogin" value="false"><input name="button" value="login"><input name="__RequestVerificationToken" value="{{TOKEN}}"></form>
+<!-- beobachtet 2026-11-08 (redigierte Kopie „CampusNet Login“, samples/live-2026-11-08), minimiert; Werte sind Platzhalter -->
+<!DOCTYPE html>
+<html lang="en-GB"><head><title>CampusNet Login</title></head>
+<body>
+<form action="" method="post">
+<input type="hidden" id="ReturnUrl" name="ReturnUrl" value="{{RETURNURL}}">
+<input type="hidden" id="CancelUrl" name="CancelUrl" value="">
+<fieldset>
+<label for="Username">Benutzername</label>
+<input class="form-control" placeholder="Benutzername" autofocus="" type="text" data-val="true" id="Username" name="Username">
+<label for="Password">Password</label>
+<input type="password" class="form-control" placeholder="Password" autocomplete="off" data-val="true" id="Password" name="Password">
+<label for="RememberLogin"><input checked="checked" type="checkbox" data-val="true" id="RememberLogin" name="RememberLogin" value="true"><strong>Stay logged in</strong></label>
+<button id="login-button" class="btn btn-primary" name="button" value="login">Login</button>
+</fieldset>
+<input name="__RequestVerificationToken" type="hidden" value="{{TOKEN}}"><input name="RememberLogin" type="hidden" value="false"></form>
+<div class="external-providers"><h3 class="panel-title">Login with BundID</h3>
+<a class="btn provider-link saml2" href="/IdentityServer/External/Challenge"><span>Nur für Bewerbende ohne PAUL-Account</span></a></div>
+</body></html>
