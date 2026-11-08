@@ -67,8 +67,11 @@ def vtodo(task, now=NOW, activities=None):
     found = text.replace("\r\n ", "").split("\r\n")[:-1]
     assert found.count("BEGIN:VTODO") == 1 and "BEGIN:VEVENT" not in found and found.count("BEGIN:VTIMEZONE") == 1
     start, end = found.index("BEGIN:VTODO"), found.index("END:VTODO")
-    result = {}
+    result, in_alarm = {}, False
     for line in found[start + 1:end]:
+        in_alarm = (in_alarm or line == "BEGIN:VALARM") and line != "END:VALARM"  # CT10: own properties only
+        if in_alarm or line == "END:VALARM":
+            continue
         name, _, value = line.partition(":")
         assert name not in result, name
         result[name] = value
@@ -383,3 +386,124 @@ def test_registration_task_released_by_tombstone_or_without_task_ct8():
     assert tasks.without_task({GENERAL: (phase(EventType.DEREGISTRATION),)}, set()) == {name}
     assert tasks.without_task({GENERAL: (phase(),)}, {(GENERAL, PHASE_ID)}) == set()
     assert tasks.without_task({KEY: (DUE,)}, set()) == set()  # PANDA tasks keep their own rules (CCI-R1)
+
+
+# CT9–CT11 (plan calendar-tweaks §6; D345–D347): reminders of open tasks
+
+def alarms(task, now=NOW, activities=None):
+    """(TRIGGER value, DESCRIPTION value) per VALARM, in body order; checks the exact form of each block."""
+    text = tasks.body(task, names(activities), SecretRegister(), now).decode()
+    found = text.replace("\r\n ", "").split("\r\n")
+    result, i = [], 0
+    while "BEGIN:VALARM" in found[i:]:
+        i = found.index("BEGIN:VALARM", i)
+        block = found[i:i + 5]
+        assert block[0] == "BEGIN:VALARM" and block[1] == "ACTION:DISPLAY" and block[4] == "END:VALARM", block
+        assert block[2].startswith("TRIGGER;VALUE=DATE-TIME:") and block[2].endswith("Z") and block[3].startswith(
+            "DESCRIPTION:"), block
+        result.append((block[2].split(":", 1)[1], block[3].split(":", 1)[1]))
+        i += 5
+    return result
+
+
+def triggers(task, now=NOW, activities=None):
+    return [t for t, _ in alarms(task, now, activities)]
+
+
+EARLY = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def test_start_and_halfway_with_a_span_of_two_days_or_more_ct9():
+    # S 10.11. 08:00 Berlin = 07:00Z, F 20.11. 23:59 Berlin = 22:59Z; H = S + (F − S)/2 = 15.11. 14:59:30Z → 14:59Z
+    assert triggers(only([DUE, OPENS]), EARLY) == ["20261110T070000Z", "20261115T145900Z"]
+    exactly_two = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 18, 23, 59, tzinfo=BERLIN)))
+    assert triggers(only([DUE, exactly_two]), EARLY) == ["20261118T225900Z", "20261119T225900Z"]
+
+
+def test_only_the_start_with_a_shorter_span_ct9():
+    short = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 19, 0, 0, tzinfo=BERLIN)))
+    assert triggers(only([DUE, short]), EARLY) == ["20261118T230000Z"]
+
+
+@pytest.mark.parametrize("start", [None, event(2, EventType.OPENS, at(20)), event(2, EventType.OPENS, at(21, 8, 0))],
+                         ids=["without_start", "same_time", "later"])
+def test_one_day_before_due_without_an_earlier_start_ct9(start):
+    assert triggers(only([DUE] + ([start] if start else [])), EARLY) == ["20261119T225900Z"]
+
+
+def test_dates_count_as_eight_in_berlin_winter_and_summer_ct9():
+    due = event(1, EventType.SUBMISSION, Date(date(2026, 11, 18), date(2026, 11, 20)))
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))
+    assert triggers(only([due, start]), EARLY) == ["20261102T070000Z", "20261111T070000Z"]
+    summer = event(1, EventType.SUBMISSION, Date(date(2027, 7, 15), date(2027, 7, 15)))
+    assert triggers(only([summer]), EARLY) == ["20270714T060000Z"]
+    summer_start = event(2, EventType.OPENS, Date(date(2027, 7, 1), date(2027, 7, 1)))
+    assert triggers(only([summer, summer_start]), EARLY) == ["20270701T060000Z", "20270708T060000Z"]
+
+
+def test_start_of_another_value_type_counts_ct9():
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))  # another value type than DUE
+    task = only([DUE, start])
+    assert not any(k.startswith("DTSTART") for k in vtodo(task))
+    # S 02.11. 08:00 Berlin = 07:00Z; F 20.11. 22:59Z; H = 11.11. 15:00Z − 30 s → 14:59Z
+    assert triggers(task, EARLY) == ["20261102T070000Z", "20261111T145900Z"]
+
+
+def test_completed_and_marked_tasks_have_no_reminders_ct9():
+    activities = {str(CMID): {"url": url(), "name": "Blatt 1", "submitted": "2026-11-04T08:12:00Z"}}
+    assert alarms(only([DUE, OPENS], activities=activities), EARLY, activities) == []
+    assert alarms(only([DUE, OPENS], marked=frozenset({(KEY, DUE.id)})), EARLY) == []
+    assert alarms(phase_task(marked=frozenset({(GENERAL, PHASE_ID)})), datetime(2026, 9, 1, tzinfo=UTC)) == []
+
+
+def test_registration_task_reminders_ct9():
+    # S 01.10. 08:00 CEST = 06:00Z, F 31.10. 23:59 CET = 22:59Z; H = 16.10. 14:29:30Z → 14:29Z
+    assert triggers(phase_task(), datetime(2026, 9, 1, tzinfo=UTC)) == ["20261001T060000Z", "20261016T142900Z"]
+
+
+def test_form_order_and_text_without_prefix_ct10():
+    task = only([DUE, OPENS], activities={str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}})
+    payload = tasks.body(task, names({str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}}),
+                         SecretRegister(), EARLY)
+    text = payload.decode()
+    assert all(len(line.encode()) <= 75 for line in text.split("\r\n")) and "\n" not in text.replace("\r\n", "")
+    found = alarms(task, EARLY, {str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}})
+    assert [d for _, d in found] == ["Real World Crypto: Blatt 1\\, Teil\\; A" + " lang" * 20] * 2
+    assert "[ab" in vtodo(task, EARLY, {str(CMID): {"url": url(), "name": "x"}})["SUMMARY"]
+    lines = text.replace("\r\n ", "").split("\r\n")
+    assert lines.index("STATUS:NEEDS-ACTION") < lines.index("BEGIN:VALARM")
+    assert lines[lines.index("END:VTODO") - 1] == "END:VALARM"
+    assert [t for t, _ in found] == sorted(t for t, _ in found)
+    for word in ("AUDIO", "EMAIL", "REPEAT", "DURATION", "ATTACH", "ATTENDEE", "ACKNOWLEDGED", "RELATED-TO",
+                 "PROXIMITY", "RELATED="):
+        assert word not in text
+    assert text.count("UID:") == 1
+
+
+def test_reminder_instants_sorted_and_unique_ct10():
+    for events in ([DUE], [DUE, OPENS], [DUE, event(2, EventType.OPENS, at(19, 23, 59))]):
+        found = tasks.alarms(only(events))
+        assert found == sorted(set(found)) and all(t.tzinfo is UTC for t in found)
+
+
+def test_reminders_in_the_past_are_left_out_ct11():
+    task = only([DUE, OPENS])  # S 10.11. 07:00Z, H 15.11. 14:59Z
+    assert triggers(task, EARLY) == ["20261110T070000Z", "20261115T145900Z"]
+    assert triggers(task, datetime(2026, 11, 10, 7, 0, tzinfo=UTC)) == ["20261115T145900Z"]  # at S: gone
+    assert triggers(task, datetime(2026, 11, 12, tzinfo=UTC)) == ["20261115T145900Z"]
+    assert triggers(task, datetime(2026, 11, 15, 15, 0, tzinfo=UTC)) == []
+    single = only([DUE])
+    assert triggers(single, datetime(2026, 11, 19, 22, 58, tzinfo=UTC)) == ["20261119T225900Z"]
+    assert triggers(single, datetime(2026, 11, 19, 23, 0, tzinfo=UTC)) == []
+
+
+def test_comparison_hash_keeps_every_reminder_ct11():
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 10), date(2026, 11, 10)))  # prefix ends at 00:00, S at 08:00
+    task = only([DUE, start])
+    times = [datetime(2026, 11, 10, 1, 0, tzinfo=UTC), datetime(2026, 11, 10, 8, 0, tzinfo=UTC),
+            datetime(2026, 11, 16, tzinfo=UTC)]  # before S, after S, after H
+    found = [tasks.item(task, names(), SecretRegister(), now) for now in times]
+    assert len({i.sha256 for i in found}) == 1
+    assert [i.body.count(b"BEGIN:VALARM") for i in found] == [2, 1, 0]
+    every = tasks.body(task, names(), SecretRegister(), times[2], every_alarm=True)
+    assert found[0].sha256 == ical.content_sha256(every) and every.count(b"BEGIN:VALARM") == 2

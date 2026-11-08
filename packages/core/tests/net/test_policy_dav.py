@@ -351,3 +351,22 @@ def test_transport_verifies_certificates_and_ignores_the_environment(monkeypatch
     context = base._pool._ssl_context
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname is True
     assert base._pool.__class__.__name__ == "ConnectionPool"  # not a proxy pool
+
+
+# CT15 (plan calendar-tweaks §2 B6, §6.2): reminders inside the one VTODO pass K4; a VEVENT beside it still does not
+
+ALARM = b"BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20261115T070000Z\r\nDESCRIPTION:x\r\nEND:VALARM\r\n"
+TODO_ALARMS = TODO.replace(b"END:VTODO", ALARM * 3 + b"END:VTODO")
+
+
+def test_k4_admits_a_vtodo_with_three_valarm_ct15():
+    for req in (request("PUT", TASK, body=TODO_ALARMS, **{"If-Match": '"t1"', "Content-Type": "text/calendar; charset=utf-8"}),
+                request("PUT", TASKS + OTHER, body=TODO_ALARMS,
+                        **{"If-None-Match": "*", "Content-Type": "text/calendar; charset=utf-8"})):
+        result = policy.check_dav(req, dav_rules())
+        assert isinstance(result, policy.Allowed) and result.rule.id == "K4"
+    mixed = TODO_ALARMS.replace(b"END:VCALENDAR", b"BEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR")
+    result = policy.check_dav(request("PUT", TASK, body=mixed, **{"If-Match": '"t1"',
+                                                                 "Content-Type": "text/calendar; charset=utf-8"}),
+                              dav_rules())
+    assert isinstance(result, policy.Rejected) and result.error.value == "body_invalid"

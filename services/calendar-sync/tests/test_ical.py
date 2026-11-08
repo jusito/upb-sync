@@ -412,3 +412,13 @@ def test_marker_name_hash_and_names_of_an_event_ct5():
     (GENERAL, "rules:WS2026-27:lv-phase-1"), ("timetable-WS2026-27", "paul:session:abc")])
 def test_three_names_always_differ_ct5(key, event_id):
     assert len(ical.event_names(key, event_id)) == 3
+
+
+def test_no_vevent_ever_carries_a_reminder_ct9():
+    """CT9 (D345): reminders only in tasks; no VALARM in any body of CT1–CT4."""
+    for type_ in EventType:
+        for time in (TimePoint(H10), TimePoint(H10, H12), Date(date(2026, 11, 20), date(2026, 11, 22))):
+            kw = dict(type=type_, time=time)
+            for marked in (False, True):
+                found = ical.items(GENERAL, event(**kw), NAMES, SecretRegister(), NOW, marked=marked) or []
+                assert all(b"VALARM" not in i.body for i in found), (type_, time)
