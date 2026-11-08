@@ -457,8 +457,8 @@ Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Sta
 
 ## Kalender (CalDAV)
 
-Der dauerhafte Dienst `calendar-sync` spiegelt alle Termine der Ablage (PANDA-Fristen und -Termine,
-Semester- und Vorlesungszeiten, An- und Abmeldefristen, PAUL-Stundenplan und -Prüfungen) in genau einen
+Der dauerhafte Dienst `calendar-sync` spiegelt alle Termine der Ablage (PANDA-Fristen und -Termine, Beginn und
+Ende der Vorlesungszeit, An- und Abmeldephasen, PAUL-Stundenplan und -Prüfungen) in genau einen
 Kalender auf einem eigenen CalDAV-Server, z. B. Radicale (D96–D117), und Aufgaben, Tests und Workshop-Abgaben
 zusätzlich in eine Aufgabenliste daneben (D313). Er liest nur `state/state.json`, `state/events/` und
 `state/event-tombstones.json`, nie `data/`, und sendet nur an den Server aus `DAV_SERVER` (request-policy §2.7).
@@ -482,6 +482,25 @@ Ohne `DAV_*` ist der Dienst aus und wartet untätig.
   PANDA die eigene Abgabe als abgegeben zeigt bzw. ein Testversuch beendet ist; Workshops nie automatisch. Ein Häkchen
   oder eine andere Änderung im eigenen Programm bleibt, bis sich die Aufgabe bei uns ändert (Einwegsync); eine
   gelöschte Aufgabe legt die nächste Runde neu an. Die Fristen bleiben zusätzlich als Termine im Kalender.
+- **Belegt und frei (D340, D344, D350):** Als belegt gelten nur Termine mit Dauer: PAUL-Stundenplan und -Prüfungen,
+  PANDA-Termine und Treffen mit Beginn und Ende. Alles andere ist frei: Fristen (Abgabe, öffnet, schließt, letzte
+  Abgabemöglichkeit, Bewertung) stehen als Zeitpunkt ohne Dauer im Kalender, auch wenn die Quelle ein Ende nennt;
+  Termine nur mit Datum, auch Prüfungen, sind ganztägig und frei.
+- **Semester und Vorlesungszeit (D341):** Das Semester bekommt keinen Eintrag. Die Vorlesungszeit erscheint als zwei
+  ganztägige freie Marker „Vorlesungsbeginn“ und „Vorlesungsende“; die Beschreibung nennt den ganzen Zeitraum.
+- **An- und Abmeldephasen (D343, D348):** Jede Phase ist ein ganztägiger freier Balken über ihre Tage; hat sie eine
+  Uhrzeit, steht sie in der Beschreibung (`Zeitraum: TT.MM.JJJJ hh:mm – TT.MM.JJJJ hh:mm`). Jede Anmeldephase ist
+  zusätzlich eine Aufgabe in der Aufgabenliste, fällig am Ende der Phase und nie automatisch erledigt; Abmeldephasen
+  nicht.
+- **Erinnerungen (D345–D347):** Nur offene Aufgaben erinnern (`VALARM`, nur Anzeige): zum Beginn und zur Halbzeit
+  zwischen Beginn und Fälligkeit, die Halbzeit erst ab 2 Tagen Spanne; ohne früheren Beginn 1 Tag vor der Fälligkeit.
+  Ein Datum ohne Uhrzeit zählt als 08:00. Erinnerungen in der Vergangenheit werden nie geschrieben, und ihr Verstreichen
+  löst keinen Request aus. Termine im Kalender erinnern nicht. Eigene Änderungen an Erinnerungen (Schlummern, Löschen)
+  bleiben wie ein Häkchen, bis sich die Aufgabe bei uns ändert.
+- **Einmaliges Neuschreiben nach dem Update auf diese Darstellung:** Die erste Runde schreibt jeden Termin mit Uhrzeit,
+  jede Phase mit Uhrzeit und jede offene Aufgabe einmal neu (mit `If-Match`), löscht die bisherigen Semester-Einträge
+  und den Balken der Vorlesungszeit und legt die Marker und die Anmeldeaufgaben an. Ganztägige Termine, erledigte und
+  markierte Aufgaben bleiben ohne Request. Ein Häkchen an einer bei uns offenen Aufgabe wird dabei einmal überschrieben.
 
 ### Einrichtung für den Livebetrieb (Operator)
 
