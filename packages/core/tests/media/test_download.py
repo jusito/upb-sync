@@ -929,3 +929,35 @@ def test_html_from_p7_is_read_once_for_the_moodle_check_dp17(net, loader, monkey
     monkeypatch.setattr(download, "moodle_page", lambda p: calls.append(p) or moodle_page(p))
     l.confirm(l.load(url, 1, destination), destination)
     assert len(calls) == 1 and destination.read_bytes() == b"<html><body>Tutorial</body></html>"
+
+
+def test_field_resume_from_an_earlier_run_with_secrets_and_open_encodings(net, tmp_path):
+    """Plan field-fixes: an earlier run left a part and its `parts` entry (same shape since 7688da5); the next run
+    loads the state anew and resumes it with a Range request. Every P7 GET asks `bytes=0-` and gets 206 even without a
+    part, so a 206 alone does not mark a resume."""
+    from helpers.media_routes import range_route
+    from upb_sync_core.net.response import NetError
+    from upb_sync_core.storage.state import load
+    from urllib.parse import urlsplit
+
+    net.register.remember("synthetic-secret-value-1234")
+    a = Storage(tmp_path, net.register, net.log)
+    destination = a.root / "data/x.pdf"
+    # open percent, entity and JSON escapes right at the cut of the first chunk (65536)
+    payload = b"%PDF-1.7 " + bytes(range(256)) * 300 + b"&am%4\\u00" + bytes(range(256)) * 600
+    u = urlsplit(P7_URL)
+    key = ("GET", u.hostname, u.path)
+    net.server.routes[key] = range_route(payload, abort_after=65536 + 3)
+    with pytest.raises(NetError):
+        Loader(net.client, a, State()).load(P7_URL, 1, destination)
+    assert net.server.requests[-1].header["Range"] == "bytes=0-"
+    (entry,) = load(a).parts.values()
+    assert set(entry) == {"source_identity", "source_path", "target", "etag", "total", "length"} and entry["length"] > 0
+    net.server.routes[key] = range_route(payload)
+    l = Loader(net.client, a, load(a))
+    r = l.load(P7_URL, 1, destination)
+    assert net.server.requests[-1].header["Range"] == f"bytes={entry['length']}-"
+    assert r.checked.length == len(payload)
+    l.confirm(r, destination)
+    assert destination.read_bytes() == payload
+    assert load(a).files[0].sha256 == __import__("hashlib").sha256(payload).hexdigest() and not load(a).parts
