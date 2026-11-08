@@ -115,6 +115,31 @@ def test_filtered_line_omits_a_field_name_the_register_matches_d372(tmp_path, re
     (line,) = _lines(next(tmp_path.iterdir()))
     assert line["error"] == ErrorCode.SECRET_FILTERED and "comparison" not in line
 
+
+@pytest.mark.parametrize("second", ["comparison=step", '"comparison": "step"'])
+def test_filtered_line_is_checked_again_with_its_field_name_ff_r1(tmp_path, register, stderr, second):
+    """Codex review round 1, FF-R1: the replacement line with `comparison` is checked again in JSON and compact form;
+    a hit drops the field instead of writing a second secret."""
+    register.remember("deleted")
+    register.remember(second)
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="deleted")
+    log.close()
+    content = next(tmp_path.iterdir()).read_text(encoding="utf-8")
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert line["error"] == ErrorCode.SECRET_FILTERED and "comparison" not in line
+    assert second not in content and second not in stderr.getvalue()
+
+
+def test_a_hit_in_the_shared_prefix_names_no_field_ff_r2(tmp_path, register, stderr):
+    """FF-R2: `[upb-sync][INFO]` belongs to no field; a hit only there gives no `comparison` (before: `time`)."""
+    register.remember("INFO")
+    log = Log.open_in(tmp_path, register, strict=True, stderr=stderr)
+    log.event(step="plain_step")
+    log.close()
+    (line,) = _lines(next(tmp_path.iterdir()))
+    assert line["error"] == ErrorCode.SECRET_FILTERED and "comparison" not in line
+
 def test_library_logging_is_tamed(tmp_path, register, stderr):
     secret = secrets.token_hex(10)
     register.remember(secret)
