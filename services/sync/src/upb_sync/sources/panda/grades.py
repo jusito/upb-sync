@@ -58,7 +58,7 @@ def read_grade_rows(soup, module):
     table = soup.select_one("table.user-grade")
     if table is None:
         raise PandaError(ErrorCode.GRADE_UNKNOWN)
-    result, cmids = [], set()
+    result = []
     for row in table.select("tr"):
         name_cell = row.select_one('.column-itemname')
         if name_cell is None or name_cell.name == 'th' and 'header' in name_cell.get('class', []):
@@ -71,11 +71,7 @@ def read_grade_rows(soup, module):
         categories = [m[1] for c in row.get('class', []) if (m := _CATEGORY_CLASS.fullmatch(c)) and m[1] != own]
         title = name_cell.select_one('.rowtitle')
         label = name_cell.select_one('.text-uppercase')
-        cmid = _cmid(name_cell, module)
-        if cmid is not None:
-            if cmid in cmids:
-                raise PandaError(ErrorCode.GRADE_UNKNOWN)
-            cmids.add(cmid)
+        cmid = _cmid(name_cell, module)  # one activity may have several items, e.g. a workshop (field-fixes-2 §3)
         values = {name: _text(cell) for name in COLUMNS if (cell := row.select_one('.column-'+name)) is not None}
         feedback = row.select_one('.column-feedback')
         grade = row.select_one('.column-grade')

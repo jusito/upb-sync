@@ -94,20 +94,26 @@ def note(module) -> str:
     return f'{MODULES.get(module, module)}: nicht gespiegelt (nur in PANDA).'
 
 
-def activity_instructions(name, module, url, events, grade, status, description, note=None) -> str | None:
-    """`instructions.md` of an activity (§6.2); `grade` is its manifest grade item, `description` Markdown; `note`
-    the section „Hinweis“ before the description."""
+def _grade_text(values) -> str:
+    extra = [f'Bereich {values["range"]}' if values.get('range') else '',
+             values.get('percentage') if values.get('percentage') not in (None, '', '-') else '']
+    extra = ', '.join(x for x in extra if x)
+    return values['grade'] + (f' ({extra})' if extra else '')
+
+
+def activity_instructions(name, module, url, events, grades, status, description, note=None) -> str | None:
+    """`instructions.md` of an activity (§6.2); `grades` are its manifest grade items in table order (a workshop has
+    two, plan field-fixes-2 §3), `description` Markdown; `note` the section „Hinweis“ before the description."""
     head = f'# {name}\n\n{MODULES.get(module, module)} · [{OPEN}]({url})'
     parts = []
     if events:
         parts.append('## Fristen\n\n' + '\n'.join(
             f'- {EVENT_TYPES.get(str(e.type), "Termin")}: {when(e.time)}{notes(e)}' for e in events))
-    values = (grade or {}).get('values', {})
-    if values.get('grade') not in (None, '', '-'):
-        extra = [f'Bereich {values["range"]}' if values.get('range') else '',
-                 values.get('percentage') if values.get('percentage') not in (None, '', '-') else '']
-        extra = ', '.join(x for x in extra if x)
-        parts.append('## Bewertung\n\n' + values['grade'] + (f' ({extra})' if extra else ''))
+    graded = [g for g in grades if g.get('values', {}).get('grade') not in (None, '', '-')]
+    if len(graded) == 1:
+        parts.append('## Bewertung\n\n' + _grade_text(graded[0]['values']))
+    elif graded:
+        parts.append('## Bewertung\n\n' + '\n'.join(f'- {g["name"]}: {_grade_text(g["values"])}' for g in graded))
     rows = [f'- {k}: {v}' for k, v in (status or {}).items() if k in STATUS_ROWS] if module == 'assign' else []
     if rows:
         parts.append('## Abgabe\n\n' + '\n'.join(rows))

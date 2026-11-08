@@ -879,3 +879,25 @@ def test_flat_name_is_shortened_to_the_file_limit_oc18(panda):
     rel = p.activities[11].relative_to(u.storage.root / 'data').as_posix()
     assert units(rel) <= 200 and names[11].endswith('.pdf') and '~' in names[11]
     assert units(p.activities[11].name) == units(names[11])
+
+
+def test_two_grade_items_of_one_workshop_are_both_stored_and_shown_field_fixes_2(panda):
+    """Plan field-fixes-2 §3: both P13 rows of a workshop stay in `grade_items` under their item IDs; the activity
+    `instructions.md` names every graded item, not one of them."""
+    u, _ = panda
+    html = ('<table class="user-grade">' + ''.join(
+        f'<tr><th class="column-itemname" id="row_{item}_77"><span class="text-uppercase">Gegenseitige Beurteilung'
+        f'</span><a href="https://panda.uni-paderborn.de/mod/workshop/view.php?id=9900020"><span class="rowtitle">'
+        f'Final Paper ({kind})</span></a></th><td class="column-grade">{value}</td><td class="column-range">0–{top}</td>'
+        f'</tr>' for item, kind, value, top in ((8101, 'Einreichung', '40,00', 80), (8102, 'Beurteilung', '15,00', 20)))
+        + '</table>')
+    s = structure(extra=[{'id': '9900020', 'name': 'Final Paper', 'module': 'workshop', 'sectionid': '970001',
+                          'uservisible': True}])
+    state = State()
+    p, _ = run(u, state, s, grades=read_grade_rows(BeautifulSoup(html, 'html.parser'), s.module))
+    items = state.manifest['grade_items']['980011']
+    assert {k: (v['cmid'], v['values']['grade']) for k, v in items.items()} == {
+        'item-8101': (9900020, '40,00'), 'item-8102': (9900020, '15,00')}
+    text = (p.activities[9900020] / 'instructions.md').read_text()
+    assert ('## Bewertung\n\n- Final Paper (Einreichung): 40,00 (Bereich 0–80)\n'
+            '- Final Paper (Beurteilung): 15,00 (Bereich 0–20)\n') in text

@@ -1301,6 +1301,9 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Überspringungen (Tests nach D42, Workshops nach D44, Kurse mit belegter Lehrendenrolle nach D54) stehen als
   Stufe `info` ohne `error`, der Grund steht in `comparison`. Ein Abbruch per Signal schreibt `run_aborted`
   (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
+  `paul_login_chain` nennt in `comparison` die gescheiterte Prüfung der Anmeldekette mit festem Namen
+  (`<step>_reply|_status|_encoding`, `a4_query`, `c1_refresh`, `c1_session`, `c2_session_id`, `c2_redirect`
+  oder die Klasse einer erwarteten Ausnahme wie `policy_rejected`, `net_error`; D410).
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
@@ -1317,7 +1320,9 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   `internal_error` bzw. `python_warning` und `location` und gibt dem Root-Logger von `logging` einen Handler, der nur
   `library_log` mit `location` schreibt (`lastResort` aus); beim Wiederherstellen kehrt er zu diesen zurück (D176).
   `location` kommt in diesen Kanälen nur aus einer geschlossenen Menge (feste Liste bekannter Logger, eingebauter
-  Warnungsklassen und Paketwurzeln, aus Ausnahmen in Hook-Kanälen nur `<wurzel>:exception`; an Fangstellen
+  Warnungsklassen und Paketwurzeln, aus Ausnahmen in Hook-Kanälen nur `<wurzel>:exception`, bei einer fremden
+  Wurzel `<wurzel>:<Klasse>`, wenn die genaue Klasse in einer festen Liste steht (z. B. `httpx:DecodingError`,
+  D411); an Fangstellen
   `modul:funktion` nur aus einer statischen, gegen den Quellbaum geprüften Liste; sonst `other:log`,
   `other:warning`, `other:exception`), nie aus durchgereichten
   Namen. Zugesagt ist: Die Konsolendatei enthält nur geprüfte Zeilen der Anwendung. Rohe Schreibwege auf stderr, die

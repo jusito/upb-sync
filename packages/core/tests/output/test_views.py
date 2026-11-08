@@ -32,7 +32,7 @@ def test_activity_instructions_parts_and_frame():
     text = views.activity_instructions(
         'Exercise 01', 'assign', URL,
         [event(EventType.OPENS, TimePoint(datetime(2026, 11, 3, 10, 0, tzinfo=BERLIN))), event()],
-        {'values': {'grade': '8,50', 'range': '0–10', 'percentage': '85,00 %'}},
+        [{'values': {'grade': '8,50', 'range': '0–10', 'percentage': '85,00 %'}}],
         {'Abgabestatus': 'Keine Abgabe', 'Verbleibende Zeit': '3 Tage', 'Grading status': 'Nicht bewertet'},
         'Aufgabentext')
     assert text == ('# Exercise 01\n\nAufgabe · [In PANDA öffnen](' + URL + ')\n\n'
@@ -40,8 +40,8 @@ def test_activity_instructions_parts_and_frame():
                     '## Bewertung\n\n8,50 (Bereich 0–10, 85,00 %)\n\n'
                     '## Abgabe\n\n- Abgabestatus: Keine Abgabe\n- Grading status: Nicht bewertet\n\n'
                     '## Beschreibung\n\nAufgabentext\n')
-    assert views.activity_instructions('Datei', 'resource', URL, [], None, None, '') is None
-    assert views.activity_instructions('Q', 'quiz', URL, [], {'values': {'grade': '-'}}, None, '\n') is None
+    assert views.activity_instructions('Datei', 'resource', URL, [], [], None, '') is None
+    assert views.activity_instructions('Q', 'quiz', URL, [], [{'values': {'grade': '-'}}], None, '\n') is None
 
 
 def test_time_forms_and_notes():
@@ -156,12 +156,12 @@ def test_folder_on_the_course_page_without_tree_and_buttons_mc8():
 
 def test_note_of_an_activity_that_is_not_mirrored_mc17():
     """Plan moodle-coverage §5.3 (D244): section „Hinweis“ before the description; German module names."""
-    text = views.activity_instructions('Begriffe', 'wiki', URL.replace('assign', 'wiki'), [], None, None,
+    text = views.activity_instructions('Begriffe', 'wiki', URL.replace('assign', 'wiki'), [], [], None,
                                        'Ein Wiki für alle.', note=views.note('wiki'))
     assert text == ('# Begriffe\n\nWiki · [In PANDA öffnen](https://panda.uni-paderborn.de/mod/wiki/view.php?id=9900001)'
                     '\n\n## Hinweis\n\nWiki: nicht gespiegelt (nur in PANDA).\n\n## Beschreibung\n\nEin Wiki für alle.\n')
     assert views.note('forum') == 'Forum: nicht gespiegelt (nur in PANDA).'
     assert views.note('h5pactivity') == 'H5P: nicht gespiegelt (nur in PANDA).'
     assert views.note('foo_bar') == 'foo_bar: nicht gespiegelt (nur in PANDA).'
-    assert views.activity_instructions('Ohne', 'lti', URL, [], None, None, '', note=views.note('lti')).endswith(
+    assert views.activity_instructions('Ohne', 'lti', URL, [], [], None, '', note=views.note('lti')).endswith(
         '## Hinweis\n\nExternes Tool: nicht gespiegelt (nur in PANDA).\n')

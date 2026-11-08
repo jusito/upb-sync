@@ -11,7 +11,7 @@ from upb_sync.sources.panda.pages import PandaError
 @dataclass(frozen=True)
 class RoleProof:
     role: Role
-    grades: dict
+    grades: dict  # cmid -> its P13 rows; a workshop has two (plan field-fixes-2 §3)
     a1: frozenset[int]
     rows: tuple = ()  # every named P13 row (plan readability §4 grade_items)
     # §3.4 Q (D141): attempt IDs per quiz from the P11 reply, ascending; quizzes with a warning are skipped
@@ -93,12 +93,15 @@ def check_role(session, structure):
             role = Role.TEACHING
         elif not teaching and soup.select_one('table.user-grade'):
             rows = read_grade_rows(soup, structure.module)
-            grades = {r.cmid: r for r in rows if r.cmid is not None}
+            for r in rows:
+                if r.cmid is not None:
+                    grades.setdefault(r.cmid, []).append(r)
             role = Role.STUDENT
     except PandaError as exc:
         if exc.error == ErrorCode.SESSION_LOST:
             raise
     session.u.context.set_role(course, role)
     a1 = frozenset(i for i, b in grades.items() if role == Role.STUDENT and not warnings and
-                   structure.module[i] == 'assign' and b.ungraded and i in checked and 'grades' not in checked[i])
+                   structure.module[i] == 'assign' and all(x.ungraded for x in b) and i in checked
+                   and 'grades' not in checked[i])
     return RoleProof(role, grades, a1, rows, attempts, skipped, attempts_valid)

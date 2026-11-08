@@ -19,6 +19,7 @@ class PaulMock:
         self.returnurl='/IdentityServer/connect/authorize/callback?'+urlencode({'request':secrets.token_urlsafe(24)})
         self.a3_status=302;self.a3_delay=0;self.a3_body=b'form';self.login_extra=False;self.session_wrong=False
         self.c1_without_refresh=False;self.a1_status=302
+        self.c1_observed=False  # C1 as in redacted HAR paul_cal_export #1: `refresh` header, body without meta
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
             server.routes[(method,host,path)]=self.route
@@ -53,6 +54,12 @@ class PaulMock:
             self.last_month=(int(m[1:5]),int(m[6:8]))
             return Route(body=self.fixture('download.html').encode())
         prg=q.get('PRGNAME',[''])[0]
+        if prg=='LOGINCHECK' and self.c1_observed:
+            # Observed (HAR #1, field-fixes-2 §2): third element `-N<number of 12 or more digits>`, empty body
+            target=DLL+'?APPNAME=CampusNet&PRGNAME=STARTPAGE_DISPATCH&ARGUMENTS=-N'+self.session+',-N000434,-N'+'9'*15
+            if self.c1_observed=='http':target='http://'+PAUL+target
+            return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/','refresh':'0; URL='+target},
+                         body=b'<html>  <header>\r\n\r\n</header>    <body> </body>  </html>\r\n\r\n')
         if prg=='LOGINCHECK':
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
         if prg=='STARTPAGE_DISPATCH':
