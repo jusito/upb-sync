@@ -157,4 +157,12 @@ Abnahmekriterien der Spec-Phase:
       `curl` läuft) und jede Argumentliste und Umgebung, die der Harness selbst übergibt (Plan A13).
     Proben danach (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0
     Befunde, dieselben Tests 222 passed.
+  - **Runde 5 (Codex, 2026-11-08, auf d5cd2ad):** Urteil freigabefähig; keine offenen Befunde, DSS-R1 bis DSS-R8
+    gelöst (Angaben des Root).
   - Weitere Runden: ausstehend.
+- **Integration von `main` (Auftrag des Root, 2026-11-08):** `main` 4a68280 per `git merge --no-ff main` in
+  `docs/device-sync-spec` (Merge-Commit 73b7fa1). Ein Konflikt in `docs/decisions.md`: Die Zeilen D370–D373 und D380 aus
+  `main` (field-fixes, live-samples) und D390–D400 dieses Pakets stehen jetzt nach Nummer geordnet nacheinander,
+  ohne inhaltliche Änderung und ohne doppelte Nummer. D410 und folgende bleiben für field-fixes-2 frei. Proben nach
+  der Integration (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0 Befunde,
+  dieselben Tests 222 passed.
