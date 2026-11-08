@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07 · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07; Delta Kalender-Feinschliff (D340–D350, [Plan](plans/calendar-tweaks.md)): Entwurf 2026-11-08, Freigabe nach D71, D340–D345 vom Nutzer entschieden 2026-11-08, D346–D350 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -102,6 +102,12 @@ Notizen §7. Abweichungen von WiWi und ZfS sind nicht modelliert.
   Regel. Die Regel bleibt als allgemeiner Termin bestehen. Für Prüfungsfristen gibt es
   keine PAUL-Quelle (D24).
 - Berechnet werden das aktuelle Semester und, falls Uni-Web es schon nennt, das nächste.
+- **Fakultätsauswahl (Nachtrag 2026-11-08, D342, D349; gilt ab der Umsetzung des [Plans
+  calendar-tweaks](plans/calendar-tweaks.md)):** `SYNC_FACULTIES` (§6) wählt `non-kw`, `kw` oder beide. Eine Regel mit
+  `scope: faculty-kw` gehört zu `kw`, jede andere (`general`, `teaching-units`) zu `non-kw`. Der Lauf berechnet
+  weiter alle Regeln (Bezüge zwischen Regeln bleiben gültig) und schreibt nur die Regeltermine der gewählten
+  Fakultäten in `general-<sem>`. Ein abgewählter Regeltermin verschwindet wie jeder Termin nach §5.6 (Tombstone,
+  Kalender §5.5). Standard `non-kw`; Uni-Web-, PAUL- und PANDA-Termine sind nicht betroffen.
 
 ### 3.2 Rolle, Tests und Assignments (D36–D47)
 
@@ -554,7 +560,8 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
 
 - **Ziel und Inhalt (D98, D99):** genau ein Kalender `<calendar-home-set>upb-sync/` (Name nach D128, D147) auf dem DAV-Server aus
   `DAV_SERVER`. Er enthält je Termin aller gültigen Bestände `course-<id>`, `general-<sem>` und `timetable-<sem>`
-  eine Ressource mit einem `VEVENT`. Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
+  eine Ressource mit einem `VEVENT` (ab der Umsetzung des Plans calendar-tweaks null bis zwei, Nachtrag
+  „Darstellung je Art“ unten). Termine mit `time.kind = unknown` entfallen. Der Kalender gehört ganz panda:
   Jede andere Ressource darin wird gelöscht, nur nach den Regeln unten. Andere Collections des Kontos bleiben
   unberührt. Ab der Umsetzung des Plans calendar-confirmation kommt die Aufgabenliste `upb-sync-tasks/` hinzu
   (Nachtrag „Aufgabenliste“ unten); für sie gilt dasselbe.
@@ -565,7 +572,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   Garantie 6). `time-point` mit `TZID=Europe/Berlin` und fester `VTIMEZONE`; eine mehrdeutige Ortszeit meint wie in
   §4.3 das erste Auftreten (RFC 5545 §3.3.5). `date` ganztägig mit `DTEND` = `end` + 1 Tag. Text nur aus `title`,
   `location`, `url` und Namen und Links aus dem Manifest, also aus Feldern, die der Sync unter dem Register und mit
-  der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen. Links nur kanonisch nach §7.1.
+  der Linkregel aus §7.1 geschrieben hat, dazu feste deutsche Beschriftungen. Links nur kanonisch nach §7.1. Ab der
+  Umsetzung des Plans calendar-tweaks gelten für `DTEND`, `TRANSP` und Ganztägigkeit die Regeln des Nachtrags
+  „Darstellung je Art“ unten.
 - **Abgleich (D105):** Liste per PROPFIND `Depth: 1` mit `getetag`; Anlegen mit `If-None-Match: *`, Ändern und
   Löschen nur mit `If-Match` des Listen-ETags; 412 führt zu einer neuen Runde. Gleicher Inhalt → kein Request.
 - **Vollständigkeit (D106; die Unterpunkte zu Exit 0, Zurückstellung und Bestätigung gelten nur bis zur Umsetzung
@@ -666,7 +675,91 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Fälligkeitstermin dieser Aktivität mehr im Bestand steht, auch keiner ohne Zeitpunkt (Code-Review Runde 1,
     CCI-R1), oder mit ihrem Bestand nach `retired_stores`. Fehlt ihr Fälligkeitstermin ohne Tombstone (etwa nach einem Teilneuaufbau), bleibt
     sie (Review-Runde 4, CCS-R5, CCS-R6).
-  - Mögliche Erweiterung, nicht umgesetzt: An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
+  - Anmeldephasen als Aufgaben und Erinnerungen: ab der Umsetzung des Plans calendar-tweaks (Nachträge unten);
+    Abmeldephasen werden keine Aufgaben (D343).
+- **Darstellung je Art (Nachtrag 2026-11-08, D340, D341, D343, D344 entschieden, D350 provisorisch; gilt ab der
+  Umsetzung des [Plans calendar-tweaks](plans/calendar-tweaks.md); ändert D104 für `DTEND` und `TRANSP`):** Nutzer:
+  „Wir sollten noch die VEVENT und VTODO Eigenschaften und überlappungen tweaken. Semester braucht man vermutlich nie
+  als eigenständigen Eintrag, Vorlesungszeit unklar, außerdem sind alle diese generischen Einträge mit "beschäftigt"
+  eingetragen.“ Belegt (`OPAQUE`) ist nur ein echter Termin mit Dauer; alles andere ist frei (`TRANSPARENT`). Jedes
+  `VEVENT` trägt `TRANSP` ausdrücklich (RFC 5545 §3.8.2.7, Standard wäre `OPAQUE`).
+
+  | `type` und `time` | Ressourcen | `DTSTART`, `DTEND` | `TRANSP` |
+  |---|---|---|---|
+  | `course-event`, `exam`, `start`, `other` als `time-point` mit `end` nach `start` | eine | wie bisher (D104) | `OPAQUE` |
+  | dieselben als `time-point` ohne Dauer (kein `end` oder `end` = `start`) | eine | nur `DTSTART` (Zeitpunkt) | `TRANSPARENT` |
+  | `submission`, `opens`, `closes`, `cutoff`, `grading-opens`, `grading-closes` als `time-point` | eine | nur `DTSTART`; ein `end` der Quelle entfällt (Zeitpunkt ohne Dauer, RFC 5545 §3.6.1; D344) | `TRANSPARENT` |
+  | `registration`, `deregistration` (jede Quelle) | eine | ganztägiger Balken: `DTSTART;VALUE=DATE` = Tag von `start`, `DTEND;VALUE=DATE` = Tag von `end` (ohne `end`: von `start`) + 1, Tage in Europe/Berlin; nie ein Zeitblock (D343) | `TRANSPARENT` |
+  | `lecture-period` | zwei: „Vorlesungsbeginn“ und „Vorlesungsende“ | je ganztägig, ein Tag: Tag von `start` bzw. von `end` (D341) | `TRANSPARENT` |
+  | `semester` | keine (D341) | — | — |
+  | jede andere Art als `date` (`lecture-free`, `other` aus Uni-Web, `exam` ohne Uhrzeit, Fristen ohne Uhrzeit) | eine | ganztägig wie bisher | `TRANSPARENT` |
+
+  - Phase mit Uhrzeit: Die Beschreibung erhält nach `Art:` die Zeile `Zeitraum: TT.MM.JJJJ hh:mm – TT.MM.JJJJ hh:mm`
+    (Ortszeit; ohne `end` nur `Ab: TT.MM.JJJJ hh:mm`), damit die Uhrzeit des Bestands sichtbar bleibt. Ein Bestand
+    ändert sich nicht; `events.json` behält `time` unverändert.
+  - Marker der Vorlesungszeit: `SUMMARY` fest `Vorlesungsbeginn` bzw. `Vorlesungsende`; Beschreibung `Art:
+    Vorlesungszeit`, `Zeitraum: TT.MM.JJJJ – TT.MM.JJJJ`, `Quelle: …`. Name und UID je Marker aus
+    `sha256("upb-sync-calendar-v1\0" + <key> + "\0" + <id> + "\0" + "begin" | "end")`, 32 Hexziffern. Beide sind
+    markiert, wenn der Termin markiert ist.
+  - Alle übrigen Eigenschaften (`SUMMARY`, `CATEGORIES`, `STATUS`, Markierung, Beschreibung) bleiben nach D104 und
+    D312. `VEVENT` tragen keine Erinnerungen (D345).
+  - **Namen eines Termins und Löschen:** Ein Termin hat drei mögliche Namen: `n(key, id)` und die beiden Marker-Namen.
+    Ein Tombstone (D1) gibt alle drei frei. D3 gilt je Name: Was ein Termin des Bestands in dieser Runde nicht ergibt
+    (Semester; der bisherige Einzelname einer Vorlesungszeit; ein Termin ohne Zeitpunkt), ist freigegeben. Ein Termin
+    `semester` zählt nicht als `items_skipped`.
+  - **Übergang:** Mit dem Update ändern sich die Inhalte fast aller Termine (`TRANSP` ausdrücklich); jede Ressource
+    wird einmal mit `If-Match` neu geschrieben. Semester-Einträge und der bisherige Balken der Vorlesungszeit
+    werden nach D3 gelöscht.
+- **Anmeldephasen als Aufgaben (Nachtrag 2026-11-08, D343 entschieden, D348 provisorisch; gilt ab der Umsetzung des
+  Plans calendar-tweaks):** Nutzer: „Anmeldephase ist Aufgabe, ja, Abmeldung nicht.“
+  - Je Termin `type = registration` mit Zeitpunkt (`time.kind` ≠ `unknown`) in einem Bestand `general-<sem>` eine
+    Aufgabe in der Aufgabenliste, gleich aus welcher Quelle. `deregistration` ergibt nie eine Aufgabe. Der Termin bleibt
+    zusätzlich als freier Balken im Kalender.
+  - Name und UID aus `sha256("upb-sync-tasks-v1\0" + <key> + "\0" + <id>)`; eine Termin-ID enthält immer `:`, eine
+    cmid nie, die Namen sind also von denen der PANDA-Aufgaben getrennt.
+  - `DUE` = Ende der Phase (`end`, ohne `end` `start`) mit `TZID` bzw. `VALUE=DATE` wie bei PANDA-Aufgaben; Beginn =
+    `start` mit denselben Regeln (`DTSTART` nur bei gleichem Werttyp und früher als `DUE`, Zeile `Ab: …`, Präfix vor dem
+    Beginn nach D316). `SUMMARY` = `title`; `CATEGORIES` `Allgemein`; Beschreibung `CANCELED` (nur markiert), `Ab: …`,
+    `Art: Anmeldung`, `Quelle: …` wie bei Terminen, je Vorbehalt eine Zeile, `Link: …` (nur kanonisch).
+  - `STATUS` `CANCELLED` (Termin markiert, D319) oder `NEEDS-ACTION`; nie automatisch erledigt (keine Quelle). Das
+    Häkchen des Nutzers bleibt nach D314 bis zur nächsten Änderung bei uns.
+  - Löschen: (1) ein Tombstone nennt `(key, id)`, der Bestand ist gültig und hält die ID nicht mehr; (2) der Bestand
+    fehlt und steht in `retired_stores`; (3) der Termin steht im Bestand, ergibt aber keine Aufgabe mehr (Zeitpunkt
+    `unknown`, anderer `type`). Sonst bleibt sie (D8).
+  - Die Fakultätsauswahl (§3.1) wirkt über den Bestand: eine abgewählte Regel verschwindet mit ihrem Tombstone.
+- **Erinnerungen in der Aufgabenliste (Nachtrag 2026-11-08, D345 entschieden, D346, D347 provisorisch; gilt ab der
+  Umsetzung des Plans calendar-tweaks):** Nutzer: „können wir Benachrichtigungen im Kalender eigentlich sinnvoll
+  nutzen? Z.b. Erinnerung am Anfang und zur Halbzeit?“, „Naja Halbzeit können wir ja auch berechnen. Überschreiben ist
+  ok.“ und „Kein Audio, kein Email bitte. ok deine Vorschläge finde ich passend.“
+  - Nur Aufgaben (`VTODO`) mit `STATUS:NEEDS-ACTION` tragen `VALARM` (RFC 5545 §3.6.6); Termine, erledigte und markierte
+    Aufgaben nie.
+  - Zeitpunkte: Beginn S = Zeitpunkt des Beginns, bei `date` 08:00 Europe/Berlin dieses Tages; Fälligkeit F = Zeitpunkt
+    von `DUE`, bei `date` 08:00 Europe/Berlin des Fälligkeitstags. Mit Beginn S < F: Erinnerung bei S und zur Halbzeit
+    H = S + (F − S)/2, abgerundet auf die Minute, die Halbzeit nur bei F − S ≥ 2 Tagen. Ohne Beginn (oder S ≥ F): eine
+    Erinnerung bei F − 24 h.
+  - Form je Erinnerung: `BEGIN:VALARM`, `ACTION:DISPLAY`, `TRIGGER;VALUE=DATE-TIME:<UTC>` (absolut, UTC nach RFC 5545
+    §3.8.6.3), `DESCRIPTION:<Titel>` (`SUMMARY` ohne Präfix nach D316), `END:VALARM`; zeitlich geordnet nach den
+    übrigen Eigenschaften. Kein `AUDIO`, kein `EMAIL`, kein `REPEAT`/`DURATION`, keine Erweiterungen nach RFC 9074
+    (`UID`, `ACKNOWLEDGED`, `RELATED-TO`, `PROXIMITY`).
+  - **Optionen und Abwägung (D345–D347):** RFC 5545 erlaubt `VALARM` in `VEVENT` und `VTODO` mit `ACTION` `DISPLAY`
+    (Pflicht `DESCRIPTION`), `AUDIO` oder `EMAIL` und einem `TRIGGER` als Abstand (`RELATED=START` Standard, oder
+    `RELATED=END`, in `VTODO` mit `DUE`) oder als fester Zeitpunkt in UTC; `REPEAT` mit `DURATION` wiederholt.
+    Erinnerungen an Terminen meldeten jede Frist doppelt (Aufgabe und Termin, D344) und jede Vorlesung; nur Aufgaben
+    (entschieden). `AUDIO` und `EMAIL` entfallen (entschieden; Radicale versendet keine Mails). Fester Zeitpunkt statt
+    Abstand: eine Form für Zeitpunkt und Datum, keine Fehldeutung durch Programme ohne `RELATED`; ein Abstand folgte
+    nur einer vom Nutzer verschobenen Fälligkeit, die der Einwegsync ohnehin überschreibt (D346, provisorisch).
+    Verstrichene Erinnerungen nicht per PUT entfernen, sondern nur beim nächsten Schreiben weglassen: sonst ein PUT je
+    Erinnerung genau zur Meldezeit, der jedes Mal das Häkchen überschreibt (D347, provisorisch). Grenzen: Programme
+    unterstützen Erinnerungen in Aufgaben verschieden (Android über DAVx5 je nach Aufgaben-App, aCalendar+ nicht
+    geprüft); Live-Prüfung L-CT2.
+  - **Keine Erinnerung in der Vergangenheit:** Ein Body enthält nur Erinnerungen, deren Zeitpunkt nach dem Bilden des
+    Bodys liegt. Verglichen wird (Inhalts-Hash) die Fassung mit allen Erinnerungen der Regel, unabhängig von der Uhr:
+    Das Verstreichen einer Erinnerung allein ist keine Änderung und löst keinen PUT aus; der Digest eines Takts ändert
+    sich dadurch nicht.
+  - Änderungen des Nutzers an Erinnerungen (Schlummern, Löschen, eigene) bleiben wie ein Häkchen, bis sich die Aufgabe
+    bei uns ändert; dann überschreibt der PUT sie (D345, wie D314).
+  - Mit dem Update erhält jede offene Aufgabe Erinnerungen, ihr Inhalt ändert sich also einmal: ein Häkchen des
+    Nutzers an einer bei uns offenen Aufgabe wird dabei einmal überschrieben (D314).
 
 ### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D293; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
 
@@ -914,7 +1007,8 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
-  auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * *`, D173, D190). Kurswahl erfordert `panda` und eine positive numerische ID.
+  auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * *`, D173, D190), ab dem Plan calendar-tweaks auch
+  `SYNC_FACULTIES` (auskommentiert mit Standard `non-kw`, D342). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting`). Eine Änderung wirkt mit
@@ -954,6 +1048,17 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   - `upb-sync` liest beide Werte selbst aus seiner Umgebung, auch bei expliziten CLI-Argumenten; ungültig → Exit 4
     (`invalid_call`) vor Requests. Compose gibt sie nur dem Sync und `validate-env` (`${SYNC_SEMESTERS:-1}`,
     `${SYNC_EXTRA_COURSES:-}`); `validate-env` prüft beide.
+- **Fakultätsauswahl der Fristen-Regeln (Nachtrag 2026-11-08, D342 entschieden, D349 provisorisch; gilt ab der
+  Umsetzung des [Plans calendar-tweaks](plans/calendar-tweaks.md)):** Nutzer: „Evt sollten wir non-kw,kw als option
+  anbieten, default non-kw, mehre Einträge erlaubt mit Separator“.
+  - `SYNC_FACULTIES` (Standard `non-kw`): die Werte `non-kw` und `kw`, kommagetrennt ohne Leerzeichen, jeder höchstens
+    einmal, Reihenfolge gleichgültig (`non-kw`, `kw`, `non-kw,kw`, `kw,non-kw`). Leer gilt der Standard (Compose
+    `${SYNC_FACULTIES:-non-kw}`). Wirkung: §3.1 „Fakultätsauswahl“.
+  - `upb-sync` liest den Wert selbst aus seiner Umgebung, auch bei expliziten CLI-Argumenten; ungültig → Exit 4
+    (`invalid_call`) vor Requests. Compose gibt ihn nur dem Sync und `validate-env`; `validate-env` prüft ihn und meldet
+    einen Fehler nur mit dem Namen (`[validate-env] ERROR SYNC_FACULTIES: …`, D116), nie mit dem Wert.
+  - Vorlage: auskommentiert `# SYNC_FACULTIES=non-kw` mit Erklärung darüber (D173); `env_checks.DEFAULTS` gleich.
+    Ein Wechsel wirkt nach `docker compose up -d` ab dem nächsten Lauf, der Regeln berechnet; Löschen nach §5.6.
 - **Aufbau der Vorlage (Nachtrag 2026-11-05, D173):** In `template.env` stehen genau die Variablen, die eine
   Compose-Datei interpoliert. Pflicht sind die, bei denen `validate-env` das Projekt stoppt, wenn sie in der `.env` fehlen (heute `IMT_USER`,
   `IMT_PASS`); sie stehen einkommentiert und leer (`IMT_USER=""`). Jede andere steht auskommentiert mit ihrem
@@ -1008,7 +1113,7 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
     werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
     `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`, ab dem
-    Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190) (die zwei alten
+    Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190), ab dem Plan calendar-tweaks auch `SYNC_FACULTIES` (D342) (die zwei alten
     Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
