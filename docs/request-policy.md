@@ -1,7 +1,7 @@
 # Request-Policy
 
 Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Delta Kalender-Sync (§1, §2.7, D108): Entwurf 2026-11-04,
-Freigabe nach D71; Delta Test-Reviews (P12, §3.1, §3.4; D70, D141): Entwurf 2026-11-04, Freigabe nach D71; Delta Review-Medien (P7, P12, §3.1; D156): Entwurf 2026-11-05, Freigabe nach D71, enge Regel vom Nutzer bestätigt (2026-11-06); Delta Moodle-Abdeckung (P4, P5, P7, V1, Y1, §2.1 „Nicht erlaubt“, §3.1; D231, D236–D241, D243): Entwurf 2026-11-06, Freigabe nach D71, Ausformungen provisorisch · Teil des Sicherheitsvertrags aus
+Freigabe nach D71; Delta Test-Reviews (P12, §3.1, §3.4; D70, D141): Entwurf 2026-11-04, Freigabe nach D71; Delta Review-Medien (P7, P12, §3.1; D156): Entwurf 2026-11-05, Freigabe nach D71, enge Regel vom Nutzer bestätigt (2026-11-06); Delta Moodle-Abdeckung (P4, P5, P7, V1, Y1, §2.1 „Nicht erlaubt“, §3.1; D231, D236–D241, D243): Entwurf 2026-11-06, Freigabe nach D71, Ausformungen provisorisch; Delta optionales Uni-VPN (Nachtrag oben; D437): Entwurf 2026-11-08, Freigabe nach D71 · Teil des Sicherheitsvertrags aus
 [spec.md](spec.md) §2 und §7. Jede Änderung dieser Datei ist reviewpflichtig
 wie eine Spec-Änderung. Beleg für Moodle: Code `MOODLE_405_STABLE`.
 **[V]** = Vermutung; Klärung in spec.md §9.
@@ -14,6 +14,14 @@ disjunkte Regelsätze. Der Sync prüft nur gegen §2.1–§2.6, der Kalenderdien
 (K1–K5). Jeder Prozess baut seinen Regelsatz beim Start; es gibt keinen gemeinsamen Client. Der Kalenderdienst
 kann damit keine Quelle erreichen, und der Sync erreicht den DAV-Host nicht. Wo §1 für K1–K5 abweicht, steht es
 bei der Regel.
+
+**Nachtrag 2026-11-08 (optionales Uni-VPN, D430–D439, spec §6.2; Vertragsänderung, reviewpflichtig):** Mit der
+Zusatzdatei `services/vpn/compose.yaml` laufen die Requests V1–V3 an `videos.uni-paderborn.de` durch einen
+OpenVPN-Tunnel des Dienstes `vpn`; alle übrigen Requests gehen direkt. Regeln, Hosts und Prüfungen dieser Datei
+ändern sich nicht. Der Dienst `vpn` sendet keine HTTP-Requests und keinen Request nach §2; er spricht nur OpenVPN mit
+`vpn.uni-paderborn.de`, UDP 1194 (einziger `remote` seiner Konfiguration), mit dem Netzwerkzertifikat des Nutzers.
+Die VPN-Anmeldung ist eine Sitzung ohne persistierende Änderung; ob sie eine VPN-Sitzung des Nutzers auf seinen
+Geräten verdrängt, ist offen (D437, F-VPN2).
 
 ## 1. Allgemeine Regeln
 

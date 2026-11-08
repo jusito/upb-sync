@@ -1,0 +1,434 @@
+# Plan vpn: Optionales Uni-VPN für ViMP
+
+Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71 · Spec-Paket: [vpn-spec](vpn-spec.md) · Grundlage:
+[decisions.md](../decisions.md) D430 (Nutzer, entschieden 2026-11-08), D431–D439 (provisorisch); D57, D112, D114,
+D116, D120, D132, D173, D175, D194, D373, D391, D397; [spec.md](../spec.md) §6.2 und die dort genannten Stellen in §1,
+§2, §8 (E24), §9 (O29); [request-policy.md](../request-policy.md) Nachtrag VPN · Code `main` d4f5613 · Recherche
+`.local/agents/research/vpn-aswe.md` (lokal).
+
+**Umsetzung erst nach Klärung von F-VPN1** (Zugangsdaten in der `.env` erweitern D57 und AGENTS.md). F-VPN2 und
+F-VPN3 blockieren nicht; ihre provisorischen Antworten sind hier umgesetzt.
+
+## 1. Ziel und Abgrenzung
+
+**Anlass:** ViMP ist nur aus dem Uni-Netz erreichbar. Der Server bekommt auf TCP 443 „Connection refused“; D373
+stellt den Host nach drei `connect_error` im Lauf ab. Nutzer (Chat, 2026-11-08, über den Root): „Wir haben eine
+Lösung in /workspace/aswe-ws2627 . Allerdings, wir sollten sie nur optional einbauen (extra compose.yml die ich in
+die .env mit reinpacke) Und der approach dort ist nur einzelne url durch die VPN zu tunneln, evt brauchen wir das
+hier nicht sondern machen damit alles. Müsste man sich im Detail anschauen was sinnvoll ist.“
+
+**Ziel:**
+
+1. Ein optionaler Dienst `vpn` verbindet sich mit dem Uni-VPN (OpenVPN, Netzwerkzertifikat). Eingeschaltet wird er
+   mit einer Zusatzdatei, die der Nutzer in der `.env` über `COMPOSE_FILE` nennt (D430, D432).
+2. Nur Verbindungen des Syncs zu `videos.uni-paderborn.de` laufen durch den Tunnel; alles andere geht direkt
+   (D431).
+3. Fällt der Tunnel aus, endet jede ViMP-Verbindung sofort als `connect_error` (D373). Die übrigen Quellen laufen
+   weiter. Es gibt keinen stillen Rückfall (D435).
+4. Wiederholung mit wachsenden Pausen und Halt nach 72 h, ohne Endlosschleife; Zertifikatsfehler halten sofort
+   (D435).
+5. Die Zugangsdaten erhalten nur `vpn` und `validate-env`. Sie stehen in keiner Ausgabe, keinem Argument und keiner
+   Umgebung von `openvpn` (D434).
+6. Ohne Zusatzdatei ändert sich nichts.
+7. Docker-Abnahme gegen einen OpenVPN-Server als Mock, ohne Kontakt zu Uni-Systemen (D439).
+
+**Nicht Teil:** Codeänderungen am Sync, an der Request-Policy-Prüfung oder an D373. Ebenso nicht: ein Zeitfenster um
+`SYNC_SCHEDULE` (D438 (B), ggf. Folgepaket); VPN für andere Dienste; IPv6 durch den Tunnel; vom Server gesendete
+DNS-Server; ein SOCKS- oder HTTP-Proxy; automatische Digest-Updates.
+
+## 2. Befunde
+
+Code `main` d4f5613; Referenz `/workspace/aswe-ws2627` 229be28, nur gelesen, ohne `.env` und Zertifikate.
+
+| Nr. | Befund | Beleg |
+|---|---|---|
+| B1 | Die Referenz nutzt OpenVPN mit der Universitätsdatei „Config Version 4.2“ (2025-12-03): `remote vpn.uni-paderborn.de 1194 udp`, `redirect-gateway def1 ipv6`, `pkcs12`, eingebettete CA. Die Datei enthält kein `auth-user-pass`, kein `tls-auth` und kein `static-challenge` | aswe `vpn/upb_linux_udp_full.ovpn:1-8,16-21,39,48-83` |
+| B2 | Die Anmeldung erfolgt mit dem Netzwerkzertifikat (`.p12` aus dem Serviceportal, „Version 2“) und dem Importpasswort, nicht mit IMT-Benutzer und -Passwort | aswe `start_vpn.sh:24-33,46-47`, `README.md:84-94` |
+| B3 | „Nur einzelne URL“ heißt dort: Der VPN-Container tunnelt alles, `socat` leitet Port 443 eines Hosts weiter, und der Dev-Container zeigt den Namen per `/etc/hosts` (als root umgeschrieben) auf `vpn`. Ohne Zertifikat leitet `socat` direkt weiter | aswe `start_vpn.sh:5-22`, `.devcontainer/runtime/entrypoint.sh:21-30` |
+| B4 | Die Universitätsdatei erlaubt einen Uni-Split-Tunnel durch Auskommentieren von `redirect-gateway` (dann gelten nur Server-Routen; welche Präfixe das sind, ist unbelegt) | aswe `ovpn:16-18` |
+| B5 | „One VPN connection per person at a time“ (ohne Quelle) | aswe `README.md:105-106` |
+| B6 | Der Transport des Syncs ignoriert Proxy-Variablen (`trust_env=False`, `retries=0`). Ein Proxy-Ansatz bräuchte Codeänderungen | `packages/core/src/upb_sync_core/net/transport.py:1-15` |
+| B7 | D373 zählt nur `connect_error`, und zwar je Host; `httpx.ConnectError` wird zu `connect_error`. Eine von `socat` angenommene, dann geschlossene Verbindung wäre `remote_protocol_error` oder `read_error` und zählte nicht | `net/client.py:35,146-169`, `net/response.py:12-25` |
+| B8 | ViMP ist genau ein Host (`HOST_VIMP`); V1–V3 liegen alle dort | `net/rules.py:18`, request-policy.md §2.2 |
+| B9 | Der Sync läuft als `SYNC_UID`, `read_only`, mit `cap_drop: [ALL]`, ohne `networks:`, ohne Ports. Er kann `/etc/hosts` nicht ändern; `network_mode` lässt sich ergänzen | `services/sync/compose.yaml` |
+| B10 | `encode-videos`, `validate-env` und `initialize-storage` laufen mit `network_mode: none` | `services/encode-videos/compose.yaml`, `services/util/compose.yaml` |
+| B11 | Overrides über weitere Compose-Dateien wirken auf Dienste aus `include:` (Präzedenz: `docs/examples/compose.override.yaml`). Ist `COMPOSE_FILE` gesetzt, lädt Compose `compose.override.yaml` nicht mehr selbst (Compose-Dokumentation; Probe P1) | `docs/examples/compose.override.yaml:1-5`, spec §6.1 |
+| B12 | Tests listen die Compose-Dateien fest auf: `COMPOSE_FILES` in `tests/test_template_env.py:14-15` und `SERVICE_FILES` in `tests/test_compose_contract.py:11-13`. Die Root-`include`-Liste ist fest (`:32-35`) | Tests |
+| B13 | `validate-env` behandelt `IMT_USER`, `IMT_PASS` und `DAV_PASSWORD` als Secrets. Die Regel für DAV („alle leer = aus, einer gesetzt = alle Pflicht“) ist das Muster für die VPN-Werte | `services/util/src/upb_sync_util/validate_env.py:18`, `packages/core/src/upb_sync_core/env_checks.py:202-239` |
+| B14 | Das Paket device-sync (umgesetzt nach `main` d4f5613) ändert dieselben Dateien: `template.env`, `env_checks`, `services/util/compose.yaml` und die Vertragstests | Plan [device-sync](device-sync.md) §11 |
+
+Folge aus B14: Die Umsetzung von vpn beginnt erst nach dem Merge von device-sync, auf dem dann aktuellen `main`
+(Code-Pakete auf denselben Modulen laufen nacheinander, AGENTS.md).
+
+## 3. Variante, Dienst und Compose (D431–D433, D437)
+
+### 3.1 Abwägung
+
+| Kriterium | (a1) `socat` wie Referenz | **(a2) Hostroute, geteilter Namespace** | (b) alles durch den Tunnel | (c) Uni-Routen des Servers |
+|---|---|---|---|---|
+| Policy und Hosts | unverändert | unverändert | unverändert; YouTube läuft über das Uni-Netz | unverändert |
+| VPN fällt aus | `socat` nimmt an und schließt: kein `connect_error`, D373 greift nicht (B7); ohne Bindung an `tun0` stiller Direktweg | `unreachable` → sofort `connect_error`, D373; Rest unberührt | Routen fallen weg → still alles direkt; mit Sperre fiele der ganze Sync aus | still direkt für alle Uni-Hosts |
+| Last am Uni-VPN | nur ViMP | nur ViMP | alles inkl. YouTube | alle Uni-Hosts |
+| Störung laufender Läufe | nur ViMP | nur ViMP | Tunnelwechsel bricht PANDA-Downloads ab | wie (b) für Uni-Hosts |
+| IMT-Login | direkt | direkt (unverändert) | über VPN | über VPN |
+| Einfachheit | feste IP, `extra_hosts`, `socat` an Tunnelzustand koppeln | ein Skript mit Routen, kein Weiterleiter | Universitätsdatei fast unverändert | eine Zeile, aber Präfixe unbekannt |
+| Wer braucht es | Sync | Sync | Sync | Sync |
+| DNS | `socat` löst im VPN-Container auf | gleicher Resolver für Sync und `vpn` | gleich | gleich |
+
+Empfehlung (a2) (D431). Nur der Sync braucht das VPN; `encode-videos` hat kein Netz, und `calendar-sync` spricht nie
+mit Uni-Systemen.
+
+### 3.2 Dateien
+
+```
+services/vpn/
+  Dockerfile                  # Stage runtime: alpine:3.22@sha256:<Schritt 0>, apk mit festen Versionen
+  Dockerfile.dockerignore     # nur services/vpn/scripts/ und services/vpn/config/
+  compose.yaml                # Zusatzdatei (D432), nicht im Root-include
+  config/upb-vpn.ovpn         # Universitätsdatei 4.2 mit den Abweichungen aus §5.1
+  scripts/start_vpn.sh        # Einstieg: Vorprüfung, Zugangsdaten, Routen, Runden, Halt
+  scripts/report_vpn_state.sh # OpenVPN-Hook route-up/route-pre-down: Marker und feste Zeile
+```
+
+Dockerfile (Skizze):
+
+```dockerfile
+# syntax=docker/dockerfile:1
+# UPB Sync: optionales Uni-VPN nur für ViMP (spec §6.2, D433).
+FROM alpine:3.22@sha256:<digest> AS runtime
+RUN set -eux; \
+    apk add --no-cache openvpn=<v> iproute2=<v> openssl=<v>;
+# style-except: runtime_command Start und Hook des Dienstes
+COPY --chmod=0755 services/vpn/scripts/start_vpn.sh services/vpn/scripts/report_vpn_state.sh /usr/local/bin/
+COPY services/vpn/config/upb-vpn.ovpn /etc/openvpn/upb-vpn.ovpn
+HEALTHCHECK --interval=60s --timeout=5s --start-period=120s CMD ["test", "-e", "/run/vpn/connected"]
+ENTRYPOINT ["start_vpn.sh"]
+```
+
+Der Container läuft als root, denn nur root mit `NET_ADMIN` richtet tun-Gerät und Routen ein. Die Grenze bilden
+`cap_drop: [ALL]` und `no-new-privileges` (D433).
+
+### 3.3 Compose (Skizze; maßgeblich sind spec §6.2 und VPN4)
+
+```yaml
+# UPB Sync: optionales Uni-VPN nur für ViMP (spec §6.2, D430–D439). Nicht im Root-include; einschalten mit
+# COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml in der .env (mit Override: compose.yaml:compose.override.yaml:…).
+# Nicht allein nutzbar; Pfade relativ zum Repository-Root (erste Compose-Datei).
+services:
+  vpn:
+    build:
+      context: .
+      dockerfile: services/vpn/Dockerfile
+      target: runtime
+    image: upb-sync-vpn:local
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: [start_vpn.sh]
+    command: [--first-pause, "900", --max-pause, "21600", --give-up-after, "259200", videos.uni-paderborn.de]
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+    # Nur diese zwei Werte, einzeln (D114, D434); keine IMT-Zugangsdaten.
+    environment:
+      VPN_CERTIFICATE: "${VPN_CERTIFICATE:-}"
+      VPN_CERTIFICATE_PASSWORD: "${VPN_CERTIFICATE_PASSWORD:-}"
+    tmpfs:
+      - /run/vpn:mode=0700
+
+  # Nur ViMP läuft durch den Tunnel; der Sync teilt dafür den Netz-Namespace von vpn (D431).
+  sync:
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_started
+        restart: true
+```
+
+`validate-env` erhält `VPN_CERTIFICATE` und `VPN_CERTIFICATE_PASSWORD` in `services/util/compose.yaml`, also immer
+(D116, wie DAV). Kein weiterer Dienst wird geändert.
+
+## 4. Zugangsdaten und Prüfung (D434)
+
+| Variable | Form | Prüfung `validate-env` (`env_checks`) | Nutzer |
+|---|---|---|---|
+| `VPN_CERTIFICATE` | Base64 der `.p12`, eine Zeile (`base64 -w0 Network_Certificate.p12`) | leer, oder: Alphabet `A–Z a–z 0–9 + /`, Padding `=` korrekt, kein Leerraum; dekodiert 1–65 536 Bytes; erstes Byte `0x30` | `vpn`, `validate-env` |
+| `VPN_CERTIFICATE_PASSWORD` | Doublequote-Syntax wie `IMT_PASS` | leer, oder `_secret_rule` wie `IMT_PASS` | `vpn`, `validate-env` |
+| beide | — | beide leer gültig; genau einer gesetzt → Fehler am fehlenden Namen | — |
+
+- `validate_env.SECRETS` um beide Namen ergänzen (Registerprüfung der Ausgabe).
+- `start_vpn.sh` geht so vor:
+  1. Es prüft, dass beide Werte nicht leer sind; sonst gilt der Halt `credentials_missing`.
+  2. Es setzt `umask 077`, schreibt mit dem Builtin `printf` nach `/run/vpn/certificate-password` und dekodiert über
+     `printf '%s' "$VPN_CERTIFICATE" | base64 -d > /run/vpn/certificate.p12`. `printf` ist ein Builtin; `base64`
+     liest den Wert nur über stdin.
+  3. Danach folgt `unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD`, vor jedem weiteren Programmaufruf außer
+     `base64`.
+- Vorprüfung ohne Netz:
+  - `openssl pkcs12 -in /run/vpn/certificate.p12 -passin file:/run/vpn/certificate-password -nokeys -clcerts` und
+    danach `openssl x509 -noout -checkend 0`.
+  - Ergebnisse: `certificate_invalid` (Datei lässt sich nicht öffnen, auch nicht mit `-legacy`, Probe P9) bzw.
+    `certificate_expired`.
+  - Ausgaben von `openssl` gehen nach `/dev/null`, nur der Exit-Status zählt.
+- `openvpn` erhält `--pkcs12 /run/vpn/certificate.p12 --askpass /run/vpn/certificate-password`, bei Bedarf zusätzlich
+  `--providers legacy default` (P9).
+- Kein `set -x`. Kein Wert erscheint als Argument eines externen Programms, als Dateiname oder in einer Zeile.
+- AGENTS.md erhält nach Zustimmung zu F-VPN1 in der Ausnahme zu D57 die zwei Namen. Das ist eine Doku-Änderung im
+  Schritt 1, nur nach Freigabe.
+
+## 5. Verbindung, Routen und Wiederholung (D435, D438)
+
+### 5.1 Konfiguration `config/upb-vpn.ovpn`
+
+Grundlage ist die Universitätsdatei 4.2 vom 2025-12-03, kopiert aus aswe `vpn/upb_linux_udp_full.ovpn`, nicht von
+Uni-Servern. Sie weicht nur so ab:
+
+| Universitätsdatei | hier | Grund |
+|---|---|---|
+| `redirect-gateway def1 ipv6` | entfällt | nur ViMP (D431) |
+| `pkcs12 Network_Certificate.p12` | entfällt | `--pkcs12` aus `/run/vpn` (D434) |
+| — | `route-nopull` | keine Server-Routen, keine Server-DNS (D437) |
+| — | `connect-retry 60 600`, `connect-retry-max 3` | eine Runde ist begrenzt (D435) |
+| `verb 3` | `verb 1` | nur Fehler im Log (D436) |
+
+Kopf der Datei: Herkunft, Version, Datum und diese Liste als Kommentar. Alles andere bleibt bytegleich (VPN10).
+Kommt eine neue Universitätsversion, wird sie in einem eigenen Commit übernommen.
+
+### 5.2 Ablauf von `start_vpn.sh`
+
+Aufruf: `start_vpn.sh --first-pause <s> --max-pause <s> --give-up-after <s> <host>…`. Fehlende oder ungültige
+Argumente führen zu Exit 4 mit einer festen Zeile, bevor irgendetwas anderes geschieht. Das ist der einzige Exit
+außer dem Signal-Exit.
+
+1. Zeile `vpn_starting`.
+2. Die Zugangsdaten werden geschrieben und vorgeprüft (§4). Bei einem Fehler folgt der Halt mit Grund, ohne Netz.
+3. **Runde:**
+   1. Die IPv4-Adressen jedes Hosts werden mit `getent ahostsv4` aufgelöst. Keine Adresse → die Runde ist
+      gescheitert (`vpn_round_failed`), weiter mit Schritt 4.
+   2. Je Adresse kommt `ip route replace unreachable <ip>/32 metric 4000` dazu (bleibt bis zum Containerende).
+   3. Danach startet `openvpn --config /etc/openvpn/upb-vpn.ovpn --pkcs12 … --askpass … --script-security 2
+      --route-up 'report_vpn_state.sh up' --route-pre-down 'report_vpn_state.sh down'`, mit
+      `--route <ip> 255.255.255.255 vpn_gateway` je Adresse, als Kindprozess.
+   4. `report_vpn_state.sh up` legt `/run/vpn/connected` an und schreibt `vpn_connected routes=<n>`; `down` entfernt
+      den Marker und schreibt `vpn_disconnected`.
+4. Endet `openvpn`, prüft das Skript, ob in dieser Runde `connected` gesetzt war. Wenn ja, setzt es die Pause auf
+   `--first-pause` zurück und beginnt die 72 h neu ab jetzt. Dann folgt sofort die nächste Runde, weil OpenVPN seine
+   eigenen Wiederholungen schon ausgeschöpft hat. Wenn nein, gibt es `vpn_round_failed pause=<s>` aus und wartet;
+   die Pause verdoppelt sich bis `--max-pause`.
+5. Ist seit dem letzten stehenden Tunnel (oder dem Start) `--give-up-after` vergangen, folgt der Halt
+   `vpn_halted reason=no_connection`. Danach gibt es keine Runde mehr.
+6. **Signale:**
+   - **HUP** beendet eine Pause oder einen Halt und startet sofort eine Runde (`vpn_retry_requested`). Die
+     72-h-Zählung beginnt dann neu. Gibt es keine gültigen Zugangsdaten (Halt aus Schritt 2), prüft das Skript erst
+     erneut vor. Läuft `openvpn`, wirkt HUP nicht.
+   - **TERM/INT** beendet `openvpn` mit TERM, wartet auf das Ende und endet mit 143 bzw. 130.
+7. Halt heißt: Das Skript wartet nur noch auf Signale (`sleep` in kurzen Schritten bzw. `wait`). Die `unreachable`-
+   Routen bleiben, und der Container läuft weiter.
+
+Zustände für Tests (VPN8):
+
+| Zustand | Ereignis | Folge |
+|---|---|---|
+| Runde | `openvpn` endet, war verbunden | Pause zurücksetzen, Uhr neu, sofort neue Runde |
+| Runde | `openvpn` endet, nie verbunden, Uhr < Grenze | `vpn_round_failed pause=<p>`, Pause `p`, dann `p = min(2p, max)` |
+| Runde | `openvpn` endet, nie verbunden, Uhr ≥ Grenze | `vpn_halted reason=no_connection` |
+| Pause | Ablauf | Runde |
+| Pause/Halt | HUP | `vpn_retry_requested`, Uhr neu, Runde (bzw. erst Vorprüfung) |
+| jeder | TERM/INT | `openvpn` beenden, Exit 143/130 |
+
+### 5.3 Zusammenspiel mit dem Sync
+
+- Ist der Tunnel unten, gibt die `unreachable`-Route `EHOSTUNREACH` zurück. `httpx.ConnectError` wird zu
+  `connect_error`; nach drei Fehlern greift D373 (`net_skipped`, `host_unreachable`), und Kurse mit Videos bleiben
+  unvollständig wie heute. Am Sync ändert sich nichts.
+- Die `restart: true` in `depends_on` erstellt den Sync neu, wenn Compose `vpn` neu erstellt oder neu startet
+  (Probe P4). Ein Absturz von `vpn` kommt nach §5.2 nur bei einem Fehler im Skript vor. Dann verlöre der Sync bis
+  `docker compose up -d` sein Netz (R4).
+
+## 6. Logs (D436)
+
+Feste Zeilen auf stderr, Präfix `[upb-sync-vpn]`:
+
+| Ereignis | Stufe | Felder |
+|---|---|---|
+| `vpn_starting` | INFO | — |
+| `vpn_connected` | INFO | `routes=<n>` |
+| `vpn_disconnected` | WARN | — |
+| `vpn_round_failed` | WARN | `pause=<s>` |
+| `vpn_retry_requested` | INFO | — |
+| `vpn_halted` | ERROR | `reason=credentials_missing\|certificate_invalid\|certificate_expired\|no_connection` |
+| `vpn_invalid_call` | ERROR | — (Exit 4) |
+
+Die Ausgabe von OpenVPN (`verb 1`) geht ungeprüft auf stderr. `--suppress-timestamps` ist gesetzt. Es gibt keine
+Datei unter `logs/` (Abweichung von D175 wie D397). Diese Ereignisse gehören nicht in den Fehlerkatalog von §7.3, weil
+sie keine Codes der Python-Dienste sind.
+
+## 7. Netz und DNS (D437)
+
+- `vpn` hängt im Compose-Standardnetz wie bisher der Sync. Der Sync nutzt dessen Namespace, also auch dessen
+  `/etc/resolv.conf` (Dockers Resolver) und `/etc/hosts` (Probe P5).
+- OpenVPN ändert DNS nicht (`route-nopull`, kein `up`-Skript für DNS). `videos.uni-paderborn.de` wird öffentlich
+  aufgelöst. Ob die öffentliche Adresse durch den Tunnel erreichbar ist, klärt L-VPN2 (O29). Falls nicht, bräuchte
+  es ein Folgepaket mit dem Uni-DNS im Tunnel (R6).
+- Ändert sich die Adresse während einer stehenden Verbindung, läuft die neue Adresse direkt und scheitert mit
+  „refused“, bis die nächste Runde neu auflöst (R5).
+- Keine Ports, kein `extra_hosts` im Produkt. Calendar-sync und Syncthing nutzen eigene Namespaces.
+
+## 8. Docker-Abnahme (durch einen Subagenten, Abnahme durch den Root; D439)
+
+Im Wegwerfklon mit eigenem Projektnamen (`upb-sync-vpn-test`), synthetischer `.env` und Testnetz `internal: true`;
+kein Paket verlässt das Testnetz. Eingaben kommen per Build oder `docker cp`, nicht per Bind-Mount (Docker-outside-of-
+Docker). Testbausteine unter `services/vpn/acceptance/`:
+
+- **Test-PKI:** Ein Wegwerf-Container mit `openssl` erzeugt sie. Sie umfasst eine CA, ein Serverzertifikat mit
+  CN `vpn.test` und Client-`.p12`-Dateien mit synthetischem Passwort (gültig, abgelaufen, falsches Passwort). Dazu
+  kommt eine `.p12` im Legacy-Format (RC2/3DES) für P9.
+- **Mock-VPN-Server:** ein OpenVPN-Server aus demselben Alpine-Paketstand (`server 10.99.0.0 255.255.255.0`,
+  `topology subnet`, `keepalive 5 15`). Auf `lo` trägt er die Adresse `10.98.0.10/32`. Dort lauscht das Mock-ViMP
+  `openssl s_server -www` auf 443, also nur durch den Tunnel erreichbar.
+- **Mock-PANDA:** `openssl s_server -www` im Testnetz, direkt erreichbar.
+- **Testimage `vpn`:** `FROM upb-sync-vpn:local`, ersetzt nur `/etc/openvpn/upb-vpn.ovpn` durch die Testfassung.
+  Diese entspricht der Produktfassung bis auf `remote`, `<ca>`, `verify-x509-name vpn.test` und `connect-retry 2 4`.
+  Das Test-Override setzt `extra_hosts: vimp.test:10.98.0.10`, kurze Pausen und `command` mit Ziel `vimp.test`.
+
+| Nr. | Fall | erfüllt, wenn |
+|---|---|---|
+| A0 | ohne Zusatzdatei | `docker compose config` ist gleich dem auf `main` vor dem Paket bis auf die neuen `validate-env`-Variablen; kein Dienst `vpn`, Sync ohne `network_mode` |
+| A1 | mit Zusatzdatei | nur `sync` hat `network_mode: service:vpn`; `vpn` mit `cap_add` genau `NET_ADMIN`, `devices` genau tun, `read_only`, `tmpfs` `/run/vpn`, Umgebung genau die zwei VPN-Werte; `calendar-sync`, `encode-videos`, `validate-env`, `initialize-storage` unverändert; mit `compose.override.yaml` in `COMPOSE_FILE` bleiben dessen Volumes wirksam |
+| A2 | Aufbau | `vpn` innerhalb von 60 s `healthy`, Zeile `vpn_connected routes=1`; im Namespace `ip route get 10.98.0.10` → `tun0`, `ip route get <Mock-PANDA>` → `eth0`; HTTPS aus dem Sync-Container (httpx wie `Transport`, Test-CA) an `vimp.test` → 200, Absender beim Mock-ViMP aus `10.99.0.0/24`; an Mock-PANDA → 200 über `eth0` |
+| A3 | Tunnel fällt aus | Mock-Server stoppen: nach höchstens 20 s `vpn_disconnected`, `unhealthy`; Request an `vimp.test` endet in < 1 s mit `httpx.ConnectError` (`net_class` = `connect_error`); Mock-PANDA weiter 200; `vpn` läuft weiter, Sync läuft weiter |
+| A4 | Runden und Pausen | bei gestopptem Server Zeilen `vpn_round_failed` mit verdoppelter, gedeckelter Pause (Test: 5/10/10 s); Server wieder starten → nächste Runde verbindet, Pause zurückgesetzt |
+| A5 | Halt | mit `--give-up-after 30`: `vpn_halted reason=no_connection`; danach 60 s keine neue Zeile und kein `openvpn`-Prozess; ViMP weiter `connect_error` |
+| A6 | HUP | `docker compose kill -s HUP vpn` im Halt → `vpn_retry_requested`, Verbindung steht wieder (Server läuft) |
+| A7 | falsches Passwort, abgelaufenes Zertifikat, fehlende Werte | Halt mit `certificate_invalid`, `certificate_expired` bzw. `credentials_missing`; der Mock-Server zählt keinen Verbindungsversuch (Serverlog); `vpn` und Sync laufen; genau ein Wert gesetzt → `validate-env` Exit 4, nichts startet |
+| A8 | Legacy-`.p12` | P9-Ergebnis bestätigt: verbindet (bzw. dokumentierter Halt `certificate_invalid` mit README-Hinweis) |
+| A9 | Secrets | synthetisches Passwort, Base64-Wert und ein Teilstück davon erscheinen nicht in `docker compose logs` aller Dienste, nicht unter `logs/`, nicht in `/proc/*/cmdline` und nicht in `/proc/<openvpn>/environ` von `vpn`; `/run/vpn/*` hat Modus 0600; `docker inspect` des Syncs zeigt keinen VPN-Wert |
+| A10 | Neuerstellen | `docker compose up -d --force-recreate vpn` → Sync wird mit erstellt und hat danach Netz (A2 erneut); Verhalten von `docker compose restart vpn` dokumentiert (P4) |
+| A11 | kein anderer Dienst im Tunnel | Netz-Namespace (`/proc/1/ns/net`) von `calendar-sync` ≠ `vpn`; `encode-videos` ohne Netz; nur `sync` teilt `vpn` |
+| A12 | Rechte | `CapEff` von `start_vpn.sh` und `openvpn` genau `NET_ADMIN`; Sync `CapEff` 0 wie bisher; Wurzeldateisystem von `vpn` schreibgeschützt |
+| A13 | Ausschalten | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` → kein `vpn`, Sync wieder im Standardnetz |
+
+## 9. Live-Checks des Nutzers (O29)
+
+Erst nach Merge, mit dem echten Zertifikat, auf dem Server. Kein Agent verbindet sich mit dem Uni-VPN.
+
+| Nr. | Schritte | erfüllt, wenn |
+|---|---|---|
+| L-VPN1 | `.p12` aus dem Serviceportal, `base64 -w0` in `VPN_CERTIFICATE`, Passwort, `COMPOSE_FILE` setzen; `docker compose up -d` | `docker compose ps vpn` `healthy`; Log `vpn_connected routes=<n ≥ 1>` |
+| L-VPN2 | `docker compose exec sync python -c` mit einem HEAD auf `https://videos.uni-paderborn.de/` (Befehl im README) | eine HTTP-Antwort statt `connect_error` |
+| L-VPN3 | `docker compose exec vpn ip route get <Adresse von panda.uni-paderborn.de>` und `… <Adresse von videos.uni-paderborn.de>` | PANDA über `eth0`, ViMP über `tun0` |
+| L-VPN4 | während `vpn` verbunden ist, das VPN auf dem Laptop verbinden | Antwort auf F-VPN2: Bleiben beide verbunden, oder meldet `vpn` `vpn_disconnected` bzw. der Laptop eine Trennung? |
+| L-VPN5 | Pilot `PANDA_COURSE=<Kurs mit ViMP-Video>` | Video geladen, kein `host_unreachable` |
+| L-VPN6 | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` | kein `vpn`; Lauf wie vorher (ViMP wieder `connect_error`) |
+
+Falls L-VPN1 mit `certificate_invalid` hält, obwohl das Passwort stimmt: Legacy-Format (R2, P9).
+
+## 10. Tests (Pflicht → Test, Test zuerst)
+
+| ID | Pflicht | Datei | Fälle |
+|---|---|---|---|
+| VPN1 | Prüfung der VPN-Werte (D434) | `packages/core/tests/test_env_checks.py` | beide leer gültig; nur einer gesetzt → Fehler am fehlenden Namen (beide Richtungen); gültige Base64 einer DER-Folge; Leerraum, Zeilenumbruch, falsches Alphabet, falsches Padding, 0 Bytes, 65 537 Bytes, erstes Byte ≠ `0x30` → Fehler; Passwort mit Steuerzeichen → Fehler; Meldungen ohne Wert |
+| VPN2 | `validate-env` (D116, D434) | `services/util/tests/` | beide Namen in `SECRETS`; synthetische Werte erscheinen in keiner Ausgabe; Exit 4 bei genau einem Wert |
+| VPN3 | Vorlage (D173, D432) | `tests/test_template_env.py` | `COMPOSE_FILES` um `services/vpn/compose.yaml`; `# COMPOSE_FILE=`, `# VPN_CERTIFICATE=`, `# VPN_CERTIFICATE_PASSWORD=""` je genau einmal mit Erklärung; `COMPOSE_FILE` als nicht interpolierte Variable erlaubt (neben `COMPOSE_PROFILES`; Selbsttest mit einer dritten) |
+| VPN4 | Compose (D431–D434) | `tests/test_compose_contract.py` | Root-`include` unverändert (ohne vpn); `services/vpn/compose.yaml` hat genau die Dienste `vpn` und `sync`; `sync` nur mit `network_mode: service:vpn` und `depends_on.vpn` (`service_started`, `restart: true`); `vpn` mit Werten aus §3.3 (Image, `pull_policy`, Build, `init`, `restart`, `read_only`, `cap_drop` ALL, `cap_add` genau NET_ADMIN, `devices` genau tun, `security_opt`, `tmpfs`, `entrypoint`, `command`); keine `ports`, `volumes`, `secrets`, `env_file`, `privileged`, `network_mode`; VPN-Variablen nur in `vpn` und `validate-env`; `IMT_*`, `DAV_*` nicht in `vpn`; kein anderer Dienst in irgendeiner Compose-Datei mit `network_mode: service:vpn` |
+| VPN5 | Layout und Dockerfile (D433) | `tests/test_repository_layout.py`, `tests/test_build_contract.py` | `services/vpn` mit `Dockerfile`, `Dockerfile.dockerignore`, `compose.yaml`, `config/`, `scripts/`, ohne `pyproject.toml` (Ausnahme wie syncthing); `FROM alpine:3.22@sha256:…`; `apk add` mit festen Versionen; `COPY --chmod=0755` mit `style-except`; `HEALTHCHECK` auf `/run/vpn/connected`; `ENTRYPOINT ["start_vpn.sh"]`; `.dockerignore` lässt nur `services/vpn/scripts/` und `services/vpn/config/` zu, keine `.env` |
+| VPN6 | Zugangsdaten und Vorprüfung (D434, D435 (5)) | `tests/test_vpn_scripts.py` | Stubs `openssl`, `openvpn`, `ip`, `getent`, `base64` (echt), `sleep` im `PATH` protokollieren Argumente, stdin und Umgebung: fehlende Werte → `vpn_halted reason=credentials_missing`, kein `openvpn`; `openssl` scheitert → `certificate_invalid`; `checkend` scheitert → `certificate_expired`; Dateien 0600 mit erwarteten Bytes; kein Wert in Argumenten, Umgebung von `openssl`/`openvpn` oder Ausgabe |
+| VPN7 | Routen (D431, D435 (1)) | `test_vpn_scripts.py` | je Adresse `ip route replace unreachable <ip>/32 metric 4000` vor `openvpn`; `openvpn` mit `--route <ip> 255.255.255.255 vpn_gateway` je Adresse, `--config`, `--pkcs12`, `--askpass`, `--script-security 2`, Hooks; keine Adresse → Runde gescheitert, kein `openvpn` |
+| VPN8 | Runden, Pausen, Halt, Signale (D435) | `test_vpn_scripts.py` | Zustandstabelle §5.2 mit Stub-Uhr bzw. kleinen Werten: Pausenfolge `p, 2p, …, max`; Rücksetzen nach Verbindung; Halt nach Grenze ohne weiteren `openvpn`-Aufruf; HUP in Pause und Halt; HUP während `openvpn` wirkungslos; TERM beendet `openvpn` und endet 143; ungültige Argumente → Exit 4 `vpn_invalid_call` |
+| VPN9 | Hook (D436) | `test_vpn_scripts.py` | `up` legt Marker an, Zeile `vpn_connected routes=<n>`; `down` entfernt ihn, Zeile `vpn_disconnected`; unbekanntes Argument → Exit 4 |
+| VPN10 | Konfiguration (D431, D437) | `test_vpn_scripts.py` | `upb-vpn.ovpn` gleich der Universitätsdatei 4.2 (Prüfsumme der Vorlage im Test) bis auf genau die Liste in §5.1; genau ein `remote vpn.uni-paderborn.de 1194 udp`; kein `redirect-gateway`, `auth-user-pass`, `up`, `down`, `dhcp-option` |
+| VPN11 | Skriptstil | `test_vpn_scripts.py` | `sh -n`; Modus 0755; `#!/bin/sh`, `set -eu`; kein `set -x`; kein `curl`/`wget`; `VPN_CERTIFICATE` und `VPN_CERTIFICATE_PASSWORD` nur in `printf`- und `unset`-Zeilen |
+
+Feste Pfade (`/run/vpn`, `/etc/openvpn/upb-vpn.ovpn`) stehen je Skript in einer Zeile am Anfang. VPN6–VPN9 laufen
+mit Kopien, in denen nur diese Zeilen auf temporäre Ordner zeigen (wie device-sync §10).
+
+## 11. Schritte (Test zuerst; je Schritt ein Conventional Commit)
+
+| Nr. | Inhalt | Prüfung |
+|---|---|---|
+| 0 | Probe im Wegwerfprojekt, kein Produktcode; Ergebnis in den Abschluss. P1: `docker compose config` mit `COMPOSE_FILE` (mit und ohne `compose.override.yaml`) zeigt aufgelösten Buildkontext Root, gemergtes `depends_on` und `network_mode` des Syncs. P2: Digest `alpine:3.22` per `docker buildx imagetools inspect` (nur Manifest), Paketversionen `openvpn`, `iproute2`, `openssl` in Alpine 3.22. P3: gegen den Mock-Server: `route-nopull` mit `--route <ip>` neben `unreachable … metric 4000`; Tunnelroute gewinnt, nach Abbau bleibt `unreachable`. P4: Verhalten des Syncs bei `up -d --force-recreate vpn` und `restart vpn`. P5: `/etc/hosts` und `resolv.conf` im geteilten Namespace. P6: OpenVPN-Quelle der gepinnten Version: Was gibt `verb 1` aus (keine gesendeten Optionen, kein Inhaber des Client-Zertifikats); wird `auth-token` geschwärzt? P7: `EHOSTUNREACH` → `httpx.ConnectError`. P8: OpenVPN endet nach `connect-retry-max`, auch nach `ping-restart`. P9: Legacy-`.p12` mit `openssl pkcs12` und `openvpn` (mit und ohne `-legacy` bzw. `--providers legacy default`) | Probenergebnisse im Plan; Abweichungen von spec §6.2 an den Root |
+| 1 | `feat(util): check the VPN certificate settings` (VPN1–VPN3 ohne Compose-Teil): `env_checks`, `validate_env.SECRETS`, `services/util/compose.yaml`, `template.env` (§12); AGENTS.md (zwei Namen in der Ausnahme, nur nach F-VPN1) | `uv run pytest packages/core/tests services/util/tests tests/test_template_env.py -q` grün |
+| 2 | `feat(vpn): add the optional VPN service for ViMP` (VPN4–VPN11): `services/vpn/*`, Tests | `uv run pytest tests -q` grün; `docker compose config --quiet` mit und ohne `COMPOSE_FILE` (synthetische `.env`) |
+| 3 | `docs: describe the optional VPN` (README §12; spec §6.2 an Proben angleichen) | `git diff --check`; `check-contracts` 0; Doku-Tests grün |
+| 4 | `test(vpn): add the Docker acceptance` (`services/vpn/acceptance/`) und Abnahme §8 (Subagent) | A0–A13 grün |
+| 5 | Abschluss im Plan | — |
+
+## 12. Wortlaut Vorlage und README
+
+`template.env`, nach dem Kalenderblock (und nach dem Block des Gerätesyncs):
+
+```
+# Optional: Uni-VPN nur für Videos aus ViMP (spec §6.2). Zum Einschalten COMPOSE_FILE auf
+# compose.yaml:services/vpn/compose.yaml setzen (mit compose.override.yaml:
+# compose.yaml:compose.override.yaml:services/vpn/compose.yaml) und beide VPN-Werte setzen. Wirkt nach docker compose up -d.
+# COMPOSE_FILE=
+# Netzwerkzertifikat aus dem Serviceportal (.p12) als Base64 in einer Zeile: base64 -w0 Network_Certificate.p12
+# VPN_CERTIFICATE=
+# Importpasswort des Zertifikats, Syntax wie IMT_PASS; jedes Dollarzeichen als $$.
+# VPN_CERTIFICATE_PASSWORD=""
+```
+
+README, neuer Abschnitt „Uni-VPN für ViMP (optional)“. Er beschreibt:
+
+- Anlass und Umfang: nur ViMP durch den Tunnel.
+- Zertifikat im Serviceportal (Benutzerverwaltung → Netzwerk Einstellungen → Neues Zertifikat erstellen, Version 2)
+  und `base64 -w0`.
+- Die `.env`-Zeilen samt dem Hinweis zu `compose.override.yaml` in `COMPOSE_FILE`.
+- Prüfen mit `docker compose ps vpn`, `docker compose logs vpn` und dem Befehl aus L-VPN2.
+- Pausen, Halt und `docker compose kill -s HUP vpn`.
+- Dass eine `.env`-Änderung erst mit `up -d` wirkt.
+- Ausschalten mit `--remove-orphans`.
+- Dass eine Verbindung je Person die VPN-Sitzung auf dem Laptop verdrängen kann (F-VPN2).
+- Dass ein abgelaufenes Zertifikat zum Halt führt.
+- Was der Dienst nicht tut: keine anderen Dienste, keine Uni-DNS, kein IPv6.
+
+## 13. Risiken
+
+| Nr. | Risiko | Gegenmaßnahme |
+|---|---|---|
+| R1 | Eine Verbindung je Person: Server und Laptop verdrängen sich gegenseitig, mit Pausen ein Hin und Her | Pausen ab 15 min; L-VPN4; F-VPN2 mit Zeitfenster als Folgepaket (D438 (B)) |
+| R2 | OpenSSL 3 liest ein Legacy-`.p12` (RC2/3DES) nicht | P9, A8; `-legacy` bzw. `--providers legacy default`; sonst README: Zertifikat neu exportieren |
+| R3 | Nutzungsbedingungen des Uni-VPN verbieten eine Dauerverbindung eines Servers [V] | O29; Nutzer klärt; Ausschalten ist eine Zeile |
+| R4 | Absturz oder `restart` von `vpn` lässt den Sync ohne Netz (geteilter Namespace) | Skript endet nur auf Signal; `depends_on.restart: true`; P4, A10; README: `docker compose up -d` |
+| R5 | ViMP wechselt die Adresse während einer stehenden Verbindung | neue Auflösung je Runde; L-VPN5; Folgepaket: periodisches Nachauflösen |
+| R6 | Öffentlich aufgelöste Adresse ist durch den Tunnel nicht erreichbar (Split-DNS) | L-VPN2; Folgepaket mit Uni-DNS im Tunnel |
+| R7 | Zertifikat läuft ab, ViMP fehlt still | Halt `certificate_expired`, `unhealthy`; D373-Zeilen im Lauf; README |
+| R8 | OpenVPN-Ausgabe enthält mehr als erwartet | `verb 1`; P6; A9 |
+| R9 | Host ohne `/dev/net/tun` | Start scheitert mit Docker-Meldung; nur mit Zusatzdatei |
+| R10 | Nutzer setzt `COMPOSE_FILE` ohne `compose.override.yaml` und verliert Bind-Mounts | Vorlage und README nennen beide Zeilen; A1 |
+| R11 | Base64-Zeile in der `.env` sehr lang oder umbrochen | `validate-env` (VPN1) mit Meldung am Namen |
+| R12 | Paket device-sync ändert dieselben Dateien | Umsetzung nach dessen Merge (B14) |
+
+## 14. Definition of Done
+
+- F-VPN1 beantwortet; AGENTS.md nur bei Zustimmung angepasst.
+- Schritte 0–4 committet, jeder Schritt mit den genannten Tests grün, ganze Suite grün.
+- Docker-Abnahme A0–A13 grün im Wegwerfklon, ohne Paket außerhalb des Testnetzes; Ergebnisse im Abschluss.
+- Ohne `COMPOSE_FILE` keine Änderung am bisherigen Betrieb außer den zwei neuen, leeren Variablen in
+  `validate-env` (A0).
+- Kein VPN-Wert in Ausgaben, Logs, Argumenten oder der Umgebung von `openvpn` (A9, VPN6).
+- spec §6.2 entspricht den Proben; README und `template.env` nach §12.
+- Review-Gate nach AGENTS.md bestanden; Abschluss unten ausgefüllt. Live-Checks L-VPN1–L-VPN6 liegen beim Nutzer.
+
+## 15. Annahmen und offene Fragen
+
+- Entschieden: D430 (optional, Zusatzdatei über die `.env`, Umfang abwägen).
+- Provisorisch: D431–D439.
+- F-VPN1 (Zugangsdaten in der `.env`, Erweiterung von D57): offen, blockiert die Umsetzung.
+- F-VPN2 (eine Verbindung je Person, Dauerverbindung oder Zeitfenster): offen; provisorisch Dauerverbindung.
+- F-VPN3 (nur ViMP oder alles): offen; provisorisch nur ViMP.
+- Vermutungen [V]: Zertifikatsanmeldung berührt die IMT-Sperre nicht; öffentliche ViMP-Adresse ist durch den Tunnel
+  erreichbar; Uni-VPN erlaubt eine Dauerverbindung (O29).
+
+## Abschluss
+
+ausstehend (Umsetzung).
