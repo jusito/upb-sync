@@ -659,6 +659,8 @@ CASES: list[Case] = [
     ok("A3 RememberLogin=false", "A3", "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM),
     no("A3 RememberLogin=true", "A3", F.PARAMETER_VALUE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": "true"}),
     no("A3 RememberLogin doppelt", "A3", F.PARAMETER_DUPLICATE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": ["false", "false"]}),
+    ok("A3 CancelUrl leer wie im beobachteten Formular (D380)", "A3", "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "CancelUrl": ""}),
+    no("A3 fremde CancelUrl", "A3", F.PARAMETER_VALUE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "CancelUrl": "https://example.org/x"}),
     no("A3 zweiter Login im Lauf", "A3", F.LOGIN_LIMIT, "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM, preparation=recorded("A3")),
     ok("A4 als Redirect von A3", "A4", "GET", A4_URL, provenance=redirect_from("A3")),
     no("A4 mit fremdem Parameter", "A4", F.ORIGIN_MISSING, "GET", A4_URL + "&fremd=1", provenance=redirect_from("A3")),

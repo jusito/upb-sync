@@ -374,6 +374,12 @@ count = 1
 reason = "fixture manifest key (test data)"
 
 [[keep]]
+file = "tests/test_fixtures_anonymous.py"
+name = "quelle"
+count = 1
+reason = "fixture manifest key (test data, PAUL manifest, plan live-samples)"
+
+[[keep]]
 file = "services/encode-videos/tests/test_encoding_service.py"
 name = "ffmpeg_fehler"
 count = 1
