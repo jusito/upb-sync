@@ -154,7 +154,7 @@ Aussetzer von PANDA nicht den Rest des Laufs kostet.
       `comparison` enthalten war; danach grün.
     - FF-R2 (medium, `output/log.py`): `_matching_field` prüfte die Kompaktform samt gemeinsamem Präfix
       `[upb-sync][INFO]`, sodass ein Treffer im Präfix bei `time` landete. Fix d89be7d: Feldtreffer nur über JSON und
-      den eigenen Kompaktteil `name=wert`; `time`, `run` und `level` nur über JSON. Test
+      den eigenen Kompaktteil `<name>=<value>`; `time`, `run` und `level` nur über JSON. Test
       `test_a_hit_in_the_shared_prefix_names_no_field_ff_r2`: rot (`comparison=time`), danach grün. D372 ist
       entsprechend ergänzt.
   - Runde 2: ausstehend.
