@@ -105,5 +105,11 @@ keine verborgenen Abschnitte, kein Video, kein `iframe`. Drei Dateien zeigen kei
 
 - Basis-Commit: 97c2e47.
 - Entscheidungen: D380 (provisorisch — Annahme des Root, nachträglich zu bestätigen).
-- Abnahme: siehe unten.
+- Abnahme (`.venv/bin` im `PATH`, Worktree-eigene `.venv`): volle Suite 5357 passed (937 s);
+  `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde (neuer `keep`-Eintrag für den
+  Manifest-Schlüssel `quelle` in `tests/test_fixtures_anonymous.py`), `generate_locations.py --check` sauber,
+  `git diff --check` sauber; Doku- und Vertragstests (`test_contract_docs`, `test_english_contracts`,
+  `test_rename_to_english`, `test_repository_layout`, `test_locations`, `test_policy_rules`) 468 passed.
+  Commits über `.githooks/pre-commit`. Kein Docker-Gate (keine Image- oder Compose-Änderung).
+- Live-Bestätigung (Operator): ein regulärer PAUL-Lauf; Erwartung A1–A4, C1, C2 ×2, dann C3/C4.
 - Review-Runden: ausstehend.
