@@ -25,11 +25,19 @@ Basis: `main` 97c2e47 (`pkg/live-samples/start`), Branch `fix/live-samples`.
   jeder nicht als harmlos bekannte Wert wird Platzhalter; Session-Nummern, `ARGUMENTS`, Filetransfer-Schlüssel
   samt Parametername (B3), OIDC/SAML-Werte, CSRF- und versteckte Felder, Cookies in Skripten, lange Tokens,
   E-Mail, 7–11-stellige Zahlen, eigener Name und Denylist; Modus `--names-only` für Moodle-Seiten nach
-  `html_redact.py`) und `html_leakscan.py` (unabhängige Detektoren, gibt nur maskierte Kontexte aus).
+  `html_redact.py`: Namen und E-Mail-Adressen, Moodle-IDs bleiben) und `html_leakscan.py` (unabhängige Detektoren, gibt nur maskierte Kontexte aus).
 - Ablage: `.local/agents/samples/live-2026-11-08/` (`paul/`, `panda/`); `_files/`-Ordner nicht kopiert.
 - Gesammelte Secret-Werte (verschieden, je Datei erstmals): Login 18, PAUL-Startseite 130, „after login“ 372
   (+32 Namenstreffer), „terminexport“ 23 (+1 Namenstreffer); PANDA je Datei 1 (`sesskey`) und 4/4/7 Namenstreffer.
-  Resttreffer 0, Leak-Scan 0 Treffer in allen 7 Dateien. Strukturabgleich vor dem Löschen (nur Wahrheitswerte):
+  Resttreffer 0. Leak-Scan, Stand nach Runde 1 (LS-R1): alle Detektoren (Namen, Session-Werte, Cookies,
+  Zahlen ab 12 und 7–11 Stellen, E-Mail, Tokens, Formular- und Query-Werte, Schlüsselwörter) laufen auf allen
+  7 Kopien und den 4 geänderten PAUL-Fixtures (`login.html`, `dispatch.html`, `mlsstart.html`, `herkunft.json`):
+  0 Treffer. Auf den 3 Moodle-Seiten legt der Scan dabei Treffer nur in festgelegten Moodle-Strukturkontexten
+  beiseite und zählt sie (474, 451, 821): Moodle-IDs in IDs, `data-*` und sicheren Query-Schlüsseln,
+  Zeitstempel in YUI-IDs, Pfade, Element-IDs aus Namen und Zahl, `uniqid()`-IDs mit Zeitstempel 2025–2028,
+  Radio-Werte bis 3 Zeichen, `data-state`. Vor Runde 1 lief auf den Moodle-Seiten nur der Teil Namen, Session
+  und Cookies; dabei blieben 2 E-Mail-Adressen in der Kopie von 71335 unentdeckt (jetzt `[EMAIL]`).
+  Unabhängige E-Mail-Zählung über alle 7 Kopien: 0. Strukturabgleich vor dem Löschen (nur Wahrheitswerte):
   Formulare, Feldnamen, Optionen und Template-Kommentare gleich; einzige geänderte Formularwerte
   `sessionno`, `ReturnUrl`-Query und `__RequestVerificationToken`.
 - Originale in `.local/tmp` (HTML und `_files/`) gelöscht; erst danach die Kopien gelesen.
@@ -112,4 +120,8 @@ keine verborgenen Abschnitte, kein Video, kein `iframe`. Drei Dateien zeigen kei
   `test_rename_to_english`, `test_repository_layout`, `test_locations`, `test_policy_rules`) 468 passed.
   Commits über `.githooks/pre-commit`. Kein Docker-Gate (keine Image- oder Compose-Änderung).
 - Live-Bestätigung (Operator): ein regulärer PAUL-Lauf; Erwartung A1–A4, C1, C2 ×2, dann C3/C4.
-- Review-Runden: ausstehend.
+- Review-Runden:
+
+| Runde | Prüfer, Stand | Befunde | Behandlung |
+|---|---|---|---|
+| 1 | Codex, d46b3e3 | LS-R1 (medium): `html_leakscan.py` beendete den Scan von Moodle-Seiten vor den Detektoren für E-Mail, Zahlen und Tokens; 2 E-Mail-Adressen in der PANDA-Kopie von 71335; die Aussage „Leak-Scan 0“ war zu weit | Scanner prüft Moodle-Seiten mit allen Detektoren (Strukturkontexte gezählt), Adressen in der Kopie geschwärzt (`--names-only` schwärzt jetzt auch E-Mail), Scan über 11 Dateien 0 Treffer, Aussage oben eingegrenzt. Kein Fixture betroffen: aus den PANDA-Kopien ist keines abgeleitet, die PAUL-Fixtures enthielten keine Adresse. Urteil sonst freigabefähig |
