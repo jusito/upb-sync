@@ -884,9 +884,11 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   1. Prüfen: `data/.stignore` wirksam (unten, sonst Exit 4).
   2. Neues GUI-Passwort erzeugen und setzen (D396, D400).
   3. Syncthing vorläufig im Hintergrund starten: `serve --paused --no-restart --no-upgrade`, GUI nur auf
-     `127.0.0.1` im Container. `--paused` pausiert vor jeder Verbindung alle Geräte und Ordner.
+     `127.0.0.1` im Container. `--paused` pausiert vor jeder Verbindung alle Geräte und Ordner. Bereit ist die Instanz,
+     sobald `syncthing cli show system` antwortet (höchstens 60 s).
   4. Abgleich über die offizielle CLI (`syncthing cli config …`, Adresse und API-Schlüssel aus `config.xml`), Ordner
-     und Geräte bleiben dabei pausiert: Ordner, Geräte, Freigaben und Optionen wie unten.
+     und Geräte bleiben dabei pausiert (neue Geräte legt er pausiert an; Probe P2: ohne `--paused` wäre ein neues
+     Gerät sofort frei): Ordner, Geräte, Freigaben und Optionen wie unten.
   5. Freigabe: erst die Geräte der Liste, zuletzt den Ordner auf „nicht pausiert“ setzen. Danach die vorläufige
      Instanz beenden.
   6. `exec syncthing serve --no-restart --no-upgrade` als Hauptprozess.
@@ -919,7 +921,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   nach dieser bleiben erlaubt. Ändert der Operator die Datei während des Betriebs im Hostverzeichnis, wirkt das in
   Syncthing sofort, geprüft wird erst beim nächsten Start (README: danach neu starten; Restrisiko R3 im Plan). Fehlt
   der Marker später (etwa ein neues, leeres `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“
-  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an (README). `(?d).tmp-*` deckt alle
+  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an, als Dienstnutzer (README, D421).
+  `(?d).tmp-*` deckt alle
   internen Namen in `data/` ab: `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien
   fremd: Er liest, ändert und löscht sie nicht (D281).
 - **Geräte (D394):** `SYNCTHING_DEVICES` (Standard leer) ist eine Liste von höchstens 20 Einträgen, kommagetrennt ohne
@@ -1376,7 +1379,8 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
 - **Repository (D120, D126):** Im Root liegen nur die Einträge aus Plan §3 (ein Test prüft die Liste). Jeder
   Dienst bzw. jedes Image hat einen Ordner unter `services/` mit `Dockerfile`, `Dockerfile.dockerignore`,
   `compose.yaml` und einem uv-Member (`pyproject.toml`, `src/`, `tests/`). Gemeinsamer Code liegt im Member `packages/core/` (`upb-sync-core`, D122). Ausnahme ab dem Plan device-sync:
-  `services/syncthing/` baut nur auf dem offiziellen Syncthing-Image auf und hat kein uv-Member (§5.7, D391). Ein `uv.lock` im
+  `services/syncthing/` baut nur auf dem offiziellen Syncthing-Image auf und hat kein uv-Member (§5.7, D391); die
+  Root-`pyproject.toml` nimmt es per `exclude` aus dem Workspace aus. Ein `uv.lock` im
   virtuellen Workspace-Root. Entwicklung: `uv sync` und der Suite-Befehl bleiben gleich und laufen aus dem Root
   über alle Members.
 - **Images (D121, D127, D132):** je Dienst ein Image: `upb-sync:local` (Sync, ohne `ffmpeg`),
