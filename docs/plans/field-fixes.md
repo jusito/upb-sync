@@ -145,5 +145,17 @@ Aussetzer von PANDA nicht den Rest des Laufs kostet.
   `test_repository_layout`): 50 passed. Ebenfalls auf 39795f9 sauber bzw. ohne Befund: `rename_to_english.py check`
   und `check-contracts` mit 0 Befunden, `generate_locations.py --check`, `uv lock --offline --check` und
   `git diff --check`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind.
-- Review-Runden: ausstehend.
+- Review-Runden:
+  - Runde 1 (Codex, auf a85b81c): nicht freigabefähig, ein Befund high und einer medium.
+    - FF-R1 (high, `output/log.py`): `comparison` wurde nach der Secret-Prüfung angehängt und ungeprüft geschrieben. Mit
+      `deleted` und `comparison=step` im Register stand das zweite Secret in der Kompaktzeile. Fix d89be7d: Die
+      Ersatzzeile mit `comparison` wird in JSON- und Kompaktform erneut geprüft; ein Treffer lässt das Feld weg. Test
+      70920e9 `test_filtered_line_is_checked_again_with_its_field_name_ff_r1` (zwei Fälle mit zwei Secrets): rot, weil
+      `comparison` enthalten war; danach grün.
+    - FF-R2 (medium, `output/log.py`): `_matching_field` prüfte die Kompaktform samt gemeinsamem Präfix
+      `[upb-sync][INFO]`, sodass ein Treffer im Präfix bei `time` landete. Fix d89be7d: Feldtreffer nur über JSON und
+      den eigenen Kompaktteil `name=wert`; `time`, `run` und `level` nur über JSON. Test
+      `test_a_hit_in_the_shared_prefix_names_no_field_ff_r2`: rot (`comparison=time`), danach grün. D372 ist
+      entsprechend ergänzt.
+  - Runde 2: ausstehend.
 - Nutzerentscheidungen: keine neuen; D370 bis D373 warten auf Bestätigung.
