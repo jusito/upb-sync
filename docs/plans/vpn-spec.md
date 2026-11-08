@@ -158,3 +158,13 @@ Abnahmekriterien der Spec-Phase:
         D440 (Tunnel unten, Adresse unbekannt, IPv6). Die Adressgrenze aus VPS-R5 und der Bereich D430–D440 stehen
         darin.
       - **Geändert:** request-policy.md, Nachtrag VPN.
+  - **Runde 3 (Codex, 2026-11-08, auf f8b8ca9):** Urteil: freigabefähig. VPS-R1 bis VPS-R6 sind geschlossen, es
+    gibt keine neuen Befunde.
+- **Integration von `main` (2026-11-08, Drafter):** `git merge --no-ff main` mit `main` 0fe65a2 (field-fixes-2,
+  D410–D412), Merge-Commit `chore(vpn-spec): integrate main`.
+  - Konflikt nur in `docs/decisions.md`: D410–D412 aus `main` und D430–D440 dieses Pakets standen an derselben Stelle.
+    Gelöst in Zahlenfolge, beide Blöcke unverändert. `docs/spec.md` wurde ohne Konflikt zusammengeführt.
+  - Nachgezogen: Plan vpn, Kopf und B7 (Zeilenangabe `net/response.py:12-28`; field-fixes-2 ergänzt dort
+    `decoding_error`, die Klasse `connect_error` und D373 bleiben unverändert).
+  - Proben auf dem gestagten Merge: `git diff --cached --check` sauber; ganze Suite `uv run pytest -q` 5389 passed;
+    `check-contracts` und `check` je 0 Befunde.

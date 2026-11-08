@@ -16,21 +16,27 @@ _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button',
 
 
 class PaulLoginError(ValueError):
-    def __init__(self,error):
-        super().__init__(error.value);self.error=error
+    """`comparison`: the failed check of the chain as a fixed name, never a value (field-fixes-2 §2, D410)."""
+    def __init__(self,error,comparison=None):
+        super().__init__(error.value);self.error=error;self.comparison=comparison
 
 
-def _reply(a,rule):
+# D410: an expected exception class after A4 names itself by a fixed value
+_CAUGHT={NetError:'net_error',ResponseTooLarge:'response_too_large',ReplyWithheld:'reply_withheld',
+         PolicyRejected:'policy_rejected',SecretTooShort:'secret_too_short'}
+
+
+def _reply(a,rule,step):
     if not isinstance(a,Reply) or a.rule!=rule:
         if isinstance(a,Reply):a.close()
-        raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+        raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,step+'_reply')
     return a
 
 
-def _text(a):
-    if a.status!=200:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+def _text(a,step):
+    if a.status!=200:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,step+'_status')
     try:return a.content(max_bytes=2*1024*1024).decode('utf-8-sig')
-    except UnicodeError:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN) from None
+    except UnicodeError:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,step+'_encoding') from None
 
 
 def _form(text,register,url):
@@ -58,7 +64,7 @@ def _form(text,register,url):
 
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
-    try:_form(_text(a3),register,a3.url)
+    try:_form(_text(a3,'a3'),register,a3.url)
     except PaulLoginError:return False
     return True
 
@@ -66,17 +72,17 @@ def _refused(a3,register):
 def log_in(environment):
     client=environment.client;context=environment.context;register=environment.register
     if context.aborted or context.count_sent('A3'):
-        raise PaulLoginError(context.aborted or ErrorCode.PAUL_LOGIN_CHAIN)
+        raise PaulLoginError(context.aborted or ErrorCode.PAUL_LOGIN_CHAIN,'a3_sent')
     attempt=False
     try:
-        with _reply(client.send('GET',LOGIN_START),'A1') as a1:
-            if a1.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
-            a2=_reply(client.redirect(a1),'A2')
-        with a2:form=_form(_text(a2),register,a2.url)
+        with _reply(client.send('GET',LOGIN_START),'A1','a1') as a1:
+            if a1.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'a1_status')
+            a2=_reply(client.redirect(a1),'A2','a2')
+        with a2:form=_form(_text(a2,'a2'),register,a2.url)
         if environment.credentials is None:raise PaulLoginError(ErrorCode.CREDENTIALS_MISSING)
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
-        with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3') as a3:
+        with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3','a3') as a3:
             if a3.status==200 and _refused(a3,register):
                 context.abort(ErrorCode.LOGIN_REFUSED)
                 raise PaulLoginError(ErrorCode.LOGIN_REFUSED)
@@ -85,43 +91,43 @@ def log_in(environment):
                 context.abort(ErrorCode.LOGIN_FAILED)
                 raise PaulLoginError(ErrorCode.LOGIN_FAILED)
             attempt=False
-            a4=_reply(client.redirect(a3),'A4')
+            a4=_reply(client.redirect(a3),'A4','a4')
         # After the bound A4 an error means an incomplete PAUL area.
         attempt=False
         with a4:
-            if a4.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+            if a4.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'a4_status')
             destination=urljoin(a4.url,a4.head.get('location',''));q=parse_qs(urlsplit(destination).query)
             for name in ('code','session_state'):
-                if len(q.get(name,()))!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+                if len(q.get(name,()))!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'a4_query')
                 register.remember(q[name][0])
-            c1=_reply(client.redirect(a4),'C1')
+            c1=_reply(client.redirect(a4),'C1','c1')
         with c1:
-            text=_text(c1);soup=BeautifulSoup(text,'html.parser')
+            text=_text(c1,'c1');soup=BeautifulSoup(text,'html.parser')
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
-                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')
                 refresh=metas[0].get('content','')
             m=re.fullmatch(r'\s*[0-9]+\s*;\s*url\s*=\s*(.+)',refresh,re.I)
-            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')
             destination=urljoin(c1.url,m[1].strip(' \"\''));query=parse_qs(urlsplit(destination).query)
             args=query.get('ARGUMENTS',[])
             n=re.match(r'-N([0-9]{15})(?:,|$)',args[0]) if len(args)==1 else None
-            if not n:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+            if not n:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_session')
             session=n[1];register.remember(session);context.set_paul_session(session)
-            c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2')
+            c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
-            text=_text(c2);ids=BeautifulSoup(text,'html.parser').select('#sessionId')
-            if len(ids)!=1 or ids[0].get_text(strip=True)!=session:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+            text=_text(c2,'c2');ids=BeautifulSoup(text,'html.parser').select('#sessionId')
+            if len(ids)!=1 or ids[0].get_text(strip=True)!=session:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_session_id')
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
-            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
-            mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2')
-        with mls:_text(mls)
+            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_redirect')
+            mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')
+        with mls:_text(mls,'mls')
         return session
     except PaulLoginError:raise
-    except (NetError,ResponseTooLarge,ReplyWithheld,PolicyRejected,SecretTooShort,ValueError):
+    except (NetError,ResponseTooLarge,ReplyWithheld,PolicyRejected,SecretTooShort,ValueError) as exc:
         if attempt:
             context.abort(ErrorCode.LOGIN_FAILED)
             raise PaulLoginError(ErrorCode.LOGIN_FAILED) from None
-        raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN) from None
+        raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_CAUGHT.get(type(exc),'value_error')) from None

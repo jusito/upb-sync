@@ -103,3 +103,34 @@ def test_a3_with_another_page_stays_login_failed(d_environment,paul_mock,testser
     assert e.value.error==ErrorCode.LOGIN_FAILED
     assert d_environment.context.aborted==ErrorCode.LOGIN_FAILED
     assert d_environment.context.count_sent('A3')==1
+
+
+def test_login_with_observed_c1_reply_field_fixes_2(d_environment,paul_mock,testserver):
+    """Plan field-fixes-2 §2: C1 as observed (refresh header, three ARGUMENTS elements, no meta) reaches C2 twice."""
+    paul_mock.c1_observed=True
+    assert log_in(d_environment)==paul_mock.session
+    assert rules(testserver)==['A1','A2','A3','A4','C1','C2','C2']
+
+
+@pytest.mark.parametrize('variant,comparison',[('c1_without_refresh','c1_refresh'),('session_wrong','c2_session_id'),
+                                               ('c1_short_session','c1_session'),('c1_absolute_http','c2_reply')])
+def test_chain_error_names_the_failed_check_field_fixes_2(d_environment,paul_mock,variant,comparison):
+    """Plan field-fixes-2 §2 (D410): `paul_login_chain` after C1 names the failed check with a fixed value."""
+    if variant=='c1_short_session':
+        paul_mock.c1_observed=True;paul_mock.session=paul_mock.session[:14]
+    elif variant=='c1_absolute_http':
+        paul_mock.c1_observed='http'
+    else:
+        setattr(paul_mock,variant,True)
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert e.value.error==ErrorCode.PAUL_LOGIN_CHAIN and e.value.comparison==comparison
+
+
+def test_paul_source_logs_the_comparison_field_fixes_2(d_environment,paul_mock,testserver):
+    from upb_sync.sources.paul import PaulSource
+    import json
+    paul_mock.c1_without_refresh=True
+    PaulSource().sync(d_environment)
+    lines=[json.loads(z) for p in (d_environment.storage.root/'logs').rglob('*') if p.is_file() for z in p.read_text().splitlines() if z.startswith('{')]
+    (line,)=[z for z in lines if z.get('error')=='paul_login_chain']
+    assert line['comparison']=='c1_refresh' and line['location']=='upb_sync.sources.paul:sync'

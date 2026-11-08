@@ -3,7 +3,7 @@
 Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71 · Spec-Paket: [vpn-spec](vpn-spec.md) · Grundlage:
 [decisions.md](../decisions.md) D430, D431, D434, D438 (Nutzer, entschieden 2026-11-08), D432, D433, D435–D437, D439, D440 (provisorisch; D440 Entscheidung des Root nach Codex-Review Runde 1); D57, D112, D114,
 D116, D120, D132, D173, D175, D194, D373, D391, D397; [spec.md](../spec.md) §6.2 und die dort genannten Stellen in §1,
-§2, §8 (E24), §9 (O29); [request-policy.md](../request-policy.md) Nachtrag VPN · Code `main` d4f5613 · Recherche
+§2, §8 (E24), §9 (O29); [request-policy.md](../request-policy.md) Nachtrag VPN · Code `main` d4f5613, `main` 0fe65a2 integriert · Recherche
 `.local/agents/research/vpn-aswe.md` (lokal).
 
 **Nutzerentscheidung (2026-11-08, über den Root, wörtlich):** „VPN, ja sollte erst mal passen.“ Angenommen sind die Empfehlungen zu F-VPN1 (A)
@@ -52,7 +52,7 @@ Code `main` d4f5613; Referenz `/workspace/aswe-ws2627` 229be28, nur gelesen, ohn
 | B4 | Die Universitätsdatei erlaubt einen Uni-Split-Tunnel durch Auskommentieren von `redirect-gateway` (dann gelten nur Server-Routen; welche Präfixe das sind, ist unbelegt) | aswe `ovpn:16-18` |
 | B5 | „One VPN connection per person at a time“ (ohne Quelle) | aswe `README.md:105-106` |
 | B6 | Der Transport des Syncs ignoriert Proxy-Variablen (`trust_env=False`, `retries=0`). Ein Proxy-Ansatz bräuchte Codeänderungen | `packages/core/src/upb_sync_core/net/transport.py:1-15` |
-| B7 | D373 zählt nur `connect_error`, und zwar je Host; `httpx.ConnectError` wird zu `connect_error`. Eine von `socat` angenommene, dann geschlossene Verbindung wäre `remote_protocol_error` oder `read_error` und zählte nicht | `net/client.py:35,146-169`, `net/response.py:12-25` |
+| B7 | D373 zählt nur `connect_error`, und zwar je Host; `httpx.ConnectError` wird zu `connect_error`. Eine von `socat` angenommene, dann geschlossene Verbindung wäre `remote_protocol_error` oder `read_error` und zählte nicht | `net/client.py:35,146-169`, `net/response.py:12-28` (Stand `main` 0fe65a2) |
 | B8 | ViMP ist genau ein Host (`HOST_VIMP`); V1–V3 liegen alle dort | `net/rules.py:18`, request-policy.md §2.2 |
 | B9 | Der Sync läuft als `SYNC_UID`, `read_only`, mit `cap_drop: [ALL]`, ohne `networks:`, ohne Ports. Er kann `/etc/hosts` nicht ändern; `network_mode` lässt sich ergänzen | `services/sync/compose.yaml` |
 | B10 | `encode-videos`, `validate-env` und `initialize-storage` laufen mit `network_mode: none` | `services/encode-videos/compose.yaml`, `services/util/compose.yaml` |

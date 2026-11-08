@@ -986,6 +986,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.output.views:_feedback',
     'upb_sync_core.output.views:_grade_row',
     'upb_sync_core.output.views:_grade_table',
+    'upb_sync_core.output.views:_grade_text',
     'upb_sync_core.output.views:_join',
     'upb_sync_core.output.views:activity_instructions',
     'upb_sync_core.output.views:clean_description',
