@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Throwaway Docker acceptance of plan calendar-sync (step 1 gate §3a and the Radicale acceptance §16).
+"""Throwaway Docker acceptance of plan calendar-sync (step 1 gate §3a and the Radicale acceptance §16, extended by
+plan calendar-confirmation §10: task list, markers, tombstones, ticks of the user).
 
 Usage (from any directory, never inside the operator's checkout as working directory of Compose):
 
@@ -246,15 +247,31 @@ SEED = (
     "payload = json.load(sys.stdin)\n"
     "for rel, content in payload.items():\n"
     "    path = os.path.join('/srv/upb-sync/state', rel)\n"
+    "    if content is None:\n"  # null removes the file (plan calendar-confirmation §10)
+    "        if os.path.exists(path):\n"
+    "            os.remove(path)\n"
+    "        continue\n"
     "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
     "    with open(path, 'w', encoding='utf-8') as f:\n"
     "        json.dump(content, f)\n"
+)
+DUMP = (  # every resource of a collection inside the Radicale container: name → text
+    "import json, os, sys\n"
+    "base = sys.argv[1]\n"
+    "out = {}\n"
+    "if os.path.isdir(base):\n"
+    "    for n in sorted(os.listdir(base)):\n"
+    "        if n.endswith('.ics'):\n"
+    "            out[n] = open(os.path.join(base, n), encoding='utf-8').read()\n"
+    "print(json.dumps(out))\n"
 )
 READER = (
     "import json, os\n"
     "keep = ('level', 'step', 'rule', 'method', 'host', 'status', 'error', 'comparison', 'metric', 'value', 'count')\n"
     "out = {}\n"
     "for name in sorted(os.listdir('/srv/upb-sync/logs')):\n"
+    "    if not os.path.isfile('/srv/upb-sync/logs/' + name):\n"  # the console folder logs/calendar-sync/
+    "        continue\n"
     "    lines = [json.loads(z) for z in open('/srv/upb-sync/logs/' + name, encoding='utf-8')]\n"
     "    out[name] = [{k: z[k] for k in keep if k in z} for z in lines]\n"
     "print(json.dumps(out))\n"
@@ -281,34 +298,90 @@ SCAN = (
 )
 
 
-def seed_payload() -> dict:
+KEY = "course-72243"
+ASSIGN, QUIZ, ASSIGN2 = 3516727, 3516728, 3516729  # plan calendar-confirmation §10 item 1 (and one more assignment)
+
+
+def seed_payload(*, drop=(), deferred=(), tombstones=None, retired=None, submitted=None, quiz_closes="14",
+                 title="Übung 1, Abgabe", general=True, runs_exit=0) -> dict:
+    """The synthetic store of every stage: `drop` removes course events by number, `deferred` defers
+    `event:course-72243:panda:event:<n>`, `tombstones` maps an event number to (type, activity)."""
     fetched = "2026-11-01T00:00:00Z"
 
     def event(n, title, time, **extra):
         return {"id": f"panda:event:{n}", "source": "panda", "subsources": ["panda-ics"], "type": "submission",
                 "title": title, "time": time, "binding": True, "attribution": "safe", "fetched": fetched, **extra}
-    manifest = {"courses": {"72243": {"path": "data/WS2026-27/Krypto Grundlagen", "semester": "WS2026-27",
-                                      "shortname": "L.1", "fullname": "Krypto Grundlagen",
+
+    def at(text):
+        return {"kind": "time-point", "start": text}
+
+    def act(cmid, module):
+        return {"activity": cmid, "course": 72243, "url": f"https://panda.uni-paderborn.de/mod/{module}/view.php?id={cmid}"}
+
+    path = "data/WS2026-27/Krypto Grundlagen"
+    manifest = {"courses": {"72243": {"path": path, "semester": "WS2026-27", "shortname": "L.1",
+                                      "fullname": "Krypto Grundlagen",
                                       "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
-                "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}}
+                "sections": {}, "announcements": {}, "grade_items": {}, "activities": {
+                    str(cmid): {"course": 72243, "section": 1, "position": i, "name": name, "module": module,
+                                "url": f"https://panda.uni-paderborn.de/mod/{module}/view.php?id={cmid}",
+                                "path": f"{path}/{i:02d} {name}"}
+                    for i, (cmid, module, name) in enumerate(((ASSIGN, "assign", "Blatt 1"), (QUIZ, "quiz", "Test 1"),
+                                                              (ASSIGN2, "assign", "Blatt 2")), 1)}}
+    if submitted:
+        manifest["activities"][str(ASSIGN)]["submitted"] = submitted
     course = [
-        event(1, "Übung 1, Abgabe", {"kind": "time-point", "start": "2026-11-20T23:59:00+01:00"}),
+        event(1, title, at("2026-11-20T23:59:00+01:00")),
         event(2, "Vorlesung", {"kind": "time-point", "start": "2026-11-23T10:00:00+01:00",
                                "end": "2026-11-23T11:30:00+01:00"}, type="course-event"),
         event(3, "Projektwoche", {"kind": "date", "start": "2026-12-07", "end": "2026-12-11"}, type="other"),
         event(4, "Zeitumstellung", {"kind": "time-point", "start": "2026-10-25T02:30:00+02:00", "ambiguous": True}),
         event(5, "Irgendwann", {"kind": "unknown", "raw_text": "nach Absprache"}),
+        event(6, "Sprechstunde", at("2026-11-25T14:00:00+01:00"), type="course-event"),
+        # option B: the start of the assignment lies in the past, the one of the test in the future (§10 item 9)
+        event(10, "Blatt 1 öffnet", at("2020-10-01T08:00:00+02:00"), type="opens", **act(ASSIGN, "assign")),
+        event(11, "Blatt 1 fällig", at("2026-11-20T12:00:00+01:00"), **act(ASSIGN, "assign")),
+        event(12, "Test 1 öffnet", at("2030-01-07T08:00:00+01:00"), type="opens", **act(QUIZ, "quiz")),
+        event(13, "Test 1 schließt", at(f"2030-01-{quiz_closes}T18:00:00+01:00"), type="closes", **act(QUIZ, "quiz")),
+        event(14, "Blatt 2 öffnet", at("2026-11-02T08:00:00+01:00"), type="opens", **act(ASSIGN2, "assign")),
+        event(15, "Blatt 2 fällig", at("2026-11-27T12:00:00+01:00"), **act(ASSIGN2, "assign")),
     ]
-    general = [{"id": "uni-web:WS2026-27:lecture-period", "source": "uni-web", "subsources": ["uni-web"],
-                "type": "lecture-period", "title": "Vorlesungszeit", "binding": True, "attribution": "safe",
-                "fetched": fetched, "time": {"kind": "date", "start": "2026-10-12", "end": "2027-02-05"}}]
-    return {"state.json": {"version": 2, "runs": [{"time": "2026-11-05T08:00:00Z", "exit_code": 0, "scope": "full"}],
-                           "manifest": manifest},
-            "events/course-72243.json": {"version": 2, "events": course},
-            "events/general-WS2026-27.json": {"version": 2, "events": general}}
+    course = [e for e in course if int(e["id"].rsplit(":", 1)[1]) not in drop]
+    lectures = [{"id": "uni-web:WS2026-27:lecture-period", "source": "uni-web", "subsources": ["uni-web"],
+                 "type": "lecture-period", "title": "Vorlesungszeit", "binding": True, "attribution": "safe",
+                 "fetched": fetched, "time": {"kind": "date", "start": "2026-10-12", "end": "2027-02-05"}}]
+    state = {"version": 2, "runs": [{"time": "2026-11-05T08:00:00Z", "exit_code": runs_exit, "scope": "full"}],
+             "manifest": manifest}
+    if deferred:
+        state["deferred"] = {f"events:{KEY}": {"since": "2026-11-05T08:00:00Z", "rule": "mass",
+                                               "candidates": [f"event:{KEY}:panda:event:{n}" for n in deferred]}}
+    if retired:
+        state["retired_stores"] = {k: "2026-11-05T08:00:00Z" for k in retired}
+    removed = {KEY: {f"panda:event:{n}": {"at": "2026-11-05T08:00:00Z", "activity": a, "type": t}
+                     for n, (t, a) in (tombstones or {}).items()}} if tombstones else {}
+    return {"state.json": state, f"events/{KEY}.json": {"version": 2, "events": course},
+            "events/general-WS2026-27.json": {"version": 2, "events": lectures} if general else None,
+            "event-tombstones.json": {"version": 1, "removed": removed} if tombstones else None}
 
 
-EXPECTED_ITEMS = 5  # six events, one without a point in time
+EXPECTED_ITEMS = 12  # 13 events, one without a point in time
+EXPECTED_TASKS = 3  # two assignments and one test (plan calendar-confirmation §10 item 2)
+
+
+def resource(key: str, event_id: str) -> str:
+    return hashlib.sha256(f"upb-sync-calendar-v1\0{key}\0{event_id}".encode()).hexdigest()[:32] + ".ics"
+
+
+def task_resource(key: str, cmid: int) -> str:
+    return hashlib.sha256(f"upb-sync-tasks-v1\0{key}\0{cmid}".encode()).hexdigest()[:32] + ".ics"
+
+
+def unfold(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\n ", "")
+
+
+def without_stamps(text: str) -> list[str]:
+    return [line for line in unfold(text).split("\n") if not line.startswith(("DTSTAMP", "LAST-MODIFIED"))]
 
 
 def make_certificates(directory: Path) -> None:
@@ -479,21 +552,29 @@ def radicale(repo: Path, commit: str) -> int:
         results.append(report("E untrusted certificate: net_error, no calendar written", found and user not in listing))
         p.compose("rm", "-f", "-s", "calendar-sync")
 
-        # F: with the CA in the acceptance image: calendar created, items visible, foreign item deleted
+        # F: with the CA in the acceptance image: calendar and task list created, items visible, foreign deleted
         override(calendar_image=p.image("calendar-sync-trusting"), with_radicale=True)
         p.compose("up", "-d", "--no-deps", "calendar-sync")
         done = wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" and "comparison" in z for z in lines),
                          newest_only=True)
         lines = newest(reader())
-        collection = f"/var/lib/radicale/collections/collection-root/{user}/upb-sync"
-        items = p.compose("exec", "-T", "radicale", "sh", "-c", f"ls {collection} | grep -c '\\.ics$'").stdout.strip()
+        home = f"/var/lib/radicale/collections/collection-root/{user}"
+        collection, task_list = f"{home}/upb-sync", f"{home}/upb-sync-tasks"
+
+        def dump(path):
+            out = p.compose("exec", "-T", "radicale", "python", "-c", DUMP, path)
+            return json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else {}
+
+        items = dump(collection)
         props = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {collection}/.Radicale.props").stdout
-        summaries = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {collection}/*.ics").stdout
-        results.append(report("F calendar_created and reconcile_end complete", done and any(
-            z.get("step") == "calendar_created" for z in lines) and any(
+        task_props = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {task_list}/.Radicale.props").stdout
+        summaries = unfold("".join(items.values()))
+        first = dict(items)
+        results.append(report("F calendar_created, tasks_created and reconcile_end complete", done and all(any(
+            z.get("step") == step for z in lines) for step in ("calendar_created", "tasks_created")) and any(
             z.get("step") == "reconcile_end" and z.get("comparison") == "complete" for z in lines)))
-        results.append(report("F every event with a point in time is one resource", items == str(EXPECTED_ITEMS),
-                              f"{items} of {EXPECTED_ITEMS}"))
+        results.append(report("F every event with a point in time is one resource", len(items) == EXPECTED_ITEMS,
+                              f"{len(items)} of {EXPECTED_ITEMS}"))
         results.append(report("F calendar is a VEVENT calendar named UPB Sync",
                               '"UPB Sync"' in props and "VEVENT" in props))
         results.append(report("F SUMMARY with course name, all-day date, TZID local time",
@@ -501,11 +582,27 @@ def radicale(repo: Path, commit: str) -> int:
                               and "DTSTART;VALUE=DATE:20261207" in summaries
                               and "DTSTART;TZID=Europe/Berlin:20261120T235900" in summaries
                               and "DTSTART;TZID=Europe/Berlin:20261025T023000" in summaries))
+        results.append(report("F task list UPB Sync Aufgaben with VTODO only",
+                              '"UPB Sync Aufgaben"' in task_props and "VTODO" in task_props
+                              and "VEVENT" not in task_props))
+        tasks = dump(task_list)
+        texts = {n: unfold(t) for n, t in tasks.items()}
+        a, q, a2 = (texts.get(task_resource(KEY, c), "") for c in (ASSIGN, QUIZ, ASSIGN2))
+        results.append(report("F exactly the tasks of the two assignments and the test", len(tasks) == EXPECTED_TASKS
+                              and all((a, q, a2)), f"{len(tasks)} of {EXPECTED_TASKS}"))
+        results.append(report("F DTSTART and DUE with TZID, start line Ab: in the description",
+                              "DTSTART;TZID=Europe/Berlin:20261102T080000" in a2
+                              and "DUE;TZID=Europe/Berlin:20261127T120000" in a2 and "DESCRIPTION:Ab: 02.11.2026 08:00" in a2))
+        results.append(report("H7 option B: prefix before the start, none after it",
+                              "SUMMARY:[ab 07.01.] Krypto Grundlagen: Test 1" in q
+                              and "SUMMARY:Krypto Grundlagen: Blatt 1" in a))
         etags = p.compose("exec", "-T", "calendar-sync", "python", "-c",
                           "import json; d = json.load(open('/srv/upb-sync/state/calendar-sync.json')); "
-                          "print(len(d['items']), sum(e['etag'] is None for e in d['items'].values()))").stdout.split()
-        results.append(report("F service state remembers every item (V2: ETags from PUT)", etags[:1] == [str(EXPECTED_ITEMS)],
-                              f"{etags[0] if etags else '?'} items, {etags[1] if len(etags) > 1 else '?'} without ETag"))
+                          "print(len(d['items']), sum(e['etag'] is None for e in d['items'].values()), d['version'],"
+                          " len(d['tasks']['items']))").stdout.split()
+        results.append(report("F service state version 2 remembers every item and task",
+                              etags[:1] == [str(EXPECTED_ITEMS)] and etags[2:] == ["2", str(EXPECTED_TASKS)],
+                              f"{' '.join(etags)}"))
         foreign = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//acceptance//EN\r\nBEGIN:VEVENT\r\nUID:foreign@acceptance\r\n"
                    "DTSTAMP:20261105T100000Z\r\nDTSTART:20261201T100000Z\r\nSUMMARY:Fremd\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         put = ("import base64, ssl, sys, urllib.request\n"
@@ -513,27 +610,103 @@ def radicale(repo: Path, commit: str) -> int:
                "ctx.check_hostname = False\nctx.verify_mode = ssl.CERT_NONE\n"  # test tool inside the server only
                "user, secret = open('/etc/radicale/users').read().strip().split(':', 1)\n"
                "auth = base64.b64encode((user + ':' + secret).encode()).decode()\n"
-               "r = urllib.request.Request('https://127.0.0.1:5232/' + user + '/upb-sync/foreign.ics', method='PUT',"
+               "r = urllib.request.Request('https://127.0.0.1:5232/' + user + '/' + sys.argv[1], method='PUT',"
                " data=sys.stdin.buffer.read(), headers={'Authorization': 'Basic ' + auth,"
                " 'Content-Type': 'text/calendar; charset=utf-8'})\n"
                "print(urllib.request.urlopen(r, context=ctx).status)\n")
-        added = p.compose("exec", "-T", "radicale", "python", "-c", put, input_text=foreign)
+        added = p.compose("exec", "-T", "radicale", "python", "-c", put, "upb-sync/foreign.ics", input_text=foreign)
         results.append(report("F foreign item added by hand", added.stdout.strip() in ("201", "204"), added.stdout.strip()))
         p.compose("restart", "calendar-sync")
         done = wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" and z.get("metric") == "items_deleted"
                                                    for z in lines), newest_only=True)
-        after = p.compose("exec", "-T", "radicale", "sh", "-c", f"ls {collection}").stdout.split()
-        results.append(report("F foreign item deleted after the next round, own items kept",
-                              done and "foreign.ics" not in after and len([n for n in after if n.endswith(".ics")])
-                              == EXPECTED_ITEMS))
-        time.sleep(2)
-        p.compose("restart", "calendar-sync")
-        wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" for z in lines), newest_only=True)
-        lines = newest(reader())
-        requests = sorted({z["rule"] for z in lines if "rule" in z})
+        after = dump(collection)
+        results.append(report("F foreign item deleted after the next round, own items kept (D4)",
+                              done and "foreign.ics" not in after and len(after) == EXPECTED_ITEMS))
+
+        def stage(label, extra=None, **seed):
+            """Stop the service, seed the store, start it, wait for the end of its first round (§10)."""
+            p.compose("stop", "calendar-sync")
+            payload = {**seed_payload(runs_exit=1, **seed), **(extra or {})}
+            seeded = p.compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "calendar-sync", "-c", SEED,
+                               input_text=json.dumps(payload))
+            time.sleep(1.5)  # a new log file per start
+            p.compose("up", "-d", "--no-deps", "calendar-sync")
+            ok = wait_logs(reader, lambda z: any(x.get("step") == "reconcile_end" and "comparison" in x for x in z),
+                           newest_only=True)
+            if seeded.returncode or not ok:
+                results.append(report(f"{label} seed and round", False, f"seed exit {seeded.returncode}, round {ok}"))
+            return newest(reader())
+
+        e = {n: resource(KEY, f"panda:event:{n}") for n in (1, 2, 3, 4, 6, 11, 12, 15)}
+        lecture = resource("general-WS2026-27", "uni-web:WS2026-27:lecture-period")
+
+        # H1 marker: deferred event 2, every run ended with exit 1
+        stage("H1", deferred=[2])
+        now = {n: unfold(t) for n, t in dump(collection).items()}
+        marked = [n for n, t in now.items() if "STATUS:CANCELLED" in t]
+        results.append(report("H1 deferred event marked STATUS:CANCELLED and CANCELED first, the others not",
+                              marked == [e[2]] and "DESCRIPTION:CANCELED\\nArt: Veranstaltung" in now.get(e[2], "")))
+
+        # H2 tombstones (scenario 3): event 2 removed; the due event of assignment 2; only the start of the test
+        stage("H2", drop=[2, 12, 15], tombstones={2: ("course-event", None), 15: ("submission", ASSIGN2),
+                                                   12: ("opens", QUIZ)})
+        now, tasks = dump(collection), dump(task_list)
+        results.append(report("H2 events after tombstones deleted (D1)",
+                              not {e[2], e[12], e[15]} & set(now) and len(now) == EXPECTED_ITEMS - 3))
+        results.append(report("H2 task of the removed due event deleted (D1t), the test stays",
+                              task_resource(KEY, ASSIGN2) not in tasks and task_resource(KEY, QUIZ) in tasks
+                              and len(tasks) == EXPECTED_TASKS - 1))
+
+        # H3 back again: event 3 marked, then unmarked → the bytes of F up to the stamps
+        stage("H3", deferred=[3], drop=[2, 12, 15])
+        stage("H3", drop=[2, 12, 15])
+        back = dump(collection).get(e[3], "")
+        results.append(report("H3 unmarked again: equal to the first resource up to DTSTAMP/LAST-MODIFIED",
+                              bool(back) and without_stamps(back) == without_stamps(first.get(e[3], "-"))))
+
+        # H4 without tombstone: event 4 and the general store stay (D8); with retired_stores the store goes (D2)
+        lines = stage("H4", drop=[2, 4, 12, 15], title="Übung 1, Abgabe (neu)")
+        now = dump(collection)
+        orphaned = [z.get("value") for z in lines if z.get("metric") == "items_orphaned"]
+        results.append(report("H4 removed without tombstone: resource stays, items_orphaned = 1",
+                              e[4] in now and orphaned == [1], f"orphaned {orphaned}"))
+        stage("H4", drop=[2, 4, 12, 15], title="Übung 1, Abgabe (neu)", general=False)
+        results.append(report("H4 general store gone without retired_stores: resource stays", lecture in dump(collection)))
+        stage("H4", drop=[2, 4, 12, 15], title="Übung 1, Abgabe (neu)", general=False, retired=["general-WS2026-27"])
+        results.append(report("H4 with retired_stores: resource deleted (D2)", lecture not in dump(collection)))
+
+        # H5 service state lost: a tombstone still deletes (the name is computed)
+        stage("H5", extra={"calendar-sync.json": None}, drop=[2, 4, 6, 12, 15], title="Übung 1, Abgabe (neu)",
+              general=False, retired=["general-WS2026-27"], tombstones={6: ("course-event", None)})
+        results.append(report("H5 without calendar-sync.json: event after tombstone deleted", e[6] not in dump(collection)))
+
+        # H6 completed and the tick of the user
+        h6 = dict(drop=[2, 4, 6, 12, 15], title="Übung 1, Abgabe (neu)", general=False, retired=["general-WS2026-27"],
+                  submitted="2026-11-04T08:12:00Z")
+        stage("H6", **h6)
+        tasks = {n: unfold(t) for n, t in dump(task_list).items()}
+        a = tasks.get(task_resource(KEY, ASSIGN), "")
+        results.append(report("H6 submitted: STATUS:COMPLETED and PERCENT-COMPLETE:100",
+                              "STATUS:COMPLETED" in a and "PERCENT-COMPLETE:100" in a and "COMPLETED:20261104T081200Z" in a))
+        quiz = task_resource(KEY, QUIZ)
+        tick = dump(task_list).get(quiz, "").replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED")
+        changed = p.compose("exec", "-T", "radicale", "python", "-c", put, f"upb-sync-tasks/{quiz}", input_text=tick)
+        stage("H6", **h6)
+        results.append(report("H6 the tick of the user stays after a restart",
+                              changed.stdout.strip() in ("201", "204")
+                              and "STATUS:COMPLETED" in unfold(dump(task_list).get(quiz, ""))))
+        stage("H6", **h6, quiz_closes="15")
+        now = unfold(dump(task_list).get(quiz, ""))
+        results.append(report("H6 our change (due) overwrites the tick",
+                              "STATUS:NEEDS-ACTION" in now and "DUE;TZID=Europe/Berlin:20300115T180000" in now))
+
+        # H8 second start without change: only K1 and K3, once per collection, one reconcile_end
+        lines = stage("H8", **h6, quiz_closes="15")
+        requests = [z["rule"] for z in lines if "rule" in z]
         ends = [z for z in lines if z.get("step") == "reconcile_end"]
-        results.append(report("F second start without change: only K1 and K3, one reconcile_end",
-                              requests == ["K1", "K3"] and len(ends) == 1, f"rules {requests}, {len(ends)} end lines"))
+        results.append(report("H8 second start without change: K1 and K3 per collection, one reconcile_end",
+                              sorted(set(requests)) == ["K1", "K3"] and requests.count("K3") == 2 and len(ends) == 1,
+                              f"rules {sorted(set(requests))}, {requests.count('K3')} K3, {len(ends)} end lines"))
 
         # G: read-only, non-root, only logs and state; no DAV_PASSWORD or DAV_USER in logs or service state
         info = inspect("calendar-sync")

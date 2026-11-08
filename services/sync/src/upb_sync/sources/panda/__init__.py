@@ -353,7 +353,7 @@ class PandaSource:
         drafts, review_links = review_drafts(u, state, course, structure, destinations, reviews)
         links, self._texts[course.id] = write_course(
             u, course, semester, structure, destinations, page, pages, role.rows,
-            None if announcements is None else tuple(announcements), state, skips)
+            None if announcements is None else tuple(announcements), state, skips, now=now)
         if reviews:
             u.log.event(level='info', source='panda', metric='reviews_written',
                         value=sum(len(q.reviews) for q in reviews.values() if q is not None), ids=[course.id])

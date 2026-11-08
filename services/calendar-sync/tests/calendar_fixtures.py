@@ -52,11 +52,37 @@ class World:
                                                "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"}},
                          "sections": {}, "activities": {}, "announcements": {}, "grade_items": {}}
         self.inventories = {}
+        self.deferred = {}  # area → {since, rule, candidates} of state.json (plan calendar-confirmation §5.1)
+        self.retired = {}  # retired_stores of state.json
         self.write_state()
 
     def write_state(self):
-        (self.root / "state" / "state.json").write_text(json.dumps(
-            {"version": 2, "runs": self.runs, "manifest": self.manifest}), encoding="utf-8")
+        state = {"version": 2, "runs": self.runs, "manifest": self.manifest}
+        if self.deferred:
+            state["deferred"] = self.deferred
+        if self.retired:
+            state["retired_stores"] = self.retired
+        (self.root / "state" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def defer(self, *candidates, area=None):
+        """Defer candidates in one area (`event:<key>:<id>`, `course:<n>`, `semester:<sem>`, …); none: clear."""
+        if not candidates:
+            self.deferred = {}
+        else:
+            name = area or "events:" + candidates[0].split(":", 2)[1] if candidates[0].startswith("event:") \
+                else area or "panda:course-list"
+            self.deferred[name] = {"since": "2026-11-05T09:00:00Z", "rule": "h2", "candidates": sorted(candidates)}
+        self.write_state()
+
+    def set_tombstones(self, removed: dict | None = None, *, raw: str | None = None):
+        """`removed`: key → {id: type} (activity from `activities`) or key → {id: entry}; `raw`: the file as is."""
+        path = self.root / "state" / "event-tombstones.json"
+        if raw is not None:
+            path.write_text(raw, encoding="utf-8")
+            return
+        book = {key: {i: (e if isinstance(e, dict) else {"at": "2026-11-05T09:00:00Z", "activity": None, "type": e})
+                      for i, e in ids.items()} for key, ids in (removed or {}).items()}
+        path.write_text(json.dumps({"version": 1, "removed": book}), encoding="utf-8")
 
     def set_inventory(self, key, events):
         self.inventories[key] = events
@@ -73,7 +99,8 @@ class World:
         return snapshot.read(self.root)
 
     def dav_rules(self):
-        return rules.DavRules(HOST, PORT, self.start, ical.mkcalendar_body(dav.DISPLAYNAME))
+        return rules.DavRules(HOST, PORT, self.start, ical.mkcalendar_body(dav.DISPLAYNAME),
+                              ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
 
     def client(self, dav_rules, transport=None):
         base = transport or httpx.MockTransport(self.mock.handle)

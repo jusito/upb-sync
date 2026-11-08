@@ -662,8 +662,9 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Nutzers in dieser Liste werden wie fremde Ressourcen gelöscht.
   - Löschen nach Tombstones und Markierung gelten unverändert; eine Aufgabe gehört zum Bestand ihres Kurses, ist
     markiert, wenn ihr Fälligkeitstermin markiert ist, und wird nur gelöscht, wenn ein Tombstone einen
-    Fälligkeitstermin (`submission`, `closes`) ihrer Aktivität nennt und sie nicht mehr ableitbar ist, oder mit ihrem
-    Bestand nach `retired_stores`. Fehlt ihr Fälligkeitstermin ohne Tombstone (etwa nach einem Teilneuaufbau), bleibt
+    Fälligkeitstermin (`submission`, `closes`) ihrer Aktivität nennt, sie nicht mehr ableitbar ist und kein
+    Fälligkeitstermin dieser Aktivität mehr im Bestand steht, auch keiner ohne Zeitpunkt (Code-Review Runde 1,
+    CCI-R1), oder mit ihrem Bestand nach `retired_stores`. Fehlt ihr Fälligkeitstermin ohne Tombstone (etwa nach einem Teilneuaufbau), bleibt
     sie (Review-Runde 4, CCS-R5, CCS-R6).
   - Mögliche Erweiterung, nicht umgesetzt: An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 

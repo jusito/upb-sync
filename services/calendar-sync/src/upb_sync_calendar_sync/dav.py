@@ -17,6 +17,8 @@ from upb_sync_core.output.errors import ErrorCode
 D, C = "{DAV:}", "{urn:ietf:params:xml:ns:caldav}"
 CALENDAR_SEGMENT = "upb-sync/"  # plan §4 item 3, project name after D128 (D147)
 DISPLAYNAME = "UPB Sync"
+TASKS_SEGMENT = "upb-sync-tasks/"  # the task list beside the calendar (plan calendar-confirmation §6.6, D324)
+TASKS_DISPLAYNAME = "UPB Sync Aufgaben"
 _XML_TYPES = ("application/xml", "text/xml")
 _AUTH = (401, 403)
 _TRANSIENT = (429,)
@@ -186,9 +188,35 @@ def discover(client: DavClient, dav_rules: rules.DavRules, mkcalendar_body: byte
     return Calendar(calendar, False)
 
 
-def check_calendar(client: DavClient, calendar: str) -> bool:
+def ensure_tasks(client: DavClient, dav_rules: rules.DavRules, calendar: str, mkcalendar_body: bytes) -> Calendar:
+    """The task list `<home>upb-sync-tasks/` beside the calendar: create it after K1 404 on exactly it, adopt a
+    collection with VTODO; otherwise DavError(dav_calendar_invalid) or (dav_calendar_create_failed), which end only
+    the part of the task list (plan calendar-confirmation §6.6)."""
+    tasks = calendar[:-len(CALENDAR_SEGMENT)] + TASKS_SEGMENT
+    dav_rules.learn_tasks(tasks)
+    reply = _propfind0(client, tasks)
+    _check_status(reply, k1=True)
+    if reply.path != tasks:
+        raise DavError(ErrorCode.DAV_DISCOVERY_FAILED)  # redirected: only a 404 on exactly <auf> allows K2
+    if reply.status == 404:
+        dav_rules.tasks_missing()
+        created = client.send("MKCALENDAR", tasks, body=mkcalendar_body,
+                              headers={"Content-Type": "application/xml; charset=utf-8"})
+        _check_status(created)
+        if created.status != 201:
+            raise DavError(ErrorCode.DAV_CALENDAR_CREATE_FAILED)
+        return Calendar(tasks, True)
+    if reply.status != 207:
+        raise DavError(ErrorCode.DAV_CALENDAR_INVALID)
+    entries = [e for e in parse_multistatus(reply, client.origin) if _same(e.path, tasks)]
+    if len(entries) != 1 or not is_calendar(entries[0], "VTODO"):
+        raise DavError(ErrorCode.DAV_CALENDAR_INVALID)
+    return Calendar(tasks, False)
+
+
+def check_calendar(client: DavClient, calendar: str, component: str = "VEVENT") -> bool:
     """K1 on the cached calendar URL at the start of every round (plan §4 item 4, §10: 2 requests per hourly
-    round). False: gone or moved, discover again; DavError: no longer a VEVENT calendar."""
+    round). False: gone or moved, discover again; DavError: no longer a calendar for `component`."""
     reply = _propfind0(client, calendar)
     _check_status(reply, k1=True)
     if reply.status == 404 or reply.path != calendar:
@@ -196,7 +224,7 @@ def check_calendar(client: DavClient, calendar: str) -> bool:
     if reply.status != 207:
         raise DavError(ErrorCode.DAV_CALENDAR_INVALID)
     entries = [e for e in parse_multistatus(reply, client.origin) if _same(e.path, calendar)]
-    if len(entries) != 1 or not is_calendar(entries[0]):
+    if len(entries) != 1 or not is_calendar(entries[0], component):
         raise DavError(ErrorCode.DAV_CALENDAR_INVALID)
     return True
 
@@ -205,14 +233,14 @@ def _same(a: str, b: str) -> bool:
     return unquote(a).rstrip("/") == unquote(b).rstrip("/")
 
 
-def is_calendar(entry: Entry) -> bool:
+def is_calendar(entry: Entry, component: str = "VEVENT") -> bool:
     kind = entry.props.get(D + "resourcetype")
     if kind is None or kind.find(D + "collection") is None or kind.find(C + "calendar") is None:
         return False
     components = entry.props.get(C + "supported-calendar-component-set")
     if components is None:
         return True  # a missing statement counts as allowed (plan §4 item 4)
-    return any(c.get("name") == "VEVENT" for c in components.findall(C + "comp"))
+    return any(c.get("name") == component for c in components.findall(C + "comp"))
 
 
 @dataclass(frozen=True)
@@ -223,8 +251,9 @@ class Child:
     collection: bool
 
 
-def list_calendar(client: DavClient, dav_rules: rules.DavRules, calendar: str) -> dict[str, Child]:
-    """K3: every direct child of the calendar by name; any other `href` makes the round invalid (§6.1 item 3)."""
+def list_calendar(client: DavClient, dav_rules: rules.DavRules, calendar: str, *, tasks: bool = False) -> dict[str, Child]:
+    """K3: every direct child of the calendar (or the task list) by name; any other `href` makes the round invalid
+    (§6.1 item 3)."""
     reply = client.send("PROPFIND", calendar, depth="1", body=rules.K3_BODY,
                         headers={"Content-Type": "application/xml; charset=utf-8"})
     _check_status(reply)
@@ -247,7 +276,7 @@ def list_calendar(client: DavClient, dav_rules: rules.DavRules, calendar: str) -
         if name in children:
             raise DavError(ErrorCode.DAV_RESPONSE_INVALID)
         children[name] = Child(entry.path, name, etag if rules.dav_etag_valid(etag) else None, collection)
-    dav_rules.learn_listing({c.path: (c.etag, c.collection) for c in children.values()})
+    dav_rules.learn_listing({c.path: (c.etag, c.collection) for c in children.values()}, tasks=tasks)
     return children
 
 

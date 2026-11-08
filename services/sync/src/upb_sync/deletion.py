@@ -25,6 +25,7 @@ from upb_sync_core.storage import manifest as manifest_schema
 from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import PathInvalid, SecretInOutput
 from upb_sync_core.events import panda as events_panda
+from upb_sync_core.events import tombstones
 from upb_sync_core.events.merge import candidates as event_candidates
 from upb_sync_core.events.model import Subsource
 from upb_sync_core.events.store import read as read_store
@@ -475,6 +476,10 @@ def _drop_store(phase: _Phase, key: str, ids) -> bool:
         phase._error(f"state/events/{key}.json", ids)
         return False
     status.retire_store(phase.state, key, phase.now)
+    try:  # its tombstones go with it (D326); left ones delete nothing (D1 needs the store) and a rebuild drops them
+        tombstones.forget(phase.storage, key)
+    except (OSError, PathInvalid, SecretInOutput):
+        pass
     return True
 
 

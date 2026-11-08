@@ -89,7 +89,7 @@ def test_only_dav_user_exit_4_before_the_log(tmp_path):
 
 def test_round_then_sigterm_exit_0_with_service_end(world):
     process = start(world.root, DAV, world.port)
-    wait_for(lambda: len(world.mock.writes()) == 6)
+    wait_for(lambda: len(world.mock.writes()) == 7)  # MKCALENDAR of calendar and task list, five PUTs
     wait_for(lambda: any(z.get("step") == "reconcile_end" for p in service_logs(world.root) for z in lines(p)))
     process.send_signal(signal.SIGTERM)
     out, err = process.communicate(timeout=20)
@@ -140,7 +140,7 @@ def test_sigterm_while_waiting_for_the_storage_lock(world):
 
 def test_second_instance_waits_with_service_waiting(world):
     first = start(world.root, DAV, world.port)
-    wait_for(lambda: len(world.mock.writes()) == 6)
+    wait_for(lambda: len(world.mock.writes()) == 7)
     second = start(world.root, DAV, world.port)
     wait_for(lambda: len(service_logs(world.root)) == 2 and any(
         z.get("step") == "service_waiting" for p in service_logs(world.root) for z in lines(p)))

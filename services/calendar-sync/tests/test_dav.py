@@ -174,3 +174,39 @@ def test_retry_after_only_ascii_decimal(value, expected):
                                             (None, None), ("HTTP/1.1 2000 OK", None)])
 def test_status_line_only_ascii_decimal(line, expected):
     assert dav._status(line) == expected
+
+
+# CC21 (plan calendar-confirmation §6.6, D324): the task list beside the calendar
+
+TASKS_K2 = ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO")
+
+
+def test_task_list_created_after_404_on_exactly_it_cc21(world):
+    _, r = discover(world)
+    found = dav.ensure_tasks(world.client(r), r, "/upb-sync/upb-sync/", TASKS_K2)
+    assert found == dav.Calendar("/upb-sync/upb-sync-tasks/", True)
+    assert [(q.method, q.path) for q in world.mock.requests[-2:]] == [
+        ("PROPFIND", "/upb-sync/upb-sync-tasks/"), ("MKCALENDAR", "/upb-sync/upb-sync-tasks/")]
+    assert world.mock.requests[-1].body == TASKS_K2 and b'<C:comp name="VTODO"/>' in TASKS_K2
+    assert b"UPB Sync Aufgaben" in TASKS_K2 and b"VEVENT" not in TASKS_K2.split(b"calendar-timezone")[0]
+
+
+@pytest.mark.parametrize("kind, error", [("calendar", "dav_calendar_invalid"), ("addressbook", "dav_calendar_invalid"),
+                                         ("plain", "dav_calendar_invalid")])
+def test_task_list_without_vtodo_is_invalid_without_writing_cc21(world, kind, error):
+    world.mock.add_calendar(kind, segment="upb-sync-tasks/")
+    _, r = discover(world)
+    before = len(world.mock.writes())
+    with pytest.raises(dav.DavError) as raised:
+        dav.ensure_tasks(world.client(r), r, "/upb-sync/upb-sync/", TASKS_K2)
+    assert raised.value.error.value == error and len(world.mock.writes()) == before
+
+
+def test_task_list_with_vtodo_adopted_cc21(world):
+    world.mock.add_calendar("vtodo", segment="upb-sync-tasks/")
+    _, r = discover(world)
+    before = len(world.mock.writes())
+    assert dav.ensure_tasks(world.client(r), r, "/upb-sync/upb-sync/", TASKS_K2) == dav.Calendar(
+        "/upb-sync/upb-sync-tasks/", False)
+    assert len(world.mock.writes()) == before
+    assert dav.check_calendar(world.client(r), "/upb-sync/upb-sync-tasks/", "VTODO") is True

@@ -343,8 +343,10 @@ Pilot oder Einzelquellenlauf löscht nie. Ein unvollständiger Bereich (Seite ni
 - **Fehler:** Eine Datei, die sich nicht löschen lässt (Rechte), bleibt samt Eintrag: `error` `step=delete
   error=os_error`, Exit 1, der nächste Lauf versucht es erneut. Dateien gehören `SYNC_UID:SYNC_GID`. Ein harter
   Abbruch mitten im Löschen schadet nicht: Der nächste Lauf leitet dieselben Löschungen neu ab.
-- **Kalender (D289):** Einen bewusst entfernten Terminbestand trägt der Sync in `retired_stores` ein; der
-  Kalenderdienst löscht dessen Termine ohne Zurückstellung.
+- **Kalender (D289, D326):** Jeder Termin, den ein Lauf aus einem Bestand entfernt, hinterlässt einen Tombstone in
+  `state/event-tombstones.json` (90 Tage, höchstens 20 000); einen bewusst entfernten Terminbestand trägt der Sync in
+  `retired_stores` ein. Der Kalenderdienst löscht genau diese Termine; zurückgestellte markiert er (Abschnitt
+  Kalender).
 - **Log:** je Bereich und Art `step=deleted` mit `comparison` (`file`, `activity`, `section`, `announcement`,
   `events`, `course`, `semester`) und `count`, ohne Pfade.
 
@@ -457,12 +459,29 @@ Bind-Mounts unverändert; bei Volumes zeigen sie den neuen, zunächst leeren Sta
 
 Der dauerhafte Dienst `calendar-sync` spiegelt alle Termine der Ablage (PANDA-Fristen und -Termine,
 Semester- und Vorlesungszeiten, An- und Abmeldefristen, PAUL-Stundenplan und -Prüfungen) in genau einen
-Kalender auf einem eigenen CalDAV-Server, z. B. Radicale (D96–D117). Er liest nur `state/state.json` und
-`state/events/`, nie `data/`, und sendet nur an den Server aus `DAV_SERVER`
-(request-policy §2.7). Der Kalender gehört ganz UPB Sync: Was nicht aus der Ablage stammt, löscht der
-Dienst, aber erst nach einem vollständigen Gesamtlauf des Syncs (Exit 0 ohne Quellen- oder Kursauswahl).
-Beträfe eine Löschung mindestens die Hälfte (und mindestens drei) der eigenen Einträge oder einen ganzen
-verschwundenen Terminbestand, wartet sie auf den nächsten Gesamtlauf (KH0–KH3, Plan §7). Ohne `DAV_*` ist der Dienst aus und wartet untätig.
+Kalender auf einem eigenen CalDAV-Server, z. B. Radicale (D96–D117), und Aufgaben, Tests und Workshop-Abgaben
+zusätzlich in eine Aufgabenliste daneben (D313). Er liest nur `state/state.json`, `state/events/` und
+`state/event-tombstones.json`, nie `data/`, und sendet nur an den Server aus `DAV_SERVER` (request-policy §2.7).
+Ohne `DAV_*` ist der Dienst aus und wartet untätig.
+
+- **Löschen nur nach ausdrücklicher Löschung des Syncs (D326, D327):** Entfernt der Sync einen Termin aus einem
+  Bestand (Löschung nach „Löschen“ oben, Ersetzung, Umzug), vermerkt er einen Tombstone; genau diese Termine löscht der
+  Dienst, dazu die Termine eines bewusst entfernten Bestands (`retired_stores`) und Termine ohne Zeitpunkt. Der
+  Exit-Code des Syncs spielt keine Rolle. Fremde Einträge (nicht von UPB Sync angelegt) löscht er in jeder Runde (D98).
+- **Reste von Hand löschen (D328):** Eigene Einträge, die der Sync nicht ausdrücklich entfernt hat, bleiben stehen:
+  nach Verlust von `state/` oder eines Bestands, nach einem Abbruch mitten im Schreiben, nach einer Kalenderpause über
+  90 Tage und für Termine, die vor diesem Update verschwunden sind. Das Log zählt sie (`metric=items_orphaned` bzw.
+  `tasks_orphaned`); löschen lassen sie sich im Kalenderprogramm oder auf dem Server.
+- **Markierung (D311, D312):** Stellt der Sync die Löschung eines Termins zurück (`deletion_deferred`), trägt der
+  Eintrag `STATUS:CANCELLED` (im Programm meist durchgestrichen) und als erste Beschreibungszeile `CANCELED`, bis der
+  Sync ihn entfernt oder er wieder auftaucht. Das gilt auch für alle Termine eines zurückgestellten Kurses oder
+  Semesterteils.
+- **Aufgabenliste „UPB Sync Aufgaben“ (D313–D316):** `<home>upb-sync-tasks/`, nur Aufgaben (`VTODO`), je PANDA-Aufgabe,
+  Test und Workshop-Abgabe eine mit Fälligkeit (`DUE`), Beginn (`DTSTART`, dazu die Zeile `Ab: …` in der Beschreibung
+  und bis zum Beginn der Präfix `[ab TT.MM.] ` im Titel) und Link. Erledigt (`COMPLETED`) wird eine Aufgabe, sobald
+  PANDA die eigene Abgabe als abgegeben zeigt bzw. ein Testversuch beendet ist; Workshops nie automatisch. Ein Häkchen
+  oder eine andere Änderung im eigenen Programm bleibt, bis sich die Aufgabe bei uns ändert (Einwegsync); eine
+  gelöschte Aufgabe legt die nächste Runde neu an. Die Fristen bleiben zusätzlich als Termine im Kalender.
 
 ### Einrichtung für den Livebetrieb (Operator)
 
@@ -492,15 +511,21 @@ Agenten führen diesen Schritt nicht aus; er braucht echte Zugangsdaten und den 
    docker compose logs validate-env calendar-sync
    ```
 
-   Erwartet (Live-Prüfung L1, Plan §13): `calendar_created` beim ersten Mal, danach `reconcile_end`
-   mit `comparison=complete`. Löschungen erfolgen erst, wenn ein Gesamtlauf mit Exit 0 in `state.json`
-   steht; gäbe es vorher etwas zu löschen, meldet das Log `calendar_deletion_deferred` mit `comparison=kh0`.
+   Erwartet (Live-Prüfung L1, Plan §13): `calendar_created` und `tasks_created` beim ersten Mal, danach
+   `reconcile_end` mit `comparison=complete`. Ist ein Terminbestand oder `state/event-tombstones.json` ungültig,
+   meldet das Log `calendar_deletion_deferred` mit `comparison=invalid`; nur dieser Teil bleibt unverändert.
 5. Den Kalender `upb-sync/upb-sync/` in den Radicale-Rechten dem eigenen Konto **nur lesend** freigeben
    und im Kalenderprogramm abonnieren. Schreibrechte wären möglich, aber eigene Einträge in diesem
-   Kalender löscht der Dienst bei der nächsten Runde (D98).
+   Kalender löscht der Dienst bei der nächsten Runde (D98). Die Aufgabenliste `upb-sync/upb-sync-tasks/`
+   **lesend und schreibend** freigeben, damit Häkchen im eigenen Programm möglich sind; eigene neue Aufgaben in
+   dieser Liste löscht der Dienst wie fremde Einträge.
 6. Weitere Live-Prüfungen (L2–L4): ein von Hand angelegter Termin ist nach der nächsten Vollrunde
-   (spätestens 60 min) weg; ein zweiter Start ohne Änderung zeigt nur Requests `rule=K1` und `rule=K3`;
-   ein falsches Passwort ergibt `dav_auth_failed` und keinen zweiten Anmeldeversuch innerhalb von 60 min.
+   (spätestens 60 min) weg; ein zweiter Start ohne Änderung zeigt nur Requests `rule=K1` und `rule=K3` (je einmal
+   für Kalender und Aufgabenliste); ein falsches Passwort ergibt `dav_auth_failed` und keinen zweiten
+   Anmeldeversuch innerhalb von 60 min. L-CC1 und L-CC2 (Plan calendar-confirmation §13): ein zurückgestellter
+   Termin erscheint als abgesagt bzw. mit `CANCELED` und verschwindet nach dem nächsten Gesamtlauf; die Aufgabenliste
+   zeigt Fälligkeit und Beginn, ein Häkchen bleibt bis zur nächsten Änderung, eine eigene Abgabe macht die Aufgabe
+   erledigt.
 
 **Status:** `docker compose logs calendar-sync` (Kompaktzeilen) und `logs/calendar-<UTC>.log` je
 Dienststart; eine Netzrunde nach jedem Sync, sonst stündlich. Anmeldefehler pausieren den Dienst 60 min,

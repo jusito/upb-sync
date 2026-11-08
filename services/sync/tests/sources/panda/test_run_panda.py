@@ -2693,3 +2693,54 @@ def test_unresolvable_links_skip_only_their_element_mcr_r6(panda, net, monkeypat
     assert {(z['comparison'], z['ids'][1]) for z in _element_skips(net, 980011)} == {
         ('activity_page', 9900080), ('announcements', 9900070)}
     assert '9900080' in load(u.storage).manifest['activities']
+
+
+# CC19, KS6 (plan calendar-confirmation §6.3, §9.1; D323): `submitted` at the activity entry of the manifest
+
+def _submitted(u):
+    return load(u.storage).manifest['activities'][str(ASSIGN)].get('submitted')
+
+
+def test_submitted_set_kept_removed_and_kept_while_not_read_cc19(panda, net):
+    from datetime import timedelta
+    from helpers.panda_routes import FIXTURES
+    u, r = panda
+    submitted_scenario(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    assert _submitted(u) == '2026-10-28T10:00:00Z'
+    later = NOW + timedelta(days=1, seconds=42)
+    assert exit_code(PandaSource(now=later).sync(fresh_run(u, net))) == 0
+    assert _submitted(u) == '2026-10-28T10:00:00Z'  # the first time stays over runs
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))  # read, no class
+    assert exit_code(PandaSource(now=later).sync(fresh_run(u, net))) == 0
+    assert _submitted(u) is None
+    scenario = submitted_scenario(r)
+    assert exit_code(PandaSource(now=later).sync(fresh_run(u, net))) == 0
+    assert _submitted(u) == '2026-10-29T10:00:00Z'  # the run time to the minute
+    scenario.graded.add(ASSIGN)  # A1 closed: the page is not read, the stored value stays (D39)
+    r.get('/mod/assign/view.php', (FIXTURES/'html/assign.html').read_text(encoding='utf-8'))
+    assert exit_code(PandaSource(now=later + timedelta(days=1)).sync(fresh_run(u, net))) == 0
+    assert _submitted(u) == '2026-10-29T10:00:00Z'
+
+
+def test_kill_at_the_state_save_with_a_new_submitted_ks6(panda, net, monkeypatch):
+    from helpers.kills import Killed
+    from upb_sync.sources import panda as source_module
+    u, r = panda
+    PandaScenario(r, four=False)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    assert _submitted(u) is None
+    submitted_scenario(r)
+    original = source_module.status.save
+
+    def killed(storage, state):
+        if state.manifest['activities'].get(str(ASSIGN), {}).get('submitted'):
+            raise Killed
+        return original(storage, state)
+    monkeypatch.setattr(source_module.status, 'save', killed)
+    with pytest.raises(Killed):
+        PandaSource(now=NOW).sync(fresh_run(u, net))
+    monkeypatch.setattr(source_module.status, 'save', original)
+    assert _submitted(u) is None  # the old manifest: the task stays open
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert _submitted(u) == '2026-10-28T10:00:00Z'

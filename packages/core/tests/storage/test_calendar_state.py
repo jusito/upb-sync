@@ -26,13 +26,24 @@ def storage(tmp_path):
 
 
 def valid():
-    return {"version": 1, "calendar_sha256": SHA,
+    """Version 2 (plan calendar-confirmation §7, D321): `tasks` beside the calendar, no `deferred` (CC12)."""
+    return {"version": 2, "calendar_sha256": SHA,
             "items": {NAME: {"key": "course-72243", "sha256": "b" * 64, "etag": '"e1"'},
                       "fedcba9876543210fedcba9876543210.ics": {"key": "general-WS2026-27", "sha256": "c" * 64,
                                                                "etag": None}},
-            "deferred": {NAME: {"since": "2026-11-05T10:00:00Z", "rule": "kh2"},
-                         "foreign.ics": {"since": "2026-11-05T10:00:00Z", "rule": "kh3"}},
-            "last_round": {"time": "2026-11-05T10:00:00Z", "status": "deferred", "digest": "d" * 64}}
+            "last_round": {"time": "2026-11-05T10:00:00Z", "status": "complete", "digest": "d" * 64},
+            "tasks": {"calendar_sha256": "f" * 64,
+                      "items": {NAME: {"key": "course-72243", "sha256": "e" * 64, "etag": '"t1"'}}}}
+
+
+def version_1():
+    """The file of a build before the package: `deferred` with `kh2`/`kh3`, `last_round.status` `deferred`."""
+    payload = valid()
+    del payload["tasks"]
+    payload.update(version=1, deferred={NAME: {"since": "2026-11-05T10:00:00Z", "rule": "kh2"},
+                                        "foreign.ics": {"since": "2026-11-05T10:00:00Z", "rule": "kh3"}})
+    payload["last_round"]["status"] = "deferred"
+    return payload
 
 
 def test_round_trip_through_the_storage_write_path(storage):
@@ -48,15 +59,18 @@ def test_missing_is_none(storage):
 
 
 @pytest.mark.parametrize("change", [
-    lambda d: d.update(extra=1), lambda d: d.update(version=2), lambda d: d.pop("items"),
+    lambda d: d.update(extra=1), lambda d: d.update(version=3), lambda d: d.pop("items"), lambda d: d.pop("tasks"),
     lambda d: d.update(calendar_sha256="x"), lambda d: d["items"].update({"x.ics": d["items"][NAME]}),
     lambda d: d["items"][NAME].update(key="course-x"), lambda d: d["items"][NAME].update(sha256="b"),
     lambda d: d["items"][NAME].update(etag='no quotes'), lambda d: d["items"][NAME].update(extra=1),
     lambda d: d["items"][NAME].update(etag='"' + "x" * 300 + '"'),
-    lambda d: d["deferred"][NAME].update(rule="kh0"), lambda d: d["deferred"][NAME].update(since="yesterday"),
-    lambda d: d["deferred"].update({"a/b": {"since": "2026-11-05T10:00:00Z", "rule": "kh2"}}),
-    lambda d: d["last_round"].update(status="done"), lambda d: d["last_round"].update(digest="d"),
+    lambda d: d.update(deferred={}),
+    lambda d: d["last_round"].update(status="done"), lambda d: d["last_round"].update(status="deferred"),
+    lambda d: d["last_round"].update(digest="d"),
     lambda d: d.update(last_round={"time": "2026-11-05T10:00:00Z"}),
+    lambda d: d["tasks"].update(extra=1), lambda d: d["tasks"].update(calendar_sha256="x"),
+    lambda d: d["tasks"]["items"].update({"x.ics": d["tasks"]["items"][NAME]}),
+    lambda d: d["tasks"]["items"][NAME].update(key="general-WS2026-27"), lambda d: d.update(tasks=[]),
 ])
 def test_unknown_field_or_invalid_value_counts_as_missing(storage, change):
     payload = valid()
@@ -80,8 +94,35 @@ def test_another_calendar_url_discards_the_items():
     kept = state.calendar_state_for(valid(), SHA)
     assert kept == valid()
     fresh = state.calendar_state_for(valid(), "e" * 64)
-    assert fresh == {"version": 1, "calendar_sha256": "e" * 64, "items": {}, "deferred": {}, "last_round": None}
-    assert state.calendar_state_for(None, SHA)["items"] == {}
+    assert fresh == {"version": 2, "calendar_sha256": "e" * 64, "items": {}, "last_round": None,
+                     "tasks": valid()["tasks"]}
+    assert state.calendar_state_for(None, SHA) == {"version": 2, "calendar_sha256": SHA, "items": {},
+                                                   "last_round": None, "tasks": None}
+
+
+def test_another_task_list_url_discards_only_the_task_items():
+    assert state.tasks_state_for(valid(), "f" * 64) == valid()["tasks"]
+    assert state.tasks_state_for(valid(), "1" * 64) == {"calendar_sha256": "1" * 64, "items": {}}
+    assert state.tasks_state_for({**valid(), "tasks": None}, "1" * 64) == {"calendar_sha256": "1" * 64, "items": {}}
+
+
+def test_version_1_read_with_items_and_round_written_as_version_2_cc12(storage):
+    path = storage.root / "state" / "calendar-sync.json"
+    path.write_text(json.dumps(version_1()), encoding="utf-8")
+    loaded = state.load_calendar_state(storage)
+    assert loaded == {"version": 2, "calendar_sha256": SHA, "items": valid()["items"],
+                      "last_round": {**valid()["last_round"], "status": "complete"}, "tasks": None}
+    state.save_calendar_state(storage, loaded)
+    assert json.loads(path.read_text(encoding="utf-8"))["version"] == 2
+
+
+@pytest.mark.parametrize("change", [lambda d: d["deferred"][NAME].update(rule="kh0"), lambda d: d.update(extra=1),
+                                    lambda d: d.pop("deferred"), lambda d: d.update(tasks=None)])
+def test_invalid_version_1_counts_as_missing_cc12(storage, change):
+    payload = version_1()
+    change(payload)
+    (storage.root / "state" / "calendar-sync.json").write_text(json.dumps(payload), encoding="utf-8")
+    assert state.load_calendar_state(storage) is None
 
 
 def test_secret_in_the_service_state_not_written(storage):

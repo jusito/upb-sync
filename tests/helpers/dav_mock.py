@@ -53,6 +53,7 @@ class DavMock:
     redirect_to: dict = field(default_factory=dict)  # path → Location of a 301 on PROPFIND (same origin)
     doctype: bool = False
     mkcalendar_status: int = 201
+    reject_vtodo: bool = False  # a server without VTODO support: every PUT of a VTODO gets 415
     after_request: object = None  # callable(seen) after the server processed a request
     before_request: object = None  # callable(seen) before the server processes a request
     counter: int = 0
@@ -73,6 +74,12 @@ class DavMock:
     def names(self, segment="upb-sync/") -> dict:
         prefix = self.calendar_path(segment)
         return {p[len(prefix):]: v for p, v in self.items.items() if p.startswith(prefix)}
+
+    def user_edit(self, name, change=b"STATUS:COMPLETED", segment="upb-sync-tasks/"):
+        """A change of the user in his app (e.g. ticked off): new body, new ETag."""
+        path = self.calendar_path(segment) + name
+        body = self.items[path][1].replace(b"STATUS:NEEDS-ACTION", change)
+        self.items[path] = (self._etag(body + b"user"), body)
 
     def writes(self) -> list:
         return [r for r in self.requests if r.method in ("PUT", "DELETE", "MKCALENDAR")]
@@ -116,7 +123,7 @@ class DavMock:
             if seen.path in self.calendars or not seen.path.startswith(self.home):
                 return httpx.Response(405)
             if self.mkcalendar_status == 201:
-                self.calendars[seen.path] = {"kind": "calendar"}
+                self.calendars[seen.path] = {"kind": "vtodo" if b'name="VTODO"' in seen.body else "calendar"}
             return httpx.Response(self.mkcalendar_status)
         if method == "PUT":
             return self._put(seen, request)
@@ -135,6 +142,8 @@ class DavMock:
         if parent not in self.calendars:
             return httpx.Response(409)
         current = self.items.get(seen.path)
+        if self.reject_vtodo and b"\r\nBEGIN:VTODO\r\n" in seen.body:
+            return httpx.Response(415)
         if request.headers.get("if-none-match") == "*" and current is not None:
             return httpx.Response(412)
         if "if-match" in request.headers and (current is None or request.headers["if-match"] != current[0]):

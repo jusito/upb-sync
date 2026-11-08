@@ -153,7 +153,7 @@ An- und Abmeldephasen aus PAUL und Uni-Web als Aufgaben.
 | # | Fall | Folge |
 |---|---|---|
 | D1 | Tombstone `(key, id)`, Bestand `key` vorhanden und gültig, `id` nicht in ihm, Ressource `name(key, id)` in der Liste | DELETE mit `If-Match` |
-| D1t | Tombstone `(key, id)` eines **Fälligkeitstermins** (`type` ∈ `submission`, `closes`) mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` mehr ableitbar, Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match`. Tombstones anderer Termine der Aktivität (`opens`, `cutoff`, Beurteilung) löschen nie eine Aufgabe (Review-Runde 4, CCS-R5) |
+| D1t | Tombstone `(key, id)` eines **Fälligkeitstermins** (`type` ∈ `submission`, `closes`) mit `activity = c`, Bestand `key` vorhanden und gültig, keine Aufgabe `(key, c)` mehr ableitbar, kein Fälligkeitstermin von `c` mehr im Bestand (auch keiner mit `unknown`; Code-Review Runde 1, CCI-R1), Ressource `name(key, c)` in der Aufgabenliste | DELETE mit `If-Match`. Tombstones anderer Termine der Aktivität (`opens`, `cutoff`, Beurteilung) löschen nie eine Aufgabe (Review-Runde 4, CCS-R5) |
 | D2 | Bestand fehlt und steht in `retired_stores` (D289) | DELETE jeder eigenen Ressource, die der Dienststand diesem Bestand zuordnet |
 | D3 | Termin steht im gültigen Bestand, ergibt aber keine Ressource mehr (`unknown`, zu groß, Secret), und seine Ressource steht im Kalender | DELETE mit `If-Match`. Gilt nur für Termine: eine Aufgabe, die nicht ableitbar ist, ohne dass ein Fälligkeitstermin einen Tombstone hat, bleibt (D8; Review-Runde 4, CCS-R6) |
 | D4 | fremde Ressource (Name nicht `<32 hex>.ics`) | DELETE mit `If-Match` in jeder Runde (D98 unverändert; Frage F-CC5) |
@@ -550,3 +550,75 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
   so im Entwurf, D4) oder nie automatisch löschen und nur zählen (Empfehlung des Root in Runde 3)? Beides ist einfach;
   das Löschen braucht keine Schutzregel mehr, weil ein fremder Name nie eine eigene Ressource ist.
 - Ändert eine Antwort die Empfehlung, passt der Root Plan und Spec vor Schritt 1 an.
+
+## Abschluss
+
+**Auftrag:** Root an den Umsetzungs-Subagenten (2026-11-07): Paket `calendar-confirmation` test-first und Schritt für
+Schritt nach §11 umsetzen; Plan (CC1–CC26, §9, §10, §13), spec §5.5, D310–D328, request-policy §2.7 und die
+Spec-Phase ([calendar-confirmation-spec](calendar-confirmation-spec.md), 5 Review-Runden) sind führend. Kern: Der Sync
+schreibt Tombstones (D326), der Kalender löscht nur nach Tombstones, `retired_stores` oder D3; zurückgestellte Termine
+tragen `STATUS:CANCELLED` und `CANCELED`; Aufgaben in der Liste „UPB Sync Aufgaben“ (D316 A+B, `submitted` aus
+Moodle). Nutzerentscheidungen D310–D315, D322; provisorisch mit Empfehlung D316, F-CC2–F-CC5, D326–D328. Umgesetzt ab
+Plan-Commit 3cfaa2d.
+
+**Basis:** `main` 3cfaa2d (Tag `pkg/calendar-confirmation/start`), Branch `feat/calendar-confirmation`, Worktree
+`.local/agents/worktrees/calendar-confirmation`. Basissuite vor dem Paket: 5020 passed (887 s).
+
+### Schritte, rot/grün
+
+| # | Commit | rot vor dem Schritt | grün nach dem Schritt |
+|---|---|---|---|
+| 1 | 608b9b6 Tombstones im Sync (CC1–CC3, CC26, KS1–KS4) | 26 failed (Modul `tombstones` fehlt, `write` ohne `now`, Umstellung, Gründe) | `packages/core/tests/events`, `storage`, `services/sync/tests`: 1905 passed |
+| 2 | 441847c `submitted` (CC19 Sync, KS6) | 10 failed | Sync- und Ablage-Tests grün; Golden `storage-readability.json` um `submitted` ergänzt |
+| 3 | baa8f4e Markierung im Body (CC9) | 9 failed (`marked` fehlt); Golden-Hashes vor der Änderung festgehalten | `services/calendar-sync/tests` 223 passed |
+| 4 | 06eb22b Schnappschuss und Digest | 4 failed | 227 passed |
+| 5 | bd45b8e Löschen nach Tombstones (CC4–CC8, CC10–CC12, CC17, CC25) | Sammelfehler (`tombstone_names` fehlt), 5 failed im Dienststand | Kalender + Dienststand 265 passed, `tests/` 546 passed |
+| 6 | 7f92254 Policy der Aufgabenliste (CC21) | 98 failed | `test_policy_dav.py` 100 passed; Netz + Kalender 1343 passed |
+| 7 | 49e3fe1 Aufgabenliste (CC18–CC24) | 3 Sammelfehler (`tasks`, `ensure_tasks`, `TASKS_DISPLAYNAME` fehlen) | Kalender + Netz 1395 passed |
+| 8 | de6052c Log (CC13) | 2 failed | Kalender + `test_contract_docs.py` 289 passed |
+| 9 | 4e9f42d Ende zu Ende und Kill-Matrizen (CC6, CC7, CC14–CC16) | nur Tests; ohne Codeänderung grün (Testerwartungen zweimal berichtigt) | 325 passed |
+| 10 | cb0aeee README | — | Referenzsuche `kh0`, `KH0`–`KH3` im README: keine Treffer; `tests/` 547 passed |
+| 11 | 66c51ac Radicale-Abnahme (§10) | erster Docker-Lauf: E, F und H-Stufen rot, weil der Log-Leser des Harness am Konsolenordner `logs/calendar-sync/` scheiterte (Fehler schon auf `main`, Prüfungen B und D waren dadurch leer grün) | Leser überspringt Ordner; Docker 42/42 |
+
+### Abnahme
+
+- **Volle Suite** (`.venv/bin` im `PATH`, auf 66c51ac plus diesem Abschluss): 5184 passed (909 s), Basis 5020.
+- `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde, `generate_locations.py --check` sauber,
+  Doku-Tests (`tests/`) grün, `uv lock --offline --check` sauber, `git diff --check` sauber; Commits über
+  `.githooks/pre-commit` ohne `--no-verify`.
+- **Kill-Matrizen:** KS (Sync, §9.1) je Punkt Kill, halber Schreibvorgang und EIO: `remove` 98 Punkte/225 Fälle,
+  `readd` 46/106, `rebuild` 24/56 — nie ein veralteter Tombstone, nach zwei Läufen gleich der Referenz; dieselben
+  Punkte mit Kalenderrunde danach (98/46/24 Kills): kein DELETE einer im Bestand gehaltenen ID, nur nach Tombstones,
+  nach Verlust und Teilneuaufbau kein DELETE. KS6 Kill beim Speichern mit neuem `submitted`. KK (Dienst, §9.2):
+  21 Request-Grenzen × vor/nach = 42 Fälle mit Markieren, Entmarkieren, Anlegen, Erledigen, D1, D1t, D2, D3, D4 in
+  beiden Collections und einem Häkchen des Nutzers: nach drei Runden gleich der Referenz, Häkchen erhalten, jede
+  Schreibanfrage bedingt. KF1–KF8 durch CC8, CC24, KF2–KF4, KF6, KF7 und die Schnappschusstests.
+- **Docker** (`.local/agents/scratch/calendar-confirmation/docker_acceptance.sh`, Wegwerfklon in `/tmp`, eigener
+  Projektname und Wegwerf-Tags, Sync mit `network_mode: none`): 42 passed, 0 failed auf 66c51ac (A–G und H1–H8);
+  Container, Volumes, Images und Klon danach entfernt.
+
+### Abweichungen und Annahmen
+
+- D330 (Zeitpunkt eines Tombstones = Zeit des Schreibens), D331 (Ende-zu-Ende ab dem Schreiben der Termine statt
+  vollem `PandaSource`-Lauf), D332 (`*_orphaned` nur nach einer Änderung geloggt, `calendar_deletion_deferred` einmal je
+  Runde), alle provisorisch — Annahme des Root, nachträglich zu bestätigen.
+- Testdateien nach vorhandenen Namen: CC2 in `services/sync/tests/test_deletion_run.py`,
+  `packages/core/tests/events/test_end_to_end.py` und `services/sync/tests/sources/test_paul_source.py`; CC19 in
+  `services/sync/tests/sources/panda/test_assign.py` und `test_run_panda.py`; KK/KF in `test_round.py`.
+- K4 prüft jetzt auch im Kalender genau ein `VEVENT` (request-policy §2.7 Nachtrag); der K4-Testbody enthält dafür ein
+  `VEVENT`.
+- Abnahme §10: eine dritte Aktivität (zweite Aufgabe) für H2, damit H6 die erste Aufgabe erledigen kann; H5 nutzt
+  Termin 6, weil Termin 5 keinen Zeitpunkt hat; H4 ändert zusätzlich einen Titel, damit die Kennzahlzeile erscheint
+  (D332).
+- Bestehende Tests angepasst: zweite Collection (K1/K3/MKCALENDAR je Collection), K10 und das Kill-Szenario der Runde
+  mit Tombstone statt Diff.
+
+### Review-Runden
+
+**Runde 1** (Codex, Codereview auf 4f27ff8): nicht freigabefähig, ein Befund.
+
+| # | Schwere | Befund | Behebung |
+|---|---|---|---|
+| CCI-R1 | high | `tasks.released` (D1t) prüfte nicht, ob noch ein anderer Fälligkeitstermin derselben Aktivität im Bestand steht; mit `derive`, das `unknown` ausschließt, löschte eine Ersetzung `panda:cm:<c>:submission` → `panda:event:<n>` mit späterem `unknown` des Nachfolgers die Aufgabe (von Codex mit regulärem Schreiber und Dienst gegen den DAV-Mock reproduziert: `tasks_deleted: 1`), D3 traf also indirekt Aufgaben | test-first: Tabellentest in `test_tasks.py` (Nachfolger `submission`/`closes` mit `unknown`, Fälligkeitstermin ohne URL) und Regressionstest im Dienst (Ersetzung → bekannter Nachfolger → derselbe mit `unknown`: Aufgabe und Häkchen bleiben), rot: 5 failed, der Dienstest mit `tasks_deleted` 1; D1t gibt nur noch frei, wenn kein Fälligkeitstermin (`submission`, `closes`) der Aktivität mehr im Bestand steht, gleich mit welchem Zeitpunkt; spec §5.5, D327 und §4.2 D1t um diesen Satz präzisiert |
+
+Weitere Runden: ausstehend.

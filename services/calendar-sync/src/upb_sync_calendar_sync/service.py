@@ -27,11 +27,17 @@ from upb_sync_core.run import EXIT_ERROR, EXIT_USAGE
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.storage import lock, state as status
 from upb_sync_core.storage.storage import Storage
-from upb_sync_calendar_sync import config, dav, ical, reconcile
+from upb_sync_calendar_sync import config, dav, ical, reconcile, tasks
 from upb_sync_calendar_sync.snapshot import Snapshot
 
 REJECTED = (400, 403, 409, 415, 507)
 MAX_PRECONDITION_ROUNDS = 3
+METRICS = ("calendar_events", "items_created", "items_updated", "items_deleted", "items_unchanged", "items_skipped",
+           "items_failed", "items_marked", "items_orphaned",
+           "tasks_events", "tasks_created", "tasks_updated", "tasks_deleted", "tasks_unchanged", "tasks_skipped",
+           "tasks_failed", "tasks_kept_by_user", "tasks_marked", "tasks_completed", "tasks_orphaned")
+# The positive list of the count lines after a change (plan calendar-confirmation §7; spec §7.3)
+LOGGED = tuple(name for name in METRICS if name not in ("calendar_events", "items_unchanged"))
 
 
 def utc_now() -> datetime:
@@ -72,6 +78,8 @@ class Calendar:
     path: str | None = None
     adopted_logged: bool = False
     preconditions: dict = field(default_factory=dict)
+    tasks_path: str | None = None  # the task list beside the calendar (plan calendar-confirmation §6.6)
+    tasks_adopted_logged: bool = False
 
     def _stopping(self) -> bool:
         return bool(self.stopping and self.stopping())
@@ -80,6 +88,7 @@ class Calendar:
         if self.path is not None and not dav.check_calendar(self.client, self.path):
             self.path = None
         if self.path is None:
+            self.tasks_path = None  # a new discovery forgets the learned task list, too
             found = dav.discover(self.client, self.dav_rules, ical.mkcalendar_body(dav.DISPLAYNAME))
             self.path = found.path
             if found.created:
@@ -89,9 +98,25 @@ class Calendar:
             self.adopted_logged = True
         return self.path
 
+    def ensure_tasks(self, calendar: str) -> str:
+        """DavError(dav_calendar_invalid) or (dav_calendar_create_failed) end only the part of the task list."""
+        if self.tasks_path is not None and not dav.check_calendar(self.client, self.tasks_path, "VTODO"):
+            self.tasks_path = None
+        if self.tasks_path is None:
+            found = dav.ensure_tasks(self.client, self.dav_rules, calendar,
+                                     ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
+            self.tasks_path = found.path
+            if found.created:
+                self.log.event(step="tasks_created")
+            elif not self.tasks_adopted_logged:
+                self.log.event(step="tasks_adopted")
+            self.tasks_adopted_logged = True
+        return self.tasks_path
+
     def forget(self) -> None:
         """A new discovery follows after 404 or a redirect on the calendar URL and after dav_auth_failed (§4)."""
         self.path = None
+        self.tasks_path = None
 
     def round(self, snap: Snapshot, now: datetime | None = None) -> Result:
         now = now or utc_now()
@@ -109,106 +134,96 @@ class Calendar:
         except ResponseTooLarge:
             raise RoundEnded(ErrorCode.RESPONSE_TOO_LARGE) from None
 
-    def _desired(self, snap: Snapshot, now: datetime, metrics: dict) -> dict:
-        desired = {}
+    def digest(self, snap: Snapshot, now: datetime) -> str:
+        """The digest of a tick: the snapshot and, for option B (D316), the tasks whose start is reached."""
+        found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+        started = tasks.started(found, now)
+        return hashlib.sha256((snap.digest + "\0" + ",".join(started)).encode()).hexdigest() if started \
+            else snap.digest
+
+    def _desired(self, snap: Snapshot, now: datetime, metrics: dict) -> tuple[dict, set]:
+        """The target set, and the names of events that no longer give a resource (D3)."""
+        desired, unrepresentable = {}, set()
         for key in sorted(snap.inventories):
             for event in snap.inventories[key]:
+                marked = (key, event.id) in snap.marked
                 try:
-                    item = ical.item(key, event, snap.names, self.register, now)
+                    item = ical.item(key, event, snap.names, self.register, now, marked=marked)
                 except ical.SecretInBody:
                     self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
                     item = None
                 if item is None:
                     metrics["items_skipped"] += 1
+                    unrepresentable.add(ical.item_name(key, event.id) + ".ics")
                     continue
                 desired[item.name] = reconcile.Desired(item.key, item.body, item.sha256)
+                metrics["items_marked"] += marked
+        return desired, unrepresentable
+
+    def _tasks_desired(self, found: dict, snap: Snapshot, now: datetime, metrics: dict) -> dict:
+        desired = {}
+        for task in found.values():
+            try:
+                item = tasks.item(task, snap.names, self.register, now)
+            except ical.SecretInBody:
+                self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
+                item = None
+            if item is None:
+                metrics["tasks_skipped"] += 1
+                continue
+            desired[item.name] = reconcile.Desired(item.key, item.body, item.sha256)
+            metrics["tasks_marked"] += task.marked
+            metrics["tasks_completed"] += task.completed is not None
         return desired
 
     def _round(self, snap: Snapshot, now: datetime) -> Result:
-        metrics = dict.fromkeys(("calendar_events", "items_created", "items_updated", "items_deleted",
-                                 "items_unchanged", "items_skipped", "items_failed", "deletions_deferred"), 0)
-        desired = self._desired(snap, now, metrics)
-        metrics["calendar_events"] = len(desired)
+        metrics = dict.fromkeys(METRICS, 0)
+        desired, unrepresentable = self._desired(snap, now, metrics)
+        found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+        tasks_desired = self._tasks_desired(found, snap, now, metrics)
+        metrics["calendar_events"], metrics["tasks_events"] = len(desired), len(tasks_desired)
         calendar = self.ensure()
         calendar_sha = hashlib.sha256((self.client.origin + calendar).encode("utf-8")).hexdigest()
         st = status.calendar_state_for(status.load_calendar_state(self.storage), calendar_sha)
-        try:
-            children = dav.list_calendar(self.client, self.dav_rules, calendar)
-        except dav.DavError as error:
-            if error.error in (ErrorCode.DAV_DISCOVERY_FAILED, ErrorCode.DAV_RESPONSE_INVALID):
-                self.forget()
-            raise
-        # Foreign names the path rule rejects can never be deleted: not planned, not a failure (KH4), one warning
-        unremovable = [n for n, c in children.items() if not c.collection and n not in desired
-                       and not policy.dav_path_valid(c.path)]
-        if unremovable:
-            self.log.event(level="warning", step="foreign_unremovable", count=len(unremovable))
-        listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()
-                   if name not in unremovable}
-        p = reconcile.plan(desired, listing, st["items"], st["deferred"], snap.runs,
-                           invalid_inventories=bool(snap.invalid), present_keys=snap.present_keys, now=stamp(now),
-                           retired=snap.retired)
-        for name in p.without_etag:
-            self.log.event(level="warning", error=ErrorCode.DAV_RESPONSE_INVALID, step="calendar_item_without_etag")
-        for name in p.collections:
-            self.log.event(level="warning", error=ErrorCode.DAV_CALENDAR_INVALID, step="calendar_collection")
-        if p.withheld:
+        children = self._list(calendar, tasks=False)
+        if snap.invalid or snap.tombstones_invalid:  # D6, D7: only the invalid part waits
             self.log.event(level="warning", step="calendar_deletion_deferred", error=ErrorCode.CALENDAR_DELETION_DEFERRED,
-                           comparison=p.comparison, count=len(p.withheld))
-        for name, etag in p.adopt.items():
-            st["items"][name]["etag"] = etag
-        metrics["items_unchanged"] = p.unchanged + len(p.adopt)
-        metrics["deletions_deferred"] = len(p.withheld)
-        result = Result(p.status, metrics=metrics)
-        planned = len(p.puts) + len(p.deletes)
-        touched_412 = set()
-        ended: RoundEnded | None = None
-        try:
-            for put in p.puts:
-                if self._stopping() or self._kh4(metrics, planned):
-                    result.status = reconcile.INCOMPLETE
-                    break
-                written = self._write(lambda: dav.put(self.client, calendar + put.name, put.body, put.if_match),
-                                      metrics)
-                if written is None:
-                    continue
-                if written.status == 412:
-                    touched_412.add(put.name)
-                elif 200 <= written.status < 300:
-                    st["items"][put.name] = {"key": put.key, "sha256": put.sha256, "etag": written.etag}
-                    metrics["items_updated" if put.if_match else "items_created"] += 1
-                else:
-                    self._rejected(metrics)
-            else:
-                for delete in p.deletes:
-                    if self._stopping() or self._kh4(metrics, planned):
-                        result.status = reconcile.INCOMPLETE
-                        break
-                    written = self._write(lambda: dav.delete(self.client, children[delete.name].path,
-                                                             delete.if_match), metrics)
-                    if written is None:
-                        continue
-                    if written.status == 412:
-                        touched_412.add(delete.name)
-                    elif 200 <= written.status < 300 or written.status == 404:
-                        st["items"].pop(delete.name, None)
-                        metrics["items_deleted"] += 1
-                    else:
-                        self._rejected(metrics)
-        except dav.DavError as error:
-            ended = RoundEnded(error.error, error.retry_after)
-        except NetError as error:
-            ended = RoundEnded(ErrorCode.NET_TIMEOUT if error.kind == "timeout" else ErrorCode.NET_ERROR)
-        except ResponseTooLarge:
-            ended = RoundEnded(ErrorCode.RESPONSE_TOO_LARGE)
-        if self._kh4(metrics, planned):
+                           comparison="invalid", count=len(snap.invalid) + snap.tombstones_invalid)
+        stores = {key: {e.id for e in events} for key, events in snap.inventories.items()}
+        released = set() if snap.tombstones_invalid else reconcile.tombstone_names(
+            snap.tombstones, stores, lambda key, i: ical.item_name(key, i) + ".ics")
+        result = Result(reconcile.COMPLETE, metrics=metrics)
+        touched_412: set = set()
+        ended = self._part("items", calendar, children, desired, st["items"], released | unrepresentable, snap,
+                           result, touched_412)
+        if ended is None and self._stopping():
             result.status = reconcile.INCOMPLETE
-        for name in p.drop:
-            st["items"].pop(name, None)
-        st["deferred"] = p.deferred
+        elif ended is None:  # then the task list, strictly after the calendar (§6.6)
+            try:
+                path = self.ensure_tasks(calendar)
+                st["tasks"] = status.tasks_state_for(
+                    st, hashlib.sha256((self.client.origin + path).encode("utf-8")).hexdigest())
+                children = self._list(path, tasks=True)
+                released = set() if snap.tombstones_invalid else tasks.released(snap.tombstones, snap.inventories, set(found))
+                ended = self._part("tasks", path, children, tasks_desired, st["tasks"]["items"], released, snap,
+                                   result, touched_412)
+            except dav.DavError as error:
+                if error.error in (ErrorCode.DAV_CALENDAR_INVALID, ErrorCode.DAV_CALENDAR_CREATE_FAILED):
+                    self.log.event(level="error", step="tasks", error=error.error)  # only this part ends
+                    self.tasks_path = None
+                    result.status = reconcile.INCOMPLETE
+                else:
+                    ended = RoundEnded(error.error, error.retry_after)
+            except PolicyRejected as rejected:
+                self.forget()
+                ended = RoundEnded(rejected.error)
+            except NetError as error:
+                ended = RoundEnded(ErrorCode.NET_TIMEOUT if error.kind == "timeout" else ErrorCode.NET_ERROR)
+            except ResponseTooLarge:
+                ended = RoundEnded(ErrorCode.RESPONSE_TOO_LARGE)
         if ended is not None:
             result.status = reconcile.INCOMPLETE
-            if ended.error is ErrorCode.DAV_AUTH_FAILED:
+            if ended.error in (ErrorCode.DAV_AUTH_FAILED, ErrorCode.DAV_DISCOVERY_FAILED):
                 self.forget()
         result.again = bool(touched_412)
         self.preconditions = {n: self.preconditions.get(n, 0) + 1 for n in touched_412}
@@ -225,34 +240,115 @@ class Calendar:
             raise ended
         return result
 
-    def _kh4(self, metrics: dict, planned: int) -> bool:
-        """KH4: more than 10 % of the planned writes failed, at least 3 (412 does not count)."""
-        failed = metrics["items_failed"]
+    def _list(self, path: str, *, tasks: bool) -> dict:
+        try:
+            return dav.list_calendar(self.client, self.dav_rules, path, tasks=tasks)
+        except dav.DavError as error:
+            if error.error in (ErrorCode.DAV_DISCOVERY_FAILED, ErrorCode.DAV_RESPONSE_INVALID):
+                self.forget()
+            raise
+
+    def _part(self, prefix: str, path: str, children: dict, desired: dict, items: dict, released: set,
+              snap: Snapshot, result: Result, touched_412: set) -> "RoundEnded | None":
+        """Plan and execute one collection (`items`: calendar, `tasks`: task list), PUTs before DELETEs; KH4 ends
+        only this part. Returns the error that ends the round, or None."""
+        metrics = result.metrics
+        # Foreign names the path rule rejects can never be deleted: not planned, not a failure (KH4), one warning
+        unremovable = [n for n, c in children.items() if not c.collection and n not in desired
+                       and not policy.dav_path_valid(c.path)]
+        if unremovable:
+            self.log.event(level="warning", step="foreign_unremovable", count=len(unremovable))
+        listing = {name: reconcile.Listed(c.etag, c.collection) for name, c in children.items()
+                   if name not in unremovable}
+        p = reconcile.plan(desired, listing, items, released=released, retired=snap.retired,
+                           existing=set(snap.inventories) | set(snap.invalid), invalid=set(snap.invalid),
+                           incomplete=bool(snap.invalid) or snap.tombstones_invalid,
+                           keep_user_changes=prefix == "tasks")
+        for name in p.without_etag:
+            self.log.event(level="warning", error=ErrorCode.DAV_RESPONSE_INVALID, step="calendar_item_without_etag")
+        for name in p.collections:
+            self.log.event(level="warning", error=ErrorCode.DAV_CALENDAR_INVALID, step="calendar_collection")
+        for name, etag in p.adopt.items():
+            items[name]["etag"] = etag
+        metrics[f"{prefix}_unchanged"] = p.unchanged + len(p.adopt)
+        metrics[f"{prefix}_orphaned"] = len(p.orphaned)
+        if prefix == "tasks":
+            metrics["tasks_kept_by_user"] = len(p.kept_by_user)
+        if p.status == reconcile.INCOMPLETE:
+            result.status = reconcile.INCOMPLETE
+        planned = len(p.puts) + len(p.deletes)
+        ended: RoundEnded | None = None
+        try:
+            for put in p.puts:
+                if self._stopping() or self._kh4(metrics, planned, prefix):
+                    result.status = reconcile.INCOMPLETE
+                    break
+                written = self._write(lambda: dav.put(self.client, path + put.name, put.body, put.if_match),
+                                      metrics, prefix)
+                if written is None:
+                    continue
+                if written.status == 412:
+                    touched_412.add(put.name)
+                elif 200 <= written.status < 300:
+                    items[put.name] = {"key": put.key, "sha256": put.sha256, "etag": written.etag}
+                    metrics[f"{prefix}_updated" if put.if_match else f"{prefix}_created"] += 1
+                else:
+                    self._rejected(metrics, prefix)
+            else:
+                for delete in p.deletes:
+                    if self._stopping() or self._kh4(metrics, planned, prefix):
+                        result.status = reconcile.INCOMPLETE
+                        break
+                    written = self._write(lambda: dav.delete(self.client, children[delete.name].path,
+                                                             delete.if_match), metrics, prefix)
+                    if written is None:
+                        continue
+                    if written.status == 412:
+                        touched_412.add(delete.name)
+                    elif 200 <= written.status < 300 or written.status == 404:
+                        items.pop(delete.name, None)
+                        metrics[f"{prefix}_deleted"] += 1
+                    else:
+                        self._rejected(metrics, prefix)
+        except dav.DavError as error:
+            ended = RoundEnded(error.error, error.retry_after)
+        except NetError as error:
+            ended = RoundEnded(ErrorCode.NET_TIMEOUT if error.kind == "timeout" else ErrorCode.NET_ERROR)
+        except ResponseTooLarge:
+            ended = RoundEnded(ErrorCode.RESPONSE_TOO_LARGE)
+        if self._kh4(metrics, planned, prefix):
+            result.status = reconcile.INCOMPLETE
+        for name in p.drop:
+            items.pop(name, None)
+        return ended
+
+    def _kh4(self, metrics: dict, planned: int, prefix: str) -> bool:
+        """KH4 per collection: more than 10 % of its planned writes failed, at least 3 (412 does not count)."""
+        failed = metrics[f"{prefix}_failed"]
         return failed >= 3 and failed * 10 > planned
 
-    def _write(self, send, metrics):
+    def _write(self, send, metrics, prefix):
         try:
             return send()
         except PolicyRejected as rejected:
-            metrics["items_failed"] += 1  # never sent or not followed; counts for KH4 like a rejected item
+            metrics[f"{prefix}_failed"] += 1  # never sent or not followed; counts for KH4 like a rejected item
             if rejected.error is ErrorCode.REDIRECT_DESTINATION_REJECTED:
                 self.forget()  # a redirect on K3–K5: discover again in the next round (§9)
             return None
 
-    def _rejected(self, metrics):
-        metrics["items_failed"] += 1
+    def _rejected(self, metrics, prefix):
+        metrics[f"{prefix}_failed"] += 1
         self.log.event(level="warning", error=ErrorCode.DAV_ITEM_REJECTED, step="reconcile")
 
     def _log_end(self, result: Result) -> None:
         m = result.metrics
         self.log.event(step="reconcile_end", comparison=result.status, metric="calendar_events",
                        value=m["calendar_events"], count=m["items_unchanged"])
-        # A round without a change writes exactly this one line (§11); the counts follow only after a change.
-        if not any(m[name] for name in ("items_created", "items_updated", "items_deleted", "items_failed",
-                                        "deletions_deferred")):
+        # A round without a change writes exactly this one line (§11, D149); the counts follow only after a change.
+        if not any(m[f"{prefix}_{name}"] for prefix in ("items", "tasks")
+                   for name in ("created", "updated", "deleted", "failed")):
             return
-        for name in ("items_created", "items_updated", "items_deleted", "items_skipped", "items_failed",
-                     "deletions_deferred"):
+        for name in LOGGED:
             if m[name]:
                 self.log.event(step="reconcile_end", metric=name, value=m[name])
 
@@ -322,7 +418,8 @@ class Loop:
         for key in snap.invalid:
             log.event(level="error", error=ErrorCode.EVENTS_INVENTORY_INVALID, step="calendar_snapshot")
         now = self.now()
-        if not self._due(snap.digest, now):
+        digest = self.calendar.digest(snap, utc_now())
+        if not self._due(digest, now):
             return
         for attempt in range(2):
             try:
@@ -342,7 +439,7 @@ class Loop:
             self._backoff(now)
             return
         self.failures, self.backoff_until = 0, None
-        self.last_digest, self.last_success = snap.digest, now
+        self.last_digest, self.last_success = digest, now
         self.errors, self.error_until = 0, None
 
     def run(self) -> None:
@@ -441,7 +538,8 @@ def _serve(settings, root, register, log, stop, transport) -> int:
         except Stopped:
             return 0
         server = settings.server
-        dav_rules = rules.DavRules(server.host, server.port, server.path, ical.mkcalendar_body(dav.DISPLAYNAME))
+        dav_rules = rules.DavRules(server.host, server.port, server.path, ical.mkcalendar_body(dav.DISPLAYNAME),
+                                   ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
         client = DavClient(dav_rules, log, Transport(transport), settings.authorization)
         calendar = Calendar(Storage(root, register, log), log, register, client, dav_rules, stopping=stop.is_set)
         Loop(calendar, root, stop, clock=time.monotonic).run()

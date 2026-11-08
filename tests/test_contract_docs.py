@@ -57,3 +57,14 @@ def test_old_mount_path_in_the_catalog_group_run_and_call_rl13():
     """Plan repo-layout §9.3 (RL13): the new code sits in the group „Lauf und Aufruf“."""
     (row,) = [line for line in SPEC.splitlines() if line.startswith("| Lauf und Aufruf |")]
     assert "`old_mount_path`" in row
+
+
+def test_calendar_metrics_of_the_addendum_match_the_service_cc13():
+    """CC13 (plan calendar-confirmation §7): the addendum names every metric the calendar service may log beyond
+    calendar-sync, and only these."""
+    from upb_sync_calendar_sync import service
+
+    addendum = SECTION.split("(D321, D327", 1)[1].split("**F-Bericht**", 1)[0]
+    named = set(SPAN.findall(addendum.split("`metric` ∈", 1)[1].split("(`deletions_deferred` entfällt)", 1)[0]))
+    before = {"items_created", "items_updated", "items_deleted", "items_skipped", "items_failed"}
+    assert named == set(service.LOGGED) - before

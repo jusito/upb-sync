@@ -50,6 +50,7 @@ class ActivityPage:
     status: dict | None = None
     online_text: str | None = None  # HTML of the own online text (plan quiz-submissions §5.1)
     unsupported: bool = False  # not mirrored: its instructions.md carries a note (plan moodle-coverage §5.3)
+    submitted: bool = False  # the status cell has `submissionstatussubmitted` (plan calendar-confirmation §6.3)
 
 
 def unsupported(environment, course, activity) -> ActivityPage:
@@ -238,7 +239,9 @@ def read_activity(session, activity, course, dir, skips=None):
             cells = row.find_all(['th', 'td'], recursive=False)
             if len(cells) == 2:
                 status_values[cells[0].get_text(' ', strip=True)] = cells[1].get_text(' ', strip=True)
-        return ActivityPage(str(intro), links, payload, True, status_values, online_text)
+        # Moodle 4.5 marks the status cell with `submissionstatus<status>`, also for a group (D323): no language
+        submitted = status.select_one('.submissionstatussubmitted') is not None
+        return ActivityPage(str(intro), links, payload, True, status_values, online_text, submitted=submitted)
     if type == 'folder':
         content = main.select_one('.foldertree')
     elif type == 'page':

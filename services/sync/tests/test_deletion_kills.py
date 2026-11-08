@@ -471,6 +471,181 @@ def test_k5_events_move_between_stores_and_a_removal(tmp_path, monkeypatch):
             shutil.rmtree(v)
 
 
+# KS1–KS4 (plan calendar-confirmation §9.1, D326): tombstones at every point of a store write. A tombstone appears
+# only after the store no longer holds its ID and goes before the store holds it again, so a fault leaves at most a
+# missing tombstone, never a stale one; a rebuild without predecessor starts without old tombstones.
+
+def _ks_raw(events):
+    from datetime import UTC, datetime
+    from test_deletion_run import EVENTS_NOW, moodle_event
+    from upb_sync_core.events.panda import PandaEventsRaw
+
+    found = [moodle_event(i, course, datetime(2026, 10, i % 20 + 1, 10, tzinfo=UTC)) for i, course in events]
+    return PandaEventsRaw(b"BEGIN:VCALENDAR\nEND:VCALENDAR", EVENTS_NOW,
+                          {(2026, 10): {"weeks": [{"days": [{"events": found}]}]}}, EVENTS_NOW, ())
+
+
+def _ks_events(delivered):
+    def events(storage, readings):
+        from types import SimpleNamespace
+        from test_deletion_run import EVENTS_NOW
+        from upb_sync_core.events.panda import prepare_panda, write_panda
+
+        u = SimpleNamespace(storage=storage, register=storage._register, log=storage._log)
+        plan = prepare_panda(u, _ks_raw(delivered), _k5_targets(storage.root), now=EVENTS_NOW)
+        state = status.load(storage)
+        areas = write_panda(u, plan, state, complete=plan.complete, delete=frozenset())
+        status.save(storage, state)
+        readings.events.append(("panda", plan))
+        return areas
+    return events
+
+
+def _tombstone_book(root):
+    from upb_sync_core.events import tombstones
+    path = root / "state" / tombstones.FILE
+    if not path.exists():
+        return {}
+    return {k: set(v) for k, v in tombstones.parse(json.loads(path.read_text())).items()}
+
+
+def _no_stale_tombstone(root):
+    """KS3 included: the file parses (never half written); no tombstone names an ID its state copy holds."""
+    for key, ids in _tombstone_book(root).items():
+        path = root / f"state/events/{key}.json"
+        held = {e["id"] for e in json.loads(path.read_text())["events"]} if path.exists() else set()
+        assert not ids & held, (key, ids & held)
+
+
+A_FIRST = [(9000005, 980001), (9000006, 980001), (9000007, 980001)]
+A_MOVED = [(9000005, 1), (9000007, 980001)]  # E moves to general (phase 1 keeps both copies, KS4), 6 goes
+
+
+def _ks_template(root, variant):
+    b = Builder(root)
+    b.save()
+    run_once(root, Scenario(lambda b: None, lambda r: Readings(), [], events=_ks_events(A_FIRST)))
+    state = json.loads((root / "state/state.json").read_text())
+    state["health"].update({f"events:{k}:{s}:events": 0 for k in ("course-980001", "general-WS2026-27")
+                            for s in ("panda-ics", "panda-month-view")})
+    (root / "state/state.json").write_text(json.dumps(state))
+    if variant == "remove":
+        return A_MOVED
+    run_once(root, Scenario(lambda b: None, lambda r: Readings(), [], events=_ks_events(A_MOVED)))
+    assert _tombstone_book(root) == {"course-980001": {"panda:event:9000005", "panda:event:9000006"}}
+    if variant == "rebuild":  # the state copy of A is lost: the next write has no predecessor (KS2a)
+        (root / "state/events/course-980001.json").unlink()
+        return A_MOVED
+    return [(9000005, 1), (9000006, 980001), (9000007, 980001)]  # 6 comes back (KS2)
+
+
+@pytest.mark.parametrize("variant", ["remove", "readd", "rebuild"])
+def test_ks_tombstones_at_every_point_never_stale(tmp_path, monkeypatch, variant):
+    template = tmp_path / "template"
+    delivered = _ks_template(template, variant)
+    scenario = Scenario(lambda b: None, lambda r: Readings(), [], events=_ks_events(delivered))
+    reference = tmp_path / "reference"
+    shutil.copytree(template, reference)
+    for _ in range(3):
+        run_once(reference, scenario)
+    expected, expected_book = picture(reference), _tombstone_book(reference)
+    _no_stale_tombstone(reference)
+    counter = Injector()
+    probe = tmp_path / "probe"
+    shutil.copytree(template, probe)
+    run_once(probe, scenario, counter, monkeypatch)
+    kinds = list(counter.kinds)
+    cases = [Injector(at=k) for k in range(1, len(kinds) + 1)]
+    cases += [Injector(at=k, torn=True) for k in range(1, len(kinds) + 1) if kinds[k - 1] == "write"]
+    cases += [Injector(at=k, error=errno.EIO) for k in range(1, len(kinds) + 1)]
+    failures = []
+    for n, injector in enumerate(cases):
+        v = tmp_path / f"ks{n}"
+        shutil.copytree(template, v)
+        try:
+            run_once(v, scenario, injector, monkeypatch)
+        except Killed:
+            pass
+        try:
+            _no_stale_tombstone(v)
+            run_once(v, scenario)
+            run_once(v, scenario)
+            _no_stale_tombstone(v)
+            book = _tombstone_book(v)
+            assert all(book.get(k, set()) <= ids for k, ids in expected_book.items()) and set(book) <= set(
+                expected_book) | {"general-WS2026-27"}, (book, expected_book)
+            assert picture(v) == expected
+        except Exception as exc:  # noqa: BLE001 - every escaping exception is a finding
+            failures.append((injector.at, kinds[injector.at - 1], injector.torn, injector.error, str(exc)[:300]))
+        shutil.rmtree(v)
+    _record(f"KS-{variant}", kinds, len(cases))
+    assert not failures, failures[:5]
+    if variant == "rebuild":
+        assert "course-980001" not in expected_book  # old tombstones of A never survive a rebuild
+    else:
+        assert expected_book == {"course-980001": {"panda:event:9000005", "panda:event:9000006"}
+                                 if variant == "remove" else {"panda:event:9000005"}}
+
+
+@pytest.mark.parametrize("variant", ["remove", "readd", "rebuild"])
+def test_ks_calendar_after_a_kill_deletes_only_after_tombstones_and_never_after_a_rebuild(tmp_path, monkeypatch,
+                                                                                          variant):
+    """§9.1 for every row: after a kill at any point the calendar never deletes a resource whose ID the store still
+    holds or that the sync did not remove (no task without a removed due event either); then a loss of the state
+    copy and a rebuild without the IDs in question deletes nothing."""
+    from upb_sync_core.events.store import write
+    from upb_sync_calendar_sync import ical, tasks
+
+    template = tmp_path / "template"
+    delivered = _ks_template(template, variant)
+    scenario = Scenario(lambda b: None, lambda r: Readings(), [], events=_ks_events(delivered))
+    counter = Injector()
+    probe = tmp_path / "probe"
+    shutil.copytree(template, probe)
+    run_once(probe, scenario, counter, monkeypatch)
+    failures, deleting = [], 0
+    for k in range(1, counter.count + 1):
+        v = tmp_path / f"kc{k}"
+        shutil.copytree(template, v)
+        mock, round_, lines, log = _calendar(v)
+        try:
+            round_()  # the calendar of the state before the run
+            try:
+                run_once(v, scenario, Injector(at=k), monkeypatch)
+            except Killed:
+                pass
+            start = len(mock.requests)
+            round_()
+            deleted = {r.path.rsplit("/", 1)[1] for r in mock.requests[start:] if r.method == "DELETE"}
+            book = _tombstone_book(v)
+            stores = {}
+            for key in ("course-980001", "general-WS2026-27"):
+                path = v / f"state/events/{key}.json"
+                stores[key] = {e["id"] for e in json.loads(path.read_text())["events"]} if path.exists() else set()
+            allowed = {ical.item_name(key, i) + ".ics" for key, ids in book.items() for i in ids - stores.get(key, set())}
+            allowed |= {tasks.task_name(key, 9900000 + int(i.rsplit(":", 1)[1]) % 1000) + ".ics"
+                        for key, ids in book.items() for i in ids - stores.get(key, set())}
+            held = {ical.item_name(key, i) + ".ics" for key, ids in stores.items() for i in ids}
+            if not deleted <= allowed or deleted & held:
+                failures.append((k, counter.kinds[k - 1], sorted(deleted - allowed), sorted(deleted & held)))
+            deleting += bool(deleted)
+            # loss of the state copy of A and a rebuild without the IDs in question: nothing goes
+            register = SecretRegister()
+            storage = Storage(v, register, Log.only_stderr(register, strict=True, stderr=io.StringIO()))
+            (v / "state/events/course-980001.json").unlink(missing_ok=True)
+            write(storage, register, "course-980001", v / "data/WS2026-27/A/events.json", [])
+            start = len(mock.requests)
+            round_()
+            if any(r.method == "DELETE" for r in mock.requests[start:]):
+                failures.append((k, counter.kinds[k - 1], "delete after the rebuild"))
+        finally:
+            log.close()
+        shutil.rmtree(v)
+    assert not failures, failures[:5]
+    assert deleting if variant == "remove" else True  # the matrix covers rounds that delete after tombstones
+    _record(f"KS-calendar-{variant}", counter.kinds, counter.count)
+
+
 # K6 course deletion (with OSError then kill, DS-R2); K7 semester part
 
 def _k6_build(b):
@@ -556,7 +731,8 @@ def _calendar(root):
     register.remember(mock.secret)
     register.remember(authorization.split()[1])
     log = Log.open_in(root / "logs", register, strict=True, stderr=io.StringIO(), prefix="calendar-")
-    dav_rules = rules.DavRules(HOST, PORT, "/", ical.mkcalendar_body(dav.DISPLAYNAME))
+    dav_rules = rules.DavRules(HOST, PORT, "/", ical.mkcalendar_body(dav.DISPLAYNAME),
+                               ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
 
     def round_():
         client = DavClient(dav_rules, log, Transport(httpx.MockTransport(mock.handle)), authorization)
@@ -594,9 +770,11 @@ def test_k10_calendar_round_between_kill_and_the_next_runs(tmp_path, monkeypatch
         except Killed:
             pass
         assert not (root / f"state/events/course-{C}.json").exists()
+        before = len(mock.requests)
         round_()
-        assert len(mock.names()) == 3  # missing without retired_stores: KH3 defers
-        assert any(z.get("comparison") == "kh3" for z in lines() if z.get("step") == "calendar_deletion_deferred")
+        assert len(mock.names()) == 3  # missing without retired_stores: no tombstone, no DELETE (D8, CC17)
+        assert not any(r.method == "DELETE" for r in mock.requests[before:])
+        assert not any(z.get("step") == "calendar_deletion_deferred" for z in lines())
         run_once(root, scenario)
         run_once(root, scenario)
         assert f"course-{C}" in json.loads((root / "state/state.json").read_text())["retired_stores"]

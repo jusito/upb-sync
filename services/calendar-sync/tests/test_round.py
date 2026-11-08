@@ -60,13 +60,15 @@ def test_unchanged_inventory_zero_writes_and_exactly_two_requests_on_the_next_ro
     before = len(world.mock.requests)
     calendar = world.calendar()  # a new process: discovery (K1) and the listing (K3), no write
     calendar.round(world.snapshot())
+    tasks = world.mock.calendar_path("upb-sync-tasks/")
     assert [(r.method, r.headers.get("depth")) for r in world.mock.requests[before:]] == [("PROPFIND", "0")] * 3 + [
-        ("PROPFIND", "1")]
+        ("PROPFIND", "1"), ("PROPFIND", "0"), ("PROPFIND", "1")]
     count = len(world.mock.requests)
-    calendar.round(world.snapshot())  # the same process: calendar URL cached → K1 on it and K3 (§10)
+    calendar.round(world.snapshot())  # the same process: URLs cached → K1 on each and K3 (§10; calendar-confirmation H8)
     assert [(r.method, r.path, r.headers.get("depth")) for r in world.mock.requests[count:]] == [
-        ("PROPFIND", world.mock.calendar_path(), "0"), ("PROPFIND", world.mock.calendar_path(), "1")]
-    assert len(world.mock.writes()) == 1 + 5  # MKCALENDAR and the five PUTs of the first round
+        ("PROPFIND", world.mock.calendar_path(), "0"), ("PROPFIND", world.mock.calendar_path(), "1"),
+        ("PROPFIND", tasks, "0"), ("PROPFIND", tasks, "1")]
+    assert len(world.mock.writes()) == 2 + 5  # MKCALENDAR of both collections and the five PUTs of the first round
     ends = [l for l in world.lines() if l.get("step") == "reconcile_end"]
     assert ends[-1]["comparison"] == "complete" and ends[-1]["count"] == 5 and "metric" in ends[-1]
 
@@ -138,7 +140,7 @@ def test_rewritten_data_no_permanent_put(world):
     calendar = world.calendar()
     for _ in range(3):
         calendar.round(world.snapshot())
-    assert len(world.mock.writes()) == 1 + 3  # MKCALENDAR and one PUT per event, then never again
+    assert len(world.mock.writes()) == 2 + 3  # MKCALENDAR of both collections and one PUT per event, then never
 
 
 def test_lost_service_state_one_put_with_if_match_per_target(world):
@@ -242,6 +244,7 @@ def scenario(world):
     events = world.inventories["course-72243"]
     events[1]["title"] = "geändert"
     world.set_inventory("course-72243", events[:5] + [event_json("panda:event:999", "Neu", day=27)])
+    world.set_tombstones({"course-72243": {"panda:event:6": "submission"}})  # the sync removed it (D326)
     world.set_inventory("general-WS2026-27", [event_json("uni-web:WS2026-27:semester", "Semester", kind="date",
                                                                  source="uni-web", subsources=["uni-web"],
                                                                  type="semester")])
@@ -312,3 +315,141 @@ def test_stop_flag_ends_the_round_after_the_running_request(world):
     result = world.calendar(stopping=stopping).round(world.snapshot())
     assert result.status == "incomplete" and len(world.mock.writes()) == 3
     assert world.service_state()["last_round"]["status"] == "incomplete"
+
+
+# CC16 (plan calendar-confirmation §9.2, §9.3): kill and fault matrix of a round with both collections
+
+from upb_sync_calendar_sync import tasks  # noqa: E402
+
+TASKS = "upb-sync-tasks/"
+
+
+def activity(cmid, module, due, base, day=20):
+    link = f"https://panda.uni-paderborn.de/mod/{module}/view.php?id={cmid}"
+    return [event_json(f"panda:event:{base}", "Öffnet", day=2, hour=8, type="opens", activity=cmid, url=link,
+                       course=72243),
+            event_json(f"panda:event:{base + 1}", "Fällig", day=day, type=due, activity=cmid, url=link, course=72243)]
+
+
+def every_kind(world):
+    """Every kind of write in one round: mark and unmark an event, create, complete and mark a task, DELETE after
+    D1, D1t, D2, D3 and D4 in both collections; one task ticked off by the user stays."""
+    events = [event_json(f"panda:event:{i}", f"Termin {i}", day=i) for i in range(1, 7)]
+    activities = [*activity(1, "assign", "submission", 500), *activity(2, "quiz", "closes", 600),
+            *activity(3, "assign", "submission", 700), *activity(4, "assign", "submission", 800)]
+    world.set_inventory("course-72243", events + activities)
+    world.set_inventory("course-1", [event_json("panda:event:9", day=9, activity=9, course=1,
+                                                url="https://panda.uni-paderborn.de/mod/assign/view.php?id=9",
+                                                type="submission")])
+    world.defer("event:course-72243:panda:event:3")
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.mock.add_item("foreign.ics")
+    world.mock.add_item("foreign.ics", segment=TASKS)
+    world.mock.user_edit(tasks.task_name("course-72243", 4) + ".ics")
+    world.defer("event:course-72243:panda:event:2", "event:course-72243:panda:event:601")  # 3 unmarked
+    world.manifest["activities"]["1"] = {"course": 72243, "section": 1, "position": 1, "name": "Blatt",
+                                         "module": "assign", "path": "data/WS2026-27/Krypto/B",
+                                         "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=1",
+                                         "submitted": "2026-11-04T08:00:00Z"}
+    events[4] = event_json("panda:event:5", "Termin 5", kind="unknown")  # D3
+    world.set_inventory("course-72243", events[:5] + activities[:4] + activities[6:] + [event_json("panda:event:999", day=27)])
+    world.set_tombstones({"course-72243": {"panda:event:6": "submission",  # D1
+                                           "panda:event:700": {"at": "2026-11-05T09:00:00Z", "activity": 3,
+                                                               "type": "opens"},
+                                           "panda:event:701": {"at": "2026-11-05T09:00:00Z", "activity": 3,
+                                                               "type": "submission"}}})  # D1t
+    world.remove_inventory("course-1")
+    world.retired = {"course-1": "2026-11-05T11:00:00Z"}  # D2
+    world.write_state()
+
+
+def both(world):
+    return dict(world.mock.names()), dict(world.mock.names(TASKS))
+
+
+def _bodies(names):
+    return {n: ical.content_sha256(body) for n, (_, body) in names.items()}
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+def test_kill_at_every_request_of_both_collections_converges_to_the_reference_kk1_to_kk5(tmp_path, phase):
+    probe = World(tmp_path / "probe")
+    every_kind(probe)
+    start = len(probe.mock.requests)
+    probe.calendar().round(probe.snapshot())
+    total = len(probe.mock.requests) - start
+    calendar_target, tasks_target = (set(n) for n in both(probe))
+    bodies = [_bodies(n) for n in both(probe)]
+    user = tasks.task_name("course-72243", 4) + ".ics"
+    assert b"STATUS:COMPLETED" in probe.mock.names(TASKS)[user][1]
+    deletes = [r.path for r in probe.mock.requests[start:] if r.method == "DELETE"]
+    assert len(deletes) == 9  # D1 (three events), D1t, D2 (event and task), D3, D4 in both collections
+    probe.close()
+    for k in range(total):
+        w = World(tmp_path / f"{phase}-{k}")
+        every_kind(w)
+        seen = []
+
+        def hook(request, k=k, seen=seen):
+            seen.append(request)
+            if len(seen) == k + 1:
+                raise Kill
+        if phase == "before":
+            w.mock.before_request = hook
+        else:
+            w.mock.after_request = hook
+        with pytest.raises(Kill):
+            w.calendar().round(w.snapshot())
+        w.mock.before_request = w.mock.after_request = None
+        for _ in range(3):  # a new process continues from the persisted state
+            result = w.calendar().round(w.snapshot())
+        assert result.status == "complete", (phase, k)
+        assert (set(w.mock.names()), set(w.mock.names(TASKS))) == (calendar_target, tasks_target), (phase, k)
+        assert [_bodies(n) for n in both(w)] == bodies, (phase, k)
+        assert b"STATUS:COMPLETED" in w.mock.names(TASKS)[user][1], (phase, k)  # the tick of the user stays
+        assert_conditions(w)
+        st = w.service_state()
+        assert set(st["items"]) == calendar_target and set(st["tasks"]["items"]) <= tasks_target
+        w.close()
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_server_error_in_the_middle_of_the_deletes_round_incomplete_next_round_goes_on_kf3(world, status):
+    every_kind(world)
+    world.mock.status_for[("DELETE", world.mock.calendar_path() + "foreign.ics")] = [status]
+    with pytest.raises(service.RoundEnded):
+        world.calendar().round(world.snapshot())
+    assert world.service_state()["last_round"]["status"] == "incomplete"
+    result = world.calendar().round(world.snapshot())
+    assert result.status == "complete" and "foreign.ics" not in world.mock.names()
+
+
+def test_404_on_delete_counts_as_deleted_in_both_collections_kf4(world):
+    every_kind(world)
+    gone = tasks.task_name("course-72243", 3) + ".ics"
+    world.mock.status_for[("DELETE", world.mock.calendar_path(TASKS) + gone)] = [404]
+    world.mock.status_for[("DELETE", world.mock.calendar_path() + "foreign.ics")] = [404]
+    result = world.calendar().round(world.snapshot())
+    assert result.status == "complete" and result.metrics["items_deleted"] == 6 and result.metrics["tasks_deleted"] == 3
+
+
+def test_rejected_task_put_stays_old_and_counts_kf2(world):
+    every_kind(world)
+    name = tasks.task_name("course-72243", 1) + ".ics"
+    world.mock.status_for[("PUT", world.mock.calendar_path(TASKS) + name)] = [409]
+    before = world.mock.names(TASKS)[name]
+    result = world.calendar().round(world.snapshot())
+    assert world.mock.names(TASKS)[name] == before and result.metrics["tasks_failed"] == 1
+
+
+def test_invalid_submitted_in_state_json_no_round_kf6(world):
+    populate(world)
+    world.manifest["activities"]["1"] = {"course": 72243, "section": 1, "position": 1, "name": "Blatt",
+                                         "module": "assign", "path": "data/WS2026-27/Krypto/B",
+                                         "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=1",
+                                         "submitted": "gestern"}
+    world.write_state()
+    from upb_sync_calendar_sync import snapshot
+    with pytest.raises(snapshot.Unavailable):
+        world.snapshot()
