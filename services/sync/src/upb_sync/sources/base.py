@@ -1,8 +1,9 @@
 """Protocol `Source` and the environment every adapter receives (plan §2.2)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
+from upb_sync_core import env_checks
 from upb_sync_core.storage.storage import Storage
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
@@ -21,6 +22,8 @@ class Environment:
     log: Log
     register: SecretRegister  # Adapters register sesskey, tokens and the PAUL session on receipt
     credentials: Credentials | None = None
+    # SYNC_FACULTIES (plan calendar-tweaks §5.1): the faculties whose deadline rules PAUL and Uni-Web write
+    faculties: frozenset[str] = field(default_factory=lambda: env_checks.faculties({}))
 
 
 class Source(Protocol):

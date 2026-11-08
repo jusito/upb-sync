@@ -1,0 +1,348 @@
+{
+ "calendar": {
+  "3a6cb2763308bc7cd01b5692e82565c8.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:3a6cb2763308bc7cd01b5692e82565c8@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261102T080000\r\nSUMMARY:Krypto: Blatt 1 öffnet\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727\r\nDESCRIPTION:Art: Öffnet\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https://panda.\r\n uni-paderborn.de/mod/assign/view.php?id=3516727\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "74041ec0311e9c0aa0362b9ccee80fd1.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:74041ec0311e9c0aa0362b9ccee80fd1@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20261001\r\nDTEND;VALUE=DATE:20270401\r\nSUMMARY:Wintersemester\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Semester\\nQuelle: Uni-Web\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  },
+  "90f225ec69ccd9ce6b392603d4e06d67.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:90f225ec69ccd9ce6b392603d4e06d67@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20261012\r\nDTEND;VALUE=DATE:20270206\r\nSUMMARY:Vorlesungszeit\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Vorlesungszeit\\nQuelle: Uni-Web\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  },
+  "99267df873dfabf41779b4d828c9e4fd.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:99267df873dfabf41779b4d828c9e4fd@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261120T100000\r\nDTEND;TZID=Europe/Berlin:20261120T120000\r\nSUMMARY:Krypto: Blatt 1 fällig\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727\r\nDESCRIPTION:Art: Abgabe\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https://panda.u\r\n ni-paderborn.de/mod/assign/view.php?id=3516727\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "a3c56333a55197f2504dc08099cee994.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:a3c56333a55197f2504dc08099cee994@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261120T100000\r\nDTEND;TZID=Europe/Berlin:20261120T120000\r\nSUMMARY:Vorlesung\r\nCATEGORIES:Stundenplan\r\nLOCATION:H 1\r\nDESCRIPTION:Art: Veranstaltung\\nQuelle: PAUL\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "timetable-WS2026-27"
+  },
+  "a47f8f65578bd047f2be3b5e61e8554f.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:a47f8f65578bd047f2be3b5e61e8554f@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261001T080000\r\nDTEND;TZID=Europe/Berlin:20261031T235900\r\nSUMMARY:LV-An- und -Abmeldung\\, Phase 2\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Anmeldung\\nQuelle: Regel (unverbindlich)\r\nSTATUS:TENTATIVE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  },
+  "b3b43eca11cdf798a3e763a1b487a7ff.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:b3b43eca11cdf798a3e763a1b487a7ff@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20261125\r\nDTEND;VALUE=DATE:20261126\r\nSUMMARY:Krypto: Exkursion\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/course/view.php?id=72243\r\nDESCRIPTION:Art: Sonstiges\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https://pand\r\n a.uni-paderborn.de/course/view.php?id=72243\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "b8014c102314ac5915ea849a087926a3.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:b8014c102314ac5915ea849a087926a3@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261103T100000\r\nSUMMARY:Krypto: Blatt 2 fällig\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/assign/view.php?id=3516728\r\nDESCRIPTION:Art: Abgabe\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https://panda.u\r\n ni-paderborn.de/mod/assign/view.php?id=3516728\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "b8d6cde186615b093e037d144c6ca1af.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:b8d6cde186615b093e037d144c6ca1af@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20270301\r\nDTEND;VALUE=DATE:20270313\r\nSUMMARY:Prüfungsanmeldung\\, Phase 2\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Anmeldung\\nQuelle: Regel (unverbindlich)\r\nSTATUS:TENTATIVE\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  },
+  "ddffcb414ab3c4248094b25e6633f468.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:ddffcb414ab3c4248094b25e6633f468@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261127T100000\r\nSUMMARY:Krypto: Test schließt\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516729\r\nDESCRIPTION:CANCELED\\nArt: Schließt\\nKurs: Krypto\\nQuelle: PANDA\\nLink: ht\r\n tps://panda.uni-paderborn.de/mod/quiz/view.php?id=3516729\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "f2f6a7c1be1fbf031445384c2ddfbb19.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:f2f6a7c1be1fbf031445384c2ddfbb19@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\nSUMMARY:LV-Abmeldung\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Abmeldung\\nQuelle: Regel (unverbindlich)\r\nSTATUS:TENTATIVE\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  },
+  "f5c39bfacec4e466f0b0eaa4ee09038b.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:f5c39bfacec4e466f0b0eaa4ee09038b@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;VALUE=DATE:20261221\r\nDTEND;VALUE=DATE:20270107\r\nSUMMARY:Weihnachten\r\nCATEGORIES:Allgemein\r\nDESCRIPTION:Art: Vorlesungsfrei\\nQuelle: Uni-Web\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+   "key": "general-WS2026-27"
+  }
+ },
+ "deferred": [
+  "event:course-72243:panda:event:700"
+ ],
+ "inventories": {
+  "course-72243": [
+   {
+    "activity": 3516727,
+    "attribution": "safe",
+    "binding": true,
+    "course": 72243,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "panda:event:500",
+    "source": "panda",
+    "subsources": [
+     "panda-ics"
+    ],
+    "time": {
+     "kind": "time-point",
+     "start": "2026-11-02T08:00:00+01:00"
+    },
+    "title": "Blatt 1 öffnet",
+    "type": "opens",
+    "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727"
+   },
+   {
+    "activity": 3516727,
+    "attribution": "safe",
+    "binding": true,
+    "course": 72243,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "panda:event:501",
+    "source": "panda",
+    "subsources": [
+     "panda-ics"
+    ],
+    "time": {
+     "end": "2026-11-20T12:00:00+01:00",
+     "kind": "time-point",
+     "start": "2026-11-20T10:00:00+01:00"
+    },
+    "title": "Blatt 1 fällig",
+    "type": "submission",
+    "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727"
+   },
+   {
+    "activity": 3516728,
+    "attribution": "safe",
+    "binding": true,
+    "course": 72243,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "panda:event:600",
+    "source": "panda",
+    "subsources": [
+     "panda-ics"
+    ],
+    "time": {
+     "kind": "time-point",
+     "start": "2026-11-03T10:00:00+01:00"
+    },
+    "title": "Blatt 2 fällig",
+    "type": "submission",
+    "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516728"
+   },
+   {
+    "activity": 3516729,
+    "attribution": "safe",
+    "binding": true,
+    "course": 72243,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "panda:event:700",
+    "source": "panda",
+    "subsources": [
+     "panda-ics"
+    ],
+    "time": {
+     "kind": "time-point",
+     "start": "2026-11-27T10:00:00+01:00"
+    },
+    "title": "Test schließt",
+    "type": "closes",
+    "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516729"
+   },
+   {
+    "attribution": "safe",
+    "binding": true,
+    "course": 72243,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "panda:event:800",
+    "source": "panda",
+    "subsources": [
+     "panda-ics"
+    ],
+    "time": {
+     "end": "2026-11-25",
+     "kind": "date",
+     "start": "2026-11-25"
+    },
+    "title": "Exkursion",
+    "type": "other"
+   }
+  ],
+  "general-WS2026-27": [
+   {
+    "attribution": "open",
+    "binding": true,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "uni-web:WS2026-27:semester",
+    "source": "uni-web",
+    "subsources": [
+     "uni-web"
+    ],
+    "time": {
+     "end": "2027-03-31",
+     "kind": "date",
+     "start": "2026-10-01"
+    },
+    "title": "Wintersemester",
+    "type": "semester"
+   },
+   {
+    "attribution": "open",
+    "binding": true,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "uni-web:WS2026-27:lecture-period",
+    "source": "uni-web",
+    "subsources": [
+     "uni-web"
+    ],
+    "time": {
+     "end": "2027-02-05",
+     "kind": "date",
+     "start": "2026-10-12"
+    },
+    "title": "Vorlesungszeit",
+    "type": "lecture-period"
+   },
+   {
+    "attribution": "open",
+    "binding": true,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "uni-web:WS2026-27:lecture-free-christmas",
+    "source": "uni-web",
+    "subsources": [
+     "uni-web"
+    ],
+    "time": {
+     "end": "2027-01-06",
+     "kind": "date",
+     "start": "2026-12-21"
+    },
+    "title": "Weihnachten",
+    "type": "lecture-free"
+   },
+   {
+    "attribution": "open",
+    "binding": false,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "rules:WS2026-27:lv-phase-2",
+    "scope": "general",
+    "source": "rules",
+    "subsources": [
+     "rules"
+    ],
+    "time": {
+     "end": "2026-10-31T23:59:00+01:00",
+     "kind": "time-point",
+     "start": "2026-10-01T08:00:00+02:00"
+    },
+    "title": "LV-An- und -Abmeldung, Phase 2",
+    "type": "registration"
+   },
+   {
+    "attribution": "open",
+    "binding": false,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "rules:WS2026-27:pruefung-phase-2",
+    "scope": "teaching-units",
+    "source": "rules",
+    "subsources": [
+     "rules"
+    ],
+    "time": {
+     "end": "2027-03-12",
+     "kind": "date",
+     "start": "2027-03-01"
+    },
+    "title": "Prüfungsanmeldung, Phase 2",
+    "type": "registration"
+   },
+   {
+    "attribution": "open",
+    "binding": false,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "rules:WS2026-27:lv-abmeldung",
+    "scope": "general",
+    "source": "rules",
+    "subsources": [
+     "rules"
+    ],
+    "time": {
+     "end": "2026-12-31",
+     "kind": "date",
+     "start": "2026-12-31"
+    },
+    "title": "LV-Abmeldung",
+    "type": "deregistration"
+   }
+  ],
+  "timetable-WS2026-27": [
+   {
+    "attribution": "safe",
+    "binding": true,
+    "fetched": "2026-11-01T00:00:00Z",
+    "id": "paul:session:abc",
+    "location": "H 1",
+    "source": "paul",
+    "subsources": [
+     "paul-ics"
+    ],
+    "time": {
+     "end": "2026-11-20T12:00:00+01:00",
+     "kind": "time-point",
+     "start": "2026-11-20T10:00:00+01:00"
+    },
+    "title": "Vorlesung",
+    "type": "course-event"
+   }
+  ]
+ },
+ "manifest": {
+  "activities": {
+   "3516727": {
+    "course": 72243,
+    "module": "assign",
+    "name": "Blatt 1",
+    "path": "data/WS2026-27/Krypto/01 A/Blatt 1",
+    "position": 1,
+    "section": 10,
+    "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727"
+   },
+   "3516728": {
+    "course": 72243,
+    "module": "assign",
+    "name": "Blatt 2",
+    "path": "data/WS2026-27/Krypto/01 A/Blatt 2",
+    "position": 2,
+    "section": 10,
+    "submitted": "2026-11-03T09:00:00Z",
+    "url": "https://panda.uni-paderborn.de/mod/assign/view.php?id=3516728"
+   },
+   "3516729": {
+    "course": 72243,
+    "module": "quiz",
+    "name": "Test",
+    "path": "data/WS2026-27/Krypto/01 A/Test",
+    "position": 3,
+    "section": 10,
+    "url": "https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516729"
+   }
+  },
+  "announcements": {},
+  "courses": {
+   "72243": {
+    "fullname": "Krypto",
+    "path": "data/WS2026-27/Krypto",
+    "semester": "WS2026-27",
+    "shortname": "K",
+    "url": "https://panda.uni-paderborn.de/course/view.php?id=72243"
+   }
+  },
+  "grade_items": {},
+  "sections": {
+   "10": {
+    "course": 72243,
+    "parent": null,
+    "path": "data/WS2026-27/Krypto/01 A",
+    "position": 1,
+    "title": "A"
+   }
+  }
+ },
+ "note": "bodies of the calendar service before calendar-tweaks (base pkg/calendar-tweaks/start), built at 2026-11-04T10:00:00Z; plan calendar-tweaks CT6",
+ "tasks": {
+  "3fbc2ad9bc10d69ded7227914de31202.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VTODO\r\nUID:3fbc2ad9bc10d69ded7227914de31202@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDTSTART;TZID=Europe/Berlin:20261102T080000\r\nDUE;TZID=Europe/Berlin:20261120T100000\r\nSUMMARY:Krypto: Blatt 1\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727\r\nDESCRIPTION:Ab: 02.11.2026 08:00\\nArt: Aufgabe\\nKurs: Krypto\\nQuelle: PANDA\r\n \\nLink: https://panda.uni-paderborn.de/mod/assign/view.php?id=3516727\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "5b5b90b428b17775c99cce2dd3988860.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VTODO\r\nUID:5b5b90b428b17775c99cce2dd3988860@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDUE;TZID=Europe/Berlin:20261127T100000\r\nSUMMARY:Krypto: Test\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/quiz/view.php?id=3516729\r\nDESCRIPTION:CANCELED\\nArt: Test\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https:/\r\n /panda.uni-paderborn.de/mod/quiz/view.php?id=3516729\r\nSTATUS:CANCELLED\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  },
+  "9c49b65392c30174c388b888c51cb1cf.ics": {
+   "body": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//upb-sync//calendar-sync//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VTODO\r\nUID:9c49b65392c30174c388b888c51cb1cf@upb-sync\r\nDTSTAMP:20261104T100000Z\r\nLAST-MODIFIED:20261104T100000Z\r\nDUE;TZID=Europe/Berlin:20261103T100000\r\nSUMMARY:Krypto: Blatt 2\r\nCATEGORIES:Krypto\r\nURL:https://panda.uni-paderborn.de/mod/assign/view.php?id=3516728\r\nDESCRIPTION:Art: Aufgabe\\nKurs: Krypto\\nQuelle: PANDA\\nLink: https://panda.\r\n uni-paderborn.de/mod/assign/view.php?id=3516728\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261103T090000Z\r\nPERCENT-COMPLETE:100\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+   "key": "course-72243"
+  }
+ }
+}

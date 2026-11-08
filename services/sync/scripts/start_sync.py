@@ -13,7 +13,7 @@ from upb_sync_core.secret.register import SecretRegister
 
 def arguments(argv, env):
     """The same checks as `validate-env` (plan calendar-sync §3b) as a second line; ValueError without value."""
-    if env_checks.failures(env, ('SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES')):
+    if env_checks.failures(env, ('SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES')):
         raise ValueError
     if argv:
         return list(argv)

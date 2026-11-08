@@ -99,7 +99,15 @@ def test_tombstone_names_d1_only_for_a_valid_store_without_the_id_d5():
     tombstones = {"course-1": {"panda:event:1": {}, "panda:event:2": {}}, "course-2": {"panda:event:3": {}},
                   "course-3": {"panda:event:4": {}}}
     stores = {"course-1": {"panda:event:2"}, "course-3": set()}  # course-2 missing or invalid
-    assert tombstone_names(tombstones, stores, n) == {"course-1/panda:event:1", "course-3/panda:event:4"}
+    assert tombstone_names(tombstones, stores, lambda key, i: {n(key, i)}) == {"course-1/panda:event:1",
+                                                                              "course-3/panda:event:4"}
+
+
+def test_tombstone_releases_every_name_of_the_event_ct5():
+    """CT5 (plan calendar-tweaks §3.3, D1): a tombstone releases all possible names of its event."""
+    tombstones = {"general-WS2026-27": {"uni-web:WS2026-27:lecture-period": {}}}
+    names = tombstone_names(tombstones, {"general-WS2026-27": set()}, lambda key, i: {f"{i}/n", f"{i}/b", f"{i}/e"})
+    assert names == {"uni-web:WS2026-27:lecture-period/" + x for x in "nbe"}
 
 
 @pytest.mark.parametrize("remembered", [True, False])
@@ -213,3 +221,14 @@ def test_invariants_over_random_situations(seed):
         assert p.status == ("incomplete" if invalid else "complete")
         handled = {put.name for put in p.puts} | set(p.adopt) | set(p.without_etag)
         assert set(desired) - {n for n in desired if n in listing and listing[n].etag and n not in handled} <= handled
+
+
+def test_user_changed_reminder_kept_until_our_content_changes_ct12():
+    """CT12 (plan calendar-tweaks §6.3; D345): a reminder the user changed is a foreign ETag with our hash unchanged."""
+    items = {name(1): {"key": "general-WS2026-27", "sha256": "s1", "etag": '"ours"'}}
+    p = run_plan({name(1): want("general-WS2026-27", "s1")}, {name(1): Listed('"snoozed"')}, items,
+                 keep_user_changes=True)
+    assert p.puts == [] and p.kept_by_user == [name(1)]
+    p = run_plan({name(1): want("general-WS2026-27", "s2")}, {name(1): Listed('"snoozed"')}, items,
+                 keep_user_changes=True)
+    assert [(x.name, x.if_match) for x in p.puts] == [(name(1), '"snoozed"')]

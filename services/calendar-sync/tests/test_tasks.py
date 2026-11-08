@@ -9,7 +9,8 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from upb_sync_core.events.model import (Attribution, Date, Event, EventType, Source, Subsource, TimePoint, Unknown)
+from upb_sync_core.events.model import (Attribution, Caveat, Date, Event, EventType, Source, Subsource, TimePoint,
+                                        Unknown)
 from upb_sync_core.events.times import BERLIN
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_calendar_sync import ical, tasks
@@ -66,8 +67,11 @@ def vtodo(task, now=NOW, activities=None):
     found = text.replace("\r\n ", "").split("\r\n")[:-1]
     assert found.count("BEGIN:VTODO") == 1 and "BEGIN:VEVENT" not in found and found.count("BEGIN:VTIMEZONE") == 1
     start, end = found.index("BEGIN:VTODO"), found.index("END:VTODO")
-    result = {}
+    result, in_alarm = {}, False
     for line in found[start + 1:end]:
+        in_alarm = (in_alarm or line == "BEGIN:VALARM") and line != "END:VALARM"  # CT10: own properties only
+        if in_alarm or line == "END:VALARM":
+            continue
         name, _, value = line.partition(":")
         assert name not in result, name
         result[name] = value
@@ -281,3 +285,225 @@ def test_no_d1t_while_any_due_event_of_the_activity_stays_in_the_store_cci_r1(le
     assert derive([left, OPENS]) == {}
     assert tasks.released(tombstone, {KEY: (left, OPENS)}, set()) == set()
     assert tasks.released(tombstone, {KEY: (OPENS,)}, set()) == {tasks.task_name(KEY, CMID) + ".ics"}
+
+
+# CT7, CT8 (plan calendar-tweaks §4; D343, D348): registration phases of a general store as tasks
+
+GENERAL = "general-WS2026-27"
+PHASE_ID = "rules:WS2026-27:lv-phase-2"
+
+
+def phase(type=EventType.REGISTRATION, when=None, *, id=PHASE_ID, **kw):
+    values = dict(id=id, source=Source.RULES, subsources=frozenset({Subsource.RULES}), type=type,
+                  title="LV-An- und -Abmeldung, Phase 2", binding=False, attribution=Attribution.OPEN, fetched=FETCHED,
+                  time=when or TimePoint(datetime(2026, 10, 1, 8, 0, tzinfo=BERLIN),
+                                         datetime(2026, 10, 31, 23, 59, tzinfo=BERLIN)), scope="general")
+    values.update(kw)
+    return Event(**values)
+
+
+def phase_task(event=None, marked=frozenset()):
+    event = event or phase()
+    found = tasks.derive({GENERAL: (event,)}, names(), {}, marked)
+    assert list(found) == [(GENERAL, event.id)]
+    return found[(GENERAL, event.id)]
+
+
+def test_registration_task_properties_ct7():
+    task = phase_task()
+    v = vtodo(task, now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["DUE;TZID=Europe/Berlin"] == "20261031T235900" and v["DTSTART;TZID=Europe/Berlin"] == "20261001T080000"
+    assert v["SUMMARY"] == "LV-An- und -Abmeldung\\, Phase 2" and v["CATEGORIES"] == "Allgemein"
+    assert v["DESCRIPTION"] == "Ab: 01.10.2026 08:00\\nArt: Anmeldung\\nQuelle: Regel (unverbindlich)"
+    assert v["STATUS"] == "NEEDS-ACTION" and "URL" not in v and "COMPLETED" not in v
+    assert v["UID"] == tasks.task_name(GENERAL, PHASE_ID) + "@upb-sync"
+    assert task.completed is None and not task.marked
+
+
+def test_registration_task_as_a_date_ct7():
+    v = vtodo(phase_task(phase(when=Date(date(2027, 3, 1), date(2027, 3, 12)))), now=datetime(2027, 3, 2, tzinfo=UTC))
+    assert v["DUE;VALUE=DATE"] == "20270312" and v["DTSTART;VALUE=DATE"] == "20270301"
+    assert v["DESCRIPTION"].startswith("Ab: 01.03.2027\\nArt: Anmeldung\\n")
+
+
+def test_registration_without_an_end_is_due_at_its_start_ct7():
+    v = vtodo(phase_task(phase(when=TimePoint(datetime(2026, 11, 20, 8, 0, tzinfo=BERLIN)))))
+    assert v["DUE;TZID=Europe/Berlin"] == "20261120T080000" and not any(k.startswith("DTSTART") for k in v)
+
+
+def test_registration_task_caveat_hint_link_and_other_source_ct7():
+    caveat = phase(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR}),
+                   when=TimePoint(datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN), ambiguous=True))
+    description = vtodo(phase_task(caveat))["DESCRIPTION"]
+    assert description.endswith("Art: Anmeldung\\nQuelle: Regel (unverbindlich)\\nVorbehalt: Stichtag unklar\\n"
+                                "Hinweis: Uhrzeit in der Zeitumstellung mehrdeutig")
+    link = "https://example.org/info"  # canonical under the link rule (test_ical)
+    web = phase(id="uni-web:WS2026-27:registration", source=Source.UNI_WEB, subsources=frozenset({Subsource.UNI_WEB}),
+                binding=True, url=link)
+    v = vtodo(phase_task(web), now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["URL"] == link and v["DESCRIPTION"].endswith(f"Quelle: Uni-Web\\nLink: {link}")
+
+
+@pytest.mark.parametrize("key, event", [
+    (GENERAL, phase(EventType.DEREGISTRATION)),
+    (GENERAL, phase(when=Unknown("irgendwann"))),
+    (KEY, phase()),
+    ("timetable-WS2026-27", phase()),
+], ids=["deregistration", "unknown", "course_store", "timetable"])
+def test_no_registration_task_ct7(key, event):
+    assert tasks.derive({key: (event,)}, names(), {}, frozenset()) == {}
+
+
+def test_registration_name_from_the_task_domain_apart_from_panda_tasks_ct7():
+    n = hashlib.sha256(f"upb-sync-tasks-v1\0{GENERAL}\0{PHASE_ID}".encode()).hexdigest()[:32]
+    assert tasks.task_name(GENERAL, PHASE_ID) == n
+    assert n not in {tasks.task_name(k, c) for k in (KEY, GENERAL) for c in (CMID, CMID + 1, 3516728)}
+    assert tasks.item(phase_task(), names(), SecretRegister(), NOW).name == n + ".ics"
+
+
+def test_registration_prefix_before_the_start_and_digest_ct7():
+    task = phase_task()
+    before = datetime(2026, 10, 1, 5, 59, tzinfo=UTC)  # 07:59 in Berlin
+    assert vtodo(task, now=before)["SUMMARY"] == "[ab 01.10.] LV-An- und -Abmeldung\\, Phase 2"
+    assert tasks.started({(GENERAL, PHASE_ID): task}, before) == []
+    assert tasks.started({(GENERAL, PHASE_ID): task}, datetime(2026, 10, 1, 6, 0, tzinfo=UTC)) == [
+        tasks.task_name(GENERAL, PHASE_ID)]
+
+
+def test_marked_registration_task_cancelled_never_completed_ct8():
+    v = vtodo(phase_task(marked=frozenset({(GENERAL, PHASE_ID)})), now=datetime(2026, 10, 5, tzinfo=UTC))
+    assert v["STATUS"] == "CANCELLED" and v["DESCRIPTION"].startswith("CANCELED\\nAb: 01.10.2026 08:00\\nArt: Anmeldung")
+
+
+def test_registration_task_released_by_tombstone_or_without_task_ct8():
+    name = tasks.task_name(GENERAL, PHASE_ID) + ".ics"
+    removed = {GENERAL: {PHASE_ID: {"at": "2026-11-05T09:00:00Z", "activity": None, "type": "registration"}}}
+    assert tasks.released(removed, {GENERAL: ()}, set()) == {name}  # (1) the valid store no longer holds it
+    assert tasks.released(removed, {GENERAL: (phase(),)}, {(GENERAL, PHASE_ID)}) == set()  # back again
+    assert tasks.released(removed, {}, set()) == set()  # store missing or invalid
+    unknown = phase(when=Unknown("irgendwann"))
+    assert tasks.without_task({GENERAL: (unknown,)}, set()) == {name}  # (3) in the store, but no task
+    assert tasks.without_task({GENERAL: (phase(EventType.DEREGISTRATION),)}, set()) == {name}
+    assert tasks.without_task({GENERAL: (phase(),)}, {(GENERAL, PHASE_ID)}) == set()
+    assert tasks.without_task({KEY: (DUE,)}, set()) == set()  # PANDA tasks keep their own rules (CCI-R1)
+
+
+# CT9–CT11 (plan calendar-tweaks §6; D345–D347): reminders of open tasks
+
+def alarms(task, now=NOW, activities=None):
+    """(TRIGGER value, DESCRIPTION value) per VALARM, in body order; checks the exact form of each block."""
+    text = tasks.body(task, names(activities), SecretRegister(), now).decode()
+    found = text.replace("\r\n ", "").split("\r\n")
+    result, i = [], 0
+    while "BEGIN:VALARM" in found[i:]:
+        i = found.index("BEGIN:VALARM", i)
+        block = found[i:i + 5]
+        assert block[0] == "BEGIN:VALARM" and block[1] == "ACTION:DISPLAY" and block[4] == "END:VALARM", block
+        assert block[2].startswith("TRIGGER;VALUE=DATE-TIME:") and block[2].endswith("Z") and block[3].startswith(
+            "DESCRIPTION:"), block
+        result.append((block[2].split(":", 1)[1], block[3].split(":", 1)[1]))
+        i += 5
+    return result
+
+
+def triggers(task, now=NOW, activities=None):
+    return [t for t, _ in alarms(task, now, activities)]
+
+
+EARLY = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def test_start_and_halfway_with_a_span_of_two_days_or_more_ct9():
+    # S 10.11. 08:00 Berlin = 07:00Z, F 20.11. 23:59 Berlin = 22:59Z; H = S + (F − S)/2 = 15.11. 14:59:30Z → 14:59Z
+    assert triggers(only([DUE, OPENS]), EARLY) == ["20261110T070000Z", "20261115T145900Z"]
+    exactly_two = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 18, 23, 59, tzinfo=BERLIN)))
+    assert triggers(only([DUE, exactly_two]), EARLY) == ["20261118T225900Z", "20261119T225900Z"]
+
+
+def test_only_the_start_with_a_shorter_span_ct9():
+    short = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 19, 0, 0, tzinfo=BERLIN)))
+    assert triggers(only([DUE, short]), EARLY) == ["20261118T230000Z"]
+
+
+@pytest.mark.parametrize("start", [None, event(2, EventType.OPENS, at(20)), event(2, EventType.OPENS, at(21, 8, 0))],
+                         ids=["without_start", "same_time", "later"])
+def test_one_day_before_due_without_an_earlier_start_ct9(start):
+    assert triggers(only([DUE] + ([start] if start else [])), EARLY) == ["20261119T225900Z"]
+
+
+def test_dates_count_as_eight_in_berlin_winter_and_summer_ct9():
+    due = event(1, EventType.SUBMISSION, Date(date(2026, 11, 18), date(2026, 11, 20)))
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))
+    assert triggers(only([due, start]), EARLY) == ["20261102T070000Z", "20261111T070000Z"]
+    summer = event(1, EventType.SUBMISSION, Date(date(2027, 7, 15), date(2027, 7, 15)))
+    assert triggers(only([summer]), EARLY) == ["20270714T060000Z"]
+    summer_start = event(2, EventType.OPENS, Date(date(2027, 7, 1), date(2027, 7, 1)))
+    assert triggers(only([summer, summer_start]), EARLY) == ["20270701T060000Z", "20270708T060000Z"]
+
+
+def test_start_of_another_value_type_counts_ct9():
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))  # another value type than DUE
+    task = only([DUE, start])
+    assert not any(k.startswith("DTSTART") for k in vtodo(task))
+    # S 02.11. 08:00 Berlin = 07:00Z; F 20.11. 22:59Z; H = 11.11. 15:00Z − 30 s → 14:59Z
+    assert triggers(task, EARLY) == ["20261102T070000Z", "20261111T145900Z"]
+
+
+def test_completed_and_marked_tasks_have_no_reminders_ct9():
+    activities = {str(CMID): {"url": url(), "name": "Blatt 1", "submitted": "2026-11-04T08:12:00Z"}}
+    assert alarms(only([DUE, OPENS], activities=activities), EARLY, activities) == []
+    assert alarms(only([DUE, OPENS], marked=frozenset({(KEY, DUE.id)})), EARLY) == []
+    assert alarms(phase_task(marked=frozenset({(GENERAL, PHASE_ID)})), datetime(2026, 9, 1, tzinfo=UTC)) == []
+
+
+def test_registration_task_reminders_ct9():
+    # S 01.10. 08:00 CEST = 06:00Z, F 31.10. 23:59 CET = 22:59Z; H = 16.10. 14:29:30Z → 14:29Z
+    assert triggers(phase_task(), datetime(2026, 9, 1, tzinfo=UTC)) == ["20261001T060000Z", "20261016T142900Z"]
+
+
+def test_form_order_and_text_without_prefix_ct10():
+    task = only([DUE, OPENS], activities={str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}})
+    payload = tasks.body(task, names({str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}}),
+                         SecretRegister(), EARLY)
+    text = payload.decode()
+    assert all(len(line.encode()) <= 75 for line in text.split("\r\n")) and "\n" not in text.replace("\r\n", "")
+    found = alarms(task, EARLY, {str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}})
+    assert [d for _, d in found] == ["Real World Crypto: Blatt 1\\, Teil\\; A" + " lang" * 20] * 2
+    assert "[ab" in vtodo(task, EARLY, {str(CMID): {"url": url(), "name": "x"}})["SUMMARY"]
+    lines = text.replace("\r\n ", "").split("\r\n")
+    assert lines.index("STATUS:NEEDS-ACTION") < lines.index("BEGIN:VALARM")
+    assert lines[lines.index("END:VTODO") - 1] == "END:VALARM"
+    assert [t for t, _ in found] == sorted(t for t, _ in found)
+    for word in ("AUDIO", "EMAIL", "REPEAT", "DURATION", "ATTACH", "ATTENDEE", "ACKNOWLEDGED", "RELATED-TO",
+                 "PROXIMITY", "RELATED="):
+        assert word not in text
+    assert text.count("UID:") == 1
+
+
+def test_reminder_instants_sorted_and_unique_ct10():
+    for events in ([DUE], [DUE, OPENS], [DUE, event(2, EventType.OPENS, at(19, 23, 59))]):
+        found = tasks.alarms(only(events))
+        assert found == sorted(set(found)) and all(t.tzinfo is UTC for t in found)
+
+
+def test_reminders_in_the_past_are_left_out_ct11():
+    task = only([DUE, OPENS])  # S 10.11. 07:00Z, H 15.11. 14:59Z
+    assert triggers(task, EARLY) == ["20261110T070000Z", "20261115T145900Z"]
+    assert triggers(task, datetime(2026, 11, 10, 7, 0, tzinfo=UTC)) == ["20261115T145900Z"]  # at S: gone
+    assert triggers(task, datetime(2026, 11, 12, tzinfo=UTC)) == ["20261115T145900Z"]
+    assert triggers(task, datetime(2026, 11, 15, 15, 0, tzinfo=UTC)) == []
+    single = only([DUE])
+    assert triggers(single, datetime(2026, 11, 19, 22, 58, tzinfo=UTC)) == ["20261119T225900Z"]
+    assert triggers(single, datetime(2026, 11, 19, 23, 0, tzinfo=UTC)) == []
+
+
+def test_comparison_hash_keeps_every_reminder_ct11():
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 10), date(2026, 11, 10)))  # prefix ends at 00:00, S at 08:00
+    task = only([DUE, start])
+    times = [datetime(2026, 11, 10, 1, 0, tzinfo=UTC), datetime(2026, 11, 10, 8, 0, tzinfo=UTC),
+            datetime(2026, 11, 16, tzinfo=UTC)]  # before S, after S, after H
+    found = [tasks.item(task, names(), SecretRegister(), now) for now in times]
+    assert len({i.sha256 for i in found}) == 1
+    assert [i.body.count(b"BEGIN:VALARM") for i in found] == [2, 1, 0]
+    every = tasks.body(task, names(), SecretRegister(), times[2], every_alarm=True)
+    assert found[0].sha256 == ical.content_sha256(every) and every.count(b"BEGIN:VALARM") == 2

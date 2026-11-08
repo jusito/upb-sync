@@ -105,7 +105,7 @@ def test_unknown_uniweb_label_as_other(d_environment):
 
 
 def test_kw_summer_deadline_2028_stays_nonbinding(d_environment):
-    u=d_environment;prepare(u)
+    u=d_environment;prepare(u);u.faculties=frozenset({'kw'})  # CT13: KW rules only with kw chosen
     # Synthetic semester frame; only the general calendar-week rule is checked.
     t='<table class="contenttable"><tr><td><strong>Sommersemester 2028</strong></td><td></td></tr><tr><td>Semester</td><td>01.04.2028 - 30.09.2028</td></tr></table>'
     _,b,_=run(u,replace(unparsed(),events=t),now=datetime(2028,4,28,10,tzinfo=UTC))
@@ -168,3 +168,77 @@ def test_table_without_semester_row_and_without_baseline_is_incomplete_minimum_d
     save(u.storage,State(health={'uni-web:table:rows':5}))
     p=prepare_uni_web(u,unparsed(),now=NOW)
     assert next(a for a in p.areas if a.name=='uni-web:table').status==AreaStatus.COMPLETE
+
+
+# CT13 (plan calendar-tweaks §5.1; D342, D349, D351): only the rules of the chosen faculties reach the store.
+
+KW_ONLY={'lv-abmeldung-kw','pruefung-phase-1-kw'}
+NON_KW_ONLY={'lv-abmeldung','pruefung-phase-1','pruefung-phase-2','pruefung-abmeldung'}
+BOTH={'lv-phase-1','lv-phase-2'}
+
+
+def rule_ids(u,sem='WS2026-27'):
+    return {t.id.split(':')[2] for t in events(u,sem) if t.source==Source.RULES}
+
+
+@pytest.mark.parametrize('faculties, expected',[
+    ({'non-kw'},BOTH|NON_KW_ONLY),({'kw'},BOTH|KW_ONLY),({'non-kw','kw'},BOTH|NON_KW_ONLY|KW_ONLY)])
+def test_rule_events_of_the_chosen_faculties_ct13(d_environment,faculties,expected):
+    u=d_environment;prepare(u);u.faculties=frozenset(faculties)
+    _,b,_=run(u)
+    assert exit_code(b)==0
+    assert rule_ids(u)==expected-{'pruefung-abmeldung'}  # no PAUL exam in this run: no exam-based rule
+
+
+def test_kw_keeps_the_reference_to_the_general_phase_ct13(d_environment):
+    """`pruefung-phase-1-kw` begins with `pruefung-phase-1`, which is computed but not written for kw alone."""
+    u=d_environment;prepare(u);u.faculties=frozenset({'kw'})
+    run(u)
+    kw=next(t for t in events(u) if t.id=='rules:WS2026-27:pruefung-phase-1-kw')
+    assert kw.time.start.isoformat()=='2026-10-22T08:00:00+02:00'
+    assert 'rules:WS2026-27:pruefung-phase-1' not in {t.id for t in events(u)}
+
+
+def test_default_environment_chooses_non_kw_ct13(d_environment):
+    u=d_environment;prepare(u)
+    assert u.faculties==frozenset({'non-kw'})
+    run(u)
+    assert not rule_ids(u)&KW_ONLY
+
+
+def _whole_run(u,faculties,scope):
+    """Source write, deletion phase and record as the CLI does it (plan deletion §3.5)."""
+    from types import SimpleNamespace
+    from upb_sync import deletion
+    from upb_sync_core.storage import state as state_module
+    u.faculties=frozenset(faculties)
+    p=prepare_uni_web(u,unparsed(),now=NOW);s=state_module.load(u.storage)
+    areas=write_uni_web(u,p,s,complete=p.complete);state_module.save(u.storage,s)
+    source=SimpleNamespace(name='uni-web',readings={},events_plan=p,listing=None)
+    areas=deletion.run(u.storage,u.log,list(areas),deletion.Readings.of([source]),scope,now='2026-10-28T10:00:00Z')
+    state_module.record_run(u.storage,exit_code=exit_code(areas),scope=scope)
+    return areas
+
+
+def _tombstones(u):
+    import json
+    from upb_sync_core.events import tombstones
+    path=u.storage.root/'state'/tombstones.FILE
+    return set(json.loads(path.read_text())['removed'].get('general-WS2026-27',{})) if path.exists() else set()
+
+
+def test_deselected_rules_go_in_a_full_run_with_tombstones_ct13(d_environment):
+    u=d_environment;prepare(u)
+    _whole_run(u,{'non-kw','kw'},'full')  # first run: baselines
+    assert rule_ids(u)==(BOTH|NON_KW_ONLY|KW_ONLY)-{'pruefung-abmeldung'}
+    _whole_run(u,{'non-kw'},'full')
+    assert rule_ids(u)==(BOTH|NON_KW_ONLY)-{'pruefung-abmeldung'}
+    assert _tombstones(u)>={f'rules:WS2026-27:{r}' for r in KW_ONLY}
+
+
+def test_deselected_rules_stay_in_a_partial_run_ct13(d_environment):
+    u=d_environment;prepare(u)
+    _whole_run(u,{'non-kw','kw'},'full')
+    _whole_run(u,{'non-kw'},'partial')
+    assert rule_ids(u)==(BOTH|NON_KW_ONLY|KW_ONLY)-{'pruefung-abmeldung'}
+    assert not _tombstones(u)&{f'rules:WS2026-27:{r}' for r in KW_ONLY}

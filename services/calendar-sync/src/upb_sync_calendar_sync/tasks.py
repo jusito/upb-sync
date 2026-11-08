@@ -2,14 +2,15 @@
 
 A task follows only from the event store and lives as long as its due event (review round 1, CCS-R2): per course
 store and activity with a due event whose URL names the module `assign`, `quiz` or `workshop`, at most one task. The
-manifest adds only the activity name and `submitted`, the reviews `finished`. Serialized by hand like the events
+manifest adds only the activity name and `submitted`, the reviews `finished`. Per general store every registration
+phase with a point in time is a task as well (plan calendar-tweaks §4; D343, D348), due at the end of the phase. Serialized by hand like the events
 (`ical`), deterministic up to DTSTAMP, LAST-MODIFIED and, before the start, the prefix of option B.
 """
 
 import hashlib
 import re
-from dataclasses import dataclass
-from datetime import UTC, datetime, time
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, time, timedelta
 
 from upb_sync_core.events.model import Date, Event, EventType, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN, sort_key
@@ -20,18 +21,21 @@ from upb_sync_calendar_sync.ical import Names
 
 DOMAIN = "upb-sync-tasks-v1"  # another hash domain than the events (§6.2)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
+_GENERAL_KEY = re.compile(r"general-.+")
 _URL = re.compile(r"https://panda\.uni-paderborn\.de/mod/(assign|quiz|workshop)/view\.php\?id=([1-9][0-9]{0,17})")
 DUE = {"assign": (EventType.SUBMISSION, EventType.CLOSES), "quiz": (EventType.CLOSES,),
        "workshop": (EventType.SUBMISSION,)}
 DUE_TYPES = frozenset({"submission", "closes"})  # D1t: only a tombstone of these deletes a task (CCS-R5)
-KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe"}
+ALARM_HOUR = time(8)  # a date without a time counts as 08:00 Europe/Berlin for reminders (D347 (1), F-CT3)
+HALFWAY_FROM = timedelta(days=2)  # the halfway reminder only from this span between start and due on (D347 (2))
+KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung"}
 
 
 @dataclass(frozen=True)
 class Task:
     key: str
-    cmid: int
-    module: str
+    cmid: int | str  # the activity; for a registration phase the event ID (always with `:`, a cmid never)
+    module: str  # `assign`, `quiz`, `workshop`, or `registration` for a phase of a general store
     due: Event
     start: Event | None
     name: str  # activity name of the manifest, else the title of the due event
@@ -39,7 +43,7 @@ class Task:
     marked: bool  # its due event is marked (§5.1)
 
 
-def task_name(key: str, cmid: int) -> str:
+def task_name(key: str, cmid: int | str) -> str:
     return hashlib.sha256(f"{DOMAIN}\0{key}\0{cmid}".encode("utf-8")).hexdigest()[:32]
 
 
@@ -76,7 +80,26 @@ def derive(inventories: dict, names: Names, finished: dict, marked: frozenset) -
                 completed = finished[cmid][0]
             found[(key, cmid)] = Task(key, cmid, module, due, start, entry.get("name") or due.title, completed,
                                       (key, due.id) in marked)
+    for key in sorted(inventories):
+        if _GENERAL_KEY.fullmatch(key) is None:
+            continue
+        for event in inventories[key]:
+            if event.type == EventType.REGISTRATION and not isinstance(event.time, Unknown):
+                found[(key, event.id)] = _phase(key, event, (key, event.id) in marked)
     return found
+
+
+def _phase(key: str, event: Event, marked: bool) -> Task:
+    """A registration phase: due at its end (else its start), begins at its start (plan calendar-tweaks §4.2); the
+    due and start events carry one point in time each, so the PANDA helpers below apply unchanged."""
+    when = event.time
+    if isinstance(when, Date):
+        due, start = Date(when.finish, when.finish), Date(when.start, when.start)
+    else:
+        due = TimePoint(when.finish or when.start, None, when.ambiguous)
+        start = TimePoint(when.start)
+    return Task(key, event.id, "registration", replace(event, time=due), replace(event, time=start), event.title,
+                None, marked)
 
 
 def _instant(event: Event) -> datetime:
@@ -95,6 +118,29 @@ def started(found: dict, now: datetime) -> list[str]:
     return sorted(task_name(t.key, t.cmid) for t in found.values() if t.start is not None and not _before_start(t, now))
 
 
+def _alarm_instant(event: Event, *, due: bool) -> datetime:
+    when = event.time
+    if isinstance(when, Date):
+        return datetime.combine(when.finish if due else when.start, ALARM_HOUR, BERLIN).astimezone(UTC)
+    return when.start.astimezone(UTC)
+
+
+def alarms(task: Task) -> list[datetime]:
+    """Every reminder of the rule, whatever the clock (plan calendar-tweaks §6.1; D345, D347): only an open task;
+    with a start S before the due F at S and, from a span of two days, at the halfway point (down to the minute);
+    otherwise one day before F. Sorted, each instant once, UTC."""
+    if task.marked or task.completed:
+        return []
+    due = _alarm_instant(task.due, due=True)
+    start = _alarm_instant(task.start, due=False) if task.start is not None else None
+    if start is None or start >= due:
+        return [due - timedelta(hours=24)]
+    found = {start}
+    if due - start >= HALFWAY_FROM:
+        found.add((start + (due - start) / 2).replace(second=0, microsecond=0))
+    return sorted(found)
+
+
 def _value(event: Event, *, due: bool) -> str:
     """`;TZID=…:` or `:…Z` for a point in time, `;VALUE=DATE:` for a date (the due day is the inclusive end)."""
     when = event.time
@@ -110,12 +156,16 @@ def _start_line(event: Event) -> str:
     return f"Ab: {when.start.astimezone(BERLIN):%d.%m.%Y %H:%M}"
 
 
-def body(task: Task, names: Names, register: SecretRegister, now: datetime) -> bytes | None:
-    """The resource body, or None when it exceeds 64 KiB."""
+def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
+         every_alarm: bool = False) -> bytes | None:
+    """The resource body, or None when it exceeds 64 KiB. It holds only the reminders after `now`; `every_alarm`:
+    all of them, the comparison form of the hash (plan calendar-tweaks §6.3, D347 (5))."""
     name = task_name(task.key, task.cmid)
-    course = int(_COURSE_KEY.fullmatch(task.key).group(1))
-    course_name = names.course_name(course)
+    course_key = _COURSE_KEY.fullmatch(task.key)
+    course = int(course_key.group(1)) if course_key else None
+    course_name = names.course_name(course) if course_key else None
     summary = f"{course_name}: {task.name}" if course_name else task.name
+    reminder = summary  # the reminder text: the title without the prefix of option B
     if _before_start(task, now):
         summary = f"[ab {_start_day(task.start)}] " + summary
     url = task.due.url if task.due.url and links.canonical(task.due.url, register) == task.due.url else None
@@ -130,7 +180,8 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime) -> b
             lines.append(f"DTSTART{start}")
     lines.append(f"DUE{due}")
     lines.append(f"SUMMARY:{ical.escape(summary)}")
-    lines.append(f"CATEGORIES:{ical.escape(course_name or f'Kurs {course}')}")
+    category = (course_name or f"Kurs {course}") if course_key else "Allgemein"
+    lines.append(f"CATEGORIES:{ical.escape(category)}")
     if url:
         lines.append(f"URL:{url}")
     description = [ical.CANCELED] if task.marked else []
@@ -139,7 +190,8 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime) -> b
     description.append(f"Art: {KINDS[task.module]}")
     if course_name:
         description.append(f"Kurs: {course_name}")
-    description.append("Quelle: PANDA")
+    description.append(f"Quelle: {ical.SOURCES[task.due.source]}")
+    description += [f"Vorbehalt: {ical.CAVEATS[c]}" for c in sorted(task.due.caveats)]
     if isinstance(task.due.time, TimePoint) and task.due.time.ambiguous:
         description.append("Hinweis: Uhrzeit in der Zeitumstellung mehrdeutig")
     if url:
@@ -149,6 +201,10 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime) -> b
     if task.completed:
         lines.append(f"COMPLETED:{datetime.strptime(task.completed, '%Y-%m-%dT%H:%M:%SZ'):%Y%m%dT%H%M%SZ}")
         lines.append("PERCENT-COMPLETE:100")
+    for instant in alarms(task):
+        if every_alarm or instant > now.astimezone(UTC):  # RFC 5545 §3.6.6, §3.8.6.3: absolute in UTC (D346)
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER;VALUE=DATE-TIME:{instant:%Y%m%dT%H%M%SZ}",
+                      f"DESCRIPTION:{ical.escape(reminder)}", "END:VALARM"]
     lines.append("END:VTODO")
     text = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + ical.fold(f"PRODID:{ical.PRODID}") + "CALSCALE:GREGORIAN\r\n"
             + ical.VTIMEZONE + "".join(ical.fold(line) for line in lines) + "END:VCALENDAR\r\n")
@@ -163,13 +219,15 @@ def _start_day(event: Event) -> str:
 
 
 def item(task: Task, names: Names, register: SecretRegister, now: datetime) -> ical.Item | None:
-    """None: skipped (`tasks_skipped`); ical.SecretInBody: never sent."""
+    """None: skipped (`tasks_skipped`); ical.SecretInBody: never sent. The hash is the one of the body with every
+    reminder, so a reminder that passes changes nothing and sends nothing (D347 (5))."""
     payload = body(task, names, register, now)
-    if payload is None:
+    compared = body(task, names, register, now, every_alarm=True)
+    if payload is None or compared is None:
         return None
     if register.contains(payload):
         raise ical.SecretInBody
-    return ical.Item(task_name(task.key, task.cmid) + ".ics", task.key, payload, ical.content_sha256(payload))
+    return ical.Item(task_name(task.key, task.cmid) + ".ics", task.key, payload, ical.content_sha256(compared))
 
 
 def released(tombstones: dict, stores: dict, derivable: set) -> set[str]:
@@ -188,4 +246,15 @@ def released(tombstones: dict, stores: dict, derivable: set) -> set[str]:
             if entry["type"] in DUE_TYPES and cmid is not None and event_id not in held \
                     and (key, cmid) not in derivable and cmid not in due_left:
                 found.add(task_name(key, cmid) + ".ics")
+    for key, removed in tombstones.items():  # registration tasks (plan calendar-tweaks §4.3 (1))
+        if key in stores and _GENERAL_KEY.fullmatch(key):
+            held = {e.id for e in stores[key]}
+            found |= {task_name(key, i) + ".ics" for i in removed if i not in held and (key, i) not in derivable}
     return found
+
+
+def without_task(stores: dict, derivable: set) -> set[str]:
+    """Plan calendar-tweaks §4.3 (3): the names of events of valid general stores (`stores`: key → events) that give
+    no task in this round (time `unknown`, another type); also with an invalid tombstone file (D7)."""
+    return {task_name(key, e.id) + ".ics" for key, events in stores.items() if _GENERAL_KEY.fullmatch(key)
+            for e in events if (key, e.id) not in derivable}

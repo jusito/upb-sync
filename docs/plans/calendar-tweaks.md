@@ -333,4 +333,66 @@ Ausgabe nur „gleich“/„verschieden“, Exit-Codes und Zahlen. Bestanden, we
 
 ## Abschluss
 
-Ausstehend (Umsetzungspaket `calendar-tweaks`).
+**Auftrag:** Root an den Umsetzungs-Subagenten (2026-11-08): Paket `calendar-tweaks` test-first und Schritt für Schritt
+nach §9 umsetzen; führend sind dieser Plan (CT1–CT16, Schritte 0–8, Docker T1–T5/G, §11), spec §3.1, §5.5, §6,
+D340–D351 und die Spec-Phase ([calendar-tweaks-spec](calendar-tweaks-spec.md), Review-Runde 1). Kern: `TRANSP` in
+jedem `VEVENT`, Fristen als Zeitpunkt, Phasen als freier Ganztagsbalken mit `Zeitraum:`, Anmeldephasen als Aufgabe,
+Marker der Vorlesungszeit statt Semester-Einträgen, `SYNC_FACULTIES` mit Feld `faculties` je Regel, `VALARM DISPLAY`
+in Aufgaben (Beginn, Halbzeit ab 2 Tagen, sonst Fälligkeit − 24 h; absolut UTC; 08:00 für Daten; nie in der
+Vergangenheit; ein verstreichender Erinnerungszeitpunkt löst keinen PUT aus), `template.env` und README nach §5.2.
+Nutzerentscheidungen D340–D345; provisorisch D346–D351 (F-CT1–F-CT3 mit der Empfehlung). Umgesetzt ab Plan-Commit
+88d290a.
+
+**Basis:** 88d290a (Tag `pkg/calendar-tweaks/start`), Branch `feat/calendar-tweaks`, Worktree
+`.local/agents/worktrees/calendar-tweaks`. Eine Basissuite vor dem Paket wurde nicht gemessen (der Hintergrundlauf
+endete am Zeitlimit von 30 min, parallel zu Schritt 1).
+
+### Schritte, rot/grün
+
+| # | Commit | rot vor dem Schritt | grün nach dem Schritt |
+|---|---|---|---|
+| 1 | b05a37f Fakultätsauswahl im Sync (CT13, CT14) | 62 failed (Prüfung, Leser, Feld `faculties`, Filter, Compose, Vorlage) | Befehl §9 Schritt 1 samt Doku-Tests: 1876 passed; Golden `storage-readability.json` ohne die zwei KW-Regeltermine je Semester (Standard `non-kw`) |
+| 2 | 2b37ce5 Belegt und frei (CT1–CT3, CT16) | `test_ical.py` 29 failed | `services/calendar-sync/tests` 332 passed; Golden-Bodies neu, `date_location` unverändert |
+| 3 | f0b2cb7 Marker, Semester, Namen, Übergang (CT4–CT6) | 18 failed; CT4–CT6 gegen den Code von Schritt 2: 5 failed | 350 passed; mit den Kalendertests des Syncs 373 passed |
+| 4 | e002637 Anmeldeaufgaben (CT7, CT8) | 17 failed; Dienststand-Schema 1 failed | 371 passed; `packages/core/tests/storage` und `test_calendar_confirmation.py` 521 passed |
+| 5 | 3b69082 Erinnerungen (CT9–CT12, CT15) | CT9–CT12 ohne den Code: 14 failed; CT15 ohne Codeänderung grün (B6) | `services/calendar-sync/tests` und `packages/core/tests/net` 1500 passed |
+| 6 | aa125a0 README Kalender | — | Referenzsuche „Vorlesungszeit“, „Semester“ im Abschnitt Kalender passt zu spec §5.5; Doku-Tests 44 passed |
+| 7 | d46e0b7 Radicale-Abnahme (§8) | — | Harness-Test (Seed gegen den Code) 9 passed; Docker siehe unten, im ersten Lauf grün |
+
+### Abnahme
+
+- **Volle Suite** (`.venv/bin` im `PATH`, auf d46e0b7): 5353 passed (919 s).
+- `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde, `generate_locations.py --check` sauber,
+  `uv lock --offline --check` sauber, `git diff --check` sauber; Commits über `.githooks/pre-commit` ohne
+  `--no-verify`.
+- **Docker** (`.local/agents/scratch/calendar-tweaks/docker_acceptance.sh`, Wegwerfklon in `/tmp`, eigener
+  Projektname und Wegwerf-Tags, Sync mit `network_mode: none`) auf d46e0b7: `env-gate` 59 passed, 0 failed (mit T5);
+  `radicale` 56 passed, 0 failed (A–G, H1–H8, T1–T4). T2: Erstbefüllung mit einem Wegwerf-Image von
+  `pkg/calendar-tweaks/start`, dann Übergangsrunde: `items_deleted` 2, `items_created` 2, `tasks_created` 2,
+  `items_updated` 14, `tasks_updated` 3; zweite Runde nur K1 und K3. Container, Volumes, Images und Klone danach
+  entfernt (geprüft).
+- Live-Prüfungen L-CT1–L-CT3: ausstehend (Operator, eigener Liveauftrag); R1, R2, R6 bleiben bis dahin offen.
+
+### Abweichungen und Annahmen
+
+- D360 (provisorisch — Annahme des Root, nachträglich zu bestätigen): Ein `time-point` mit Dauer einer übrigen Art
+  (z. B. `lecture-free`) behält `DTSTART` und `DTEND` und ist frei; §3.1 ließ den Fall offen.
+- Die Fakultätsauswahl erreicht beide Regelschreiber (Uni-Web und PAUL rufen `_plan_rules`) über das neue Feld
+  `Environment.faculties` (Standard aus `env_checks.DEFAULTS`); `cli.py` liest den Wert und reicht ihn weiter.
+- Dienststand `calendar-sync.json`: Aufgaben dürfen jetzt auch einen Schlüssel `general-<sem>` tragen
+  (`packages/core/.../storage/state.py`); ohne das wäre der Dienststand mit Anmeldeaufgaben ungültig.
+- Aufgaben nennen je Vorbehalt eine Zeile `Vorbehalt: …` für jede Quelle (PANDA-Termine tragen keine Vorbehalte,
+  die Bodies der PANDA-Aufgaben bleiben gleich).
+- CT6 nutzt das Fixture `services/calendar-sync/tests/fixtures/before-calendar-tweaks.json`: Bodies, die der Code von
+  88d290a erzeugt (Generator `.local/agents/scratch/calendar-tweaks/make_before_fixture.py`), werden mit einer
+  Saat-Runde in DAV-Mock und Dienststand gelegt.
+- Bestehende Tests angepasst: Kill-Szenario in `test_round.py` mit `lecture-free` statt `semester` (ein Semester ergibt
+  keine Ressource mehr); `test_kw_summer_deadline_2028_stays_nonbinding` wählt `kw`; Hilfsfunktion `vtodo()` in
+  `test_tasks.py` überspringt `VALARM`-Blöcke; Kalenderzustandstest erlaubt `general-<sem>` und lehnt jetzt
+  `timetable-<sem>` ab.
+- Abnahme §8: Das Image vor dem Paket wird aus `--before` (Standard `pkg/calendar-tweaks/start`) gebaut; T5 liest
+  `logs/` über den Dienst `validate-env` (nur das Volume `logs`), nicht über `sync`.
+
+### Review-Runden
+
+Ausstehend (unabhängiges Codereview nach §11).

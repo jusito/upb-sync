@@ -64,13 +64,14 @@ def test_uid_and_name_stable_and_distinct_per_inventory():
 
 
 def test_time_point_with_tzid_and_end_only_after_start():
-    v = vevent(body(time=TimePoint(datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN), datetime(2026, 11, 20, 12, 0, tzinfo=BERLIN))))
+    v = vevent(body(type=EventType.COURSE_EVENT, time=TimePoint(datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN),
+                                                               datetime(2026, 11, 20, 12, 0, tzinfo=BERLIN))))
     assert v["DTSTART;TZID=Europe/Berlin"] == "20261120T100000" and v["DTEND;TZID=Europe/Berlin"] == "20261120T120000"
     v = vevent(body())
     assert v["DTSTART;TZID=Europe/Berlin"] == "20261120T235900" and not any(k.startswith("DTEND") for k in v)
     same = datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN)
-    assert not any(k.startswith("DTEND") for k in vevent(body(time=TimePoint(same, same))))
-    assert "TRANSP" not in v
+    assert not any(k.startswith("DTEND") for k in vevent(body(type=EventType.COURSE_EVENT, time=TimePoint(same, same))))
+    assert v["TRANSP"] == "TRANSPARENT"  # CT1: a point in time is free
 
 
 def test_date_all_day_with_exclusive_end_and_transparent():
@@ -183,16 +184,22 @@ def test_mkcalendar_body_names_vevent_and_the_timezone():
 # CC9 (plan calendar-confirmation §5.2; D311, D312): a deferred event carries STATUS:CANCELLED and the first
 # description line CANCELED; an unmarked event keeps the bytes of the body before the package
 
+# CT16 (plan calendar-tweaks §7): the golden bodies after the package. "date_location" (an all-day event) keeps its
+# digest from before the package (byte-equal, plan §3.3); "plain" and "caveats" gain TRANSP:TRANSPARENT, "tentative"
+# (a phase with a time) becomes an all-day bar with the line `Ab: …`.
 GOLDEN = {
-    "plain": ({}, "93b8516e19a16e478ac0dd237a65c5f78609c4f36c495594b7cd5ad28479d530"),
+    "plain": ({}, "3a338b3dfbc89fb65dc74ea7c7b01174aabecd4929cb874dd73cfd86f398a07f"),
     "tentative": (dict(key="general-WS2026-27", id="rules:WS2026-27:lv-phase-1", source=Source.RULES,
                        subsources=frozenset({Subsource.RULES}), type=EventType.REGISTRATION, binding=False),
-                  "8085083f614f44363c431a9222d8ca3509db56967d4ac78d7d7991e64ca78929"),
+                  "ff90eb488e14886ca68beecc554a20924e2976d6a9ad082c129d3aa713732063"),
     "date_location": (dict(time=Date(date(2026, 10, 12), date(2027, 2, 5)), location="H 1, Raum; 2",
                            activity=3516727, course=72243),
                       "1602d4557503be1dd8b5e5bb6574581ba40d4dd7f2c3826aa83c673cf3e64ea9"),
     "caveats": (dict(key="general-WS2026-27", caveats=frozenset({Caveat.ID_PROVISIONAL}), title="Lange " * 30),
-                "79ff07f49b5d78982607027d9afee5be770140b21a7cf966f2db9cfaa5272906"),
+                "6c5cbd8efdd75282c8c04291e10109a4dc6f58e948a577ed5e3977981c5032d6"),
+    "appointment": (dict(type=EventType.EXAM, time=TimePoint(datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN),
+                                                             datetime(2026, 11, 20, 12, 0, tzinfo=BERLIN))),
+                    "025bdba353800f5283da17237c22c09c7f5c238690b8ae703b4658c88c2eeabc"),
 }
 
 
@@ -225,3 +232,193 @@ def test_marked_item_carries_the_marker_cc9():
     plain = ical.item("course-72243", event(), NAMES, SecretRegister(), NOW)
     marked = ical.item("course-72243", event(), NAMES, SecretRegister(), NOW, marked=True)
     assert marked.name == plain.name and marked.sha256 != plain.sha256 and b"STATUS:CANCELLED\r\n" in marked.body
+
+
+# CT1–CT3 (plan calendar-tweaks §3.1; D340, D343, D344, D350): busy only for an appointment with a duration; deadlines
+# as a point in time; phases as an all-day free bar.
+
+H10 = datetime(2026, 11, 20, 10, 0, tzinfo=BERLIN)
+H12 = datetime(2026, 11, 20, 12, 0, tzinfo=BERLIN)
+APPOINTMENTS = (EventType.COURSE_EVENT, EventType.EXAM, EventType.START, EventType.OTHER)
+DEADLINES = (EventType.SUBMISSION, EventType.OPENS, EventType.CLOSES, EventType.CUTOFF, EventType.GRADING_OPENS,
+             EventType.GRADING_CLOSES)
+PHASES = (EventType.REGISTRATION, EventType.DEREGISTRATION)
+
+
+def transp(payload):
+    found = [l for l in lines(payload) if l.startswith("TRANSP")]
+    assert len(found) == 1, found
+    return found[0].split(":", 1)[1]
+
+
+def dt_keys(payload):
+    return {k: x for k, x in vevent(payload).items() if k.startswith(("DTSTART", "DTEND"))}
+
+
+@pytest.mark.parametrize("type_", APPOINTMENTS)
+def test_appointment_with_a_duration_is_busy_ct1(type_):
+    payload = body(type=type_, time=TimePoint(H10, H12))
+    assert dt_keys(payload) == {"DTSTART;TZID=Europe/Berlin": "20261120T100000",
+                                "DTEND;TZID=Europe/Berlin": "20261120T120000"}
+    assert transp(payload) == "OPAQUE"
+
+
+@pytest.mark.parametrize("type_", APPOINTMENTS)
+@pytest.mark.parametrize("time", [TimePoint(H10), TimePoint(H10, H10)])
+def test_appointment_without_a_duration_is_a_free_point_ct1(type_, time):
+    payload = body(type=type_, time=time)
+    assert dt_keys(payload) == {"DTSTART;TZID=Europe/Berlin": "20261120T100000"}
+    assert transp(payload) == "TRANSPARENT"
+
+
+@pytest.mark.parametrize("type_", APPOINTMENTS + DEADLINES + (EventType.LECTURE_FREE,))
+def test_every_date_is_all_day_and_free_ct1(type_):
+    """An exam only with a date is free as well (D350, F-CT2)."""
+    payload = body(type=type_, time=Date(date(2026, 11, 20), date(2026, 11, 21)))
+    assert dt_keys(payload) == {"DTSTART;VALUE=DATE": "20261120", "DTEND;VALUE=DATE": "20261122"}
+    assert transp(payload) == "TRANSPARENT"
+
+
+def test_transp_after_status_once_per_body_ct1():
+    rule = dict(id="rules:WS2026-27:x", source=Source.RULES, subsources=frozenset({Subsource.RULES}), binding=False)
+    for kw in ({}, rule, dict(type=EventType.EXAM, time=TimePoint(H10, H12))):
+        found = lines(body(**kw))
+        assert found.index([l for l in found if l.startswith("TRANSP")][0]) == found.index("END:VEVENT") - 1
+    found = lines(ical.body("course-72243", event(**rule), NAMES, SecretRegister(), NOW, marked=True))
+    assert found[found.index("END:VEVENT") - 2:found.index("END:VEVENT")] == ["STATUS:CANCELLED", "TRANSP:TRANSPARENT"]
+
+
+@pytest.mark.parametrize("type_", DEADLINES)
+def test_deadline_with_an_end_is_a_point_in_time_ct2(type_):
+    payload = body(type=type_, time=TimePoint(H10, H12))
+    assert dt_keys(payload) == {"DTSTART;TZID=Europe/Berlin": "20261120T100000"}
+    assert transp(payload) == "TRANSPARENT"
+
+
+def phase(type_=EventType.REGISTRATION, **kw):
+    values = dict(key="general-WS2026-27", id="rules:WS2026-27:lv-phase-1", source=Source.RULES,
+                  subsources=frozenset({Subsource.RULES}), type=type_, binding=False, title="LV-Phase 1")
+    values.update(kw)
+    return body(**values)
+
+
+@pytest.mark.parametrize("type_", PHASES)
+def test_phase_with_times_is_an_all_day_bar_with_its_period_ct3(type_):
+    payload = phase(type_, time=TimePoint(datetime(2026, 8, 17, 8, 0, tzinfo=BERLIN),
+                                          datetime(2026, 9, 15, 23, 59, tzinfo=BERLIN)))
+    assert dt_keys(payload) == {"DTSTART;VALUE=DATE": "20260817", "DTEND;VALUE=DATE": "20260916"}
+    assert transp(payload) == "TRANSPARENT"
+    label = "Anmeldung" if type_ is EventType.REGISTRATION else "Abmeldung"
+    assert vevent(payload)["DESCRIPTION"] == (f"Art: {label}\\nZeitraum: 17.08.2026 08:00 – 15.09.2026 23:59\\n"
+                                              "Quelle: Regel (unverbindlich)")
+
+
+def test_phase_without_an_end_is_one_day_from_its_start_ct3():
+    payload = phase(time=TimePoint(datetime(2026, 8, 17, 8, 0, tzinfo=BERLIN)))
+    assert dt_keys(payload) == {"DTSTART;VALUE=DATE": "20260817", "DTEND;VALUE=DATE": "20260818"}
+    assert vevent(payload)["DESCRIPTION"].split("\\n")[:2] == ["Art: Anmeldung", "Ab: 17.08.2026 08:00"]
+
+
+def test_phase_as_a_date_has_no_period_line_ct3():
+    payload = phase(time=Date(date(2026, 10, 22), date(2026, 11, 26)))
+    assert dt_keys(payload) == {"DTSTART;VALUE=DATE": "20261022", "DTEND;VALUE=DATE": "20261127"}
+    assert "Zeitraum" not in vevent(payload)["DESCRIPTION"] and "Ab:" not in vevent(payload)["DESCRIPTION"]
+    one_day = phase(EventType.DEREGISTRATION, time=Date(date(2027, 2, 7), date(2027, 2, 7)))  # T−2
+    assert dt_keys(one_day) == {"DTSTART;VALUE=DATE": "20270207", "DTEND;VALUE=DATE": "20270208"}
+
+
+def test_phase_days_in_berlin_also_on_a_utc_evening_ct3():
+    payload = phase(time=TimePoint(datetime(2026, 10, 31, 23, 30, tzinfo=UTC).astimezone(BERLIN),
+                                   datetime(2026, 12, 31, 23, 30, tzinfo=UTC).astimezone(BERLIN)))
+    assert dt_keys(payload) == {"DTSTART;VALUE=DATE": "20261101", "DTEND;VALUE=DATE": "20270102"}
+    assert "Zeitraum: 01.11.2026 00:30 – 01.01.2027 00:30" in vevent(payload)["DESCRIPTION"]
+
+
+def test_marked_phase_keeps_bar_and_cancels_ct3():
+    payload = ical.body("general-WS2026-27", event(type=EventType.REGISTRATION, binding=False, source=Source.RULES,
+                                                   id="rules:WS2026-27:lv-phase-1",
+                                                   subsources=frozenset({Subsource.RULES}),
+                                                   time=TimePoint(H10, H12 + timedelta(days=3))),
+                        NAMES, SecretRegister(), NOW, marked=True)
+    v = vevent(payload)
+    assert v["STATUS"] == "CANCELLED" and v["DTSTART;VALUE=DATE"] == "20261120" and v["DTEND;VALUE=DATE"] == "20261124"
+    assert v["DESCRIPTION"].startswith("CANCELED\\nArt: Anmeldung\\nZeitraum: 20.11.2026 10:00 – 23.11.2026 12:00")
+
+
+# CT4, CT5 (plan calendar-tweaks §3.1, §3.2; D341): no resource for a semester, two markers for the lecture period;
+# the three possible names of an event
+
+LECTURE = dict(id="uni-web:WS2026-27:lecture-period", source=Source.UNI_WEB, subsources=frozenset({Subsource.UNI_WEB}),
+               type=EventType.LECTURE_PERIOD, title="Vorlesungszeit*", time=Date(date(2026, 10, 12), date(2027, 2, 5)))
+GENERAL = "general-WS2026-27"
+
+
+def items(key=GENERAL, marked=False, **kw):
+    return ical.items(key, event(**kw), NAMES, SecretRegister(), NOW, marked=marked)
+
+
+@pytest.mark.parametrize("time", [Date(date(2026, 10, 1), date(2027, 3, 31)), TimePoint(H10, H12)])
+def test_semester_gives_no_resource_ct4(time):
+    assert items(**{**LECTURE, "id": "uni-web:WS2026-27:semester", "type": EventType.SEMESTER, "time": time}) == []
+
+
+def test_lecture_period_gives_two_all_day_markers_ct4():
+    begin, end = items(**LECTURE)
+    assert begin.name == ical.marker_name(GENERAL, LECTURE["id"], "begin") + ".ics"
+    assert end.name == ical.marker_name(GENERAL, LECTURE["id"], "end") + ".ics"
+    assert begin.key == end.key == GENERAL
+    for found, title, first in ((begin, "Vorlesungsbeginn", "20261012"), (end, "Vorlesungsende", "20270205")):
+        v = vevent(found.body)
+        assert v["UID"] == found.name.removesuffix(".ics") + "@upb-sync"
+        assert v["SUMMARY"] == title and v["CATEGORIES"] == "Allgemein" and "STATUS" not in v
+        assert dt_keys(found.body) == {"DTSTART;VALUE=DATE": first,
+                                       "DTEND;VALUE=DATE": f"{date.fromisoformat(first) + timedelta(days=1):%Y%m%d}"}
+        assert transp(found.body) == "TRANSPARENT" and "VALARM" not in found.body.decode()
+        assert v["DESCRIPTION"] == "Art: Vorlesungszeit\\nZeitraum: 12.10.2026 – 05.02.2027\\nQuelle: Uni-Web"
+        assert found.sha256 == ical.content_sha256(found.body)
+
+
+def test_lecture_period_as_a_time_point_takes_the_days_in_berlin_ct4():
+    begin, end = items(**{**LECTURE, "time": TimePoint(datetime(2026, 10, 11, 23, 30, tzinfo=UTC).astimezone(BERLIN),
+                                                       datetime(2027, 2, 5, 18, 0, tzinfo=BERLIN))})
+    assert dt_keys(begin.body)["DTSTART;VALUE=DATE"] == "20261012" and dt_keys(end.body)["DTSTART;VALUE=DATE"] == "20270205"
+    assert "Zeitraum: 12.10.2026 – 05.02.2027" in vevent(begin.body)["DESCRIPTION"]
+
+
+def test_marked_lecture_period_marks_both_markers_ct4():
+    for found in items(marked=True, **LECTURE):
+        v = vevent(found.body)
+        assert v["STATUS"] == "CANCELLED" and v["DESCRIPTION"].startswith("CANCELED\\nArt: Vorlesungszeit\\n")
+
+
+def test_other_events_give_one_item_or_none_ct4():
+    (one,) = items("course-72243")
+    assert one == ical.item("course-72243", event(), NAMES, SecretRegister(), NOW)
+    assert items(time=Unknown("irgendwann")) is None and items(**{**LECTURE, "time": Unknown("x")}) is None
+    assert items(title="x" * (70 * 1024)) is None
+
+
+def test_marker_name_hash_and_names_of_an_event_ct5():
+    digest = hashlib.sha256(f"upb-sync-calendar-v1\0{GENERAL}\0{LECTURE['id']}\0begin".encode()).hexdigest()[:32]
+    assert ical.marker_name(GENERAL, LECTURE["id"], "begin") == digest
+    assert ical.event_names(GENERAL, LECTURE["id"]) == {
+        ical.item_name(GENERAL, LECTURE["id"]) + ".ics", ical.marker_name(GENERAL, LECTURE["id"], "begin") + ".ics",
+        ical.marker_name(GENERAL, LECTURE["id"], "end") + ".ics"}
+
+
+@pytest.mark.parametrize("key, event_id", [
+    (GENERAL, "uni-web:WS2026-27:lecture-period"), (GENERAL, "uni-web:WS2026-27:semester"),
+    ("general-SS2027", "uni-web:SS2027:lecture-period"), ("course-72243", "panda:event:1"),
+    (GENERAL, "rules:WS2026-27:lv-phase-1"), ("timetable-WS2026-27", "paul:session:abc")])
+def test_three_names_always_differ_ct5(key, event_id):
+    assert len(ical.event_names(key, event_id)) == 3
+
+
+def test_no_vevent_ever_carries_a_reminder_ct9():
+    """CT9 (D345): reminders only in tasks; no VALARM in any body of CT1–CT4."""
+    for type_ in EventType:
+        for time in (TimePoint(H10), TimePoint(H10, H12), Date(date(2026, 11, 20), date(2026, 11, 22))):
+            kw = dict(type=type_, time=time)
+            for marked in (False, True):
+                found = ical.items(GENERAL, event(**kw), NAMES, SecretRegister(), NOW, marked=marked) or []
+                assert all(b"VALARM" not in i.body for i in found), (type_, time)

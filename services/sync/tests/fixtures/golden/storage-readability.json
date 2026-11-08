@@ -1030,48 +1030,6 @@
        "rules"
       ],
       "time.kind": "date",
-      "type": "deregistration"
-     },
-     {
-      "attribution": "open",
-      "keys": [
-       "attribution",
-       "binding",
-       "fetched",
-       "id",
-       "scope",
-       "source",
-       "subsources",
-       "time",
-       "title",
-       "type"
-      ],
-      "source": "rules",
-      "subsources": [
-       "rules"
-      ],
-      "time.kind": "date",
-      "type": "registration"
-     },
-     {
-      "attribution": "open",
-      "keys": [
-       "attribution",
-       "binding",
-       "fetched",
-       "id",
-       "scope",
-       "source",
-       "subsources",
-       "time",
-       "title",
-       "type"
-      ],
-      "source": "rules",
-      "subsources": [
-       "rules"
-      ],
-      "time.kind": "date",
       "type": "registration"
      },
      {
@@ -1469,48 +1427,6 @@
       ],
       "time.kind": "date",
       "type": "deregistration"
-     },
-     {
-      "attribution": "open",
-      "keys": [
-       "attribution",
-       "binding",
-       "fetched",
-       "id",
-       "scope",
-       "source",
-       "subsources",
-       "time",
-       "title",
-       "type"
-      ],
-      "source": "rules",
-      "subsources": [
-       "rules"
-      ],
-      "time.kind": "date",
-      "type": "deregistration"
-     },
-     {
-      "attribution": "open",
-      "keys": [
-       "attribution",
-       "binding",
-       "fetched",
-       "id",
-       "scope",
-       "source",
-       "subsources",
-       "time",
-       "title",
-       "type"
-      ],
-      "source": "rules",
-      "subsources": [
-       "rules"
-      ],
-      "time.kind": "time-point",
-      "type": "registration"
      },
      {
       "attribution": "open",

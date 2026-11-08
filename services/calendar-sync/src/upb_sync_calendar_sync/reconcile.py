@@ -64,11 +64,11 @@ class Plan:
     status: str = COMPLETE
 
 
-def tombstone_names(tombstones: dict, stores: dict[str, set[str]], name) -> set[str]:
-    """D1, D5: the names `name(key, id)` of every tombstone whose store is present and valid (`stores`: key → IDs)
-    and no longer holds the ID."""
-    return {name(key, event_id) for key, removed in tombstones.items() if key in stores
-            for event_id in removed if event_id not in stores[key]}
+def tombstone_names(tombstones: dict, stores: dict[str, set[str]], names) -> set[str]:
+    """D1, D5: the names `names(key, id)` (a set: every possible name of the event, plan calendar-tweaks §3.3) of
+    every tombstone whose store is present and valid (`stores`: key → IDs) and no longer holds the ID."""
+    return {name for key, removed in tombstones.items() if key in stores
+            for event_id in removed if event_id not in stores[key] for name in names(key, event_id)}
 
 
 def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[str, dict], *,

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Throwaway Docker acceptance of plan calendar-sync (step 1 gate §3a and the Radicale acceptance §16, extended by
-plan calendar-confirmation §10: task list, markers, tombstones, ticks of the user).
+plan calendar-confirmation §10: task list, markers, tombstones, ticks of the user; and by plan calendar-tweaks §8:
+busy and free, phases, lecture-period markers, registration tasks, reminders, SYNC_FACULTIES).
 
 Usage (from any directory, never inside the operator's checkout as working directory of Compose):
 
     python3 -I services/calendar-sync/acceptance/acceptance.py env-gate  [--repo .] [--commit HEAD]
-    python3 -I services/calendar-sync/acceptance/acceptance.py radicale  [--repo .] [--commit HEAD]
+    python3 -I services/calendar-sync/acceptance/acceptance.py radicale  [--repo .] [--commit HEAD] [--before REV]
+
+`--before` names the build before calendar-tweaks (default `pkg/calendar-tweaks/start`); the Radicale mode fills
+the calendar with it first (T2).
 
 Each run clones the commit with `git clone --no-hardlinks` into a fresh /tmp directory, uses its own Compose
 project name, throwaway image tags and volumes, and removes all of them at the end (also on failure). Inputs are
@@ -23,7 +27,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # Raw synthetic values, one special character per case (plan §3a gate item 1). The expected bytes are the raw
 # value: the former loader load_operator_env decoded `encode(raw)` to exactly `raw` for each case (oracle, checked
@@ -207,12 +213,45 @@ def env_gate(repo: Path, commit: str) -> int:
                                   f"{len(started)} started"))
             results.append(report(f"item 7 {label}: value not in output", hits == 0, f"{hits} hits"))
             p.compose("down", "-v", "--timeout", "5")
+        results += faculties_gate(p)
         failed = results.count(False)
         print(f"env-gate: {len(results) - failed} passed, {failed} failed", flush=True)
         return 0 if failed == 0 else 1
     finally:
         if p is not None:
             p.cleanup()
+
+
+def faculties_gate(p: Project) -> list[bool]:
+    """Plan calendar-tweaks §8 T5: validate-env checks SYNC_FACULTIES without printing it; only sync and validate-env
+    receive it."""
+    results = []
+    p.write_env(base_env())
+    p.compose("up", "-d", "initialize-storage")  # logs/ for the console file of validate-env
+    scan = "import os, sys\nprint(sum(open(os.path.join(d, n), 'rb').read().count(sys.argv[1].encode()) " \
+           "for d, _, ns in os.walk('/srv/upb-sync/logs') for n in ns))\n"
+    for value, ok in (("wiwi", False), ("kw,non-kw", True)):
+        p.write_env(base_env(SYNC_FACULTIES=value))
+        run = p.compose("run", "--rm", "--no-deps", "validate-env")
+        output = run.stdout + run.stderr
+        if ok:
+            results.append(report(f"T5 SYNC_FACULTIES {value}: validate-env exit 0", run.returncode == 0,
+                                  f"exit {run.returncode}"))
+            continue
+        logged = p.compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "validate-env", "-c", scan, value)
+        hits = output.count(value) + int((logged.stdout.strip().splitlines() or ["-1"])[-1])
+        results.append(report("T5 invalid SYNC_FACULTIES: validate-env exit not 0", run.returncode != 0,
+                              f"exit {run.returncode}"))
+        results.append(report("T5 invalid SYNC_FACULTIES: line names SYNC_FACULTIES",
+                              "[validate-env] ERROR SYNC_FACULTIES:" in output))
+        results.append(report("T5 invalid SYNC_FACULTIES: value neither in output nor in logs/", hits == 0,
+                              f"{hits} hits"))
+    config = p.compose("config", "--format", "json")
+    model = json.loads(config.stdout) if config.returncode == 0 else {}
+    receivers = sorted(s for s, d in model.get("services", {}).items() if "SYNC_FACULTIES" in (d.get("environment") or {}))
+    results.append(report("T5 SYNC_FACULTIES only in sync and validate-env", receivers == ["sync", "validate-env"]))
+    p.compose("down", "-v", "--timeout", "5")
+    return results
 
 
 def container_states(p: Project) -> dict:
@@ -230,10 +269,11 @@ def main() -> int:
     parser.add_argument("command", choices=("env-gate", "radicale"))
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--commit", default="HEAD")
+    parser.add_argument("--before", default="pkg/calendar-tweaks/start")
     a = parser.parse_args()
     if a.command == "env-gate":
         return env_gate(a.repo.resolve(), a.commit)
-    return radicale(a.repo.resolve(), a.commit)
+    return radicale(a.repo.resolve(), a.commit, a.before)
 
 
 
@@ -299,13 +339,25 @@ SCAN = (
 
 
 KEY = "course-72243"
+GENERAL, TIMETABLE = "general-WS2026-27", "timetable-WS2026-27"
 ASSIGN, QUIZ, ASSIGN2 = 3516727, 3516728, 3516729  # plan calendar-confirmation §10 item 1 (and one more assignment)
+BERLIN = ZoneInfo("Europe/Berlin")
+# Plan calendar-tweaks §8 item 1: one registration with a time that began two days ago and ends in ten days, one as
+# a date that begins in five days; fixed once per run, so every stage seeds the same store.
+ANCHOR = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+PHASE_TIMED = ("rules:WS2026-27:lv-phase-2", ANCHOR - timedelta(days=2), ANCHOR + timedelta(days=10))
+PHASE_DATE = ("rules:WS2026-27:pruefung-phase-2", (ANCHOR + timedelta(days=5)).astimezone(BERLIN).date(),
+              (ANCHOR + timedelta(days=20)).astimezone(BERLIN).date())
+DEREGISTRATION = "rules:WS2026-27:lv-abmeldung"
+SEMESTER, LECTURE = "uni-web:WS2026-27:semester", "uni-web:WS2026-27:lecture-period"
+SESSION = "paul:session:acceptance"
 
 
 def seed_payload(*, drop=(), deferred=(), tombstones=None, retired=None, submitted=None, quiz_closes="14",
-                 title="Übung 1, Abgabe", general=True, runs_exit=0) -> dict:
+                 title="Übung 1, Abgabe", general=True, runs_exit=0, rule_drop=(), rule_tombstones=()) -> dict:
     """The synthetic store of every stage: `drop` removes course events by number, `deferred` defers
-    `event:course-72243:panda:event:<n>`, `tombstones` maps an event number to (type, activity)."""
+    `event:course-72243:panda:event:<n>`, `tombstones` maps an event number to (type, activity); `rule_drop` removes
+    rule events of the general store by ID, `rule_tombstones` gives them a tombstone."""
     fetched = "2026-11-01T00:00:00Z"
 
     def event(n, title, time, **extra):
@@ -345,11 +397,36 @@ def seed_payload(*, drop=(), deferred=(), tombstones=None, retired=None, submitt
         event(13, "Test 1 schließt", at(f"2030-01-{quiz_closes}T18:00:00+01:00"), type="closes", **act(QUIZ, "quiz")),
         event(14, "Blatt 2 öffnet", at("2026-11-02T08:00:00+01:00"), type="opens", **act(ASSIGN2, "assign")),
         event(15, "Blatt 2 fällig", at("2026-11-27T12:00:00+01:00"), **act(ASSIGN2, "assign")),
+        # plan calendar-tweaks §8 item 1: a submission with an end (a point in time) and an exam with a duration
+        event(16, "Blatt 3 Abgabe", {"kind": "time-point", "start": "2026-12-04T10:00:00+01:00",
+                                     "end": "2026-12-04T12:00:00+01:00"}),
+        event(17, "Klausur", {"kind": "time-point", "start": "2027-02-10T09:00:00+01:00",
+                              "end": "2027-02-10T11:00:00+01:00"}, type="exam"),
     ]
     course = [e for e in course if int(e["id"].rsplit(":", 1)[1]) not in drop]
-    lectures = [{"id": "uni-web:WS2026-27:lecture-period", "source": "uni-web", "subsources": ["uni-web"],
-                 "type": "lecture-period", "title": "Vorlesungszeit", "binding": True, "attribution": "safe",
-                 "fetched": fetched, "time": {"kind": "date", "start": "2026-10-12", "end": "2027-02-05"}}]
+
+    def web(event_id, type_, title, start, end):
+        return {"id": event_id, "source": "uni-web", "subsources": ["uni-web"], "type": type_, "title": title,
+                "binding": True, "attribution": "safe", "fetched": fetched,
+                "time": {"kind": "date", "start": start, "end": end}}
+
+    def rule(event_id, type_, title, time):
+        return {"id": event_id, "source": "rules", "subsources": ["rules"], "type": type_, "title": title,
+                "binding": False, "attribution": "open", "fetched": fetched, "time": time, "scope": "general"}
+
+    lectures = [web(SEMESTER, "semester", "Wintersemester", "2026-10-01", "2027-03-31"),
+                web(LECTURE, "lecture-period", "Vorlesungszeit", "2026-10-12", "2027-02-05"),
+                rule(PHASE_TIMED[0], "registration", "LV-Anmeldung, Phase 2",
+                     {"kind": "time-point", "start": PHASE_TIMED[1].astimezone(BERLIN).isoformat(),
+                      "end": PHASE_TIMED[2].astimezone(BERLIN).isoformat()}),
+                rule(PHASE_DATE[0], "registration", "Prüfungsanmeldung, Phase 2",
+                     {"kind": "date", "start": PHASE_DATE[1].isoformat(), "end": PHASE_DATE[2].isoformat()}),
+                rule(DEREGISTRATION, "deregistration", "LV-Abmeldung",
+                     {"kind": "date", "start": "2026-12-31", "end": "2026-12-31"})]
+    lectures = [e for e in lectures if e["id"] not in rule_drop]
+    session = {"id": SESSION, "source": "paul", "subsources": ["paul-ics"], "type": "course-event",
+               "title": "Vorlesung PAUL", "binding": True, "attribution": "safe", "fetched": fetched,
+               "time": {"kind": "time-point", "start": "2026-11-24T14:00:00+01:00", "end": "2026-11-24T15:30:00+01:00"}}
     state = {"version": 2, "runs": [{"time": "2026-11-05T08:00:00Z", "exit_code": runs_exit, "scope": "full"}],
              "manifest": manifest}
     if deferred:
@@ -359,13 +436,38 @@ def seed_payload(*, drop=(), deferred=(), tombstones=None, retired=None, submitt
         state["retired_stores"] = {k: "2026-11-05T08:00:00Z" for k in retired}
     removed = {KEY: {f"panda:event:{n}": {"at": "2026-11-05T08:00:00Z", "activity": a, "type": t}
                      for n, (t, a) in (tombstones or {}).items()}} if tombstones else {}
+    if rule_tombstones:
+        removed[GENERAL] = {i: {"at": "2026-11-05T08:00:00Z", "activity": None, "type": "registration"}
+                            for i in rule_tombstones}
     return {"state.json": state, f"events/{KEY}.json": {"version": 2, "events": course},
-            "events/general-WS2026-27.json": {"version": 2, "events": lectures} if general else None,
-            "event-tombstones.json": {"version": 1, "removed": removed} if tombstones else None}
+            f"events/{GENERAL}.json": {"version": 2, "events": lectures} if general else None,
+            f"events/{TIMETABLE}.json": {"version": 2, "events": [session]},
+            "event-tombstones.json": {"version": 1, "removed": removed} if removed else None}
 
 
-EXPECTED_ITEMS = 12  # 13 events, one without a point in time
-EXPECTED_TASKS = 3  # two assignments and one test (plan calendar-confirmation §10 item 2)
+# 14 course events, one without a point in time; in the general store no semester entry, two markers, two
+# registration and one deregistration bar (plan calendar-tweaks §3.1); one timetable session
+EXPECTED_ITEMS = 13 + 5 + 1
+EXPECTED_TASKS = 3 + 2  # two assignments and one test (calendar-confirmation §10 item 2), two registrations (D348)
+
+
+def marker(part: str) -> str:
+    return hashlib.sha256(f"upb-sync-calendar-v1\0{GENERAL}\0{LECTURE}\0{part}".encode()).hexdigest()[:32] + ".ics"
+
+
+def utc(dt: datetime) -> str:
+    return f"{dt.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+
+
+def expected_reminders() -> dict:
+    """Plan calendar-tweaks §6.1 for the two registration tasks: the timed one began in the past (only the halfway
+    point), the date one begins in the future (start and halfway, 08:00 Europe/Berlin)."""
+    timed_start, timed_due = PHASE_TIMED[1], PHASE_TIMED[2]
+    date_start, date_due = (datetime.combine(d, datetime.min.time(), BERLIN).replace(hour=8).astimezone(UTC)
+                            for d in PHASE_DATE[1:])
+    half = lambda s, f: (s + (f - s) / 2).replace(second=0, microsecond=0)
+    return {PHASE_TIMED[0]: [utc(half(timed_start, timed_due))],
+            PHASE_DATE[0]: [utc(date_start), utc(half(date_start, date_due))]}
 
 
 def resource(key: str, event_id: str) -> str:
@@ -419,21 +521,34 @@ def build_radicale(p: Project, user: str, secret: str) -> str:
     return tag
 
 
-def build_trusting(p: Project) -> str:
+def build_trusting(p: Project, base: str = "calendar-sync") -> str:
     """The calendar-sync image plus the throwaway CA in its trust store (certifi, which httpx uses); never released."""
-    context = p.dir / "trusting"
+    context = p.dir / f"{base}-trusting"
     context.mkdir()
     shutil.copy(p.dir / "certs" / "ca.pem", context / "ca.pem")
     (context / "Dockerfile").write_text(
-        f"FROM {p.image('calendar-sync')}\nUSER root\nCOPY ca.pem /tmp/acceptance-ca.pem\n"
+        f"FROM {p.image(base)}\nUSER root\nCOPY ca.pem /tmp/acceptance-ca.pem\n"
         "RUN cat /tmp/acceptance-ca.pem >> \"$(/opt/venv/bin/python -c 'import certifi; print(certifi.where())')\" "
         "&& rm /tmp/acceptance-ca.pem\nUSER upb-sync\n")
-    tag = p.image("calendar-sync-trusting")
+    tag = p.image(f"{base}-trusting")
     subprocess.run(["docker", "build", "-q", "-t", tag, str(context)], check=True, capture_output=True)
     return tag
 
 
-def radicale(repo: Path, commit: str) -> int:
+def build_before(p: Project, repo: Path, before: str) -> str:
+    """The calendar-sync image of the build before calendar-tweaks (T2), from its own clone, throwaway tag."""
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", before + "^{commit}"], check=True, capture_output=True,
+                         text=True).stdout.strip()
+    clone = p.dir / "before"
+    subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "checkout", "-q", "--detach", sha], check=True)
+    tag = p.image("calendar-sync-before")
+    subprocess.run(["docker", "build", "-q", "--target", "runtime", "-t", tag, "-f",
+                    str(clone / "services/calendar-sync/Dockerfile"), str(clone)], check=True, capture_output=True)
+    return tag
+
+
+def radicale(repo: Path, commit: str, before: str = "pkg/calendar-tweaks/start") -> int:
     p = None
     extra_images = []
     try:
@@ -480,6 +595,8 @@ def radicale(repo: Path, commit: str) -> int:
         make_certificates(p.dir / "certs")
         extra_images += [build_radicale(p, user, raw_secret), build_trusting(p)]
         results.append(report(f"build throwaway Radicale {RADICALE_VERSION} (HTTPS only) and trusting image", True))
+        extra_images += [build_before(p, repo, before), build_trusting(p, "calendar-sync-before")]
+        results.append(report("build throwaway image of the build before calendar-tweaks and its trusting image", True))
 
         # A: docker compose config --quiet
         quiet = p.compose("config", "--quiet")
@@ -552,12 +669,6 @@ def radicale(repo: Path, commit: str) -> int:
         results.append(report("E untrusted certificate: net_error, no calendar written", found and user not in listing))
         p.compose("rm", "-f", "-s", "calendar-sync")
 
-        # F: with the CA in the acceptance image: calendar and task list created, items visible, foreign deleted
-        override(calendar_image=p.image("calendar-sync-trusting"), with_radicale=True)
-        p.compose("up", "-d", "--no-deps", "calendar-sync")
-        done = wait_logs(reader, lambda lines: any(z.get("step") == "reconcile_end" and "comparison" in z for z in lines),
-                         newest_only=True)
-        lines = newest(reader())
         home = f"/var/lib/radicale/collections/collection-root/{user}"
         collection, task_list = f"{home}/upb-sync", f"{home}/upb-sync-tasks"
 
@@ -565,15 +676,48 @@ def radicale(repo: Path, commit: str) -> int:
             out = p.compose("exec", "-T", "radicale", "python", "-c", DUMP, path)
             return json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else {}
 
+        def round_end(lines):
+            return any(z.get("step") == "reconcile_end" and "comparison" in z for z in lines)
+
+        def metric(lines, name):
+            return [z.get("value") for z in lines if z.get("metric") == name]
+
+        # T2 (plan calendar-tweaks §8 item 3): the build before the package fills the calendar first (semester entry,
+        # bar of the lecture period, no registration tasks); with the CA in its acceptance image
+        override(calendar_image=p.image("calendar-sync-before-trusting"), with_radicale=True)
+        p.compose("up", "-d", "--no-deps", "calendar-sync")
+        done = wait_logs(reader, round_end, newest_only=True)
+        lines = newest(reader())
+        old = dump(collection)
+        results.append(report("T2 build before: calendar_created, tasks_created, reconcile_end complete", done and all(
+            any(z.get("step") == step for z in lines) for step in ("calendar_created", "tasks_created")) and any(
+            z.get("step") == "reconcile_end" and z.get("comparison") == "complete" for z in lines)))
+        results.append(report("T2 build before: semester entry and bar of the lecture period present",
+                              {resource(GENERAL, SEMESTER), resource(GENERAL, LECTURE)} <= set(old)
+                              and not {marker("begin"), marker("end")} & set(old), f"{len(old)} resources"))
+        p.compose("rm", "-f", "-s", "calendar-sync")
+        time.sleep(1.5)  # a new log file per start
+
+        # F: the new build with the CA in the acceptance image takes the calendar over: the transition round (T2)
+        override(calendar_image=p.image("calendar-sync-trusting"), with_radicale=True)
+        p.compose("up", "-d", "--no-deps", "calendar-sync")
+        done = wait_logs(reader, round_end, newest_only=True)
+        lines = newest(reader())
         items = dump(collection)
         props = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {collection}/.Radicale.props").stdout
         task_props = p.compose("exec", "-T", "radicale", "sh", "-c", f"cat {task_list}/.Radicale.props").stdout
         summaries = unfold("".join(items.values()))
         first = dict(items)
-        results.append(report("F calendar_created, tasks_created and reconcile_end complete", done and all(any(
-            z.get("step") == step for z in lines) for step in ("calendar_created", "tasks_created")) and any(
+        results.append(report("F calendar_adopted, tasks_adopted and reconcile_end complete", done and all(any(
+            z.get("step") == step for z in lines) for step in ("calendar_adopted", "tasks_adopted")) and any(
             z.get("step") == "reconcile_end" and z.get("comparison") == "complete" for z in lines)))
-        results.append(report("F every event with a point in time is one resource", len(items) == EXPECTED_ITEMS,
+        results.append(report("T2 semester entry and bar deleted, two markers and two registration tasks created",
+                              not {resource(GENERAL, SEMESTER), resource(GENERAL, LECTURE)} & set(items)
+                              and {marker("begin"), marker("end")} <= set(items) and metric(lines, "items_deleted") == [2]
+                              and metric(lines, "items_created") == [2] and metric(lines, "tasks_created") == [2],
+                              f"items updated {metric(lines, 'items_updated')}, tasks updated "
+                              f"{metric(lines, 'tasks_updated')}"))
+        results.append(report("F every event gives its resources", len(items) == EXPECTED_ITEMS,
                               f"{len(items)} of {EXPECTED_ITEMS}"))
         results.append(report("F calendar is a VEVENT calendar named UPB Sync",
                               '"UPB Sync"' in props and "VEVENT" in props))
@@ -588,14 +732,60 @@ def radicale(repo: Path, commit: str) -> int:
         tasks = dump(task_list)
         texts = {n: unfold(t) for n, t in tasks.items()}
         a, q, a2 = (texts.get(task_resource(KEY, c), "") for c in (ASSIGN, QUIZ, ASSIGN2))
-        results.append(report("F exactly the tasks of the two assignments and the test", len(tasks) == EXPECTED_TASKS
-                              and all((a, q, a2)), f"{len(tasks)} of {EXPECTED_TASKS}"))
+        timed, dated = (texts.get(task_resource(GENERAL, i), "") for i in (PHASE_TIMED[0], PHASE_DATE[0]))
+        results.append(report("F exactly the tasks of the two assignments, the test and the two registrations",
+                              len(tasks) == EXPECTED_TASKS and all((a, q, a2, timed, dated)),
+                              f"{len(tasks)} of {EXPECTED_TASKS}"))
         results.append(report("F DTSTART and DUE with TZID, start line Ab: in the description",
                               "DTSTART;TZID=Europe/Berlin:20261102T080000" in a2
                               and "DUE;TZID=Europe/Berlin:20261127T120000" in a2 and "DESCRIPTION:Ab: 02.11.2026 08:00" in a2))
         results.append(report("H7 option B: prefix before the start, none after it",
                               "SUMMARY:[ab 07.01.] Krypto Grundlagen: Test 1" in q
                               and "SUMMARY:Krypto Grundlagen: Blatt 1" in a))
+        # T1 (plan calendar-tweaks §8 item 2): busy only for appointments with a duration
+        texts_items = {n: unfold(x) for n, x in items.items()}
+        busy = sorted(n for n, x in texts_items.items() if "TRANSP:OPAQUE" in x)
+        appointments = sorted([resource(KEY, "panda:event:2"), resource(KEY, "panda:event:17"), resource(TIMETABLE, SESSION)])
+        results.append(report("T1 session, lecture and exam with a duration OPAQUE with DTEND, all others TRANSPARENT",
+                              busy == appointments and all("\nDTEND;TZID=Europe/Berlin:" in texts_items[n] for n in busy)
+                              and all(x.count("\nTRANSP:") == 1 for x in texts_items.values()),
+                              f"{len(busy)} busy of {len(items)}"))
+        submission = texts_items.get(resource(KEY, "panda:event:16"), "")
+        results.append(report("T1 submission with an end: DTSTART only, TRANSPARENT",
+                              "DTSTART;TZID=Europe/Berlin:20261204T100000" in submission and "\nDTEND" not in submission
+                              and "TRANSP:TRANSPARENT" in submission))
+        bars = [texts_items.get(resource(GENERAL, i), "") for i in (PHASE_TIMED[0], PHASE_DATE[0], DEREGISTRATION)]
+        results.append(report("T1 phases all-day VALUE=DATE and TRANSPARENT, the timed one with Zeitraum",
+                              all("DTSTART;VALUE=DATE:" in x and "DTEND;VALUE=DATE:" in x and "TRANSP:TRANSPARENT" in x
+                                  for x in bars) and "\\nZeitraum: " in bars[0]))
+        markers = [texts_items.get(marker(part), "") for part in ("begin", "end")]
+        results.append(report("T1 no semester resource, exactly two markers",
+                              resource(GENERAL, SEMESTER) not in items and "SUMMARY:Vorlesungsbeginn" in markers[0]
+                              and "SUMMARY:Vorlesungsende" in markers[1]
+                              and sum("Art: Vorlesungszeit" in x for x in texts_items.values()) == 2))
+        # T3 (item 4): one task per registration, none for the deregistration
+        results.append(report("T3 registration tasks: DUE, DTSTART, Art: Anmeldung, none for the deregistration",
+                              f"DUE;TZID=Europe/Berlin:{PHASE_TIMED[2].astimezone(BERLIN):%Y%m%dT%H%M%S}" in timed
+                              and f"DTSTART;TZID=Europe/Berlin:{PHASE_TIMED[1].astimezone(BERLIN):%Y%m%dT%H%M%S}" in timed
+                              and f"DUE;VALUE=DATE:{PHASE_DATE[2]:%Y%m%d}" in dated
+                              and f"DTSTART;VALUE=DATE:{PHASE_DATE[1]:%Y%m%d}" in dated
+                              and all("Art: Anmeldung" in x for x in (timed, dated))
+                              and task_resource(GENERAL, DEREGISTRATION) not in tasks))
+        # T4 (item 5): reminders only in open tasks, absolute UTC, DISPLAY only, none in the past
+        reminders = {i: [line.split(":", 1)[1] for line in x.split("\n") if line.startswith("TRIGGER")]
+                     for i, x in ((PHASE_TIMED[0], timed), (PHASE_DATE[0], dated))}
+        results.append(report("T4 registration begun in the past: only the halfway reminder; begins later: start and "
+                              "halfway", reminders == expected_reminders(),
+                              f"{len(reminders[PHASE_TIMED[0]])} and {len(reminders[PHASE_DATE[0]])} reminders"))
+        alarm_lines = [line for x in texts.values() for line in x.split("\n")
+                       if line.startswith(("TRIGGER", "ACTION", "REPEAT", "DURATION", "ATTACH"))]
+        results.append(report("T4 every reminder TRIGGER;VALUE=DATE-TIME:…Z with ACTION:DISPLAY only",
+                              bool(alarm_lines) and all(line == "ACTION:DISPLAY" or (
+                                  line.startswith("TRIGGER;VALUE=DATE-TIME:") and line.endswith("Z")
+                                  and len(line) == len("TRIGGER;VALUE=DATE-TIME:20261108T120000Z"))
+                                  for line in alarm_lines), f"{len(alarm_lines)} lines"))
+        results.append(report("T4 no VALARM in a calendar resource",
+                              not any("VALARM" in x for x in texts_items.values())))
         etags = p.compose("exec", "-T", "calendar-sync", "python", "-c",
                           "import json; d = json.load(open('/srv/upb-sync/state/calendar-sync.json')); "
                           "print(len(d['items']), sum(e['etag'] is None for e in d['items'].values()), d['version'],"
@@ -603,6 +793,14 @@ def radicale(repo: Path, commit: str) -> int:
         results.append(report("F service state version 2 remembers every item and task",
                               etags[:1] == [str(EXPECTED_ITEMS)] and etags[2:] == ["2", str(EXPECTED_TASKS)],
                               f"{' '.join(etags)}"))
+        # T2, T4: the second round after the transition, without a change, writes nothing
+        time.sleep(1.5)  # a new log file per start
+        p.compose("restart", "calendar-sync")
+        wait_logs(reader, round_end, newest_only=True)
+        rules_seen = [z["rule"] for z in newest(reader()) if "rule" in z]
+        results.append(report("T2/T4 second round without change: K1 and K3 per collection only",
+                              sorted(set(rules_seen)) == ["K1", "K3"] and rules_seen.count("K3") == 2,
+                              f"rules {sorted(set(rules_seen))}, {rules_seen.count('K3')} K3"))
         foreign = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//acceptance//EN\r\nBEGIN:VEVENT\r\nUID:foreign@acceptance\r\n"
                    "DTSTAMP:20261105T100000Z\r\nDTSTART:20261201T100000Z\r\nSUMMARY:Fremd\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         put = ("import base64, ssl, sys, urllib.request\n"
@@ -638,7 +836,15 @@ def radicale(repo: Path, commit: str) -> int:
             return newest(reader())
 
         e = {n: resource(KEY, f"panda:event:{n}") for n in (1, 2, 3, 4, 6, 11, 12, 15)}
-        lecture = resource("general-WS2026-27", "uni-web:WS2026-27:lecture-period")
+        lecture = marker("begin")  # the lecture period is two markers (plan calendar-tweaks §3.2)
+
+        # T3 (plan calendar-tweaks §8 item 4): the tombstone of the rule ID deletes its task and its bar
+        stage("T3", rule_drop=[PHASE_TIMED[0]], rule_tombstones=[PHASE_TIMED[0]])
+        now, tasks = dump(collection), dump(task_list)
+        results.append(report("T3 tombstone of the rule ID: task and bar deleted, the other registration stays",
+                              resource(GENERAL, PHASE_TIMED[0]) not in now
+                              and task_resource(GENERAL, PHASE_TIMED[0]) not in tasks
+                              and task_resource(GENERAL, PHASE_DATE[0]) in tasks and resource(GENERAL, PHASE_DATE[0]) in now))
 
         # H1 marker: deferred event 2, every run ended with exit 1
         stage("H1", deferred=[2])

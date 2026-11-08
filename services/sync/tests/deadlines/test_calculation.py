@@ -55,3 +55,13 @@ def test_kw_summer_deadline_last_wednesday_instead_of_fixed_tag(year,tag):
     assert r.finish==date(year,6,tag)
     assert r.finish.weekday()==2 and (r.finish.replace(day=30)-r.finish).days<7
     assert r.time_start is None and r.time_end is None
+
+
+def test_faculties_from_the_field_or_the_scope_ct13():
+    """CT13 (plan calendar-tweaks §5.1; D342, D351): `faculties` of the rule, else kw for faculty-kw, non-kw otherwise."""
+    e=results(exams=(('L.999.00001:Klausur',date(2027,2,9)),))
+    assert {k:x.faculties for k,x in e.items()}=={
+        'lv-phase-1':frozenset({'non-kw','kw'}),'lv-phase-2':frozenset({'non-kw','kw'}),
+        'lv-abmeldung':frozenset({'non-kw'}),'lv-abmeldung-kw':frozenset({'kw'}),
+        'pruefung-phase-1':frozenset({'non-kw'}),'pruefung-phase-1-kw':frozenset({'kw'}),
+        'pruefung-phase-2':frozenset({'non-kw'}),'pruefung-abmeldung':frozenset({'non-kw'})}

@@ -841,3 +841,311 @@ def test_replaced_due_event_whose_successor_turns_unknown_keeps_the_task_and_the
     result = calendar.round(w.snapshot())
     assert result.metrics["tasks_deleted"] == 0 and task() in w.mock.names(TASKS)
     assert b"STATUS:COMPLETED" in w.mock.names(TASKS)[task()][1]  # the tick of the user stays
+
+
+# CT4, CT5 (plan calendar-tweaks §3.2, §3.3; D341): markers, no semester, names per event and D1/D3 per name
+
+GENERAL = "general-WS2026-27"
+LECTURE_ID, SEMESTER_ID = "uni-web:WS2026-27:lecture-period", "uni-web:WS2026-27:semester"
+
+
+def uni_web(event_id, type_, start, end):
+    return {"id": event_id, "source": "uni-web", "subsources": ["uni-web"], "type": type_, "title": "Zeit",
+            "time": {"kind": "date", "start": start, "end": end}, "binding": True, "attribution": "open",
+            "fetched": "2026-11-01T00:00:00Z"}
+
+
+def lecture(kind="date"):
+    event = uni_web(LECTURE_ID, "lecture-period", "2026-10-12", "2027-02-05")
+    if kind == "unknown":
+        event["time"] = {"kind": "unknown", "raw_text": "irgendwann"}
+    return event
+
+
+def marker(part):
+    return ical.marker_name(GENERAL, LECTURE_ID, part) + ".ics"
+
+
+def test_semester_no_resource_lecture_period_two_markers_ct4(world):
+    world.set_inventory(GENERAL, [uni_web(SEMESTER_ID, "semester", "2026-10-01", "2027-03-31"), lecture()])
+    result = world.calendar().round(world.snapshot())
+    assert set(world.mock.names()) == {own("course-72243", "panda:event:1"), own("course-72243", "panda:event:2"),
+                                       marker("begin"), marker("end")}
+    assert result.metrics["items_skipped"] == 0 and result.metrics["calendar_events"] == 4
+    assert {world.service_state()["items"][marker(p)]["key"] for p in ("begin", "end")} == {GENERAL}
+    world.defer(f"event:{GENERAL}:{LECTURE_ID}")
+    world.calendar().round(world.snapshot())
+    assert all(b"STATUS:CANCELLED\r\n" in world.mock.names()[marker(p)][1] for p in ("begin", "end"))
+
+
+def test_old_resources_of_semester_and_lecture_period_deleted_d3_ct5(world):
+    world.set_inventory(GENERAL, [uni_web(SEMESTER_ID, "semester", "2026-10-01", "2027-03-31"), lecture()])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.mock.add_item(own(GENERAL, LECTURE_ID))  # the bar and the semester entry of a build before the package
+    world.mock.add_item(own(GENERAL, SEMESTER_ID))
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    assert sorted((m, n) for m, n, _ in writes_since(world, start)) == sorted(
+        [("DELETE", own(GENERAL, LECTURE_ID)), ("DELETE", own(GENERAL, SEMESTER_ID))])
+    assert result.metrics["items_orphaned"] == 0
+
+
+def test_tombstone_of_the_lecture_period_deletes_both_markers_d1_ct5(world):
+    world.set_inventory(GENERAL, [lecture()])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.set_inventory(GENERAL, [])
+    world.set_tombstones({GENERAL: {LECTURE_ID: "lecture-period"}})
+    start = len(world.mock.requests)
+    calendar.round(world.snapshot())
+    assert sorted((m, n) for m, n, _ in writes_since(world, start)) == sorted([("DELETE", marker("begin")),
+                                                                                ("DELETE", marker("end"))])
+
+
+def test_event_turns_unknown_releases_all_three_names_d3_ct5(world):
+    world.set_inventory(GENERAL, [lecture()])
+    calendar = world.calendar()
+    calendar.round(world.snapshot())
+    world.mock.add_item(own(GENERAL, LECTURE_ID))
+    world.set_inventory(GENERAL, [lecture("unknown")])
+    start = len(world.mock.requests)
+    result = calendar.round(world.snapshot())
+    assert sorted((m, n) for m, n, _ in writes_since(world, start)) == sorted(
+        ("DELETE", n) for n in (own(GENERAL, LECTURE_ID), marker("begin"), marker("end")))
+    assert result.metrics["items_skipped"] == 1
+
+
+# CT6 (plan calendar-tweaks §3.3): the first round after the update writes only what changed in the comparison
+# content. The fixture holds the bodies the service built before the package (base pkg/calendar-tweaks/start, made
+# with .local/agents/scratch/calendar-tweaks/make_before_fixture.py); a seeding round puts them as that build would.
+
+from pathlib import Path  # noqa: E402
+
+from upb_sync_calendar_sync import reconcile  # noqa: E402
+
+BEFORE = json.loads((Path(__file__).parent / "fixtures" / "before-calendar-tweaks.json").read_text(encoding="utf-8"))
+TIMETABLE = "timetable-WS2026-27"
+
+
+def _seeded(part):
+    return {name: reconcile.Desired(v["key"], v["body"].encode(), ical.content_sha256(v["body"].encode()))
+            for name, v in BEFORE[part].items()}
+
+
+def before_world(tmp_path, monkeypatch):
+    w = World(tmp_path)
+    w.manifest = BEFORE["manifest"]
+    for key, events in BEFORE["inventories"].items():
+        w.set_inventory(key, events)
+    w.defer(*BEFORE["deferred"])
+    with monkeypatch.context() as patched:
+        patched.setattr(service.Calendar, "_desired", lambda self, snap, now, metrics: (_seeded("calendar"), set()))
+        patched.setattr(service.Calendar, "_tasks_desired", lambda self, found, snap, now, metrics: _seeded("tasks"))
+        w.calendar().round(w.snapshot(), now=datetime(2026, 11, 4, 10, tzinfo=UTC))
+    assert set(w.mock.names()) == set(BEFORE["calendar"]) and set(w.mock.names(TASKS)) == set(BEFORE["tasks"])
+    return w
+
+
+def writes_by_part(world, start):
+    """(collection, method, name, form): form `update` (If-Match), `create` (If-None-Match) or `delete`."""
+    found = set()
+    for r in world.mock.requests[start:]:
+        if r.method in ("PUT", "DELETE"):
+            form = "delete" if r.method == "DELETE" else "update" if "if-match" in r.headers else "create"
+            found.add((r.path.split("/")[2], r.method, r.path.rsplit("/", 1)[1], form))
+    return found
+
+
+def expected_transition():
+    calendar = {("upb-sync", "PUT", own(k, i), "update") for k, i in [
+        (TIMETABLE, "paul:session:abc"), (GENERAL, "rules:WS2026-27:lv-phase-2"),
+        *(("course-72243", f"panda:event:{n}") for n in (500, 501, 600, 700))]}
+    calendar |= {("upb-sync", "PUT", marker(p), "create") for p in ("begin", "end")}
+    calendar |= {("upb-sync", "DELETE", own(GENERAL, i), "delete") for i in (SEMESTER_ID, LECTURE_ID)}
+    task_list = {("upb-sync-tasks", "PUT", task_module.task_name(GENERAL, i) + ".ics", "create")  # step 4 (§4)
+                 for i in ("rules:WS2026-27:lv-phase-2", "rules:WS2026-27:pruefung-phase-2")}
+    task_list.add(("upb-sync-tasks", "PUT", task(3516727), "update"))  # step 5 (§6): the open task gets reminders
+    return calendar | task_list  # the completed (3516728) and the marked task (3516729) stay without a request
+
+
+def test_transition_writes_only_a_changed_comparison_content_ct6(tmp_path, monkeypatch):
+    w = before_world(tmp_path, monkeypatch)
+    unchanged = {own(GENERAL, "uni-web:WS2026-27:lecture-free-christmas"), own(GENERAL, "rules:WS2026-27:pruefung-phase-2"),
+                 own(GENERAL, "rules:WS2026-27:lv-abmeldung"), own("course-72243", "panda:event:800")}
+    assert unchanged <= set(BEFORE["calendar"])
+    calendar = w.calendar()
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot(), now=NOW_CT6)
+    found = writes_by_part(w, start)
+    assert found == expected_transition()
+    assert not {name for _, _, name, _ in found} & unchanged
+    assert result.status == "complete" and result.metrics["items_failed"] == 0
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot(), now=NOW_CT6)
+    assert writes_by_part(w, start) == set()
+    w.close()
+
+
+NOW_CT6 = datetime(2026, 11, 5, 10, tzinfo=UTC)
+
+
+# CT8 (plan calendar-tweaks §4.3; D348): registration tasks are created and deleted like the calendar decides
+
+PHASE_ID = "rules:WS2026-27:lv-phase-2"
+
+
+def rule(event_id=PHASE_ID, type_="registration", kind="time-point"):
+    time = {"kind": "time-point", "start": "2026-11-02T08:00:00+01:00", "end": "2026-11-30T23:59:00+01:00"}
+    if kind == "unknown":
+        time = {"kind": "unknown", "raw_text": "irgendwann"}
+    return {"id": event_id, "source": "rules", "subsources": ["rules"], "type": type_, "title": "Anmeldung",
+            "time": time, "binding": False, "attribution": "open", "fetched": "2026-11-01T00:00:00Z",
+            "scope": "general"}
+
+
+def phase_task(event_id=PHASE_ID, key=GENERAL):
+    return task_module.task_name(key, event_id) + ".ics"
+
+
+@pytest.fixture
+def phase_world(tasks_world):
+    tasks_world.set_inventory(GENERAL, [rule(), rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+    return tasks_world
+
+
+def test_registration_gives_a_task_deregistration_none_ct8(phase_world):
+    w = phase_world
+    result = w.calendar().round(w.snapshot())
+    assert set(w.mock.names(TASKS)) == {task(), task(CMID + 1), phase_task()}
+    assert result.metrics["tasks_created"] == 3
+    body = w.mock.names(TASKS)[phase_task()][1]
+    assert b"STATUS:NEEDS-ACTION\r\n" in body and b"Art: Anmeldung" in body and b"CATEGORIES:Allgemein\r\n" in body
+    assert own(GENERAL, PHASE_ID) in w.mock.names()  # the bar stays in the calendar as well
+
+
+@pytest.mark.parametrize("change", ["tombstone", "retired", "unknown"])
+def test_registration_task_deleted_by_tombstone_retired_store_or_without_task_ct8(phase_world, change):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    if change == "tombstone":
+        w.set_inventory(GENERAL, [rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+        w.set_tombstones({GENERAL: {PHASE_ID: "registration"}})
+    elif change == "retired":
+        w.remove_inventory(GENERAL)
+        w.retired = {GENERAL: "2026-11-05T11:00:00Z"}
+        w.write_state()
+    else:
+        w.set_inventory(GENERAL, [rule(kind="unknown"), rule("rules:WS2026-27:lv-abmeldung", "deregistration")])
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert ("tasks", "DELETE", phase_task()) in {(c.split("-")[-1], m, n) for c, m, n, _ in writes_by_part(w, start)}
+    assert phase_task() not in w.mock.names(TASKS) and {task(), task(CMID + 1)} <= set(w.mock.names(TASKS))
+
+
+def test_registration_task_stays_without_tombstone_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.set_inventory(GENERAL, [])
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert writes_by_part(w, start) == set() and result.metrics["tasks_orphaned"] == 1
+    assert phase_task() in w.mock.names(TASKS)
+
+
+def test_invalid_store_neither_put_nor_delete_for_its_tasks_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    (w.root / "state" / "events" / f"{GENERAL}.json").write_text("{", encoding="utf-8")
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1")])
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    found = writes_by_part(w, start)
+    assert {(c, m, n) for c, m, n, _ in found} == {("upb-sync", "PUT", own("general-SS2027", "rules:SS2027:lv-phase-1")),
+                                                    ("upb-sync-tasks", "PUT",
+                                                     phase_task("rules:SS2027:lv-phase-1", "general-SS2027"))}
+    assert result.status == "incomplete" and phase_task() in w.mock.names(TASKS)
+
+
+def test_invalid_tombstone_file_only_d1_waits_for_tasks_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1")])
+    calendar.round(w.snapshot())
+    w.set_inventory(GENERAL, [rule("rules:WS2026-27:lv-abmeldung", "deregistration")])  # lv-phase-2 removed
+    w.set_inventory("general-SS2027", [rule("rules:SS2027:lv-phase-1", kind="unknown"), rule("rules:SS2027:lv-phase-2")])
+    w.set_inventory("general-SS2028", [])
+    w.set_tombstones(raw="{")
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    found = {(c, m, n) for c, m, n, _ in writes_by_part(w, start) if c == "upb-sync-tasks"}
+    assert found == {("upb-sync-tasks", "DELETE", phase_task("rules:SS2027:lv-phase-1", "general-SS2027")),  # D3
+                     ("upb-sync-tasks", "PUT", phase_task("rules:SS2027:lv-phase-2", "general-SS2027"))}
+    assert phase_task() in w.mock.names(TASKS) and result.status == "incomplete"
+
+
+def test_marked_registration_task_cancelled_ct8(phase_world):
+    w = phase_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    for deferral in (f"event:{GENERAL}:{PHASE_ID}", "semester:WS2026-27"):
+        w.defer(deferral)
+        calendar.round(w.snapshot())
+        assert b"STATUS:CANCELLED\r\n" in w.mock.names(TASKS)[phase_task()][1], deferral
+        w.defer()
+        calendar.round(w.snapshot())
+        assert b"STATUS:NEEDS-ACTION\r\n" in w.mock.names(TASKS)[phase_task()][1], deferral
+
+
+# CT11, CT12 (plan calendar-tweaks §6.3; D345, D347): a passing reminder sends nothing; the user's reminders stay
+# until our content changes
+
+def task_puts(world, start):
+    return [r for r in world.mock.requests[start:] if r.method == "PUT" and "/upb-sync-tasks/" in r.path]
+
+
+def test_passing_reminders_change_neither_digest_nor_calendar_ct11(tasks_world):
+    w = tasks_world  # S 02.11. 07:00Z (reached), F 20.11. 09:00Z, H 11.11. 08:00Z
+    calendar = w.calendar()
+    first = datetime(2026, 11, 5, 10, tzinfo=UTC)
+    calendar.round(w.snapshot(), now=first)
+    body = w.mock.names(TASKS)[task()][1]
+    assert body.count(b"BEGIN:VALARM") == 1 and b"TRIGGER;VALUE=DATE-TIME:20261111T080000Z\r\n" in body
+    snap = w.snapshot()
+    later = [datetime(2026, 11, d, 10, tzinfo=UTC) for d in (12, 13, 14)]  # every reminder has passed
+    assert {calendar.digest(snap, now) for now in [first, *later]} == {calendar.digest(snap, first)}
+    start = len(w.mock.requests)
+    for now in later:
+        calendar.round(w.snapshot(), now=now)
+    assert writes_since(w, start) == []
+    events = w.inventories["course-72243"]
+    events[2]["time"]["start"] = "2026-11-25T10:00:00+01:00"  # F 25.11. 09:00Z; H 13.11. 20:00Z has passed too
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot(), now=later[-1])
+    (put,) = task_puts(w, start)
+    assert put.path.endswith(task()) and b"VALARM" not in put.body
+
+
+def test_user_changed_reminder_kept_then_overwritten_with_ours_ct12(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    now = datetime(2026, 11, 5, 10, tzinfo=UTC)
+    calendar.round(w.snapshot(), now=now)
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    snoozed = w.mock.items[path][1].replace(b"20261111T080000Z", b"20261112T080000Z")
+    w.mock.items[path] = ('"snoozed"', snoozed)
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot(), now=now)
+    assert writes_since(w, start) == [] and result.metrics["tasks_kept_by_user"] == 1
+    events = w.inventories["course-72243"]
+    events[2]["title"] = "Fällig neu"
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot(), now=now)
+    (put,) = task_puts(w, start)
+    assert put.headers.get("if-match") == '"snoozed"'
+    assert b"TRIGGER;VALUE=DATE-TIME:20261111T080000Z\r\n" in put.body and b"20261112T080000Z" not in put.body

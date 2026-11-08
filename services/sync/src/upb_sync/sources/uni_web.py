@@ -110,6 +110,7 @@ def _rule_events(u,files,boundaries,lectures,now,new_exams):
             raw=calculate(file,sem,references=references,exams=exam_data)
             events=[]
             for r in raw:
+                if not r.faculties&u.faculties:continue  # computed for the references, not chosen (D349)
                 time=_time(datetime.combine(r.begin,r.time_start),datetime.combine(r.finish,r.time_end)) if r.time_start else Date(r.begin,r.finish)
                 events.append(Event(ids.rule(sem,r.rule_id,r.exam),Source.RULES,frozenset({Subsource.RULES}),EventType(r.type),r.title,time,False,Attribution.OPEN,now,
                     caveats=frozenset({Caveat(r.caveats)}) if r.caveats else frozenset(),scope=r.scope))

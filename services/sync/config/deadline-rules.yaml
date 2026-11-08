@@ -7,6 +7,9 @@ rules:
   scope: general
   type: registration
   id: lv-phase-1
+  faculties:
+  - non-kw
+  - kw
   title: LV-An- und -Abmeldung, Phase 1
   begin:
     day_month:
@@ -30,6 +33,9 @@ rules:
   scope: general
   type: registration
   id: lv-phase-2
+  faculties:
+  - non-kw
+  - kw
   title: LV-An- und -Abmeldung, Phase 2
   begin:
     day_month:
