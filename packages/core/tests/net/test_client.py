@@ -222,3 +222,57 @@ def test_net_error_counts_and_policy_rejection_does_not_del13(net):
     with pytest.raises(PolicyRejected):
         net.client.send("GET", "https://example.org/")
     assert net.context.request_failures(None) == (1, 1)
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+def test_connect_error_skips_further_requests_to_the_host_d373(net, monkeypatch, failure):
+    """Field run 2026-11-08: twelve V1 requests in a row ended with `connect_error` after 1–2 ms. After three connect
+    errors in a row, the run sends nothing more to that host; every other host stays reachable. A timeout while
+    connecting is a slow host, not an unreachable one: the next request is sent."""
+    from upb_sync_core.net.response import NetError
+
+    sent = []
+    handle = net.redirected.handle_request
+
+    def unreachable(request):
+        if request.url.host == "videos.uni-paderborn.de":
+            sent.append(request.url.host)
+            raise failure("synthetic")
+        return handle(request)
+
+    monkeypatch.setattr(net.redirected, "handle_request", unreachable)
+    for _ in range(5):
+        with pytest.raises(NetError):
+            net.client.send("GET", V1_URL, course=1)
+    with net.client.send("GET", f"{P}/my/courses.php") as reply:
+        assert reply.status == 200
+    skipped = [z for z in net.log_lines() if z.get("step") == "net_skipped"]
+    if failure is httpx.ConnectError:
+        assert sent == ["videos.uni-paderborn.de"] * 3
+        assert len(skipped) == 2 and all(z["comparison"] == "host_unreachable" and z["ids"] == [1] for z in skipped)
+    else:
+        assert len(sent) == 5 and not skipped
+
+
+def test_a_reply_between_connect_errors_resets_the_count_d373(net, monkeypatch):
+    from upb_sync_core.net.response import NetError
+
+    sent, fail = [], iter([True, True, False, True, True, False])
+    handle = net.redirected.handle_request
+
+    def flaky(request):
+        if request.url.host == "panda.uni-paderborn.de":
+            sent.append(1)
+            if next(fail):
+                raise httpx.ConnectError("synthetic")
+        return handle(request)
+
+    monkeypatch.setattr(net.redirected, "handle_request", flaky)
+    for failing in (True, True, False, True, True, False):
+        if failing:
+            with pytest.raises(NetError):
+                net.client.send("GET", f"{P}/my/courses.php")
+        else:
+            with net.client.send("GET", f"{P}/my/courses.php"):
+                pass
+    assert len(sent) == 6
