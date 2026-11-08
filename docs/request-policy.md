@@ -134,7 +134,7 @@ P5-Seite einer Aktivität ohne `url` in `core_courseformat_get_state` (D236). Be
 |---|---|---|---|
 | A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1 |
 | A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?` |
-| A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl`, `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
+| A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
 | A4 | GET | `/IdentityServer/connect/authorize/callback` | unverändert aus `ReturnUrl` |
 
 ### 2.4 PAUL (`paul.uni-paderborn.de`)

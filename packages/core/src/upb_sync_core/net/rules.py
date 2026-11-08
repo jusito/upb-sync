@@ -460,7 +460,7 @@ RULES: tuple[Rule, ...] = (
           query=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?"))),
     Rule("A3", (HOST_PAUL_DSF,), "POST", "/IdentityServer/Account/Login", "request-policy.md §2.3 A3, Plan A-4",
           body=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?"),
-                      CancelUrl=Prefix("/IdentityServer/connect/authorize/callback?"),
+                      CancelUrl=EventType(checker=lambda v: v == "" or Prefix("/IdentityServer/connect/authorize/callback?").matches(v)),
                       Username=ANY, **{"Password": ANY}, RememberLogin=Fixed("false"), button=Fixed("login"),
                       __RequestVerificationToken=ANY),
           body_kind="form", conditions=(AtMostOnce(),), binds_a4="ReturnUrl"),

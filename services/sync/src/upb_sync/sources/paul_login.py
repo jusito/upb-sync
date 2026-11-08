@@ -33,16 +33,20 @@ def _text(a):
     except UnicodeError:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN) from None
 
 
-def _form(text,register):
+def _form(text,register,url):
+    """Observed 2026-11-08 (D380): action "" posts back to the page URL, CancelUrl is empty,
+    RememberLogin comes as checkbox plus hidden field (ASP.NET)."""
     try:
         soup=BeautifulSoup(text,'html.parser');forms=soup.select('form')
         if len(forms)!=1:raise ValueError('form')
-        form=forms[0]
-        if form.get('method','').lower()!='post' or urljoin(DSF,form.get('action',''))!=DSF+'/IdentityServer/Account/Login':raise ValueError('form target')
+        form=forms[0];target=urlsplit(urljoin(url,form.get('action','')))
+        if form.get('method','').lower()!='post' or (target.scheme,target.netloc,target.path)!=('https',rules.HOST_PAUL_DSF,'/IdentityServer/Account/Login'):raise ValueError('form target')
         controls=form.select('input[name],button[name],select[name],textarea[name]')
-        if len(controls)!=len(_FIELDS) or {x['name'] for x in controls}!=_FIELDS:raise ValueError('form fields')
+        names=[x['name'] for x in controls];remember=names.count('RememberLogin')
+        if set(names)!=_FIELDS or remember>2 or len(names)!=len(_FIELDS)+remember-1:raise ValueError('form fields')
         payload={x['name']:x.get('value','') for x in controls}
         for name in ('ReturnUrl','CancelUrl'):
+            if name=='CancelUrl' and payload[name]=='':continue
             if not payload[name].startswith('/IdentityServer/connect/authorize/callback?'):raise ValueError('return jump')
             register.remember(payload[name])
         register.remember(payload['__RequestVerificationToken'])
@@ -54,7 +58,7 @@ def _form(text,register):
 
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
-    try:_form(_text(a3),register)
+    try:_form(_text(a3),register,a3.url)
     except PaulLoginError:return False
     return True
 
@@ -68,7 +72,7 @@ def log_in(environment):
         with _reply(client.send('GET',LOGIN_START),'A1') as a1:
             if a1.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
             a2=_reply(client.redirect(a1),'A2')
-        with a2:form=_form(_text(a2),register)
+        with a2:form=_form(_text(a2),register,a2.url)
         if environment.credentials is None:raise PaulLoginError(ErrorCode.CREDENTIALS_MISSING)
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
@@ -107,13 +111,13 @@ def log_in(environment):
             session=n[1];register.remember(session);context.set_paul_session(session)
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2')
         with c2:
-            text=_text(c2)
+            # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
+            text=_text(c2);ids=BeautifulSoup(text,'html.parser').select('#sessionId')
+            if len(ids)!=1 or ids[0].get_text(strip=True)!=session:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
             if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
             mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2')
-        with mls:
-            soup=BeautifulSoup(_text(mls),'html.parser');ids=soup.select('#sessionId')
-            if len(ids)!=1 or ids[0].get_text(strip=True)!=session:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN)
+        with mls:_text(mls)
         return session
     except PaulLoginError:raise
     except (NetError,ResponseTooLarge,ReplyWithheld,PolicyRejected,SecretTooShort,ValueError):
