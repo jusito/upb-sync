@@ -60,8 +60,8 @@ Abnahmekriterien der Spec-Phase:
   `docker buildx imagetools inspect syncthing/syncthing:2.1.7` (nur Manifest, kein Pull, kein Container). Befunde im
   Plan §2 (B1–B11); Notiz `.local/agents/research/syncthing-device-sync.md`.
 - **Ergebnis:** spec §5.7 (neu), Nachträge in §1, §2 (Garantien 1 und 3), §5.2, §6 (Vorlage, `validate-env`), §6.1
-  (Layout), §8 (E23), §9 (O28); Plan [device-sync](device-sync.md) mit DS1–DS10, Docker-Abnahme A0–A12,
-  Live-Checks L-DS1–L-DS5; D390–D399; F-DS1–F-DS4.
+  (Layout), §8 (E23), §9 (O28); Plan [device-sync](device-sync.md) mit DS1–DS11, Docker-Abnahme A0–A14,
+  Live-Checks L-DS1–L-DS5 (Stand nach Review-Runde 1); D390–D399; F-DS1–F-DS4.
 - **Abweichungen vom Auftrag (Drafter):**
   - Image: ein dünnes eigenes Image auf dem gepinnten offiziellen Image (nur `COPY` der Skripte und der
     `.stignore`-Vorlage) statt des offiziellen Images mit Skripten als Compose-Configs. Grund: Datei-Configs sind
@@ -83,4 +83,35 @@ Abnahmekriterien der Spec-Phase:
   `tests/test_template_env.py`, `tests/test_compose_contract.py`, `tests/test_architecture.py`,
   `tests/test_rename_to_english.py`, `packages/core/tests/test_run.py`,
   `packages/core/tests/output/test_pilot_report.py` 222 passed.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - **Runde 1 (Codex, 2026-11-08, auf 8e4ef56):** Urteil nicht freigabefähig; zwei Befunde high, drei medium, alle
+    eingearbeitet:
+    - DSS-R1 (high): Der Entrypoint des Basisimages `["/bin/entrypoint.sh", "/bin/syncthing"]` hätte ein
+      Compose-`command:` zum Argument von `/bin/syncthing` gemacht. Jetzt setzt das Image `ENTRYPOINT
+      ["start_syncthing.sh"]` und `CMD []`, und beide Dienste setzen `entrypoint:` ausdrücklich ohne `command:`
+      (`syncthing-init`: `[/bin/entrypoint.sh, initialize_syncthing.sh]` nur für den Wechsel von root). Plan B12,
+      §3.1, §3.2, Probe P5 auf genau diese Compose-Kombination, A1 (Prozessbaum), DS4, DS5; spec §5.7; D391.
+    - DSS-R2 (high): Der One-shot `syncthing-config` lief erst, nachdem Syncthing die alte Freigabe schon bediente,
+      und ein Neustart von `syncthing` startete ihn nicht neu. Der One-shot entfällt. Jeder Start von `syncthing`
+      läuft durch `start_syncthing.sh`: Prüfungen, Passwort, vorläufige Instanz mit `--paused` (B13), Abgleich
+      (Löschen vor Anlegen), Freigabe (Geräte, zuletzt Ordner), Ende der vorläufigen Instanz, `exec serve
+      --no-restart`. Jeder Fehler endet vor der Freigabe, der Ordner bleibt pausiert. `--no-restart` leitet auch
+      Neustarts von Syncthing über Docker durch das Skript. Neustart-Vertrag als Tabelle im Plan §6; DS6 mit
+      Fehlerinjektion an jedem Aufruf; A10 (Fehler vor und während des Entfernens), A11 (automatische Neustarts);
+      R10, R11; spec §5.7 „Freigabe nur nach Abgleich“; D395 neu gefasst, D392, D394, D396, D397 angepasst.
+    - DSS-R3 (medium): Eine vorhandene `.stignore` ohne `(?d).tmp-*` ergab nur eine Warnung. Jetzt prüft jeder Start
+      vor der Freigabe, dass `data/.stignore` eine reguläre Datei ist und ihre erste wirksame Zeile genau
+      `(?d).tmp-*` ist. Bei Syncthing entscheidet das erste passende Muster (B14), also hebt keine spätere Zeile das
+      Muster auf, auch kein `!` oder `#include`. Sonst Exit 4, Ordner pausiert, Datei unverändert. Plan §4.2, DS9,
+      A3 mit fünf Fällen und dem Nachweis, dass nichts übertragen wird; R3; spec §5.7; D393 (2).
+    - DSS-R4 (medium): A0 startete das ganze Projekt samt Sync. Jetzt erzeugt A0 nur per `docker compose create`
+      (nichts gestartet); die Abnahme startet nie `sync`, Kodier- oder Kalenderdienst. Die übrigen Container laufen
+      ohne Netz oder im internen Testnetz, und die Produktionskonfiguration wird statisch gegen
+      `pkg/device-sync/start` verglichen (Plan §8 „Netzgrenze“, „Produktionskonfiguration“).
+    - DSS-R5 (medium): Es fehlten Ersetzen und Löschen auf dem Server. Neu ist A8: echte Läufe des Syncs ohne Netz
+      mit synthetischen Quellen und Test-Transport (B15), langsames Ersetzen von `f1.pdf` über den echten Schreibweg
+      (`.tmp-*` nie bei B), Löschen von `f2.pdf` durch AP G. Bei B gelten die neuen Bytes und die Löschung; die
+      fremde Datei in `data/` und eine lokale Datei bei B bleiben.
+    Proben danach (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0
+    Befunde, dieselben Tests 222 passed.
+  - Weitere Runden: ausstehend.

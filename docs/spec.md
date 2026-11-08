@@ -847,78 +847,101 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
 - **Zweck (D390):** Ein eigener, nur für UPB Sync bestimmter Syncthing-Dienst sendet `data/` an die Geräte des
   Nutzers. Die Ablage bleibt consumer-unabhängig; Syncthing liest sie nur. Einzige Ausnahme sind die zwei
   Markerdateien beim ersten Einrichten (unten, D393).
-- **Ein- und ausschalten (D391):** Alle drei Dienste gehören zum Compose-Profil `device-sync`. Eingeschaltet wird mit
+- **Ein- und ausschalten (D391):** Beide Dienste gehören zum Compose-Profil `device-sync`. Eingeschaltet wird mit
   `COMPOSE_PROFILES=device-sync` in der `.env` (oder `--profile device-sync`). Ohne Profil entstehen kein Container,
   kein Volume `upb-sync_syncthing` und kein Netz `upb-sync_syncthing`, und alle übrigen Dienste bleiben
   unverändert.
-- **Dienste (D391, D392)**, alle in `services/syncthing/compose.yaml`, eingebunden in die Root-`compose.yaml`. Alle
-  laufen aus dem Image `upb-sync-syncthing:local`, gebaut aus `services/syncthing/Dockerfile` (`pull_policy: build`
-  wie die übrigen Dienste). Basis ist das offizielle Image
+- **Image (D391):** Beide Dienste stehen in `services/syncthing/compose.yaml`, eingebunden in die Root-`compose.yaml`.
+  Sie laufen aus dem Image `upb-sync-syncthing:local`, gebaut aus `services/syncthing/Dockerfile`
+  (`pull_policy: build` wie die übrigen Dienste). Basis ist das offizielle Image
   `syncthing/syncthing:2.1.7@sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546` (Digest des
   Multi-Arch-Index, gelesen 2026-11-08). Dazu kommen per `COPY` nur drei kleine POSIX-sh-Skripte und die
-  `.stignore`-Vorlage; kein `RUN`. Entrypoint, `HOME` und Healthcheck des Basisimages bleiben. Kein uv-Member: Ausnahme
-  zu „jeder Dienstordner hat `pyproject.toml`“ (§6.1, D120), wie D132.
-  - `syncthing-init` (One-shot, `network_mode: none`): Er startet als root nur über den Entrypoint des Images. Dieser
-    setzt die Wurzel des Volumes `syncthing` nicht rekursiv auf `SYNC_UID`/`SYNC_GID` und wechselt dann per `su-exec`
-    zu diesem Nutzer. Danach legt er beim ersten Einrichten die Marker an (D393). Capabilities nur `CHOWN`, `SETUID`
-    und `SETGID`.
-  - `syncthing` (dauerhaft, `restart: unless-stopped`): Er läuft als `SYNC_UID`/`SYNC_GID`. Sein Startskript setzt
-    mit `syncthing generate --gui-user=upb-sync --gui-password=-` das GUI-Passwort. Der Wert geht über stdin, nie als
-    Argument. Auf demselben Weg entstehen beim ersten Start Schlüssel und Konfiguration. Danach entfernt das Skript
-    `SYNCTHING_GUI_PASSWORD` aus seiner Umgebung und startet `syncthing serve` mit `exec`. `hostname: upb-sync`
-    gibt den Gerätenamen vor, `STNOUPGRADE=1` schaltet automatische Upgrades ab.
-  - `syncthing-config` (One-shot, `network_mode: service:syncthing`): Er startet, sobald `syncthing` gesund ist, und
-    gleicht die Konfiguration über `syncthing cli config …` ab (D395). Adresse und API-Schlüssel liest die offizielle
-    CLI selbst aus `config.xml` im Volume `syncthing` (schreibgeschützt eingebunden).
-  - Alle drei: `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, `init: true`, keine Secrets, kein
-    `env_file`, kein Socket. Alle hängen von `validate-env` ab, `syncthing-init` auch von `initialize-storage`. Keiner
-    sieht `logs/` oder `state/`.
+  `.stignore`-Vorlage, kein `RUN`. Das Image setzt `ENTRYPOINT ["start_syncthing.sh"]` und ein leeres `CMD`; der
+  Entrypoint des Basisimages mit seinem festen `/bin/syncthing` wirkt nicht mehr. Beide Dienste setzen `entrypoint:`
+  ausdrücklich (D391). Kein uv-Member: Ausnahme zu „jeder Dienstordner hat `pyproject.toml`“ (§6.1, D120), wie
+  D132.
+- **Dienste (D391, D392):**
+  - `syncthing-init` (One-shot, `network_mode: none`) mit `entrypoint: [/bin/entrypoint.sh,
+    initialize_syncthing.sh]`. Das Skript des Basisimages läuft als root nur so weit, dass es die Wurzel des Volumes
+    `syncthing` nicht rekursiv auf `SYNC_UID`/`SYNC_GID` setzt (`PUID`/`PGID`). Dann wechselt es per `su-exec`, und
+    `initialize_syncthing.sh` läuft als dieser Nutzer und legt beim ersten Einrichten die Marker an (D393).
+    Capabilities nur `CHOWN`, `SETUID` und `SETGID`.
+  - `syncthing` (dauerhaft, `restart: unless-stopped`) mit `entrypoint: [start_syncthing.sh]`, als
+    `SYNC_UID`/`SYNC_GID`. Ablauf jedes Starts unten („Freigabe nur nach Abgleich“). `hostname: upb-sync` gibt den
+    Gerätenamen vor.
+  - Beide: `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, `init: true`, keine Secrets, kein `env_file`,
+    kein Socket. Beide hängen von `validate-env` ab, `syncthing-init` auch von `initialize-storage`, `syncthing` von
+    `syncthing-init`. Keiner sieht `logs/` oder `state/`.
 - **Einbindungen (D392):** `data/` liegt in `syncthing` unter `/srv/upb-sync/data` mit `read_only: true` (Volume `data`
   bzw. derselbe Bind des Overrides). Schreibend sieht es nur `syncthing-init`, und nur für die Marker. Das Volume
   `syncthing` liegt unter `/var/syncthing`, dem dokumentierten `HOME` und `VOLUME` des Images. Es enthält Schlüssel,
   `config.xml` mit API-Schlüssel und bcrypt-Hash des GUI-Passworts sowie die Datenbank. Ausnahme zu „Containerpfade
   nur unter `/srv/upb-sync/`“ (§6.1). Gehört es einem anderen Nutzer (`SYNC_UID` geändert), scheitert `syncthing`.
   Keine rekursive Rechteänderung (README).
+- **Freigabe nur nach Abgleich (D395):** Jeder Start von `syncthing` läuft durch `start_syncthing.sh`, und nichts wird
+  gesendet, bevor die Konfiguration vollständig abgeglichen und die Ignorierregeln geprüft sind:
+  1. Prüfen: `SYNCTHING_GUI_PASSWORD` gesetzt (sonst Exit 4) und `data/.stignore` wirksam (unten, sonst Exit 4).
+  2. GUI-Passwort setzen (D396).
+  3. Syncthing vorläufig im Hintergrund starten: `serve --paused --no-restart --no-upgrade`, GUI nur auf
+     `127.0.0.1` im Container. `--paused` pausiert vor jeder Verbindung alle Geräte und Ordner.
+  4. Abgleich über die offizielle CLI (`syncthing cli config …`, Adresse und API-Schlüssel aus `config.xml`), Ordner
+     und Geräte bleiben dabei pausiert: Ordner, Geräte, Freigaben und Optionen wie unten.
+  5. Freigabe: erst die Geräte der Liste, zuletzt den Ordner auf „nicht pausiert“ setzen. Danach die vorläufige
+     Instanz beenden.
+  6. `exec syncthing serve --no-restart --no-upgrade` als Hauptprozess.
+  Scheitert ein Schritt vor 5 oder während 5, beendet das Skript die vorläufige Instanz und endet mit Exit 4
+  (Konfiguration) bzw. 1 (Syncthing). Der Ordner bleibt pausiert, und `restart: unless-stopped` startet neu
+  (`Restarting`). `--no-restart` sorgt dafür, dass auch jeder Neustart von Syncthing selbst (Absturz, „Restart“ in
+  der GUI) den Container beendet und durch Docker wieder über dieses Skript läuft. Vertrag: Daten fließen nur aus
+  einer Instanz, deren Start Schritt 1–5 vollständig bestanden hat. Das gilt für `docker compose up -d`, für jeden
+  Neustart durch Docker und für jeden Neustart von Syncthing.
 - **Ordner (D395):** Ordner-ID `upb-sync`, Label `UPB Sync`, Pfad `/srv/upb-sync/data`, Typ **Send Only**,
   `ignorePerms` an, `markerName` `.stfolder` (Standard), sonst die Standardwerte von Syncthing. Was auf einem Gerät
   geändert wird, erreicht `data/` nie. Der Ordnertyp sorgt dafür, der schreibgeschützte Mount ist die harte Grenze.
-  Der Abgleich setzt Typ, Pfad, Label und `ignorePerms` bei jedem Start wieder; andere Ordner auf diesem Server legt
-  er nicht an.
+  Der Abgleich setzt Typ, Pfad, Label und `ignorePerms` bei jedem Start wieder; andere Ordner legt er nicht an.
 - **Marker und `.stignore` (D393):** Syncthing verlangt im Ordner `data/` den Marker `.stfolder`. Die Ignorierregeln
   liest es nur aus `data/.stignore`; auf den schreibgeschützten Mount kann es beides nicht schreiben. Nur wenn das
   Volume `syncthing` noch keine `config/config.xml` hat (erstes Einrichten), legt `syncthing-init` an:
   - `data/.stfolder` als leeren Ordner, wenn er fehlt;
-  - `data/.stignore` als Kopie der Vorlage `services/syncthing/config/stignore` (im Image) mit der Zeile `(?d).tmp-*`,
-    wenn sie fehlt.
-  Eine vorhandene `.stignore` bleibt unverändert. Fehlt ihr die Zeile, gibt `syncthing-init` eine Warnzeile aus (ohne
-  Inhalt). Später fasst kein Dienst `data/` schreibend an. Fehlt der Marker später (etwa ein neues, leeres
-  `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“ und sendet keine Löschungen an die Geräte.
-  Der Operator legt ihn dann nach Prüfung von Hand an (README). `(?d).tmp-*` deckt alle internen Namen in `data/` ab:
-  `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien fremd: Er liest, ändert und löscht
-  sie nicht (D281).
+  - `data/.stignore` als Kopie der Vorlage `services/syncthing/config/stignore` (im Image), wenn sie fehlt.
+  Fremde Dateien überschreibt es nie. Später schreibt kein Dienst nach `data/`. Bei **jedem** Start prüft
+  `start_syncthing.sh` vor der Freigabe: `data/.stignore` ist eine reguläre Datei (kein Symlink), und ihre erste
+  wirksame Zeile ist genau `(?d).tmp-*`. Leerzeilen und `//`-Kommentare zählen nicht als wirksam, ein `\r` am
+  Zeilenende wird entfernt. Weil bei Syncthing das erste passende Muster entscheidet, kann keine spätere Zeile
+  (auch kein `!`-Muster oder `#include`) das Muster für `.tmp-*` aufheben. Was nicht passt (Datei fehlt, andere
+  erste Zeile, `#include` oder Negation davor), blockiert die Freigabe: Exit 4 mit der festen Zeile
+  `[syncthing] ERROR .stignore: first rule must be (?d).tmp-*`, der Ordner bleibt pausiert. Weitere eigene Zeilen
+  nach dieser bleiben erlaubt. Ändert der Operator die Datei während des Betriebs im Hostverzeichnis, wirkt das in
+  Syncthing sofort, geprüft wird erst beim nächsten Start (README: danach neu starten; Restrisiko R3 im Plan). Fehlt
+  der Marker später (etwa ein neues, leeres `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“
+  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an (README). `(?d).tmp-*` deckt alle
+  internen Namen in `data/` ab: `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien
+  fremd: Er liest, ändert und löscht sie nicht (D281).
 - **Geräte (D394):** `SYNCTHING_DEVICES` (Standard leer) ist eine Liste von höchstens 20 Einträgen, kommagetrennt ohne
   Leerzeichen, jeder `<id>` oder `<name>=<id>`. `<id>` ist die Geräte-ID in der Form, die Syncthing anzeigt: 8 Gruppen
   zu je 7 Zeichen aus `A–Z` und `2–7`, mit `-` getrennt, mit gültigen Prüfzeichen. `<name>` folgt
   `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`. IDs und Namen kommen je höchstens einmal vor. Beispiel:
   `SYNCTHING_DEVICES=laptop=AAAAAAA-…,phone=BBBBBBB-…`. Geräte-IDs sind öffentliche Kennungen, keine Secrets (D394,
-  provisorisch): Sie dürfen in Konsolenzeilen stehen und kommen nicht ins Register. Abgleich bei jedem Start: Die
-  Geräteliste des Servers ist genau diese Liste. Fehlende Geräte werden mit Adresse `dynamic` angelegt (Name, falls
-  angegeben), der Ordner `upb-sync` wird genau mit ihnen geteilt, und jedes andere Gerät wird gelöscht. Damit endet
-  auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in der
-  Liste, endet `syncthing-config` mit Exit 4. Leer heißt: Ordner vorhanden, mit niemandem geteilt.
-- **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. `syncthing-config` gibt sie in
-  einer Zeile aus, und `docker compose exec syncthing syncthing device-id` zeigt sie ebenfalls. Danach nimmt er die
-  Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung („Papierkorb“). Alternativ
-  übernimmt „Auto Accept“ für das Server-Gerät die Freigabe; dann sollte der Standardtyp neuer Ordner auf dem Gerät
-  vorher Receive Only sein. Pfadpräfix auf dem Gerät nach D90 (58 Einheiten).
-- **GUI und Secrets (D396):** Die GUI läuft im Container auf `0.0.0.0:8384` (Image-Standard) und auf dem Host nur auf
-  `127.0.0.1:8384` (Zugriff vom Laptop per SSH-Tunnel). Nutzer `upb-sync`, Passwort aus `SYNCTHING_GUI_PASSWORD`.
-  `SYNCTHING_GUI_PASSWORD` geht einzeln über `environment:` nur an `syncthing` und `validate-env` (D114). Es ist ein
-  Secret nach Garantie 3, steht im Register von `validate-env` und erscheint in keiner Ausgabe der Anwendung. Leer
-  ist gültig (Gerätesync aus). Ist es leer und das Profil aktiv, endet das Startskript mit Exit 4 und der Zeile
-  `[syncthing] ERROR SYNCTHING_GUI_PASSWORD: must not be empty`. Ohne GUI-Passwort läuft keine GUI. Die Variable in
-  der `.env` erweitert die enge Ausnahme für Zugangsdaten (AGENTS.md, D57); das entscheidet der Nutzer (F-DS4). Den
-  API-Schlüssel erzeugt Syncthing; er bleibt in `config.xml` im Volume, nie in `.env`, Argumenten oder Ausgaben.
+  provisorisch): Sie dürfen in Konsolenzeilen stehen und kommen nicht ins Register. Abgleich bei jedem Start (Schritt
+  4): Die Geräteliste des Servers ist genau diese Liste. Fehlende Geräte werden mit Adresse `dynamic` angelegt (Name,
+  falls angegeben), der Ordner `upb-sync` wird genau mit ihnen geteilt, und jedes andere Gerät wird gelöscht. Damit
+  endet auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in
+  der Liste, endet der Start mit Exit 4 vor jeder Änderung. Leer heißt: Ordner vorhanden, mit niemandem geteilt.
+- **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
+  Zeile aus (`docker compose logs syncthing`), und `docker compose exec syncthing syncthing device-id` zeigt sie
+  ebenfalls. Danach nimmt er die Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung
+  („Papierkorb“). Alternativ übernimmt „Auto Accept“ für das Server-Gerät die Freigabe; dann sollte der Standardtyp
+  neuer Ordner auf dem Gerät vorher Receive Only sein. Pfadpräfix auf dem Gerät nach D90 (58 Einheiten).
+- **GUI und Secrets (D396):** Die GUI läuft im Container auf `0.0.0.0:8384` (Image-Standard, ab Schritt 6) und auf dem
+  Host nur auf `127.0.0.1:8384` (Zugriff vom Laptop per SSH-Tunnel). Nutzer `upb-sync`, Passwort aus
+  `SYNCTHING_GUI_PASSWORD`. Diese Variable geht einzeln über `environment:` nur an `syncthing` und `validate-env`
+  (D114). Das Skript gibt den Wert nur über stdin an `syncthing generate --gui-user=upb-sync --gui-password=-` und
+  entfernt ihn vor `exec` aus der Umgebung. Er ist ein Secret nach Garantie 3, steht im Register von `validate-env`
+  und erscheint in keiner Ausgabe der Anwendung. Leer ist gültig (Gerätesync aus); ist er leer und das Profil aktiv,
+  endet der Start mit Exit 4 und der Zeile `[syncthing] ERROR SYNCTHING_GUI_PASSWORD: must not be empty`. Ohne
+  GUI-Passwort läuft keine GUI. Die Variable in der `.env` erweitert die enge Ausnahme für Zugangsdaten (AGENTS.md,
+  D57); das entscheidet der Nutzer (F-DS4). Den API-Schlüssel erzeugt Syncthing; er bleibt in `config.xml` im
+  Volume, nie in `.env`, Argumenten oder Ausgaben.
 - **Netz (D398):** eigenes Netz `syncthing`, getrennt von Sync und Kalenderdienst. Veröffentlicht werden `22000/tcp`
   und `22000/udp` auf allen Adressen des Hosts (direkte Verbindungen, TCP und QUIC) und die GUI nur auf `127.0.0.1`.
   `21027/udp` (lokale Discovery) bleibt zu, weil Broadcasts das Docker-Bridge-Netz nicht verlassen. Geräte im LAN
@@ -929,7 +952,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   weder `IMT_*` noch `DAV_*` und sieht weder `state/` noch `logs/`.
 - **Logs (D397):** Die Syncthing-Dienste schreiben nur auf stdout/stderr (`docker compose logs syncthing`); es gibt
   keine Konsolendatei unter `logs/` (Abweichung von D175, das für die eigenen Python-Dienste gilt). Die Skripte geben
-  nur feste Zeilen aus, Geräte-IDs und Zähler, nie einen Wert aus der Umgebung außer `SYNCTHING_DEVICES`.
+  nur feste Zeilen aus, Geräte-IDs und Zähler, nie einen anderen Wert aus der Umgebung.
 - **Prüfung der `.env` (D394, D396):** `validate-env` prüft immer `SYNCTHING_DEVICES` und `SYNCTHING_GUI_PASSWORD`
   (leer gültig, sonst die Regeln oben bzw. die Regel von `IMT_PASS`). Ein Fehler stoppt das ganze Projekt wie jeder
   andere. Die Vorlage nennt beide auskommentiert mit Standard und `# COMPOSE_PROFILES=` als einzige Variable, die
@@ -938,7 +961,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   einbinden (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen,
   `.stfolder` und `.stignore` selbst anlegen. Der Dienst bleibt dann aus.
 - **Abnahme (D399):** zwei Syncthing-Instanzen im Wegwerfklon (Plan §8), ohne globale Discovery, Relays und Netz
-  außerhalb des Testnetzes.
+  außerhalb des Testnetzes; kein Sync-Dienst mit Netz.
 
 ## 6. Betrieb
 
@@ -1633,7 +1656,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
 | E22 | Löschen nach Tombstones, Markierung, Aufgabenliste (D310–D316, D319, D321–D324, D326–D328) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 nach ihren Tombstones gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; jedes Entfernen einer ID aus einem Bestand (Löschung, Ersetzung, Umzug, PAUL-Monat) hinterlässt einen Tombstone, ein Neuaufbau keinen und verwirft alte; eine Aufgabe entfällt nur nach dem Tombstone eines Fälligkeitstermins; ohne Tombstone wird keine eigene Ressource gelöscht, auch nicht nach Verlust von `state/`, eines Bestands oder des Dienststands, bei teilweisem Neuaufbau oder dauerhaft fehlender Teilquelle; ein ungültiger Bestand hält nur sich selbst an; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zum Tombstone; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Bestand, Tombstone-Datei und Runde → nie eine Löschung ohne vorheriges Entfernen ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC25) |
-| E23 | Gerätesync (D390–D399) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays: ohne Profil kein Syncthing-Container, -Volume oder -Netz; mit Profil Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden und unverändert (außer den zwei Markern beim ersten Einrichten); Dateien kommen beim Testgerät an, `.tmp-*` nie; Änderung auf dem Testgerät erreicht `data/` nicht; nach Entfernen der ID aus `SYNCTHING_DEVICES` ist das Gerät gelöscht und nichts mehr geteilt; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
+| E23 | Gerätesync (D390–D399) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: ohne Profil kein Syncthing-Container, -Volume oder -Netz (`docker compose create`, nichts gestartet) und die übrige Compose-Konfiguration unverändert; mit Profil Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
