@@ -1,0 +1,42 @@
+{
+ "login.html": {
+  "quelle": "redigierte Kopie der gespeicherten Seite „CampusNet Login“ (A2, samples/live-2026-11-08); nur das Formular und der BundID-Link, Werte durch Platzhalter ersetzt",
+  "synthetisch": false,
+  "datum": "2026-11-08"
+ },
+ "logincheck.html": {
+  "quelle": "synthetisch minimiert; nur Weiterleitungssyntax beobachtet (AP-D, O-D1)",
+  "synthetisch": true,
+  "datum": "2026-10-28"
+ },
+ "dispatch.html": {
+  "quelle": "redigierter HAR paul_cal_export Antwort #3 (redirect_startpage_dispatch.htm): Weiterleitung und #sessionId; minimiert, Werte durch Platzhalter ersetzt",
+  "synthetisch": false,
+  "datum": "2026-11-08"
+ },
+ "mlsstart.html": {
+  "quelle": "redigierter HAR paul_cal_export Antwort #7 und Kopie „Universität Paderborn after login“ (samples/live-2026-11-08): Template currentevents.htm ohne #sessionId; minimiert",
+  "synthetisch": false,
+  "datum": "2026-11-08"
+ },
+ "pruefungen.html": {
+  "quelle": "redigierter HAR pruefungsanmeldungen Antwort #3, anonymisiert (scratch/paul_fixtures.py)",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "export.html": {
+  "quelle": "redigierter HAR paul_cal_export Antwort #58: Monatsoptionen; übrige Felder rekonstruiert (scratch/paul_fixtures.py); Formular gegen samples/live-2026-11-08 „terminexport“ geprüft",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "download.html": {
+  "quelle": "redigierter HAR paul_cal_export Antwort #67, minimiert",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ },
+ "oktober.ics": {
+  "quelle": "redigierter HAR paul_cal_export Antwort #83: Zeitzone und Zeiten, Titel, Orte und UIDs erfunden",
+  "synthetisch": false,
+  "datum": "2026-10-28"
+ }
+}

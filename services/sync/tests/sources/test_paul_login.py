@@ -19,8 +19,10 @@ def test_login_exact_chain_and_secrets(d_environment,paul_mock,testserver):
     assert log_in(d_environment)==paul_mock.session
     assert rules(testserver)==['A1','A2','A3','A4','C1','C2','C2']
     assert d_environment.context.paul_session==paul_mock.session
-    body=parse_qs(testserver.requests[2].body.decode())
+    body=parse_qs(testserver.requests[2].body.decode(),keep_blank_values=True)
     assert body['RememberLogin']==['false'] and body['button']==['login']
+    # Observed A2 form (2026-11-08): action "", CancelUrl empty, RememberLogin as checkbox plus hidden field.
+    assert body['CancelUrl']==[''] and body['ReturnUrl']==[paul_mock.returnurl] and body['__RequestVerificationToken']==[paul_mock.token]
     for val in (paul_mock.session,paul_mock.token,paul_mock.returnurl,paul_mock.code,paul_mock.session_state,paul_mock.cookie):
         assert d_environment.register.contains(val)
     assert d_environment.context.aborted is None
@@ -96,7 +98,7 @@ def test_a3_with_the_login_form_again_is_refused(d_environment,paul_mock,testser
     'other target'])
 def test_a3_with_another_page_stays_login_failed(d_environment,paul_mock,testserver,body):
     paul_mock.a3_status=200
-    paul_mock.a3_body=body if isinstance(body,bytes) else _form_again(paul_mock,'x'*24).replace(b'/IdentityServer/Account/Login',b'/IdentityServer/Account/Other')
+    paul_mock.a3_body=body if isinstance(body,bytes) else _form_again(paul_mock,'x'*24).replace(b'action=""',b'action="/IdentityServer/Account/Other"')
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
     assert e.value.error==ErrorCode.LOGIN_FAILED
     assert d_environment.context.aborted==ErrorCode.LOGIN_FAILED

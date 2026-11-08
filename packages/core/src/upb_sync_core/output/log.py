@@ -162,7 +162,14 @@ class Log:
         text = json.dumps({k: line[k] for k in ORDER if k in line}, ensure_ascii=False)
         compact = self._compact(line)
         if self._register.contains_structure(line) or self._register.contains(text) or self._register.contains(compact):
+            field = self._matching_field(line)
             line = {**head, "level": "error", "error": ErrorCode.SECRET_FILTERED.value}
+            if field is not None:
+                named = {**line, "comparison": field}
+                text, compact = json.dumps(named, ensure_ascii=False), self._compact(named)
+                # FF-R1: the whole replacement line is checked again; a hit drops the diagnostic field
+                if not (self._register.contains(text) or self._register.contains(compact)):
+                    line = named
             text = json.dumps(line, ensure_ascii=False)
             compact = self._compact(line)
         with self._lock:
@@ -174,11 +181,30 @@ class Log:
             if self._mirror:
                 console.mirror(compact)
 
+    def _matching_field(self, line: dict) -> str | None:
+        """D372: the name of the first field whose value alone the register matches; a field name is fixed code text,
+        never a value. None when only the combination of fields or the shared prefix `[upb-sync][<level>]` matches
+        (FF-R2), or the register matches the name itself."""
+        for name in ORDER:
+            if name not in line:
+                continue
+            single = {name: line[name]}
+            forms = [json.dumps(single, ensure_ascii=False)]
+            if name not in ("time", "run", "level"):  # the compact part of the field, without the shared prefix
+                forms.append(self._compact_part(name, line[name]))
+            if ((self._register.contains_structure(single) or any(self._register.contains(f) for f in forms))
+                    and not self._register.contains(name)):
+                return name
+        return None
+
+    @staticmethod
+    def _compact_part(name: str, value) -> str:
+        return f"{name}={json.dumps(value, ensure_ascii=False) if name == 'ids' else value}"
+
     @staticmethod
     def _compact(line: dict) -> str:
         severity = {"info": "INFO", "warning": "WARN", "error": "ERROR"}[line.get("level", "info")]
-        parts = [f"{k}={json.dumps(line[k], ensure_ascii=False) if k == 'ids' else line[k]}"
-                 for k in ORDER if k in line and k not in ("time", "run", "level")]
+        parts = [Log._compact_part(k, line[k]) for k in ORDER if k in line and k not in ("time", "run", "level")]
         return f"[upb-sync][{severity}] " + " ".join(parts)
 
     def close(self) -> None:

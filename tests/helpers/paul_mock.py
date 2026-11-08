@@ -55,11 +55,11 @@ class PaulMock:
         prg=q.get('PRGNAME',[''])[0]
         if prg=='LOGINCHECK':
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
-        if prg=='STARTPAGE_DISPATCH':return Route(body=self.fixture('dispatch.html').encode())
-        if prg=='MLSSTART':
-            s=self.fixture('mlsstart.html')
-            if self.session_wrong:s=s.replace(self.session,'9'*15)
+        if prg=='STARTPAGE_DISPATCH':
+            s=self.fixture('dispatch.html')
+            if self.session_wrong:s=s.replace('>'+self.session+'<','>'+'9'*15+'<')
             return Route(body=s.encode())
+        if prg=='MLSSTART':return Route(body=self.fixture('mlsstart.html').encode())
         if prg=='EXAMREGISTRATION':
             args=q.get('ARGUMENTS',[''])[0].split(',');sem=args[2][2:] if len(args)>2 and args[2].startswith('-N') else None
             s=self.listings.get(sem,self.fixture('pruefungen.html'))
