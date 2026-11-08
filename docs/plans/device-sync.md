@@ -293,9 +293,21 @@ Jede Syncthing-Instanz dieses Dienstes startet nur über dieses Skript (Einstieg
 8. Vorläufige Instanz beenden (`syncthing cli operations shutdown`, `wait`); Trap entfernen.
 9. `exec syncthing serve --no-restart --no-upgrade --no-browser` (GUI nach Image-Standard `0.0.0.0:8384`).
 
-**Fehler:** Jeder Fehler in 5–8 beendet zuerst die vorläufige Instanz (`kill -TERM`, `wait`, nach 10 s `kill
--KILL`), dann endet das Skript mit dem Code. Bis Schritt 7 ist der Ordner pausiert (B13: `--paused` beim Start).
-Scheitert Schritt 7 nach dem Entpausieren einzelner Geräte, bleibt der Ordner pausiert, weil er zuletzt kommt.
+**Fehler (Codex-Review Runde 2, DSS-R6):** Jeder Fehler in 5–9 beendet zuerst die vorläufige Instanz (`kill
+-TERM`, `wait`, nach 10 s `kill -KILL`), dann endet das Skript mit dem Code, und Docker startet über dieses Skript neu
+(wieder pausiert, B13). Kein Fehler führt zu Schritt 9. Je nach Zeitpunkt gilt:
+
+| Zeitpunkt | Fehler | Zustand beim Fehler | Folge |
+|---|---|---|---|
+| vor der Freigabe | 5, 6 oder ein `paused set false` eines Geräts in 7 | Ordner pausiert, nichts wurde gesendet | Instanz beenden, Exit 4 bzw. 1 |
+| während der Freigabe | `paused set false` des Ordners meldet einen Fehler | unbestimmt: Syncthing kann die Änderung übernommen haben | Instanz beenden, Exit 1; wurde sie übernommen, gilt die Zeile darunter |
+| nach der Freigabe | 8 (`operations shutdown` scheitert, oder die Instanz endet nicht in 10 s) oder 9 (`exec` scheitert) | Ordner frei, Geräte genau nach der in 6 abgeglichenen Liste, `.stignore` in 3 geprüft | Instanz beenden (TERM, nach 10 s KILL), Exit 1, kein `exec`, kein weiterer Start im selben Lauf |
+
+Nach einer erfolgreichen Freigabe darf die vorläufige Instanz bis zu ihrem Ende Daten senden, aber nur an die
+Geräte, die Schritt 6 abgeglichen hat, und nur mit der in Schritt 3 geprüften `.stignore`. Das gilt auch, wenn
+Schritt 8 scheitert. Eine zweite Instanz neben ihr startet nie: `exec` folgt nur auf ein bestätigtes Ende der
+vorläufigen Instanz (`wait` mit Exit-Code). Zusätzlich hält Syncthing selbst eine Sperre auf das Home-Verzeichnis
+(`flock` auf die Sperrdatei in `syncthingMain`, `cmd/syncthing/main.go`; ein zweiter `serve` endet mit Fehler).
 
 **Neustart-Vertrag:**
 
@@ -308,7 +320,8 @@ Scheitert Schritt 7 nach dem Entpausieren einzelner Geräte, bleibt der Ordner p
 | Neustart des Hosts oder des Docker-Daemons | Docker → Skript | erneut 1–9 |
 | `docker compose stop`/`down` | SIGTERM an den Hauptprozess (Schritt 9) bzw. an das Skript (Trap) | Ende ohne Freigabe einer neuen Konfiguration |
 
-Damit gilt: Daten fließen nur aus einer Instanz, deren Start die Schritte 1–7 vollständig bestanden hat.
+Damit gilt: Daten fließen nur aus einer Instanz, deren Start die Schritte 1–6 vollständig bestanden hat. Sie gehen
+nur an die in Schritt 6 abgeglichenen Geräte, mit der in Schritt 3 geprüften `.stignore`.
 
 **Logs (D397):** nur stdout/stderr; Syncthing selbst loggt auf stdout (`STLOGFILE` Standard `-`). Die Skripte geben
 nur feste Zeilen, Geräte-IDs und Zähler aus.
@@ -394,7 +407,7 @@ Live-Checks.
 | DS3 | Vorlage (D173, D391) | `tests/test_template_env.py` | `# COMPOSE_PROFILES=`, `# SYNCTHING_DEVICES=`, `# SYNCTHING_GUI_PASSWORD=""` je genau einmal mit Erklärung; `COMPOSE_PROFILES` als einzige nicht interpolierte Variable erlaubt (Selbsttest: eine zweite solche Variable ist ein Befund); Standards = Compose = `DEFAULTS` |
 | DS4 | Compose (D391, D392, D396, D398) | `tests/test_compose_contract.py` | Root-`include` um `services/syncthing/compose.yaml`; genau zwei Dienste, nur mit Profil `device-sync`; Image `upb-sync-syncthing:local`, `pull_policy: build`, Build wie die übrigen; Sicherheitswerte je Dienst ausgeschrieben; **`entrypoint` gesetzt und kein `command`** (`syncthing-init` `[/bin/entrypoint.sh, initialize_syncthing.sh]`, `syncthing` `[start_syncthing.sh]`, DSS-R1); `syncthing-init`: `user 0:0`, `network_mode: none`, `cap_add` genau `CHOWN`, `SETUID`, `SETGID`, `data` beschreibbar, `environment` genau `PUID`/`PGID` aus `SYNC_UID`/`SYNC_GID`; `syncthing`: `data` mit `read_only: true`, Volume `syncthing` unter `/var/syncthing`, kein `logs`/`state`, Ports genau wie §7, Netz `syncthing`, `environment` genau `SYNCTHING_GUI_PASSWORD`, `SYNCTHING_DEVICES`, `restart: unless-stopped`; `validate-env` prüft beide neuen Variablen mit demselben Ausdruck; kein `IMT_*`/`DAV_*` in Syncthing-Diensten; kein anderer Dienst erhält `SYNCTHING_*`; Override-Vorlage bindet `data` in beide (in `syncthing` `read_only`) |
 | DS5 | Layout und Dockerfile (D391) | `tests/test_repository_layout.py`, `tests/test_build_contract.py` | `services/syncthing` mit `Dockerfile`, `Dockerfile.dockerignore`, `compose.yaml`, ohne `pyproject.toml` (einzige Ausnahme); `FROM syncthing/syncthing:2.1.7@sha256:<64 hex> AS runtime` (Tag und Digest, nie ohne Digest); `ENTRYPOINT ["start_syncthing.sh"]` und `CMD []` (DSS-R1); kein `RUN`, kein `USER`; `.dockerignore` lässt nur `scripts/` und `config/` des Dienstes zu |
-| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: Passwort nur auf stdin von `generate`, nie in Argumenten, nicht in der Umgebung von `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; leeres Passwort, Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2): kein `paused set false` für den Ordner, vorläufige Instanz beendet, kein zweites `serve`, Exit ≠ 0**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; Ausgabe enthält das Passwort nie |
+| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: Passwort nur auf stdin von `generate`, nie in Argumenten, nicht in der Umgebung von `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; leeres Passwort, Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2, DSS-R6), je Zeitpunkt nach §6: (a) vor der Freigabe (Abgleich, `paused set false` eines Geräts): kein `paused set false` für den Ordner; (b) beim `paused set false` des Ordners; (c) nach der Freigabe (`operations shutdown` scheitert; Instanz endet nicht in 10 s, Stub ignoriert TERM): TERM und danach KILL an die vorläufige Instanz. In allen drei Fällen: vorläufige Instanz beendet, kein zweites `serve`, kein `exec`, Exit ≠ 0. In jedem Lauf (mit und ohne Fehler) steht der `paused set false` des Ordners nach dem letzten ändernden Aufruf des Abgleichs und nach der `.stignore`-Prüfung, und er betrifft nur Geräte der Liste**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; Ausgabe enthält das Passwort nie |
 | DS7 | `initialize_syncthing.sh` (D393) | `test_syncthing_scripts.py` | ohne `config.xml`: `.stfolder` und `.stignore` angelegt, `.stignore` bytegleich mit der Vorlage; vorhandene `.stignore` bytegleich; vorhandener `.stfolder` (auch als Datei) bleibt; mit `config.xml`: `data/` unverändert (Baum, Inhalte, `mtime`); `data/` fremder Eigentümer → Exit 4; Argument → Exit 4 |
 | DS8 | `configure_syncthing.sh` (D394, D395) | `test_syncthing_scripts.py` | Stub mit Zustand für die bestätigten CLI-Befehle: leerer Start → Ordner pausiert angelegt, `sendonly` usw., Geräte und Freigaben genau nach Liste, Optionen; Löschen vor Anlegen; zweiter Lauf ohne Änderung → keine ändernden Aufrufe; entferntes Gerät → gelöscht; Name geändert → gesetzt; eigene ID → Exit 4 ohne ändernden Aufruf; kein Aufruf ändert `paused` außer beim Anlegen; `STGUIADDRESS` bei keinem CLI-Aufruf gesetzt; CLI-Fehler → Exit 1; Ausgabe nur feste Zeilen, IDs und Zähler |
 | DS9 | `.stignore`-Prüfung (D393, DSS-R3) | `test_syncthing_scripts.py` | bestanden: Vorlage; Vorlage mit CRLF; Kommentare und Leerzeilen davor; eigene Regeln, `!.tmp-x` und `#include x` dahinter. Blockiert (Exit 4, feste Zeile, Datei bytegleich, kein `serve`): fehlt, Symlink, Ordner, leer, nur Kommentare, andere erste Regel, `!.tmp-x` davor, `#include x` davor, ` (?d).tmp-*` mit Leerzeichen, `(?d).tmp-*x`, BOM am Anfang |

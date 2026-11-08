@@ -889,12 +889,16 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   5. Freigabe: erst die Geräte der Liste, zuletzt den Ordner auf „nicht pausiert“ setzen. Danach die vorläufige
      Instanz beenden.
   6. `exec syncthing serve --no-restart --no-upgrade` als Hauptprozess.
-  Scheitert ein Schritt vor 5 oder während 5, beendet das Skript die vorläufige Instanz und endet mit Exit 4
-  (Konfiguration) bzw. 1 (Syncthing). Der Ordner bleibt pausiert, und `restart: unless-stopped` startet neu
-  (`Restarting`). `--no-restart` sorgt dafür, dass auch jeder Neustart von Syncthing selbst (Absturz, „Restart“ in
-  der GUI) den Container beendet und durch Docker wieder über dieses Skript läuft. Vertrag: Daten fließen nur aus
-  einer Instanz, deren Start Schritt 1–5 vollständig bestanden hat. Das gilt für `docker compose up -d`, für jeden
-  Neustart durch Docker und für jeden Neustart von Syncthing.
+  Jeder Fehler in 3–6 beendet die vorläufige Instanz (TERM, nach 10 s KILL), das Skript endet mit Exit 4
+  (Konfiguration) bzw. 1 (Syncthing), und `restart: unless-stopped` startet neu (`Restarting`); kein Fehler führt zu
+  Schritt 6. Ein Fehler **vor** der Freigabe des Ordners lässt ihn pausiert, und nichts wurde gesendet. Scheitert die
+  Freigabe des Ordners selbst, oder scheitert **nach** ihr das Beenden der vorläufigen Instanz oder das `exec`, kann
+  die vorläufige Instanz bis zu ihrem Ende gesendet haben, aber nur an die in Schritt 4 abgeglichenen Geräte und nur
+  mit der in Schritt 1 geprüften `.stignore` (Codex-Review Runde 2, DSS-R6). `--no-restart` sorgt dafür, dass auch
+  jeder Neustart von Syncthing selbst (Absturz, „Restart“ in der GUI) den Container beendet und durch Docker wieder
+  über dieses Skript läuft. Vertrag: Daten fließen nur aus einer Instanz, deren Start Schritt 1–4 vollständig
+  bestanden hat, und nur an die dabei abgeglichenen Geräte. Das gilt für `docker compose up -d`, für jeden Neustart
+  durch Docker und für jeden Neustart von Syncthing.
 - **Ordner (D395):** Ordner-ID `upb-sync`, Label `UPB Sync`, Pfad `/srv/upb-sync/data`, Typ **Send Only**,
   `ignorePerms` an, `markerName` `.stfolder` (Standard), sonst die Standardwerte von Syncthing. Was auf einem Gerät
   geändert wird, erreicht `data/` nie. Der Ordnertyp sorgt dafür, der schreibgeschützte Mount ist die harte Grenze.

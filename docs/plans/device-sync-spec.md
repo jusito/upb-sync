@@ -95,7 +95,8 @@ Abnahmekriterien der Spec-Phase:
       und ein Neustart von `syncthing` startete ihn nicht neu. Der One-shot entfällt. Jeder Start von `syncthing`
       läuft durch `start_syncthing.sh`: Prüfungen, Passwort, vorläufige Instanz mit `--paused` (B13), Abgleich
       (Löschen vor Anlegen), Freigabe (Geräte, zuletzt Ordner), Ende der vorläufigen Instanz, `exec serve
-      --no-restart`. Jeder Fehler endet vor der Freigabe, der Ordner bleibt pausiert. `--no-restart` leitet auch
+      --no-restart`. Jeder Fehler beendet die vorläufige Instanz ohne `exec` (Fehler vor der Freigabe lassen den
+      Ordner pausiert; Fehler bei und nach der Freigabe siehe DSS-R6 in Runde 2). `--no-restart` leitet auch
       Neustarts von Syncthing über Docker durch das Skript. Neustart-Vertrag als Tabelle im Plan §6; DS6 mit
       Fehlerinjektion an jedem Aufruf; A10 (Fehler vor und während des Entfernens), A11 (automatische Neustarts);
       R10, R11; spec §5.7 „Freigabe nur nach Abgleich“; D395 neu gefasst, D392, D394, D396, D397 angepasst.
@@ -112,6 +113,19 @@ Abnahmekriterien der Spec-Phase:
       mit synthetischen Quellen und Test-Transport (B15), langsames Ersetzen von `f1.pdf` über den echten Schreibweg
       (`.tmp-*` nie bei B), Löschen von `f2.pdf` durch AP G. Bei B gelten die neuen Bytes und die Löschung; die
       fremde Datei in `data/` und eine lokale Datei bei B bleiben.
+    Proben danach (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0
+    Befunde, dieselben Tests 222 passed.
+  - **Runde 2 (Codex, 2026-11-08, auf ae5f8a3):** Urteil freigabefähig. DSS-R1 bis DSS-R5 gelöst; Codex bestätigt
+    am Quelltext v2.1.7, dass `setPauseState` vor `syncthing.New`/`app.Start` läuft. Ein Befund medium, eingearbeitet:
+    - DSS-R6: DS6 verlangte für einen Fehler an jedem Aufruf nach `serve --paused`, dass der Ordner nie freigegeben
+      wurde. Das Beenden der vorläufigen Instanz liegt aber nach der Freigabe; eine richtige Umsetzung hätte DS6
+      bei scheiterndem `operations shutdown` verfehlt, und der Satz „Jeder Fehler endet vor der Freigabe“ war in
+      diesem Fall falsch. Jetzt unterscheidet Plan §6 Fehler vor, während und nach der Freigabe (Tabelle). Jeder
+      Fehler beendet die vorläufige Instanz (TERM, nach 10 s KILL) und das Skript ohne `exec`. Nach einer
+      Freigabe sendet die Instanz bis zu ihrem Ende nur an die abgeglichenen Geräte mit der geprüften
+      `.stignore`. `exec` folgt nur auf ein bestätigtes Ende der vorläufigen Instanz. DS6 prüft die drei Zeitpunkte
+      getrennt und in jedem Lauf die Reihenfolge der Freigabe. Ebenso angepasst: spec §5.7 „Freigabe nur nach
+      Abgleich“, D395, Runde-1-Eintrag zu DSS-R2 oben.
     Proben danach (gestagter Stand): `git diff --cached --check` sauber, `check` und `check-contracts` je 0
     Befunde, dieselben Tests 222 passed.
   - Weitere Runden: ausstehend.
