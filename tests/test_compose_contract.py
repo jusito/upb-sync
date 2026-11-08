@@ -10,7 +10,8 @@ from helpers.paths import ROOT
 
 SERVICE_FILES={'validate-env':'services/util/compose.yaml','initialize-storage':'services/util/compose.yaml',
                'sync':'services/sync/compose.yaml','encode-videos':'services/encode-videos/compose.yaml',
-               'calendar-sync':'services/calendar-sync/compose.yaml'}
+               'calendar-sync':'services/calendar-sync/compose.yaml','syncthing-init':'services/syncthing/compose.yaml',
+               'syncthing':'services/syncthing/compose.yaml'}
 OVERRIDE='docs/examples/compose.override.yaml'
 
 
@@ -32,7 +33,8 @@ def _project():
 def test_root_names_the_project_and_includes_only_the_service_files():
     c=_load('compose.yaml')
     assert c=={'name':'upb-sync','include':['services/util/compose.yaml','services/sync/compose.yaml',
-                                           'services/encode-videos/compose.yaml','services/calendar-sync/compose.yaml']}
+                                           'services/encode-videos/compose.yaml','services/calendar-sync/compose.yaml',
+                                           'services/syncthing/compose.yaml']}
 
 
 def test_every_service_file_names_the_project_and_declares_what_it_uses():
@@ -49,13 +51,15 @@ def test_every_service_file_names_the_project_and_declares_what_it_uses():
     assert _load('services/sync/compose.yaml')['include']==['../util/compose.yaml']
     assert _load('services/encode-videos/compose.yaml')['include']==['../util/compose.yaml']
     assert _load('services/calendar-sync/compose.yaml')['include']==['../util/compose.yaml']
+    assert _load('services/syncthing/compose.yaml')['include']==['../util/compose.yaml']
     assert 'include' not in _load('services/util/compose.yaml')
 
 
 def test_every_service_builds_its_own_image_from_the_repository_root():
     images={'validate-env':('upb-sync-util:local','util'),'initialize-storage':('upb-sync-util:local','util'),'sync':('upb-sync:local','sync'),
             'encode-videos':('upb-sync-encode-videos:local','encode-videos'),
-            'calendar-sync':('upb-sync-calendar-sync:local','calendar-sync')}
+            'calendar-sync':('upb-sync-calendar-sync:local','calendar-sync'),
+            'syncthing-init':('upb-sync-syncthing:local','syncthing'),'syncthing':('upb-sync-syncthing:local','syncthing')}
     for service,(image,directory) in images.items():
         definition=_load(SERVICE_FILES[service])['services'][service]
         assert definition['image']==image and definition['pull_policy']=='build'
@@ -92,7 +96,7 @@ def test_default_without_hostprep_with_restricted_init():
 
 def test_bind_opt_in_touches_no_initializer_mounts():
     c=_load(OVERRIDE)
-    assert set(c['services'])=={'sync','encode-videos','calendar-sync','validate-env'}
+    assert set(c['services'])=={'sync','encode-videos','calendar-sync','validate-env','syncthing-init','syncthing'}
     for service in c['services'].values():
         for mount in service['volumes']:
             assert mount['type']=='bind' and mount['bind']['create_host_path'] is False
@@ -131,7 +135,7 @@ def test_contract_names_ec5():
     assert env['SYNC_CREDENTIALS_FORMAT']=='env'
     assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
-    assert set(c['volumes'])=={'data','logs','state'}
+    assert set(c['volumes'])=={'data','logs','state','syncthing'}  # syncthing only with its profile (DS4)
 
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
@@ -172,8 +176,11 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
         if service=='validate-env':  # only logs/ for its console file (plan operator-config §6.2, OC16)
             assert [m['target'] for m in definition['volumes']]==['/srv/upb-sync/logs'] and 'configs' not in definition
             continue
-        targets=[m['target'] for m in definition.get('volumes',[])]+[c['target'] for c in definition.get('configs',[])]
+        targets=[m['target'] for m in definition.get('volumes',[]) if m['source']!='syncthing']+[
+            c['target'] for c in definition.get('configs',[])]
         assert targets and all(t.startswith('/srv/upb-sync/') for t in targets), service
+        # D392: the one exception, the HOME and VOLUME of the Syncthing image, only for the volume syncthing
+        assert all(m['target']=='/var/syncthing' for m in definition.get('volumes',[]) if m['source']=='syncthing'), service
 
 
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
@@ -182,6 +189,10 @@ DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES')
+
+
+# DS4 (plan device-sync §3.2): fixed names of the Syncthing base image, only in syncthing-init, fed by these variables.
+IMAGE_VARIABLES={'PUID':'SYNC_UID','PGID':'SYNC_GID'}
 
 
 def _expression(name):
@@ -207,6 +218,9 @@ def test_every_expression_keeps_its_default_or_is_empty_cs18():
             if variable=='SYNC_CREDENTIALS_FORMAT':
                 assert value=='env'
                 continue
+            if name=='syncthing-init' and variable in IMAGE_VARIABLES:
+                assert value==_expression(IMAGE_VARIABLES[variable]), (name,variable)
+                continue
             assert value==_expression(variable), (name,variable)
 
 
@@ -231,6 +245,8 @@ def test_validate_env_checks_every_variable_with_the_expression_of_its_user_cs18
     assert list(validate['environment'])==list(CHECKED)
     for name,service in c['services'].items():
         for variable,value in (service.get('environment') or {}).items():
+            if name=='syncthing-init' and variable in IMAGE_VARIABLES:
+                variable=IMAGE_VARIABLES[variable]
             if variable!='SYNC_CREDENTIALS_FORMAT':
                 assert validate['environment'][variable]==value, (name,variable)
 
@@ -367,3 +383,75 @@ def test_no_gui_password_variable_anywhere_ds2():
         assert 'SYNCTHING_GUI_PASSWORD' not in path.read_text(), path
         for name,service in ((yaml.safe_load(path.read_text()) or {}).get('services') or {}).items():
             assert 'env_file' not in service, (path,name)
+
+
+# DS4 (plan device-sync §3.2, §7, §10; D391, D392, D396, D398, D400): the device sync, only with its profile.
+
+def _syncthing():
+    return _project()['services']['syncthing-init'],_project()['services']['syncthing']
+
+
+def test_device_sync_services_only_with_their_profile_ds4():
+    c=_load('services/syncthing/compose.yaml')
+    assert set(c['services'])=={'syncthing-init','syncthing'}
+    assert c['volumes']=={'data':None,'syncthing':None} and c['networks']=={'syncthing':None}
+    for name,service in _project()['services'].items():
+        assert service.get('profiles')==(['device-sync'] if name in ('syncthing-init','syncthing') else None), name
+    for service in _syncthing():
+        assert service['image']=='upb-sync-syncthing:local' and service['pull_policy']=='build'
+        assert service['build']=={'context':'../..','dockerfile':'services/syncthing/Dockerfile','target':'runtime'}
+        assert service['init'] is True and service['read_only'] is True and service['cap_drop']==['ALL']
+        assert service['security_opt']==['no-new-privileges:true'] and 'command' not in service
+        assert not {'env_file','secrets','configs'}&service.keys()
+        assert not any(v.startswith(('IMT_','DAV_')) for v in service['environment'])
+        assert [m['target'] for m in service['volumes']]==['/srv/upb-sync/data','/var/syncthing']
+        assert [(m['type'],m['source']) for m in service['volumes']]==[('volume','data'),('volume','syncthing')]
+
+
+def test_syncthing_init_starts_as_root_only_for_the_image_entrypoint_ds4():
+    init,_=_syncthing()
+    assert init['entrypoint']==['/bin/entrypoint.sh','initialize_syncthing.sh']  # DSS-R1
+    assert init['user']=='0:0' and init['network_mode']=='none' and init['restart']=='no'
+    assert init['cap_add']==['CHOWN','SETUID','SETGID']
+    assert init['environment']=={'PUID':'${SYNC_UID:-1000}','PGID':'${SYNC_GID:-1000}'}
+    assert 'read_only' not in init['volumes'][0] and 'ports' not in init and 'tmpfs' not in init
+    assert init['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
+                                'initialize-storage':{'condition':'service_completed_successfully'}}
+
+
+def test_syncthing_reads_data_only_ds4():
+    _,service=_syncthing()
+    assert service['entrypoint']==['start_syncthing.sh']  # DSS-R1
+    assert service['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and service['restart']=='unless-stopped'
+    assert service['hostname']=='upb-sync' and 'cap_add' not in service and 'network_mode' not in service
+    assert service['volumes'][0]['read_only'] is True and 'read_only' not in service['volumes'][1]
+    assert service['environment']=={'SYNCTHING_DEVICES':'${SYNCTHING_DEVICES:-}'}
+    assert service['tmpfs']==['/run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700']  # D400
+    assert service['ports']==[
+        {'target':8384,'published':'8384','host_ip':'127.0.0.1','protocol':'tcp'},
+        {'target':22000,'published':'22000','protocol':'tcp'},
+        {'target':22000,'published':'22000','protocol':'udp'}]
+    assert service['networks']==['syncthing']
+    assert service['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
+                                   'syncthing-init':{'condition':'service_completed_successfully'}}
+
+
+def test_device_list_only_for_syncthing_and_validate_env_ds4():
+    c=_project()
+    assert c['services']['validate-env']['environment']['SYNCTHING_DEVICES']=='${SYNCTHING_DEVICES:-}'
+    for name,service in c['services'].items():
+        if name not in ('syncthing','validate-env'):
+            assert not any(v.startswith('SYNCTHING_') for v in service.get('environment') or {}), name
+    for name in ('sync','encode-videos','calendar-sync','validate-env','initialize-storage'):
+        service=c['services'][name]
+        assert 'syncthing' not in str(service.get('networks','')) and 'ports' not in service, name
+        assert all(m['source']!='syncthing' for m in service.get('volumes',[])), name
+
+
+def test_override_binds_data_into_both_device_sync_services_ds4():
+    c=_load(OVERRIDE)['services']
+    data=[m for m in c['sync']['volumes'] if m['target']=='/srv/upb-sync/data'][0]
+    for name,read_only in (('syncthing-init',None),('syncthing',True)):
+        (mount,)=c[name]['volumes']
+        assert mount['type']=='bind' and mount['source']==data['source'] and mount['target']==data['target']
+        assert mount['bind']['create_host_path'] is False and mount.get('read_only')==read_only, name

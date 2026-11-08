@@ -12,7 +12,8 @@ from helpers.paths import ROOT
 from upb_sync_core import env_checks
 
 COMPOSE_FILES = ("compose.yaml", "services/util/compose.yaml", "services/sync/compose.yaml",
-                 "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml")
+                 "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml",
+                 "services/syncthing/compose.yaml")
 _EXPRESSION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}")
 _ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 _COMMENTED = re.compile(r"# ([A-Z][A-Z0-9_]*)=(.*)")
@@ -184,7 +185,7 @@ def test_assignment_without_explanation_oc7():
 @pytest.mark.parametrize("files, compose_change, expected", [
     ((3,), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: two different defaults"),
     ((1, 3), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: default differs"),
-    ((1, 2, 3, 4), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
+    ((1, 2, 3, 4, 5), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
     ((3,), lambda c: c.replace('${VIDEO_PRESET:-veryslow}', '${VIDEO_PRESET}'), "VIDEO_PRESET: expression without"),
 ])
 def test_compose_changes_are_found_oc7(files, compose_change, expected):

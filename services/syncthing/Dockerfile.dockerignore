@@ -1,0 +1,7 @@
+# Buildkontext ist der Repository-Root (D127): nur die Skripte und die .stignore-Vorlage dieses Dienstes (D391).
+*
+!services/syncthing/scripts/
+!services/syncthing/config/
+# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
+**/*.env*
+**/.env*

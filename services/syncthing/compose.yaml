@@ -1,0 +1,111 @@
+# UPB Sync: Gerätesync mit Syncthing (Profil device-sync, spec §5.7, D390–D399); sendet data/ nur lesend an die
+# Geräte in SYNCTHING_DEVICES, erst nach vollständigem Abgleich. Betrieb aus dem Root; ohne Profil läuft nichts davon.
+name: upb-sync
+
+include:
+  - ../util/compose.yaml
+
+services:
+  # One-shot: legt beim ersten Einrichten .stfolder und .stignore in data/ an (D393). Startet als root nur für das
+  # Skript des Basisimages: chown der Wurzel des Volumes syncthing (nicht rekursiv), dann su-exec PUID:PGID (D392).
+  syncthing-init:
+    build:
+      context: ../..
+      dockerfile: services/syncthing/Dockerfile
+      target: runtime
+    image: upb-sync-syncthing:local
+    pull_policy: build
+    profiles:
+      - device-sync
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    user: "0:0"
+    entrypoint: [/bin/entrypoint.sh, initialize_syncthing.sh]
+    # PUID/PGID sind feste Namen des Basisimages (B3), keine Variablen der .env.
+    environment:
+      PUID: "${SYNC_UID:-1000}"
+      PGID: "${SYNC_GID:-1000}"
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+      initialize-storage:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/upb-sync/data
+      - type: volume
+        source: syncthing
+        target: /var/syncthing
+
+  # Dauerhaft: jeder Start läuft durch start_syncthing.sh (pausiert, Abgleich, Freigabe, exec; D395). data/ nur lesend;
+  # das Volume syncthing (Schlüssel, config.xml, Datenbank) unter dem HOME des Images (D392).
+  syncthing:
+    build:
+      context: ../..
+      dockerfile: services/syncthing/Dockerfile
+      target: runtime
+    image: upb-sync-syncthing:local
+    pull_policy: build
+    profiles:
+      - device-sync
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    hostname: upb-sync
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    entrypoint: [start_syncthing.sh]
+    # Nur die Geräteliste (D394); kein IMT_*, kein DAV_*, kein env_file, kein GUI-Passwort (D400).
+    environment:
+      SYNCTHING_DEVICES: "${SYNCTHING_DEVICES:-}"
+    # GUI-Passwort je Start (D400); nicht persistent, nur der Dienstnutzer.
+    tmpfs:
+      - /run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700
+    # GUI nur lokal (SSH-Tunnel); 22000 TCP und QUIC für die Geräte; 21027 (lokale Discovery) nicht (D398).
+    ports:
+      - target: 8384
+        published: "8384"
+        host_ip: 127.0.0.1
+        protocol: tcp
+      - target: 22000
+        published: "22000"
+        protocol: tcp
+      - target: 22000
+        published: "22000"
+        protocol: udp
+    networks:
+      - syncthing
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+      syncthing-init:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/upb-sync/data
+        read_only: true
+      - type: volume
+        source: syncthing
+        target: /var/syncthing
+
+volumes:
+  data:
+  syncthing:
+
+networks:
+  syncthing:

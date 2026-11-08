@@ -114,3 +114,25 @@ def test_no_stage_copies_git_and_only_build_info_mounts_the_whole_context():
                     assert ".git" not in line and not re.search(r"\s\.\s", line), (service, name, line)
                 if "source=.," in line:
                     assert name == "build-info", (service, name)
+
+
+# DS5 (plan device-sync §3.1; D391, DSS-R1): the Syncthing image adds only scripts and the .stignore template.
+
+def test_syncthing_image_is_the_pinned_official_image_with_scripts_ds5():
+    dockerfile = _dockerfile("syncthing")
+    instructions = _instructions(dockerfile)
+    assert re.fullmatch(r"FROM syncthing/syncthing:2\.1\.7@sha256:[0-9a-f]{64} AS runtime", instructions[0])
+    assert instructions[0] == ("FROM syncthing/syncthing:2.1.7@sha256:"
+                               "2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546 AS runtime")
+    assert [line.split()[0] for line in instructions] == ["FROM", "COPY", "COPY", "ENTRYPOINT", "CMD"]
+    assert instructions[-2:] == ['ENTRYPOINT ["start_syncthing.sh"]', "CMD []"]
+    copies = [line.split() for line in instructions if line.startswith("COPY")]
+    assert copies[0] == ["COPY", "--chmod=755", *(f"services/syncthing/scripts/{name}" for name in (
+        "initialize_syncthing.sh", "start_syncthing.sh", "configure_syncthing.sh")), "/usr/local/bin/"]
+    assert copies[1] == ["COPY", "services/syncthing/config/stignore", "/usr/local/share/upb-sync/stignore"]
+    assert "# style-except: runtime_command" in dockerfile
+
+
+def test_syncthing_dockerignore_admits_only_scripts_and_template_ds5():
+    assert _ignore(ROOT / "services/syncthing/Dockerfile.dockerignore") == [
+        "*", "!services/syncthing/scripts/", "!services/syncthing/config/", "**/*.env*", "**/.env*"]

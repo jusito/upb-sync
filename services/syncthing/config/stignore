@@ -1,0 +1,4 @@
+// UPB Sync (spec §5.7, D393): angelegt beim ersten Einrichten des Gerätesyncs. Diese Zeile muss die erste Regel
+// bleiben; sonst gibt Syncthing nichts frei. Temporäre Dateien der Ablage (.tmp-<8 hex>, .tmp-move-…) nie senden;
+// (?d) erlaubt Syncthing, sie zu löschen, wenn sie das Löschen eines Ordners blockieren. Eigene Regeln darunter.
+(?d).tmp-*
