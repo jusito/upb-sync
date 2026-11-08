@@ -144,6 +144,7 @@ class Context:
         self._requests: Counter = Counter()  # (source, failed) → sent requests (H4, D285)
         self._y3_replies = WeakKeyDictionary()
         self._y3_redirect: _Y3Redirect | None = None
+        self.connect_errors: Counter = Counter()  # host → connect errors in a row in this run (D373)
 
     def _consume_y3_redirect(self, client, request, course, provenance) -> bool:
         proof, self._y3_redirect = self._y3_redirect, None
