@@ -17,6 +17,8 @@ _EXPRESSION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}")
 _ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 _COMMENTED = re.compile(r"# ([A-Z][A-Z0-9_]*)=(.*)")
 VALID_BASE = {"IMT_USER": "synthetic-user", "IMT_PASS": "synthetic-pass"}
+# Read by Compose itself, never interpolated: the one exception to D173 (4), commented with an empty value (D391).
+COMPOSE_ONLY = ("COMPOSE_PROFILES",)
 
 
 def _strings(value):
@@ -85,8 +87,11 @@ def template_findings(template_text, compose_texts) -> list[str]:
     for _, name, _ in assigned:
         if name not in must:
             findings.append(f"{name}: assignment of a variable that is not required")
+    for name in COMPOSE_ONLY:
+        if [v for _, n, v in commented if n == name] != [""] or any(n == name for _, n, _ in assigned):
+            findings.append(f"{name}: read by Compose only, needs exactly one line # {name}=")
     for _, name, _ in commented:
-        if name not in defaults:
+        if name not in defaults and name not in COMPOSE_ONLY:
             findings.append(f"{name}: Compose does not use this variable")
     assignment_lines = {i for i, _, _ in (*assigned, *commented)}
     for i in sorted(assignment_lines):  # the first assignment of a group needs a comment line directly above
@@ -108,6 +113,25 @@ def test_real_template_follows_the_rule_oc7():
     assert required(compose_defaults(compose)[0]) == {"IMT_USER", "IMT_PASS"}
 
 
+def test_device_sync_lines_ds3():
+    """DS3 (plan device-sync §12; D173, D391): both device sync lines once, commented, empty, explained."""
+    template, _ = _real()
+    lines = template.splitlines()
+    for line in ("# COMPOSE_PROFILES=", "# SYNCTHING_DEVICES="):
+        assert lines.count(line) == 1, line
+        assert lines[lines.index(line) - 1].startswith("# "), line
+    assert sum(line.startswith(("COMPOSE_PROFILES", "# COMPOSE_PROFILES")) for line in lines) == 1
+    assert "docker compose exec syncthing cat /run/syncthing/gui-password" in template
+    assert env_checks.DEFAULTS["SYNCTHING_DEVICES"] == ""
+
+
+def test_no_gui_password_in_the_template_ds2():
+    """DS2 (plan device-sync §5.2; D400): the template names no GUI password variable."""
+    template, compose = _real()
+    assert "SYNCTHING_GUI_PASSWORD" not in template
+    assert not any("SYNCTHING_GUI_PASSWORD" in text for text in compose)
+
+
 def _one(template, compose):
     findings = template_findings(template, compose)
     assert len(findings) == 1, findings
@@ -123,6 +147,11 @@ def _one(template, compose):
     (lambda t: t.replace("# VIDEO_PRESET=veryslow", "# VIDEO_PRESET=medium"), "VIDEO_PRESET: default differs"),
     (lambda t: t + "\n# SYNC_EXTRA_COURSES=\n", None),
     (lambda t: t.replace("# SYNC_SEMESTERS=1\n", "# SYNC_SEMESTERS=1\n\n# SYNC_SEMESTERS=1\n"), None),
+    (lambda t: t + "# Erklärung\n# COMPOSE_FILE=\n", "COMPOSE_FILE: Compose does not use"),  # DS3
+    (lambda t: t.replace("# COMPOSE_PROFILES=\n", ""), "COMPOSE_PROFILES: read by Compose only"),
+    (lambda t: t.replace("# COMPOSE_PROFILES=\n", "# COMPOSE_PROFILES=device-sync\n"), "COMPOSE_PROFILES: read by"),
+    (lambda t: t.replace("# COMPOSE_PROFILES=\n", "COMPOSE_PROFILES=device-sync\n"), "COMPOSE_PROFILES: read by"),
+    (lambda t: t.replace("# SYNCTHING_DEVICES=\n", ""), "SYNCTHING_DEVICES: optional"),
 ])
 def test_template_changes_are_found_oc7(change, expected):
     template, compose = _real()

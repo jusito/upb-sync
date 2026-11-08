@@ -39,6 +39,7 @@ services:
       DAV_SERVER: "${DAV_SERVER:-}"
       DAV_USER: "${DAV_USER:-}"
       DAV_PASSWORD: "${DAV_PASSWORD:-}"
+      SYNCTHING_DEVICES: "${SYNCTHING_DEVICES:-}"
     volumes:
       - type: volume
         source: logs

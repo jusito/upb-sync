@@ -181,7 +181,7 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES')
 
 
 def _expression(name):
@@ -358,3 +358,12 @@ def test_sync_runs_as_a_long_lived_scheduler_sch13():
     for rel in ('compose.yaml','services/sync/compose.yaml'):
         head=(ROOT/rel).read_text().splitlines()[0]
         assert 'One-shot' not in head and 'SYNC_SCHEDULE' in head, rel
+
+
+def test_no_gui_password_variable_anywhere_ds2():
+    """DS2 (plan device-sync §5.2; D400): no Compose file names a GUI password; no service has env_file."""
+    files=[ROOT/'compose.yaml',*sorted((ROOT/'services').glob('*/compose.yaml')),ROOT/OVERRIDE]
+    for path in files:
+        assert 'SYNCTHING_GUI_PASSWORD' not in path.read_text(), path
+        for name,service in ((yaml.safe_load(path.read_text()) or {}).get('services') or {}).items():
+            assert 'env_file' not in service, (path,name)

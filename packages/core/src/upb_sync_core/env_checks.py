@@ -26,7 +26,7 @@ DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
     "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
-    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
+    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "", "SYNCTHING_DEVICES": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
 FORBIDDEN_DAV_DOMAINS = ("uni-paderborn.de", "upb.de", "youtube.com", "youtu.be", DOMAIN_GOOGLEVIDEO)
@@ -36,6 +36,10 @@ _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _SEMESTERS = re.compile(r"[1-9][0-9]?", re.ASCII)
 _EXTRA_COURSES = re.compile(r"[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17}){0,49}", re.ASCII)
 _FACULTIES = re.compile(r"(?:non-kw|kw)(?:,(?:non-kw|kw))?")
+_DEVICE_ID = re.compile(r"[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}")
+_DEVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
+_BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+MAX_DEVICES = 20
 
 
 def has_control(value: str) -> bool:
@@ -109,6 +113,49 @@ def faculties(env) -> frozenset[str]:
     if sync_faculties(env) is not None:
         raise ValueError
     return frozenset((env.get("SYNC_FACULTIES") or DEFAULTS["SYNC_FACULTIES"]).split(","))
+
+
+def _luhn32(block: str) -> str:
+    """The check character of a block of 13 (Luhn mod 32 as `luhn32` in Syncthing's lib/protocol/luhn.go)."""
+    total = 0
+    for position, character in enumerate(block):
+        addend = _BASE32.index(character) * (2 if position % 2 else 1)
+        total += addend // 32 + addend % 32
+    return _BASE32[-total % 32]
+
+
+def _device_id(value: str) -> bool:
+    """The display form of a Syncthing device ID with its four check characters (plan device-sync §5.1)."""
+    if _DEVICE_ID.fullmatch(value) is None:
+        return False
+    raw = value.replace("-", "")
+    return all(_luhn32(raw[i:i + 13]) == raw[i + 13] for i in range(0, 56, 14))
+
+
+def syncthing_devices_list(env) -> list[tuple[str | None, str]]:
+    """The checked (name or None, device ID) pairs of `SYNCTHING_DEVICES` in their order (D394); ValueError
+    without a value."""
+    value = env.get("SYNCTHING_DEVICES", DEFAULTS["SYNCTHING_DEVICES"])
+    if not value:
+        return []
+    pairs = []
+    for entry in value.split(","):
+        name, _, device = entry.rpartition("=") if "=" in entry else (None, "", entry)
+        if name is not None and _DEVICE_NAME.fullmatch(name) is None or not _device_id(device):
+            raise ValueError
+        pairs.append((name, device))
+    names = [name for name, _ in pairs if name is not None]
+    if len(pairs) > MAX_DEVICES or len({d for _, d in pairs}) != len(pairs) or len(set(names)) != len(names):
+        raise ValueError
+    return pairs
+
+
+def syncthing_devices(env):
+    try:
+        syncthing_devices_list(env)
+    except ValueError:
+        return "must be empty or up to 20 different device IDs (name=ID allowed), separated by commas"
+    return None
 
 
 def _schedule_text(env) -> str:
@@ -255,6 +302,7 @@ CHECKS: dict[str, Check] = {
     "DAV_SERVER": dav_server,
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,
+    "SYNCTHING_DEVICES": syncthing_devices,
 }
 
 
