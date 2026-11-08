@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07; Delta Kalender-Feinschliff (D340–D351, [Plan](plans/calendar-tweaks.md)): Entwurf 2026-11-08, Freigabe nach D71, D340–D345 vom Nutzer entschieden 2026-11-08, D346–D351 provisorisch (Antworten zu F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08) · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07; Delta Kalender-Feinschliff (D340–D351, [Plan](plans/calendar-tweaks.md)): Entwurf 2026-11-08, Freigabe nach D71, D340–D345 vom Nutzer entschieden 2026-11-08, D346–D351 provisorisch (Antworten zu F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08); Delta Gerätesync (D390–D400, [Plan](plans/device-sync.md)): Entwurf 2026-11-08, Freigabe nach D71, D390, D399 (Anforderung) und D400 (GUI-Passwort je Start) vom Nutzer entschieden 2026-11-08, D391–D398 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -15,6 +15,8 @@ unverändert geladenen Videos nacheinander und legt nur die fertige Fassung in d
 Ebenso dauerhaft läuft der Kalenderdienst (`calendar-sync`, D96–D108, Nachtrag 2026-11-04). Er liest die
 Terminbestände der Ablage und gleicht einen Kalender auf dem DAV-Server des Nutzers damit ab (§5.5, §6). Er ist
 das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
+Optional (Compose-Profil `device-sync`, Nachtrag 2026-11-08, D390–D400) sendet ein eigener Syncthing-Dienst `data/`
+an die Geräte des Nutzers, nur lesend (§5.7).
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
@@ -41,7 +43,9 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
    oder andere Personen betrifft. Leere technische Datensätze ohne Inhalt, etwa ein leerer
    Abgabedatensatz einer Gruppe, gelten als technisch (D47). Solche Funde stehen nur im Log und in der Fundtabelle.
    „Nur lesen“ gilt für alle Quellen. Das einzige System, auf das panda schreibt, ist der Kalender auf dem
-   DAV-Server des Nutzers, den der Kalenderdienst anlegt oder übernimmt und ganz abgleicht (D98, §5.5).
+   DAV-Server des Nutzers, den der Kalenderdienst anlegt oder übernimmt und ganz abgleicht (D98, §5.5). Mit dem
+   Gerätesync (§5.7, D390) sendet zudem der Syncthing-Dienst `data/` an die Geräte in `SYNCTHING_DEVICES`; er spricht
+   nie mit einem Uni-System.
 2. **Eine Netzwerkgrenze.** Jeder Request, auch aus `yt-dlp`, wird vor dem Senden gegen
    [request-policy.md](request-policy.md) geprüft; Standard ist Ablehnen. Die Policy ist Teil
    des Sicherheitsvertrags, jede Änderung ist reviewpflichtig. `ffmpeg` hat kein Netzwerk;
@@ -53,7 +57,7 @@ das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
    Eingabeausnahme ist die vom Operator gepflegte ignorierte `.env` (§6, D57; Weg in die Container ab D112/D114). Secrets sind: Passwörter, Cookies,
    `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
    ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links, `DAV_PASSWORD` und der daraus
-   gebildete Basic-Wert (D102; `DAV_SERVER` und `DAV_USER` sind keine Secrets). Ab D114 stehen IMT- und
+   gebildete Basic-Wert, ab dem Gerätesync das GUI-Passwort und der API-Schlüssel von Syncthing (D396, D400) (D102; `DAV_SERVER` und `DAV_USER` sind keine Secrets). Ab D114 stehen IMT- und
    DAV-Zugangsdaten als Umgebungsvariablen im jeweiligen Container und sind damit für Docker-Berechtigte über
    `docker inspect` und `/proc/<pid>/environ` sichtbar; das hat der Nutzer akzeptiert. Die Anwendung loggt und
    schreibt keine Werte aus der Umgebung.
@@ -489,7 +493,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
   Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
-  `(?d).tmp-*`; Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) löscht der Sync zu Beginn
+  `(?d).tmp-*` (mit dem Gerätesync legt `syncthing-init` sie beim ersten Einrichten an, §5.7, D393); Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) löscht der Sync zu Beginn
   jedes Laufs unter der Ablagesperre, nur an Pfaden, die das Journal `state/temp-journal/` vor dem Anlegen eingetragen
   hat, und nur reguläre Dateien (kein Ordner, kein Symlink); eine Datei ohne Eintrag bleibt (D159 (3), (7)).
   Die Integrität wird an der kodierten Datei geprüft, Änderungen an der Quellversion
@@ -835,6 +839,142 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   `error=deletion_deferred`, `comparison` `h2`, `h3`, `mass` oder `window`); `step=deletion_confirmed`;
   `step=deletion_skipped`. Exit 2 nach §6; der Zeitplaner wertet 2 als `ok` (D193).
 
+### 5.7 Gerätesync mit Syncthing (Nachtrag 2026-11-08, D390–D400; Plan [device-sync](plans/device-sync.md))
+
+Nutzer (2026-11-08): „Und wir brauchen jetzt noch eine Möglichkeit zum synchronisieren. Vorschläge?“, „Also mit
+Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung des Plans device-sync.
+
+- **Zweck (D390):** Ein eigener, nur für UPB Sync bestimmter Syncthing-Dienst sendet `data/` an die Geräte des
+  Nutzers. Die Ablage bleibt consumer-unabhängig; Syncthing liest sie nur. Einzige Ausnahme sind die zwei
+  Markerdateien beim ersten Einrichten (unten, D393).
+- **Ein- und ausschalten (D391):** Beide Dienste gehören zum Compose-Profil `device-sync`. Eingeschaltet wird mit
+  `COMPOSE_PROFILES=device-sync` in der `.env` (oder `--profile device-sync`). Ohne Profil entstehen kein Container,
+  kein Volume `upb-sync_syncthing` und kein Netz `upb-sync_syncthing`, und alle übrigen Dienste bleiben
+  unverändert.
+- **Image (D391):** Beide Dienste stehen in `services/syncthing/compose.yaml`, eingebunden in die Root-`compose.yaml`.
+  Sie laufen aus dem Image `upb-sync-syncthing:local`, gebaut aus `services/syncthing/Dockerfile`
+  (`pull_policy: build` wie die übrigen Dienste). Basis ist das offizielle Image
+  `syncthing/syncthing:2.1.7@sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546` (Digest des
+  Multi-Arch-Index, gelesen 2026-11-08). Dazu kommen per `COPY` nur drei kleine POSIX-sh-Skripte und die
+  `.stignore`-Vorlage, kein `RUN`. Das Image setzt `ENTRYPOINT ["start_syncthing.sh"]` und ein leeres `CMD`; der
+  Entrypoint des Basisimages mit seinem festen `/bin/syncthing` wirkt nicht mehr. Beide Dienste setzen `entrypoint:`
+  ausdrücklich (D391). Kein uv-Member: Ausnahme zu „jeder Dienstordner hat `pyproject.toml`“ (§6.1, D120), wie
+  D132.
+- **Dienste (D391, D392):**
+  - `syncthing-init` (One-shot, `network_mode: none`) mit `entrypoint: [/bin/entrypoint.sh,
+    initialize_syncthing.sh]`. Das Skript des Basisimages läuft als root nur so weit, dass es die Wurzel des Volumes
+    `syncthing` nicht rekursiv auf `SYNC_UID`/`SYNC_GID` setzt (`PUID`/`PGID`). Dann wechselt es per `su-exec`, und
+    `initialize_syncthing.sh` läuft als dieser Nutzer und legt beim ersten Einrichten die Marker an (D393).
+    Capabilities nur `CHOWN`, `SETUID` und `SETGID`.
+  - `syncthing` (dauerhaft, `restart: unless-stopped`) mit `entrypoint: [start_syncthing.sh]`, als
+    `SYNC_UID`/`SYNC_GID`. Ablauf jedes Starts unten („Freigabe nur nach Abgleich“). `hostname: upb-sync` gibt den
+    Gerätenamen vor. Einziger beschreibbarer Ort außerhalb des Volumes ist ein `tmpfs` unter `/run/syncthing`
+    (Eigentümer `SYNC_UID`/`SYNC_GID`, Modus 0700) für das GUI-Passwort (D400).
+  - Beide: `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, `init: true`, keine Secrets, kein `env_file`,
+    kein Socket. Beide hängen von `validate-env` ab, `syncthing-init` auch von `initialize-storage`, `syncthing` von
+    `syncthing-init`. Keiner sieht `logs/` oder `state/`.
+- **Einbindungen (D392):** `data/` liegt in `syncthing` unter `/srv/upb-sync/data` mit `read_only: true` (Volume `data`
+  bzw. derselbe Bind des Overrides). Schreibend sieht es nur `syncthing-init`, und nur für die Marker. Das Volume
+  `syncthing` liegt unter `/var/syncthing`, dem dokumentierten `HOME` und `VOLUME` des Images. Es enthält Schlüssel,
+  `config.xml` mit API-Schlüssel und bcrypt-Hash des GUI-Passworts sowie die Datenbank. Ausnahme zu „Containerpfade
+  nur unter `/srv/upb-sync/`“ (§6.1). Gehört es einem anderen Nutzer (`SYNC_UID` geändert), scheitert `syncthing`.
+  Keine rekursive Rechteänderung (README).
+- **Freigabe nur nach Abgleich (D395):** Jeder Start von `syncthing` läuft durch `start_syncthing.sh`, und nichts wird
+  gesendet, bevor die Konfiguration vollständig abgeglichen und die Ignorierregeln geprüft sind:
+  1. Prüfen: `data/.stignore` wirksam (unten, sonst Exit 4).
+  2. Neues GUI-Passwort erzeugen und setzen (D396, D400).
+  3. Syncthing vorläufig im Hintergrund starten: `serve --paused --no-restart --no-upgrade`, GUI nur auf
+     `127.0.0.1` im Container. `--paused` pausiert vor jeder Verbindung alle Geräte und Ordner.
+  4. Abgleich über die offizielle CLI (`syncthing cli config …`, Adresse und API-Schlüssel aus `config.xml`), Ordner
+     und Geräte bleiben dabei pausiert: Ordner, Geräte, Freigaben und Optionen wie unten.
+  5. Freigabe: erst die Geräte der Liste, zuletzt den Ordner auf „nicht pausiert“ setzen. Danach die vorläufige
+     Instanz beenden.
+  6. `exec syncthing serve --no-restart --no-upgrade` als Hauptprozess.
+  Jeder Fehler in 3–6 beendet die vorläufige Instanz (TERM, nach 10 s KILL), das Skript endet mit Exit 4
+  (Konfiguration) bzw. 1 (Syncthing), und `restart: unless-stopped` startet neu (`Restarting`); kein Fehler führt zu
+  Schritt 6. Ein Fehler **vor** der Freigabe des Ordners lässt ihn pausiert, und nichts wurde gesendet. Scheitert die
+  Freigabe des Ordners selbst, oder scheitert **nach** ihr das Beenden der vorläufigen Instanz oder das `exec`, kann
+  die vorläufige Instanz bis zu ihrem Ende gesendet haben, aber nur an die in Schritt 4 abgeglichenen Geräte und nur
+  mit der in Schritt 1 geprüften `.stignore` (Codex-Review Runde 2, DSS-R6). `--no-restart` sorgt dafür, dass auch
+  jeder Neustart von Syncthing selbst (Absturz, „Restart“ in der GUI) den Container beendet und durch Docker wieder
+  über dieses Skript läuft. Vertrag: Daten fließen nur aus einer Instanz, deren Start Schritt 1–4 vollständig
+  bestanden hat, und nur an die dabei abgeglichenen Geräte. Das gilt für `docker compose up -d`, für jeden Neustart
+  durch Docker und für jeden Neustart von Syncthing.
+- **Ordner (D395):** Ordner-ID `upb-sync`, Label `UPB Sync`, Pfad `/srv/upb-sync/data`, Typ **Send Only**,
+  `ignorePerms` an, `markerName` `.stfolder` (Standard), sonst die Standardwerte von Syncthing. Was auf einem Gerät
+  geändert wird, erreicht `data/` nie. Der Ordnertyp sorgt dafür, der schreibgeschützte Mount ist die harte Grenze.
+  Der Abgleich setzt Typ, Pfad, Label und `ignorePerms` bei jedem Start wieder; andere Ordner legt er nicht an.
+- **Marker und `.stignore` (D393):** Syncthing verlangt im Ordner `data/` den Marker `.stfolder`. Die Ignorierregeln
+  liest es nur aus `data/.stignore`; auf den schreibgeschützten Mount kann es beides nicht schreiben. Nur wenn das
+  Volume `syncthing` noch keine `config/config.xml` hat (erstes Einrichten), legt `syncthing-init` an:
+  - `data/.stfolder` als leeren Ordner, wenn er fehlt;
+  - `data/.stignore` als Kopie der Vorlage `services/syncthing/config/stignore` (im Image), wenn sie fehlt.
+  Fremde Dateien überschreibt es nie. Später schreibt kein Dienst nach `data/`. Bei **jedem** Start prüft
+  `start_syncthing.sh` vor der Freigabe: `data/.stignore` ist eine reguläre Datei (kein Symlink), und ihre erste
+  wirksame Zeile ist genau `(?d).tmp-*`. Leerzeilen und `//`-Kommentare zählen nicht als wirksam, ein `\r` am
+  Zeilenende wird entfernt. Weil bei Syncthing das erste passende Muster entscheidet, kann keine spätere Zeile
+  (auch kein `!`-Muster oder `#include`) das Muster für `.tmp-*` aufheben. Was nicht passt (Datei fehlt, andere
+  erste Zeile, `#include` oder Negation davor), blockiert die Freigabe: Exit 4 mit der festen Zeile
+  `[syncthing] ERROR .stignore: first rule must be (?d).tmp-*`, der Ordner bleibt pausiert. Weitere eigene Zeilen
+  nach dieser bleiben erlaubt. Ändert der Operator die Datei während des Betriebs im Hostverzeichnis, wirkt das in
+  Syncthing sofort, geprüft wird erst beim nächsten Start (README: danach neu starten; Restrisiko R3 im Plan). Fehlt
+  der Marker später (etwa ein neues, leeres `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“
+  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an (README). `(?d).tmp-*` deckt alle
+  internen Namen in `data/` ab: `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien
+  fremd: Er liest, ändert und löscht sie nicht (D281).
+- **Geräte (D394):** `SYNCTHING_DEVICES` (Standard leer) ist eine Liste von höchstens 20 Einträgen, kommagetrennt ohne
+  Leerzeichen, jeder `<id>` oder `<name>=<id>`. `<id>` ist die Geräte-ID in der Form, die Syncthing anzeigt: 8 Gruppen
+  zu je 7 Zeichen aus `A–Z` und `2–7`, mit `-` getrennt, mit gültigen Prüfzeichen. `<name>` folgt
+  `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`. IDs und Namen kommen je höchstens einmal vor. Beispiel:
+  `SYNCTHING_DEVICES=laptop=AAAAAAA-…,phone=BBBBBBB-…`. Geräte-IDs sind öffentliche Kennungen, keine Secrets (D394,
+  provisorisch): Sie dürfen in Konsolenzeilen stehen und kommen nicht ins Register. Abgleich bei jedem Start (Schritt
+  4): Die Geräteliste des Servers ist genau diese Liste. Fehlende Geräte werden mit Adresse `dynamic` angelegt (Name,
+  falls angegeben), der Ordner `upb-sync` wird genau mit ihnen geteilt, und jedes andere Gerät wird gelöscht. Damit
+  endet auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in
+  der Liste, endet der Start mit Exit 4 vor jeder Änderung. Leer heißt: Ordner vorhanden, mit niemandem geteilt.
+- **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
+  Zeile aus (`docker compose logs syncthing`), und `docker compose exec syncthing syncthing device-id` zeigt sie
+  ebenfalls. Danach nimmt er die Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung
+  („Papierkorb“). Alternativ übernimmt „Auto Accept“ für das Server-Gerät die Freigabe; dann sollte der Standardtyp
+  neuer Ordner auf dem Gerät vorher Receive Only sein. Pfadpräfix auf dem Gerät nach D90 (58 Einheiten).
+- **GUI und Secrets (D396, D400):** Die GUI läuft im Container auf `0.0.0.0:8384` (Image-Standard, ab Schritt 6)
+  und auf dem Host nur auf `127.0.0.1:8384` (Zugriff vom Laptop per SSH-Tunnel). Nutzer `upb-sync`. Nutzer
+  (2026-11-08): „Lass die syncthing Datei doch einfach in einem Volume, oder im nicht persistenten Teil und wird neu
+  generiert bei neuem container. Ist doch egal.“ Deshalb gibt es keine Variable, keine Datei auf dem Host und keinen
+  Eintrag in der `.env`. Bei jedem Start erzeugt `start_syncthing.sh` ein neues Zufallspasswort: 32 Zeichen aus
+  `A–Z a–z 0–9`, aus `/dev/urandom`. Es gibt das Passwort nur über stdin an `syncthing generate --gui-user=upb-sync
+  --gui-password=-`, bevor irgendeine Instanz startet. Dann legt es den Wert in `/run/syncthing/gui-password` ab,
+  einem `tmpfs` (nicht persistent, Modus 0700 des Ordners, Datei 0600, Eigentümer der Dienstnutzer), atomar über
+  eine Temp-Datei im selben Ordner. Der Wert ist nur eine Shellvariable, nicht exportiert. Er steht nie in Argumenten,
+  Umgebung, Logs, Image oder Volumes; Syncthing speichert nur den bcrypt-Hash im Volume `syncthing`. Der Operator
+  liest ihn bei Bedarf mit `docker compose exec syncthing cat /run/syncthing/gui-password`. Jeder Start des
+  Containers (neu erstellt oder neu gestartet) leert den `tmpfs` und setzt ein neues Passwort; ein altes gilt dann
+  nicht mehr. Scheitert das Erzeugen oder Ablegen, endet der Start mit Exit 1 vor jeder Instanz. Es ist ein Secret
+  nach Garantie 3. Den API-Schlüssel erzeugt Syncthing; er bleibt in `config.xml` im Volume, nie in Argumenten oder
+  Ausgaben.
+
+- **Netz (D398):** eigenes Netz `syncthing`, getrennt von Sync und Kalenderdienst. Veröffentlicht werden `22000/tcp`
+  und `22000/udp` auf allen Adressen des Hosts (direkte Verbindungen, TCP und QUIC) und die GUI nur auf `127.0.0.1`.
+  `21027/udp` (lokale Discovery) bleibt zu, weil Broadcasts das Docker-Bridge-Netz nicht verlassen. Geräte im LAN
+  finden den Server über die globale Discovery oder eine feste Adresse `tcp://<server>:22000`. Globale Discovery,
+  Relays und NAT-Traversal bleiben auf dem Standard von Syncthing (an), damit Geräte außerhalb des LANs den Server
+  erreichen. Der Abgleich setzt Nutzungsstatistik (`urAccepted=-1`) und Absturzberichte aus. Syncthing liegt
+  außerhalb der Netzwerkgrenze von Garantie 2 (Sync und Kalenderdienst). Es spricht nie mit Uni-Systemen, kennt
+  weder `IMT_*` noch `DAV_*` und sieht weder `state/` noch `logs/`.
+- **Logs (D397):** Die Syncthing-Dienste schreiben nur auf stdout/stderr (`docker compose logs syncthing`); es gibt
+  keine Konsolendatei unter `logs/` (Abweichung von D175, das für die eigenen Python-Dienste gilt). Die Skripte geben
+  nur feste Zeilen aus, Geräte-IDs und Zähler, nie einen anderen Wert aus der Umgebung.
+- **Prüfung der `.env` (D394):** `validate-env` prüft immer `SYNCTHING_DEVICES` (leer gültig, sonst die Regeln
+  oben). Ein Fehler stoppt das ganze Projekt wie jeder andere. Die Vorlage nennt `# SYNCTHING_DEVICES=` und
+  `# COMPOSE_PROFILES=` auskommentiert mit leerem Standard; `COMPOSE_PROFILES` ist die einzige Variable, die Compose
+  selbst liest (Ausnahme zu D173 (4), D391).
+
+- **Vorhandene Syncthing-Instanz statt des Dienstes:** README-Absatz. `data/` per Override als Hostverzeichnis
+  einbinden (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen,
+  `.stfolder` und `.stignore` selbst anlegen. Der Dienst bleibt dann aus.
+- **Abnahme (D399):** zwei Syncthing-Instanzen im Wegwerfklon (Plan §8), ohne globale Discovery, Relays und Netz
+  außerhalb des Testnetzes; kein Sync-Dienst mit Netz.
+
 ## 6. Betrieb
 
 <!-- rl8-old-names:begin -->
@@ -1015,7 +1155,8 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
   auch `SYNC_SCHEDULE` (auskommentiert mit Standard `0 3 * * *`, D173, D190), ab dem Plan calendar-tweaks auch
-  `SYNC_FACULTIES` (auskommentiert mit Standard `non-kw`, D342). Kurswahl erfordert `panda` und eine positive numerische ID.
+  `SYNC_FACULTIES` (auskommentiert mit Standard `non-kw`, D342), ab dem Plan device-sync auch `COMPOSE_PROFILES`,
+  `SYNCTHING_DEVICES` (auskommentiert, leer; §5.7, D391, D394). Kurswahl erfordert `panda` und eine positive numerische ID.
   `VIDEO_PRESET` und `VIDEO_THREADS` erhält nur der Kodierdienst im Environment und prüft sie beim
   Start: leer oder fehlend gilt der Standard; jeder andere als die genannten Werte (exakt, klein geschrieben) beendet ihn vor dem Log mit
   Exit 4, ohne den Wert auszugeben (`Restarting`). Eine Änderung wirkt mit
@@ -1120,7 +1261,8 @@ vollständig gelesenen Bestand fehlt (Garantie 5), und nur Eigenes.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
     werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
     `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`, ab dem
-    Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190), ab dem Plan calendar-tweaks auch `SYNC_FACULTIES` (D342) (die zwei alten
+    Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190), ab dem Plan calendar-tweaks auch `SYNC_FACULTIES` (D342), ab dem Plan
+    device-sync auch `SYNCTHING_DEVICES` (leer gültig; §5.7, D394) (die zwei alten
     Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
@@ -1233,7 +1375,8 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   D48); `--help` bleibt verfügbar.
 - **Repository (D120, D126):** Im Root liegen nur die Einträge aus Plan §3 (ein Test prüft die Liste). Jeder
   Dienst bzw. jedes Image hat einen Ordner unter `services/` mit `Dockerfile`, `Dockerfile.dockerignore`,
-  `compose.yaml` und einem uv-Member (`pyproject.toml`, `src/`, `tests/`). Gemeinsamer Code liegt im Member `packages/core/` (`upb-sync-core`, D122). Ein `uv.lock` im
+  `compose.yaml` und einem uv-Member (`pyproject.toml`, `src/`, `tests/`). Gemeinsamer Code liegt im Member `packages/core/` (`upb-sync-core`, D122). Ausnahme ab dem Plan device-sync:
+  `services/syncthing/` baut nur auf dem offiziellen Syncthing-Image auf und hat kein uv-Member (§5.7, D391). Ein `uv.lock` im
   virtuellen Workspace-Root. Entwicklung: `uv sync` und der Suite-Befehl bleiben gleich und laufen aus dem Root
   über alle Members.
 - **Images (D121, D127, D132):** je Dienst ein Image: `upb-sync:local` (Sync, ohne `ffmpeg`),
@@ -1530,6 +1673,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
 | E22 | Löschen nach Tombstones, Markierung, Aufgabenliste (D310–D316, D319, D321–D324, D326–D328) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 nach ihren Tombstones gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; jedes Entfernen einer ID aus einem Bestand (Löschung, Ersetzung, Umzug, PAUL-Monat) hinterlässt einen Tombstone, ein Neuaufbau keinen und verwirft alte; eine Aufgabe entfällt nur nach dem Tombstone eines Fälligkeitstermins; ohne Tombstone wird keine eigene Ressource gelöscht, auch nicht nach Verlust von `state/`, eines Bestands oder des Dienststands, bei teilweisem Neuaufbau oder dauerhaft fehlender Teilquelle; ein ungültiger Bestand hält nur sich selbst an; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zum Tombstone; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Bestand, Tombstone-Datei und Runde → nie eine Löschung ohne vorheriges Entfernen ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC25) |
+| E23 | Gerätesync (D390–D400) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: ohne Profil kein Syncthing-Container, -Volume oder -Netz (`docker compose create`, nichts gestartet) und die übrige Compose-Konfiguration unverändert; mit Profil Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -1584,3 +1728,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O25 | Ist das Druckwerkzeug für Bücher (`booktool_print`) auf PANDA aktiv? [V] | Druckansicht; sonst nur dieses Buch übersprungen (D243) | Live-Check an einem Kurs mit Buch |
 | O26 | Antwortet PANDA (Moodle 4.5) auf einen abgewiesenen Login-POST (P2) mit einer Umleitung auf `/login/index.php` ohne `testsession`, und PAUL auf ein abgewiesenes A3 mit Status 200 und erneut dem Anmeldeformular? [V] (D194; Beleg nur Moodle-Quelltext `login/index.php` Z. 286–295, 375–385; die Ursache der Abweisung ist aus der Antwort nicht bestimmbar) | so erkannt (`login_refused`, Exit 3, Sperre 12 h, Halt nach 72 h); jede andere Antwort bleibt `login_failed` (Exit 1, kein Halt) | Live-Check L-SCH1 des Nutzers mit absichtlich falschem Passwort (je Quelle ein Fehlversuch, erlaubt nach D44) |
 | O27 | Sperrt das IMT ein Konto zentral nach gescheiterten Anmeldungen, und mit welcher Schwelle und welchem Zeitfenster? [V] (D194) | höchstens ein Versuch je Lauf, nach einer Abweisung 12 h Sperre, Halt nach 72 h (höchstens 7 Fehlversuche, 2 bis 3 je 24 h, für Läufe ohne `--force` und ohne `--resume`) | Auskunft IMT bzw. Nutzer |
+| O28 | Zeigen die Syncthing-Apps auf Android (Syncthing-Fork), iOS (Möbius Sync) und dem Laptop die Freigabe des Servers an, nehmen sie als Receive Only an und erreichen den Server ohne `21027/udp` über globale Discovery bzw. feste Adresse? [V] (D394, D398) | Standard von Syncthing; feste Adresse `tcp://<server>:22000` auf dem Gerät | Live-Checks L-DS1–L-DS4 des Nutzers ([Plan](plans/device-sync.md) §9) |
