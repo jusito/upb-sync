@@ -101,6 +101,8 @@ Abnahmekriterien der Spec-Phase:
   - Vorher, auf d4f5613: gleiche Doku-Tests 168 passed, beide Prüfungen 0.
   - Nach Runde 1 und der Nutzerentscheidung (gestagt, 2026-11-08): `git diff --cached --check` sauber; `check` und
     `check-contracts` je 0; alle oben genannten Tests zusammen 815 passed.
+  - Nach Runde 2 (gestagt, 2026-11-08): `git diff --cached --check` sauber; `check` und `check-contracts` je 0;
+    dieselben Tests 815 passed.
 - **Review-Runden:**
   - **Runde 1 (Codex, 2026-11-08, auf 45adb9c; eingearbeitet zusammen mit der Nutzerentscheidung oben):** Urteil: nicht freigabefähig. Es gab zwei Befunde high und zwei
     medium; alle sind eingearbeitet.
@@ -143,3 +145,16 @@ Abnahmekriterien der Spec-Phase:
       `validate-env` sichtbar; `unset` ändert daran nichts.
       - **Lösung:** Die Grenze steht ausdrücklich in F-VPN1, D434, spec §6.2 und Plan §4 und A9. Option (B)
         (Compose-Secret-Dateien) nennt diesen Vorteil.
+  - **Runde 2 (Codex, 2026-11-08, auf 6cf4457):** Urteil: freigabefähig. VPS-R1 bis VPS-R4 sind geschlossen. Zwei
+    Befunde medium zum Wortlaut sind offen geblieben, beide eingearbeitet:
+    - **VPS-R5 (medium):** „Kein anderer Host geht durch den Tunnel“ folgt nicht aus IP-Routing.
+      - **Lösung:** Der Vertrag sagt nur noch, was das Routing leistet. Tunnelrouten gibt es nur für die aufgelösten
+        ViMP-IPv4-Zieladressen; jeder andere Name mit derselben Adresse geht bei stehendem Tunnel ebenfalls durch
+        ihn.
+      - Probe P3 prüft das mit einem zweiten Namen (`vimp-alias.test`) auf dieselbe Zieladresse.
+      - **Geändert:** spec §2 (Garantie 2), §6.2 („Zweck und Umfang“); D437, D440 (3); Plan §1 (2), §11 (P3).
+    - **VPS-R6 (medium):** Der request-policy-Nachtrag beschrieb den Tunnel ohne die Grenzen aus D440.
+      - **Lösung:** Er spricht jetzt von den bekannten ViMP-IPv4-Zieladressen bei stehendem Tunnel, sonst direkt nach
+        D440 (Tunnel unten, Adresse unbekannt, IPv6). Die Adressgrenze aus VPS-R5 und der Bereich D430–D440 stehen
+        darin.
+      - **Geändert:** request-policy.md, Nachtrag VPN.

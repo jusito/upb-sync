@@ -54,7 +54,7 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
    ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht. Sync und Kalenderdienst haben
    disjunkte Regelsätze (request-policy.md §2.7, D108): Der Kalenderdienst sendet nur K1–K5 an den
    konfigurierten DAV-Host, nie an PANDA, PAUL, ViMP, Uni-Web oder YouTube; der Sync sendet nie an den DAV-Host.
-   Mit dem optionalen VPN (§6.2, D437) ändern sich die Regelsätze nicht; nur V1–V3 laufen durch den Tunnel. Der Dienst `vpn`
+   Mit dem optionalen VPN (§6.2, D437) ändern sich die Regelsätze nicht; bei stehendem Tunnel laufen Verbindungen zu den bekannten ViMP-IPv4-Zieladressen durch ihn, sonst direkt (D440). Der Dienst `vpn`
    sendet keine HTTP-Requests und spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194).
 3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, versionierten Dateien, Fehlermeldungen,
    Dateinamen oder Anwendungskonsolenausgabe, auch nicht kodiert (§7.1). Einzige lokale
@@ -1427,7 +1427,8 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
 
 - **Zweck und Umfang (D431, D440; nur ViMP vom Nutzer entschieden 2026-11-08, F-VPN3):** Ein Dienst `vpn` hält eine OpenVPN-Verbindung zum Uni-VPN. Steht der Tunnel,
   laufen Verbindungen zu den bekannten IPv4-Adressen von `videos.uni-paderborn.de` durch ihn. PANDA, PAUL, Uni-Web
-  und YouTube gehen weiter direkt; kein anderer Host geht durch den Tunnel. Steht er nicht, oder ist eine Adresse
+  und YouTube gehen weiter direkt. Tunnelrouten gibt es nur für die aufgelösten ViMP-Zieladressen; ein anderer Name,
+  der auf dieselbe Adresse auflöst, ginge ebenfalls durch den Tunnel (Routing kennt nur Adressen, D437). Steht er nicht, oder ist eine Adresse
   noch nicht bekannt, geht auch ViMP direkt wie ohne VPN. Der Sync teilt dafür den Netz-Namespace von `vpn` (`network_mode: service:vpn`). Am Sync ändert
   sich kein Code: Request-Policy, Client, TLS und DNS bleiben gleich.
 - **Kein anderer Dienst im Tunnel (D431):** Nur `sync` hängt an `vpn`, auch für `docker compose exec sync …` und

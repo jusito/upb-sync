@@ -15,10 +15,13 @@ disjunkte Regelsätze. Der Sync prüft nur gegen §2.1–§2.6, der Kalenderdien
 kann damit keine Quelle erreichen, und der Sync erreicht den DAV-Host nicht. Wo §1 für K1–K5 abweicht, steht es
 bei der Regel.
 
-**Nachtrag 2026-11-08 (optionales Uni-VPN, D430–D439, spec §6.2; Vertragsänderung, reviewpflichtig):** Mit der
-Zusatzdatei `services/vpn/compose.yaml` laufen die Requests V1–V3 an `videos.uni-paderborn.de` durch einen
-OpenVPN-Tunnel des Dienstes `vpn`; alle übrigen Requests gehen direkt. Regeln, Hosts und Prüfungen dieser Datei
-ändern sich nicht. Der Dienst `vpn` sendet keine HTTP-Requests und keinen Request nach §2; er spricht nur OpenVPN mit
+**Nachtrag 2026-11-08 (optionales Uni-VPN, D430–D440, spec §6.2; Vertragsänderung, reviewpflichtig):** Mit der
+Zusatzdatei `services/vpn/compose.yaml` hat der Dienst `vpn` einen OpenVPN-Tunnel, dessen Netz-Namespace der Sync
+teilt. Bei stehendem Tunnel laufen Verbindungen zu den bekannten ViMP-IPv4-Zieladressen durch ihn, also die Requests
+V1–V3 an `videos.uni-paderborn.de`. Sonst gehen sie direkt (D440): wenn der Tunnel nicht steht, eine Adresse noch
+unbekannt ist oder es eine IPv6-Adresse ist. Tunnelrouten gibt es nur für diese aufgelösten Zieladressen. Ein
+Request an einen anderen Host derselben Adresse ginge bei stehendem Tunnel ebenfalls durch ihn, weil Routing nur
+Adressen kennt (D437). Alle übrigen Requests gehen direkt. Regeln, Hosts und Prüfungen dieser Datei ändern sich nicht. Der Dienst `vpn` sendet keine HTTP-Requests und keinen Request nach §2; er spricht nur OpenVPN mit
 `vpn.uni-paderborn.de`, UDP 1194 (einziger `remote` seiner Konfiguration), mit dem Netzwerkzertifikat des Nutzers.
 Die VPN-Anmeldung ist eine Sitzung ohne persistierende Änderung; ob sie eine VPN-Sitzung des Nutzers auf seinen
 Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
