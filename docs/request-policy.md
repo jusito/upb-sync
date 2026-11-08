@@ -21,7 +21,7 @@ OpenVPN-Tunnel des Dienstes `vpn`; alle übrigen Requests gehen direkt. Regeln, 
 ändern sich nicht. Der Dienst `vpn` sendet keine HTTP-Requests und keinen Request nach §2; er spricht nur OpenVPN mit
 `vpn.uni-paderborn.de`, UDP 1194 (einziger `remote` seiner Konfiguration), mit dem Netzwerkzertifikat des Nutzers.
 Die VPN-Anmeldung ist eine Sitzung ohne persistierende Änderung; ob sie eine VPN-Sitzung des Nutzers auf seinen
-Geräten verdrängt, ist offen (D437, F-VPN2).
+Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
 
 ## 1. Allgemeine Regeln
 

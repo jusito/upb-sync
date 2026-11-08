@@ -1,7 +1,8 @@
 # Plan vpn-spec: Spec-Phase optionales Uni-VPN für ViMP
 
 Status: Spec-Phase 2026-11-08, Freigabe nach D71 · Umsetzung: [vpn](vpn.md) · Grundlage:
-[decisions.md](../decisions.md) D430 (Nutzer, entschieden 2026-11-08), D431–D439 (provisorisch); Code `main` d4f5613.
+[decisions.md](../decisions.md) D430, D431, D434, D438 (Nutzer, entschieden 2026-11-08), D432, D433, D435–D437, D439, D440 (provisorisch; D440
+Entscheidung des Root nach Codex-Review Runde 1); Code `main` d4f5613.
 
 ## Auftrag
 
@@ -62,21 +63,33 @@ Abnahmekriterien der Spec-Phase:
   - spec §6.2 (neu), Nachträge in §1, §2 (Garantie 2 und 3), §8 (E24) und §9 (O29).
   - request-policy.md: Nachtrag VPN (nur Netzweg, Regeln unverändert).
   - Plan [vpn](vpn.md) mit VPN1–VPN11, Docker-Abnahme A0–A13 und Live-Checks L-VPN1–L-VPN6.
-  - D430–D439, Fragen F-VPN1–F-VPN3.
+  - D430–D440 (D440 nach Review-Runde 1), Fragen F-VPN1–F-VPN3.
 - **Empfehlung:** Variante (a2): Der Sync teilt den Netz-Namespace des Dienstes `vpn`; nur Hostrouten für ViMP
-  laufen in den Tunnel, mit `unreachable`-Routen als Sperre ohne Tunnel. Eingeschaltet wird über `COMPOSE_FILE`.
+  laufen in den Tunnel. Ohne Tunnel geht ViMP direkt wie ohne VPN (D440, seit Review-Runde 1; der erste Entwurf
+  sperrte den Direktweg mit `unreachable`-Routen). Eingeschaltet wird über `COMPOSE_FILE`.
   Profile scheiden aus, weil sie `network_mode` des Syncs nicht setzen können.
 - **Abweichungen vom Auftrag (Drafter):**
   - request-policy.md erhält einen kurzen Nachtrag. Grund: Garantie 2 verweist auf diese Datei, und der neue Netzweg
     samt OpenVPN-Gegenstelle gehört in den Sicherheitsvertrag. Die Regeln selbst ändern sich nicht.
   - `template.env`, README und AGENTS.md sind in dieser Phase nicht geändert. Grund: Der Wortlaut steht im Plan §12.
-    Die AGENTS.md-Änderung hängt an F-VPN1, und die Vorlagentests verlangen Gleichheit mit Compose und
-    `env_checks`.
+    AGENTS.md ändert sich zusammen mit der Umsetzung (Schritt 1, nach F-VPN1 (A)), und die Vorlagentests verlangen
+    Gleichheit mit Compose und `env_checks`.
   - Neue Grenze gefunden: Die VPN-Zugangsdaten sind nicht die IMT-Zugangsdaten. Sie in die `.env` zu legen, erweitert
-    D57. Deshalb geht F-VPN1 an den Nutzer und blockiert die Umsetzung.
-- **Entscheidungen:** D430 entschieden (Nutzer 2026-11-08); D431–D439 provisorisch.
+    D57. Deshalb ging F-VPN1 an den Nutzer; inzwischen entschieden (siehe unten).
+- **Nutzerentscheidung F-VPN1 bis F-VPN3 (2026-11-08, über den Root, wörtlich):** „VPN, ja sollte erst mal passen.“ Gelesen als Annahme der
+  Empfehlungen:
+  - F-VPN1 (A): Zertifikat als Base64 und Importpasswort in der `.env`, nur an `vpn` und `validate-env`;
+    Sichtbarkeit in `docker inspect` als bekannte Grenze. Das erweitert D57 um genau diese zwei Werte; der
+    AGENTS.md-Wortlaut steht im Plan vpn §12 und wird in Umsetzungsschritt 1 eingepflegt.
+  - F-VPN2 (A): Dauerverbindung.
+  - F-VPN3: nur ViMP durch den Tunnel.
+  - Festgehalten in D431, D434, D438 (jetzt entschieden), F-VPN1–F-VPN3, spec §6.2, Plan (Kopf, §4, §11, §12,
+    §13 (R1), §14, §15) und im request-policy-Nachtrag.
+- **Entscheidungen:** D430, D431, D434, D438 entschieden (Nutzer 2026-11-08); D432, D433, D435–D437, D439
+  provisorisch; D440 provisorisch (Entscheidung des Root 2026-11-08 nach Review-Runde 1).
 - **Fragen an den Nutzer:** F-VPN1 (Zertifikat und Passwort in der `.env`), F-VPN2 (eine Verbindung je Person;
-  Dauerverbindung oder Zeitfenster), F-VPN3 (nur ViMP oder alles).
+  Dauerverbindung oder Zeitfenster) und F-VPN3 (nur ViMP oder alles) sind entschieden (2026-11-08, siehe oben).
+  Offen bleiben nur Fakten (O29, Live-Checks).
 - **Proben (Drafter, 2026-11-08, auf dem gestagten Entwurf):**
   - `git diff --cached --check` ist sauber; `rename_to_english.py check` und `check-contracts` melden je 0 Befunde.
   - `tests/test_contract_docs.py`, `tests/test_english_contracts.py`, `tests/test_repository_layout.py`,
@@ -86,4 +99,47 @@ Abnahmekriterien der Spec-Phase:
   - Die übrigen Tests, die Doku lesen (`storage/test_paths.py`, `net/test_policy_rules.py`,
     `secret/test_channels.py`, `output/test_links.py`): 593 passed.
   - Vorher, auf d4f5613: gleiche Doku-Tests 168 passed, beide Prüfungen 0.
-- **Review-Runden:** ausstehend.
+  - Nach Runde 1 und der Nutzerentscheidung (gestagt, 2026-11-08): `git diff --cached --check` sauber; `check` und
+    `check-contracts` je 0; alle oben genannten Tests zusammen 815 passed.
+- **Review-Runden:**
+  - **Runde 1 (Codex, 2026-11-08, auf 45adb9c; eingearbeitet zusammen mit der Nutzerentscheidung oben):** Urteil: nicht freigabefähig. Es gab zwei Befunde high und zwei
+    medium; alle sind eingearbeitet.
+    - **VPS-R1 (high), Startfenster:** Die `unreachable`-Routen entstehen erst im Container `vpn`. Ein Sync, der vorher
+      oder in der Lücke zwischen Auflösung und Route startet, geht direkt; das Versprechen „kein stiller Rückfall“
+      hält dann nicht.
+    - **VPS-R2 (high), DNS und IPv6:** Neue oder andere DNS-Antworten und AAAA-Adressen umgehen die Sperrrouten.
+    - **Lösung für VPS-R1 und VPS-R2:** geänderter Vertrag nach Entscheidung des Root (D440, provisorisch). Das
+      Versprechen entfällt, und es gibt keine `unreachable`-Routen mehr.
+      - Steht der Tunnel, gehen die bekannten ViMP-Adressen durch ihn (Hostrouten, je Runde bestmöglich neu
+        aufgelöst).
+      - Steht er nicht, oder ist eine Adresse unbekannt, geht der Sync direkt wie ohne VPN. Ein Fehler zeigt sich
+        dann wie heute als `connect_error` bzw. D373.
+      - Kein anderer Host geht durch den Tunnel (`route-nopull`, nur Hostrouten).
+      - Durch den Tunnel geht ViMP nur über IPv4; ein AAAA-Weg geht direkt.
+      - **Begründung:** Eine verlässliche Sperre bräuchte eine Sperre vor dem Syncstart, erzwungenes DNS und eine
+        IPv6-Behandlung; das ist viel Aufwand für wenig Nutzen. ViMP-Inhalte sind öffentlich, ein Direktweg ist kein
+        Sicherheitsproblem. Heute wird er nur abgewiesen, und nach Aufhebung der Sperre ist er der gewünschte Weg.
+        Damit ist kein Fenster mehr ein Vertragsbruch.
+      - **Geändert:** spec §6.2 („Zweck und Umfang“, „Verbindung und Fehlerbild“), E24, O29; D431, D435, D437, D440
+        (neu); Plan §1, §3.1, §5.2, §5.3, §7, §8 (A3), §10 (VPN7), §11 (P3), §13 (R5, R7).
+    - **VPS-R3 (medium):** Die 72-h-Frist war an das Ende eines OpenVPN-Prozesses gebunden („beginnt die 72 h neu ab
+      jetzt“, Plan §5.2). Ein OpenVPN, der nach einem Abbruch lange intern wiederholt, hätte die Frist verschoben
+      oder umgangen.
+      - **Lösung:** Der Hook `report_vpn_state.sh down` (`--route-pre-down`) schreibt den tatsächlichen
+        Verlustzeitpunkt nach `/run/vpn/lost-at`. Anker sind Start, HUP und jeder Verlust.
+      - Der Überwacher prüft die Frist alle 10 s, in Runden wie in Pausen, über Prozessgrenzen hinweg, und beendet
+        einen noch intern wiederholenden `openvpn`. Die eigenen Wiederholungen von OpenVPN bleiben über
+        `connect-retry-max` begrenzt.
+      - P8 und A5 decken den Fall „zuvor verbunden, danach erfolglose interne Wiederverbindungen“ ab.
+      - **Geändert:** D435, spec §6.2, Plan §5.2 (Schritte und Zustandstabelle), §8 (A5, zweite Testfassung),
+        §10 (VPN8, VPN9), §11 (P8).
+    - **VPS-R4 (medium):** A3 verlangte `unhealthy` nach 20 s, der Healthcheck prüft aber nur alle 60 s.
+      - **Lösung:** Marker und Zeilen werden getrennt vom Healthstatus geprüft. Die Grenzen für den Healthstatus
+        folgen aus den Parametern des Produkt-Healthchecks: `healthy` ≤ `interval + timeout + 5 s` = 70 s nach dem
+        Marker, `unhealthy` ≤ `retries × interval + timeout + 10 s` = 195 s nach seinem Entfernen.
+      - `--retries=3` steht jetzt ausdrücklich im `HEALTHCHECK`.
+      - **Geändert:** Plan §3.2, §8 (Zeitgrenzen, A2, A3).
+    - **Hinweis Codex (ohne Nummer):** Werte aus `environment:` bleiben in `docker inspect` von `vpn` und
+      `validate-env` sichtbar; `unset` ändert daran nichts.
+      - **Lösung:** Die Grenze steht ausdrücklich in F-VPN1, D434, spec §6.2 und Plan §4 und A9. Option (B)
+        (Compose-Secret-Dateien) nennt diesen Vorteil.
