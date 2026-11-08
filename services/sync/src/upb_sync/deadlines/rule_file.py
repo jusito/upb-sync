@@ -82,11 +82,15 @@ def check(unparsed):
         if len(set(ids))!=len(ids) or any(not isinstance(x,str) or not re.fullmatch(r'[a-z0-9-]+',x) for x in ids):raise ValueError('IDs')
         graph={}
         for r in unparsed['rules']:
-            _fields(r,('id','topic','scope','type','title','begin'),('end','times','caveat','note'))
+            _fields(r,('id','topic','scope','type','title','begin'),('end','times','caveat','note','faculties'))
             if r['topic'] not in ('course-registration','course-deregistration','exam-registration','exam-deregistration') or r['type'] not in ('registration','deregistration') or r['scope'] not in ('general','faculty-kw','teaching-units'):raise ValueError('rule type')
             _text(r['title'])
             if 'note' in r:_text(r['note'])
             if r.get('caveat','cutoff-date-unclear')!='cutoff-date-unclear':raise ValueError('caveat')
+            if 'faculties' in r:
+                f=r['faculties']  # plan calendar-tweaks §5.1 (D351): non-empty, non-kw and kw, no repetition
+                if not isinstance(f,list) or not f or any(x not in ('non-kw','kw') for x in f) or len(set(f))!=len(f):
+                    raise ValueError('faculties')
             for field in ('begin','end'):
                 if field in r:_expression(r[field],ids)
             times=r.get('times',{})

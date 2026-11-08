@@ -1959,5 +1959,6 @@ words = [
     "unmarked", "marking", "lifecycle", "orphan", "orphaned", "assigns", "unrepresentable",
     "task", "tasks", "todo", "allows", "dtstart", "begins", "several", "earliest", "overwritten", "reached",
     "derive", "completed", "derivable", "vtodo", "reconciled", "ours", "addendum",
-    "middle", "lasting", "rebuilt", "future", "rebuild", "turns", "cci", "successor"
+    "middle", "lasting", "rebuilt", "future", "rebuild", "turns", "cci", "successor",
+    "faculties", "shipped", "chooses", "deselected", "arrive"
 ]

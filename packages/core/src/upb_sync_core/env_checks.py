@@ -25,7 +25,7 @@ DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
-    "SYNC_EXTRA_COURSES": "", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
+    "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
@@ -35,6 +35,7 @@ _DAV_USER = re.compile(r"[A-Za-z0-9._@-]{1,128}")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _SEMESTERS = re.compile(r"[1-9][0-9]?", re.ASCII)
 _EXTRA_COURSES = re.compile(r"[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17}){0,49}", re.ASCII)
+_FACULTIES = re.compile(r"(?:non-kw|kw)(?:,(?:non-kw|kw))?")
 
 
 def has_control(value: str) -> bool:
@@ -93,6 +94,21 @@ def course_selection(env) -> tuple[int, frozenset[int]]:
         raise ValueError
     extra = env.get("SYNC_EXTRA_COURSES", DEFAULTS["SYNC_EXTRA_COURSES"])
     return int(env.get("SYNC_SEMESTERS", DEFAULTS["SYNC_SEMESTERS"])), frozenset(int(i) for i in extra.split(",") if i)
+
+
+def sync_faculties(env):
+    """Plan calendar-tweaks §5.1 (D342, D349): non-kw, kw or both, comma-separated, each at most once."""
+    value = env.get("SYNC_FACULTIES", DEFAULTS["SYNC_FACULTIES"])
+    if value and (_FACULTIES.fullmatch(value) is None or len(set(value.split(","))) != value.count(",") + 1):
+        return "must be non-kw, kw or both, comma-separated"
+    return None
+
+
+def faculties(env) -> frozenset[str]:
+    """The checked faculties of the deadline rules; empty counts as the default; ValueError without a value."""
+    if sync_faculties(env) is not None:
+        raise ValueError
+    return frozenset((env.get("SYNC_FACULTIES") or DEFAULTS["SYNC_FACULTIES"]).split(","))
 
 
 def _schedule_text(env) -> str:
@@ -230,6 +246,7 @@ CHECKS: dict[str, Check] = {
     "PANDA_COURSE": panda_course,
     "SYNC_SEMESTERS": sync_semesters,
     "SYNC_EXTRA_COURSES": sync_extra_courses,
+    "SYNC_FACULTIES": sync_faculties,
     "SYNC_SCHEDULE": sync_schedule,
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,

@@ -164,3 +164,16 @@ def test_sync_schedule_sch4(capsys, bad, rule):
     assert code == 4
     assert lines.count(f'[validate-env] ERROR SYNC_SCHEDULE: {rule}') == 2
     assert not any(bad in line for line in lines)
+
+
+@pytest.mark.parametrize('bad', ['wiwi', 'KW', 'kw,kw', 'kw, non-kw', ',kw', 'kw\x01'])
+def test_sync_faculties_checked_without_value_ct14(capsys, bad):
+    """CT14 (plan calendar-tweaks §5.1; D342, D349): valid values pass; an invalid one names only the variable."""
+    for good in ('', 'non-kw', 'kw', 'non-kw,kw', 'kw,non-kw'):
+        code, lines = run(capsys, {**VALID, 'SYNC_FACULTIES': good})
+        assert code == 0 and '[validate-env] OK SYNC_FACULTIES' in lines, good
+    code, lines = run(capsys, {**VALID, 'SYNC_FACULTIES': bad})
+    assert code == 4
+    rule = 'must be non-kw, kw or both, comma-separated'
+    assert lines.count(f'[validate-env] ERROR SYNC_FACULTIES: {rule}') == 2
+    assert not any(bad in line.replace(rule, '') for line in lines if 'SYNC_FACULTIES' in line)

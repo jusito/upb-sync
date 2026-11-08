@@ -103,6 +103,8 @@ def test_real_template_follows_the_rule_oc7():
     template, compose = _real()
     assert template_findings(template, compose) == []
     assert "# SYNC_SCHEDULE=0 3 * * *\n" in template  # SCH4 (plan scheduler §3.2): daily 03:00
+    assert "# SYNC_FACULTIES=non-kw\n" in template  # CT14 (plan calendar-tweaks §5.2)
+    assert "\n# Optional: Fakultät für die Fristen-Regeln: non-kw (alle außer KW), kw (Fakultät KW) oder beide" in template
     assert required(compose_defaults(compose)[0]) == {"IMT_USER", "IMT_PASS"}
 
 

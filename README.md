@@ -932,7 +932,7 @@ vorhandene Regelbestand bleibt erhalten.
 
 Die Regeldatei hat `version` (2), `checked` (Datum des tatsächlichen fachlichen Abgleichs) und
 `rules`. Jede Regel enthält `id`, `topic`, `scope`, `type`, `title` und `begin`,
-optional `end`, `times`, `caveat` und `note`. Datumsformen:
+optional `end`, `times`, `caveat`, `note` und `faculties`. Datumsformen:
 
 - `day_month: {WS: "15.08.", SS: "15.02."}`, optional `workday: next`
   (Montag bis Freitag ohne NRW-Feiertage).
@@ -947,6 +947,13 @@ optional `end`, `times`, `caveat` und `note`. Datumsformen:
 - `reference: exam-date`, `days: -2` erzeugt je Prüfung mit bekanntem Datum eine
   Abmeldefrist mit `caveat: cutoff-date-unclear`. Für unbekannte Prüfungsdaten entfällt sie.
   Eine Regeldatei der Version 1 ergibt `rules_invalid`.
+
+**Fakultät (D342):** `SYNC_FACULTIES` in der `.env` wählt, welche Regeln in den allgemeinen Teil kommen: `non-kw`
+(Standard; alle Regeln außer `scope: faculty-kw`), `kw` (nur `faculty-kw`) oder `non-kw,kw` (beide). Das
+optionale Regelfeld `faculties: [non-kw, kw]` ordnet eine Regel ausdrücklich zu; so gelten die LV-Phasen 1 und 2
+für beide (D351). Berechnet
+werden immer alle Regeln; abgewählte Regeltermine verschwinden im nächsten Gesamtlauf aus Ablage und Kalender. Ein
+ungültiger Wert stoppt `validate-env` mit `[validate-env] ERROR SYNC_FACULTIES: …`, ohne den Wert zu nennen.
 
 Ein `times`-Eintrag muss `begin`, `end` und `evidence` enthalten; konkretes Semester gewinnt
 vor `WS`/`SS`. Ohne passenden Beleg entsteht ein Datum ohne Uhrzeit. Insbesondere enthalten

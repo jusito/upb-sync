@@ -179,8 +179,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_SCHEDULE','VIDEO_PRESET',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD')
 
 
@@ -304,6 +304,16 @@ def test_window_variables_only_for_sync_and_validate_env_oc16():
             assert env['SYNC_SEMESTERS']=='${SYNC_SEMESTERS:-1}' and env['SYNC_EXTRA_COURSES']=='${SYNC_EXTRA_COURSES:-}', name
         else:
             assert not {'SYNC_SEMESTERS','SYNC_EXTRA_COURSES'}&set(env), name
+
+
+def test_faculties_only_for_sync_and_validate_env_ct14():
+    """CT14 (plan calendar-tweaks §5.2; D342): SYNC_FACULTIES with the same expression, nowhere else."""
+    for name,service in _project()['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_FACULTIES']=='${SYNC_FACULTIES:-non-kw}', name
+        else:
+            assert 'SYNC_FACULTIES' not in env, name
 
 
 def test_validate_env_console_file_oc16():

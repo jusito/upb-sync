@@ -20,6 +20,13 @@ class RuleResult:
     time_end: time | None = None
     exam: str | None = None
     caveats: str | None = None
+    faculties: frozenset[str] = frozenset({'non-kw'})
+
+
+def faculties_of(rule):
+    """Plan calendar-tweaks §5.1 (D342, D351): the field `faculties`, else kw for `faculty-kw`, non-kw otherwise."""
+    if 'faculties' in rule:return frozenset(rule['faculties'])
+    return frozenset({'kw'} if rule['scope']=='faculty-kw' else {'non-kw'})
 
 
 def calculate(file, semester, *, references, exams=()):
@@ -76,5 +83,5 @@ def calculate(file, semester, *, references, exams=()):
             u=r.get('times',{});u=u.get(semester,u.get(kind))
             results.append(RuleResult(r['id'],r['title'],r['type'],r['scope'],begin,finish,
                 time.fromisoformat(u['begin']) if u else None,time.fromisoformat(u['end']) if u else None,
-                exam,r.get('caveat')))
+                exam,r.get('caveat'),faculties_of(r)))
     return tuple(results)

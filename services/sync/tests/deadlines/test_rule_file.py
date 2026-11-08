@@ -43,3 +43,26 @@ def test_checkout_file_is_version_2_and_version_1_is_invalid(tmp_path):
     with pytest.raises(RulesInvalid):check(old)
     legacy={'version':1,'geprueft':'2026-10-27','regeln':d['rules']}
     with pytest.raises(RulesInvalid):check(legacy)
+
+
+# CT13 (plan calendar-tweaks §5.1; D342, D351): the optional field `faculties` per rule.
+
+@pytest.mark.parametrize('value', [[], ['kw', 'kw'], ['non-kw', 'kw', 'non-kw'], ['wiwi'], ['KW'], 'kw', 'non-kw,kw',
+                                   None, [1], {'kw': 1}])
+def test_faculties_invalid_ct13(value):
+    d=yaml.safe_load(FILE.read_text())
+    d['rules'][2]['faculties']=value
+    with pytest.raises(RulesInvalid):check(d)
+
+
+@pytest.mark.parametrize('value', [['kw'], ['non-kw'], ['non-kw', 'kw'], ['kw', 'non-kw']])
+def test_faculties_valid_and_version_stays_2_ct13(value):
+    d=yaml.safe_load(FILE.read_text())
+    d['rules'][2]['faculties']=value
+    assert check(d).rules[2]['faculties']==value and d['version']==2
+
+
+def test_shipped_file_gives_both_faculties_only_to_the_lv_phases_ct13():
+    rules={r['id']:r for r in load(FILE).rules}
+    assert {k:r['faculties'] for k,r in rules.items() if 'faculties' in r}=={
+        'lv-phase-1':['non-kw','kw'],'lv-phase-2':['non-kw','kw']}

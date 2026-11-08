@@ -9,10 +9,10 @@ from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
-             'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
+             'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
-         'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_SCHEDULE': '0 3 * * *',
+         'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
@@ -44,7 +44,7 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_SCHEDULE'):
+                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -143,7 +143,7 @@ def test_dav_password_special_characters_pass():
 def test_rule_texts_are_fixed_and_english():
     rules = set()
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
-               'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_SCHEDULE': 'x',
+               'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
@@ -261,3 +261,31 @@ def test_sync_schedule_rule_without_value_sch4(value, rule):
     with pytest.raises(ScheduleInvalid) as raised:
         env_checks.schedule({'SYNC_SCHEDULE': value})
     assert raised.value.args == (rule,)
+
+
+# CT14 (plan calendar-tweaks §5.1; D342, D349): the faculties of the deadline rules, non-kw by default.
+
+FACULTIES_RULE = 'must be non-kw, kw or both, comma-separated'
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('', frozenset({'non-kw'})), ('non-kw', frozenset({'non-kw'})), ('kw', frozenset({'kw'})),
+    ('non-kw,kw', frozenset({'non-kw', 'kw'})), ('kw,non-kw', frozenset({'non-kw', 'kw'})),
+])
+def test_sync_faculties_valid_ct14(value, expected):
+    assert CHECKS['SYNC_FACULTIES']({**VALID, 'SYNC_FACULTIES': value}) is None
+    assert env_checks.faculties({'SYNC_FACULTIES': value}) == expected
+
+
+@pytest.mark.parametrize('value', ['KW', 'kw,kw', 'non-kw,non-kw', 'kw, non-kw', 'wiwi', ',kw', 'kw,', 'kw\n',
+                                   'kw\x00', 'non-kw,kw,kw', ' kw', 'nonkw', 'non-kw;kw'])
+def test_sync_faculties_invalid_without_the_value_ct14(value):
+    assert CHECKS['SYNC_FACULTIES']({**VALID, 'SYNC_FACULTIES': value}) == FACULTIES_RULE
+    with pytest.raises(ValueError) as error:
+        env_checks.faculties({'SYNC_FACULTIES': value})
+    assert error.value.args == ()
+
+
+def test_sync_faculties_default_is_non_kw_ct14():
+    assert env_checks.DEFAULTS['SYNC_FACULTIES'] == 'non-kw'
+    assert env_checks.faculties({}) == frozenset({'non-kw'}) and CHECKS['SYNC_FACULTIES']({}) is None

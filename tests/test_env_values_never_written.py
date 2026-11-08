@@ -27,9 +27,9 @@ VALUES = {
 }
 # Only the freely choosable parts count as findings; fixed words such as "https" or "panda" are no value.
 FINDINGS = [VALUES["IMT_USER"], VALUES["IMT_PASS"], f"dav-{TOKEN}.example.org", f"synthetic-path-{TOKEN}",
-            VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN]
+            VALUES["DAV_USER"], VALUES["DAV_PASSWORD"], TOKEN, "kw,non-kw"]  # CT14: the selection as written
 ENVIRONMENT = {**VALUES, "SYNC_SOURCE": "panda", "PANDA_COURSE": "",
-               "SYNC_SEMESTERS": "2", "SYNC_EXTRA_COURSES": "12,345",
+               "SYNC_SEMESTERS": "2", "SYNC_EXTRA_COURSES": "12,345", "SYNC_FACULTIES": "kw,non-kw",
                "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto",
                "SYNC_UID": "1000", "SYNC_GID": "1000"}
 VARIANTS = set().union(*(_variants(v) for v in FINDINGS))

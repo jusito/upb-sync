@@ -816,7 +816,8 @@ def test_unreadable_state_removes_no_part_kb2(root, monkeypatch):
 # OC3 (plan operator-config §3.1; D170, D171): upb-sync reads the semester window and the extra courses itself.
 
 @pytest.mark.parametrize("env", [{"SYNC_SEMESTERS": "0"}, {"SYNC_SEMESTERS": "100"}, {"SYNC_SEMESTERS": ""},
-                                 {"SYNC_EXTRA_COURSES": "synthetic-invalid-secret"}, {"SYNC_EXTRA_COURSES": "7,7"}])
+                                 {"SYNC_EXTRA_COURSES": "synthetic-invalid-secret"}, {"SYNC_EXTRA_COURSES": "7,7"},
+                                 {"SYNC_FACULTIES": "synthetic-invalid-secret"}, {"SYNC_FACULTIES": "kw, non-kw"}])
 @pytest.mark.parametrize("arguments", [[], ["--source", "panda"], ["--source", "panda", "--course", "980011"]])
 def test_invalid_window_exit_4_before_log_and_request_oc3(root, monkeypatch, capsys, env, arguments):
     def forbidden(*a, **kw):
@@ -875,10 +876,29 @@ def test_window_defaults_without_variables_oc3(root, monkeypatch):
     assert seen == [{"semesters": 1, "extra": frozenset()}, {"course": 980011}]  # the pilot ignores the window
 
 
+@pytest.mark.parametrize("value, expected", [(None, {"non-kw"}), ("", {"non-kw"}), ("kw", {"kw"}),
+                                             ("kw,non-kw", {"kw", "non-kw"})])
+def test_faculties_arrive_in_the_environment_of_every_source_ct14(root, monkeypatch, value, expected):
+    """CT14 (plan calendar-tweaks §5.1; D342, D349): upb-sync reads SYNC_FACULTIES itself; PAUL and Uni-Web both plan
+    rule events, so every source gets the selection in its environment."""
+    seen = []
+    for name in ("panda", "paul", "uni-web"):
+        monkeypatch.setitem(cli.SOURCES, name, type(name, (), {
+            "name": name, "needs_credentials": False, "__init__": lambda self, **options: None,
+            "sync": lambda self, u, name=name: seen.append(u.faculties) or [Area(name, AreaStatus.COMPLETE)]}))
+    if value is None:
+        monkeypatch.delenv("SYNC_FACULTIES", raising=False)
+    else:
+        monkeypatch.setenv("SYNC_FACULTIES", value)
+    assert cli.main(["--source", "uni-web"]) == 0
+    assert seen == [frozenset(expected)]
+
+
 def test_help_names_the_window_variables_oc3():
     result = _cli("--help")
     assert result.returncode == 0
     assert "SYNC_SEMESTERS" in result.stdout and "SYNC_EXTRA_COURSES" in result.stdout
+    assert "SYNC_FACULTIES" in result.stdout  # CT14
 
 
 def test_window_variables_keep_the_full_scope_oc5(root, monkeypatch):
