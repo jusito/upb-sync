@@ -18,7 +18,7 @@ class PaulMock:
         self.filetransfer='https://'+PAUL+'/scripts/filetransfer.exe?'+secrets.token_urlsafe(30)
         self.returnurl='/IdentityServer/connect/authorize/callback?'+urlencode({'request':secrets.token_urlsafe(24)})
         self.a3_status=302;self.a3_delay=0;self.a3_body=b'form';self.login_extra=False;self.session_wrong=False
-        self.c1_without_refresh=False;self.a1_status=302
+        self.c1_without_refresh=False;self.a1_status=302;self.c2_body=None
         self.redirect_uri=None
         self.c1_observed=False  # C1 as in redacted HAR paul_cal_export #1: `refresh` header, body without meta
         self.months={};self.listings={};self.form=None
@@ -67,8 +67,9 @@ class PaulMock:
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(self.c1_without_refresh if isinstance(self.c1_without_refresh,bytes) else b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
         if prg=='STARTPAGE_DISPATCH':
             s=self.fixture('dispatch.html')
-            if self.session_wrong:s=s.replace('>'+self.session+'<','>'+'9'*15+'<')
-            return Route(body=s.encode())
+            # session_wrong: True puts the third C1 element of c1_observed into #sessionId, a string puts itself
+            if self.session_wrong:s=s.replace('>'+self.session+'<','>'+(self.session_wrong if isinstance(self.session_wrong,str) else '9'*15)+'<')
+            return Route(body=self.c2_body if self.c2_body is not None else s.encode())
         if prg=='MLSSTART':return Route(body=self.fixture('mlsstart.html').encode())
         if prg=='EXAMREGISTRATION':
             args=q.get('ARGUMENTS',[''])[0].split(',');sem=args[2][2:] if len(args)>2 and args[2].startswith('-N') else None
