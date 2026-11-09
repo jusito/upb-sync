@@ -1116,15 +1116,20 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     302 auf das gebundene A4-Ziel), und `refused <quelle>` bei `login_refused` oder `password_expired`; nur feste
     Wörter, ohne Variable schreibt es nichts. Daraus folgt der Stand der Anmeldung: abgewiesen, sobald eine Quelle
     abgewiesen hat; angemeldet, wenn mindestens eine Quelle angenommen hat und kein Versuch offen ist; sonst offen
-    (vor oder während der Anmeldung). Ändert sich der Stand, vermerkt der Zeitplaner sofort unter der Standsperre die
-    Sperre: angemeldet hebt sie auf, abgewiesen setzt sie auf mindestens Start + 12 h, offen auf mindestens Start +
-    3 h; zu einer Laufnummer, die der Stand nicht vergeben oder schon angewendet hat, ändert er nichts. Er liest die
-    Pipe mindestens jede Sekunde und nach dem Ende des Kindes, vor dem Ergebnis; was das Kind geschrieben hat, bleibt
-    auch nach dessen Absturz lesbar. Ein Ergebnis `ok`, `error` oder `run_not_startable` hebt die Sperre auf; Exit 3
-    bestätigt mindestens Start + 12 h; ein abgebrochener oder abgestürzter Lauf (`aborted`, `run_crashed`) setzt sie
-    nach dem Stand der Anmeldung (Nutzer 2026-11-09: nach erfolgreicher Anmeldung aufheben, vor oder während der
-    Anmeldung 3 h, Abweisung 12 h). Ein unterbrochener Lauf behält die zuletzt vermerkte Sperre. Solange sie gilt,
-    entfallen Termine (`slots_skipped`, `comparison=login_backoff`), auch das Nachholen wartet. Eine gemeldete
+    (vor oder während der Anmeldung). Er liest die Pipe mindestens jede Sekunde und nach dem Ende des Kindes bis zu
+    ihrem Ende, vor dem Ergebnis; was das Kind geschrieben hat, bleibt auch nach dessen Absturz lesbar. Liest er
+    während des Laufs eine Abweisung, vermerkt er sofort unter der Standsperre die Sperre bis mindestens Start + 12 h.
+    Senken darf er sie erst nach dem Ende des Kindes (Codex-Review Runde 1, LB-R1): Solange das Kind läuft, kann es
+    einen weiteren Request mit Zugangsdaten senden (PAULs A3 nach PANDAs Anmeldung), und davor muss eine Sperre von
+    mindestens Start + 3 h dauerhaft vermerkt sein; die Vorab-Sperre bleibt also bis zum Ende stehen. Nach dem Ende
+    vermerkt er den Stand sofort: angemeldet hebt die Sperre auf, abgewiesen setzt sie auf mindestens Start + 12 h,
+    offen lässt die Vorab-Sperre; zu einer Laufnummer, die der Stand nicht vergeben oder schon angewendet hat, ändert
+    er nichts. Ein Ergebnis `ok`, `error` oder `run_not_startable` hebt die Sperre auf; Exit 3 bestätigt mindestens
+    Start + 12 h; ein abgebrochener oder abgestürzter Lauf (`aborted`, `run_crashed`) setzt sie nach dem Stand der
+    Anmeldung (Nutzer 2026-11-09: nach erfolgreicher Anmeldung aufheben, vor oder während der Anmeldung 3 h,
+    Abweisung 12 h). Ein unterbrochener Lauf behält die zuletzt vermerkte Sperre: stirbt der Zeitplaner, während das
+    Kind läuft, mindestens 3 h, auch nach erfolgreicher Anmeldung, und 12 h nach einer gelesenen Abweisung. Solange
+    sie gilt, entfallen Termine (`slots_skipped`, `comparison=login_backoff`), auch das Nachholen wartet. Eine gemeldete
     Abweisung bleibt damit auch dann 12 h gesperrt, wenn der Zeitplaner zwischen dem Ende des Kindes und dem Speichern
     des Ergebnisses beendet wird; ein solcher Lauf zählt aber nicht zur Folge (Ergebnis unbekannt).
   - **Signale:** SIGTERM oder SIGINT beim Warten beenden den Zeitplaner mit Exit 0. Während eines Laufs gibt er das

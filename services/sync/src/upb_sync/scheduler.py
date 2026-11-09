@@ -7,8 +7,8 @@ state of a halt. `--help`, `-h` and `--source uni-web` hand over to `upb-sync-st
 
 Only compact lines on stderr (and the console file); no own log. Locks in the order service lock → run lock → state
 lock; the child takes only the storage lock. The scheduler signs in nowhere and starts nothing but `upb-sync-start`.
-The child reports its login state over a pipe (`SYNC_LOGIN_FD`); the scheduler notes the login block from it at once
-(D470).
+The child reports its login state over a pipe (`SYNC_LOGIN_FD`); the scheduler notes a refusal from it at once and
+lowers the login block only after the child ended (D470, LB-R1).
 """
 
 import os
@@ -176,8 +176,9 @@ class Context:
 
     def child(self, args: list[str], start_step: str, end_step: str, seq: int,
               start: datetime) -> tuple[int, bool, str | None]:
-        """Start `upb-sync-start` with a fresh run ID, forward the first signal once, wait for the end. Every change
-        of the login state the child reports is noted at once; the last one is returned with code and forwarding."""
+        """Start `upb-sync-start` with a fresh run ID, forward the first signal once, wait for the end. While the
+        child runs, only a refusal is noted at once (12 h); the block of the reservation never drops before the child
+        ended and the pipe is read (LB-R1). Returns code, forwarding and the final login state."""
         run_id = new_run_id()
         log = Log.only_stderr(self.register, strict=False, run=run_id)
         begin = time.monotonic()
@@ -206,7 +207,7 @@ class Context:
                     process.send_signal(self.received[0] if self.received else signal.SIGTERM)
                     forwarded = True
                 _drain(read, logins)
-                if logins.status != noted:
+                if logins.status == "refused" and noted is None:
                     noted = logins.status
                     self.note_login(seq, start, noted)
             _drain(read, logins)

@@ -47,16 +47,18 @@ Paket `login-backoff`, Branch `fix/login-backoff`, Basis `74a789d` (Tag `pkg/log
 3. **Sperre aus dem Stand** (`schedule_plan`): offen → mindestens Start + 3 h (`UNKNOWN_BACKOFF`); `logged_in` →
    aufgehoben; `refused` → mindestens Start + 12 h (`LOGIN_BACKOFF`, unverändert).
    - Vorab-Vermerk: mindestens Start + 3 h statt 12 h (der Stand ist noch offen).
-   - Während des Laufs: Ändert sich der Stand, vermerkt der Zeitplaner die Sperre sofort im Zeitplanerstand
-     (`note_login`, Lesen, Ändern, Schreiben unter der Standsperre, die er nach der Laufsperre nimmt; Reihenfolge
-     wie D191). Er liest die Pipe bei jedem Warteschritt (höchstens 1 s) und nach dem Ende des Kindes, vor dem
-     Ergebnis. Ein Vermerk zu einer Nummer, die der Stand nicht vergeben hat oder schon angewendet hat, ändert
+   - Während des Laufs (geändert nach LB-R1): Liest der Zeitplaner eine Abweisung, vermerkt er die Sperre (12 h)
+     sofort im Zeitplanerstand (`note_login`, Lesen, Ändern, Schreiben unter der Standsperre, die er nach der
+     Laufsperre nimmt; Reihenfolge wie D191). Senken darf er sie erst nach dem Ende des Kindes; bis dahin bleibt die
+     Vorab-Sperre von 3 h stehen. Er liest die Pipe bei jedem Warteschritt (höchstens 1 s) und nach dem Ende des
+     Kindes bis zu ihrem Ende; dann vermerkt er den Stand, vor dem Ergebnis. Ein Vermerk zu einer Nummer, die der Stand nicht vergeben hat oder schon angewendet hat, ändert
      nichts (wie `result_stale`, ohne Zeile). Scheitert ein solcher Vermerk (Signal beim Warten auf die
      Standsperre, Schreibfehler), läuft das Kind weiter; das Ergebnis vermerkt die Sperre ohnehin.
    - Ergebnis: `ok`, `error`, `run_not_startable` heben auf (unverändert); Exit 3 bestätigt mindestens 12 h
      (unverändert); `aborted` und `run_crashed` nach dem Stand der Anmeldung (Punkt 3).
    - Unterbrochen (Zeitplaner beendet, bevor er das Ergebnis speichert): Es gilt der zuletzt vermerkte Stand, also
-     3 h ohne Meldung, aufgehoben nach `accepted`, 12 h nach `refused`. Damit bleibt eine Abweisung auch dann 12 h
+     3 h, solange das Kind lief (auch nach `accepted`), aufgehoben nur nach dem Ende des Kindes mit Stand angemeldet,
+     12 h nach `refused`. Damit bleibt eine Abweisung auch dann 12 h
      gesperrt, wenn der Zeitplaner zwischen Ende des Kindes und Speichern des Ergebnisses stirbt (bisherige Zusage
      der Spec), solange er die Zeile `refused` vorher gelesen hat.
 4. **Folge, Halt, Grenzen unverändert.** `aborted` und unbekannte Ergebnisse zählen weiter nicht zur Folge;
@@ -108,5 +110,23 @@ Anmeldung“ (3 h), obwohl kein Request mit Zugangsdaten gesendet wurde.
   `generate_locations.py --check` ohne Befund (nach `--write` für die neuen Funktionen), `git diff --check` ohne
   Befund. Docker-Abnahme entfällt: Compose und Images unverändert, die Pipe ist im Test mit echten Prozessen
   (`test_scheduler_process.py`, SIGKILL und SIGINT des Kindes) abgedeckt.
-- Review-Runden: ausstehend.
+- Review-Runden:
+  - Runde 1 (Codex, nicht freigabefähig): LB-R1 [high], `scheduler.py` Z. 201, 208–211: Nach `accepted panda`
+    vermerkte der Zeitplaner während des Laufs `login_not_before = None`; sendet das Kind danach `attempt paul` (A3
+    mit Zugangsdaten, vielleicht `refused paul`) und stirbt der Zeitplaner vor dem nächsten Lesen, steht keine
+    Sperre im Stand (0 h statt des dokumentierten Rests von 3 h), ein Handlauf kann sofort neu anmelden. Codex
+    reproduzierte das mit einer Fehlerinjektion über `Context.child` und echter Pipe. Erledigung: Der Zeitplaner
+    senkt die Sperre nie, solange das Kind läuft; während des Laufs vermerkt er nur eine gelesene Abweisung (12 h),
+    sonst bleibt die Vorab-Sperre (Start + 3 h). Aufheben, 3 h oder 12 h vermerkt er nach dem Ende des Kindes und
+    dem Lesen der Pipe, dann folgt das Ergebnis. Preis: Stirbt der Zeitplaner selbst während eines angemeldeten
+    Laufs, bleiben 3 h statt keiner Sperre (D470 Restrisiko); Strg+C und `docker compose stop` heben nach
+    erfolgreicher Anmeldung weiter auf. Rot zuerst: `test_scheduler_kills.py::
+    test_kill_during_the_run_keeps_a_block_before_every_further_login_lb_r1` (Kind schreibt je Warteschritt eine
+    Phase; PANDA angenommen und gelesen, dann `attempt paul`/`refused paul`, Zeitplaner stirbt vor dem Lesen bzw.
+    nach PAULs Annahme während des Laufs) 2 failed auf `448a257` (`None` statt `2026-11-09T13:00:00Z`), grün nach der
+    Änderung; dazu Fall „beide angenommen, Abbruch“ in `test_scheduler.py` (hebt auf). Angepasst:
+    `test_scheduler_process.py::test_manual_run_stopped_by_sigint_after_the_login_leaves_no_block_d470` erwartet
+    während des Laufs die Vorab-Sperre von 3 h statt keiner, nach Strg+C weiter keine Sperre. Abnahme nach Runde 1: volle Suite
+    5477 passed (1011 s), `rename_to_english.py check` 0 Befunde (nach Einordnung von „phased“, „dup“),
+    `check-contracts` 0, `generate_locations.py --check` und `git diff --check` ohne Befund.
 - Nutzerentscheidungen: „Vorschläge 1-3 akzeptiert“ (Chat, 2026-11-09), Zitat oben.

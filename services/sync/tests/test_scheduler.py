@@ -386,6 +386,7 @@ def test_signal_while_waiting_for_the_state_lock_at_the_result_keeps_the_reserva
 
 @pytest.mark.parametrize("code, logins, block", [
     (143, ["attempt panda", "accepted panda"], None),  # aborted after the login
+    (143, ["attempt panda", "accepted panda", "attempt paul", "accepted paul"], None),  # after both logins
     (-9, ["attempt panda", "accepted panda"], None),  # crashed after the login
     (143, ["attempt panda", "accepted panda", "attempt paul"], "2026-11-09T13:00:00Z"),  # during PAUL's login
     (143, ["attempt panda"], "2026-11-09T13:00:00Z"),  # during PANDA's login

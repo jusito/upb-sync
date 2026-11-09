@@ -241,7 +241,8 @@ def test_manual_run_stopped_by_sigint_after_the_login_leaves_no_block_d470(world
     process = start(env, "--once", FAKE_GO=str(go), FAKE_LOGINS="attempt panda;accepted panda")
     wait_for(lambda: list(fake.glob("*.started")))
     time.sleep(1.2)  # the scheduler reads the pipe while it waits
-    assert scheduler_state(root)["login_not_before"] is None  # noted during the run
+    left = datetime.fromisoformat(scheduler_state(root)["login_not_before"]) - datetime.now(UTC)
+    assert timedelta(hours=2, minutes=59) < left <= timedelta(hours=3)  # the reservation holds while it runs (LB-R1)
     process.send_signal(signal.SIGINT)
     out, err = process.communicate(timeout=10)
     assert process.returncode == 130

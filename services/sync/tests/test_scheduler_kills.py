@@ -2,6 +2,8 @@
 between the pre-run note and the child are kill points. A kill ends the process: no later write reaches the disk;
 then the service starts again with what is on disk."""
 
+import os
+import subprocess
 from datetime import timedelta
 
 import pytest
@@ -184,3 +186,51 @@ def test_every_kill_point_with_login_notes_keeps_one_run_per_slot(root, monkeypa
             stored.check_scheduler_state(state(root))
         monkeypatch.setattr(scheduler.stored, "save_scheduler_state", SAVE)
     capsys.readouterr()
+
+
+class PhasedChild:
+    """A child that writes one phase of login lines per wait of the scheduler (1 s each) and runs on; at wait
+    `kill_at` it writes that phase, then the scheduler dies before it reads the pipe again."""
+
+    def __init__(self, fd, phases, kill_at):
+        self.fd, self.phases, self.kill_at, self.waits = fd, phases, kill_at, 0
+
+    def wait(self, timeout=None):
+        os.write(self.fd, "".join(f"{line}\n" for line in self.phases[self.waits]).encode())
+        self.waits += 1
+        if self.waits == self.kill_at:
+            raise Killed
+        raise subprocess.TimeoutExpired("upb-sync-start", timeout)
+
+    def send_signal(self, number):
+        pass
+
+
+@pytest.mark.parametrize("phases, kill_at, block", [
+    ([["attempt panda", "accepted panda"], ["attempt paul", "refused paul"]], 2, "2026-11-09T13:00:00Z"),
+    ([["attempt panda", "accepted panda"], ["attempt paul"], []], 3, "2026-11-09T13:00:00Z"),
+    ([["attempt panda", "accepted panda"], ["attempt paul", "accepted paul"], []], 3, "2026-11-09T13:00:00Z"),
+    ([["attempt panda", "accepted panda"], ["attempt paul", "refused paul"], []], 3, "2026-11-09T22:00:00Z"),
+])
+def test_kill_during_the_run_keeps_a_block_before_every_further_login_lb_r1(root, monkeypatch, capsys, phases,
+                                                                            kill_at, block):
+    """LB-R1 (D470): PANDA accepted and the scheduler read it; PAUL's attempt follows. Whenever the scheduler dies
+    while the child runs, at least start + 3 h stays on disk; a refusal it read gives start + 12 h."""
+    world = World(root, START, [0], manual=True)
+    kept, checked = [], world.spawn
+
+    def spawn(args, env, fds):
+        checked(args, env, fds)  # checks the stored reservation
+        kept.append(os.dup(fds[0]))  # the child keeps the write end after the scheduler closed its copy
+        return PhasedChild(kept[0], phases, kill_at)
+    world.spawn = spawn
+    try:
+        assert run(world, ["--once"]) == 1
+    finally:
+        for fd in kept:
+            os.close(fd)
+    st = state(root)
+    assert st["applied_seq"] == 0 and st["login_not_before"] == block
+    again = World(root, START + timedelta(minutes=10), [0], manual=True)
+    assert run(again, ["--once"]) == 4 and again.spawned == []  # no manual login at once
+    assert lines(capsys)[-1] == f"[upb-sync][ERROR] error=login_blocked at={block}"
