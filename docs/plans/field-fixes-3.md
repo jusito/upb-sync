@@ -51,7 +51,7 @@ Paket `field-fixes-3`, Branch `fix/field-fixes-3`, Basis `0fe65a2` (Tag `pkg/fie
 - Ursache damit wahrscheinlich, aber ohne Live-Probe nicht bewiesen [V]: CampusNet liest `ARGUMENTS` ohne
   `ids_mode` oder der Token-Tausch scheitert an der abweichenden `redirect_uri`; beides ergäbe eine Seite mit
   200 ohne Weiterleitung, also `c1_refresh`. Weitere Möglichkeit [V] wie in field-fixes-2: fehlendes `cnsc` vor
-  LOGINCHECK; dafür wäre ein neuer Request nötig, ohne Beleg nicht umgesetzt (D441 Option B).
+  LOGINCHECK; dafür wäre ein neuer Request nötig, ohne Beleg nicht umgesetzt (D451 Option B).
 - Weitere Kette: C2, MLSSTART und Terminexport sind im neuen HAR nicht enthalten, also nichts Neues zu
   vergleichen. Die neue Prüfungsanmeldungsseite parst mit `exams` wie die Fixture (7 Prüfungen, 30 Semester,
   Warnung `paul_date_unknown` für „k.Terminbuchung“), sobald die geschwärzten Semester-IDs durch Zahlen ersetzt
@@ -60,9 +60,9 @@ Paket `field-fixes-3`, Branch `fix/field-fixes-3`, Basis `0fe65a2` (Tag `pkg/fie
 ### Fix
 
 - `services/sync/src/upb_sync/sources/paul_login.py:15-16`: `LOGINCHECK` als fertige URL, `LOGIN_START` kodiert
-  sie genau einmal (D441).
+  sie genau einmal (D451).
 - `services/sync/src/upb_sync/sources/paul_login.py:67-71,118`: ohne `refresh` nennt `comparison` die Seitenart
-  `c1_refresh_form`, `c1_refresh_script` oder wie bisher `c1_refresh` (D442).
+  `c1_refresh_form`, `c1_refresh_script` oder wie bisher `c1_refresh` (D452).
 - `tests/helpers/paul_mock.py`: A4 leitet wie IdentityServer an die bei A1 empfangene `redirect_uri` weiter;
   C1-Variante mit eigenem Body.
 - `docs/request-policy.md` (A1), `docs/spec.md` (Liste der `comparison`-Namen),
@@ -89,7 +89,7 @@ Paket `field-fixes-3`, Branch `fix/field-fixes-3`, Basis `0fe65a2` (Tag `pkg/fie
 ### Fix
 
 - `services/sync/src/upb_sync/sources/panda/activities.py:218-221`: fehlt die Beschreibung und steht im
-  Aktivitätskopf mindestens ein Termin, gilt sie als leer; sonst bleibt `submission_unknown` (D440). Status,
+  Aktivitätskopf mindestens ein Termin, gilt sie als leer; sonst bleibt `submission_unknown` (D450). Status,
   Termine und eigene Abgabe wie bisher; Kommentare werden nicht gelesen.
 - Fixture `tests/fixtures/panda/html/assign_before_opening.html` aus der redigierten Seite (minimiert, IDs nach
   `scratch/fixture-ids.json`), Eintrag in `tests/fixtures/panda/herkunft.json`.
@@ -104,7 +104,7 @@ Paket `field-fixes-3`, Branch `fix/field-fixes-3`, Basis `0fe65a2` (Tag `pkg/fie
 ## Abschluss
 
 - Basis: `0fe65a2` (`pkg/field-fixes-3/start`).
-- Entscheidungen: D440, D441, D442, alle provisorisch als Annahme des Root, nachträglich zu bestätigen.
+- Entscheidungen: D450, D451, D452, alle provisorisch als Annahme des Root, nachträglich zu bestätigen.
 - Abnahme: Volle Suite mit `.venv` des Worktrees im `PATH`: 5397 passed (940 s). Ohne Befund:
   `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   Doku-Tests (`tests/test_contract_docs.py` in der Suite), `git diff --check`. Docker-Abnahme entfällt, weil

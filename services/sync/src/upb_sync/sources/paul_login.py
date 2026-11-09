@@ -11,7 +11,7 @@ from upb_sync_core.net.context import normalize
 
 DSF='https://'+rules.HOST_PAUL_DSF
 DLL='https://'+rules.HOST_PAUL+'/scripts/mgrqispi.dll'
-# D441: redirect_uri as in the browser's A1 (HAR paul_cal_export #0), encoded once only: a literal comma in ARGUMENTS
+# D451: redirect_uri as in the browser's A1 (HAR paul_cal_export #0), encoded once only: a literal comma in ARGUMENTS
 LOGINCHECK=DLL+'?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N'+'0'*14+'1,ids_mode&ids_mode=Y'
 LOGIN_START=DSF+'/IdentityServer/connect/authorize?'+urlencode(dict(client_id='ClassicWeb',scope='openid DSF email',response_mode='query',response_type='code',redirect_uri=LOGINCHECK))
 _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button','__RequestVerificationToken'}
@@ -65,7 +65,7 @@ def _form(text,register,url):
 
 
 def _c1_kind(soup,text):
-    """D442: C1 without any refresh names the page kind with a fixed value, never a value of the page."""
+    """D452: C1 without any refresh names the page kind with a fixed value, never a value of the page."""
     if soup.select('form'):return 'c1_refresh_form'
     if re.search(r'(?:window|document)\.location|location\.(?:href|replace|assign)',text):return 'c1_refresh_script'
     return 'c1_refresh'

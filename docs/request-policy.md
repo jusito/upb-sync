@@ -143,7 +143,7 @@ P5-Seite einer Aktivität ohne `url` in `core_courseformat_get_state` (D236). Be
 
 | ID | Methode | Pfad | Parameter |
 |---|---|---|---|
-| A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1, einfach kodiert wie im Browser (Komma in `ARGUMENTS` wörtlich, D441) |
+| A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1, einfach kodiert wie im Browser (Komma in `ARGUMENTS` wörtlich, D451) |
 | A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?` |
 | A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
 | A4 | GET | `/IdentityServer/connect/authorize/callback` | unverändert aus `ReturnUrl` |

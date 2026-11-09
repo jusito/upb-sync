@@ -136,7 +136,7 @@ def test_paul_source_logs_the_comparison_field_fixes_2(d_environment,paul_mock,t
     assert line['comparison']=='c1_refresh' and line['location']=='upb_sync.sources.paul:sync'
 
 
-# Plan field-fixes-3 §2 (D441): the browser's A1 (redacted HAR paul_cal_export #0) carries the LOGINCHECK URL in
+# Plan field-fixes-3 §2 (D451): the browser's A1 (redacted HAR paul_cal_export #0) carries the LOGINCHECK URL in
 # `redirect_uri` encoded once, with a literal comma in ARGUMENTS; IdentityServer redirects to it unchanged.
 OBSERVED_REDIRECT_URI=('https://paul.uni-paderborn.de/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=LOGINCHECK'
                        '&ARGUMENTS=-N000000000000001,ids_mode&ids_mode=Y')
@@ -155,7 +155,7 @@ def test_a1_redirect_uri_as_observed_field_fixes_3(d_environment,paul_mock,tests
     (b'<html><script>window.location.href = "/scripts/mgrqispi.dll?APPNAME=CampusNet";</script></html>','c1_refresh_script'),
     (b'<html><body>Fehler</body></html>','c1_refresh')])
 def test_c1_without_redirect_names_the_page_kind_field_fixes_3(d_environment,paul_mock,testserver,body,comparison):
-    """Plan field-fixes-3 §2 (D442): without `refresh` the comparison tells a form page and a script jump apart."""
+    """Plan field-fixes-3 §2 (D452): without `refresh` the comparison tells a form page and a script jump apart."""
     paul_mock.c1_without_refresh=body
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
     assert e.value.error==ErrorCode.PAUL_LOGIN_CHAIN and e.value.comparison==comparison
