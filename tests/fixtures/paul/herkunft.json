@@ -10,9 +10,9 @@
   "datum": "2026-10-28"
  },
  "dispatch.html": {
-  "quelle": "redigierter HAR paul_cal_export Antwort #3 (redirect_startpage_dispatch.htm): Weiterleitung und #sessionId; minimiert, Werte durch Platzhalter ersetzt",
+  "quelle": "redigierter HAR paul_cal_export Antwort #3 (redirect_startpage_dispatch.htm): Ersatzlinks, #sessionId und Skript-Weiterleitung mit setTimeout und einfachen Anführungszeichen wie beobachtet; Kopf, Logo und Stile entfernt, Werte durch Platzhalter ersetzt (paul-c2)",
   "synthetisch": false,
-  "datum": "2026-11-08"
+  "datum": "2026-11-09"
  },
  "mlsstart.html": {
   "quelle": "redigierter HAR paul_cal_export Antwort #7 und Kopie „Universität Paderborn after login“ (samples/live-2026-11-08): Template currentevents.htm ohne #sessionId; minimiert",
