@@ -18,6 +18,7 @@ class RoleProof:
     attempts: dict = field(default_factory=dict)
     attempts_skipped: frozenset[int] = frozenset()
     attempts_valid: bool = True
+    a1_skipped: dict = field(default_factory=dict)  # cmid -> failed part of A1, for the log (D460)
 
 
 def _is_id(value) -> bool:
@@ -101,7 +102,24 @@ def check_role(session, structure):
         if exc.error == ErrorCode.SESSION_LOST:
             raise
     session.u.context.set_role(course, role)
-    a1 = frozenset(i for i, b in grades.items() if role == Role.STUDENT and not warnings and
-                   structure.module[i] == 'assign' and all(x.ungraded for x in b) and i in checked
-                   and 'grades' not in checked[i])
-    return RoleProof(role, grades, a1, rows, attempts, skipped, attempts_valid)
+    a1_skipped = _a1_skipped(structure, grades, checked, warnings) if role == Role.STUDENT else {}
+    a1 = frozenset(i for i, type in structure.module.items()
+                   if role == Role.STUDENT and type == 'assign' and i not in a1_skipped)
+    return RoleProof(role, grades, a1, rows, attempts, skipped, attempts_valid, a1_skipped)
+
+
+def _a1_skipped(structure, grades, checked, warnings):
+    """The first failed part of A1 (§3.4) per assignment; an assignment without an entry meets A1."""
+    result = {}
+    for i, type in structure.module.items():
+        if type != 'assign':
+            continue
+        if i not in grades:
+            result[i] = 'grade_row_missing'
+        elif not all(x.ungraded for x in grades[i]):
+            result[i] = 'graded'
+        elif warnings or i not in checked:
+            result[i] = 'updates_unknown'
+        elif 'grades' in checked[i]:
+            result[i] = 'grade_record'
+    return result

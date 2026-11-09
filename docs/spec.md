@@ -414,7 +414,8 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   nicht merkbar, Secret in Text, Pfad oder Manifestwert) oder wenn Namen und Pfade des Kurses nicht bildbar sind.
 - **Eigene Abgabe (Nachtrag 2026-11-05, D154):** `my-submission/` hat keine eigene Regel. Ihr Bestand ist die
   Abgabetabelle der Aufgabenseite; vollständig gelesen ist er nur, wenn der Lauf diese Seite vollständig gelesen
-  hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert.
+  hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert; das Log
+  nennt den Grund mit `step=assignment_skipped` (Stufe `info`, D460).
   `online-text.md` ist eine erzeugte Datei (§4 Lesbare Dateien): Zeigt die vollständig gelesene Seite keinen
   Online-Text, entfällt sie.
 - **Ausstehende Videos (Nachtrag 2026-11-03, D58):** Ein Ziel mit offenem
@@ -1738,6 +1739,11 @@ Neue Werte im Kalenderdienst: `comparison=invalid` für `calendar_deletion_defer
 `tasks_created`, `tasks_updated`, `tasks_deleted`, `tasks_unchanged`, `tasks_skipped`, `tasks_failed`,
 `tasks_kept_by_user`, `tasks_marked`, `tasks_completed`, `tasks_orphaned` (`deletions_deferred` entfällt). Im Sync:
 `events_inventory_invalid` auch mit `comparison=tombstones`.
+
+**Nachtrag 2026-11-09 (D460, provisorisch; Plan field-fixes-4):** Keine neuen Fehlercodes und Felder. Neuer Wert
+`step=assignment_skipped` (Stufe `info`, ohne `error`, `ids=[Kurs, cmid]`) für eine Aufgabe, die A1 nicht erfüllt;
+`comparison` nennt den ersten gescheiterten Teil: `grade_row_missing` (keine P13-Zeile), `graded` (P13 zeigt eine
+Note), `updates_unknown` (P11 ungültig, mit Warnung oder ohne die Instanz), `grade_record` (Bereich `grades`).
 
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
