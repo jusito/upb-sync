@@ -45,6 +45,7 @@ EPILOG = """\
 Environment:
   SYNC_ROOT              root with data/, logs/, state/, config/ (default: .)
   SYNC_RUN_ID            optional technical log ID (16 lowercase hex digits)
+  SYNC_LOGIN_FD          set by upb-sync-scheduler: pipe for the login notes attempt, accepted, refused (D470)
   SYNC_CREDENTIALS_FORMAT  file (default) or env: IMT_USER and IMT_PASS from the environment (Compose)
   SYNC_CREDENTIALS_FILE  secret file with user=… and password=… (default: /run/secrets/uni_credentials)
   SYNC_SEMESTERS         PANDA: number of semesters to sync, the current one and those before (1-99, default: 1)

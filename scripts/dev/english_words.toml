@@ -1964,5 +1964,6 @@ words = [
     "alarms", "valarm", "halfway", "reminder", "reminders", "compared", "ever", "our", "passing", "snoozed", "winter",
     "have", "instants", "receivers", "timed", "half", "dated", "bars", "agree", "derived",
     "unreachable", "php", "resets", "flaky", "omits", "fixes",
-    "division", "consumed", "gzip", "compress", "party", "unlisted", "pdf"
+    "division", "consumed", "gzip", "compress", "party", "unlisted", "pdf",
+    "isfifo", "logins", "feed", "drain", "happened", "usable", "joins", "ctrl", "lifted", "phased", "dup"
 ]

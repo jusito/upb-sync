@@ -65,7 +65,8 @@ def test_first_start_runs_at_once_then_plans_the_next_daily_slot(root, capsys):
     (child,) = world.spawned
     assert child["args"] == ["upb-sync-start"]
     assert re.fullmatch(r"[0-9a-f]{16}", child["env"]["SYNC_RUN_ID"])
-    assert {k: v for k, v in child["env"].items() if k != "SYNC_RUN_ID"} == dict(os.environ)
+    assert {k: v for k, v in child["env"].items() if k not in ("SYNC_RUN_ID", "SYNC_LOGIN_FD")} == dict(os.environ)
+    assert re.fullmatch(r"[0-9]+", child["env"]["SYNC_LOGIN_FD"]) and int(child["env"]["SYNC_LOGIN_FD"]) > 2
     st = state(root)
     assert st["last_run"]["outcome"] == "error" and st["last_run"]["exit_code"] == 1
     assert st["applied_seq"] == 1 and st["next_seq"] == 2 and st["login_not_before"] is None
@@ -168,7 +169,7 @@ def test_failing_result_save_keeps_the_pre_run_note_and_ends_with_1(root, monkey
     world = World(root, START, [0])
     assert run(world) == 1 and len(world.spawned) == 1
     st = state(root)
-    assert st["last_run"]["end"] is None and st["login_not_before"] == "2026-11-09T22:00:00Z"
+    assert st["last_run"]["end"] is None and st["login_not_before"] == "2026-11-09T13:00:00Z"
 
 
 def test_invalid_schedule_before_every_lock(root, monkeypatch, capsys):
@@ -335,8 +336,8 @@ def _sigterm_soon():
 class _HoldStateAtSpawn(World):
     """The state lock is taken by someone else while the child runs; SIGTERM arrives during the result save."""
 
-    def spawn(self, args, env):
-        child = super().spawn(args, env)
+    def spawn(self, args, env, fds):
+        child = super().spawn(args, env, fds)
         self.held = lock.take(self.root, lock.SCHEDULER_STATE, wait_time=0)
         self.timer = _sigterm_soon()
         return child
@@ -374,8 +375,45 @@ def test_signal_while_waiting_for_the_state_lock_at_the_result_keeps_the_reserva
     assert len(world.spawned) == 1
     st = state(root)
     assert st == world.spawned[0]["state"]  # the reservation, unchanged: result unknown
-    assert st["applied_seq"] == 0 and st["login_not_before"] == "2026-11-09T22:00:00Z"
+    assert st["applied_seq"] == 0 and st["login_not_before"] == "2026-11-09T13:00:00Z"
     if manual:
         assert code == 143
     else:
         assert code == 0 and out[-1] == "[upb-sync][INFO] step=scheduler_stop comparison=sigterm"
+
+
+# D470 (plan login-backoff): the block follows the login state the child reports
+
+@pytest.mark.parametrize("code, logins, block", [
+    (143, ["attempt panda", "accepted panda"], None),  # aborted after the login
+    (143, ["attempt panda", "accepted panda", "attempt paul", "accepted paul"], None),  # after both logins
+    (-9, ["attempt panda", "accepted panda"], None),  # crashed after the login
+    (143, ["attempt panda", "accepted panda", "attempt paul"], "2026-11-09T13:00:00Z"),  # during PAUL's login
+    (143, ["attempt panda"], "2026-11-09T13:00:00Z"),  # during PANDA's login
+    (143, [], "2026-11-09T13:00:00Z"),  # before the login
+    (-9, ["attempt panda", "accepted panda", "attempt paul", "refused paul"], "2026-11-09T22:00:00Z"),
+    (3, ["attempt panda", "refused panda"], "2026-11-09T22:00:00Z"),
+])
+def test_service_block_after_the_reported_login(root, monkeypatch, capsys, code, logins, block):
+    monkeypatch.setenv("SYNC_SCHEDULE", "0 * * * *")
+    world = World(root, START, [code, 0], until=START + timedelta(hours=1, minutes=30), logins=[logins, []])
+    assert run(world) == 0
+    st = state(root)
+    if block is None:
+        assert [c["at"] for c in world.spawned] == [START, START + timedelta(hours=1)]  # the next slot runs
+    else:
+        assert len(world.spawned) == 1 and st["login_not_before"] == block
+        assert any("comparison=login_backoff" in line for line in lines(capsys))
+
+
+def test_login_note_is_saved_before_the_result(root, monkeypatch, capsys):
+    saved = []
+    original = stored.save_scheduler_state
+
+    def save(storage, payload):
+        saved.append((payload["applied_seq"], payload["login_not_before"]))
+        original(storage, payload)
+    monkeypatch.setattr(scheduler.stored, "save_scheduler_state", save)
+    world = World(root, START, [143], logins=[["attempt panda", "accepted panda"]])
+    assert run(world) == 0
+    assert saved == [(0, "2026-11-09T13:00:00Z"), (0, None), (1, None)]

@@ -5,7 +5,7 @@ import os
 import signal
 from datetime import UTC, datetime, timedelta
 
-from upb_sync import scheduler
+from upb_sync import login_report, scheduler
 from upb_sync_core.output.log import Log
 from upb_sync_core.storage import state as stored
 
@@ -35,10 +35,12 @@ class Child:
 
 class World:
     """The service under a fake wall clock. `codes`: exit code per child (a callable gets the index). The service gets
-    SIGTERM once the clock passes `until` while it waits. `spawn` checks that every child has a stored pre-run note."""
+    SIGTERM once the clock passes `until` while it waits. `spawn` checks that every child has a stored pre-run note.
+    `logins`: the lines each child writes into `SYNC_LOGIN_FD` (D470; a callable gets the index; default none)."""
 
-    def __init__(self, root, start, codes=(), *, until=None, duration=timedelta(minutes=5), jumps=None, manual=False):
-        self.root, self.now, self.codes, self.manual = root, start, codes, manual
+    def __init__(self, root, start, codes=(), *, until=None, duration=timedelta(minutes=5), jumps=None, manual=False,
+                 logins=None):
+        self.root, self.now, self.codes, self.manual, self.logins = root, start, codes, manual, logins
         self.until = until if until is not None else start + timedelta(hours=1)
         self.duration, self.jumps = duration, dict(jumps or {})
         self.spawned, self.waits, self.stopped = [], 0, False
@@ -65,14 +67,19 @@ class World:
     def code(self, index):
         return self.codes(index) if callable(self.codes) else self.codes[index]
 
-    def spawn(self, args, env):
+    def spawn(self, args, env, fds):
+        assert list(fds) == [int(env[login_report.VARIABLE])]
         note = stored.load_scheduler_state(self.root)
         assert note is not None and note is not stored.INVALID, "child without a stored reservation"
         if not self.manual:
             assert note["last_run"]["end"] is None and note["last_run"]["start"] == self.now.strftime(
                 "%Y-%m-%dT%H:%M:%SZ"), "child without a stored pre-run note"
         self.spawned.append({"args": list(args), "env": dict(env), "at": self.now, "state": note})
-        return Child(self.code(len(self.spawned) - 1), self, self.duration)
+        index = len(self.spawned) - 1
+        lines = (self.logins(index) if callable(self.logins) else self.logins[index]) if self.logins else []
+        if lines:
+            os.write(fds[0], "".join(f"{line}\n" for line in lines).encode())
+        return Child(self.code(index), self, self.duration)
 
 
 def run(world, argv=(), **kwargs):

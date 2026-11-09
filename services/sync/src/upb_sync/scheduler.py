@@ -7,6 +7,8 @@ state of a halt. `--help`, `-h` and `--source uni-web` hand over to `upb-sync-st
 
 Only compact lines on stderr (and the console file); no own log. Locks in the order service lock → run lock → state
 lock; the child takes only the storage lock. The scheduler signs in nowhere and starts nothing but `upb-sync-start`.
+The child reports its login state over a pipe (`SYNC_LOGIN_FD`); the scheduler notes a refusal from it at once and
+lowers the login block only after the child ended (D470, LB-R1).
 """
 
 import os
@@ -19,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from upb_sync import schedule_plan as plan
+from upb_sync import login_report, schedule_plan as plan
 from upb_sync_core import build_info, env_checks
 from upb_sync_core.output import console
 from upb_sync_core.output.errors import ErrorCode, location_of
@@ -63,8 +65,20 @@ def _wait(stop: threading.Event, seconds: float) -> None:
     stop.wait(seconds)
 
 
-def _spawn(args: list[str], env: dict):
-    return subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, close_fds=True)
+def _spawn(args: list[str], env: dict, fds: tuple[int, ...]):
+    return subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, close_fds=True, pass_fds=fds)
+
+
+def _drain(fd: int, logins: login_report.Logins) -> None:
+    """Everything the child wrote so far; the read end is non-blocking."""
+    while True:
+        try:
+            data = os.read(fd, 4096)
+        except BlockingIOError:
+            return
+        if not data:
+            return
+        logins.feed(data)
 
 
 def _call(argv: list[str]) -> tuple[str, list[str], bool]:
@@ -153,31 +167,58 @@ class Context:
                            at=halt["since"])
         return _End(EXIT_HALTED)
 
-    def child(self, args: list[str], start_step: str, end_step: str) -> tuple[int, bool]:
-        """Start `upb-sync-start` with a fresh run ID, forward the first signal once, wait for the end."""
+    def note_login(self, seq: int, start: datetime, login: str | None) -> None:
+        """The reported login state of the running run into the state (D470); best effort, the result follows."""
+        try:
+            self.update(lambda current: (plan.note_login(current, seq, start, login), None))
+        except (_Stopped, _End):
+            pass
+
+    def child(self, args: list[str], start_step: str, end_step: str, seq: int,
+              start: datetime) -> tuple[int, bool, str | None]:
+        """Start `upb-sync-start` with a fresh run ID, forward the first signal once, wait for the end. While the
+        child runs, only a refusal is noted at once (12 h); the block of the reservation never drops before the child
+        ended and the pipe is read (LB-R1). Returns code, forwarding and the final login state."""
         run_id = new_run_id()
         log = Log.only_stderr(self.register, strict=False, run=run_id)
         begin = time.monotonic()
+        read, write = os.pipe()
         try:
-            process = self.spawn([START, *args], {**os.environ, "SYNC_RUN_ID": run_id})
+            process = self.spawn([START, *args], {**os.environ, "SYNC_RUN_ID": run_id,
+                                                  login_report.VARIABLE: str(write)}, (write,))
         except OSError:
+            os.close(read)
             log.event(level="error", error=ErrorCode.INTERNAL_ERROR, location="upb_sync.scheduler:main")
             raise _End(EXIT_ERROR) from None
+        finally:
+            os.close(write)
         log.event(step=start_step)
+        os.set_blocking(read, False)
+        logins, noted = login_report.Logins(), None
         forwarded = False
-        while True:
-            try:
-                code = process.wait(timeout=1)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            if self.stop.is_set() and not forwarded:
-                process.send_signal(self.received[0] if self.received else signal.SIGTERM)
-                forwarded = True
+        try:
+            while True:
+                try:
+                    code = process.wait(timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if self.stop.is_set() and not forwarded:
+                    process.send_signal(self.received[0] if self.received else signal.SIGTERM)
+                    forwarded = True
+                _drain(read, logins)
+                if logins.status == "refused" and noted is None:
+                    noted = logins.status
+                    self.note_login(seq, start, noted)
+            _drain(read, logins)
+        finally:
+            os.close(read)
+        if logins.status != noted:
+            self.note_login(seq, start, logins.status)
         outcome = plan.classify(code, forwarded)
         log.event(step=end_step, metric="exit_code", value=code if code >= 0 else 128 - code, comparison=outcome,
                   duration_ms=int((time.monotonic() - begin) * 1000))
-        return code, forwarded
+        return code, forwarded, logins.status
 
 
 def main(argv: list[str] | None = None, *, clock=utc_now, wait=_wait, spawn=_spawn) -> int:
@@ -335,11 +376,12 @@ def _service_run(context: Context, schedule, due: plan.Plan) -> plan.Plan:
         raise context.halted(seen["state"]["halted"])
     if refusal == "login_blocked":  # a manual run set the block after this slot was planned (SCH-R6)
         return plan.apply_backoff(seen["state"], schedule, due)
-    code, forwarded = context.child([], "sync_run_start", "sync_run_end")
+    code, forwarded, login = context.child([], "sync_run_start", "sync_run_end", seq, start)
     end = context.clock()
     outcome = plan.classify(code, forwarded)
     try:
-        result = context.update(lambda current: _result(context, current, seq, outcome, code, start, due.slot, end))
+        result = context.update(lambda current: _result(context, current, seq, outcome, code, start, due.slot, end,
+                                                        login=login))
     except _Stopped:  # the reservation stays, the result is unknown (SCI-R1, §5.1)
         raise _End(_stop(context)) from None
     if result is not None and result["halted"] is not None and not context.stop.is_set():
@@ -349,8 +391,8 @@ def _service_run(context: Context, schedule, due: plan.Plan) -> plan.Plan:
     return plan.next_due(result, schedule, context.clock())
 
 
-def _result(context, current, seq, outcome, code, start, slot, end, *, manual=False):
-    new, stale = plan.apply_result(current, seq, outcome, code, start, slot, end, manual=manual)
+def _result(context, current, seq, outcome, code, start, slot, end, *, manual=False, login=None):
+    new, stale = plan.apply_result(current, seq, outcome, code, start, slot, end, manual=manual, login=login)
     if stale:
         context.message.event(level="warning", step="result_stale")
         return None, current
@@ -382,11 +424,12 @@ def _manual(context: Context, args: list[str], force: bool) -> int:
             return EXIT_USAGE
         if refusal is not None:
             context.message.event(level="warning", step="manual_forced", comparison=refusal)
-        code, forwarded = context.child(args, "manual_run_start", "manual_run_end")
+        code, forwarded, login = context.child(args, "manual_run_start", "manual_run_end", seq, start)
         end = context.clock()
         outcome = plan.classify(code, forwarded)
         try:
-            context.update(lambda current: _result(context, current, seq, outcome, code, start, None, end, manual=True))
+            context.update(lambda current: _result(context, current, seq, outcome, code, start, None, end, manual=True,
+                                                   login=login))
         except _Stopped:  # the reservation stays, the result is unknown (SCI-R1)
             return context.signal_code
         return code if code >= 0 else 128 - code

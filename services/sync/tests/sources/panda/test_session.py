@@ -215,3 +215,63 @@ def test_p1_error_stays_login_failed(panda, net):
     with pytest.raises(PandaError) as e:
         Session(u).login()
     assert e.value.error == ErrorCode.LOGIN_FAILED
+
+
+# D470 (plan login-backoff): the child reports attempt, acceptance and refusal to the scheduler
+
+@pytest.fixture
+def notes(monkeypatch):
+    import os
+    from upb_sync import login_report
+    read, write = os.pipe()
+    monkeypatch.setenv(login_report.VARIABLE, str(write))
+    os.set_blocking(read, False)
+
+    def lines():
+        try:
+            return os.read(read, 4096).decode().splitlines()
+        except BlockingIOError:
+            return []
+    yield lines
+    os.close(read)
+    os.close(write)
+
+
+def test_login_reports_attempt_before_p2_and_accepted_at_the_end(panda, net, notes):
+    u, r = panda
+    sent = []
+    original = u.client.send
+
+    def send(method, url, **kwargs):
+        sent.append((method, notes()))
+        return original(method, url, **kwargs)
+    u.client.send = send
+    Session(u).login()
+    assert sent[0] == ("GET", []) and sent[1] == ("POST", ["attempt panda"])  # noted before the credentials leave
+    assert notes() == ["accepted panda"]
+
+
+@pytest.mark.parametrize("reply", ["refused", "expired"])
+def test_refused_and_expired_login_report_refused(panda, net, notes, reply):
+    u, r = panda
+    r.login_reply = (Route(status=303, header={"Location": REFUSED}) if reply == "refused" else
+                     r.html(page("login", content='<div class="confirmation">Ihr Kennwort ist abgelaufen.</div>')))
+    with pytest.raises(PandaError):
+        Session(u).login()
+    assert notes() == ["attempt panda", "refused panda"]
+
+
+def test_failed_login_reports_only_the_attempt(panda, net, notes):
+    u, r = panda
+    r.login_reply = Route(status=503)
+    with pytest.raises(PandaError):
+        Session(u).login()
+    assert notes() == ["attempt panda"]
+
+
+def test_unknown_login_form_reports_nothing(panda, net, notes):
+    u, r = panda
+    r.login_form = r.login_form.replace('</form>', '<input name="rememberusername"></form>')
+    with pytest.raises(PandaError):
+        Session(u).login()
+    assert notes() == []
