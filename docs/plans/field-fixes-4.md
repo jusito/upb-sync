@@ -89,6 +89,11 @@ Empfehlung: **B**, weil es der Nutzerentscheidung D39 („nur solange die Bewert
 zeigt“) entspricht, das Restrisiko eng ist (PDF-Feedback ohne Note und neuer Stempel) und keine neue Request-Art
 nötig ist. Wer jede Kopie ausschließen will: C als eigenes Spec-Paket. Bis zur Entscheidung gilt A.
 
+**Entschieden (Nutzer 2026-11-09, doppelt bestätigt): B** (D461). Erklärung des Root: „Sobald jemand eine Aufgabe
+mit PDF-Anmerkungen bewertet hat, ändert das bloße Öffnen der Aufgabenseite etwas in PANDA. Moodle kopiert dabei
+Stempelbilder der Lehrenden, die sie für Anmerkungen in PDFs nutzen, dauerhaft in deine Bewertung.“ Antwort: „Das
+scheint mir akzeptabel, weil ich es beim öffnen selber unabsichtig getriggert hätte. B! B!“
+
 ## Fix (in diesem Paket, im Vertrag)
 
 - `services/sync/src/upb_sync/sources/panda/role.py`: `RoleProof.a1_skipped` nennt je Aufgabe, die A1 nicht
@@ -105,15 +110,39 @@ nötig ist. Wer jede Kopie ausschließen will: C als eigenes Spec-Paket. Bis zur
   (Platzhalter `grades` bei „–“, bewertet, ohne P13-Zeile). Rot vor der Änderung (`RoleProof` ohne
   `a1_skipped`, keine Zeile `assignment_skipped`), danach grün.
 
+## Fix nach Entscheidung B (D461)
+
+- `role.py` `_a1_skipped`: Die Bedingung `'grades' in checked[i]` entfällt; die übrigen Teile von A1 bleiben (Rolle
+  studierend, gültige P11 ohne Warnung mit der Instanz, P13-Zeile vorhanden und ohne Note). Der Grund
+  `grade_record` kommt nicht mehr vor.
+- `docs/decisions.md` D461 (entschieden; D460 vermerkt die Ablösung), `docs/request-policy.md` (P5-Zeile,
+  Nebenwirkung „P5 `assign/view.php` mit PDF-Feedback“, §3.4 A1), `docs/spec.md` (Assignments, „Eigene Abgabe“,
+  Nachtrag der Logwerte, S6).
+
+### Rot/Grün (D461)
+
+- `test_field_fixes_4.py`: `test_a1_names_the_failed_part[grades-None]` (P11 `grades`, P13 „–“ erfüllt A1) und neu
+  `test_placeholder_grade_record_reads_own_submission` (Lauf liest P5 und spiegelt `my-submission/` mit
+  `online-text.md`, keine Zeile `assignment_skipped`); `test_skipped_assignment_page_is_logged` behält nur den
+  bewerteten Fall (`graded`). `test_role.py::test_positive_role_and_strict_a1[grades-student-True]` erwartet A1.
+  Rot vor der Änderung an `role.py`: 3 failed, 27 passed (A1 leer mit `a1_skipped={9900001: 'grade_record'}`, kein
+  Abruf von `/mod/assign/view.php`); danach 30 passed.
+
 ## Abschluss
 
 - Basis: `77c4c80` (`pkg/field-fixes-4/start`).
 - Entscheidungen: D460 (Logzeile für übersprungene Aufgabenseiten), provisorisch als Annahme des Root,
-  nachträglich zu bestätigen. Offen für den Nutzer: Optionen A/B/C zur Spiegelung (Befund oben); keine
-  Vertragsänderung an A1 in diesem Paket.
-- Abnahme: Volle Suite mit `.venv` des Worktrees im `PATH`: 5405 passed (932 s). Ohne Befund:
+  nachträglich zu bestätigen; Teil `grade_record` und „A1 unverändert“ abgelöst durch D461. D461 (Option B: A1 ohne
+  P11-Bereich `grades`, Aufgabenseite solange P13 keine Note zeigt; Stempelkopie durch `assignfeedback_editpdf`
+  beim Ansehen hingenommen), entschieden vom Nutzer 2026-11-09, doppelt bestätigt.
+- Umsetzung B ab Commit `cc0a2ee` (Diagnose und Logzeile D460).
+- Abnahme (Stand D460, `cc0a2ee`): Volle Suite mit `.venv` des Worktrees im `PATH`: 5405 passed (932 s). Ohne Befund:
   `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check` (nach
   `--write` für die neue Funktion `role:_a1_skipped`), `git diff --check`. Docker-Abnahme entfällt, weil Compose
   und Images unverändert sind.
+- Abnahme (Stand D461): Volle Suite mit `.venv` des Worktrees im `PATH`: 5405 passed (975 s; ein Fall entfällt, ein
+  Test kommt hinzu). `rename_to_english.py check` 0 Befunde (nach Umbenennung des neuen Tests), `check-contracts`
+  0 Befunde, `generate_locations.py --check` ohne Befund, `git diff --check` ohne Befund. Docker-Abnahme entfällt
+  (Compose und Images unverändert).
 - Review-Runden: ausstehend.
-- Nutzerentscheidungen: keine neuen.
+- Nutzerentscheidungen: D461 (Option B, 2026-11-09, Zitat in D461 und im Befund oben).

@@ -22,7 +22,7 @@ def grade(val='-', extra=''):
     ('user-navigation', Role.TEACHING, False), ('zero-state', Role.TEACHING, False),
     ('editmode', Role.TEACHING, False), ('error', Role.UNCLEAR, False),
     ('fremder_kurs', Role.UNCLEAR, False), ('bewertet', Role.STUDENT, False),
-    ('grades', Role.STUDENT, False), ('warning', Role.STUDENT, False),
+    ('grades', Role.STUDENT, True), ('warning', Role.STUDENT, False),
     ('fehlende_instanz', Role.STUDENT, False),
     ('usergrades_ohne_warnungen', Role.TEACHING, False),
 ])

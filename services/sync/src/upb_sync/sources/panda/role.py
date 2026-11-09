@@ -118,8 +118,6 @@ def _a1_skipped(structure, grades, checked, warnings):
             result[i] = 'grade_row_missing'
         elif not all(x.ungraded for x in grades[i]):
             result[i] = 'graded'
-        elif warnings or i not in checked:
+        elif warnings or i not in checked:  # D461: a P11 `grades` record alone does not fail A1
             result[i] = 'updates_unknown'
-        elif 'grades' in checked[i]:
-            result[i] = 'grade_record'
     return result
