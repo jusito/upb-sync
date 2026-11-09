@@ -626,4 +626,36 @@ neuen Abschnitt.
     (D422).
 - **Entscheidungen:** D420–D425 neu, provisorisch — Annahme des Root, nachträglich zu bestätigen. D410–D419 bleiben für
   field-fixes-2 frei.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - **Runde 1, Nutzer-Review vor dem Merge (Chat, 2026-11-09, über den Root):** „Kein Profil dafür, wenn in der .env
+    SYNCTHING_DEVICES= leer ist => kann er ja mit exit 0 exiten, ansonten startet er.“ und „Der hinweis war mein
+    review, das kommt vor dem merge rein“. Befund: Schalter über das Profil `device-sync` statt über die Geräteliste.
+    Umsetzung (D426, Commit 7e6a8c4 auf 1221129): beide Dienste ohne `profiles`; leere oder fehlende
+    `SYNCTHING_DEVICES` → `initialize_syncthing.sh` und `start_syncthing.sh` enden direkt nach der Argumentprüfung mit
+    Exit 0 und `OK disabled: SYNCTHING_DEVICES is empty` (keine Marker, keine `.stignore`-Prüfung, kein Passwort, kein
+    Aufruf von `syncthing`); `syncthing-init` erhält dafür `SYNCTHING_DEVICES`; `syncthing` mit `restart: on-failure`;
+    `COMPOSE_PROFILES` samt Sonderregel aus `template.env` und `tests/test_template_env.py` entfernt; README, spec §5.7,
+    §1, §6, E23 und dieser Plan (§1, §3.2, §6, §8 A0, §9, §10, §12, §14) nachgezogen. Nicht leer: unverändert.
+    - Rot (Tests zuerst, `test_syncthing_scripts.py`, `test_compose_contract.py`, `test_template_env.py`): 17 failed,
+      89 passed; grün: 106 passed. Ganze Suite (7e6a8c4, `.venv` im `PATH`): 5514 passed, 17:37 min.
+      `rename_to_english.py check` meldete danach 2 neue Wörter (`unset`, `anything`), klassifiziert in
+      `english_words.toml`; dann 0 Befunde. `check-contracts` 0, `generate_locations.py --check` 0,
+      `uv lock --offline --check` gültig, `git diff --check main...HEAD` sauber.
+    - Docker-Prüfung (2026-11-09, Harness `.local/agents/scratch/device-sync/review.py` auf `acceptance.py`,
+      Wegwerfklon von 7e6a8c4, Projekt `upbdsaccept<hex>`, internes Netz, Ports zurückgesetzt; Lauf 2
+      `review-run2.txt`): **20 von 20 grün, 4 min**, danach nichts des Laufs übrig. (a) leere und fehlende Liste,
+      `docker compose up -d` des ganzen Projekts Exit 0: `syncthing` Exit 0 mit genau einer Zeile `OK disabled`, nach
+      30 s weiter `exited`, `RestartCount` 0, auch nach einem zweiten `up -d`; `syncthing-init` Exit 0 mit
+      `OK disabled`; `validate-env` und `initialize-storage` Exit 0, `sync`, `encode-videos`, `calendar-sync` laufen
+      (mit `sleep infinity` aus dem Offline-Image, D422); keine Marker in `data/`, Volume `syncthing` leer. (b) mit B in
+      der Liste: Marker angelegt, pausierter Start, Abgleich, Freigabe, Richtlinie `on-failure`, Datei kommt bei B an;
+      KILL von `syncthing serve` und `operations restart` → Docker startet neu (RestartCount 0→1→2), erneut pausiert
+      und freigegeben; Start mit eigener ID (Exit 4) → wiederholte Neustarts; danach Liste geleert, `up -d`: Exit 0,
+      bleibt beendet, `config.xml` (ohne GUI-Abschnitt) unverändert, neue Datei erreicht B nicht. Beobachtung:
+      `docker stop` der laufenden Instanz endet mit Exit 0; ein Neustart des Daemons startet sie unter `on-failure`
+      also nicht neu (D426 (3) (a), Docker-Doku). Lauf 1 (`review-run1-harness-fail.txt`) 19/20: Harnessfehler, der
+      zweite `up -d` startet denselben Container und die Logs zählten den ersten Lauf mit; Prüfung auf `--since`
+      umgestellt.
+    - Offen für den Nutzer: D426 (3) (a), keine automatische Rückkehr nach Host- oder Daemon-Neustart (Optionen in
+      D426); Marker-Teil von (2) ist eine Annahme des Umsetzers.
+  - Codex-Review: ausstehend.

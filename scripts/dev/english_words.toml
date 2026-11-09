@@ -1969,4 +1969,6 @@ words = [
     "addend", "adding", "argvs", "character", "devices", "effective", "entrypoint", "exits", "gui", "ineffective",
     "injection", "laptop", "luhn", "modes", "modifying", "official", "phone", "pinned", "reproduces", "serves", "shares",
     "stignore", "style", "subn", "syncthing", "term", "volume",
+    # device-sync, user review (D426, 2026-11-09)
+    "unset", "anything",
 ]
