@@ -559,7 +559,6 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.env_checks:imt_pass',
     'upb_sync_core.env_checks:imt_user',
     'upb_sync_core.env_checks:origin',
-    'upb_sync_core.env_checks:panda_course',
     'upb_sync_core.env_checks:parse_dav_server',
     'upb_sync_core.env_checks:schedule',
     'upb_sync_core.env_checks:sync_extra_courses',

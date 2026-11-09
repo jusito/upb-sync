@@ -7,7 +7,7 @@ import pytest
 from upb_sync_core import env_checks
 from upb_sync_util import validate_env
 
-VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
+VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
@@ -26,6 +26,12 @@ def test_all_valid_calendar_disabled(capsys):
     assert code == 0
     assert lines == [f'[validate-env] OK {n}' for n in env_checks.CHECKS if n not in env_checks.DAV] + [
         '[validate-env] OK DAV_*: calendar disabled']
+
+
+def test_left_over_panda_course_is_ignored_d500(capsys):
+    """D500 (plan readme-slim): an old PANDA_COURSE neither stops the project nor appears in a line."""
+    code, lines = run(capsys, {**VALID, 'SYNC_SOURCE': 'paul', 'PANDA_COURSE': 'synthetic-old-course'})
+    assert code == 0 and not any('PANDA_COURSE' in line or 'synthetic-old-course' in line for line in lines)
 
 
 def test_all_valid_with_calendar(capsys):

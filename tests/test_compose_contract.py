@@ -131,7 +131,7 @@ def test_contract_names_ec5():
     c=_project()
     sync=c['services']['sync']
     env=sync['environment']
-    assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}' and env['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    assert env['SYNC_SOURCE']=='${SYNC_SOURCE:-}'
     assert env['SYNC_CREDENTIALS_FORMAT']=='env'
     assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
@@ -158,13 +158,19 @@ def test_new_environment_names_only_rl12():
     sync,service=c['services']['sync']['environment'],c['services']['encode-videos']['environment']
     assert sync['SYNC_SOURCE']=='${SYNC_SOURCE:-}'
     assert 'VIDEO_MAX_MIB' not in sync and 'VIDEO_MAX_MIB' not in service  # D159
-    assert sync['SYNC_CREDENTIALS_FORMAT']=='env' and sync['PANDA_COURSE']=='${PANDA_COURSE:-}'
+    assert sync['SYNC_CREDENTIALS_FORMAT']=='env'
     for name,definition in c['services'].items():
         assert not set(OLD_ENV)&set(definition.get('environment') or {}), name
     template=(ROOT/'template.env').read_text()
     assert not any(n in template for n in OLD_ENV)
-    for line in ('# SYNC_SOURCE=','# PANDA_COURSE='):  # optional with default (D173)
-        assert line in template.splitlines()
+    assert '# SYNC_SOURCE=' in template.splitlines()  # optional with default (D173)
+
+
+def test_panda_course_is_gone_d500():
+    """D500 (plan readme-slim): no service gets PANDA_COURSE and the template no longer names it."""
+    for name,definition in _project()['services'].items():
+        assert 'PANDA_COURSE' not in (definition.get('environment') or {}), name
+    assert 'PANDA_COURSE' not in (ROOT/'template.env').read_text()
 
 
 def test_container_paths_only_below_srv_upb_sync_rl13():
@@ -187,7 +193,7 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES',
          'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
 

@@ -500,7 +500,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   `state/` ist ein I/O-Fehler mit Abstand (`storage_write_error`, `comparison=state_full`), kein Kodierfehler; abweichend
   von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
-  Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
+  Kodierdienst nach `data/` schreibt. Das Betriebshandbuch `docs/operations.md` empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
   `(?d).tmp-*` (mit dem Gerätesync legt `syncthing-init` sie beim ersten Einrichten an, §5.7, D393); Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) löscht der Sync zu Beginn
   jedes Laufs unter der Ablagesperre, nur an Pfaden, die das Journal `state/temp-journal/` vor dem Anlegen eingetragen
   hat, und nur reguläre Dateien (kein Ordner, kein Symlink); eine Datei ohne Eintrag bleibt (D159 (3), (7)).
@@ -895,7 +895,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   `syncthing` liegt unter `/var/syncthing`, dem dokumentierten `HOME` und `VOLUME` des Images. Es enthält Schlüssel,
   `config.xml` mit API-Schlüssel und bcrypt-Hash des GUI-Passworts sowie die Datenbank. Ausnahme zu „Containerpfade
   nur unter `/srv/upb-sync/`“ (§6.1). Gehört es einem anderen Nutzer (`SYNC_UID` geändert), scheitert `syncthing`.
-  Keine rekursive Rechteänderung (README).
+  Keine rekursive Rechteänderung (`docs/operations.md`).
 - **Freigabe nur nach Abgleich (D395):** Jeder Start von `syncthing` läuft durch `start_syncthing.sh`, und nichts wird
   gesendet, bevor die Konfiguration vollständig abgeglichen und die Ignorierregeln geprüft sind:
   1. Prüfen: `data/.stignore` wirksam (unten, sonst Exit 4).
@@ -936,9 +936,9 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   erste Zeile, `#include` oder Negation davor), blockiert die Freigabe: Exit 4 mit der festen Zeile
   `[syncthing] ERROR .stignore: first rule must be (?d).tmp-*`, der Ordner bleibt pausiert. Weitere eigene Zeilen
   nach dieser bleiben erlaubt. Ändert der Operator die Datei während des Betriebs im Hostverzeichnis, wirkt das in
-  Syncthing sofort, geprüft wird erst beim nächsten Start (README: danach neu starten; Restrisiko R3 im Plan). Fehlt
+  Syncthing sofort, geprüft wird erst beim nächsten Start (`docs/operations.md`: danach neu starten; Restrisiko R3 im Plan). Fehlt
   der Marker später (etwa ein neues, leeres `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“
-  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an, als Dienstnutzer (README, D421).
+  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an, als Dienstnutzer (`docs/operations.md`, D421).
   `(?d).tmp-*` deckt alle
   internen Namen in `data/` ab: `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien
   fremd: Er liest, ändert und löscht sie nicht (D281).
@@ -953,7 +953,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   endet auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in
   der Liste, endet der Start mit Exit 4 vor jeder Änderung. Leer heißt: Gerätesync aus (oben, D426); Konfiguration und
   Geräte im Volume bleiben unverändert, aber keine Instanz läuft (Leerlauf).
-- **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
+- **Auf den Geräten (`docs/operations.md`, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
   Zeile aus (`docker compose logs syncthing`), und `docker compose exec syncthing syncthing device-id` zeigt sie
   ebenfalls. Danach nimmt er die Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung
   („Papierkorb“). Alternativ übernimmt „Auto Accept“ für das Server-Gerät die Freigabe; dann sollte der Standardtyp
@@ -989,7 +989,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   oben). Ein Fehler stoppt das ganze Projekt wie jeder andere. Die Vorlage nennt `# SYNCTHING_DEVICES=`
   auskommentiert mit leerem Standard (D426: kein `COMPOSE_PROFILES`).
 
-- **Vorhandene Syncthing-Instanz statt des Dienstes:** README-Absatz. `data/` per Override als Hostverzeichnis
+- **Vorhandene Syncthing-Instanz statt des Dienstes:** Absatz in `docs/operations.md`. `data/` per Override als Hostverzeichnis
   einbinden (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen,
   `.stfolder` und `.stignore` selbst anlegen. Der Dienst bleibt dann aus.
 - **Abnahme (D399):** zwei Syncthing-Instanzen im Wegwerfklon (Plan §8), ohne globale Discovery, Relays und Netz
@@ -1014,7 +1014,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   Zeilennamen scheitern mit Exit 4 wie jeder ungültige Aufruf. Die alten Namen stehen nur im Plan (§3,
   §4.2) und in `decisions.md`. Alte Logs bleiben unverändert und werden vom F-Bericht nicht ausgewertet;
   ein Dienststand mit alten Fehlercodes wird neu angelegt (D78). Der Umstieg des Operators (`.env`, eigenes
-  Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; das README verweist darauf.
+  Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; `docs/operations.md` verweist darauf.
 <!-- rl8-old-names:end -->
 - Standardstart (D57, D59): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
@@ -1159,7 +1159,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     `--entrypoint upb-sync-start` bleiben außerhalb des Zeitplanerstands. Die Schranke der Fehlversuche (höchstens 7
     bis zum Halt, höchstens 3 je 24 h) gilt nur für Läufe ohne `--force`, ohne Zurücksetzen des Stands und mit
     bestätigten Ergebnissen; `--force` ist eine bewusste Ausnahme des Operators und kann zusätzliche Fehlversuche
-    verursachen (README und Hilfetext sagen das).
+    verursachen (`docs/operations.md` und Hilfetext sagen das).
   - **Exit-Codes von `upb-sync-scheduler`:** `0` nach Signal oder `--resume`; `1` interner Fehler, auch ein
     Zeitplanerstand, der sich nicht schreiben lässt (dann startet kein Lauf); `4` nicht startbar (ungültiger Aufruf
     oder Ausdruck, Verzeichnisse, `scheduler_busy`, `scheduler_state_invalid`, beim Handlauf `login_blocked`); `5`
@@ -1190,8 +1190,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
 - Jeder `upb-sync`-Lauf (auch der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
-- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle), `PANDA_COURSE`
-  (leer = keine Auswahl), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
+- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle; `PANDA_COURSE`
+  entfällt mit D500), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
@@ -1231,8 +1231,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     Ordner unverändert; danach gilt §5.4 Zeile 6 (D172): Löschen ohne Rückfrage (D212).
   - Eine Zusatz-ID, die nicht in der vollständig gelesenen Kursliste steht, ergibt je ID eine Zeile `warning`,
     `error=course_unknown`, `step=extra_course`, `ids=[<id>]`; kein Bereich, Exit-Code und Löschfreigaben bleiben.
-  - `PANDA_COURSE` bzw. `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen; beide sind dann
-    wirkungslos. Mit `SYNC_SOURCE=paul` oder `uni-web` sind beide wirkungslos, kein Fehler. Der Umfang `scope`
+  - `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen (`PANDA_COURSE` entfällt mit D500);
+    beide sind dann wirkungslos. Mit `SYNC_SOURCE=paul` oder `uni-web` sind beide wirkungslos, kein Fehler. Der Umfang `scope`
     (D117) hängt nur von Quellen- und Kursauswahl ab.
   - `upb-sync` liest beide Werte selbst aus seiner Umgebung, auch bei expliziten CLI-Argumenten; ungültig → Exit 4
     (`invalid_call`) vor Requests. Compose gibt sie nur dem Sync und `validate-env` (`${SYNC_SEMESTERS:-1}`,
@@ -1265,7 +1265,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   - **Jeder Dienst nur seine Einträge** (D114), einzeln über `environment:`. Variablen mit heutigem Compose-Standard
     behalten ihn (`${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
     mit Paket 3 `${VIDEO_PRESET:-veryslow}`, `${VIDEO_THREADS:-auto}`); alle übrigen stehen als `${VAR:-}`. Jeder
-    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte und `PANDA_COURSE`, der Kodierdienst
+    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte, der Kodierdienst
     `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
     alle geprüften Werte, die Initialisierung nur `SYNC_UID`/`SYNC_GID` als Argumente. Keine Compose-Secrets mit
     `environment`-Quelle: Sie scheitern mit `read_only: true` (Probe des Root, D113). `read_only` bleibt.
@@ -1300,11 +1300,11 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
-    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
+    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`,
     `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`, ab dem
     Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190), ab dem Plan calendar-tweaks auch `SYNC_FACULTIES` (D342), ab dem Plan
     device-sync auch `SYNCTHING_DEVICES` (leer gültig; §5.7, D394) (die zwei alten
-    Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
+    Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159, `PANDA_COURSE` mit D500). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
   - Alle Prüfungen laufen. Danach gibt der Dienst eine Zusammenfassung aus: je Fehler eine englische Zeile
@@ -1406,7 +1406,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Plan §9.1.
 - **Env-Variablen (D129, D133):** `SYNC_SOURCE` (bisher `PANDA_SOURCE`), `SYNC_DRY_RUN` (bisher `PANDA_DRY_RUN`; entfällt mit D158),
   `VIDEO_MAX_MIB` (bisher `PANDA_VIDEO_MAX_MIB`; entfällt mit D159), `SYNC_ROOT`, `SYNC_RUN_ID`, `SYNC_CREDENTIALS_FILE`,
-  `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID). Werte, Standards und
+  `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID; entfällt mit D500). Werte, Standards und
   Prüfungen bleiben. Alte Namen werden weder gelesen noch erkannt (D133): Ein verbliebener alter Name in der
   `.env` ist wirkungslos, es gilt der Standard des neuen Namens. Die Erkennung der zwei alten Auswahlvariablen
   aus D77 entfällt mit D157.
@@ -1445,7 +1445,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   verloren; der Nutzer hat das Löschen ohne Prüfung und Kopie gewählt (D130, akzeptiertes Risiko, D13 und D40
   gelten für diesen Löschschritt nicht). Reihenfolge (alten Stand mit `docker compose down` stoppen, `.env` nach
   D129, Override-Ziele nach D131, `docker compose up -d`) und der Aufräumbefehl `docker volume rm panda_data
-  panda_logs panda_state panda_submissions`, den nur der Nutzer ausführt, stehen im Plan §10 und im README.
+  panda_logs panda_state panda_submissions`, den nur der Nutzer ausführt, stehen im Plan §10; `docs/operations.md` verweist darauf.
 - **Ersetzte Aussagen** (die Umsetzung passt sie an, Plan §11): §6 Kodierdienst „aus demselben Image“,
   §6 Kalender „eigener Dienst `calendar-sync` aus demselben Image“ (wird eigenes Image, Plan §12.2) und
   `validate-env` „aus demselben Image“ (wird das Util-Image); §6 `compose.bind.yaml` und `COMPOSE_FILE`-Opt-in;

@@ -364,10 +364,10 @@ Erst nach Merge, mit dem echten Zertifikat, auf dem Server. Kein Agent verbindet
 | Nr. | Schritte | erfüllt, wenn |
 |---|---|---|
 | L-VPN1 | `.p12` aus dem Serviceportal, `base64 -w0` in `VPN_CERTIFICATE`, Passwort, `COMPOSE_FILE` setzen; `docker compose up -d` | `docker compose ps vpn` `healthy`; Log `vpn_connected routes=<n ≥ 1>` |
-| L-VPN2 | `docker compose exec sync python -c` mit einem HEAD auf `https://videos.uni-paderborn.de/` (Befehl im README) | eine HTTP-Antwort statt `connect_error` |
+| L-VPN2 | `docker compose exec sync python -c` mit einem HEAD auf `https://videos.uni-paderborn.de/` (Befehl in spec §6.2) | eine HTTP-Antwort statt `connect_error` |
 | L-VPN3 | `docker compose exec vpn ip route get <Adresse von panda.uni-paderborn.de>` und `… <Adresse von videos.uni-paderborn.de>` | PANDA über `eth0`, ViMP über `tun0` |
 | L-VPN4 | während `vpn` verbunden ist, das VPN auf dem Laptop verbinden | Antwort auf F-VPN2: Bleiben beide verbunden, oder meldet `vpn` `vpn_disconnected` bzw. der Laptop eine Trennung? |
-| L-VPN5 | Pilot `PANDA_COURSE=<Kurs mit ViMP-Video>` | Video geladen, kein `host_unreachable` |
+| L-VPN5 | Pilot `docker compose run --rm sync --source panda --course <Kurs mit ViMP-Video>` (`PANDA_COURSE` entfällt mit D500) | Video geladen, kein `host_unreachable` |
 | L-VPN6 | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` | kein `vpn`; Lauf wie vorher (ViMP wieder `connect_error`) |
 | L-VPN7 | nach einem Neustart des Hosts (oder des Docker-Daemons) mit eingeschaltetem VPN: Befehl aus L-VPN2 und `docker compose exec sync python -c "import socket; print(socket.if_nameindex())"` | der Sync hat `eth0`; sonst `docker compose restart vpn` (D492, Probe P4) |
 
