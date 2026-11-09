@@ -10,12 +10,13 @@ from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failu
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
              'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD']
+             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'SYNCTHING_DEVICES']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
          'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
-         'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav'}
+         'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav',
+         'SYNCTHING_DEVICES': ''}
 
 
 def test_one_named_check_per_variable():
@@ -43,8 +44,8 @@ def test_single_variable_rules(name, good, bad):
 
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
-    for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-                 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE'):
+    for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE',
+                 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -145,7 +146,7 @@ def test_rule_texts_are_fixed_and_english():
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
                'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
-               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x'}
+               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'SYNCTHING_DEVICES': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
         rules.add(rule)
         assert rule.isascii() and 'x' not in rule.split(), (name, rule)
@@ -289,3 +290,96 @@ def test_sync_faculties_invalid_without_the_value_ct14(value):
 def test_sync_faculties_default_is_non_kw_ct14():
     assert env_checks.DEFAULTS['SYNC_FACULTIES'] == 'non-kw'
     assert env_checks.faculties({}) == frozenset({'non-kw'}) and CHECKS['SYNC_FACULTIES']({}) is None
+
+
+# DS1 (plan device-sync §5.1; D394): SYNCTHING_DEVICES, empty or up to 20 different Syncthing device IDs.
+
+# Real IDs from probe P1 (plan device-sync §11 step 0): `syncthing generate` in the pinned image, keys discarded.
+P1_IDS = ['N3XOSHR-2VWR77S-TSUZJQS-NZ2MEP2-PJM32WI-FXFNIH6-6Z6XQSA-FS7TKAL',
+          'J55VIPK-B4ZIHPO-7TRC4B3-LB46WJI-TA6R2SV-I2NHVNV-WJZGQO4-MKZ3UQC',
+          'VPKIDQ6-R3NOKXA-LHPKE6J-ODSQHAY-3HAX47M-67UNBDK-X567SRT-DHNVFQT']
+DEVICES_RULE = 'must be empty or up to 20 different device IDs (name=ID allowed), separated by commas'
+ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+
+def _check_character(block):
+    """`luhn32` of lib/protocol/luhn.go, written out separately from env_checks; the P1 IDs confirm it."""
+    total = 0
+    for position, character in enumerate(block):
+        addend = ALPHABET.index(character) * (2 if position % 2 else 1)
+        total += addend // 32 + addend % 32
+    return ALPHABET[-total % 32]
+
+
+def _device_id(data):
+    """The display form of 52 data characters: four blocks of 13 plus check character, groups of seven."""
+    raw = ''.join(data[i:i + 13] + _check_character(data[i:i + 13]) for i in range(0, 52, 13))
+    return '-'.join(raw[i:i + 7] for i in range(0, 56, 7))
+
+
+def _with_check(device_id, block, character):
+    """`device_id` with the check character of `block` (0–3) replaced."""
+    raw = list(device_id.replace('-', ''))
+    raw[block * 14 + 13] = character
+    return '-'.join(''.join(raw[i:i + 7]) for i in range(0, 56, 7))
+
+
+SYNTHETIC = [_device_id((ALPHABET[n] + ALPHABET[(n * 7) % 32]) * 26) for n in range(21)]
+
+
+def test_the_check_character_helper_reproduces_the_probe_ids_ds1():
+    for device_id in P1_IDS:
+        assert _device_id(''.join(device_id.replace('-', '')[i:i + 13] for i in range(0, 56, 14))) == device_id
+    assert len(set(SYNTHETIC)) == 21
+
+
+@pytest.mark.parametrize('value', [
+    '', P1_IDS[0], ','.join(P1_IDS), f'laptop={P1_IDS[0]}', f'laptop={P1_IDS[0]},{P1_IDS[1]},phone.2_x-y={P1_IDS[2]}',
+    ','.join(SYNTHETIC[:20]), ','.join(f'd{n}={i}' for n, i in enumerate(SYNTHETIC[:20])), f'{"a" * 32}={P1_IDS[0]}',
+    f'9={P1_IDS[0]}',
+])
+def test_syncthing_devices_valid_ds1(value):
+    assert CHECKS['SYNCTHING_DEVICES']({**VALID, 'SYNCTHING_DEVICES': value}) is None, value
+
+
+@pytest.mark.parametrize('value', [
+    ','.join(SYNTHETIC),  # 21 entries
+    P1_IDS[0].lower(), P1_IDS[0].replace('-', ''), P1_IDS[0] + '-AAAAAAA', P1_IDS[0][:-8],
+    P1_IDS[0].replace('N3XOSHR', 'N3XOSH0'), P1_IDS[0].replace('N3XOSHR', 'N3XOSH1'),
+    P1_IDS[0].replace('N3XOSHR', 'N3XOSH8'),
+    *[_with_check(P1_IDS[0], block, 'A' if P1_IDS[0].replace('-', '')[block * 14 + 13] != 'A' else 'B')
+      for block in range(4)],
+    f' {P1_IDS[0]}', f'{P1_IDS[0]} ', f'{P1_IDS[0]}, {P1_IDS[1]}', f'{P1_IDS[0]},,{P1_IDS[1]}', f'{P1_IDS[0]},',
+    f',{P1_IDS[0]}', ',', f'{P1_IDS[0]},{P1_IDS[0]}', f'a={P1_IDS[0]},b={P1_IDS[0]}', f'a={P1_IDS[0]},{P1_IDS[0]}',
+    f'a={P1_IDS[0]},a={P1_IDS[1]}', f'my laptop={P1_IDS[0]}', f'{"a" * 33}={P1_IDS[0]}', f'={P1_IDS[0]}',
+    f'-a={P1_IDS[0]}', f'.a={P1_IDS[0]}', f'lap=top={P1_IDS[0]}', f'laptöp={P1_IDS[0]}', f'laptop={P1_IDS[0]}=',
+    'laptop', f'{P1_IDS[0]}\n', 'synthetic-secret-value',
+])
+def test_syncthing_devices_invalid_without_the_value_ds1(value):
+    rule = CHECKS['SYNCTHING_DEVICES']({**VALID, 'SYNCTHING_DEVICES': value})
+    assert rule == DEVICES_RULE, value
+    for part in value.replace('=', ',').split(','):
+        assert len(part) < 2 or part.strip() not in rule, value
+
+
+def test_syncthing_devices_list_returns_the_checked_pairs_ds1():
+    assert env_checks.syncthing_devices_list({}) == []
+    assert env_checks.syncthing_devices_list({'SYNCTHING_DEVICES': ''}) == []
+    value = f'laptop={P1_IDS[0]},{P1_IDS[1]},phone={P1_IDS[2]}'
+    assert env_checks.syncthing_devices_list({'SYNCTHING_DEVICES': value}) == [
+        ('laptop', P1_IDS[0]), (None, P1_IDS[1]), ('phone', P1_IDS[2])]
+
+
+@pytest.mark.parametrize('value', [P1_IDS[0].lower(), f'{P1_IDS[0]},{P1_IDS[0]}', 'synthetic-secret-value'])
+def test_syncthing_devices_list_raises_without_the_value_ds1(value):
+    with pytest.raises(ValueError) as error:
+        env_checks.syncthing_devices_list({'SYNCTHING_DEVICES': value})
+    assert error.value.args == ()
+
+
+def test_no_gui_password_variable_ds2():
+    """DS2 (plan device-sync §5.2; D400): the GUI password is generated per start, never configured."""
+    from upb_sync_util import validate_env
+    assert 'SYNCTHING_GUI_PASSWORD' not in CHECKS and 'SYNCTHING_GUI_PASSWORD' not in env_checks.DEFAULTS
+    assert 'SYNCTHING_GUI_PASSWORD' not in validate_env.SECRETS
+    assert env_checks.DEFAULTS['SYNCTHING_DEVICES'] == ''

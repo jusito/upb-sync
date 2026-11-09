@@ -12,7 +12,8 @@ from helpers.paths import ROOT
 from upb_sync_core import env_checks
 
 COMPOSE_FILES = ("compose.yaml", "services/util/compose.yaml", "services/sync/compose.yaml",
-                 "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml")
+                 "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml",
+                 "services/syncthing/compose.yaml")
 _EXPRESSION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}")
 _ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 _COMMENTED = re.compile(r"# ([A-Z][A-Z0-9_]*)=(.*)")
@@ -108,6 +109,24 @@ def test_real_template_follows_the_rule_oc7():
     assert required(compose_defaults(compose)[0]) == {"IMT_USER", "IMT_PASS"}
 
 
+def test_device_sync_line_ds3():
+    """DS3 (plan device-sync §12; D173, D394, D426): the device list once, commented, empty, explained; no profile."""
+    template, _ = _real()
+    lines = template.splitlines()
+    assert lines.count("# SYNCTHING_DEVICES=") == 1
+    assert lines[lines.index("# SYNCTHING_DEVICES=") - 1].startswith("# ")
+    assert "COMPOSE_PROFILES" not in template and "device-sync" not in template
+    assert "docker compose exec syncthing cat /run/syncthing/gui-password" in template
+    assert env_checks.DEFAULTS["SYNCTHING_DEVICES"] == ""
+
+
+def test_no_gui_password_in_the_template_ds2():
+    """DS2 (plan device-sync §5.2; D400): the template names no GUI password variable."""
+    template, compose = _real()
+    assert "SYNCTHING_GUI_PASSWORD" not in template
+    assert not any("SYNCTHING_GUI_PASSWORD" in text for text in compose)
+
+
 def _one(template, compose):
     findings = template_findings(template, compose)
     assert len(findings) == 1, findings
@@ -123,6 +142,9 @@ def _one(template, compose):
     (lambda t: t.replace("# VIDEO_PRESET=veryslow", "# VIDEO_PRESET=medium"), "VIDEO_PRESET: default differs"),
     (lambda t: t + "\n# SYNC_EXTRA_COURSES=\n", None),
     (lambda t: t.replace("# SYNC_SEMESTERS=1\n", "# SYNC_SEMESTERS=1\n\n# SYNC_SEMESTERS=1\n"), None),
+    (lambda t: t + "# Erklärung\n# COMPOSE_FILE=\n", "COMPOSE_FILE: Compose does not use"),  # DS3
+    (lambda t: t + "# Erklärung\n# COMPOSE_PROFILES=\n", "COMPOSE_PROFILES: Compose does not use"),  # DS3, D426
+    (lambda t: t.replace("# SYNCTHING_DEVICES=\n", ""), "SYNCTHING_DEVICES: optional"),
 ])
 def test_template_changes_are_found_oc7(change, expected):
     template, compose = _real()
@@ -155,7 +177,7 @@ def test_assignment_without_explanation_oc7():
 @pytest.mark.parametrize("files, compose_change, expected", [
     ((3,), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: two different defaults"),
     ((1, 3), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: default differs"),
-    ((1, 2, 3, 4), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
+    ((1, 2, 3, 4, 5), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
     ((3,), lambda c: c.replace('${VIDEO_PRESET:-veryslow}', '${VIDEO_PRESET}'), "VIDEO_PRESET: expression without"),
 ])
 def test_compose_changes_are_found_oc7(files, compose_change, expected):

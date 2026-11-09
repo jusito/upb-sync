@@ -1,7 +1,9 @@
-# UPB Sync: Sync dauerhaft nach SYNC_SCHEDULE, Kodier- und Kalenderdienst dauerhaft; je Dienst eine Datei unter services/.
+# UPB Sync: Sync dauerhaft nach SYNC_SCHEDULE, Kodier- und Kalenderdienst dauerhaft, Gerätesync nur mit
+# SYNCTHING_DEVICES; je Dienst eine Datei unter services/.
 name: upb-sync
 include:
   - services/util/compose.yaml
   - services/sync/compose.yaml
   - services/encode-videos/compose.yaml
   - services/calendar-sync/compose.yaml
+  - services/syncthing/compose.yaml

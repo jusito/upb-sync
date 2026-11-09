@@ -1965,5 +1965,15 @@ words = [
     "have", "instants", "receivers", "timed", "half", "dated", "bars", "agree", "derived",
     "unreachable", "php", "resets", "flaky", "omits", "fixes",
     "division", "consumed", "gzip", "compress", "party", "unlisted", "pdf",
+    # device-sync (plan device-sync, 2026-11-08)
+    "addend", "adding", "argvs", "character", "devices", "effective", "entrypoint", "exits", "gui", "ineffective",
+    "injection", "laptop", "luhn", "modes", "modifying", "official", "phone", "pinned", "reproduces", "serves", "shares",
+    "stignore", "style", "subn", "syncthing", "term", "volume",
+    # device-sync, user review (D426, 2026-11-09)
+    "unset", "anything",
+    # device-sync, review round 2 (D426 (3), 2026-11-09)
+    "pgid", "killpg",
+    # device-sync, Codex review round 3 (DS-R1, 2026-11-09)
+    "healthcheck", "curl", "healthy", "polled",
     "isfifo", "logins", "feed", "drain", "happened", "usable", "joins", "ctrl", "lifted", "phased", "dup"
 ]

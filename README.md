@@ -580,6 +580,81 @@ den Trust-Store (`certifi`) eines Wegwerf-Images von `calendar-sync` an. Beide t
 Compose-Netz ohne Außenverbindung; der Sync läuft mit `network_mode: none`. Der Produktionscode prüft
 Zertifikate immer; ohne die CA scheitert die Verbindung (Prüfung E).
 
+## Gerätesync (Syncthing)
+
+Der optionale Dienst `syncthing` sendet `data/` als **Send Only** an die eigenen Geräte (spec §5.7, D390–D400). Er
+ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und gehört zu jedem `docker compose up -d`.
+Ist `SYNCTHING_DEVICES` leer (Standard), schreiben `syncthing-init` und `syncthing` je eine Zeile
+`OK disabled: SYNCTHING_DEVICES is empty` (D426): `syncthing-init` endet mit Exit 0, `syncthing` läuft im Leerlauf
+weiter, auch nach jedem Neustart. Keine Schlüssel, keine Konfiguration, keine Marker in `data/`, kein Syncthing-Prozess.
+Image, Volume `upb-sync_syncthing` und Netz legt Compose trotzdem an, und die Hostports (`127.0.0.1:8384`, `22000`)
+bleiben belegt, solange der Container läuft; ein belegter Port 22000 lässt `up -d` also auch ohne Geräte scheitern.
+
+- **Einschalten:** in der `.env` `SYNCTHING_DEVICES` setzen, dann `docker compose up -d`. `SYNCTHING_DEVICES` ist eine Liste von höchstens 20 Geräte-IDs, kommagetrennt ohne
+  Leerzeichen, je Eintrag `ID` oder `name=ID`, z. B. `laptop=AAAAAAA-…,phone=BBBBBBB-…`. `validate-env` prüft Form und
+  Prüfzeichen. Eine Änderung der `.env` wirkt erst mit `docker compose up -d` (neu erstellt), nicht mit
+  `docker compose restart`. **Ausschalten:** `SYNCTHING_DEVICES` leeren, `docker compose up -d`; Volume und Kopplung
+  bleiben für ein späteres Einschalten.
+- **Server-ID:** steht bei jedem Start in `docker compose logs syncthing` (`[syncthing] server device ID: …`);
+  ebenso `docker compose exec syncthing syncthing device-id`.
+- **Auf jedem Gerät:** das Server-Gerät mit dieser ID hinzufügen und die Freigabe `UPB Sync` als **Receive Only**
+  annehmen, am besten mit Dateiversionierung „Papierkorb“. Alternativ „Auto Accept“ für das Server-Gerät; dann
+  vorher den Standardtyp neuer Ordner auf Receive Only stellen. Pfad auf dem Gerät nach „Lesbare Ablage“ (58 Zeichen
+  unter Windows). Lokale Änderungen auf einem Gerät erreichen `data/` nie.
+- **Geräte entfernen:** die ID aus `SYNCTHING_DEVICES` streichen, `docker compose up -d`. Der Server löscht jedes Gerät,
+  das nicht in der Liste steht; dessen Dateien bleiben auf dem Gerät, es erhält nur nichts mehr.
+- **Jeder Start beginnt pausiert (D395):** Der Dienst prüft `data/.stignore`, setzt ein neues GUI-Passwort, startet
+  Syncthing pausiert und gleicht dann Ordner (`upb-sync`, Label `UPB Sync`, Pfad, Send Only, Berechtigungen
+  ignorieren), Geräte, Freigaben, Nutzungsstatistik und Absturzberichte (beide aus) mit der `.env` ab. Erst danach
+  gibt er die Geräte und zuletzt den Ordner frei und startet Syncthing neu als Hauptprozess. Änderungen daran in der
+  GUI gehen beim nächsten Start verloren; Discovery, Relays, Bandbreite und Versionierung bleiben, wie sie in der GUI
+  gesetzt sind. Jeder Neustart, auch „Restart“ in der GUI oder ein Absturz, läuft über Docker und damit wieder durch
+  diesen Ablauf.
+- **Neustarts (D426):** `restart: unless-stopped` wie bei den übrigen Diensten. Jedes Ende (Fehler im Start, Absturz,
+  „Restart“ in der GUI) und jeder Neustart des Hosts oder des Docker-Daemons startet den Dienst neu, mit leerer Liste
+  wieder im Leerlauf. `docker compose stop syncthing` beendet ihn sofort mit Exit 0.
+- **GUI:** nur auf dem Server unter `127.0.0.1:8384`; vom Laptop per `ssh -L 8384:127.0.0.1:8384 <server>` und
+  `http://127.0.0.1:8384`. Nutzer `upb-sync`, Passwort aus
+  `docker compose exec syncthing cat /run/syncthing/gui-password`. Jeder Start des Containers setzt ein neues
+  Passwort (D400); ein altes Browser-Login gilt dann nicht mehr. Es liegt nur im `tmpfs` des Containers, nie in der
+  `.env`, in einem Volume oder in einer Ausgabe.
+- **Ports und Netz (D398):** `22000/tcp` und `22000/udp` auf allen Adressen des Hosts, die GUI nur auf `127.0.0.1`;
+  `21027/udp` (lokale Discovery) bleibt zu. Globale Discovery und Relays bleiben an, damit Geräte unterwegs den Server
+  finden; in der GUI abschaltbar. Ist 22000 auf dem Host belegt (etwa durch eine eigene Syncthing-Instanz), startet
+  `syncthing` nicht, auch bei leerer Liste (der Container belegt die Ports beim Start, bevor er endet); dann in
+`compose.override.yaml` einen anderen Hostport setzen:
+
+  ```yaml
+  services:
+    syncthing:
+      ports: !override
+        - {target: 8384, published: "8384", host_ip: 127.0.0.1, protocol: tcp}
+        - {target: 22000, published: "22001", protocol: tcp}
+        - {target: 22000, published: "22001", protocol: udp}
+  ```
+
+  Geräte im LAN finden den Server dann über die globale Discovery oder mit der festen Adresse
+  `tcp://<server>:22001` (bzw. `:22000`).
+- **Marker und `.stignore` (D393):** Beim ersten Einrichten legt `syncthing-init` in `data/` den Ordner `.stfolder` und
+  die Datei `.stignore` an, nur wenn sie fehlen. Die erste wirksame Regel von `data/.stignore` muss `(?d).tmp-*`
+  bleiben (Leerzeilen und `//`-Kommentare davor sind erlaubt, eigene Regeln danach auch); sonst startet der Dienst
+  nicht (`[syncthing] ERROR .stignore: first rule must be (?d).tmp-*`, Exit 4) und gibt nichts frei. In der GUI ist sie
+  nicht änderbar, weil `data/` nur lesend eingebunden ist. Nach einer Änderung im Hostverzeichnis den Dienst neu starten
+  (`docker compose restart syncthing`); geprüft wird nur beim Start.
+- **Marker fehlt:** Syncthing stoppt den Ordner mit „folder marker missing“ und sendet nichts, auch keine Löschungen.
+  Erst prüfen, ob `data/` das richtige Volume bzw. der richtige Bind ist. Dann den Marker anlegen, als Dienstnutzer
+  (`SYNC_UID:SYNC_GID`, Standard `1000:1000`, D421):
+  `docker compose run --rm --no-deps --user 1000:1000 --entrypoint /bin/mkdir syncthing-init -p
+  /srv/upb-sync/data/.stfolder`. Bei einem Hostverzeichnis geht auch `mkdir` auf dem Host.
+- **Volume `upb-sync_syncthing`:** enthält Schlüssel, `config.xml` (mit API-Schlüssel und bcrypt-Hash des
+  GUI-Passworts) und Datenbank. Löschen erzeugt eine neue Server-ID; alle Geräte müssen neu koppeln. Nach einer
+  Änderung von `SYNC_UID` passt der Eigentümer des Volumes nicht mehr; der Dienst ändert keine Rechte rekursiv.
+- **Logs (D397):** nur `docker compose logs syncthing-init syncthing`, keine Datei unter `logs/`.
+
+**Eigene Syncthing-Instanz statt des Dienstes:** `data/` per Override als Hostverzeichnis einbinden
+(`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen und `.stfolder` sowie
+`.stignore` mit der ersten Regel `(?d).tmp-*` selbst anlegen. `SYNCTHING_DEVICES` bleibt dann leer.
+
 ## Aufbau des Repositorys
 
 | Ort | Inhalt |
@@ -717,8 +792,9 @@ Lauf auf Anfang + `~` + 8 Hex. Damit bleiben unter Windows **58 Zeichen für den
 Syncthing-Ordners auf dem Gerät** (z. B. `C:\Users\<name>\Syncthing\upb-sync`, 37 Zeichen). Wer statt
 `data/` die ganze Wurzel teilt, rechnet `data/` zu diesem Präfix. Den Ordner auf dem Server in Syncthing
 als **„Send Only“** einrichten, damit Umbenennungen oder Löschungen auf einem Gerät nicht in die Ablage
-zurückwandern. Syncthing sieht jede Umbenennung als Löschen plus Anlegen; gleiche Blöcke verwendet es
-wieder, große Dateien werden in der Regel nicht erneut übertragen.
+zurückwandern; der Dienst `syncthing` tut das selbst („Gerätesync (Syncthing)“). Syncthing sieht jede Umbenennung
+als Löschen plus Anlegen; gleiche Blöcke verwendet es wieder, große Dateien werden in der Regel nicht erneut
+übertragen.
 
 **Eigene Nummerierung (D174, D210, D216):** Beginnen alle zählenden Elemente eines Ordners (mindestens zwei) mit
 einer eigenen Nummer, entfällt das Präfix `NN `: aus `01 03 TLS` wird `03 TLS`. Als Nummer gilt am Anfang des
@@ -741,9 +817,9 @@ erst dieser Lauf bringt, lässt die Datei einen Lauf lang flach; der nächste La
 **Temp-Dateien und `.stignore` (D159):** Jede Datei entsteht atomar: zuerst als `.tmp-<8 Hex>` im
 Zielordner, dann umbenannt. Während des Schreibens ist diese Temp-Datei in `data/` sichtbar. Im
 Syncthing-Ordner auf dem Server eine Datei `.stignore` mit der Zeile `(?d).tmp-*` anlegen: Syncthing überträgt
-solche Dateien dann nie und darf sie löschen, wenn sie das Löschen eines Ordners blockieren. Die Ablage legt
-keine `.stignore` an (consumer-unabhängig); eine vom Nutzer angelegte `data/.stignore` liest, ändert und löscht
-kein Dienst. Bevor ein Dienst eine `.tmp-<8 Hex>` in `data/` anlegt, trägt er ihren Pfad in ein Journal unter
+solche Dateien dann nie und darf sie löschen, wenn sie das Löschen eines Ordners blockieren. Der Dienst `syncthing`
+legt sie beim ersten Einrichten selbst an und prüft sie bei jedem Start („Gerätesync (Syncthing)“). Die Ablage legt
+keine `.stignore` an (consumer-unabhängig); eine `data/.stignore` liest, ändert und löscht kein Dienst des Syncs. Bevor ein Dienst eine `.tmp-<8 Hex>` in `data/` anlegt, trägt er ihren Pfad in ein Journal unter
 `state/temp-journal/` ein und entfernt den Eintrag nach dem Umbenennen. Bleibt nach einem harten Abbruch eine solche
 Datei liegen, löscht der nächste Sync zu Beginn unter der Ablagesperre die reguläre Datei an jedem eingetragenen Pfad
 (`step=temp_cleanup` mit `count`); einen Ordner oder Symlink dort fasst er nicht an und folgt keinem Symlink. Die Inhalte

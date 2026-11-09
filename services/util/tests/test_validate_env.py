@@ -177,3 +177,13 @@ def test_sync_faculties_checked_without_value_ct14(capsys, bad):
     rule = 'must be non-kw, kw or both, comma-separated'
     assert lines.count(f'[validate-env] ERROR SYNC_FACULTIES: {rule}') == 2
     assert not any(bad in line.replace(rule, '') for line in lines if 'SYNC_FACULTIES' in line)
+
+
+def test_syncthing_devices_checked_without_value_ds1(capsys):
+    """DS1 (plan device-sync §5.1; D394): a wrong check character stops validate-env; the line names the variable."""
+    bad = 'laptop=N3XOSHR-2VWR77S-TSUZJQS-NZ2MEP2-PJM32WI-FXFNIH6-6Z6XQSA-FS7TKAA'
+    code, lines = run(capsys, {**VALID, 'SYNCTHING_DEVICES': bad})
+    assert code == 4
+    assert lines[-1] == ('[validate-env] ERROR SYNCTHING_DEVICES: must be empty or up to 20 different device IDs '
+                         '(name=ID allowed), separated by commas')
+    assert not any('N3XOSHR' in l or 'laptop' in l for l in lines)

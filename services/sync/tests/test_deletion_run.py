@@ -1046,3 +1046,21 @@ def test_skipped_element_never_counts_as_vanished_moodle_coverage(media_course, 
     assert all(p.read_bytes() == b for p, b in before.items() if p.name != "events.json" and p.name != "events.md")
     assert (root / paths["9900302"]).is_dir() and (root / paths["9900301"] / "x.pdf").is_file()
     assert not [z for z in course.net.log_lines() if z.get("step") == "deleted"]
+
+
+# DS10 (plan device-sync §10; D281, D393): the markers of the device sync at the top of data/ are foreign files.
+
+MARKER_RULES = b"// Vorlage\n(?d).tmp-*\n"
+
+
+def test_syncthing_markers_at_the_storage_root_stay_ds10(world):
+    """A semester outside the window goes with its last course; `data/.stfolder/` and `data/.stignore` stay."""
+    _without_course_section(world)
+    (world.root / "data/.stfolder").mkdir()
+    (world.root / "data/.stignore").write_bytes(MARKER_RULES)
+    _course(world, 1, files=2)
+    world.save()
+    _course_list_run(world, _listing(listed={1}))
+    assert not world.exists(f"data/{OLD}")
+    assert (world.root / "data/.stfolder").is_dir() and list((world.root / "data/.stfolder").iterdir()) == []
+    assert (world.root / "data/.stignore").read_bytes() == MARKER_RULES

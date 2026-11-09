@@ -405,6 +405,18 @@ def test_journaled_leftover_is_deleted_beside_a_user_look_alike_d159_7(storage, 
     assert line["count"] == 1
 
 
+def test_syncthing_markers_at_the_storage_root_stay_ds10(storage, root, monkeypatch):
+    """DS10 (plan device-sync §10; D281, D393): cleaning up temp files leaves `data/.stfolder/` and `data/.stignore`."""
+    (root / "data" / ".stfolder").mkdir()
+    (root / "data" / ".stignore").write_bytes(b"(?d).tmp-*\n")
+    folder = root / "data" / "Kurs"
+    folder.mkdir()
+    (left,) = _killed_write(storage, monkeypatch, folder / "a.pdf", b"neu" * 100, "before_rename")
+    assert storage.remove_temp_leftovers() == 1 and not left.exists()
+    assert (root / "data" / ".stfolder").is_dir() and list((root / "data" / ".stfolder").iterdir()) == []
+    assert (root / "data" / ".stignore").read_bytes() == b"(?d).tmp-*\n"
+
+
 def test_part_leftovers_go_only_without_a_reference_kb2(storage, root, tmp_path, log):
     """Plan known-bugs: a regular `<16 hex>.part` below state/parts/ without a reference goes; a referenced one, other
     names, a folder and a symlink stay, and no symlink is followed."""

@@ -7,7 +7,9 @@ from helpers.paths import ROOT
 TOP_LEVEL = {"README.md", "AGENTS.md", "CLAUDE.md", ".gitignore", ".githooks", ".claude", ".python-version",
              "pyproject.toml", "uv.lock", "compose.yaml", "template.env", ".dockerignore", "docs", "packages",
              "services", "scripts", "tests"}
-SERVICES = ("sync", "encode-videos", "util", "calendar-sync")
+SERVICES = ("sync", "encode-videos", "util", "calendar-sync", "syncthing")
+# DS5 (plan device-sync §3.1; D391, like D132): the one service folder without a uv member.
+WITHOUT_MEMBER = ("syncthing",)
 
 
 def tracked():
@@ -23,8 +25,10 @@ def test_every_service_folder_has_image_ignore_file_and_compose_file():
     files = set(tracked())
     assert {path.split("/")[1] for path in files if path.startswith("services/")} == set(SERVICES)
     for service in SERVICES:
-        for name in ("Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "pyproject.toml"):
+        for name in ("Dockerfile", "Dockerfile.dockerignore", "compose.yaml"):
             assert f"services/{service}/{name}" in files, (service, name)
+        assert (f"services/{service}/pyproject.toml" in files) == (service not in WITHOUT_MEMBER), service
+    assert not any(path.startswith(("services/syncthing/src/", "services/syncthing/tests/")) for path in files)
 
 
 # Plan repo-layout §9, §13 (RL8): names with the project meaning are gone, apart from the exceptions of §13.1.

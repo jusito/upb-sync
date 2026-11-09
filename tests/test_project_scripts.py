@@ -10,7 +10,11 @@ from helpers.paths import ROOT
 
 
 def member_directories(root: Path) -> list[Path]:
-    return sorted(p for base in ("packages", "services") for p in (root / base).iterdir() if p.is_dir())
+    """Every folder below packages/ and services/ except the workspace's `exclude` (services without a member)."""
+    workspace = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["workspace"]
+    excluded = {root / rel for rel in workspace.get("exclude", [])}
+    return sorted(p for base in ("packages", "services") for p in (root / base).iterdir()
+                  if p.is_dir() and p not in excluded)
 
 
 def members_without_pyproject(root: Path) -> list[str]:
@@ -31,10 +35,14 @@ def test_root_is_a_virtual_workspace_over_packages_and_services():
 
 def test_every_member_directory_has_a_pyproject():
     assert len(member_directories(ROOT)) == 5
+    # DS5 (plan device-sync §3.1; D391): the one service folder without a uv member
+    workspace = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["workspace"]
+    assert workspace["exclude"] == ["services/syncthing"]
     assert members_without_pyproject(ROOT) == []
 
 
 def test_member_directory_without_pyproject_is_reported(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[tool.uv.workspace]\nmembers = []\n", encoding="utf-8")
     for rel in ("packages/core/pyproject.toml", "services/sync/pyproject.toml", "services/new/Dockerfile"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("", encoding="utf-8")
