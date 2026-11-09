@@ -124,7 +124,7 @@ def test_syncthing_image_is_the_pinned_official_image_with_scripts_ds5():
     assert re.fullmatch(r"FROM syncthing/syncthing:2\.1\.7@sha256:[0-9a-f]{64} AS runtime", instructions[0])
     assert instructions[0] == ("FROM syncthing/syncthing:2.1.7@sha256:"
                                "2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546 AS runtime")
-    assert [line.split()[0] for line in instructions] == ["FROM", "COPY", "COPY", "ENTRYPOINT", "CMD"]
+    assert [line.split()[0] for line in instructions] == ["FROM", "COPY", "COPY", "HEALTHCHECK", "ENTRYPOINT", "CMD"]
     assert instructions[-2:] == ['ENTRYPOINT ["start_syncthing.sh"]', "CMD []"]
     copies = [line.split() for line in instructions if line.startswith("COPY")]
     assert copies[0] == ["COPY", "--chmod=755", *(f"services/syncthing/scripts/{name}" for name in (

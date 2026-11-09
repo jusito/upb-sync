@@ -673,6 +673,37 @@ def test_without_devices_waits_idle_and_ends_with_0_on_term_ds6(box, tmp_path, u
         process.wait()
 
 
+BASE_HEALTH = "curl -fkLsS -m 2 127.0.0.1:8384/rest/noauth/health | grep -o --color=never OK || exit 1"  # B2
+
+
+def _healthcheck():
+    """Options and command of the single HEALTHCHECK of the image (continuation lines joined)."""
+    text = (ROOT / "services" / "syncthing" / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")
+    (line,) = re.findall(r"^HEALTHCHECK (.*)$", text, re.M)
+    options, command = re.fullmatch(r"(.*?) CMD (.*)", line).groups()
+    return options.split(), " ".join(command.split())
+
+
+@pytest.mark.parametrize("devices, curl, healthy, polled", [
+    ("", "exit 7", True, False), (None, "exit 7", True, False),
+    (LAPTOP, "printf '{\"status\": \"OK\"}'", True, True), (LAPTOP, "exit 7", False, True)])
+def test_healthcheck_idle_without_gui_running_with_gui_ds6(tmp_path, devices, curl, healthy, polled):
+    """DS-R1 (Codex round 3): idle (empty or unset list, D426) runs no GUI and is healthy; with devices the check of
+    the base image (B2) on the GUI decides, with its interval and timeout."""
+    options, command = _healthcheck()
+    assert options == ["--interval=1m", "--timeout=10s"]
+    assert command.endswith(BASE_HEALTH)
+    fake = _fake(tmp_path, "curl", f'printf "%s\\n" "$*" >>"{tmp_path}/curl-calls"\n{curl}')
+    environment = {"PATH": f"{fake}:/usr/bin:/bin"}
+    if devices is not None:
+        environment["SYNCTHING_DEVICES"] = devices
+    result = subprocess.run(["sh", "-c", command], env=environment, capture_output=True, text=True, timeout=10)
+    assert (result.returncode == 0) is healthy
+    calls = tmp_path / "curl-calls"
+    assert (calls.read_text() if calls.exists() else "") == (
+        "-fkLsS -m 2 127.0.0.1:8384/rest/noauth/health\n" if polled else "")
+
+
 def test_argument_refused_without_serve_ds6(box):
     result = box.start("", "--x")
     assert result.returncode == 4 and box.calls() == []
