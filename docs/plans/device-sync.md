@@ -518,4 +518,108 @@ neuen Abschnitt.
 
 ## Abschluss
 
-ausstehend (Umsetzung).
+- **Auftrag (Root, 2026-11-08):** Umsetzung des Pakets `device-sync` nach diesem Plan (Plan-Commit d4f5613), test-first
+  Schritt für Schritt. Nutzerentscheidungen: eigener Dienst; Geräte-IDs in der `.env` (`SYNCTHING_DEVICES`);
+  automatische Freigabe, Send Only; Abnahme mit zwei Syncthing-Instanzen in Docker (D399); GUI-Passwort bei jedem Start
+  neu, nur im `tmpfs` (D400); F-DS1 bis F-DS3 wie empfohlen. Grenzen: nur Wegwerfklone, -Tags, -Projekte und -Netze unter
+  `/tmp`; interne Netze ohne Discovery, Relays und NAT; einziger externer Zugriff der Pull von
+  `syncthing/syncthing:2.1.7` per Digest; kein Sync mit Netz; kein Merge, keine Tags; Harness unter
+  `.local/agents/scratch/device-sync/`.
+- **Basis-Commit:** d4f5613 (Tag `pkg/device-sync/start`); Branch `feat/device-sync`, Worktree
+  `.local/agents/worktrees/device-sync`.
+- **Schritt 0, Proben (2026-11-08, Wegwerfprojekt `dsprobeb440b1` unter `/tmp`, internes Netz, Ports zurückgesetzt):**
+  Digest per `docker buildx imagetools inspect` gleich `sha256:2b71da7c…f7546`, Pull nur per Digest.
+  - P1: drei Geräte-IDs per `generate` in Wegwerf-Volumes (`network none`); Testfälle DS1/DS6–DS8.
+  - P2: CLI-Befehle bestätigt (mit `env -u STGUIADDRESS`): `syncthing device-id`; `cli config folders list|add --id
+    --label --path --paused`; `folders upb-sync {type,path,label,ignore-perms,paused} get|set`;
+    `folders upb-sync devices list|add --device-id`; `devices list|add --device-id --name --paused`;
+    `devices <id> {name,paused} get|set`, `devices <id> delete` (entfernt auch die Freigabe); Optionen `uraccepted`
+    (`set -- -1`), `crenabled`, `global-ann-enabled`, `relays-enabled`, `natenabled`; `operations shutdown|restart`.
+    Fehler enden ≠ 0. `devices add` ohne `--paused` legt ein freies Gerät an (D424). `generate --gui-password=-`
+    gibt kein Passwort aus; `config.xml` enthält nur den bcrypt-Hash. Keine REST-Ausweichlösung nötig.
+  - P3: Send Only auf schreibgeschütztem Mount mit `.stfolder`, `read_only: true` ohne weiteres `tmpfs`: `idle`, keine
+    Fehler. P4: leerer Ordner `.stfolder` genügt.
+  - P5: genau die Compose-Kombination aus §3.2: `syncthing-init` lief als 1000 (su-exec), Volume-Wurzel 1000:1000
+    (nicht rekursiv); `syncthing`: `docker-init -- start_syncthing.sh` → per `exec` `syncthing serve …` (Monitor plus
+    Kindprozess `/bin/syncthing serve`); kein `/bin/syncthing <skript>`. **Befund:** `COPY --chmod=644` der Vorlage legt
+    den Elternordner mit 0644 an (BuildKit), `syncthing-init` scheitert → Vorlage ohne `--chmod` (D420).
+  - P6: **Befund:** Marker-Befehl aus §4.3 scheitert als root (kein `DAC_OVERRIDE`); mit `--user 1000:1000` belegt
+    (D421, README).
+  - P7: `serve --paused`: 60 s keine Verbindung, kein Index bei B; Freigabe des Geräts → verbunden, aber nichts
+    gesendet; Freigabe des Ordners → Datei kommt an.
+  - P8: `--no-restart`: KILL des Kindprozesses oder des Monitors und `operations restart` beenden den Container,
+    `RestartCount` steigt.
+  - P9: `tmpfs` `/run/syncthing` mit `uid`, `gid`, `mode=0700` unter `read_only: true`: im Container 1000:1000 0700
+    (der Host zeigt per userns-remap verschobene IDs), Datei 0600; nach `docker compose restart` leer; busybox `tr`/`head`
+    liefern 32 Zeichen. **Bestanden, kein Ausweichweg nötig.**
+- **Umsetzung (rot → grün, je Schritt ein Commit):**
+  - Schritt 1 `01319d8` `feat(util): check the Syncthing device list`: rot 58 failed/246 passed; grün 305 passed
+    (Prüfbefehl des Plans). Nachtrag `ee6f9f8` `fix(util): register the device list check in the locations`
+    (`tests/test_locations.py` verlangte `generate_locations.py --write`).
+  - Schritt 2 `f68032e` `feat(syncthing): add the device sync service`: rot 38 failed/38 passed plus Sammelfehler von
+    `tests/test_syncthing_scripts.py` (Dienstdateien entfernt); grün 123 passed; `uv run pytest tests -q` 610 passed;
+    `docker compose config --quiet` mit und ohne Profil (synthetische `.env`, Kopie unter `/tmp`) und mit
+    Override-Vorlage gültig. Zusätzlich nötig: `exclude = ["services/syncthing"]` im uv-Workspace (D423) samt
+    `tests/test_project_scripts.py`.
+  - Schritt 3 `9a8c358` `test(sync): keep Syncthing markers at the storage root`: DS10 grün ohne Produktänderung (kein
+    Rot möglich, Charakterisierung wie im Plan vorgesehen); 130 passed.
+  - Schritt 4 `278a510` `chore(dev): classify the English words of the device sync` (27 Befunde von
+    `rename_to_english.py check` aus Schritt 1 und 2) und `db64a73` `docs: describe the device sync` (README-Abschnitt
+    „Gerätesync (Syncthing)“ nach §12, spec §5.7 und §6.1 nach den Proben, D420–D424). `template.env` nach §12
+    (Wortlaut) kam mit Schritt 1.
+  - Schritt 5: Harness `.local/agents/scratch/device-sync/acceptance.py` mit `inside.py` (nicht versioniert, Auftrag
+    des Root; Plan §11 sah `services/syncthing/acceptance/` und einen Commit vor, D425 (4)).
+- **Abweichungen vom Plan (mit Grund):**
+  - Dockerfile: Vorlage ohne `--chmod` (D420). Marker-Befehl mit `--user` (D421). uv-Workspace `exclude` (D423).
+  - Bereitschaft der vorläufigen Instanz über `syncthing cli show system` statt `curl …/rest/noauth/health`; neue
+    Geräte mit `--paused` (D424). Die Skripte rufen kein `curl` auf.
+  - Fehlerzeilen der Skripte gehen nach stderr; die Ablage des Passworts unterdrückt Fehlermeldungen der Shell
+    (sonst stünde ein Pfad außerhalb der festen Zeilen in der Ausgabe).
+  - DS6: Fehlerinjektion an jedem Aufruf nach `serve --paused` außer der Bereitschaftsprobe (wird bis 60 s wiederholt,
+    ein Fehler dort ist kein Fehlerfall) und dem `exec`-`serve` selbst.
+  - Docker-Abnahme: Python-Images offline (D422), A3 im gekoppelten Projekt mit gestopptem Dienst, A8 mit Halt vor dem
+    Umbenennen, A13 mit `/meta.js` und 403 (D425). A10 (a) prüft statt `paused` in `config.xml`, dass `config.xml` (ohne GUI-Abschnitt)
+    unverändert bleibt: Befund zu B13, die Pause von `serve --paused` wird nicht gespeichert, jeder Start pausiert neu
+    (D425 (5)). A8 liegt im Szenario der Testhelfer unter
+    `data/unassigned/Zweiter Kurs/` statt `data/WS2026-27/<kurs>/`; die Dateinamen sind `01 Folie eins.pdf` und
+    `02 Folie zwei.pdf` (Einzeldateien, D217).
+- **Abnahme:**
+  - Ganze Suite: 5488 passed (db64a73, 17:00 min). `rename_to_english.py check` 0 Befunde, `check-contracts` 0
+    Befunde, `generate_locations.py --check` 0, `uv lock --offline --check` gültig, `git diff --check` sauber,
+    Doku-Tests (`test_contract_docs`, `test_english_contracts`, `test_rename_to_english`, `test_repository_layout`,
+    `test_template_env`, `test_compose_contract`, `test_architecture`, `test_run`, `test_pilot_report`) 235 passed.
+  - Docker A0–A14 (2026-11-09, Projekt `upbdsacceptce5f02c3`, Klon von db64a73; Code wie HEAD): **35 von 35 Punkten
+    grün, 22 min**, danach kein Container, Volume, Netz oder Image des Laufs übrig. Ergebnisse je Punkt: A0 `create` ohne
+    Profil legt 5 Container ohne Syncthing an, Volumes nur `data`, `logs`, `state`, nichts gestartet; statischer
+    Vergleich mit `pkg/device-sync/start` ohne Abweichung außer `SYNCTHING_DEVICES` von `validate-env`. A1 Ports
+    (`config` und `HostConfig.PortBindings` eines nie gestarteten Containers) `8384/tcp` nur `127.0.0.1`, `22000/tcp`,
+    `22000/udp`; Prozessbaum `docker-init -- start_syncthing.sh` → `syncthing serve --no-restart …` als 1000;
+    `ReadonlyRootfs` beide, `CapAdd` nur `syncthing-init`, `data` in `syncthing` `RW=false`, Marker gehören 1000.
+    A2 Marker bytegleich mit der Vorlage, zweiter Start `already set up`, `data/` unverändert (Baum, Bytes, `mtime`).
+    A3 (a)–(e) je Exit 4 mit fester Zeile, `restarting`, Datei unverändert, neue Datei 2 min nicht bei B; (f)
+    Freigabe, `.tmp-x` nie bei B. A4 Ordner `sendonly`, Pfad, `ignorePerms`, frei, `idle`; `sendreceive` nach
+    Neustart wieder `sendonly`. A5 Baum mit Unterordnern, Umlauten und 1,5 MiB bytegleich bei B. A6 `.tmp-*` weder
+    bei B noch im Index von A. A7 Änderungen von B (`sendreceive`) lassen `data/` bytegleich, A meldet 3 fehlende
+    Einträge, keine Schreibfehler. A8 Lauf 1 Exit 0, B hat f1, f2, `notiz.txt`; Lauf 2 Exit 0: `.tmp-<8 hex>` in 17
+    von 19 Abfragen in `data/`, 0-mal bei B und im Index; f1 mit neuen Bytes, f2 entfernt, `notiz.txt` gleich, lokale
+    Datei bei B bleibt. A9 `devices=0`, A kennt nur sich, Ordner mit niemandem geteilt, `x1` nicht bei B, Dateien bei
+    B bleiben. A10 (a) eigene ID: Exit 4, keine Änderungszeile, `config.xml` ohne GUI-Abschnitt unverändert, `x2` 2 min
+    nicht bei B; (b) KILL des Skripts 0, 0,2 und 0,5 s nach der Zeile `server device ID` → jeweils Neustart durch
+    Docker; bei 1 s war der Start schon fertig (B entfernt); `x3` nie bei B. A11 (a) KILL von `syncthing serve` und
+    (b) `operations restart` → Neustart, erneut pausiert, abgeglichen, freigegeben, `y1` kommt an; (c) `restart`
+    behält die alte Umgebung, `up -d` entfernt B, `y2` nie bei B. A12 leeres `data`-Volume: Start blockiert, B
+    behält 36 von 36 Dateien. A13 Passwort 32 Zeichen; Anmeldung an `/meta.js` richtig 200, falsch 403; Datei 0600,
+    Ordner 0700 von 1000 auf `tmpfs`, Nutzer 4242 kann nicht lesen; Wert in keinem Log, `inspect`, `/proc`, Volume,
+    Image oder Argument des Harness; `config.xml` mit bcrypt; nach `restart` neuer Wert, alter abgelehnt. A14 falsches
+    Prüfzeichen: `validate-env` Exit 4 mit Variablennamen, Wert in keiner Ausgabe und nicht in `logs/`,
+    `syncthing-init` und `syncthing` nie gestartet, kein `SYNCTHING_GUI_PASSWORD`, kein `env_file`.
+    Frühere Läufe (Harness-Fehler) in `run1.txt`–`run4.txt` neben dem Harness; Lauf 3 zeigte R3 (D425 (2)), Lauf 4 den
+    Befund zu B13 (D425 (5)).
+  - Nicht durch die Abnahme belegt (Live-Checks): die tatsächliche Erreichbarkeit von `127.0.0.1:8384` und `22000`
+    auf dem Host (der Devcontainer läuft nicht im Host-Netz, die Abnahme setzt die Ports im internen Netz zurück und
+    prüft sie statisch: `docker compose config` und `HostConfig.PortBindings` eines erzeugten, nie gestarteten
+    Containers), globale Discovery und Relays (im Testnetz aus), der Build der Python-Images aus ihren Dockerfiles
+    (D422).
+- **Entscheidungen:** D420–D425 neu, provisorisch — Annahme des Root, nachträglich zu bestätigen. D410–D419 bleiben für
+  field-fixes-2 frei.
+- **Review-Runden:** ausstehend.
