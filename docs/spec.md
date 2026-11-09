@@ -1190,8 +1190,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
 - Jeder `upb-sync`-Lauf (auch der F-Kindlauf) hält die Ablagesperre exklusiv vom Start
   bis zum Ende; ein zweiter Sync läuft nie parallel. Der Kodierdienst nimmt sie nur für eine Übernahme
   und hält einen Sync höchstens so lange auf.
-- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle), `PANDA_COURSE`
-  (leer = keine Auswahl), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
+- Die Vorlage enthält `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE` (leer = alle; `PANDA_COURSE`
+  entfällt mit D500), `VIDEO_PRESET` (Standard `veryslow`), `VIDEO_THREADS`
   (Standard `auto`) und die optionalen `SYNC_UID`/`SYNC_GID`
   (Standard `1000:1000`), ab dem Kalender-Nachtrag (D96) auch `DAV_SERVER=`, `DAV_USER=` und `DAV_PASSWORD=""`
   (alle leer = Kalender aus; der Kommentar nennt `upb-sync` als Vorschlag für `DAV_USER`), ab dem Nachtrag Zeitplan
@@ -1231,8 +1231,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     Ordner unverändert; danach gilt §5.4 Zeile 6 (D172): Löschen ohne Rückfrage (D212).
   - Eine Zusatz-ID, die nicht in der vollständig gelesenen Kursliste steht, ergibt je ID eine Zeile `warning`,
     `error=course_unknown`, `step=extra_course`, `ids=[<id>]`; kein Bereich, Exit-Code und Löschfreigaben bleiben.
-  - `PANDA_COURSE` bzw. `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen; beide sind dann
-    wirkungslos. Mit `SYNC_SOURCE=paul` oder `uni-web` sind beide wirkungslos, kein Fehler. Der Umfang `scope`
+  - `--course` wählt genau einen Kurs, unabhängig von Fenster und Zusatzkursen (`PANDA_COURSE` entfällt mit D500);
+    beide sind dann wirkungslos. Mit `SYNC_SOURCE=paul` oder `uni-web` sind beide wirkungslos, kein Fehler. Der Umfang `scope`
     (D117) hängt nur von Quellen- und Kursauswahl ab.
   - `upb-sync` liest beide Werte selbst aus seiner Umgebung, auch bei expliziten CLI-Argumenten; ungültig → Exit 4
     (`invalid_call`) vor Requests. Compose gibt sie nur dem Sync und `validate-env` (`${SYNC_SEMESTERS:-1}`,
@@ -1265,7 +1265,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   - **Jeder Dienst nur seine Einträge** (D114), einzeln über `environment:`. Variablen mit heutigem Compose-Standard
     behalten ihn (`${SYNC_UID:-1000}`, `${SYNC_GID:-1000}`,
     mit Paket 3 `${VIDEO_PRESET:-veryslow}`, `${VIDEO_THREADS:-auto}`); alle übrigen stehen als `${VAR:-}`. Jeder
-    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte und `PANDA_COURSE`, der Kodierdienst
+    Ausdruck hat einen Ersatzwert, Compose bricht also nie an einer fehlenden Variable ab. Zuordnung: der Sync `IMT_USER`, `IMT_PASS`, seine `SYNC_*`-Werte, der Kodierdienst
     `VIDEO_*`, der Kalenderdienst `DAV_SERVER`, `DAV_USER`, `DAV_PASSWORD`, `validate-env`
     alle geprüften Werte, die Initialisierung nur `SYNC_UID`/`SYNC_GID` als Argumente. Keine Compose-Secrets mit
     `environment`-Quelle: Sie scheitern mit `read_only: true` (Probe des Root, D113). `read_only` bleibt.
@@ -1300,11 +1300,11 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   geprüfte Variable einzeln über `environment:`, mit demselben Ausdruck wie der nutzende Dienst (also auch mit dessen
   Standard); er prüft so den Wert, den der Dienst erhält. Kein `env_file`.
   - Je Variable gibt es eine benannte Prüfung auf Vorhandensein und Syntax, nicht auf Erreichbarkeit. Geprüft
-    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`, `PANDA_COURSE`,
+    werden `IMT_USER`, `IMT_PASS`, `SYNC_SOURCE`,
     `VIDEO_PRESET`, `VIDEO_THREADS`, `SYNC_UID`, `SYNC_GID`, `DAV_SERVER`, `DAV_USER` und `DAV_PASSWORD`, ab dem
     Nachtrag Zeitplan auch `SYNC_SCHEDULE` (D190), ab dem Plan calendar-tweaks auch `SYNC_FACULTIES` (D342), ab dem Plan
     device-sync auch `SYNCTHING_DEVICES` (leer gültig; §5.7, D394) (die zwei alten
-    Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159). Für die drei DAV-Werte gilt: alle
+    Auswahlvariablen aus D77 entfallen mit D157, `SYNC_DRY_RUN` mit D158, `VIDEO_MAX_MIB` mit D159, `PANDA_COURSE` mit D500). Für die drei DAV-Werte gilt: alle
     leer → Kalender aus, Prüfung bestanden; mindestens einer gesetzt → jeder fehlende oder ungültige ist ein Fehler
     mit seinem Namen (Nutzer: „Missing=disabled, set but incomplete= error“, D115).
   - Alle Prüfungen laufen. Danach gibt der Dienst eine Zusammenfassung aus: je Fehler eine englische Zeile
@@ -1406,7 +1406,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Plan §9.1.
 - **Env-Variablen (D129, D133):** `SYNC_SOURCE` (bisher `PANDA_SOURCE`), `SYNC_DRY_RUN` (bisher `PANDA_DRY_RUN`; entfällt mit D158),
   `VIDEO_MAX_MIB` (bisher `PANDA_VIDEO_MAX_MIB`; entfällt mit D159), `SYNC_ROOT`, `SYNC_RUN_ID`, `SYNC_CREDENTIALS_FILE`,
-  `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID). Werte, Standards und
+  `SYNC_CREDENTIALS_FORMAT` (bisher mit `PANDA_`); `PANDA_COURSE` bleibt (PANDA-Kurs-ID; entfällt mit D500). Werte, Standards und
   Prüfungen bleiben. Alte Namen werden weder gelesen noch erkannt (D133): Ein verbliebener alter Name in der
   `.env` ist wirkungslos, es gilt der Standard des neuen Namens. Die Erkennung der zwei alten Auswahlvariablen
   aus D77 entfällt mit D157.

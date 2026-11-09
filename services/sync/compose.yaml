@@ -32,7 +32,6 @@ services:
       IMT_USER: "${IMT_USER:-}"
       IMT_PASS: "${IMT_PASS:-}"
       SYNC_SOURCE: "${SYNC_SOURCE:-}"
-      PANDA_COURSE: "${PANDA_COURSE:-}"
       SYNC_SEMESTERS: "${SYNC_SEMESTERS:-1}"
       SYNC_EXTRA_COURSES: "${SYNC_EXTRA_COURSES:-}"
       SYNC_FACULTIES: "${SYNC_FACULTIES:-non-kw}"

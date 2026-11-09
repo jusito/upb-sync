@@ -10,11 +10,11 @@ import pytest
 from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
-VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
+VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
              'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'SYNCTHING_DEVICES', 'VPN_CERTIFICATE',
              'VPN_CERTIFICATE_PASSWORD']
-VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
+VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '',
          'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
@@ -47,18 +47,17 @@ def test_single_variable_rules(name, good, bad):
 
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
-    for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE',
+    for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE',
                  'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES',
                  'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
 
-def test_panda_course_needs_a_positive_number_and_source_panda():
-    assert CHECKS['PANDA_COURSE']({'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'panda'}) is None
-    for env in ({'PANDA_COURSE': '980011'}, {'PANDA_COURSE': '980011', 'SYNC_SOURCE': 'paul'},
-                {'PANDA_COURSE': '0', 'SYNC_SOURCE': 'panda'}, {'PANDA_COURSE': 'x', 'SYNC_SOURCE': 'panda'}):
-        assert CHECKS['PANDA_COURSE'](env), env
+def test_panda_course_is_gone_d500():
+    """D500 (plan readme-slim): no check and no default; a left-over value passes every check."""
+    assert 'PANDA_COURSE' not in CHECKS and 'PANDA_COURSE' not in env_checks.DEFAULTS
+    assert failures({**VALID, 'PANDA_COURSE': 'x', 'SYNC_SOURCE': 'paul'}, VARIABLES) == []
 
 
 DAV_EMPTY = {'DAV_SERVER': '', 'DAV_USER': '', 'DAV_PASSWORD': ''}
@@ -147,7 +146,7 @@ def test_dav_password_special_characters_pass():
 
 def test_rule_texts_are_fixed_and_english():
     rules = set()
-    env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
+    env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x',
                'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'SYNCTHING_DEVICES': 'x',

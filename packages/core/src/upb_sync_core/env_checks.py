@@ -28,7 +28,7 @@ VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
-    "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
+    "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "SYNC_SEMESTERS": "1",
     "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "", "SYNCTHING_DEVICES": "",
     "VPN_CERTIFICATE": "", "VPN_CERTIFICATE_PASSWORD": "",
@@ -75,17 +75,6 @@ def imt_pass(env):
 def sync_source(env):
     return None if env.get("SYNC_SOURCE", DEFAULTS["SYNC_SOURCE"]) in ("", "panda", "paul", "uni-web") else \
         "must be empty, panda, paul or uni-web"
-
-
-def panda_course(env):
-    course = env.get("PANDA_COURSE", DEFAULTS["PANDA_COURSE"])
-    if not course:
-        return None
-    if _NUMBER.fullmatch(course) is None:
-        return "must be empty or a positive number"
-    if env.get("SYNC_SOURCE", DEFAULTS["SYNC_SOURCE"]) != "panda":
-        return "is only allowed with SYNC_SOURCE=panda"
-    return None
 
 
 def sync_semesters(env):
@@ -325,7 +314,6 @@ CHECKS: dict[str, Check] = {
     "IMT_USER": imt_user,
     "IMT_PASS": imt_pass,
     "SYNC_SOURCE": sync_source,
-    "PANDA_COURSE": panda_course,
     "SYNC_SEMESTERS": sync_semesters,
     "SYNC_EXTRA_COURSES": sync_extra_courses,
     "SYNC_FACULTIES": sync_faculties,

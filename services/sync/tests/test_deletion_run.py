@@ -972,8 +972,8 @@ def test_course_leaving_the_window_goes_in_the_second_full_run_of_the_real_sourc
 
 
 def test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1():
-    """A slot of the scheduler and `--once` start `upb-sync-start` without arguments; without SYNC_SOURCE and
-    PANDA_COURSE that is `upb-sync` without selection, i.e. `scope: full` (plan deletion §11, plan scheduler)."""
+    """A slot of the scheduler and `--once` start `upb-sync-start` without arguments; without SYNC_SOURCE
+    that is `upb-sync` without selection, i.e. `scope: full` (plan deletion §11, plan scheduler)."""
     import importlib.util
     from helpers.paths import SYNC_SCRIPTS
     from upb_sync import scheduler
@@ -981,7 +981,7 @@ def test_scheduled_and_once_runs_are_full_runs_with_the_deletion_phase_del1():
     spec = importlib.util.spec_from_file_location("start_sync", SYNC_SCRIPTS / "start_sync.py")
     start = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(start)
-    env = {"SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1"}
+    env = {"SYNC_SOURCE": "", "SYNC_SEMESTERS": "1"}
     assert scheduler._call([])[:2] == ("service", []) and scheduler._call(["--once"])[:2] == ("manual", [])
     assert start.arguments([], env) == []  # → cli scope "full"
     assert start.arguments([], {**env, "SYNC_SOURCE": "panda"}) == ["--source", "panda"]  # → "partial"

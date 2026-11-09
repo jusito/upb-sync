@@ -15,15 +15,22 @@ def load():
 
 def test_selection_or_explicit_arguments():
     start=load()
-    env={'SYNC_SOURCE':'panda','PANDA_COURSE':'980011'}
-    assert start.arguments([],env)==['--source','panda','--course','980011']
+    env={'SYNC_SOURCE':'panda'}
+    assert start.arguments([],env)==['--source','panda']
     assert start.arguments(['--source','uni-web'],env)==['--source','uni-web']
+    assert start.arguments(['--source','panda','--course','980011'],{})==['--source','panda','--course','980011']
     assert start.arguments([],{})==[]
 
 
+@pytest.mark.parametrize('env', [{'PANDA_COURSE':'980011'}, {'PANDA_COURSE':'0'},
+                                 {'SYNC_SOURCE':'paul','PANDA_COURSE':'x'}])
+def test_panda_course_is_gone_and_ignored_d500(env):
+    """D500 (plan readme-slim): PANDA_COURSE is neither read nor checked; a course only via --course."""
+    assert load().arguments([],env)==(['--source','paul'] if 'SYNC_SOURCE' in env else [])
+
+
 @pytest.mark.parametrize('env', [
-    {'SYNC_SOURCE':'bad'}, {'PANDA_COURSE':'0'}, {'PANDA_COURSE':'980011'},
-    {'SYNC_SOURCE':'paul','PANDA_COURSE':'980011'},
+    {'SYNC_SOURCE':'bad'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
 ])
 def test_invalid_environment(env):
@@ -45,8 +52,8 @@ def test_ids_also_with_explicit_arguments_before_exec(monkeypatch,capsys,args):
 def test_new_environment_names_select_with_the_same_defaults():
     """Plan repo-layout RL12 (D129, D133)."""
     start = load()
-    env = {'SYNC_SOURCE': 'panda', 'PANDA_COURSE': '980011', 'VIDEO_MAX_MIB': 'ignored'}  # D159: no effect
-    assert start.arguments([], env) == ['--source', 'panda', '--course', '980011']
+    env = {'SYNC_SOURCE': 'panda', 'VIDEO_MAX_MIB': 'ignored'}  # D159: no effect
+    assert start.arguments([], env) == ['--source', 'panda']
     for env in ({'SYNC_SOURCE': 'bad'}, {'SYNC_UID': '0'}):
         with pytest.raises(ValueError):
             start.arguments([], env)
@@ -93,13 +100,11 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     from upb_sync_core import env_checks
     start = load()
     asked = []
-    for name in ('SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SOURCE',
-                 'PANDA_COURSE'):
+    for name in ('SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SOURCE'):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     assert start.arguments([], {}) == []
-    assert asked == ['SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SOURCE',
-                     'PANDA_COURSE']
-    monkeypatch.setitem(env_checks.CHECKS, 'PANDA_COURSE', lambda env: 'rule')
+    assert asked == ['SYNC_UID', 'SYNC_GID', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SOURCE']
+    monkeypatch.setitem(env_checks.CHECKS, 'SYNC_SOURCE', lambda env: 'rule')
     with pytest.raises(ValueError):
         start.arguments([], {})
     assert not {'IMT_USER', 'IMT_PASS', 'DAV_SERVER', 'VIDEO_PRESET'} & set(asked)
