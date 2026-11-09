@@ -312,6 +312,9 @@ sie keine Codes der Python-Dienste sind.
 
 ## 8. Docker-Abnahme (durch einen Subagenten, Abnahme durch den Root; D439)
 
+Umsetzung 2026-11-09: Der Docker-Host der Agenten hat kein `/dev/net/tun`; Testimage und Mock-Server laufen mit
+`dev null`, Routen durch `tun0` bleiben Live-Checks (D490, Abschluss). A10 prüft das Verhalten aus Probe P4 (D492).
+
 Im Wegwerfklon mit eigenem Projektnamen (`upb-sync-vpn-test`), synthetischer `.env` und Testnetz `internal: true`;
 kein Paket verlässt das Testnetz. Eingaben kommen per Build oder `docker cp`, nicht per Bind-Mount (Docker-outside-of-
 Docker). Testbausteine unter `services/vpn/acceptance/`:
@@ -363,6 +366,7 @@ Erst nach Merge, mit dem echten Zertifikat, auf dem Server. Kein Agent verbindet
 | L-VPN4 | während `vpn` verbunden ist, das VPN auf dem Laptop verbinden | Antwort auf F-VPN2: Bleiben beide verbunden, oder meldet `vpn` `vpn_disconnected` bzw. der Laptop eine Trennung? |
 | L-VPN5 | Pilot `PANDA_COURSE=<Kurs mit ViMP-Video>` | Video geladen, kein `host_unreachable` |
 | L-VPN6 | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` | kein `vpn`; Lauf wie vorher (ViMP wieder `connect_error`) |
+| L-VPN7 | nach einem Neustart des Hosts (oder des Docker-Daemons) mit eingeschaltetem VPN: Befehl aus L-VPN2 und `docker compose exec sync python -c "import socket; print(socket.if_nameindex())"` | der Sync hat `eth0`; sonst `docker compose restart vpn` (D492, Probe P4) |
 
 Falls L-VPN1 mit `certificate_invalid` hält, obwohl das Passwort stimmt: Legacy-Format (R2, P9).
 
@@ -372,7 +376,7 @@ Falls L-VPN1 mit `certificate_invalid` hält, obwohl das Passwort stimmt: Legacy
 |---|---|---|---|
 | VPN1 | Prüfung der VPN-Werte (D434) | `packages/core/tests/test_env_checks.py` | beide leer gültig; nur einer gesetzt → Fehler am fehlenden Namen (beide Richtungen); gültige Base64 einer DER-Folge; Leerraum, Zeilenumbruch, falsches Alphabet, falsches Padding, 0 Bytes, 65 537 Bytes, erstes Byte ≠ `0x30` → Fehler; Passwort mit Steuerzeichen → Fehler; Meldungen ohne Wert |
 | VPN2 | `validate-env` (D116, D434) | `services/util/tests/` | beide Namen in `SECRETS`; synthetische Werte erscheinen in keiner Ausgabe; Exit 4 bei genau einem Wert |
-| VPN3 | Vorlage (D173, D432) | `tests/test_template_env.py` | `COMPOSE_FILES` um `services/vpn/compose.yaml`; `# COMPOSE_FILE=`, `# VPN_CERTIFICATE=`, `# VPN_CERTIFICATE_PASSWORD=""` je genau einmal mit Erklärung; `COMPOSE_FILE` als nicht interpolierte Variable erlaubt (neben `COMPOSE_PROFILES`; Selbsttest mit einer dritten) |
+| VPN3 | Vorlage (D173, D432) | `tests/test_template_env.py` | `COMPOSE_FILES` um `services/vpn/compose.yaml`; `# COMPOSE_FILE=`, `# VPN_CERTIFICATE=`, `# VPN_CERTIFICATE_PASSWORD=""` je genau einmal mit Erklärung; `COMPOSE_FILE` als nicht interpolierte Variable erlaubt (seit D426 die einzige; Selbsttest: `COMPOSE_PROFILES` und `COMPOSE_PROJECT_NAME` bleiben Befunde) |
 | VPN4 | Compose (D431–D434) | `tests/test_compose_contract.py` | Root-`include` unverändert (ohne vpn); `services/vpn/compose.yaml` hat genau die Dienste `vpn` und `sync`; `sync` nur mit `network_mode: service:vpn` und `depends_on.vpn` (`service_started`, `restart: true`); `vpn` mit Werten aus §3.3 (Image, `pull_policy`, Build, `init`, `restart`, `read_only`, `cap_drop` ALL, `cap_add` genau NET_ADMIN, `devices` genau tun, `security_opt`, `tmpfs`, `entrypoint`, `command`); keine `ports`, `volumes`, `secrets`, `env_file`, `privileged`, `network_mode`; VPN-Variablen nur in `vpn` und `validate-env`; `IMT_*`, `DAV_*` nicht in `vpn`; kein anderer Dienst in irgendeiner Compose-Datei mit `network_mode: service:vpn` |
 | VPN5 | Layout und Dockerfile (D433) | `tests/test_repository_layout.py`, `tests/test_build_contract.py` | `services/vpn` mit `Dockerfile`, `Dockerfile.dockerignore`, `compose.yaml`, `config/`, `scripts/`, ohne `pyproject.toml` (Ausnahme wie syncthing); `FROM alpine:3.22@sha256:…`; `apk add` mit festen Versionen; `COPY --chmod=0755` mit `style-except`; `HEALTHCHECK` auf `/run/vpn/connected`; `ENTRYPOINT ["start_vpn.sh"]`; `.dockerignore` lässt nur `services/vpn/scripts/` und `services/vpn/config/` zu, keine `.env` |
 | VPN6 | Zugangsdaten und Vorprüfung (D434, D435 (5)) | `tests/test_vpn_scripts.py` | Stubs `openssl`, `openvpn`, `ip`, `getent`, `base64` (echt), `sleep` im `PATH` protokollieren Argumente, stdin und Umgebung: fehlende Werte → `vpn_halted reason=credentials_missing`, kein `openvpn`; `openssl` scheitert → `certificate_invalid`; `checkend` scheitert → `certificate_expired`; Dateien 0600 mit erwarteten Bytes; kein Wert in Argumenten, Umgebung von `openssl`/`openvpn` oder Ausgabe |
