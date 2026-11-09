@@ -44,7 +44,7 @@ OLD_NAMES = ("panda_sync", "panda-sync", "panda-start", "panda-live-check", "pan
              "panda_ytdlp")  # former ContextVar names `panda_ytdlp_*` (code review RL-R7)
 EXEMPT = ("docs/decisions.md", "docs/plans/*.md", "tests/test_english_contracts.py", "tests/test_repository_layout.py",
           "scripts/dev/workspace_moves.toml", "tests/test_move_to_workspace.py")
-MARKED = ("docs/spec.md", "README.md")
+MARKED = ("docs/spec.md",)  # README.md lost its migration block (plan readme-slim)
 BEGIN, END = "<!-- rl8-old-names:begin -->", "<!-- rl8-old-names:end -->"
 TABLES = ("scripts/dev/english_contracts.toml", "scripts/dev/english_names.toml")
 # Line marker (§13.1 item 3): only in the RL12 tests, only on lines whose old names all come from D129/D133.
@@ -88,12 +88,10 @@ def old_name_findings(root, files):
             found += [f"{rel}: {_old(v)}" for v in values if _old(v)]
             continue
         text = data.decode("utf-8", errors="replace")
-        begin, heading, held = None, "", []  # held: findings inside an open range, kept if it never ends
+        begin, held = None, []  # held: findings inside an open range, kept if it never ends
         for number, line in enumerate(text.splitlines(), 1):
-            if line.startswith("## "):
-                heading = line
             if BEGIN in line or END in line:
-                misplaced = rel not in MARKED or (rel == "README.md" and heading != "## Umstieg auf UPB Sync")
+                misplaced = rel not in MARKED
                 if misplaced or (BEGIN in line) == (begin is not None):  # nested begin or end without begin
                     found.append(f"{rel}:{number}: marker")
                 elif BEGIN in line:
@@ -141,7 +139,8 @@ def test_old_name_and_misplaced_marker_are_reported(tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
     assert old_name_findings(tmp_path, sorted(files)) == [
-        "README.md:2: marker", "README.md:3: marker", "docs/spec.md:4: ['panda_data']", "notes.md:1: marker",
+        "README.md:2: marker", "README.md:3: marker", "README.md:5: marker", "README.md:6: ['panda_logs']",
+        "README.md:7: marker", "docs/spec.md:4: ['panda_data']", "notes.md:1: marker",
         "notes.md:2: marker", "scripts/dev/english_names.toml: ['panda_sync']",
         "services/sync/src/cli.py:1: rl8: old-env-name", "services/sync/src/cli.py:2: rl8: old-mount-path",
         "services/sync/tests/test_cli.py:2: rl8: old-env-name", "src/a.py:1: ['panda_sync']"]

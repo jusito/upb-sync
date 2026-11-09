@@ -500,7 +500,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   `state/` ist ein I/O-Fehler mit Abstand (`storage_write_error`, `comparison=state_full`), kein Kodierfehler; abweichend
   von D63 zählt er nicht zu den drei Fehlschlägen und verwirft nie (D159). Befund: Während des Kopierens
   liegt die verborgene Datei `.tmp-<8 hex>` sichtbar in `data/`; das gilt für jede Datei, die der Sync oder der
-  Kodierdienst nach `data/` schreibt. Das README empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
+  Kodierdienst nach `data/` schreibt. Das Betriebshandbuch `docs/operations.md` empfiehlt deshalb im Syncthing-Ordner die `.stignore`-Zeile
   `(?d).tmp-*` (mit dem Gerätesync legt `syncthing-init` sie beim ersten Einrichten an, §5.7, D393); Reste `.tmp-<8 hex>` eines abgebrochenen Schreibens (Kill, Stromausfall) löscht der Sync zu Beginn
   jedes Laufs unter der Ablagesperre, nur an Pfaden, die das Journal `state/temp-journal/` vor dem Anlegen eingetragen
   hat, und nur reguläre Dateien (kein Ordner, kein Symlink); eine Datei ohne Eintrag bleibt (D159 (3), (7)).
@@ -895,7 +895,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   `syncthing` liegt unter `/var/syncthing`, dem dokumentierten `HOME` und `VOLUME` des Images. Es enthält Schlüssel,
   `config.xml` mit API-Schlüssel und bcrypt-Hash des GUI-Passworts sowie die Datenbank. Ausnahme zu „Containerpfade
   nur unter `/srv/upb-sync/`“ (§6.1). Gehört es einem anderen Nutzer (`SYNC_UID` geändert), scheitert `syncthing`.
-  Keine rekursive Rechteänderung (README).
+  Keine rekursive Rechteänderung (`docs/operations.md`).
 - **Freigabe nur nach Abgleich (D395):** Jeder Start von `syncthing` läuft durch `start_syncthing.sh`, und nichts wird
   gesendet, bevor die Konfiguration vollständig abgeglichen und die Ignorierregeln geprüft sind:
   1. Prüfen: `data/.stignore` wirksam (unten, sonst Exit 4).
@@ -936,9 +936,9 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   erste Zeile, `#include` oder Negation davor), blockiert die Freigabe: Exit 4 mit der festen Zeile
   `[syncthing] ERROR .stignore: first rule must be (?d).tmp-*`, der Ordner bleibt pausiert. Weitere eigene Zeilen
   nach dieser bleiben erlaubt. Ändert der Operator die Datei während des Betriebs im Hostverzeichnis, wirkt das in
-  Syncthing sofort, geprüft wird erst beim nächsten Start (README: danach neu starten; Restrisiko R3 im Plan). Fehlt
+  Syncthing sofort, geprüft wird erst beim nächsten Start (`docs/operations.md`: danach neu starten; Restrisiko R3 im Plan). Fehlt
   der Marker später (etwa ein neues, leeres `data`-Volume), stoppt Syncthing den Ordner mit „folder marker missing“
-  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an, als Dienstnutzer (README, D421).
+  und sendet keine Löschungen. Der Operator legt ihn dann nach Prüfung von Hand an, als Dienstnutzer (`docs/operations.md`, D421).
   `(?d).tmp-*` deckt alle
   internen Namen in `data/` ab: `.tmp-<8 hex>` (D159) und `.tmp-move-…` (D217). Für den Sync sind beide Dateien
   fremd: Er liest, ändert und löscht sie nicht (D281).
@@ -953,7 +953,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   endet auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in
   der Liste, endet der Start mit Exit 4 vor jeder Änderung. Leer heißt: Gerätesync aus (oben, D426); Konfiguration und
   Geräte im Volume bleiben unverändert, aber keine Instanz läuft (Leerlauf).
-- **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
+- **Auf den Geräten (`docs/operations.md`, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
   Zeile aus (`docker compose logs syncthing`), und `docker compose exec syncthing syncthing device-id` zeigt sie
   ebenfalls. Danach nimmt er die Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung
   („Papierkorb“). Alternativ übernimmt „Auto Accept“ für das Server-Gerät die Freigabe; dann sollte der Standardtyp
@@ -989,7 +989,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   oben). Ein Fehler stoppt das ganze Projekt wie jeder andere. Die Vorlage nennt `# SYNCTHING_DEVICES=`
   auskommentiert mit leerem Standard (D426: kein `COMPOSE_PROFILES`).
 
-- **Vorhandene Syncthing-Instanz statt des Dienstes:** README-Absatz. `data/` per Override als Hostverzeichnis
+- **Vorhandene Syncthing-Instanz statt des Dienstes:** Absatz in `docs/operations.md`. `data/` per Override als Hostverzeichnis
   einbinden (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen,
   `.stfolder` und `.stignore` selbst anlegen. Der Dienst bleibt dann aus.
 - **Abnahme (D399):** zwei Syncthing-Instanzen im Wegwerfklon (Plan §8), ohne globale Discovery, Relays und Netz
@@ -1014,7 +1014,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   Zeilennamen scheitern mit Exit 4 wie jeder ungültige Aufruf. Die alten Namen stehen nur im Plan (§3,
   §4.2) und in `decisions.md`. Alte Logs bleiben unverändert und werden vom F-Bericht nicht ausgewertet;
   ein Dienststand mit alten Fehlercodes wird neu angelegt (D78). Der Umstieg des Operators (`.env`, eigenes
-  Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; das README verweist darauf.
+  Override, Aufrufe, Reihenfolge beim Start) steht im Plan §5; `docs/operations.md` verweist darauf.
 <!-- rl8-old-names:end -->
 - Standardstart (D57, D59): `template.env` mit dem Editor als lokale ignorierte `.env` kopieren,
   dort konfigurieren, dann `docker compose up -d`. Voraussetzungen sind Docker mit Compose
@@ -1159,7 +1159,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     `--entrypoint upb-sync-start` bleiben außerhalb des Zeitplanerstands. Die Schranke der Fehlversuche (höchstens 7
     bis zum Halt, höchstens 3 je 24 h) gilt nur für Läufe ohne `--force`, ohne Zurücksetzen des Stands und mit
     bestätigten Ergebnissen; `--force` ist eine bewusste Ausnahme des Operators und kann zusätzliche Fehlversuche
-    verursachen (README und Hilfetext sagen das).
+    verursachen (`docs/operations.md` und Hilfetext sagen das).
   - **Exit-Codes von `upb-sync-scheduler`:** `0` nach Signal oder `--resume`; `1` interner Fehler, auch ein
     Zeitplanerstand, der sich nicht schreiben lässt (dann startet kein Lauf); `4` nicht startbar (ungültiger Aufruf
     oder Ausdruck, Verzeichnisse, `scheduler_busy`, `scheduler_state_invalid`, beim Handlauf `login_blocked`); `5`
@@ -1445,7 +1445,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   verloren; der Nutzer hat das Löschen ohne Prüfung und Kopie gewählt (D130, akzeptiertes Risiko, D13 und D40
   gelten für diesen Löschschritt nicht). Reihenfolge (alten Stand mit `docker compose down` stoppen, `.env` nach
   D129, Override-Ziele nach D131, `docker compose up -d`) und der Aufräumbefehl `docker volume rm panda_data
-  panda_logs panda_state panda_submissions`, den nur der Nutzer ausführt, stehen im Plan §10 und im README.
+  panda_logs panda_state panda_submissions`, den nur der Nutzer ausführt, stehen im Plan §10; `docs/operations.md` verweist darauf.
 - **Ersetzte Aussagen** (die Umsetzung passt sie an, Plan §11): §6 Kodierdienst „aus demselben Image“,
   §6 Kalender „eigener Dienst `calendar-sync` aus demselben Image“ (wird eigenes Image, Plan §12.2) und
   `validate-env` „aus demselben Image“ (wird das Util-Image); §6 `compose.bind.yaml` und `COMPOSE_FILE`-Opt-in;
