@@ -7,9 +7,9 @@ from helpers.paths import ROOT
 TOP_LEVEL = {"README.md", "AGENTS.md", "CLAUDE.md", ".gitignore", ".githooks", ".claude", ".python-version",
              "pyproject.toml", "uv.lock", "compose.yaml", "template.env", ".dockerignore", "docs", "packages",
              "services", "scripts", "tests"}
-SERVICES = ("sync", "encode-videos", "util", "calendar-sync", "syncthing")
-# DS5 (plan device-sync §3.1; D391, like D132): the one service folder without a uv member.
-WITHOUT_MEMBER = ("syncthing",)
+SERVICES = ("sync", "encode-videos", "util", "calendar-sync", "syncthing", "vpn")
+# DS5 (plan device-sync §3.1; D391, like D132), VPN5 (plan vpn §3.2; D433): service folders without a uv member.
+WITHOUT_MEMBER = ("syncthing", "vpn")
 
 
 def tracked():
@@ -28,7 +28,11 @@ def test_every_service_folder_has_image_ignore_file_and_compose_file():
         for name in ("Dockerfile", "Dockerfile.dockerignore", "compose.yaml"):
             assert f"services/{service}/{name}" in files, (service, name)
         assert (f"services/{service}/pyproject.toml" in files) == (service not in WITHOUT_MEMBER), service
-    assert not any(path.startswith(("services/syncthing/src/", "services/syncthing/tests/")) for path in files)
+    for service in WITHOUT_MEMBER:
+        assert not any(path.startswith((f"services/{service}/src/", f"services/{service}/tests/")) for path in files)
+    # VPN5 (plan vpn §3.2): image, Compose file, scripts and configuration
+    assert {path.split("/")[2] for path in files if path.startswith("services/vpn/")} == {
+        "Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "config", "scripts"}
 
 
 # Plan repo-layout §9, §13 (RL8): names with the project meaning are gone, apart from the exceptions of §13.1.

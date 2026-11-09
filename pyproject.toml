@@ -1,8 +1,9 @@
 # uv workspace root (virtual, D122): one lockfile for the core package and one member per service.
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]
-# services/syncthing is a service without a uv member (plan device-sync §3.1, D391).
-exclude = ["services/syncthing"]
+# services/syncthing and services/vpn are services without a uv member (plan device-sync §3.1, D391;
+# plan vpn §3.2, D433).
+exclude = ["services/syncthing", "services/vpn"]
 
 [dependency-groups]
 dev = [

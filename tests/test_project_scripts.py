@@ -35,9 +35,9 @@ def test_root_is_a_virtual_workspace_over_packages_and_services():
 
 def test_every_member_directory_has_a_pyproject():
     assert len(member_directories(ROOT)) == 5
-    # DS5 (plan device-sync §3.1; D391): the one service folder without a uv member
+    # DS5 (plan device-sync §3.1; D391), VPN5 (plan vpn §3.2; D433): the service folders without a uv member
     workspace = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["workspace"]
-    assert workspace["exclude"] == ["services/syncthing"]
+    assert workspace["exclude"] == ["services/syncthing", "services/vpn"]
     assert members_without_pyproject(ROOT) == []
 
 

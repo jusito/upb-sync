@@ -1,0 +1,7 @@
+# Buildkontext ist der Repository-Root (D127): nur die Skripte und die Konfiguration dieses Dienstes (D433).
+*
+!services/vpn/scripts/
+!services/vpn/config/
+# Operator-Eingaben und Sicherungen auch unter erlaubten Verzeichnissen ausschließen.
+**/*.env*
+**/.env*

@@ -13,7 +13,7 @@ from upb_sync_core import env_checks
 
 COMPOSE_FILES = ("compose.yaml", "services/util/compose.yaml", "services/sync/compose.yaml",
                  "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml",
-                 "services/syncthing/compose.yaml")
+                 "services/syncthing/compose.yaml", "services/vpn/compose.yaml")
 _EXPRESSION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}")
 _ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 _COMMENTED = re.compile(r"# ([A-Z][A-Z0-9_]*)=(.*)")

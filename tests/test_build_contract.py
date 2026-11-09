@@ -136,3 +136,31 @@ def test_syncthing_image_is_the_pinned_official_image_with_scripts_ds5():
 def test_syncthing_dockerignore_admits_only_scripts_and_template_ds5():
     assert _ignore(ROOT / "services/syncthing/Dockerfile.dockerignore") == [
         "*", "!services/syncthing/scripts/", "!services/syncthing/config/", "**/*.env*", "**/.env*"]
+
+
+# VPN5 (plan vpn §3.2; D433): the VPN image, Alpine with pinned digest and package versions, two scripts, one file.
+
+def test_vpn_image_is_pinned_alpine_with_scripts_and_configuration_vpn5():
+    dockerfile = _dockerfile("vpn")
+    instructions = _instructions(dockerfile)
+    assert re.fullmatch(r"FROM alpine:3\.22@sha256:[0-9a-f]{64} AS runtime", instructions[0])
+    assert [line.split()[0] for line in instructions] == ["FROM", "RUN", "COPY", "COPY", "HEALTHCHECK", "ENTRYPOINT",
+                                                         "CMD"]
+    (run,) = [line for line in instructions if line.startswith("RUN")]
+    packages = re.findall(r"(\S+)=(\S+?);?(?=\s|$)", run.split("apk add --no-cache", 1)[1])
+    assert run.startswith("RUN set -eux;") and [name for name, _ in packages] == ["openvpn", "iproute2", "openssl"]
+    assert all(re.fullmatch(r"\d+(\.\d+)+-r\d+", version) for _, version in packages)
+    copies = [line.split() for line in instructions if line.startswith("COPY")]
+    assert copies[0] == ["COPY", "--chmod=0755", "services/vpn/scripts/start_vpn.sh",
+                         "services/vpn/scripts/report_vpn_state.sh", "/usr/local/bin/"]
+    assert copies[1] == ["COPY", "services/vpn/config/upb-vpn.ovpn", "/etc/openvpn/upb-vpn.ovpn"]
+    assert "# style-except: runtime_command" in dockerfile
+    assert instructions[-3] == ('HEALTHCHECK --interval=60s --timeout=5s --start-period=120s --retries=3 '
+                                'CMD ["test", "-e", "/run/vpn/connected"]')
+    assert instructions[-2:] == ['ENTRYPOINT ["start_vpn.sh"]', "CMD []"]
+    assert "USER" not in [line.split()[0] for line in instructions]  # root with NET_ADMIN only (D433)
+
+
+def test_vpn_dockerignore_admits_only_scripts_and_configuration_vpn5():
+    assert _ignore(ROOT / "services/vpn/Dockerfile.dockerignore") == [
+        "*", "!services/vpn/scripts/", "!services/vpn/config/", "**/*.env*", "**/.env*"]

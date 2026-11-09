@@ -473,3 +473,69 @@ def test_vpn_values_only_for_validate_env_in_the_project_vpn4():
     for name,service in c['services'].items():
         if name!='validate-env':
             assert not any(v.startswith('VPN_') for v in service.get('environment') or {}), name
+
+
+# VPN4 (plan vpn §3.3; D431–D434, D440): the extra file services/vpn/compose.yaml, switched on with COMPOSE_FILE.
+
+VPN_FILE='services/vpn/compose.yaml'
+VPN_ENV={'VPN_CERTIFICATE':'${VPN_CERTIFICATE:-}','VPN_CERTIFICATE_PASSWORD':'${VPN_CERTIFICATE_PASSWORD:-}'}
+
+
+def _all_compose_files():
+    return [ROOT/'compose.yaml',*sorted((ROOT/'services').glob('*/compose.yaml')),ROOT/OVERRIDE]
+
+
+def test_vpn_file_is_not_included_by_the_root_vpn4():
+    assert VPN_FILE not in _load('compose.yaml')['include']
+    assert 'vpn' not in _project()['services']
+    c=_load(VPN_FILE)
+    assert c['name']=='upb-sync' and set(c['services'])=={'vpn','sync'}
+    assert not {'include','volumes','networks','secrets','configs'}&c.keys()
+
+
+def test_vpn_file_only_moves_sync_into_the_namespace_of_vpn_vpn4():
+    sync=_load(VPN_FILE)['services']['sync']
+    assert sync=={'network_mode':'service:vpn',
+                  'depends_on':{'vpn':{'condition':'service_started','restart':True}}}
+
+
+def test_vpn_service_least_privilege_vpn4():
+    vpn=_load(VPN_FILE)['services']['vpn']
+    assert vpn['build']=={'context':'.','dockerfile':'services/vpn/Dockerfile','target':'runtime'}
+    assert vpn['image']=='upb-sync-vpn:local' and vpn['pull_policy']=='build'
+    assert vpn['init'] is True and vpn['restart']=='unless-stopped' and vpn['read_only'] is True
+    assert vpn['cap_drop']==['ALL'] and vpn['cap_add']==['NET_ADMIN']
+    assert vpn['devices']==['/dev/net/tun:/dev/net/tun']
+    assert vpn['security_opt']==['no-new-privileges:true']
+    assert vpn['tmpfs']==['/run/vpn:mode=0700']
+    assert vpn['entrypoint']==['start_vpn.sh']
+    assert vpn['command']==['--first-pause','900','--max-pause','21600','--give-up-after','259200',
+                            'videos.uni-paderborn.de']
+    assert vpn['depends_on']=={'validate-env':{'condition':'service_completed_successfully'}}
+    assert vpn['environment']==VPN_ENV
+    assert not {'ports','volumes','secrets','configs','env_file','privileged','network_mode','networks','user',
+                'extra_hosts','dns','sysctls','healthcheck'}&vpn.keys()
+
+
+def test_vpn_values_only_in_vpn_and_validate_env_vpn4():
+    for path in _all_compose_files():
+        for name,service in ((yaml.safe_load(path.read_text()) or {}).get('services') or {}).items():
+            env=set(service.get('environment') or {})
+            if (path.relative_to(ROOT).as_posix(),name) in ((VPN_FILE,'vpn'),('services/util/compose.yaml','validate-env')):
+                assert {'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD'}<=env, (path,name)
+            else:
+                assert not any(v.startswith('VPN_') for v in env), (path,name)
+            if name=='vpn':
+                assert not any(v.startswith(('IMT_','DAV_','SYNC','SYNCTHING_')) for v in env), (path,name)
+
+
+def test_no_other_service_in_the_namespace_of_vpn_vpn4():
+    for path in _all_compose_files():
+        for name,service in ((yaml.safe_load(path.read_text()) or {}).get('services') or {}).items():
+            if service.get('network_mode','').startswith(('service:','container:')):
+                assert (path.relative_to(ROOT).as_posix(),name,service['network_mode'])==(VPN_FILE,'sync','service:vpn')
+
+
+def test_vpn_file_names_how_to_switch_it_on_vpn4():
+    head=(ROOT/VPN_FILE).read_text().splitlines()[:4]
+    assert any('COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml' in entry for entry in head)
