@@ -1,6 +1,6 @@
 # Spec: Uni-Stand lokal spiegeln
 
-Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07; Delta Kalender-Feinschliff (D340–D351, [Plan](plans/calendar-tweaks.md)): Entwurf 2026-11-08, Freigabe nach D71, D340–D345 vom Nutzer entschieden 2026-11-08, D346–D351 provisorisch (Antworten zu F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08); Delta Gerätesync (D390–D400, [Plan](plans/device-sync.md)): Entwurf 2026-11-08, Freigabe nach D71, D390, D399 (Anforderung) und D400 (GUI-Passwort je Start) vom Nutzer entschieden 2026-11-08, D391–D398 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
+Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Betriebsdelta D57 umgesetzt, unabhängige Codeabnahme ausstehend; Delta Medien-zweistufig (D58–D63, [Plan](plans/Medien-zweistufig.md)): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde); Delta Betrieb und Diagnose (D64–D67, D72–D74, [Plan](plans/ops-diagnostics.md)): Entwurf 2026-11-03, Freigabe nach D71; Delta Lesbarkeit der Ablage (D69, D81–D93, [Plan](plans/readability.md)): Entwurf 2026-11-04, Freigabe nach D71; Delta Kalender-Sync (D96–D117, [Plan](plans/calendar-sync.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D111); Delta Aufbau und Name UPB Sync (D120–D134, [Plan](plans/repo-layout.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-04 (D134); Delta Test-Reviews und eigene Abgaben (D140–D145, [Plan](plans/quiz-submissions.md)): Entwurf 2026-11-04, Freigabe nach D71, Intent-Nachtrag vom Nutzer freigegeben 2026-11-05 (D153); Delta Nutzerentscheidungen 2026-11-05 (D153–D159, [Plan](plans/user-decisions.md); ersetzt D142, zieht D145 zurück, ersetzt den Medienteil von D143, entfernt Dry-run und memfd): Entwurf 2026-11-05, Freigabe nach D71, Root-Annahme D154 (5) provisorisch, die Annahmen in D155, D156, D158, D159 und D160 vom Nutzer bestätigt (2026-11-06); Delta Betreiberkonfiguration (D170–D176, [Plan](plans/operator-config.md)): Entwurf 2026-11-05, Freigabe nach D71, D170–D172, D174 und D175 vom Nutzer entschieden 2026-11-06 (D210–D215), Intent-Nachtrag vom Nutzer freigegeben 2026-11-06 (D215); Nachtrag Betreiberkonfiguration 2026-11-06 (D210–D217, [Plan](plans/operator-config-addendum-spec.md)): Entwurf 2026-11-06, Freigabe nach D71, Root-Annahmen in D213 (Wegfall der Semesterüberschreibung), D216 und D217 provisorisch; umgesetzt im Paket operator-config (Abschluss im [Plan](plans/operator-config.md)), Codereview ausstehend; Delta Moodle-Abdeckung (D230–D245, [Plan](plans/moodle-coverage.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen D230–D233, Root-Annahmen in D230–D232 (Ausformung) und D234–D245 provisorisch; Delta Zeitplan und Dauerbetrieb des Syncs (D190–D195, [Plan](plans/scheduler.md)): Entwurf 2026-11-06, Freigabe nach D71, Nutzerentscheidungen 2026-11-07 (Standard täglich, Halt nach 72 h, Form, PAUL zählt mit, Sperre 12 h), übrige Root-Annahmen in D190–D195 provisorisch; umgesetzt im Paket scheduler (Abschluss im [Plan](plans/scheduler.md)), Codereview ausstehend; Delta Löschsteuerung AP G (D280–D293, [Plan](plans/deletion.md)): Entwurf 2026-11-07, Freigabe nach D71, Ausformung von D172 und D212 sowie Root-Annahmen in D280–D293 provisorisch, D281 (fremde Dateien bleiben) und D293 (Kalender-Bestätigung je Bestand, Folgepaket) provisorisch, empfohlen, Nutzer nachträglich gefragt 2026-11-07; Delta Kalender-Feinschliff (D340–D351, [Plan](plans/calendar-tweaks.md)): Entwurf 2026-11-08, Freigabe nach D71, D340–D345 vom Nutzer entschieden 2026-11-08, D346–D351 provisorisch (Antworten zu F-CT1–F-CT3 provisorisch, empfohlen, Nutzer gefragt 2026-11-08); Delta Gerätesync (D390–D400, [Plan](plans/device-sync.md)): Entwurf 2026-11-08, Freigabe nach D71, D390, D399 (Anforderung) und D400 (GUI-Passwort je Start) vom Nutzer entschieden 2026-11-08, D391–D398 provisorisch; Delta Optionales Uni-VPN für ViMP (D430–D440, [Plan](plans/vpn.md)): Entwurf 2026-11-08, Freigabe nach D71, D430, D431, D434 und D438 vom Nutzer entschieden 2026-11-08 (D431, D434, D438 als Antwort auf F-VPN1–F-VPN3), D432, D433, D435–D437, D439 und D440 provisorisch · Grundlage: [intent.md](intent.md), [decisions.md](decisions.md) D1–D47 · Sicherheitsvertrag:
 diese Spec und [request-policy.md](request-policy.md) · Details, Tests, Risiken:
 [plans/notes-from-spec.md](plans/notes-from-spec.md) · **[V]** = Vermutung, Klärung in §9.
 
@@ -17,6 +17,8 @@ Terminbestände der Ablage und gleicht einen Kalender auf dem DAV-Server des Nut
 das einzige Teil, das außerhalb der Ablage schreibt, und nur dorthin.
 Optional (Compose-Profil `device-sync`, Nachtrag 2026-11-08, D390–D400) sendet ein eigener Syncthing-Dienst `data/`
 an die Geräte des Nutzers, nur lesend (§5.7).
+Optional (Zusatzdatei `services/vpn/compose.yaml` über `COMPOSE_FILE`, Nachtrag 2026-11-08, D430–D440) erreicht der
+Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt (§6.2).
 
 | Quelle | Inhalt | Takt |
 |---|---|---|
@@ -52,12 +54,14 @@ an die Geräte des Nutzers, nur lesend (§5.7).
    ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht. Sync und Kalenderdienst haben
    disjunkte Regelsätze (request-policy.md §2.7, D108): Der Kalenderdienst sendet nur K1–K5 an den
    konfigurierten DAV-Host, nie an PANDA, PAUL, ViMP, Uni-Web oder YouTube; der Sync sendet nie an den DAV-Host.
+   Mit dem optionalen VPN (§6.2, D437) ändern sich die Regelsätze nicht; bei stehendem Tunnel laufen Verbindungen zu den bekannten ViMP-IPv4-Zieladressen durch ihn, sonst direkt (D440). Der Dienst `vpn`
+   sendet keine HTTP-Requests und spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194).
 3. **Secrets** erscheinen nie in Logs, `state/`, Ablage, versionierten Dateien, Fehlermeldungen,
    Dateinamen oder Anwendungskonsolenausgabe, auch nicht kodiert (§7.1). Einzige lokale
    Eingabeausnahme ist die vom Operator gepflegte ignorierte `.env` (§6, D57; Weg in die Container ab D112/D114). Secrets sind: Passwörter, Cookies,
    `sesskey`, `logintoken`, OIDC-Werte, `__RequestVerificationToken`, Export-`authtoken`,
    ViMP-Schlüssel und -Tokens, PAUL-Session-Nummer, `filetransfer.exe`-Links, `DAV_PASSWORD` und der daraus
-   gebildete Basic-Wert, ab dem Gerätesync das GUI-Passwort und der API-Schlüssel von Syncthing (D396, D400) (D102; `DAV_SERVER` und `DAV_USER` sind keine Secrets). Ab D114 stehen IMT- und
+   gebildete Basic-Wert, ab dem Gerätesync das GUI-Passwort und der API-Schlüssel von Syncthing (D396, D400), ab dem optionalen VPN `VPN_CERTIFICATE` und `VPN_CERTIFICATE_PASSWORD` (D434) (D102; `DAV_SERVER` und `DAV_USER` sind keine Secrets). Ab D114 stehen IMT- und
    DAV-Zugangsdaten als Umgebungsvariablen im jeweiligen Container und sind damit für Docker-Berechtigte über
    `docker inspect` und `/proc/<pid>/environ` sichtbar; das hat der Nutzer akzeptiert. Die Anwendung loggt und
    schreibt keine Werte aus der Umgebung.
@@ -1414,6 +1418,110 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   um `old_mount_path` in §6.
 <!-- rl8-old-names:end -->
 
+### 6.2 Optionales Uni-VPN für ViMP (Nachtrag 2026-11-08, D430–D440; Plan [vpn](plans/vpn.md))
+
+Anlass: ViMP (`videos.uni-paderborn.de`) ist derzeit nur aus dem Uni-Netz erreichbar; der Server bekommt auf TCP 443
+„Connection refused“, PANDA geht (D430). Nutzer (2026-11-08): „… wir sollten sie nur optional einbauen (extra
+compose.yml die ich in die .env mit reinpacke) …“; Wortlaut bei D430. Gilt ab der Umsetzung des Plans vpn. Ohne
+Zusatzdatei gilt alles Übrige dieser Spec unverändert.
+
+- **Zweck und Umfang (D431, D440; nur ViMP vom Nutzer entschieden 2026-11-08, F-VPN3):** Ein Dienst `vpn` hält eine OpenVPN-Verbindung zum Uni-VPN. Steht der Tunnel,
+  laufen Verbindungen zu den bekannten IPv4-Adressen von `videos.uni-paderborn.de` durch ihn. PANDA, PAUL, Uni-Web
+  und YouTube gehen weiter direkt. Tunnelrouten gibt es nur für die aufgelösten ViMP-Zieladressen; ein anderer Name,
+  der auf dieselbe Adresse auflöst, ginge ebenfalls durch den Tunnel (Routing kennt nur Adressen, D437). Steht er nicht, oder ist eine Adresse
+  noch nicht bekannt, geht auch ViMP direkt wie ohne VPN. Der Sync teilt dafür den Netz-Namespace von `vpn` (`network_mode: service:vpn`). Am Sync ändert
+  sich kein Code: Request-Policy, Client, TLS und DNS bleiben gleich.
+- **Kein anderer Dienst im Tunnel (D431):** Nur `sync` hängt an `vpn`, auch für `docker compose exec sync …` und
+  `docker compose run sync …`, etwa den Live-Check. `encode-videos`, `validate-env` und `initialize-storage` bleiben
+  ohne Netz. `calendar-sync` und die Syncthing-Dienste behalten ihr eigenes Netz.
+- **Ein- und ausschalten (D432):** Die Zusatzdatei `services/vpn/compose.yaml` steht nicht im `include:` der
+  Root-`compose.yaml`. Eingeschaltet wird sie mit `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` in der
+  `.env`. Mit `compose.override.yaml` lautet die Zeile
+  `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`, weil Compose das Override bei
+  gesetztem `COMPOSE_FILE` nicht mehr selbst lädt. Die Datei definiert `vpn` und ergänzt am Dienst `sync` nur
+  `network_mode: service:vpn` und `depends_on: {vpn: {condition: service_started, restart: true}}`. Der Sync
+  startet also auch ohne stehenden Tunnel. Allein ist sie nicht nutzbar (Ausnahme zu §6.1 „Eine Dienstdatei
+  allein“); ihre Pfade gelten relativ zum Repository-Root. Ausschalten: Zeile entfernen, dann `docker compose up -d
+  --remove-orphans`. Die Vorlage nennt `# COMPOSE_FILE=` auskommentiert mit leerem Standard.
+- **Image und Rechte (D433):** `upb-sync-vpn:local` aus `services/vpn/Dockerfile`. Basis ist `alpine:3.22` mit
+  Digest; dazu kommen `openvpn`, `iproute2` und `openssl` mit festen Versionen, zwei POSIX-sh-Skripte
+  (`start_vpn.sh`, `report_vpn_state.sh`) und `config/upb-vpn.ovpn`. Es gibt kein uv-Member (Ausnahme zu §6.1 wie
+  Syncthing). Der Dienst läuft so:
+  - als root im Container, aber mit `cap_drop: [ALL]` und genau `cap_add: [NET_ADMIN]`;
+  - mit `devices: [/dev/net/tun]`, `read_only: true`, `no-new-privileges`, `init: true` und
+    `restart: unless-stopped`;
+  - mit `tmpfs` nur unter `/run/vpn` (0700), ohne Volumes, Ports oder Socket.
+
+  Ohne `/dev/net/tun` auf dem Host scheitert sein Start mit einer Docker-Meldung.
+- **Konfiguration (D431, D437):** `config/upb-vpn.ovpn` ist die Universitätsdatei „Config Version 4.2“ vom
+  2025-12-03 (Server `vpn.uni-paderborn.de`, UDP 1194, eingebettete CA). Sie weicht nur in diesen Punkten ab, und ein
+  Test prüft genau diese Liste:
+  - ohne `redirect-gateway` und ohne die Zeile `pkcs12`;
+  - dazu `route-nopull`, `connect-retry 60 600`, `connect-retry-max 3` und `verb 1`.
+
+  Die Hostrouten übergibt `start_vpn.sh` je aufgelöster Adresse als `--route <ip> 255.255.255.255 vpn_gateway`.
+  Vom Server gesendete Routen und DNS-Server gelten nicht. `/etc/resolv.conf` bleibt Dockers Resolver, sodass Sync
+  und `vpn` dieselben Adressen sehen.
+- **Zugangsdaten (D434):** Das Uni-VPN nutzt das Netzwerkzertifikat aus dem Serviceportal (PKCS#12) und dessen
+  Importpasswort, nicht `IMT_USER`/`IMT_PASS`. In der `.env` stehen dafür `VPN_CERTIFICATE` (die `.p12` als Base64 in
+  einer Zeile) und `VPN_CERTIFICATE_PASSWORD` (Doublequote-Syntax wie `IMT_PASS`).
+  - Nur `vpn` und `validate-env` erhalten diese Werte, einzeln über `environment:`. `vpn` erhält keine
+    IMT-Zugangsdaten, und der Sync erhält keinen VPN-Wert.
+  - `start_vpn.sh` schreibt beide Werte nur mit Shell-Builtins nach `/run/vpn/certificate.p12` und
+    `/run/vpn/certificate-password` (0600). Danach entfernt es sie aus seiner Umgebung. An `openssl` und `openvpn`
+    gibt es sie nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
+  - Grenze wie D114: Werte aus `environment:` bleiben in `docker inspect` von `vpn` und `validate-env` sichtbar. Das
+    `unset` hält sie nur aus der Umgebung von `openssl`, `openvpn` und den Hooks.
+  - Das erweitert die Ausnahme D57 um genau diese zwei Werte; vom Nutzer so entschieden (2026-11-08, „VPN, ja sollte erst mal passen.“, F-VPN1).
+    AGENTS.md wird in der Umsetzung entsprechend ergänzt (Wortlaut im Plan vpn §12).
+- **Prüfung der `.env` (D434, D116):** `validate-env` prüft immer beide Werte. Sind beide leer, ist das gültig (VPN
+  nicht eingerichtet). Ist nur einer gesetzt, ist das ein Fehler.
+  - `VPN_CERTIFICATE` muss Standard-Base64 ohne Leerraum sein. Dekodiert umfasst es 1 bis 65 536 Bytes und beginnt
+    mit `0x30` (DER-Folge).
+  - `VPN_CERTIFICATE_PASSWORD` folgt der Regel von `IMT_PASS`.
+  - Meldungen nennen nur den Namen. Sind beide leer, obwohl die Zusatzdatei aktiv ist, hält `vpn` mit
+    `credentials_missing`.
+- **Verbindung und Fehlerbild (D435, D440):**
+  - **Routen:** Je Runde löst `start_vpn.sh` die IPv4-Adressen von `videos.uni-paderborn.de` neu auf und übergibt
+    sie OpenVPN als Hostrouten (bestmöglich, keine Garantie). Durch den Tunnel geht ViMP nur über IPv4; ein
+    IPv6-Weg (AAAA) ginge direkt.
+  - **Ohne Tunnel direkt (D440):** Steht der Tunnel nicht, etwa beim Start, nach einem Abbruch oder im Halt, oder
+    hat ViMP eine noch unbekannte Adresse, geht der Sync direkt wie ohne VPN. Es gibt keine Sperre des Direktwegs
+    und kein Versprechen dazu. ViMP-Inhalte sind öffentlich. Solange die Uni den Direktweg abweist, zeigt sich das
+    wie heute als `connect_error` bzw. D373 (`host_unreachable`), und alle übrigen Quellen laufen weiter. Ist die
+    Sperre aufgehoben, ist der Direktweg der gewünschte.
+  - **Lebensdauer:** Der Dienst endet nur auf SIGTERM oder SIGINT, nie wegen eines VPN-Fehlers, weil der Sync mit
+    ihm sein Netz verlöre. Der Healthcheck ist nur bei stehendem Tunnel gesund (`docker compose ps`).
+  - **Runden:** Eine Runde ist ein OpenVPN-Prozess mit begrenzten eigenen Wiederholungen (`connect-retry-max 3`,
+    auch nach einem Abbruch). Endet sie ohne Aufbau, wartet der Dienst 15 min. Jede weitere Pause ist doppelt so
+    lang, höchstens 6 h. Ein Aufbau setzt das zurück.
+  - **Frist und Halt:** Der Anker ist der Start bzw. ein HUP, danach jeder tatsächliche Tunnelverlust. Den Zeitpunkt
+    schreibt der Hook `report_vpn_state.sh down`. Steht der Tunnel 72 h lang nicht, hält der Dienst
+    (`vpn_halted reason=no_connection`). Der Überwacher prüft das alle 10 s, in Runden wie in Pausen; einen noch
+    intern wiederholenden `openvpn` beendet er.
+  - **Wiederaufnahme:** `docker compose kill -s HUP vpn` beendet eine Pause oder einen Halt sofort. Die Werte stehen
+    sichtbar in `command:` (`--first-pause 900 --max-pause 21600 --give-up-after 259200 videos.uni-paderborn.de`).
+  - **Vorprüfung ohne Netz:** Eine `.p12`, die sich nicht öffnen lässt, ein abgelaufenes Zertifikat und fehlende
+    Werte führen zum sofortigen Halt (`certificate_invalid`, `certificate_expired`, `credentials_missing`), ohne
+    Paket an den VPN-Server.
+  - **IMT-Sperre:** Das VPN nutzt das IMT-Passwort nicht. Seine Fehlversuche berühren `login_refused` und die
+    Sperre aus §6 (D194) nicht [V, O29].
+- **Dauerbetrieb (D438):** Der Tunnel steht dauerhaft, damit geplante, nachgeholte und Handläufe ViMP erreichen. Er
+  trägt nur ViMP-Verkehr und Keepalives. Vom Nutzer so entschieden (2026-11-08, F-VPN2). Ob eine Verbindung je
+  Person die VPN-Sitzung auf den Geräten des Nutzers verdrängt, zeigt der Live-Check L-VPN4 (O29).
+- **Logs (D436):** Der Dienst schreibt nur nach stdout/stderr (`docker compose logs vpn`), nicht nach `logs/`
+  (Abweichung von D175 wie D397).
+  - Eigene Zeilen sind fest: `[upb-sync-vpn][INFO|WARN|ERROR] <ereignis>`. Ereignisse sind `vpn_starting`,
+    `vpn_connected routes=<n>`, `vpn_disconnected`, `vpn_round_failed pause=<s>`, `vpn_retry_requested` und
+    `vpn_halted reason=<grund>`. Sie enthalten keine Adressen und keine Werte aus der Umgebung.
+  - OpenVPN läuft mit `verb 1` (nur Fehler).
+- **Netzgrenze (D437):** Der Sync sendet weiterhin nur nach request-policy.md §2.1–§2.6. Neu ist nur der Netzweg von
+  V1–V3. `vpn` sendet keine HTTP-Requests; es spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194). Der
+  VPN-Login ist eine Sitzung ohne persistierende Änderung (AGENTS.md „Daten und Sicherheit“).
+- **Abnahme (D439):** Die Docker-Abnahme läuft im Wegwerfklon gegen einen eigenen OpenVPN-Server als Mock und ein
+  Mock-ViMP, das nur durch den Tunnel erreichbar ist, im internen Testnetz und ohne Uni-Kontakt (Plan §8, E24). Das
+  echte Uni-VPN prüft der Nutzer live (O29).
+
 ## 7. Secrets, Logs und Health
 
 ### 7.1 Secret-Vertrag
@@ -1674,6 +1782,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
 | E22 | Löschen nach Tombstones, Markierung, Aufgabenliste (D310–D316, D319, D321–D324, D326–D328) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 nach ihren Tombstones gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; jedes Entfernen einer ID aus einem Bestand (Löschung, Ersetzung, Umzug, PAUL-Monat) hinterlässt einen Tombstone, ein Neuaufbau keinen und verwirft alte; eine Aufgabe entfällt nur nach dem Tombstone eines Fälligkeitstermins; ohne Tombstone wird keine eigene Ressource gelöscht, auch nicht nach Verlust von `state/`, eines Bestands oder des Dienststands, bei teilweisem Neuaufbau oder dauerhaft fehlender Teilquelle; ein ungültiger Bestand hält nur sich selbst an; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zum Tombstone; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Bestand, Tombstone-Datei und Runde → nie eine Löschung ohne vorheriges Entfernen ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC25) |
 | E23 | Gerätesync (D390–D400) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: ohne Profil kein Syncthing-Container, -Volume oder -Netz (`docker compose create`, nichts gestartet) und die übrige Compose-Konfiguration unverändert; mit Profil Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
+| E24 | Optionales Uni-VPN (D430–D440) | Wegwerfklon mit eigenem OpenVPN-Server als Mock im internen Testnetz: ohne Zusatzdatei unverändertes `docker compose config`; mit ihr nur `sync` im Namespace von `vpn`, Rechte nur `NET_ADMIN` und `/dev/net/tun`; Mock-ViMP nur durch den Tunnel erreichbar, Mock-PANDA direkt; ohne Tunnel ViMP-Route über `eth0` wie ohne VPN, PANDA weiter; Marker und Healthstatus getrennt geprüft; Pausen, Frist ab Tunnelverlust, Halt und HUP; falsches Passwort, abgelaufenes Zertifikat und fehlende Werte halten ohne Paket an den Server; synthetische VPN-Werte in keiner Ausgabe, keinem Argument und keiner Prozessumgebung von `openvpn` (Plan vpn §8) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -1729,3 +1838,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O26 | Antwortet PANDA (Moodle 4.5) auf einen abgewiesenen Login-POST (P2) mit einer Umleitung auf `/login/index.php` ohne `testsession`, und PAUL auf ein abgewiesenes A3 mit Status 200 und erneut dem Anmeldeformular? [V] (D194; Beleg nur Moodle-Quelltext `login/index.php` Z. 286–295, 375–385; die Ursache der Abweisung ist aus der Antwort nicht bestimmbar) | so erkannt (`login_refused`, Exit 3, Sperre 12 h, Halt nach 72 h); jede andere Antwort bleibt `login_failed` (Exit 1, kein Halt) | Live-Check L-SCH1 des Nutzers mit absichtlich falschem Passwort (je Quelle ein Fehlversuch, erlaubt nach D44) |
 | O27 | Sperrt das IMT ein Konto zentral nach gescheiterten Anmeldungen, und mit welcher Schwelle und welchem Zeitfenster? [V] (D194) | höchstens ein Versuch je Lauf, nach einer Abweisung 12 h Sperre, Halt nach 72 h (höchstens 7 Fehlversuche, 2 bis 3 je 24 h, für Läufe ohne `--force` und ohne `--resume`) | Auskunft IMT bzw. Nutzer |
 | O28 | Zeigen die Syncthing-Apps auf Android (Syncthing-Fork), iOS (Möbius Sync) und dem Laptop die Freigabe des Servers an, nehmen sie als Receive Only an und erreichen den Server ohne `21027/udp` über globale Discovery bzw. feste Adresse? [V] (D394, D398) | Standard von Syncthing; feste Adresse `tcp://<server>:22000` auf dem Gerät | Live-Checks L-DS1–L-DS4 des Nutzers ([Plan](plans/device-sync.md) §9) |
+| O29 | Erreicht der Server ViMP durch das Uni-VPN über die öffentlich aufgelöste Adresse von `videos.uni-paderborn.de`; liest OpenVPN 2.6 mit OpenSSL 3 das Netzwerkzertifikat (Version 2) ohne Legacy-Provider; erlaubt das Uni-VPN eine Dauerverbindung eines Servers und mehrere Verbindungen je Person; berühren gescheiterte VPN-Anmeldungen die IMT-Sperre? [V] (D434, D435, D437, D438, D440) | nur ViMP durch den Tunnel, ohne Tunnel direkt, Dauerverbindung, Halt nach 72 h ohne Tunnel; Zertifikatsfehler halten sofort | Live-Checks L-VPN1–L-VPN6 des Nutzers (Plan vpn §9); Auskunft IMT bzw. Nutzungsbedingungen des VPN |
