@@ -1973,4 +1973,6 @@ words = [
     "unset", "anything",
     # device-sync, review round 2 (D426 (3), 2026-11-09)
     "pgid", "killpg",
+    # device-sync, Codex review round 3 (DS-R1, 2026-11-09)
+    "healthcheck", "curl", "healthy", "polled",
 ]

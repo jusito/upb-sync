@@ -2,7 +2,8 @@
 
 Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71; Nutzer-Review vor dem Merge 2026-11-09: kein
 Profil, leere `SYNCTHING_DEVICES` = Gerätesync aus (D426, Abschluss; ersetzt die Profil-Stellen unten); Runde 2:
-`restart: unless-stopped`, bei leerer Liste Leerlauf statt Exit (D426 (3))
+`restart: unless-stopped`, bei leerer Liste Leerlauf statt Exit (D426 (3)); Runde 3 (Codex): Healthcheck im
+Leerlauf gesund (DS-R1)
 · Spec-Paket: [device-sync-spec](device-sync-spec.md)
 · Grundlage: [decisions.md](../decisions.md) D390, D399 und D400 (Nutzer, entschieden 2026-11-08), D391–D398 (provisorisch);
 D114, D116, D120, D132, D159, D173, D175, D281; [spec.md](../spec.md) §5.7 und die dort genannten Stellen in §1, §2,
@@ -166,7 +167,9 @@ Hinweise für die Umsetzung:
   `ENTRYPOINT ["start_syncthing.sh"]` und `CMD []`. `syncthing-init` nutzt `/bin/entrypoint.sh` des Basisimages
   nur für den Wechsel von root zu `PUID:PGID` (`su-exec` sucht das Skript im `PATH`). Probe P5 startet genau diese
   Compose-Dateien (nicht `docker run`) und belegt den Prozessbaum (`docker top`) beider Dienste.
-- Healthcheck: der des Basisimages (`/rest/noauth/health`, alle 1 min). Kein Dienst hängt davon ab.
+- Healthcheck: der des Basisimages (`/rest/noauth/health`, alle 1 min). Kein Dienst hängt davon ab. Nachtrag
+  Codex-Review Runde 3 (DS-R1): Das Dockerfile wiederholt ihn per `HEALTHCHECK` (Intervall 1 min, Timeout 10 s wie B2)
+  mit dem Vorsatz `[ -z "${SYNCTHING_DEVICES:-}" ] ||`; im Leerlauf (D426) läuft keine GUI, der Dienst gilt als gesund.
 - `PUID`/`PGID` sind feste Variablen des Basisimages; ihre Werte folgen nicht der Form `${NAME:-standard}`, und
   `validate-env` erhält sie nicht. Die Tests in B9 bekommen dafür eine Ausnahme nur für diese zwei Namen und nur in
   `syncthing-init` (DS4).
@@ -698,4 +701,28 @@ neuen Abschnitt.
     - Nicht durch die Prüfung belegt: ein echter Neustart des Docker-Daemons oder Hosts (Docker-outside-of-Docker);
       belegt sind Richtlinie `unless-stopped` und die Rückkehr in den Leerlauf bei jedem Start.
     - Offen für den Nutzer: Marker-Teil von D426 (2) bleibt eine Annahme des Umsetzers.
-  - Codex-Review: ausstehend.
+  - **Runde 3, Codex-Code-Review (2026-11-09, über den Root; Urteil freigabefähig):** ein Befund.
+    - **DS-R1 [low]:** `services/syncthing/compose.yaml` (Dienst `syncthing`) und `start_syncthing.sh` (Zweig
+      `idle`): Im Leerlauf läuft keine GUI, der vom Basisimage geerbte Healthcheck (B2) fragt aber weiter
+      `127.0.0.1:8384/rest/noauth/health` ab; der Container wird `unhealthy`, obwohl er wie vorgesehen läuft.
+      **Behoben** (Commit 97ad308 auf 18650fc, `main` 4de6fcb integriert): Das Dockerfile setzt `HEALTHCHECK` mit
+      Intervall und Timeout des Basisimages und dem Befehl `[ -z "${SYNCTHING_DEVICES:-}" ] || <Prüfung des
+      Basisimages>`. Das ist dieselbe Bedingung, mit der `start_syncthing.sh` in den Leerlauf geht; Skript und Compose
+      bleiben unverändert. Ort Dockerfile statt Compose, weil der Leerlauf zum Image gehört (Skill `container-style`:
+      allgemein gültiger Healthcheck im Dockerfile). §3.2 nachgezogen; spec und README beschreiben den Healthcheck von
+      `syncthing` nicht.
+    - Rot (Test zuerst, `test_syncthing_scripts.py`, neuer Test führt den `HEALTHCHECK` des Dockerfiles mit `sh` und
+      einem `curl`-Ersatz aus: leere und fehlende Liste gesund ohne Abfrage, mit Liste Abfrage wie im Basisimage, Fehler
+      → ungesund): 4 failed; grün: 4 passed. `test_build_contract.py` erwartet die Instruktion `HEALTHCHECK`.
+      `test_syncthing_scripts.py`, `test_compose_contract.py`, `test_build_contract.py`: 99 passed.
+      `check_dockerfile_style.sh` (Skill `container-style`) ok. `rename_to_english.py check` meldete 4 neue Wörter
+      (`healthcheck`, `curl`, `healthy`, `polled`), klassifiziert in `english_words.toml`; dann 0 Befunde.
+      `check-contracts` 0, `generate_locations.py --check` 0, `git diff --check main...HEAD` sauber. Ganze Suite
+      (Baum dieses Doku-Commits, `.venv` im `PATH`): 5535 passed, 17:31 min.
+    - Docker-Prüfung (2026-11-09, Harness `.local/agents/scratch/device-sync/review3.py` auf `acceptance.py`,
+      Wegwerfklon von 97ad308 unter `/tmp`, Projekt `upbdsaccept7467efd3`, Wegwerf-Tags, internes Netz, Ports
+      zurückgesetzt; `review3-run1.txt`): **6 von 6 grün, 3,6 min**, danach kein Container, Volume, Netz oder Image des
+      Laufs übrig. H0 Image: `CMD-SHELL` mit `${SYNCTHING_DEVICES:-}` unverändert (keine Ersetzung beim Build),
+      Intervall 60 s, Timeout 10 s. H1 leere und fehlende Liste: Leerlauf mit genau einer Zeile `OK disabled`, nach
+      61 s `healthy`, Prüfung Exit 0, `FailingStreak` 0. H2 Liste mit einem Gerät: freigegeben, 57 s danach `healthy`,
+      Ausgabe der Prüfung `OK` (GUI geantwortet).
