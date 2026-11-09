@@ -100,5 +100,5 @@ Optionen, falls der nächste Lauf die Ursache zeigt:
   Testkonstante (Wortprüfung) `test_paul_login.py` und `tests/test_contract_docs.py` erneut: 40 passed. Ohne Befund:
   `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   `git diff --check`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind.
-- Review-Runden: ausstehend.
+- Review-Runden: Runde 1 (Codex `b15e5117`, auf `99c961b`): keine Befunde, freigabefähig.
 - Nutzerentscheidungen: keine neuen.
