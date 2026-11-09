@@ -18,7 +18,10 @@ _NET_CLASSES = (
     (httpx.RemoteProtocolError, "remote_protocol_error"),
     (httpx.LocalProtocolError, "local_protocol_error"),
     (httpx.ProxyError, "proxy_error"), (httpx.UnsupportedProtocol, "unsupported_protocol"),
+    (httpx.DecodingError, "decoding_error"),  # a body that does not match its Content-Encoding (field-fixes-2 §1)
 )
+# Every httpx error a body read can raise; `TooManyRedirects` needs a client that follows redirects (none here).
+_READ_ERRORS = (httpx.TransportError, httpx.DecodingError)
 
 
 def net_class(exc):
@@ -56,7 +59,7 @@ def _read(iterator_factory, diagnosis=None) -> Iterator[bytes]:
         except httpx.TimeoutException as exc:
             kind = "timeout"
             klass = net_class(exc)
-        except httpx.TransportError as exc:
+        except _READ_ERRORS as exc:
             kind = "net"
             klass = net_class(exc)
         if kind is not None:
@@ -84,9 +87,10 @@ class Reply:
         self._diagnosis = diagnosis
         self._y3 = _y3
         self._on_close = _on_close
-        # The client has already taken over Set-Cookie; here only read-only and without cookies
+        # The client has already taken over Set-Cookie; here only read-only and without cookies. The raw bytes
+        # stay: decoded text with a non-ASCII value (Moodle's UTF-8 file name) cannot be encoded as ASCII again.
         self._head = httpx.Headers(
-            [(k, v) for k, v in response.headers.multi_items() if k.lower() != "set-cookie"]
+            [(k, v) for k, v in response.headers.raw if k.lower() != b"set-cookie"]
         )
 
     @property

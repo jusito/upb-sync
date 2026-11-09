@@ -166,7 +166,7 @@ class PaulSource:
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         try:unparsed=read_paul(environment,state,now=now)
         except PaulLoginError as exc:
-            environment.log.event(level='error',source='paul',error=exc.error,location='upb_sync.sources.paul:sync')
+            environment.log.event(level='error',source='paul',error=exc.error,comparison=exc.comparison,location='upb_sync.sources.paul:sync')
             return [Area('paul:login',AreaStatus.INCOMPLETE,exc.error)]
         plan=prepare_paul(environment,unparsed,now=now)
         self.events_plan=plan  # for the deletion phase (plan deletion §3.5)

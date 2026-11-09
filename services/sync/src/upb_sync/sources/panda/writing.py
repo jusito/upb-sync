@@ -1150,11 +1150,12 @@ def _grades_text(state, course, rows, entries):
 
 def write_activity_texts(u, state, texts, events) -> None:
     """Activity `instructions.md` with the deadlines of the course's events (§6.2, §6.6)."""
-    items = {}
+    items, legacy = {}, {}  # cmid -> its items in table order; a workshop has two (plan field-fixes-2 §3)
     for course_items in state.manifest['grade_items'].values():
         for key, item in course_items.items():
-            if item.get('cmid') is not None and (key.startswith('item-') or item['cmid'] not in items):
-                items[item['cmid']] = item
+            if item.get('cmid') is not None:
+                (items if key.startswith('item-') else legacy).setdefault(item['cmid'], []).append(item)
+    items = {c: sorted(found, key=lambda i: i.get('position', 0)) for c, found in {**legacy, **items}.items()}
     for t in texts:
         description, note = t.description, t.note
         if t.keep_description and t.path.is_file() and not t.path.is_symlink():
@@ -1164,7 +1165,7 @@ def write_activity_texts(u, state, texts, events) -> None:
             if note is None and _NOTE in old:  # a skipped activity keeps its note, too (review round 1, MCR-R4)
                 note = old.split(_NOTE, 1)[1].split('\n\n## ', 1)[0].strip()
         content = views.activity_instructions(t.name, t.module, t.url, [e for e in events if e.activity == t.cmid],
-                                              items.get(t.cmid), t.status, description, note=note)
+                                              items.get(t.cmid, []), t.status, description, note=note)
         put(u.storage, t.path, content)
 
 

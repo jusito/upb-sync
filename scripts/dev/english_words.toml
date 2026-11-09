@@ -1964,6 +1964,7 @@ words = [
     "alarms", "valarm", "halfway", "reminder", "reminders", "compared", "ever", "our", "passing", "snoozed", "winter",
     "have", "instants", "receivers", "timed", "half", "dated", "bars", "agree", "derived",
     "unreachable", "php", "resets", "flaky", "omits", "fixes",
+    "division", "consumed", "gzip", "compress", "party", "unlisted", "pdf",
     # device-sync (plan device-sync, 2026-11-08)
     "addend", "adding", "argvs", "character", "devices", "effective", "entrypoint", "exits", "gui", "ineffective",
     "injection", "laptop", "luhn", "modes", "modifying", "official", "phone", "pinned", "reproduces", "serves", "shares",

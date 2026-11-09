@@ -65,3 +65,34 @@ def test_row_without_item_id_is_unknown():
     soup = BeautifulSoup('<table class="user-grade"><tr><th class="column-itemname">A</th></tr></table>', "html.parser")
     with pytest.raises(PandaError):
         read_grade_rows(soup, {})
+
+
+# Plan field-fixes-2 §3: a workshop has two grade items with the same cmid (submission and assessment); live course
+# 72242 on 2026-11-08 (redacted page in .local/agents/samples/live-2026-11-08/panda/)
+
+_WORKSHOP = ('<table class="user-grade">'
+             '<tr><th class="column-itemname" id="cat_7101_77">Kurs</th></tr>'
+             '<tr class="cat_7101"><th class="column-itemname" id="row_8101_77"><span class="text-uppercase">'
+             'Gegenseitige Beurteilung</span><a href="https://panda.uni-paderborn.de/mod/workshop/view.php?id=9900020">'
+             '<span class="rowtitle">Final Paper (Einreichung)</span></a></th><td class="column-grade">40,00</td></tr>'
+             '<tr class="cat_7101"><th class="column-itemname" id="row_8102_77"><span class="text-uppercase">'
+             'Gegenseitige Beurteilung</span><a href="https://panda.uni-paderborn.de/mod/workshop/view.php?id=9900020">'
+             '<span class="rowtitle">Final Paper (Beurteilung)</span></a></th><td class="column-grade">-</td></tr>'
+             '</table>')
+
+
+def test_two_grade_items_of_one_activity_are_both_read():
+    rows = read_grade_rows(BeautifulSoup(_WORKSHOP, 'html.parser'), {9900020: 'workshop'})
+    assert [(r.key, r.cmid, r.name, r.values['grade'] if r.kind == 'item' else None) for r in rows] == [
+        ('category-7101', None, 'Kurs', None), ('item-8101', 9900020, 'Final Paper (Einreichung)', '40,00'),
+        ('item-8102', 9900020, 'Final Paper (Beurteilung)', '-')]
+
+
+def test_two_activities_in_one_name_cell_stay_unknown():
+    soup = BeautifulSoup('<table class="user-grade"><tr><th class="column-itemname" id="row_8101_77">'
+                         '<a href="https://panda.uni-paderborn.de/mod/workshop/view.php?id=9900020">A</a>'
+                         '<a href="https://panda.uni-paderborn.de/mod/assign/view.php?id=9900021">B</a></th></tr></table>',
+                         'html.parser')
+    with pytest.raises(PandaError) as exc:
+        read_grade_rows(soup, {9900020: 'workshop', 9900021: 'assign'})
+    assert exc.value.error == ErrorCode.GRADE_UNKNOWN

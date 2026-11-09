@@ -215,6 +215,10 @@ def read_activity(session, activity, course, dir, skips=None):
     if type == 'assign':
         intro = main.select_one('#intro, .intro, .activity-description')
         status = main.select_one('.submissionstatustable')
+        # D450: before the opening date Moodle hides the description (`assign::show_intro`); the activity
+        # header then shows the dates only. Without dates a missing description stays unknown.
+        if intro is None and main.select_one('.activity-header .activity-dates > div') is not None:
+            intro = ''
         if intro is None or status is None:
             raise PandaError(ErrorCode.SUBMISSION_UNKNOWN)
         own = ''.join(_without_controls(node) for node in status.select(_OWN_FILES))

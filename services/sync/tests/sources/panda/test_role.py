@@ -105,3 +105,23 @@ def test_attempt_ids_per_quiz_instance(panda, net, case):
         assert not any(u.context.attempt_known(980011, c, a) for c in (9900002, 9900003, 9900099)
                        for a in (805, 811, 812, 900))
     assert not any('/mod/quiz/' in a.path for a in net.server.requests)
+
+
+def test_workshop_with_two_grade_items_is_student_field_fixes_2(panda, net):
+    """Plan field-fixes-2 §3 (course 72242): two P13 rows of one workshop make the role `student`, not unclear."""
+    u, r = panda
+    raw = unparsed()
+    raw['section'][0]['cmlist'] += ['9900020']
+    raw['cm'].append({'id': '9900020', 'name': 'Final Paper', 'module': 'workshop', 'sectionid': '9700001',
+                      'uservisible': True})
+    r.functions['core_course_check_updates'] = {'instances': [{'id': 9900001, 'updates': []}], 'warnings': []}
+    rows = ''.join(f'<tr><th class="column-itemname" id="row_{item}_77"><a href="https://panda.uni-paderborn.de/mod/'
+                   f'workshop/view.php?id=9900020">Final Paper ({kind})</a></th><td class="column-grade">-</td></tr>'
+                   for item, kind in ((502, 'Einreichung'), (503, 'Beurteilung')))
+    r.get('/grade/report/user/index.php', grade().replace('</table>', rows + '</table>'))
+    s = Session(u)
+    s.login()
+    result = check_role(s, structure_of(raw, 980011))
+    assert result.role == Role.STUDENT and u.context.role(980011) == Role.STUDENT
+    assert [x.key for x in result.rows if x.cmid == 9900020] == ['item-502', 'item-503']
+    assert 9900001 in result.a1
