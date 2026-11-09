@@ -168,5 +168,10 @@
   "quelle": "Moodle 4.5 mod_forum_get_discussion_posts (P11) wie ajax-Antwort der Tests, Beitrag mit atto_vimp-Iframe [V, O24], synthetisch; Schlüssel Platzhalter (Plan moodle-coverage §9)",
   "synthetisch": true,
   "datum": "2026-11-07"
+ },
+ "html/assign_before_opening.html": {
+  "quelle": "redigierte Kopie der gespeicherten Aufgabenseite „Camera-Ready Paper“ (Kurs 72242, Aktivität 3507679; samples/live-2026-11-08/panda, field-fixes-3): Aufgabe noch nicht geöffnet, Beschreibung verborgen; nur #region-main ohne Aktivitätsnavigation, IDs nach scratch/fixture-ids.json bzw. erfunden, geschwärzte useridlistid durch erfundenen Wert ersetzt (scratch/field-fixes-3/assign_fixture.py)",
+  "synthetisch": false,
+  "datum": "2026-11-08"
  }
 }
