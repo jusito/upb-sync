@@ -107,7 +107,9 @@ Handlauf läuft, und der Dienst läuft spätestens nach 1 min wieder.
 ### Pilot und F-Bericht
 
 `upb-sync-live-check` startet genau einen Lauf und wertet nur dessen Log streng aus; der Bericht enthält nur feste
-Kennungen, Fehlercodes und Zahlen. Für einen Pilot muss `encode-videos` laufen.
+Kennungen, Fehlercodes und Zahlen. Für einen Pilot muss `encode-videos` laufen. Reihenfolge beim ersten Start
+(Spec, Pilot vor Gesamtstart): nur `docker compose up -d encode-videos`, dann der Pilot für einen Kurs, erst nach
+erfolgreichem Pilot `docker compose up -d`; das startet auch den Sync im Umfang der `.env`.
 
 ```sh
 docker compose run --rm --entrypoint upb-sync-live-check sync --source panda --course 12345

@@ -60,7 +60,17 @@ kein Verweis auf verschwundene README-Stellen; Tests, die README-Inhalte schütz
   (0 Treffer). In `docs/operations.md` § Umstiege beschrieben, samt der Folge für einen als Dauerbetrieb eingestellten
   Pilot.
 - **Abnahme:** siehe „Prüfungen“ unten.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Runde 1 (Codex, auf 66b3c57): freigabefähig, zwei Befunde medium, beide behoben.
+    - RS-R1 [medium] README Z. 5 versprach „Auf den Uni-Systemen ändert der Sync nichts“; die Request-Policy erlaubt
+      aber Markierungen „angesehen“ und Abschluss sowie nach D461 das Kopieren von PDF-Stempeldateien. Behoben: Das
+      README verspricht nur, dass der Sync nie für den Nutzer handelt (keine An- oder Abmeldung, Abgabe, Beiträge,
+      Einstellungen), und verweist für die Nebenwirkungen des Lesens auf `docs/nebenwirkungen.md` und die
+      Request-Policy.
+    - RS-R2 [medium] Der Quickstart startete sofort `docker compose up -d`, der Pilot stand nur danach als Alternative;
+      die Spec verlangt den erfolgreichen Pilot vor dem Gesamtstart. Behoben: Der Befehlsblock startet erst
+      `encode-videos`, dann den Pilot für einen Kurs, erst danach `docker compose up -d`; `docs/operations.md`
+      § Pilot und F-Bericht nennt dieselbe Reihenfolge.
 - **Nutzerentscheidungen:** D500.
 
 ### Prüfungen
@@ -73,6 +83,9 @@ Geprüft auf 3e20cac (Baum vor diesem Abschluss-Commit; dieser ändert nur die P
 - `docker compose config --quiet` in einem Klon unter `/tmp` (nicht im Hauptcheckout): ohne `COMPOSE_FILE` 0, mit
   `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` 0; mit synthetischer `.env` `PANDA_COURSE=12345` enthält
   `config --format json` kein `PANDA_COURSE`.
-- `git diff --check main...HEAD`: leer. README 47 Zeilen, `docs/operations.md` 394 Zeilen; Links und Anker beider
-  Dateien per Skript geprüft.
+- `git diff --check main...HEAD`: leer. README 47 Zeilen (nach Runde 1: 49), `docs/operations.md` 394 Zeilen; Links
+  und Anker beider Dateien per Skript geprüft.
 - Keine Docker-Abnahme: das Paket ändert keine Images; Compose ändert sich nur um je eine Umgebungszeile.
+- Nach Runde 1 (nur README, `docs/operations.md` und diese Plandatei geändert): `tests/test_contract_docs.py` und
+  `tests/test_repository_layout.py`: 14 passed; `rename_to_english.py check` und `check-contracts`: je 0 Befunde;
+  `git diff --check main...HEAD` und für den Arbeitsbaum: leer.
