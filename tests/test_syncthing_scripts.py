@@ -344,7 +344,7 @@ def test_fixed_paths_are_the_production_paths_ds11():
 def test_first_setup_creates_both_markers_ds7(box):
     for entry in (box.data / ".stfolder", box.data / ".stignore"):
         entry.rmdir() if entry.is_dir() else entry.unlink()
-    result = box.run("initialize_syncthing.sh")
+    result = box.run("initialize_syncthing.sh", LAPTOP)
     assert result.returncode == 0 and result.stdout == "[syncthing-init] OK first setup: markers ready\n"
     assert (box.data / ".stfolder").is_dir() and not any((box.data / ".stfolder").iterdir())
     assert (box.data / ".stignore").read_bytes() == TEMPLATE.read_bytes()
@@ -356,7 +356,7 @@ def test_first_setup_keeps_existing_entries_ds7(box):
     (box.data / ".stfolder").rmdir()
     (box.data / ".stfolder").write_text("a file")
     (box.data / ".stignore.tmp-init").write_text("rest of an abort")
-    result = box.run("initialize_syncthing.sh")
+    result = box.run("initialize_syncthing.sh", LAPTOP)
     assert result.returncode == 0
     assert (box.data / ".stignore").read_bytes() == b"// mine\r\n(?d).tmp-*\r\nfoo\r\n"
     assert (box.data / ".stfolder").read_text() == "a file"
@@ -365,7 +365,7 @@ def test_first_setup_keeps_existing_entries_ds7(box):
 def test_rest_of_an_aborted_first_setup_is_replaced_ds7(box):
     (box.data / ".stignore").unlink()
     (box.data / ".stignore.tmp-init").write_text("half")
-    assert box.run("initialize_syncthing.sh").returncode == 0
+    assert box.run("initialize_syncthing.sh", LAPTOP).returncode == 0
     assert (box.data / ".stignore").read_bytes() == TEMPLATE.read_bytes()
     assert not (box.data / ".stignore.tmp-init").exists()
 
@@ -382,7 +382,7 @@ def test_with_config_data_stays_unchanged_ds7(box):
     (box.data / "course").mkdir()
     (box.data / "course" / "a.pdf").write_bytes(b"%PDF")
     before = _picture(box.data)
-    result = box.run("initialize_syncthing.sh")
+    result = box.run("initialize_syncthing.sh", LAPTOP)
     assert result.returncode == 0 and result.stdout == "[syncthing-init] OK already set up\n"
     assert _picture(box.data) == before
 
@@ -392,8 +392,30 @@ def test_foreign_owner_or_argument_refused_ds7(box, tmp_path):
     foreign = Path("/usr/share")
     text = (box.bin / "initialize_syncthing.sh").read_text().replace(f"DATA={box.data}", f"DATA={foreign}")
     (box.bin / "initialize_syncthing.sh").write_text(text)
-    result = box.run("initialize_syncthing.sh")
+    result = box.run("initialize_syncthing.sh", LAPTOP)
     assert result.returncode == 4 and result.stderr == "[syncthing-init] ERROR data not writable\n"
+
+
+def _without_devices(box, name, unset):
+    """One script with SYNCTHING_DEVICES empty or not in the environment at all."""
+    environment = box.environment("")
+    if unset:
+        del environment["SYNCTHING_DEVICES"]
+    box.log.unlink(missing_ok=True)
+    return subprocess.run([str(box.bin / name)], env=environment, capture_output=True, text=True, timeout=60,
+                          stdin=subprocess.DEVNULL)
+
+
+@pytest.mark.parametrize("unset", [False, True])
+def test_without_devices_no_markers_ds7(box, unset):
+    """D426: an empty SYNCTHING_DEVICES switches the device sync off; data/ gets no markers."""
+    for entry in (box.data / ".stfolder", box.data / ".stignore"):
+        entry.rmdir() if entry.is_dir() else entry.unlink()
+    before = _picture(box.data)
+    result = _without_devices(box, "initialize_syncthing.sh", unset)
+    assert result.returncode == 0 and result.stderr == ""
+    assert result.stdout == "[syncthing-init] OK disabled: SYNCTHING_DEVICES is empty\n"
+    assert _picture(box.data) == before and list(box.volume.rglob("*")) == [box.volume / "config"]
 
 
 def test_argument_refused_ds7(box):
@@ -601,6 +623,17 @@ def test_password_failure_exits_1_without_serve_ds6(box, tmp_path, case):
     assert serves(box.calls()) == []
     if box.run_dir.exists():
         assert list(box.run_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize("unset", [False, True])
+def test_without_devices_ends_with_0_before_anything_ds6(box, unset):
+    """D426: an empty SYNCTHING_DEVICES ends the service with exit 0 and one line, before the .stignore check, the
+    password and any call of syncthing (no keys, no config)."""
+    (box.data / ".stignore").unlink()
+    result = _without_devices(box, "start_syncthing.sh", unset)
+    assert result.returncode == 0 and result.stderr == ""
+    assert result.stdout == "[syncthing] OK disabled: SYNCTHING_DEVICES is empty\n"
+    assert box.calls() == [] and list(box.run_dir.iterdir()) == []
 
 
 def test_argument_refused_without_serve_ds6(box):

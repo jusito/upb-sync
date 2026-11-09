@@ -135,7 +135,7 @@ def test_contract_names_ec5():
     assert env['SYNC_CREDENTIALS_FORMAT']=='env'
     assert 'secrets' not in sync and c['configs']=={'deadline_rules':{'file':'./config/deadline-rules.yaml'}}
     assert sync['configs']==[{'source':'deadline_rules','target':'/srv/upb-sync/config/deadline-rules.yaml'}]
-    assert set(c['volumes'])=={'data','logs','state','syncthing'}  # syncthing only with its profile (DS4)
+    assert set(c['volumes'])=={'data','logs','state','syncthing'}  # DS4
 
 
 def test_encoder_settings_only_for_the_encoding_service_od6():
@@ -385,18 +385,21 @@ def test_no_gui_password_variable_anywhere_ds2():
             assert 'env_file' not in service, (path,name)
 
 
-# DS4 (plan device-sync §3.2, §7, §10; D391, D392, D396, D398, D400): the device sync, only with its profile.
+# DS4 (plan device-sync §3.2, §7, §10; D391, D392, D396, D398, D400, D426): the device sync, part of every
+# `docker compose up -d`; with an empty SYNCTHING_DEVICES both services end with exit 0 (DS6, DS7).
 
 def _syncthing():
     return _project()['services']['syncthing-init'],_project()['services']['syncthing']
 
 
-def test_device_sync_services_only_with_their_profile_ds4():
+def test_device_sync_services_without_a_profile_ds4():
     c=_load('services/syncthing/compose.yaml')
     assert set(c['services'])=={'syncthing-init','syncthing'}
     assert c['volumes']=={'data':None,'syncthing':None} and c['networks']=={'syncthing':None}
     for name,service in _project()['services'].items():
-        assert service.get('profiles')==(['device-sync'] if name in ('syncthing-init','syncthing') else None), name
+        assert 'profiles' not in service, name
+        # nothing waits for the device sync, which may end with exit 0 (D426)
+        assert not {'syncthing','syncthing-init'}&set(service.get('depends_on') or {}) or name=='syncthing', name
     for service in _syncthing():
         assert service['image']=='upb-sync-syncthing:local' and service['pull_policy']=='build'
         assert service['build']=={'context':'../..','dockerfile':'services/syncthing/Dockerfile','target':'runtime'}
@@ -413,7 +416,8 @@ def test_syncthing_init_starts_as_root_only_for_the_image_entrypoint_ds4():
     assert init['entrypoint']==['/bin/entrypoint.sh','initialize_syncthing.sh']  # DSS-R1
     assert init['user']=='0:0' and init['network_mode']=='none' and init['restart']=='no'
     assert init['cap_add']==['CHOWN','SETUID','SETGID']
-    assert init['environment']=={'PUID':'${SYNC_UID:-1000}','PGID':'${SYNC_GID:-1000}'}
+    assert init['environment']=={'PUID':'${SYNC_UID:-1000}','PGID':'${SYNC_GID:-1000}',
+                                 'SYNCTHING_DEVICES':'${SYNCTHING_DEVICES:-}'}  # D426: empty → exit 0
     assert 'read_only' not in init['volumes'][0] and 'ports' not in init and 'tmpfs' not in init
     assert init['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
                                 'initialize-storage':{'condition':'service_completed_successfully'}}
@@ -422,7 +426,8 @@ def test_syncthing_init_starts_as_root_only_for_the_image_entrypoint_ds4():
 def test_syncthing_reads_data_only_ds4():
     _,service=_syncthing()
     assert service['entrypoint']==['start_syncthing.sh']  # DSS-R1
-    assert service['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and service['restart']=='unless-stopped'
+    # D426: exit 0 with an empty SYNCTHING_DEVICES stays; every failure (exit ≠ 0) restarts through the script
+    assert service['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and service['restart']=='on-failure'
     assert service['hostname']=='upb-sync' and 'cap_add' not in service and 'network_mode' not in service
     assert service['volumes'][0]['read_only'] is True and 'read_only' not in service['volumes'][1]
     assert service['environment']=={'SYNCTHING_DEVICES':'${SYNCTHING_DEVICES:-}'}
@@ -436,11 +441,11 @@ def test_syncthing_reads_data_only_ds4():
                                    'syncthing-init':{'condition':'service_completed_successfully'}}
 
 
-def test_device_list_only_for_syncthing_and_validate_env_ds4():
+def test_device_list_only_for_the_device_sync_and_validate_env_ds4():
     c=_project()
     assert c['services']['validate-env']['environment']['SYNCTHING_DEVICES']=='${SYNCTHING_DEVICES:-}'
     for name,service in c['services'].items():
-        if name not in ('syncthing','validate-env'):
+        if name not in ('syncthing-init','syncthing','validate-env'):
             assert not any(v.startswith('SYNCTHING_') for v in service.get('environment') or {}), name
     for name in ('sync','encode-videos','calendar-sync','validate-env','initialize-storage'):
         service=c['services'][name]

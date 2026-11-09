@@ -19,6 +19,12 @@ fail() {
 
 [ "$#" -eq 0 ] || fail 'call: takes no arguments'
 
+# Leere Liste = Gerätesync aus (D426): keine Marker in data/.
+if [ -z "${SYNCTHING_DEVICES:-}" ]; then
+    say 'OK disabled: SYNCTHING_DEVICES is empty'
+    exit 0
+fi
+
 if [ -e "$VOLUME/config/config.xml" ]; then
     say 'OK already set up'
     exit 0

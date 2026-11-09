@@ -1,5 +1,6 @@
-# UPB Sync: Gerätesync mit Syncthing (Profil device-sync, spec §5.7, D390–D399); sendet data/ nur lesend an die
-# Geräte in SYNCTHING_DEVICES, erst nach vollständigem Abgleich. Betrieb aus dem Root; ohne Profil läuft nichts davon.
+# UPB Sync: Gerätesync mit Syncthing (spec §5.7, D390–D399, D426); sendet data/ nur lesend an die Geräte in
+# SYNCTHING_DEVICES, erst nach vollständigem Abgleich. Betrieb aus dem Root; ist die Liste leer, enden beide Dienste
+# sofort mit Exit 0.
 name: upb-sync
 
 include:
@@ -15,8 +16,6 @@ services:
       target: runtime
     image: upb-sync-syncthing:local
     pull_policy: build
-    profiles:
-      - device-sync
     init: true
     restart: "no"
     read_only: true
@@ -31,10 +30,11 @@ services:
     network_mode: none
     user: "0:0"
     entrypoint: [/bin/entrypoint.sh, initialize_syncthing.sh]
-    # PUID/PGID sind feste Namen des Basisimages (B3), keine Variablen der .env.
+    # PUID/PGID sind feste Namen des Basisimages (B3), keine Variablen der .env; die Liste nur für „leer = aus“ (D426).
     environment:
       PUID: "${SYNC_UID:-1000}"
       PGID: "${SYNC_GID:-1000}"
+      SYNCTHING_DEVICES: "${SYNCTHING_DEVICES:-}"
     depends_on:
       validate-env:
         condition: service_completed_successfully
@@ -57,10 +57,9 @@ services:
       target: runtime
     image: upb-sync-syncthing:local
     pull_policy: build
-    profiles:
-      - device-sync
     init: true
-    restart: unless-stopped
+    # Exit 0 bei leerer Liste bleibt beendet; jeder Fehler (Exit ≠ 0) startet über das Skript neu (D426).
+    restart: on-failure
     read_only: true
     cap_drop:
       - ALL

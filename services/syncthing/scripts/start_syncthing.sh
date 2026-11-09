@@ -89,6 +89,11 @@ release() {
 }
 
 [ "$#" -eq 0 ] || fail 4 'call: takes no arguments'
+# Leere Liste = Gerätesync aus (D426): Ende vor Prüfung, Passwort und jedem Aufruf von syncthing.
+if [ -z "${SYNCTHING_DEVICES:-}" ]; then
+    say 'OK disabled: SYNCTHING_DEVICES is empty'
+    exit 0
+fi
 set -f
 stignore_effective || fail 4 '.stignore: first rule must be (?d).tmp-*'
 set_gui_password || fail 1 'gui password failed'

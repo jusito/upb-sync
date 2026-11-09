@@ -577,14 +577,16 @@ Zertifikate immer; ohne die CA scheitert die Verbindung (Prüfung E).
 ## Gerätesync (Syncthing)
 
 Der optionale Dienst `syncthing` sendet `data/` als **Send Only** an die eigenen Geräte (spec §5.7, D390–D400). Er
-ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und läuft nur mit dem Compose-Profil
-`device-sync`; ohne Profil entstehen weder Container noch Volume `upb-sync_syncthing` noch Netz.
+ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und gehört zu jedem `docker compose up -d`.
+Ist `SYNCTHING_DEVICES` leer (Standard), enden `syncthing-init` und `syncthing` sofort mit Exit 0 und der Zeile
+`OK disabled: SYNCTHING_DEVICES is empty` und bleiben beendet (D426): keine Schlüssel, keine Konfiguration, keine
+Marker in `data/`, kein Port danach offen. Image, Volume `upb-sync_syncthing` und Netz legt Compose trotzdem an.
 
-- **Einschalten:** in der `.env` `COMPOSE_PROFILES=device-sync` und `SYNCTHING_DEVICES` setzen, dann
-  `docker compose up -d`. `SYNCTHING_DEVICES` ist eine Liste von höchstens 20 Geräte-IDs, kommagetrennt ohne
+- **Einschalten:** in der `.env` `SYNCTHING_DEVICES` setzen, dann `docker compose up -d`. `SYNCTHING_DEVICES` ist eine Liste von höchstens 20 Geräte-IDs, kommagetrennt ohne
   Leerzeichen, je Eintrag `ID` oder `name=ID`, z. B. `laptop=AAAAAAA-…,phone=BBBBBBB-…`. `validate-env` prüft Form und
   Prüfzeichen. Eine Änderung der `.env` wirkt erst mit `docker compose up -d` (neu erstellt), nicht mit
-  `docker compose restart`.
+  `docker compose restart`. **Ausschalten:** `SYNCTHING_DEVICES` leeren, `docker compose up -d`; Volume und Kopplung
+  bleiben für ein späteres Einschalten.
 - **Server-ID:** steht bei jedem Start in `docker compose logs syncthing` (`[syncthing] server device ID: …`);
   ebenso `docker compose exec syncthing syncthing device-id`.
 - **Auf jedem Gerät:** das Server-Gerät mit dieser ID hinzufügen und die Freigabe `UPB Sync` als **Receive Only**
@@ -600,6 +602,9 @@ ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und läuf
   GUI gehen beim nächsten Start verloren; Discovery, Relays, Bandbreite und Versionierung bleiben, wie sie in der GUI
   gesetzt sind. Jeder Neustart, auch „Restart“ in der GUI oder ein Absturz, läuft über Docker und damit wieder durch
   diesen Ablauf.
+- **Neustarts (D426):** `restart: on-failure`. Jedes Ende mit Exit ≠ 0 (Fehler im Start, Absturz, „Restart“ in der
+  GUI) startet Docker neu; das Ende mit Exit 0 bei leerer Liste bleibt beendet. Nach einem Neustart des Hosts oder
+  des Docker-Daemons startet Docker einen Dienst mit `on-failure` nicht von selbst; dann `docker compose up -d`.
 - **GUI:** nur auf dem Server unter `127.0.0.1:8384`; vom Laptop per `ssh -L 8384:127.0.0.1:8384 <server>` und
   `http://127.0.0.1:8384`. Nutzer `upb-sync`, Passwort aus
   `docker compose exec syncthing cat /run/syncthing/gui-password`. Jeder Start des Containers setzt ein neues
@@ -608,7 +613,8 @@ ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und läuf
 - **Ports und Netz (D398):** `22000/tcp` und `22000/udp` auf allen Adressen des Hosts, die GUI nur auf `127.0.0.1`;
   `21027/udp` (lokale Discovery) bleibt zu. Globale Discovery und Relays bleiben an, damit Geräte unterwegs den Server
   finden; in der GUI abschaltbar. Ist 22000 auf dem Host belegt (etwa durch eine eigene Syncthing-Instanz), startet
-  `syncthing` nicht; dann in `compose.override.yaml` einen anderen Hostport setzen:
+  `syncthing` nicht, auch bei leerer Liste (der Container belegt die Ports beim Start, bevor er endet); dann in
+`compose.override.yaml` einen anderen Hostport setzen:
 
   ```yaml
   services:
@@ -639,7 +645,7 @@ ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und läuf
 
 **Eigene Syncthing-Instanz statt des Dienstes:** `data/` per Override als Hostverzeichnis einbinden
 (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen und `.stfolder` sowie
-`.stignore` mit der ersten Regel `(?d).tmp-*` selbst anlegen. Das Profil `device-sync` bleibt dann aus.
+`.stignore` mit der ersten Regel `(?d).tmp-*` selbst anlegen. `SYNCTHING_DEVICES` bleibt dann leer.
 
 ## Aufbau des Repositorys
 
