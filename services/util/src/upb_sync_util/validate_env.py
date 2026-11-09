@@ -15,7 +15,7 @@ from upb_sync_core.output.log import install_guards
 from upb_sync_core.secret.register import SecretRegister
 
 PREFIX = "[validate-env]"
-SECRETS = ("IMT_USER", "IMT_PASS", "DAV_PASSWORD")
+SECRETS = ("IMT_USER", "IMT_PASS", "DAV_PASSWORD", "VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 _REGISTER = SecretRegister()
 
 

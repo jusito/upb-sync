@@ -134,15 +134,18 @@ Verlauf zu kennen. Deshalb liegt der Arbeitsstand in Dateien, nicht im Chat:
   `scratch/html_redact.py`. Danach die Originale löschen und nur mit
   `.local/agents/har-redacted/` und `.local/agents/samples/` arbeiten.
 - Zugangsdaten und Tokens nie in Dateien im Repository, auch nicht unter
-  `.local/agents/`. Enge Ausnahme (Nutzer 2026-10-28, D57): Der Operator darf
-  seine IMT- und DAV-Zugangsdaten (`DAV_PASSWORD`) selbst in der ignorierten lokalen `.env` als
-  Startkonfiguration pflegen. Agenten lesen, erzeugen oder ändern darin keine
+  `.local/agents/`. Enge Ausnahme (Nutzer 2026-10-28, D57; erweitert 2026-11-08, D434): Der Operator darf
+  seine IMT- und DAV-Zugangsdaten (`DAV_PASSWORD`) sowie, nur für den optionalen VPN-Dienst, das
+  Netzwerkzertifikat als Base64 und dessen Importpasswort (`VPN_CERTIFICATE`, `VPN_CERTIFICATE_PASSWORD`)
+  selbst in der ignorierten lokalen `.env` als Startkonfiguration pflegen. Agenten lesen, erzeugen oder ändern darin keine
   echten Zugangsdaten. Die Datei und ihre Sicherungskopien werden weder
   versioniert noch in den Buildkontext aufgenommen. Weg nach D112 und D114, ab
   Schritt 1 des Plans calendar-sync (bis dahin, und als Rückfall, falls dessen
   Docker-Gate scheitert, der Mount der ganzen `.env` nach D57): Jeder Dienst
   erhält nur seine Einträge einzeln als Umgebungsvariable über `environment:`;
   kein Mount der ganzen `.env`, kein `env_file`. Die Anwendung loggt und
-  schreibt keine Werte aus der Umgebung. Diese Eingabe erlaubt
+  schreibt keine Werte aus der Umgebung. Die VPN-Werte erhalten nur `vpn` und `validate-env`; wie alle Werte
+  aus `environment:` sind sie für Docker-Berechtigte in `docker inspect` sichtbar (bekannte Grenze, D114, D434).
+  Diese Eingabe erlaubt
   keine Secret-Schreibzugriffe der Anwendung in Ablage, Logs oder `state/`.
 - Heruntergeladene Kursinhalte nicht versionieren.

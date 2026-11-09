@@ -188,7 +188,8 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','PANDA_COURSE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES')
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES',
+         'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
 
 
 # DS4 (plan device-sync §3.2): fixed names of the Syncthing base image, only in syncthing-init, fed by these variables.
@@ -461,3 +462,14 @@ def test_override_binds_data_into_both_device_sync_services_ds4():
         (mount,)=c[name]['volumes']
         assert mount['type']=='bind' and mount['source']==data['source'] and mount['target']==data['target']
         assert mount['bind']['create_host_path'] is False and mount.get('read_only')==read_only, name
+
+
+def test_vpn_values_only_for_validate_env_in_the_project_vpn4():
+    """VPN4 (plan vpn §3.3; D434): without the extra file only validate-env gets the two VPN values."""
+    c=_project()
+    env=c['services']['validate-env']['environment']
+    assert env['VPN_CERTIFICATE']=='${VPN_CERTIFICATE:-}'
+    assert env['VPN_CERTIFICATE_PASSWORD']=='${VPN_CERTIFICATE_PASSWORD:-}'
+    for name,service in c['services'].items():
+        if name!='validate-env':
+            assert not any(v.startswith('VPN_') for v in service.get('environment') or {}), name

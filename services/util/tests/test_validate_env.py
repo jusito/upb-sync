@@ -1,5 +1,7 @@
 """CS20 (plan calendar-sync §3b; D115, D116): `validate-env` runs every check, names variables, never values."""
 
+import base64
+
 import pytest
 
 from upb_sync_core import env_checks
@@ -187,3 +189,47 @@ def test_syncthing_devices_checked_without_value_ds1(capsys):
     assert lines[-1] == ('[validate-env] ERROR SYNCTHING_DEVICES: must be empty or up to 20 different device IDs '
                          '(name=ID allowed), separated by commas')
     assert not any('N3XOSHR' in l or 'laptop' in l for l in lines)
+
+
+# VPN2 (plan vpn §4, §10; D116, D434): both VPN values are secrets; validate-env names variables, never values.
+
+VPN_CERTIFICATE = base64.b64encode(bytes([0x30, 0x82]) + bytes(range(256)) * 9).decode()
+VPN_PASSWORD = 'synthetic-vpn-import-pass'
+
+
+def test_vpn_values_are_secrets_vpn2():
+    assert {'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'} <= set(validate_env.SECRETS)
+
+
+def test_vpn_values_valid_and_never_in_the_output_vpn2(capsys):
+    env = {**VALID, 'VPN_CERTIFICATE': VPN_CERTIFICATE, 'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD}
+    code, lines = run(capsys, env)
+    assert code == 0
+    assert '[validate-env] OK VPN_CERTIFICATE' in lines and '[validate-env] OK VPN_CERTIFICATE_PASSWORD' in lines
+    code, lines = run(capsys, {**env, 'SYNC_SEMESTERS': '0'})
+    assert code == 4
+    text = '\n'.join(lines)
+    assert VPN_PASSWORD not in text and VPN_CERTIFICATE[:16] not in text and VPN_CERTIFICATE[-16:] not in text
+
+
+@pytest.mark.parametrize('set_, missing', [
+    ({'VPN_CERTIFICATE': VPN_CERTIFICATE}, 'VPN_CERTIFICATE_PASSWORD'),
+    ({'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD}, 'VPN_CERTIFICATE'),
+])
+def test_only_one_vpn_value_stops_with_exit_4_vpn2(capsys, set_, missing):
+    code, lines = run(capsys, {**VALID, **set_})
+    assert code == 4
+    assert lines[-2:] == ['[validate-env] 1 error(s):',
+                          f'[validate-env] ERROR {missing}: must be set when another VPN_* variable is set']
+    text = '\n'.join(lines)
+    assert VPN_PASSWORD not in text and VPN_CERTIFICATE[:16] not in text
+
+
+def test_invalid_certificate_named_without_its_value_vpn2(capsys):
+    bad = VPN_CERTIFICATE[:200] + '\n' + VPN_CERTIFICATE[200:]
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': bad, 'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD})
+    assert code == 4
+    assert lines[-1] == ('[validate-env] ERROR VPN_CERTIFICATE: must be the network certificate (.p12) as one line '
+                         'of standard Base64, 1 to 65536 bytes')
+    text = '\n'.join(lines)
+    assert VPN_PASSWORD not in text and VPN_CERTIFICATE[:16] not in text
