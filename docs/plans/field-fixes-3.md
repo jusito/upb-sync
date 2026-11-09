@@ -109,5 +109,6 @@ Paket `field-fixes-3`, Branch `fix/field-fixes-3`, Basis `0fe65a2` (Tag `pkg/fie
   `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   Doku-Tests (`tests/test_contract_docs.py` in der Suite), `git diff --check`. Docker-Abnahme entfällt, weil
   Compose und Images unverändert sind.
-- Review-Runden: ausstehend.
+- Review-Runden: Runde 1 (Codex `afcfef16`, Code-Review auf `f54bb91`): keine Befunde, freigabefähig.
+  Offen laut Review: ob die Kodierungsabweichung den Live-Loginfehler verursacht hat, klärt erst ein Live-Lauf.
 - Nutzerentscheidungen: keine neuen.
