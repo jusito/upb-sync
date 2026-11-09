@@ -246,6 +246,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.panda.reviews:review_files',
     'upb_sync.sources.panda.role:<genexpr>',
     'upb_sync.sources.panda.role:<module>',
+    'upb_sync.sources.panda.role:_a1_skipped',
     'upb_sync.sources.panda.role:_attempts',
     'upb_sync.sources.panda.role:_is_id',
     'upb_sync.sources.panda.role:check_role',

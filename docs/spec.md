@@ -173,8 +173,10 @@ Exporte bleiben dann (D40).
   request-policy.md §2.1 P7 (Komponente `question` bzw. `mod_quiz/feedback`, gebunden an den Versuch; bei `question`
   nur die Nutzungs-ID und die Slots, die dieselbe Antwort in ihren `div.que`-IDs zeigt). Andere Links, auch Dateien
   von Fragetypen `qtype_*` (D156 b), bleiben Links nach §7.1; YouTube und ViMP starten aus Reviews nie (kein `yt-dlp`, kein V1).
-- **Assignments (D39, D43, D47):** `mod/assign/view.php` nur, solange der Bereich `grades`
-  leer ist; dann rendert die Seite kein PDF-Feedback. Sie legt dabei einen leeren
+- **Assignments (D39, D43, D47, D461):** `mod/assign/view.php` nur, solange die Bewertungsübersicht (P13) die
+  Aufgabe ohne Note zeigt (request-policy.md §3.4 A1); ein `assign_grades`-Datensatz (P11 `grades`, z. B. der
+  Platzhalter des PDF-Feedbacks nach der Abgabe) schließt sie nicht aus. Rendert die Seite dann veröffentlichte
+  PDF-Anmerkungen ohne Note, darf Moodle Stempeldateien kopieren (hingenommen, D461). Sie legt dabei einen leeren
   Abgabedatensatz an, auch den der Gruppe (erlaubt, D46/D47). Erfasst werden Aufgabe, Anhänge
   und eigene Abgabe (`my-submission/`). Die eigene Abgabe kommt nur aus den Plugin-Feldern der Abgabetabelle,
   Dateien und Online-Text (`my-submission/online-text.md`) jeweils aus der Vollfassung, die schon auf derselben
@@ -414,7 +416,9 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   nicht merkbar, Secret in Text, Pfad oder Manifestwert) oder wenn Namen und Pfade des Kurses nicht bildbar sind.
 - **Eigene Abgabe (Nachtrag 2026-11-05, D154):** `my-submission/` hat keine eigene Regel. Ihr Bestand ist die
   Abgabetabelle der Aufgabenseite; vollständig gelesen ist er nur, wenn der Lauf diese Seite vollständig gelesen
-  hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert.
+  hat. Wird die Seite nicht gelesen (nach der Bewertung, A1, D39), bleibt `my-submission/` unverändert; das Log
+  nennt den Grund mit `step=assignment_skipped` (Stufe `info`, D460). Nach der Abgabe, aber vor der Bewertung wird
+  sie gelesen, auch wenn P11 schon einen `grades`-Datensatz meldet (D461).
   `online-text.md` ist eine erzeugte Datei (§4 Lesbare Dateien): Zeigt die vollständig gelesene Seite keinen
   Online-Text, entfällt sie.
 - **Ausstehende Videos (Nachtrag 2026-11-03, D58):** Ein Ziel mit offenem
@@ -1739,6 +1743,12 @@ Neue Werte im Kalenderdienst: `comparison=invalid` für `calendar_deletion_defer
 `tasks_kept_by_user`, `tasks_marked`, `tasks_completed`, `tasks_orphaned` (`deletions_deferred` entfällt). Im Sync:
 `events_inventory_invalid` auch mit `comparison=tombstones`.
 
+**Nachtrag 2026-11-09 (D460, provisorisch; Plan field-fixes-4):** Keine neuen Fehlercodes und Felder. Neuer Wert
+`step=assignment_skipped` (Stufe `info`, ohne `error`, `ids=[Kurs, cmid]`) für eine Aufgabe, die A1 nicht erfüllt;
+`comparison` nennt den ersten gescheiterten Teil: `grade_row_missing` (keine P13-Zeile), `graded` (P13 zeigt eine
+Note), `updates_unknown` (P11 ungültig, mit Warnung oder ohne die Instanz). Nachtrag D461 (entschieden): `grade_record`
+(Bereich `grades`) entfällt, weil der Bereich A1 nicht mehr ausschließt.
+
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne
@@ -1757,7 +1767,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | S3 | keine Secrets | synthetische Secrets erscheinen in keinem Ausgabekanal, auch nicht kodiert und nicht in Markdown-Links, auch nicht über den Kodierdienst (Log, `state/`, Ablage) |
 | S4 | kein Datenverlust | Timeout, Login-Seite, Einbruch und unvollständige Kursliste löschen nichts |
 | S5 | YouTube unter Policy | synthetischer Replay-Mock der festen `yt-dlp`-Version: vollständiger Download, alle Requests in Y1–Y3; Cookie-, Fremdhost- und Manifest-Varianten abgelehnt; echter Verkehr nach O12 |
-| S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); aus einer P12-Antwort nur P7 auf `question`/`mod_quiz/feedback` desselben Versuchs, nie andere P7-Pfade, V1 oder `yt-dlp` (D156); `assign/view.php` nie mit `grades`-Datensatz und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
+| S6 | Tests und Assignments nur lesend | `quiz/view.php` nie (D42, D70); `review.php` nur als GET mit `attempt` aus `attempts` desselben Laufs, `cmid` und `showall=1`, nur bei Rolle „studierend“, und keiner Umleitung daraus wird gefolgt (D141); aus einer P12-Antwort nur P7 auf `question`/`mod_quiz/feedback` desselben Versuchs, nie andere P7-Pfade, V1 oder `yt-dlp` (D156); `assign/view.php` nur ohne Note in der Bewertungsübersicht (A1, D461) und nur bei positivem Rollennachweis; Bewertungsübersicht nur mit `id`; Sperren aus request-policy.md §3.5 greifen; nie `startattempt.php`, `attempt.php`, `processattempt.php`, `summary.php`, POST auf `review.php` oder `lang`; YouTube-Embed nur über `yt-dlp` |
 | S7 | nur Studierendensicht | Kurs mit `user*`-Bereichen, Bearbeiten-Schalter oder ohne positiven Nachweis (auch Tutor ohne Abgaben) wird übersprungen und nie gelöscht |
 | E1 | vollständige Kurse | Struktur, Unterabschnitte, Dateien, Anweisungen und alle Ankündigungsseiten |
 | E2 | Änderungen und Pfade | zweiter Lauf lädt nichts Unverändertes; lokale Abweichungen wiederhergestellt; Umbenennen verschiebt, auch beim Wechsel zwischen Aktivitätsordner und Einzeldatei (D217); bytegleiche ViMP- und YouTube-Quellen erzeugen keinen Kodierauftrag |

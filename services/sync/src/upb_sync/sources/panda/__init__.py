@@ -332,7 +332,9 @@ class PandaSource:
                     announcements.extend(found.announcements)
                 continue
             if a.module == 'assign':
-                if a.id not in role.a1:
+                if a.id not in role.a1:  # D460: an intentional skip, the reason in `comparison`
+                    u.log.event(level='info', source='panda', step='assignment_skipped',
+                                comparison=role.a1_skipped[a.id], ids=[course.id, a.id])
                     continue
                 u.context.set_a1(a.id)
             try:
