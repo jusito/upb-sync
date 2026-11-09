@@ -489,4 +489,92 @@ README, neuer Abschnitt „Uni-VPN für ViMP (optional)“. Er beschreibt:
 
 ## Abschluss
 
-ausstehend (Umsetzung).
+- **Auftrag (Root, 2026-11-09):** Umsetzung dieses Plans (freigegeben; spec §6.2, D430–D440, request-policy Nachtrag
+  VPN) test-first je Schritt, auf `main` 54cd8d8 statt d4f5613. Abgleich mit `main`: device-sync gemergt (kein
+  `COMPOSE_PROFILES` mehr, D426), login-backoff, field-fixes-3/4, paul-c2 (Entscheidungen bis D480, neue ab D490); README
+  kurz halten, Betriebsdetails in spec und Plan. Nutzerentscheidungen: F-VPN1 (A), F-VPN2 (A), F-VPN3 (nur ViMP), Zitat
+  „VPN, ja sollte erst mal passen.“ (2026-11-08). Grenzen: kein Kontakt zu Uni-Systemen, keine echte VPN-Verbindung,
+  keine echten Zugangsdaten; Docker nur im Wegwerfklon unter `/tmp` mit eigenen Projektnamen und Tags; kein Merge,
+  keine Tags.
+- **Basis-Commit:** 54cd8d8 (Tag `pkg/vpn/start`); Branch `feat/vpn`, Worktree `.local/agents/worktrees/vpn`.
+- **Schritt 0, Proben (2026-11-09, Wegwerf-Container und -Projekte unter `/tmp`, internes Netz):**
+  - P2: `alpine:3.22` Index-Digest `sha256:49340b34…e898f` (3.22.8, `docker buildx imagetools inspect`); `apk policy`:
+    `openvpn` 2.6.20-r0, `iproute2` 6.15.0-r0, `openssl` 3.5.9-r0.
+  - **Befund tun:** Der Docker-Host der Agenten hat kein `/dev/net/tun`, `mknod` ist auch mit `--privileged` verboten.
+    Proben und Abnahme laufen mit `dev null`; der Mock-Server ist ein Punkt-zu-Punkt-TLS-Server (D490).
+  - P1: Mit `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` ist der Buildkontext der Root, `sync` hat
+    `network_mode: service:vpn`, kein `networks`, und `depends_on` ist zusammengeführt. Mit `compose.override.yaml` in
+    `COMPOSE_FILE` bleiben dessen Bind-Mounts; ohne es dort gelten Volumes (R10).
+  - P3 (nur Konfiguration, ohne tun): `route-nopull` verwirft gesendete `route`, `redirect-gateway` und `dhcp-option`;
+    `route-gateway` gilt, `vpn_gateway` löst auf, der Hook sieht genau `route_network_1` der eigenen Hostroute. Routen
+    durch `tun0` sind hier nicht prüfbar.
+  - P4: `restart vpn` startet `sync` mit; `up -d --force-recreate vpn` allein lässt `sync` ohne Netz bis zum nächsten
+    `up -d`; ein Neustart durch die Engine ebenso, den nur `restart vpn` repariert (D492).
+  - P5: geteilter Namespace mit gleicher `resolv.conf` und `/etc/hosts` (auch `extra_hosts` von `vpn`).
+  - P6, P8, P9: siehe D491. P8: `route-pre-down` läuft beim Abbau nach `ping-restart`; danach endet OpenVPN wegen
+    `auth-nocache` mit Exit 1, es gibt keine interne Wiederverbindung. P9: Legacy-`.p12` nur mit `-legacy` bzw.
+    `--providers legacy default`.
+  - P7: `ENETUNREACH` (101) und `EHOSTUNREACH` (113) werden zu `httpx.ConnectError`.
+- **Umsetzung (rot → grün, je Schritt ein Commit):**
+  - Schritt 1 `6bb7d3a` `feat(util): check the VPN certificate settings` (VPN1–VPN3, AGENTS.md nach §12): rot 70 failed,
+    298 passed; grün 368 passed. Mit `tests/test_locations.py` nach `generate_locations.py --write`: 3176 passed.
+  - Schritt 2 `03018f4` `feat(vpn): add the optional VPN service for ViMP` (VPN4–VPN11): rot 42 failed und 44 errors
+    bei 63 passed; grün `tests/` 681 passed. Der Rauchtest im Alpine-Image zeigte zwei Fehler, beide zuerst als Test
+    (rot, dann grün): Hook mit Pfad (feste Zeile `HOOK=`) und `--tmp-dir /run/vpn` (D491 (1)). `tests/test_vpn_scripts.py`
+    viermal hintereinander 49 passed.
+  - `20714c5` `chore(dev): classify the English words of the VPN service` (`rename_to_english.py check` danach 0).
+  - Schritt 3 `22b9e81` `docs: describe the optional VPN` (README kurz, spec §6.2, E24, O29, D432, D490–D492).
+  - Schritt 4 `7ce9047` `test(vpn): add the Docker acceptance` (Layouttest rot 1 failed, dann grün).
+- **Abweichungen vom Plan (mit Grund):**
+  - Abnahme mit `dev null` statt tun (D490). Testimage zusätzlich mit `dev null`, `route-noexec`, `ifconfig-noexec`,
+    `hand-window`; Test-Override mit `devices: !reset []`. Serverausfall als `docker compose pause` des Mock-Servers,
+    damit sein Name auflösbar bleibt. Keine zweite Testfassung mit `connect-retry-max 50` (OpenVPN wiederholt nach
+    P8 nie selbst), dafür für A5 (b) eine mit `hand-window 40`. Das Testimage baut auf dem Wegwerf-Tag des
+    Produktimages auf, nicht auf `upb-sync-vpn:local`. Python-Dienste aus einem Offline-Wegwerf-Image wie D422.
+  - A2 und A3 (c) ohne Routen durch `tun0`, ohne HTTPS durch den Tunnel und ohne „über `eth0`“ (internes Netz ohne
+    Standardroute): geprüft sind die Hostroute im Aufruf, die verworfenen Push-Optionen und ViMP mit `ConnectError`
+    ohne Tunnel. A10 prüft das Verhalten aus P4 statt „Sync wird mit erstellt“ (D492).
+  - Konfiguration: `redirect-gateway` und `pkcs12` auskommentiert statt entfernt (der Weg der Universitätsdatei);
+    VPN10 prüft die Prüfsumme der Universitätsdatei nach dem Rückgängigmachen genau dieser Abweichungen.
+  - `start_vpn.sh`: Hook mit Pfad und `--tmp-dir` (D491 (1)); immer Legacy-Provider (D491 (2)); Vorprüfung vor jeder
+    Runde (D491 (4)); Adressen aller Hosts zusammen dedupliziert; HUP setzt auch die Pause auf `--first-pause` zurück;
+    der Hook setzt selbst `umask 077`. VPN11 erlaubt die Namen der Werte außer in `printf` und `unset` auch in der
+    Prüfung `[ -n … ]` (Builtin).
+  - `template.env`: Wortlaut §12, die lange Zeile umbrochen. README nur ein kurzer Abschnitt (Auftrag); Zertifikat,
+    Prüfbefehl L-VPN2, Neustarts, Grenzen stehen in spec §6.2 „Betrieb“. Neuer Live-Check L-VPN7 (D492).
+  - `pyproject.toml`: `exclude` um `services/vpn` (wie D423), sonst bricht `uv run` ab.
+- **Abnahme:**
+  - Ganze Suite (7ce9047, `.venv` im `PATH`): 5724 passed, 18:55 min. `rename_to_english.py check` 0 Befunde, `check-contracts` 0 Befunde,
+    `generate_locations.py --check` 0, `uv lock --offline --check` gültig, `shellcheck` der vier neuen Skripte sauber,
+    Stilprüfung `check_dockerfile_style.sh` des Dockerfiles ok, `git diff --check main...HEAD` sauber;
+    `docker compose config --quiet` mit und ohne `COMPOSE_FILE` und mit Override gültig.
+  - Docker A0–A13 (2026-11-09, Projekt `upbvpnaccept553f3116`, Klon von 7ce9047; Code wie HEAD): **45 von 45 Punkten
+    grün, 525 s**, danach kein Container, Volume oder Netz des Projekts übrig; Proben-Images und das gezogene
+    Alpine-Image entfernt. Externer Zugriff nur der Build des VPN-Images (Alpine per Digest, `apk`). Ergebnisse: A0
+    `docker compose config` ohne `COMPOSE_FILE` gleich `pkg/vpn/start` bis auf die zwei leeren Werte von `validate-env`,
+    kein `vpn`. A1 nur `sync` im Namespace von `vpn`, übrige Dienste unverändert; `vpn` mit `NET_ADMIN`, einem Gerät
+    `/dev/net/tun`, `read_only`, `tmpfs`, genau zwei Werten; mit Override bleiben dessen Bind-Mounts. Paketstände im
+    Image wie gepinnt. R9: auf diesem Host scheitert der Produktstart mit „error gathering device information while
+    adding custom device "/dev/net/tun"“. A2 `vpn_connected routes=1` und Marker nach 3,3 s, `healthy` 4 s danach
+    (Start-Intervall von Docker), Healthcheck 60 s/5 s/3; Push-Optionen verworfen; genau eine Hostroute im Aufruf;
+    gleicher Namespace; Mock-PANDA 200 mit Absender `vpn`; ViMP ohne Tunnel `ConnectError`, Mock-ViMP ohne Verbindung.
+    A3 (a) nach 13 s Marker weg, `lost-at`, `vpn_disconnected`; (b) `unhealthy` nach 165 s; (c) ViMP `ConnectError`,
+    PANDA 200, beide Dienste laufen. A4 Pausen 5/10/10 s, Server zurück → verbunden, danach wieder 5 s. A5 (a) Halt
+    35,5 s nach dem Start; (b) 40 s verbunden ohne Halt (Frist 20 s), dann Halt 24,4 s nach `lost-at` während des
+    Handshakes der nächsten Runde (keine `vpn_round_failed` dazwischen), `openvpn` beendet; (c) 60 s keine Zeile, kein
+    `openvpn`, keine Tunnelroute. A6 HUP im Halt → `vpn_retry_requested`, verbunden. A7 falsches Passwort, abgelaufenes
+    Zertifikat, beide leer → Halt mit `certificate_invalid`, `certificate_expired`, `credentials_missing`, kein
+    Verbindungsversuch am Server; genau ein Wert → `validate-env` Exit 4, `vpn` und `sync` nicht gestartet. A8 Legacy-
+    `.p12` verbindet. A9 Passwort, Base64-Wert und ein Stück davon in keinem Compose-Log und nicht unter `logs/`, in
+    keiner `cmdline` und nicht in der Umgebung von `openvpn`; `/run/vpn/*` 0600; `docker inspect` von `sync` ohne
+    VPN-Wert (bekannte Grenze: `vpn` zeigt sie). A10 `--force-recreate vpn` allein: `sync` nur `lo`, nach `up -d` neu
+    erstellt mit Netz; `restart vpn` startet `sync` mit, danach gleicher Namespace und PANDA 200. A11 nur `sync` mit
+    `container:<vpn>`, `calendar-sync` im Standardnetz, `encode-videos` und die One-shots `none`. A12 `CapEff` von
+    `start_vpn.sh` und `openvpn` 0x1000 (`NET_ADMIN`), `sync` 0, `ReadonlyRootfs`. A13 ohne Zusatzdatei mit
+    `--remove-orphans`: kein `vpn`, `sync` im Standardnetz. Frühere Läufe mit Harness-Fehlern (`run1.txt`–`run4.txt`,
+    Lauf 4 schon 45/45) unter `.local/agents/scratch/vpn/`, Lauf 5 in `run5.txt`.
+  - Nicht durch die Abnahme belegt (Live-Checks L-VPN1–L-VPN7): Routen durch `tun0`, ViMP durch den Tunnel, PANDA über
+    `eth0` mit Standardroute, das echte Uni-VPN, ein Neustart des Daemons oder Hosts (D490, D492).
+- **Entscheidungen:** D490–D492 neu, provisorisch (Annahme des Umsetzers, vom Root zu bestätigen); D432 ohne
+  `COMPOSE_PROFILES` (seit D426).
+- **Review-Runden:** ausstehend.
