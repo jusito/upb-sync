@@ -1,0 +1,48 @@
+# UPB Sync: optionales Uni-VPN nur für ViMP (spec §6.2, D430–D440). Nicht im Root-include; einschalten in der .env mit
+# COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml (mit Override: compose.yaml:compose.override.yaml:…), dann
+# docker compose up -d. Nicht allein nutzbar; Pfade relativ zum Repository-Root (erste Compose-Datei, Probe P1).
+name: upb-sync
+
+services:
+  # Hält die OpenVPN-Verbindung; Hostrouten nur für die IPv4-Adressen von ViMP (D431). Root im Container, aber nur
+  # NET_ADMIN und das tun-Gerät; ohne /dev/net/tun auf dem Host scheitert der Start mit einer Docker-Meldung (D433).
+  vpn:
+    build:
+      context: .
+      dockerfile: services/vpn/Dockerfile
+      target: runtime
+    image: upb-sync-vpn:local
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: [start_vpn.sh]
+    # Pausen 15 min bis 6 h, Halt nach 72 h ohne Tunnel; HUP (docker compose kill -s HUP vpn) beendet Pause und Halt.
+    command: [--first-pause, "900", --max-pause, "21600", --give-up-after, "259200", videos.uni-paderborn.de]
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+    # Nur diese zwei Werte, einzeln (D114, D434); keine IMT-Zugangsdaten.
+    environment:
+      VPN_CERTIFICATE: "${VPN_CERTIFICATE:-}"
+      VPN_CERTIFICATE_PASSWORD: "${VPN_CERTIFICATE_PASSWORD:-}"
+    # Zertifikat, Passwort, Marker und lost-at nur im Speicher, nur für root (D434).
+    tmpfs:
+      - /run/vpn:mode=0700
+
+  # Nur der Sync teilt den Netz-Namespace von vpn (D431); er startet auch ohne stehenden Tunnel und geht dann direkt
+  # (D440). Nach einem Neustart von vpn startet Compose ihn mit neu (restart: true).
+  sync:
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_started
+        restart: true

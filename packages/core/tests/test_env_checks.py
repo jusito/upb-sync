@@ -3,6 +3,8 @@
 A check returns None or a fixed rule text; never the value.
 """
 
+import base64
+
 import pytest
 
 from upb_sync_core import env_checks
@@ -10,13 +12,14 @@ from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failu
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'PANDA_COURSE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
              'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'SYNCTHING_DEVICES']
+             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'SYNCTHING_DEVICES', 'VPN_CERTIFICATE',
+             'VPN_CERTIFICATE_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '', 'PANDA_COURSE': '',
          'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav',
-         'SYNCTHING_DEVICES': ''}
+         'SYNCTHING_DEVICES': '', 'VPN_CERTIFICATE': '', 'VPN_CERTIFICATE_PASSWORD': ''}
 
 
 def test_one_named_check_per_variable():
@@ -45,7 +48,8 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE', 'PANDA_COURSE',
-                 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES'):
+                 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES',
+                 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -146,7 +150,8 @@ def test_rule_texts_are_fixed_and_english():
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x', 'PANDA_COURSE': 'x',
                'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
-               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'SYNCTHING_DEVICES': 'x'}
+               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'SYNCTHING_DEVICES': 'x',
+               'VPN_CERTIFICATE': 'x', 'VPN_CERTIFICATE_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
         rules.add(rule)
         assert rule.isascii() and 'x' not in rule.split(), (name, rule)
@@ -383,3 +388,65 @@ def test_no_gui_password_variable_ds2():
     assert 'SYNCTHING_GUI_PASSWORD' not in CHECKS and 'SYNCTHING_GUI_PASSWORD' not in env_checks.DEFAULTS
     assert 'SYNCTHING_GUI_PASSWORD' not in validate_env.SECRETS
     assert env_checks.DEFAULTS['SYNCTHING_DEVICES'] == ''
+
+
+# VPN1 (plan vpn §4, §10; D434): VPN_CERTIFICATE and VPN_CERTIFICATE_PASSWORD, both empty or both valid.
+
+CERTIFICATE_RULE = 'must be the network certificate (.p12) as one line of standard Base64, 1 to 65536 bytes'
+VPN_MISSING = 'must be set when another VPN_* variable is set'
+VPN = ['VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD']
+
+
+def _certificate(size):
+    """Synthetic bytes of a DER sequence (first byte 0x30), as one line of standard Base64."""
+    return base64.b64encode(bytes([0x30]) + bytes((n * 7 + 3) % 256 for n in range(size - 1))).decode()
+
+
+SET_VPN = {'VPN_CERTIFICATE': _certificate(2600), 'VPN_CERTIFICATE_PASSWORD': 'synthetic-import-pass'}
+
+
+@pytest.mark.parametrize('env', [{}, {'VPN_CERTIFICATE': '', 'VPN_CERTIFICATE_PASSWORD': ''}, {'VPN_CERTIFICATE': ''}])
+def test_vpn_both_empty_is_valid_vpn1(env):
+    assert failures(env, VPN) == []
+    assert env_checks.DEFAULTS['VPN_CERTIFICATE'] == env_checks.DEFAULTS['VPN_CERTIFICATE_PASSWORD'] == ''
+
+
+@pytest.mark.parametrize('set_, missing', [
+    ({'VPN_CERTIFICATE': SET_VPN['VPN_CERTIFICATE']}, 'VPN_CERTIFICATE_PASSWORD'),
+    ({'VPN_CERTIFICATE_PASSWORD': SET_VPN['VPN_CERTIFICATE_PASSWORD']}, 'VPN_CERTIFICATE'),
+])
+def test_vpn_only_one_set_names_the_missing_one_vpn1(set_, missing):
+    assert failures({**VALID, **set_}, VPN) == [(missing, VPN_MISSING)]
+
+
+@pytest.mark.parametrize('size', [1, 2, 3, 4, 2600, 65535, 65536])
+def test_vpn_certificate_valid_vpn1(size):
+    assert failures({**VALID, **SET_VPN, 'VPN_CERTIFICATE': _certificate(size)}, VPN) == []
+
+
+@pytest.mark.parametrize('value', [
+    _certificate(2600)[:100] + ' ' + _certificate(2600)[100:], ' ' + _certificate(30), _certificate(30) + ' ',
+    _certificate(30) + '\n', _certificate(30)[:40] + '\n' + _certificate(30)[40:], _certificate(30) + '\r',
+    '\t' + _certificate(30), 'MAAA-AAA', 'MAAA_AAA', 'MAAA.AAA',
+    _certificate(48)[:-4] + 'AA*=', 'MA=', 'MA', 'MA===', 'MAA', 'M===', '====', '=', 'MDAw=', 'MD==MDAw',
+    _certificate(65537), base64.b64encode(b'\x31' + bytes(40)).decode(), base64.b64encode(bytes(3)).decode(),
+    'synthetic-certificate-value', 'ü' + _certificate(30), _certificate(30) + '\x00',
+], ids=lambda value: f'length-{len(value)}')
+def test_vpn_certificate_invalid_without_the_value_vpn1(value):
+    rule = CHECKS['VPN_CERTIFICATE']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': value})
+    assert rule == CERTIFICATE_RULE, value[:20]
+    assert CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': value}) is None
+    for part in value.split():
+        assert len(part) < 4 or part not in rule, value[:20]
+
+
+@pytest.mark.parametrize('value', ['syn\tthetic', 'syn\x85x', 'syn\u2028x', 'x\x7fyz', 'abc', 'syn\nthetic'])
+def test_vpn_certificate_password_like_imt_pass_vpn1(value):
+    rule = CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE_PASSWORD': value})
+    assert rule == CHECKS['IMT_PASS']({**VALID, 'IMT_PASS': value}) and rule
+    assert value not in rule
+
+
+def test_vpn_certificate_password_special_characters_pass_vpn1():
+    for value in ('a$b"c\\d #e\'f g=hü', 'abcd'):
+        assert CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE_PASSWORD': value}) is None

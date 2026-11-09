@@ -655,6 +655,24 @@ bleiben belegt, solange der Container läuft; ein belegter Port 22000 lässt `up
 (`docs/examples/compose.override.yaml`), den Ordner in der eigenen Instanz als Send Only teilen und `.stfolder` sowie
 `.stignore` mit der ersten Regel `(?d).tmp-*` selbst anlegen. `SYNCTHING_DEVICES` bleibt dann leer.
 
+## Uni-VPN für ViMP (optional)
+
+ViMP (`videos.uni-paderborn.de`) ist derzeit nur aus dem Uni-Netz erreichbar. Der optionale Dienst `vpn` leitet nur
+ViMP durch das Uni-VPN (OpenVPN mit dem Netzwerkzertifikat aus dem Serviceportal); alles andere geht direkt, ohne
+Tunnel auch ViMP. Einschalten in der `.env` (Erklärung in `template.env`), dann `docker compose up -d`:
+
+```
+COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml
+VPN_CERTIFICATE=<Ausgabe von base64 -w0 Network_Certificate.p12>
+VPN_CERTIFICATE_PASSWORD="<Importpasswort>"
+```
+
+Mit `compose.override.yaml` lautet die erste Zeile `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`.
+`docker compose ps vpn` zeigt `healthy`, solange der Tunnel steht. `docker compose kill -s HUP vpn` beendet Pause
+oder Halt; nach Eingriffen an `vpn` immer `docker compose restart vpn` (startet den Sync mit), nie
+`up -d --force-recreate vpn` allein. Ausschalten: `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans`.
+Einzelheiten und Live-Checks: spec §6.2 und Plan `docs/plans/vpn.md` §9.
+
 ## Aufbau des Repositorys
 
 | Ort | Inhalt |

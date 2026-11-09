@@ -1494,11 +1494,13 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
 - **Konfiguration (D431, D437):** `config/upb-vpn.ovpn` ist die Universitätsdatei „Config Version 4.2“ vom
   2025-12-03 (Server `vpn.uni-paderborn.de`, UDP 1194, eingebettete CA). Sie weicht nur in diesen Punkten ab, und ein
   Test prüft genau diese Liste:
-  - ohne `redirect-gateway` und ohne die Zeile `pkcs12`;
-  - dazu `route-nopull`, `connect-retry 60 600`, `connect-retry-max 3` und `verb 1`.
+  - `redirect-gateway` und `pkcs12` auskommentiert (so nennt die Universitätsdatei selbst den Split-Tunnel);
+  - `verb 1` statt `verb 3`, dazu am Ende `route-nopull`, `connect-retry 60 600` und `connect-retry-max 3`.
 
-  Die Hostrouten übergibt `start_vpn.sh` je aufgelöster Adresse als `--route <ip> 255.255.255.255 vpn_gateway`.
-  Vom Server gesendete Routen und DNS-Server gelten nicht. `/etc/resolv.conf` bleibt Dockers Resolver, sodass Sync
+  Die Hostrouten übergibt `start_vpn.sh` je aufgelöster Adresse als `--route <ip> 255.255.255.255 vpn_gateway`,
+  dazu immer `--providers legacy default` (auch eine `.p12` mit RC2, Probe P9), `--tmp-dir /run/vpn` und den Hook
+  mit Pfad (D491). Vom Server gesendete Routen und DNS-Server gelten nicht (Probe P3: OpenVPN verwirft sie mit
+  „option … cannot be used in this context“). `/etc/resolv.conf` bleibt Dockers Resolver, sodass Sync
   und `vpn` dieselben Adressen sehen.
 - **Zugangsdaten (D434):** Das Uni-VPN nutzt das Netzwerkzertifikat aus dem Serviceportal (PKCS#12) und dessen
   Importpasswort, nicht `IMT_USER`/`IMT_PASS`. In der `.env` stehen dafür `VPN_CERTIFICATE` (die `.p12` als Base64 in
@@ -1506,8 +1508,8 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   - Nur `vpn` und `validate-env` erhalten diese Werte, einzeln über `environment:`. `vpn` erhält keine
     IMT-Zugangsdaten, und der Sync erhält keinen VPN-Wert.
   - `start_vpn.sh` schreibt beide Werte nur mit Shell-Builtins nach `/run/vpn/certificate.p12` und
-    `/run/vpn/certificate-password` (0600). Danach entfernt es sie aus seiner Umgebung. An `openssl` und `openvpn`
-    gibt es sie nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
+    `/run/vpn/certificate-password` (0600). Danach entfernt es sie aus seiner Umgebung. An `openssl` (mit
+    `-legacy`) und `openvpn` gibt es sie nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
   - Grenze wie D114: Werte aus `environment:` bleiben in `docker inspect` von `vpn` und `validate-env` sichtbar. Das
     `unset` hält sie nur aus der Umgebung von `openssl`, `openvpn` und den Hooks.
   - Das erweitert die Ausnahme D57 um genau diese zwei Werte; vom Nutzer so entschieden (2026-11-08, „VPN, ja sollte erst mal passen.“, F-VPN1).
@@ -1530,18 +1532,20 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
     Sperre aufgehoben, ist der Direktweg der gewünschte.
   - **Lebensdauer:** Der Dienst endet nur auf SIGTERM oder SIGINT, nie wegen eines VPN-Fehlers, weil der Sync mit
     ihm sein Netz verlöre. Der Healthcheck ist nur bei stehendem Tunnel gesund (`docker compose ps`).
-  - **Runden:** Eine Runde ist ein OpenVPN-Prozess mit begrenzten eigenen Wiederholungen (`connect-retry-max 3`,
-    auch nach einem Abbruch). Endet sie ohne Aufbau, wartet der Dienst 15 min. Jede weitere Pause ist doppelt so
-    lang, höchstens 6 h. Ein Aufbau setzt das zurück.
+  - **Runden:** Eine Runde ist ein OpenVPN-Prozess. Wegen `auth-nocache` der Universitätsdatei endet OpenVPN bei
+    jedem eigenen Neustart (nach `ping-restart` oder einem gescheiterten Versuch, Probe P8, D491); eine Runde ist
+    damit ein Verbindungsversuch, `connect-retry-max 3` bleibt die obere Grenze. Nach einem Tunnelverlust folgt
+    sofort die nächste Runde. Endet eine Runde ohne Aufbau, wartet der Dienst 15 min. Jede weitere Pause ist doppelt
+    so lang, höchstens 6 h. Ein Aufbau setzt das zurück.
   - **Frist und Halt:** Der Anker ist der Start bzw. ein HUP, danach jeder tatsächliche Tunnelverlust. Den Zeitpunkt
     schreibt der Hook `report_vpn_state.sh down`. Steht der Tunnel 72 h lang nicht, hält der Dienst
     (`vpn_halted reason=no_connection`). Der Überwacher prüft das alle 10 s, in Runden wie in Pausen; einen noch
     intern wiederholenden `openvpn` beendet er.
   - **Wiederaufnahme:** `docker compose kill -s HUP vpn` beendet eine Pause oder einen Halt sofort. Die Werte stehen
     sichtbar in `command:` (`--first-pause 900 --max-pause 21600 --give-up-after 259200 videos.uni-paderborn.de`).
-  - **Vorprüfung ohne Netz:** Eine `.p12`, die sich nicht öffnen lässt, ein abgelaufenes Zertifikat und fehlende
-    Werte führen zum sofortigen Halt (`certificate_invalid`, `certificate_expired`, `credentials_missing`), ohne
-    Paket an den VPN-Server.
+  - **Vorprüfung ohne Netz:** Vor jeder Runde (D491). Eine `.p12`, die sich nicht öffnen lässt, ein abgelaufenes
+    Zertifikat und fehlende Werte führen zum sofortigen Halt (`certificate_invalid`, `certificate_expired`,
+    `credentials_missing`), ohne Paket an den VPN-Server.
   - **IMT-Sperre:** Das VPN nutzt das IMT-Passwort nicht. Seine Fehlversuche berühren `login_refused` und die
     Sperre aus §6 (D194) nicht [V, O29].
 - **Dauerbetrieb (D438):** Der Tunnel steht dauerhaft, damit geplante, nachgeholte und Handläufe ViMP erreichen. Er
@@ -1552,13 +1556,30 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   - Eigene Zeilen sind fest: `[upb-sync-vpn][INFO|WARN|ERROR] <ereignis>`. Ereignisse sind `vpn_starting`,
     `vpn_connected routes=<n>`, `vpn_disconnected`, `vpn_round_failed pause=<s>`, `vpn_retry_requested` und
     `vpn_halted reason=<grund>`. Sie enthalten keine Adressen und keine Werte aus der Umgebung.
-  - OpenVPN läuft mit `verb 1` (nur Fehler).
+  - OpenVPN läuft mit `verb 1`. Seine Zeilen nennen Version, Hinweise, Adresse und CN des Servers, die Namen
+    verworfener Push-Optionen und die Tunneladresse, aber keine gesendeten Optionswerte, keinen Inhaber des
+    Client-Zertifikats und kein Secret (Probe P6, D491).
 - **Netzgrenze (D437):** Der Sync sendet weiterhin nur nach request-policy.md §2.1–§2.6. Neu ist nur der Netzweg von
   V1–V3. `vpn` sendet keine HTTP-Requests; es spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194). Der
   VPN-Login ist eine Sitzung ohne persistierende Änderung (AGENTS.md „Daten und Sicherheit“).
-- **Abnahme (D439):** Die Docker-Abnahme läuft im Wegwerfklon gegen einen eigenen OpenVPN-Server als Mock und ein
-  Mock-ViMP, das nur durch den Tunnel erreichbar ist, im internen Testnetz und ohne Uni-Kontakt (Plan §8, E24). Das
-  echte Uni-VPN prüft der Nutzer live (O29).
+- **Betrieb (D492):** Das Netzwerkzertifikat entsteht im Serviceportal (Benutzerverwaltung → Netzwerk Einstellungen
+  → Neues Zertifikat erstellen, Version 2); `base64 -w0 Network_Certificate.p12` ergibt den Wert für
+  `VPN_CERTIFICATE`. Jede Änderung der `.env` wirkt erst nach `docker compose up -d`.
+  - Zustand: `docker compose ps vpn` (`healthy` nur bei stehendem Tunnel) und `docker compose logs vpn`. Ob ViMP
+    antwortet: `docker compose exec sync python -c "import httpx;
+    print(httpx.head('https://videos.uni-paderborn.de/', timeout=10).status_code)"` (L-VPN2).
+  - `docker compose kill -s HUP vpn` beendet Pause und Halt. Nach jedem Eingriff an `vpn` ist
+    `docker compose restart vpn` der Weg: Er startet `sync` mit neu. `docker compose up -d --force-recreate vpn`
+    allein lässt `sync` ohne Netz, bis ein weiteres `docker compose up -d` ihn neu erstellt; ein Neustart des
+    Containers `vpn` durch die Engine (`docker restart`, Absturz) ebenso, bis `docker compose restart vpn` (Probe P4).
+  - Ein abgelaufenes Zertifikat führt zum Halt `certificate_expired`; ein neues Zertifikat braucht eine neue
+    `.env`-Zeile und `docker compose up -d`. Erlaubt das Uni-VPN eine Verbindung je Person, verdrängen sich Server
+    und Laptop (L-VPN4).
+  - Nicht Teil: andere Dienste im Tunnel, DNS der Uni, IPv6 durch den Tunnel.
+- **Abnahme (D439, D490):** Die Docker-Abnahme läuft im Wegwerfklon gegen einen eigenen OpenVPN-Server als Mock, im
+  internen Testnetz und ohne Uni-Kontakt (Plan §8, E24). Der Docker-Host der Agenten hat kein `/dev/net/tun`; der
+  Mock-Server und das Testimage laufen deshalb mit `dev null` (D490). Routen durch `tun0` und ViMP durch den Tunnel
+  zeigt erst der Live-Check des Nutzers mit dem echten Uni-VPN (L-VPN2, L-VPN3, O29).
 
 ## 7. Secrets, Logs und Health
 
@@ -1826,7 +1847,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
 | E22 | Löschen nach Tombstones, Markierung, Aufgabenliste (D310–D316, D319, D321–D324, D326–D328) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 nach ihren Tombstones gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; jedes Entfernen einer ID aus einem Bestand (Löschung, Ersetzung, Umzug, PAUL-Monat) hinterlässt einen Tombstone, ein Neuaufbau keinen und verwirft alte; eine Aufgabe entfällt nur nach dem Tombstone eines Fälligkeitstermins; ohne Tombstone wird keine eigene Ressource gelöscht, auch nicht nach Verlust von `state/`, eines Bestands oder des Dienststands, bei teilweisem Neuaufbau oder dauerhaft fehlender Teilquelle; ein ungültiger Bestand hält nur sich selbst an; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zum Tombstone; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Bestand, Tombstone-Datei und Runde → nie eine Löschung ohne vorheriges Entfernen ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC25) |
 | E23 | Gerätesync (D390–D400) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: mit leerer `SYNCTHING_DEVICES` endet `syncthing-init` mit Exit 0, `syncthing` läuft im Leerlauf (auch nach `docker restart`, `docker stop` sofort mit Exit 0), beide legen nichts in `data/` oder im Volume an, die übrigen Dienste starten (D426); mit Geräten Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
-| E24 | Optionales Uni-VPN (D430–D440) | Wegwerfklon mit eigenem OpenVPN-Server als Mock im internen Testnetz: ohne Zusatzdatei unverändertes `docker compose config`; mit ihr nur `sync` im Namespace von `vpn`, Rechte nur `NET_ADMIN` und `/dev/net/tun`; Mock-ViMP nur durch den Tunnel erreichbar, Mock-PANDA direkt; ohne Tunnel ViMP-Route über `eth0` wie ohne VPN, PANDA weiter; Marker und Healthstatus getrennt geprüft; Pausen, Frist ab Tunnelverlust, Halt und HUP; falsches Passwort, abgelaufenes Zertifikat und fehlende Werte halten ohne Paket an den Server; synthetische VPN-Werte in keiner Ausgabe, keinem Argument und keiner Prozessumgebung von `openvpn` (Plan vpn §8) |
+| E24 | Optionales Uni-VPN (D430–D440, D490–D492) | Wegwerfklon mit eigenem OpenVPN-Server als Mock im internen Testnetz, ohne tun-Gerät mit `dev null` (D490): ohne Zusatzdatei unverändertes `docker compose config`; mit ihr nur `sync` im Namespace von `vpn`, Rechte nur `NET_ADMIN` und `/dev/net/tun` (auf einem Host ohne das Gerät scheitert der Start mit der Docker-Meldung); vom Server gesendete Routen, `redirect-gateway` und DNS verworfen, genau eine Hostroute je ViMP-Adresse im Aufruf; Mock-PANDA direkt aus dem Sync; Routen durch `tun0` nur live (L-VPN2, L-VPN3); Marker und Healthstatus getrennt geprüft; Pausen, Frist ab Tunnelverlust, Halt und HUP; falsches Passwort, abgelaufenes Zertifikat und fehlende Werte halten ohne Paket an den Server; synthetische VPN-Werte in keiner Ausgabe, keinem Argument und keiner Prozessumgebung von `openvpn` (Plan vpn §8) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder
 Endpunkte): Zuerst wird genau ein ausdrücklich benannter PANDA-Kurs mit je einem Video
@@ -1882,4 +1903,4 @@ Offene Faktenfragen; Live-Checks, die nur die Umsetzung betreffen (O8–O10), st
 | O26 | Antwortet PANDA (Moodle 4.5) auf einen abgewiesenen Login-POST (P2) mit einer Umleitung auf `/login/index.php` ohne `testsession`, und PAUL auf ein abgewiesenes A3 mit Status 200 und erneut dem Anmeldeformular? [V] (D194; Beleg nur Moodle-Quelltext `login/index.php` Z. 286–295, 375–385; die Ursache der Abweisung ist aus der Antwort nicht bestimmbar) | so erkannt (`login_refused`, Exit 3, Sperre 12 h, Halt nach 72 h); jede andere Antwort bleibt `login_failed` (Exit 1, kein Halt) | Live-Check L-SCH1 des Nutzers mit absichtlich falschem Passwort (je Quelle ein Fehlversuch, erlaubt nach D44) |
 | O27 | Sperrt das IMT ein Konto zentral nach gescheiterten Anmeldungen, und mit welcher Schwelle und welchem Zeitfenster? [V] (D194) | höchstens ein Versuch je Lauf, nach einer Abweisung 12 h Sperre, Halt nach 72 h (höchstens 7 Fehlversuche, 2 bis 3 je 24 h, für Läufe ohne `--force` und ohne `--resume`) | Auskunft IMT bzw. Nutzer |
 | O28 | Zeigen die Syncthing-Apps auf Android (Syncthing-Fork), iOS (Möbius Sync) und dem Laptop die Freigabe des Servers an, nehmen sie als Receive Only an und erreichen den Server ohne `21027/udp` über globale Discovery bzw. feste Adresse? [V] (D394, D398) | Standard von Syncthing; feste Adresse `tcp://<server>:22000` auf dem Gerät | Live-Checks L-DS1–L-DS4 des Nutzers ([Plan](plans/device-sync.md) §9) |
-| O29 | Erreicht der Server ViMP durch das Uni-VPN über die öffentlich aufgelöste Adresse von `videos.uni-paderborn.de`; liest OpenVPN 2.6 mit OpenSSL 3 das Netzwerkzertifikat (Version 2) ohne Legacy-Provider; erlaubt das Uni-VPN eine Dauerverbindung eines Servers und mehrere Verbindungen je Person; berühren gescheiterte VPN-Anmeldungen die IMT-Sperre? [V] (D434, D435, D437, D438, D440) | nur ViMP durch den Tunnel, ohne Tunnel direkt, Dauerverbindung, Halt nach 72 h ohne Tunnel; Zertifikatsfehler halten sofort | Live-Checks L-VPN1–L-VPN6 des Nutzers (Plan vpn §9); Auskunft IMT bzw. Nutzungsbedingungen des VPN |
+| O29 | Erreicht der Server ViMP durch das Uni-VPN über die öffentlich aufgelöste Adresse von `videos.uni-paderborn.de`; liest OpenVPN 2.6 mit OpenSSL 3 das Netzwerkzertifikat (Version 2) ohne Legacy-Provider; erlaubt das Uni-VPN eine Dauerverbindung eines Servers und mehrere Verbindungen je Person; berühren gescheiterte VPN-Anmeldungen die IMT-Sperre? [V] (D434, D435, D437, D438, D440) | nur ViMP durch den Tunnel, ohne Tunnel direkt, Dauerverbindung, Halt nach 72 h ohne Tunnel; Zertifikatsfehler halten sofort | Live-Checks L-VPN1–L-VPN7 des Nutzers (Plan vpn §9, D492); Auskunft IMT bzw. Nutzungsbedingungen des VPN |

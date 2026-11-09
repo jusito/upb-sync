@@ -13,11 +13,13 @@ from upb_sync_core import env_checks
 
 COMPOSE_FILES = ("compose.yaml", "services/util/compose.yaml", "services/sync/compose.yaml",
                  "services/encode-videos/compose.yaml", "services/calendar-sync/compose.yaml",
-                 "services/syncthing/compose.yaml")
+                 "services/syncthing/compose.yaml", "services/vpn/compose.yaml")
 _EXPRESSION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}")
 _ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)")
 _COMMENTED = re.compile(r"# ([A-Z][A-Z0-9_]*)=(.*)")
 VALID_BASE = {"IMT_USER": "synthetic-user", "IMT_PASS": "synthetic-pass"}
+# VPN3 (plan vpn §12; D432): the one variable that only Compose reads, commented with an empty default.
+COMPOSE_ONLY = ("COMPOSE_FILE",)
 
 
 def _strings(value):
@@ -86,8 +88,11 @@ def template_findings(template_text, compose_texts) -> list[str]:
     for _, name, _ in assigned:
         if name not in must:
             findings.append(f"{name}: assignment of a variable that is not required")
+    for name in COMPOSE_ONLY:
+        if [value for _, n, value in commented if n == name] != [""] or any(n == name for _, n, _ in assigned):
+            findings.append(f"{name}: read by Compose, needs exactly one line # {name}=")
     for _, name, _ in commented:
-        if name not in defaults:
+        if name not in defaults and name not in COMPOSE_ONLY:
             findings.append(f"{name}: Compose does not use this variable")
     assignment_lines = {i for i, _, _ in (*assigned, *commented)}
     for i in sorted(assignment_lines):  # the first assignment of a group needs a comment line directly above
@@ -120,6 +125,19 @@ def test_device_sync_line_ds3():
     assert env_checks.DEFAULTS["SYNCTHING_DEVICES"] == ""
 
 
+def test_vpn_lines_vpn3():
+    """VPN3 (plan vpn §12; D173, D432, D434): Compose switch and both VPN values once, commented, empty, explained."""
+    template, _ = _real()
+    lines = template.splitlines()
+    for line in ("# COMPOSE_FILE=", "# VPN_CERTIFICATE=", '# VPN_CERTIFICATE_PASSWORD=""'):
+        assert lines.count(line) == 1, line
+        assert lines[lines.index(line) - 1].startswith("# "), line
+    assert "# compose.yaml:services/vpn/compose.yaml" in template
+    assert "compose.yaml:compose.override.yaml:services/vpn/compose.yaml" in template
+    assert "base64 -w0" in template
+    assert env_checks.DEFAULTS["VPN_CERTIFICATE"] == env_checks.DEFAULTS["VPN_CERTIFICATE_PASSWORD"] == ""
+
+
 def test_no_gui_password_in_the_template_ds2():
     """DS2 (plan device-sync §5.2; D400): the template names no GUI password variable."""
     template, compose = _real()
@@ -142,7 +160,13 @@ def _one(template, compose):
     (lambda t: t.replace("# VIDEO_PRESET=veryslow", "# VIDEO_PRESET=medium"), "VIDEO_PRESET: default differs"),
     (lambda t: t + "\n# SYNC_EXTRA_COURSES=\n", None),
     (lambda t: t.replace("# SYNC_SEMESTERS=1\n", "# SYNC_SEMESTERS=1\n\n# SYNC_SEMESTERS=1\n"), None),
-    (lambda t: t + "# Erklärung\n# COMPOSE_FILE=\n", "COMPOSE_FILE: Compose does not use"),  # DS3
+    (lambda t: t + "# Erklärung\n# COMPOSE_FILE=\n", "COMPOSE_FILE: read by Compose"),  # VPN3: twice
+    (lambda t: t.replace("# COMPOSE_FILE=\n", ""), "COMPOSE_FILE: read by Compose"),  # VPN3
+    (lambda t: t.replace("# COMPOSE_FILE=\n", "# COMPOSE_FILE=compose.yaml\n"), "COMPOSE_FILE: read by Compose"),
+    (lambda t: t.replace("# COMPOSE_FILE=\n", "COMPOSE_FILE=\n"), "COMPOSE_FILE: read by Compose"),  # VPN3
+    (lambda t: t + "# Erklärung\n# COMPOSE_PROJECT_NAME=\n", "COMPOSE_PROJECT_NAME: Compose does not use"),  # VPN3
+    (lambda t: t.replace("# VPN_CERTIFICATE=\n", ""), "VPN_CERTIFICATE: optional"),  # VPN3
+    (lambda t: t.replace('# VPN_CERTIFICATE_PASSWORD=""\n', ""), "VPN_CERTIFICATE_PASSWORD: optional"),  # VPN3
     (lambda t: t + "# Erklärung\n# COMPOSE_PROFILES=\n", "COMPOSE_PROFILES: Compose does not use"),  # DS3, D426
     (lambda t: t.replace("# SYNCTHING_DEVICES=\n", ""), "SYNCTHING_DEVICES: optional"),
 ])

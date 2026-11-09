@@ -8,6 +8,8 @@ Compose default (`DEFAULTS`, the one table for checks and service readers, plan 
 as empty.
 """
 
+import base64
+import binascii
 import ipaddress
 import re
 import unicodedata
@@ -21,12 +23,15 @@ from upb_sync_core.secret.register import MIN_LENGTH
 Check = Callable[[Mapping[str, str]], "str | None"]
 
 DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
+# The optional VPN for ViMP (plan vpn §4, D434): both empty, or the .p12 as Base64 and its import password.
+VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "PANDA_COURSE": "", "SYNC_SEMESTERS": "1",
     "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "", "SYNCTHING_DEVICES": "",
+    "VPN_CERTIFICATE": "", "VPN_CERTIFICATE_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
 FORBIDDEN_DAV_DOMAINS = ("uni-paderborn.de", "upb.de", "youtube.com", "youtu.be", DOMAIN_GOOGLEVIDEO)
@@ -40,6 +45,8 @@ _DEVICE_ID = re.compile(r"[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}")
 _DEVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 _BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 MAX_DEVICES = 20
+_BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", re.ASCII)
+MAX_CERTIFICATE_BYTES = 65536
 
 
 def has_control(value: str) -> bool:
@@ -286,6 +293,34 @@ def dav_password(env):
     return _secret_rule(env["DAV_PASSWORD"])
 
 
+def _vpn_missing(env, name):
+    """D434: both VPN values empty is valid (VPN not set up); one of them set needs the other."""
+    if env.get(name, DEFAULTS[name]) or not any(env.get(n, DEFAULTS[n]) for n in VPN):
+        return None
+    return "must be set when another VPN_* variable is set"
+
+
+def vpn_certificate(env):
+    """The .p12 as one line of standard Base64; decoded 1 to 65536 bytes, starting like a DER sequence (0x30)."""
+    value = env.get("VPN_CERTIFICATE", DEFAULTS["VPN_CERTIFICATE"])
+    if not value:
+        return _vpn_missing(env, "VPN_CERTIFICATE")
+    try:
+        raw = base64.b64decode(value, validate=True) if _BASE64.fullmatch(value) else b""
+    except binascii.Error:
+        raw = b""
+    if not 1 <= len(raw) <= MAX_CERTIFICATE_BYTES or raw[0] != 0x30:
+        return "must be the network certificate (.p12) as one line of standard Base64, 1 to 65536 bytes"
+    return None
+
+
+def vpn_certificate_password(env):
+    value = env.get("VPN_CERTIFICATE_PASSWORD", DEFAULTS["VPN_CERTIFICATE_PASSWORD"])
+    if not value:
+        return _vpn_missing(env, "VPN_CERTIFICATE_PASSWORD")
+    return _secret_rule(value)
+
+
 CHECKS: dict[str, Check] = {
     "IMT_USER": imt_user,
     "IMT_PASS": imt_pass,
@@ -303,6 +338,8 @@ CHECKS: dict[str, Check] = {
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,
     "SYNCTHING_DEVICES": syncthing_devices,
+    "VPN_CERTIFICATE": vpn_certificate,
+    "VPN_CERTIFICATE_PASSWORD": vpn_certificate_password,
 }
 
 
