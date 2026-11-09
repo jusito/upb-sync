@@ -65,4 +65,14 @@ kein Verweis auf verschwundene README-Stellen; Tests, die README-Inhalte schütz
 
 ### Prüfungen
 
-PRUEFUNGEN
+Geprüft auf 3e20cac (Baum vor diesem Abschluss-Commit; dieser ändert nur die Plandatei), venv im `PATH`:
+
+- Suite `PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider`: 5725 passed (18 min).
+- `rename_to_english.py check` und `check-contracts`: je 0 Befunde. `generate_locations.py --check`: 0 (zuvor 1, weil
+  `env_checks:panda_course` entfiel; mit `--write` neu erzeugt, b432e62).
+- `docker compose config --quiet` in einem Klon unter `/tmp` (nicht im Hauptcheckout): ohne `COMPOSE_FILE` 0, mit
+  `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` 0; mit synthetischer `.env` `PANDA_COURSE=12345` enthält
+  `config --format json` kein `PANDA_COURSE`.
+- `git diff --check main...HEAD`: leer. README 47 Zeilen, `docs/operations.md` 394 Zeilen; Links und Anker beider
+  Dateien per Skript geprüft.
+- Keine Docker-Abnahme: das Paket ändert keine Images; Compose ändert sich nur um je eine Umgebungszeile.
