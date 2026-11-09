@@ -207,6 +207,11 @@ Ein normaler Fehler (Exit 1, z. B. Netz) wartet auf den nächsten Termin.
   (`comparison=login_backoff`). Die Sperre gilt ab dem Start jedes Laufs und auch für Handläufe. Solange O26 nicht
   live bestätigt ist, besser höchstens täglich laufen lassen: Eine nicht erkannte Abweisung bleibt `login_failed`
   ohne Sperre.
+- **Abgebrochener Lauf (D470):** Der Zeitplaner vermerkt, sobald die Anmeldung bei PANDA und PAUL erfolgreich war.
+  Bricht ein Lauf danach ab (Strg+C, `docker compose stop`) oder stürzt ab, gibt es keine Sperre; der nächste Lauf
+  startet sofort. Endet er vor oder während der Anmeldung (auch während PAULs Anmeldung nach der von PANDA), sperrt
+  er 3 h, bei einer Abweisung 12 h. `login_blocked` mit `at=<bis>` nennt das Ende der Sperre; wer früher muss,
+  nutzt `--force`.
 - **Lauf von Hand:** `docker compose run --rm sync --once` (Auswahl aus der `.env`) oder
   `docker compose run --rm sync --source panda --course 12345` (Argumente wie `upb-sync`). Er wartet auf einen
   laufenden Lauf (`run_lock_wait`) und endet mit dessen Code. Bei Sperre endet er mit Exit 4 `login_blocked`

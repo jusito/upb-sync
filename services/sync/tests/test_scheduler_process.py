@@ -1,8 +1,8 @@
 """SCH9–SCH11, SCH14, SCH17 (SCH-R7, SCH-R9) with real processes (plan scheduler §4, §5.4, §7).
 
 A fake `upb-sync-start` on PATH records arguments, run ID, stdin, open descriptors, the command lines of itself and
-its parent and the signals it receives into `FAKE_DIR/<run>.json`, then ends with `FAKE_EXIT`, or waits for
-`FAKE_GO` (a file) or a signal.
+its parent and the signals it receives into `FAKE_DIR/<run>.json`, writes the lines of `FAKE_LOGINS` (separated by
+`;`) into `SYNC_LOGIN_FD` (D470), then ends with `FAKE_EXIT`, or waits for `FAKE_GO` (a file) or a signal.
 """
 
 import json
@@ -41,7 +41,8 @@ record = {{"args": sys.argv[1:], "run": run, "stdin": sys.stdin.read(), "fds": f
           "parent_cmdline": Path(f"/proc/{{os.getppid()}}/cmdline").read_bytes().decode("latin-1"),
           "credentials_unchanged": (os.environ.get("IMT_USER") == os.environ.get("EXPECTED_USER")
                                     and os.environ.get("IMT_PASS") == os.environ.get("EXPECTED_PASS")),
-          "env_without_run": sorted(k for k in os.environ if k != "SYNC_RUN_ID")}}
+          "env_without_run": sorted(k for k in os.environ if k not in ("SYNC_RUN_ID", "SYNC_LOGIN_FD")),
+          "login_fd": os.environ.get("SYNC_LOGIN_FD")}}
 def save():
     (directory / (run + ".json")).write_text(json.dumps(record))
 def handler(number, frame):
@@ -51,6 +52,8 @@ signal.signal(signal.SIGTERM, handler)
 signal.signal(signal.SIGINT, handler)
 save()
 (directory / (run + ".started")).touch()
+for line in filter(None, os.environ.get("FAKE_LOGINS", "").split(";")):
+    os.write(int(os.environ["SYNC_LOGIN_FD"]), (line + "\n").encode())
 code = os.environ.get("FAKE_EXIT", "0")
 if code == "kill":
     os.kill(os.getpid(), signal.SIGKILL)
@@ -197,7 +200,8 @@ def test_child_arguments_environment_stdin_and_descriptors(world):
     process.send_signal(signal.SIGTERM)
     out, err = process.communicate(timeout=10)
     (child,) = records(fake)
-    assert child["args"] == [] and child["stdin"] == "" and child["fds"] == [0, 1, 2]
+    assert child["args"] == [] and child["stdin"] == ""
+    assert child["fds"] == [0, 1, 2, int(child["login_fd"])] and int(child["login_fd"]) > 2  # D470: the login pipe
     assert len(child["run"]) == 16 and int(child["run"], 16) >= 0
     assert child["env_without_run"] == sorted({**env, "FAKE_EXIT": "1"})  # the environment of the scheduler
     assert "step=sync_run_end" in err and "metric=exit_code value=1 comparison=error" in err
@@ -213,6 +217,41 @@ def test_child_killed_like_oom_is_run_crashed(world):
     st = scheduler_state(root)
     assert st["last_run"]["exit_code"] == -9 and st["streak"]["outcome"] == "run_crashed"
     assert st["login_not_before"] is not None
+
+
+@pytest.mark.parametrize("logins, lifted", [("attempt panda;accepted panda", True), ("attempt panda", False),
+                                            ("attempt panda;accepted panda;attempt paul", False)])
+def test_child_killed_after_the_login_lifts_the_block_d470(world, logins, lifted):
+    """The lines in the pipe survive the SIGKILL of the child."""
+    root, fake, env = world
+    process = start(env, FAKE_EXIT="kill", FAKE_LOGINS=logins)
+    wait_for(lambda: planned_after_run(root))
+    process.send_signal(signal.SIGTERM)
+    out, err = process.communicate(timeout=10)
+    assert "comparison=run_crashed" in err
+    st = scheduler_state(root)
+    assert (st["login_not_before"] is None) == lifted
+    if not lifted:
+        assert plan_hours(st) == 3
+
+
+def test_manual_run_stopped_by_sigint_after_the_login_leaves_no_block_d470(world):
+    root, fake, env = world
+    go = fake / "go"
+    process = start(env, "--once", FAKE_GO=str(go), FAKE_LOGINS="attempt panda;accepted panda")
+    wait_for(lambda: list(fake.glob("*.started")))
+    time.sleep(1.2)  # the scheduler reads the pipe while it waits
+    assert scheduler_state(root)["login_not_before"] is None  # noted during the run
+    process.send_signal(signal.SIGINT)
+    out, err = process.communicate(timeout=10)
+    assert process.returncode == 130
+    assert scheduler_state(root)["login_not_before"] is None
+    assert call(env, "--once", FAKE_EXIT="0").returncode == 0
+
+
+def plan_hours(st):
+    from upb_sync.schedule_plan import from_text
+    return (from_text(st["login_not_before"]) - from_text(st["last_run"]["start"])).total_seconds() / 3600
 
 
 # SCH11 no value leaves

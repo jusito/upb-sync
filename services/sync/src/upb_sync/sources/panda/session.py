@@ -12,6 +12,7 @@ from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net.response import ResponseTooLarge, ReplyWithheld, NetError
 from upb_sync_core.net.client import REDIRECT_STATUS, ChainEnded, PolicyRejected
+from upb_sync import login_report
 from upb_sync.sources.panda.pages import PandaError, read
 from upb_sync.sources.panda.review_phase import reply_time
 
@@ -52,6 +53,8 @@ class Session:
         return (now + self._offset, True) if self._offset is not None else (now, False)
 
     def abort(self, error):
+        if error in (ErrorCode.LOGIN_REFUSED, ErrorCode.PASSWORD_EXPIRED):
+            login_report.report("refused", "panda")  # D470
         self.u.context.abort(error)
         raise PandaError(error)
 
@@ -80,6 +83,7 @@ class Session:
                 if form.select_one('[name="anchor"]').get("value", ""):
                     self.abort(ErrorCode.LOGIN_FORM_UNKNOWN)
                 body["anchor"] = ""
+            login_report.report("attempt", "panda")  # D470: before the credentials leave
             with self.u.client.send("POST", PANDA+"/login/index.php", form=body) as reply:
                 if reply.status == 200:
                     self._login_page(reply.content(HTML_LIMIT))
@@ -97,6 +101,7 @@ class Session:
             self.sesskey = cfg["sesskey"]
             self.u.register.remember(self.sesskey)
             self.profile_timezone = str(cfg.get("usertimezone", ""))
+            login_report.report("accepted", "panda")
         except PandaError:
             raise
         except (*NET_ERROR, ValueError, KeyError, TypeError, SecretTooShort):

@@ -42,8 +42,8 @@ def _refused(root, at=START):
     return result
 
 
-def manual(root, now, code, *args):
-    world = World(root, now, [code], manual=True)
+def manual(root, now, code, *args, logins=None):
+    world = World(root, now, [code], manual=True, logins=[logins] if logins else None)
     return run(world, args), world
 
 
@@ -131,7 +131,7 @@ def test_killed_manual_run_keeps_the_block(root, monkeypatch, capsys):
     assert run(world, ["--once"]) == 1  # the process died before the result was stored
     assert len(world.spawned) == 1
     st = state(root)
-    assert st["login_not_before"] == "2026-11-09T22:00:00Z" and st["applied_seq"] == 0
+    assert st["login_not_before"] == "2026-11-09T13:00:00Z" and st["applied_seq"] == 0
 
 
 def test_uni_web_is_handed_over_without_any_check(root, monkeypatch, capsys):
@@ -226,3 +226,33 @@ def test_manual_and_service_refusals_over_four_days(root, monkeypatch, capsys):
     assert halted is not None and halted["outcome"] == "login_refused"
     streak = state(root)["streak"]
     assert schedule_plan.from_text(streak["last"]) - schedule_plan.from_text(streak["first"]) >= timedelta(hours=72)
+
+
+# D470 (plan login-backoff): live case, Ctrl+C after a successful login; the next manual run starts
+
+def test_ctrl_c_after_the_login_lifts_the_block_for_the_next_manual_run(root, capsys):
+    code, world = manual(root, START, 130, "--once", logins=["attempt panda", "accepted panda"])
+    assert code == 130
+    st = state(root)
+    assert st["login_not_before"] is None and st["streak"] is None
+    code, world = manual(root, START + timedelta(minutes=2), 0, "--once")
+    assert code == 0 and len(world.spawned) == 1
+    assert not any("login_blocked" in line for line in lines(capsys))
+
+
+@pytest.mark.parametrize("logins", [[], ["attempt panda"], ["attempt panda", "accepted panda", "attempt paul"]])
+def test_ctrl_c_before_or_during_the_login_blocks_3_hours(root, capsys, logins):
+    assert manual(root, START, 130, "--once", logins=logins)[0] == 130
+    assert state(root)["login_not_before"] == "2026-11-09T13:00:00Z"
+    code, world = manual(root, START + timedelta(hours=2, minutes=59), 0, "--once")
+    assert code == 4 and world.spawned == []
+    assert lines(capsys)[-1] == "[upb-sync][ERROR] error=login_blocked at=2026-11-09T13:00:00Z"
+    assert manual(root, START + timedelta(hours=3), 0, "--once")[0] == 0
+
+
+def test_forced_run_that_logs_in_lifts_an_older_block(root, capsys):
+    _refused(root)
+    code, world = manual(root, START + timedelta(hours=1), 130, "--force", "--once",
+                         logins=["attempt panda", "accepted panda"])
+    assert code == 130 and state(root)["login_not_before"] is None
+    assert state(root)["streak"]["runs"] == 1  # aborted: the streak stays

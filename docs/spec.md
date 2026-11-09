@@ -1064,7 +1064,9 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     (täglich 03:00, Nutzer 2026-11-07). `validate-env` prüft den Ausdruck mit derselben Funktion wie der Dienst; der Dienst prüft ihn
     beim Start erneut (Exit 4 `invalid_call` vor jedem Lauf).
   - **Lauf (D191):** Je Termin startet der Zeitplaner genau einen Kindprozess `upb-sync-start` ohne Argumente mit
-    frischer `SYNC_RUN_ID` und der unveränderten Umgebung des Dienstes und wartet auf dessen Ende. Lauflog, `runs`,
+    frischer `SYNC_RUN_ID`, sonst der unveränderten Umgebung des Dienstes, und wartet auf dessen Ende. Außer stdin,
+    stdout und stderr erbt das Kind nur das Schreibende einer Pipe für seine Anmeldemeldungen; ihre Nummer steht in
+    `SYNC_LOGIN_FD` (D470). Lauflog, `runs`,
     Exit-Codes, Konsolenzeilen und Ablagesperre gelten wie für einen One-shot-Lauf. Jeder Lauf über
     `upb-sync-scheduler`, automatisch oder von Hand, hält die Laufsperre `state/.sync-run.lock` von vor der Prüfung
     und dem Vorab-Vermerk bis nach dem Speichern seines Ergebnisses; Läufe laufen damit nacheinander und speichern
@@ -1105,13 +1107,26 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     meldet alle gleich). N-18 und D35 bleiben: kein zweiter Versuch, PAUL meldet sich nach einer Abweisung bei PANDA
     nicht an. Netz-, Statusfehler und unbekannte Seiten bei der Anmeldung bleiben `login_failed`. Ein Lauf mit
     `login_refused` oder `password_expired` endet mit Exit 3.
-  - **Anmeldesperre (D193, D194):** Unmittelbar vor jedem automatischen Lauf prüft der Zeitplaner in einem Schritt
-    unter der Standsperre Halt und Sperre und vermerkt den Lauf ohne Ergebnis samt Sperre bis Start + 12 h; gilt schon
-    eine Sperre (etwa von einem Handlauf, nachdem er den Termin geplant hatte), startet er nicht und plant neu. Ein Ergebnis `ok`, `error` oder `run_not_startable` hebt die Sperre auf; Exit 3 bestätigt
-    sie; ein abgebrochener, abgestürzter oder unterbrochener Lauf lässt sie stehen. Solange sie gilt, entfallen Termine
-    (`slots_skipped`, `comparison=login_backoff`), auch das Nachholen wartet. So geht die Sperre auch dann nicht
-    verloren, wenn der Zeitplaner zwischen dem Ende des Kindes und dem Speichern des Ergebnisses beendet wird; ein
-    solcher Lauf zählt aber nicht zur Folge (Ergebnis unbekannt).
+  - **Anmeldesperre (D193, D194, D470):** Unmittelbar vor jedem automatischen Lauf prüft der Zeitplaner in einem
+    Schritt unter der Standsperre Halt und Sperre und vermerkt den Lauf ohne Ergebnis samt Sperre bis mindestens
+    Start + 3 h; gilt schon eine Sperre (etwa von einem Handlauf, nachdem er den Termin geplant hatte), startet er
+    nicht und plant neu. Während des Laufs meldet das Kind über die Pipe in `SYNC_LOGIN_FD` je Quelle (PANDA, PAUL)
+    eine Zeile `attempt <quelle>` unmittelbar vor dem Request mit den Zugangsdaten (P2 bzw. A3), `accepted
+    <quelle>`, sobald die Quelle sie angenommen hat (PANDA: Ende der Anmeldung mit gültigem `sesskey`; PAUL: A3 mit
+    302 auf das gebundene A4-Ziel), und `refused <quelle>` bei `login_refused` oder `password_expired`; nur feste
+    Wörter, ohne Variable schreibt es nichts. Daraus folgt der Stand der Anmeldung: abgewiesen, sobald eine Quelle
+    abgewiesen hat; angemeldet, wenn mindestens eine Quelle angenommen hat und kein Versuch offen ist; sonst offen
+    (vor oder während der Anmeldung). Ändert sich der Stand, vermerkt der Zeitplaner sofort unter der Standsperre die
+    Sperre: angemeldet hebt sie auf, abgewiesen setzt sie auf mindestens Start + 12 h, offen auf mindestens Start +
+    3 h; zu einer Laufnummer, die der Stand nicht vergeben oder schon angewendet hat, ändert er nichts. Er liest die
+    Pipe mindestens jede Sekunde und nach dem Ende des Kindes, vor dem Ergebnis; was das Kind geschrieben hat, bleibt
+    auch nach dessen Absturz lesbar. Ein Ergebnis `ok`, `error` oder `run_not_startable` hebt die Sperre auf; Exit 3
+    bestätigt mindestens Start + 12 h; ein abgebrochener oder abgestürzter Lauf (`aborted`, `run_crashed`) setzt sie
+    nach dem Stand der Anmeldung (Nutzer 2026-11-09: nach erfolgreicher Anmeldung aufheben, vor oder während der
+    Anmeldung 3 h, Abweisung 12 h). Ein unterbrochener Lauf behält die zuletzt vermerkte Sperre. Solange sie gilt,
+    entfallen Termine (`slots_skipped`, `comparison=login_backoff`), auch das Nachholen wartet. Eine gemeldete
+    Abweisung bleibt damit auch dann 12 h gesperrt, wenn der Zeitplaner zwischen dem Ende des Kindes und dem Speichern
+    des Ergebnisses beendet wird; ein solcher Lauf zählt aber nicht zur Folge (Ergebnis unbekannt).
   - **Signale:** SIGTERM oder SIGINT beim Warten beenden den Zeitplaner mit Exit 0. Während eines Laufs gibt er das
     erste Signal einmal an das Kind weiter (D72: Exit 143 bzw. 130, kein Vermerk in `runs`, nichts gelöscht),
     vermerkt dessen Ende als `aborted` und endet mit 0; weitere Signale ignoriert er.
@@ -1119,8 +1134,9 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     `.env`; `docker compose run --rm sync --source … [--course …]` reicht die Argumente an `upb-sync-start` weiter;
     beide enden mit dem Code des Laufs. Sie laufen über den Zeitplanerstand: Bei geltender Anmeldesperre lehnen sie mit
     Exit 4 `login_blocked` (`at=<bis>`) ab, im Halt mit Exit 5 `scheduler_halted`, jeweils ohne Request, außer mit
-    `--force` (`--once --force` bzw. `--force --source …`). Sie setzen die Sperre vorab und vermerken ihr Ergebnis in
-    Sperre und Folge wie ein geplanter Lauf, nicht aber Termine; Exit 4 eines Handlaufs (meist ein Aufruffehler)
+    `--force` (`--once --force` bzw. `--force --source …`). Sie setzen die Sperre vorab, vermerken den Stand der
+    Anmeldung und ihr Ergebnis in Sperre und Folge wie ein geplanter Lauf, nicht aber Termine; eine Anmeldung in einem
+    Lauf mit `--force` hebt auch eine ältere Sperre auf wie ein Ergebnis `ok`; Exit 4 eines Handlaufs (meist ein Aufruffehler)
     zählt nicht. `--force` hebt einen Halt nicht auf (dafür `--resume`). Ohne Anmeldung (`--help`, `--source
     uni-web`) gibt es keine Prüfung und keinen Vermerk. `upb-sync-live-check` und ein direkter Aufruf über
     `--entrypoint upb-sync-start` bleiben außerhalb des Zeitplanerstands. Die Schranke der Fehlversuche (höchstens 7
