@@ -857,16 +857,17 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   Markerdateien beim ersten Einrichten (unten, D393).
 - **Ein- und ausschalten (D391, D426):** Beide Dienste gehören ohne Compose-Profil zu jedem `docker compose up -d`.
   Eingeschaltet wird mit einer nicht leeren `SYNCTHING_DEVICES` in der `.env`. Ist sie leer oder nicht gesetzt
-  (Standard), enden beide Skripte gleich nach der Argumentprüfung mit Exit 0 und genau einer Zeile
+  (Standard), schreiben beide Skripte gleich nach der Argumentprüfung genau eine Zeile
   (`[syncthing-init] OK disabled: SYNCTHING_DEVICES is empty` bzw. `[syncthing] OK disabled: SYNCTHING_DEVICES is
   empty`): keine Marker in `data/`, keine Prüfung der `.stignore`, kein GUI-Passwort, kein Aufruf von `syncthing`, also
-  weder Schlüssel noch `config.xml`. `syncthing` bleibt danach beendet (`restart: on-failure`). Folge für eine
-  laufende Instanz: Jedes Ende mit Exit ≠ 0 startet Docker neu wie bisher, nach einem Neustart des Hosts oder des
-  Docker-Daemons aber nicht (Verhalten von `on-failure` laut Docker-Doku); dann startet `docker compose up -d` sie.
-  Image, Volume `upb-sync_syncthing` und Netz `upb-sync_syncthing` legt Compose auch dann an; die Ports belegt der
-  Container nur während seines kurzen Starts. Kein anderer Dienst hängt von `syncthing-init` oder `syncthing` ab. Nutzer
-  (Review vor dem Merge, 2026-11-09): „Kein Profil dafür, wenn in der .env SYNCTHING_DEVICES= leer ist => kann er ja
-  mit exit 0 exiten, ansonten startet er.“
+  weder Schlüssel noch `config.xml`. `syncthing-init` endet dann mit Exit 0 (One-shot, `restart: "no"`). `syncthing`
+  wartet im Leerlauf (kein Syncthing-Prozess) und endet auf TERM oder INT (`docker stop`) sofort mit Exit 0; mit
+  `restart: unless-stopped` wie die übrigen dauerhaften Dienste kommt er nach jedem Neustart, auch des Hosts oder des
+  Docker-Daemons, wieder im Leerlauf. Image, Volume `upb-sync_syncthing` und Netz `upb-sync_syncthing` legt Compose
+  auch dann an, und die Hostports bleiben belegt, solange der Container läuft. Kein anderer Dienst hängt von
+  `syncthing-init` oder `syncthing` ab. Nutzer (Review vor dem Merge, 2026-11-09): „Kein Profil dafür, wenn in der
+  .env SYNCTHING_DEVICES= leer ist => kann er ja mit exit 0 exiten, ansonten startet er.“; danach (2026-11-09, Wahl
+  unter drei Optionen): „Leerlauf statt Exit (Recommended)“.
 - **Image (D391):** Beide Dienste stehen in `services/syncthing/compose.yaml`, eingebunden in die Root-`compose.yaml`.
   Sie laufen aus dem Image `upb-sync-syncthing:local`, gebaut aus `services/syncthing/Dockerfile`
   (`pull_policy: build` wie die übrigen Dienste). Basis ist das offizielle Image
@@ -882,7 +883,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     `syncthing` nicht rekursiv auf `SYNC_UID`/`SYNC_GID` setzt (`PUID`/`PGID`). Dann wechselt es per `su-exec`, und
     `initialize_syncthing.sh` läuft als dieser Nutzer und legt beim ersten Einrichten die Marker an (D393).
     Capabilities nur `CHOWN`, `SETUID` und `SETGID`.
-  - `syncthing` (dauerhaft, `restart: on-failure`, D426) mit `entrypoint: [start_syncthing.sh]`, als
+  - `syncthing` (dauerhaft, `restart: unless-stopped`, D426) mit `entrypoint: [start_syncthing.sh]`, als
     `SYNC_UID`/`SYNC_GID`. Ablauf jedes Starts unten („Freigabe nur nach Abgleich“). `hostname: upb-sync` gibt den
     Gerätenamen vor. Einziger beschreibbarer Ort außerhalb des Volumes ist ein `tmpfs` unter `/run/syncthing`
     (Eigentümer `SYNC_UID`/`SYNC_GID`, Modus 0700) für das GUI-Passwort (D400).
@@ -909,7 +910,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
      Instanz beenden.
   6. `exec syncthing serve --no-restart --no-upgrade` als Hauptprozess.
   Jeder Fehler in 3–6 beendet die vorläufige Instanz (TERM, nach 10 s KILL), das Skript endet mit Exit 4
-  (Konfiguration) bzw. 1 (Syncthing), und `restart: on-failure` startet neu (`Restarting`); kein Fehler führt zu
+  (Konfiguration) bzw. 1 (Syncthing), und `restart: unless-stopped` startet neu (`Restarting`); kein Fehler führt zu
   Schritt 6. Ein Fehler **vor** der Freigabe des Ordners lässt ihn pausiert, und nichts wurde gesendet. Scheitert die
   Freigabe des Ordners selbst, oder scheitert **nach** ihr das Beenden der vorläufigen Instanz oder das `exec`, kann
   die vorläufige Instanz bis zu ihrem Ende gesendet haben, aber nur an die in Schritt 4 abgeglichenen Geräte und nur
@@ -951,7 +952,7 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   falls angegeben), der Ordner `upb-sync` wird genau mit ihnen geteilt, und jedes andere Gerät wird gelöscht. Damit
   endet auch seine Freigabe. Auf dem Gerät bleiben seine Dateien, es erhält nur nichts mehr. Steht die eigene ID in
   der Liste, endet der Start mit Exit 4 vor jeder Änderung. Leer heißt: Gerätesync aus (oben, D426); Konfiguration und
-  Geräte im Volume bleiben unverändert, aber keine Instanz läuft.
+  Geräte im Volume bleiben unverändert, aber keine Instanz läuft (Leerlauf).
 - **Auf den Geräten (README, D394):** Der Nutzer fügt die Geräte-ID des Servers hinzu. Der Start gibt sie in einer
   Zeile aus (`docker compose logs syncthing`), und `docker compose exec syncthing syncthing device-id` zeigt sie
   ebenfalls. Danach nimmt er die Freigabe `UPB Sync` an, empfohlen als **Receive Only** mit Dateiversionierung
@@ -1803,7 +1804,7 @@ Offline gegen Fixtures und lokalen Mock (D28, D29); die Testfälle stehen in den
 | E20 | Moodle-Abdeckung (D230–D245) | synthetische Seiten nach Moodle-4.5-Vorlagen: eingeschränkte Aktivität → Zeile „gesperrt“, kein Ordner, kein Request; Ordner „auf Kursseite“ → kein P5, Dateien aus der Kursseite; Layout „ein Abschnitt pro Seite“ → je fehlendem Abschnitt ein `course/section.php`; Einzelaktivität → kein Folge-Request; Fremdformat-Kennung akzeptiert; unbekannte Aktivitätsseite, ViMP-Iframe mit unbekannten Parametern (auch neben einem gültigen Bild im selben Text, das geladen wird) und unbekannte Ankündigungsseite → nur dieses Element übersprungen, alter Stand bleibt, Kurs geschrieben und unvollständig; fremdes `#module-<id>` → Kurs scheitert; ViMP-Iframe in Label, Abschnittstext, Textseite (zwei je Seite) und Ankündigung → je ein Video mit `vimp/k…`, kein Schlüssel in `state/` oder Log; `youtube-nocookie`- und Shorts-Link → `yt-dlp` nur mit `watch?v=`; Audio ohne Kodierauftrag; `mod_<x>/intro` und `mod_book/chapter` geladen, `user`/`contentbank` nur Link; `resource`/`url` eingebettet oder im Frame → mit `redirect=1` gespiegelt; Buch → Kapitel ohne Kopfzeile des Druckenden, kein `book/view.php`; Forum anderer Art, Wiki, H5P → Hinweis, Wiki und `h5p/embed.php` nie angefragt; Links auf Hosts der Uni-Hostliste → nur Beschriftung und bloßer Host, kein Pfadsegment, keine Query und kein Fragment in irgendeiner Ausgabe; andere Uni-Hosts, ViMP und PAUL entfernt ([Plan](plans/moodle-coverage.md) §10, MC1–MC32) |
 | E21 | Löschsteuerung (D280–D292) | synthetischer Bestand und Mock-Quellen: verschwundene Datei, Aktivität, Abschnitt, Ankündigung, Termin und ältere Fassung entfallen nur in vollständigen Bereichen von Gesamtläufen; Pilot, Einzelquelle, übersprungenes Element, H4 und unvollständige Kursliste löschen nichts; fremde Dateien, Symlinks und `.stignore` bleiben bytegleich; D40-Inhalt bleibt bis zur Kurslöschung; Einbruch und Massenlöschung → Exit 2, Bestätigung im nächsten Gesamtlauf; Kurs außerhalb des Fensters samt Bestand und Kalenderterminen entfernt; Kill an jedem Punkt jedes Löschens → zwei Folgeläufe = Lauf ohne Kill ([Plan](plans/deletion.md) §9, §10) |
 | E22 | Löschen nach Tombstones, Markierung, Aufgabenliste (D310–D316, D319, D321–D324, D326–D328) | gegen den CalDAV-Mock und End-to-End mit Mock-Quellen: Kurs A dauerhaft mit übersprungenem Element (Exit 1), Kurs B verliert 6 von 10 Terminen → nach Lauf 1 sind die 6 im Kalender mit `STATUS:CANCELLED` und erster Beschreibungszeile `CANCELED` markiert, nach Lauf 2 nach ihren Tombstones gelöscht, ohne Lauf mit Exit 0; kommen sie zurück, entfällt die Markierung; jedes Entfernen einer ID aus einem Bestand (Löschung, Ersetzung, Umzug, PAUL-Monat) hinterlässt einen Tombstone, ein Neuaufbau keinen und verwirft alte; eine Aufgabe entfällt nur nach dem Tombstone eines Fälligkeitstermins; ohne Tombstone wird keine eigene Ressource gelöscht, auch nicht nach Verlust von `state/`, eines Bestands oder des Dienststands, bei teilweisem Neuaufbau oder dauerhaft fehlender Teilquelle; ein ungültiger Bestand hält nur sich selbst an; Aufgabenliste `upb-sync-tasks/` nur mit `VTODO`, je Aufgabe, Test und Workshop-Abgabephase eine Aufgabe mit `DUE`, Beginn als `DTSTART` (nur gleicher Werttyp und früher) und Zeile `Ab: …`; erledigt nach eigener Abgabe (`submissionstatussubmitted`) bzw. beendetem Versuch; eine verschwundene Aktivität mit zurückgestelltem Fälligkeitstermin bleibt als markierte Aufgabe bis zum Tombstone; Häkchen des Nutzers bleibt bis zur nächsten eigenen Änderung; Kill an jedem Schreibpunkt von Bestand, Tombstone-Datei und Runde → nie eine Löschung ohne vorheriges Entfernen ([Plan](plans/calendar-confirmation.md) §8–§10, CC1–CC25) |
-| E23 | Gerätesync (D390–D400) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: mit leerer `SYNCTHING_DEVICES` enden `syncthing-init` und `syncthing` mit Exit 0, bleiben beendet und legen nichts in `data/` oder im Volume an, die übrigen Dienste starten (D426); mit Geräten Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
+| E23 | Gerätesync (D390–D400) | Wegwerfklon mit zwei Syncthing-Instanzen im internen Testnetz, ohne globale Discovery und Relays, ohne Sync-Dienst mit Netz: mit leerer `SYNCTHING_DEVICES` endet `syncthing-init` mit Exit 0, `syncthing` läuft im Leerlauf (auch nach `docker restart`, `docker stop` sofort mit Exit 0), beide legen nichts in `data/` oder im Volume an, die übrigen Dienste starten (D426); mit Geräten Ordner `upb-sync` Send Only, GUI nur an `127.0.0.1`, `data/` nur lesend eingebunden; Dateien kommen beim Testgerät an, `.tmp-*` nie, auch während eines echten Schreibens des Syncs; Ersetzen und Löschen (AP G) durch den Sync mit synthetischen Quellen kommen an, fremde Dateien bleiben; Änderung auf dem Testgerät erreicht `data/` nicht; unwirksame `.stignore`, Fehler und Abbrüche vor oder während des Abgleichs und automatische Neustarts geben nichts frei; nach Entfernen der ID ist das Gerät gelöscht; leeres `data`-Volume → Ordnerfehler, keine Löschung beim Testgerät; GUI-Passwort in keiner Ausgabe ([Plan](plans/device-sync.md) §8) |
 | E24 | Optionales Uni-VPN (D430–D440) | Wegwerfklon mit eigenem OpenVPN-Server als Mock im internen Testnetz: ohne Zusatzdatei unverändertes `docker compose config`; mit ihr nur `sync` im Namespace von `vpn`, Rechte nur `NET_ADMIN` und `/dev/net/tun`; Mock-ViMP nur durch den Tunnel erreichbar, Mock-PANDA direkt; ohne Tunnel ViMP-Route über `eth0` wie ohne VPN, PANDA weiter; Marker und Healthstatus getrennt geprüft; Pausen, Frist ab Tunnelverlust, Halt und HUP; falsches Passwort, abgelaufenes Zertifikat und fehlende Werte halten ohne Paket an den Server; synthetische VPN-Werte in keiner Ausgabe, keinem Argument und keiner Prozessumgebung von `openvpn` (Plan vpn §8) |
 
 **Live** (Nutzer, `upb-sync-live-check` im Image; Mocks beweisen keine Nebenwirkungsfreiheit fremder

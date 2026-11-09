@@ -1,6 +1,6 @@
 # UPB Sync: Gerätesync mit Syncthing (spec §5.7, D390–D399, D426); sendet data/ nur lesend an die Geräte in
-# SYNCTHING_DEVICES, erst nach vollständigem Abgleich. Betrieb aus dem Root; ist die Liste leer, enden beide Dienste
-# sofort mit Exit 0.
+# SYNCTHING_DEVICES, erst nach vollständigem Abgleich. Betrieb aus dem Root; ist die Liste leer, endet syncthing-init
+# sofort mit Exit 0 und syncthing wartet im Leerlauf.
 name: upb-sync
 
 include:
@@ -58,8 +58,8 @@ services:
     image: upb-sync-syncthing:local
     pull_policy: build
     init: true
-    # Exit 0 bei leerer Liste bleibt beendet; jeder Fehler (Exit ≠ 0) startet über das Skript neu (D426).
-    restart: on-failure
+    # Wie die übrigen Dienste; bei leerer Liste Leerlauf statt Exit, auch nach jedem Neustart (D426).
+    restart: unless-stopped
     read_only: true
     cap_drop:
       - ALL

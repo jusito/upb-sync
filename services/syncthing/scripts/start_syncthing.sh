@@ -80,6 +80,17 @@ instance_ready() {
     done
 }
 
+# Leerlauf ohne Gerätesync (D426): kein Prozess außer sleep; TERM/INT (docker stop) beendet sofort mit Exit 0.
+idle() {
+    pause=''
+    trap '[ -z "$pause" ] || kill "$pause" 2>/dev/null || true; exit 0' TERM INT
+    while :; do
+        sleep 86400 &
+        pause=$!
+        wait "$pause" || true
+    done
+}
+
 release() {
     for entry in $(printf '%s' "${SYNCTHING_DEVICES:-}" | tr ',' ' '); do
         cli config devices "${entry##*=}" paused set false || abort 1 'syncthing cli failed: release device'
@@ -89,10 +100,10 @@ release() {
 }
 
 [ "$#" -eq 0 ] || fail 4 'call: takes no arguments'
-# Leere Liste = Gerätesync aus (D426): Ende vor Prüfung, Passwort und jedem Aufruf von syncthing.
+# Leere Liste = Gerätesync aus (D426): Leerlauf vor Prüfung, Passwort und jedem Aufruf von syncthing.
 if [ -z "${SYNCTHING_DEVICES:-}" ]; then
     say 'OK disabled: SYNCTHING_DEVICES is empty'
-    exit 0
+    idle
 fi
 set -f
 stignore_effective || fail 4 '.stignore: first rule must be (?d).tmp-*'

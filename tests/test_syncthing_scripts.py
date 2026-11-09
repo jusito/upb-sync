@@ -625,15 +625,52 @@ def test_password_failure_exits_1_without_serve_ds6(box, tmp_path, case):
         assert list(box.run_dir.iterdir()) == []
 
 
+def _group_alive(pgid):
+    """Processes of the session group pgid that still run (not zombies)."""
+    found = []
+    for stat_file in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat_file.read_text().rsplit(")", 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if fields[0] != "Z" and int(fields[2]) == pgid:
+            found.append(stat_file.parent.name)
+    return found
+
+
 @pytest.mark.parametrize("unset", [False, True])
-def test_without_devices_ends_with_0_before_anything_ds6(box, unset):
-    """D426: an empty SYNCTHING_DEVICES ends the service with exit 0 and one line, before the .stignore check, the
-    password and any call of syncthing (no keys, no config)."""
+def test_without_devices_waits_idle_and_ends_with_0_on_term_ds6(box, tmp_path, unset):
+    """D426: an empty SYNCTHING_DEVICES writes one line and then waits idle, before the .stignore check, the password
+    and any call of syncthing (no keys, no config); SIGTERM (docker stop) ends it at once with exit 0."""
     (box.data / ".stignore").unlink()
-    result = _without_devices(box, "start_syncthing.sh", unset)
-    assert result.returncode == 0 and result.stderr == ""
-    assert result.stdout == "[syncthing] OK disabled: SYNCTHING_DEVICES is empty\n"
-    assert box.calls() == [] and list(box.run_dir.iterdir()) == []
+    environment = box.environment("")
+    if unset:
+        del environment["SYNCTHING_DEVICES"]
+    box.log.unlink(missing_ok=True)
+    out, err = tmp_path / "out", tmp_path / "err"
+    with out.open("w") as stdout, err.open("w") as stderr:
+        process = subprocess.Popen([str(box.bin / "start_syncthing.sh")], env=environment, stdout=stdout,
+                                   stderr=stderr, stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        end = time.monotonic() + 10
+        while not out.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(1.5)
+        assert process.poll() is None, "idle, not ended"
+        assert out.read_text() == "[syncthing] OK disabled: SYNCTHING_DEVICES is empty\n" and err.read_text() == ""
+        assert box.calls() == [] and list(box.run_dir.iterdir()) == []
+        assert list(box.volume.rglob("*")) == [box.volume / "config"]
+        started = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=5) == 0 and time.monotonic() - started < 2
+        assert out.read_text() == "[syncthing] OK disabled: SYNCTHING_DEVICES is empty\n" and err.read_text() == ""
+        assert _group_alive(process.pid) == []  # no waiting child left behind
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
 
 
 def test_argument_refused_without_serve_ds6(box):

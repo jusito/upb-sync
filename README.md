@@ -578,9 +578,11 @@ Zertifikate immer; ohne die CA scheitert die Verbindung (Prüfung E).
 
 Der optionale Dienst `syncthing` sendet `data/` als **Send Only** an die eigenen Geräte (spec §5.7, D390–D400). Er
 ist eine eigene Syncthing-Instanz nur für UPB Sync, liest `data/` nur und gehört zu jedem `docker compose up -d`.
-Ist `SYNCTHING_DEVICES` leer (Standard), enden `syncthing-init` und `syncthing` sofort mit Exit 0 und der Zeile
-`OK disabled: SYNCTHING_DEVICES is empty` und bleiben beendet (D426): keine Schlüssel, keine Konfiguration, keine
-Marker in `data/`, kein Port danach offen. Image, Volume `upb-sync_syncthing` und Netz legt Compose trotzdem an.
+Ist `SYNCTHING_DEVICES` leer (Standard), schreiben `syncthing-init` und `syncthing` je eine Zeile
+`OK disabled: SYNCTHING_DEVICES is empty` (D426): `syncthing-init` endet mit Exit 0, `syncthing` läuft im Leerlauf
+weiter, auch nach jedem Neustart. Keine Schlüssel, keine Konfiguration, keine Marker in `data/`, kein Syncthing-Prozess.
+Image, Volume `upb-sync_syncthing` und Netz legt Compose trotzdem an, und die Hostports (`127.0.0.1:8384`, `22000`)
+bleiben belegt, solange der Container läuft; ein belegter Port 22000 lässt `up -d` also auch ohne Geräte scheitern.
 
 - **Einschalten:** in der `.env` `SYNCTHING_DEVICES` setzen, dann `docker compose up -d`. `SYNCTHING_DEVICES` ist eine Liste von höchstens 20 Geräte-IDs, kommagetrennt ohne
   Leerzeichen, je Eintrag `ID` oder `name=ID`, z. B. `laptop=AAAAAAA-…,phone=BBBBBBB-…`. `validate-env` prüft Form und
@@ -602,9 +604,9 @@ Marker in `data/`, kein Port danach offen. Image, Volume `upb-sync_syncthing` un
   GUI gehen beim nächsten Start verloren; Discovery, Relays, Bandbreite und Versionierung bleiben, wie sie in der GUI
   gesetzt sind. Jeder Neustart, auch „Restart“ in der GUI oder ein Absturz, läuft über Docker und damit wieder durch
   diesen Ablauf.
-- **Neustarts (D426):** `restart: on-failure`. Jedes Ende mit Exit ≠ 0 (Fehler im Start, Absturz, „Restart“ in der
-  GUI) startet Docker neu; das Ende mit Exit 0 bei leerer Liste bleibt beendet. Nach einem Neustart des Hosts oder
-  des Docker-Daemons startet Docker einen Dienst mit `on-failure` nicht von selbst; dann `docker compose up -d`.
+- **Neustarts (D426):** `restart: unless-stopped` wie bei den übrigen Diensten. Jedes Ende (Fehler im Start, Absturz,
+  „Restart“ in der GUI) und jeder Neustart des Hosts oder des Docker-Daemons startet den Dienst neu, mit leerer Liste
+  wieder im Leerlauf. `docker compose stop syncthing` beendet ihn sofort mit Exit 0.
 - **GUI:** nur auf dem Server unter `127.0.0.1:8384`; vom Laptop per `ssh -L 8384:127.0.0.1:8384 <server>` und
   `http://127.0.0.1:8384`. Nutzer `upb-sync`, Passwort aus
   `docker compose exec syncthing cat /run/syncthing/gui-password`. Jeder Start des Containers setzt ein neues

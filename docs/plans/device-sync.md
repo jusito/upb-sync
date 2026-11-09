@@ -1,7 +1,8 @@
 # Plan device-sync: Gerätesync mit Syncthing
 
 Status: Entwurf 2026-11-08, Freigabe von Spec und Plan nach D71; Nutzer-Review vor dem Merge 2026-11-09: kein
-Profil, leere `SYNCTHING_DEVICES` = Exit 0, `restart: on-failure` (D426, Abschluss; ersetzt die Profil-Stellen unten)
+Profil, leere `SYNCTHING_DEVICES` = Gerätesync aus (D426, Abschluss; ersetzt die Profil-Stellen unten); Runde 2:
+`restart: unless-stopped`, bei leerer Liste Leerlauf statt Exit (D426 (3))
 · Spec-Paket: [device-sync-spec](device-sync-spec.md)
 · Grundlage: [decisions.md](../decisions.md) D390, D399 und D400 (Nutzer, entschieden 2026-11-08), D391–D398 (provisorisch);
 D114, D116, D120, D132, D159, D173, D175, D281; [spec.md](../spec.md) §5.7 und die dort genannten Stellen in §1, §2,
@@ -26,7 +27,8 @@ via docker.“
    erst nach vollständigem Abgleich und wirksamen Ignorierregeln (D393, D395).
 4. Die GUI ist nur auf `127.0.0.1` erreichbar und durch ein bei jedem Start neu erzeugtes Passwort geschützt, das
    nur im `tmpfs` des Containers liegt und in keiner Ausgabe erscheint (D396, D400).
-5. Mit leerer `SYNCTHING_DEVICES` enden beide Dienste mit Exit 0, sonst ändert sich nichts (D426).
+5. Mit leerer `SYNCTHING_DEVICES` endet `syncthing-init` mit Exit 0 und `syncthing` wartet im Leerlauf, sonst ändert
+   sich nichts (D426).
 6. Docker-Abnahme mit zwei Syncthing-Instanzen, ohne Netz außerhalb des Testnetzes (D399).
 
 **Nicht Teil:** Änderungen an Sync, Kodierdienst, Kalenderdienst oder an der Ablage selbst (Garantie 4 und D281
@@ -129,7 +131,7 @@ services:
     image: upb-sync-syncthing:local
     pull_policy: build
     init: true
-    restart: on-failure
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -334,11 +336,11 @@ vorläufigen Instanz (`wait` mit Exit-Code). Zusätzlich hält Syncthing selbst 
 | Anlass | Weg | Folge |
 |---|---|---|
 | `docker compose up -d` (neu erstellt, etwa nach Änderung der `.env`, oder gestartet) | Docker → Skript | Schritte 1–9 |
-| Leere `SYNCTHING_DEVICES` (D426) | Skript endet nach 1 mit Exit 0; `restart: on-failure` startet nicht neu | kein Schritt 2–9 |
-| Exit des Skripts mit Fehler | `restart: on-failure` (Backoff) → Skript | erneut 1–9, jeder Versuch beginnt pausiert |
+| Leere `SYNCTHING_DEVICES` (D426) | Skript schreibt nach 1 eine Zeile und wartet im Leerlauf; TERM/INT → Exit 0 | kein Schritt 2–9 |
+| Exit des Skripts mit Fehler | `restart: unless-stopped` (Backoff) → Skript | erneut 1–9, jeder Versuch beginnt pausiert |
 | Absturz, OOM oder Ende von Syncthing nach Schritt 9 | `--no-restart`: Prozess endet → Container endet → Docker → Skript | erneut 1–9 |
 | „Restart“ in der GUI oder über die REST-API | wie Absturz (`--no-restart`) | erneut 1–9 |
-| Neustart des Hosts oder des Docker-Daemons | `on-failure` startet nicht von selbst (D426 (3) (a)); `docker compose up -d` → Skript | erneut 1–9 |
+| Neustart des Hosts oder des Docker-Daemons | `unless-stopped` → Skript (D426 (3)) | erneut 1–9 bzw. Leerlauf |
 | `docker compose stop`/`down` | SIGTERM an den Hauptprozess (Schritt 9) bzw. an das Skript (Trap) | Ende ohne Freigabe einer neuen Konfiguration |
 
 Damit gilt: Daten fließen nur aus einer Instanz, deren Start die Schritte 1–6 vollständig bestanden hat. Sie gehen
@@ -426,9 +428,9 @@ Live-Checks.
 | DS1 | Grammatik `SYNCTHING_DEVICES` (D394) | `packages/core/tests/test_env_checks.py` | leer gültig; 1 und 20 Einträge gültig, 21 ungültig; `name=ID` und nur `ID`; Kleinbuchstaben, ohne `-`, 9 Gruppen, Zeichen `0`/`1`/`8`, falsches Prüfzeichen (je Block) ungültig; Leerzeichen, leerer Eintrag (`,,`, Komma am Ende), doppelte ID, doppelter Name, Name mit Leerzeichen oder 33 Zeichen ungültig; Regeltext enthält keinen Wert; IDs aus Probe P1 |
 | DS2 | Kein GUI-Passwort in der Konfiguration (D400) | `tests/test_compose_contract.py`, `tests/test_template_env.py`, `packages/core/tests/test_env_checks.py` | `SYNCTHING_GUI_PASSWORD` kommt in keiner Compose-Datei, nicht in `template.env`, nicht in `env_checks` (`CHECKS`, `DEFAULTS`) und nicht in `validate_env.SECRETS` vor; kein Dienst hat `env_file` |
 | DS3 | Vorlage (D173, D391, D426) | `tests/test_template_env.py` | `# SYNCTHING_DEVICES=` genau einmal mit Erklärung; kein `COMPOSE_PROFILES` (Selbsttest: eine nur von Compose gelesene Variable ist ein Befund); Standards = Compose = `DEFAULTS` |
-| DS4 | Compose (D391, D392, D396, D398) | `tests/test_compose_contract.py` | Root-`include` um `services/syncthing/compose.yaml`; genau zwei Dienste, ohne Profil, kein Dienst hängt von ihnen ab (D426); Image `upb-sync-syncthing:local`, `pull_policy: build`, Build wie die übrigen; Sicherheitswerte je Dienst ausgeschrieben; **`entrypoint` gesetzt und kein `command`** (`syncthing-init` `[/bin/entrypoint.sh, initialize_syncthing.sh]`, `syncthing` `[start_syncthing.sh]`, DSS-R1); `syncthing-init`: `user 0:0`, `network_mode: none`, `cap_add` genau `CHOWN`, `SETUID`, `SETGID`, `data` beschreibbar, `environment` genau `PUID`/`PGID` aus `SYNC_UID`/`SYNC_GID` und `SYNCTHING_DEVICES` (D426); `syncthing`: `data` mit `read_only: true`, Volume `syncthing` unter `/var/syncthing`, kein `logs`/`state`, Ports genau wie §7, Netz `syncthing`, `environment` genau `SYNCTHING_DEVICES`, `tmpfs` genau `/run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700` (D400), `restart: on-failure` (D426); `validate-env` prüft `SYNCTHING_DEVICES` mit demselben Ausdruck; kein `IMT_*`/`DAV_*` in Syncthing-Diensten; kein anderer Dienst erhält `SYNCTHING_*`; Override-Vorlage bindet `data` in beide (in `syncthing` `read_only`) |
+| DS4 | Compose (D391, D392, D396, D398) | `tests/test_compose_contract.py` | Root-`include` um `services/syncthing/compose.yaml`; genau zwei Dienste, ohne Profil, kein Dienst hängt von ihnen ab (D426); Image `upb-sync-syncthing:local`, `pull_policy: build`, Build wie die übrigen; Sicherheitswerte je Dienst ausgeschrieben; **`entrypoint` gesetzt und kein `command`** (`syncthing-init` `[/bin/entrypoint.sh, initialize_syncthing.sh]`, `syncthing` `[start_syncthing.sh]`, DSS-R1); `syncthing-init`: `user 0:0`, `network_mode: none`, `cap_add` genau `CHOWN`, `SETUID`, `SETGID`, `data` beschreibbar, `environment` genau `PUID`/`PGID` aus `SYNC_UID`/`SYNC_GID` und `SYNCTHING_DEVICES` (D426); `syncthing`: `data` mit `read_only: true`, Volume `syncthing` unter `/var/syncthing`, kein `logs`/`state`, Ports genau wie §7, Netz `syncthing`, `environment` genau `SYNCTHING_DEVICES`, `tmpfs` genau `/run/syncthing:uid=${SYNC_UID:-1000},gid=${SYNC_GID:-1000},mode=0700` (D400), `restart: unless-stopped` (D426 (3)); `validate-env` prüft `SYNCTHING_DEVICES` mit demselben Ausdruck; kein `IMT_*`/`DAV_*` in Syncthing-Diensten; kein anderer Dienst erhält `SYNCTHING_*`; Override-Vorlage bindet `data` in beide (in `syncthing` `read_only`) |
 | DS5 | Layout und Dockerfile (D391) | `tests/test_repository_layout.py`, `tests/test_build_contract.py` | `services/syncthing` mit `Dockerfile`, `Dockerfile.dockerignore`, `compose.yaml`, ohne `pyproject.toml` (einzige Ausnahme); `FROM syncthing/syncthing:2.1.7@sha256:<64 hex> AS runtime` (Tag und Digest, nie ohne Digest); `ENTRYPOINT ["start_syncthing.sh"]` und `CMD []` (DSS-R1); kein `RUN`, kein `USER`; `.dockerignore` lässt nur `scripts/` und `config/` des Dienstes zu |
-| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: **GUI-Passwort (D400):** 32 Zeichen `[A-Za-z0-9]`, nur auf stdin von `generate`, nie in Argumenten oder der Umgebung eines Aufrufs; `generate` vor dem ersten `serve` (also vor jeder Freigabe); zwei Starts ergeben verschiedene Werte; `/run/syncthing/gui-password` (im Test über die Pfadzeile, siehe unten) enthält genau den an `generate` gegebenen Wert, Modus 0600, Eigentümer der aufrufende Nutzer, keine Temp-Datei übrig; `/dev/urandom` liefert zu wenig, `generate` scheitert oder Ablage scheitert → Exit 1 ohne `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2, DSS-R6), je Zeitpunkt nach §6: (a) vor der Freigabe (Abgleich, `paused set false` eines Geräts): kein `paused set false` für den Ordner; (b) beim `paused set false` des Ordners; (c) nach der Freigabe (`operations shutdown` scheitert; Instanz endet nicht in 10 s, Stub ignoriert TERM): TERM und danach KILL an die vorläufige Instanz. In allen drei Fällen: vorläufige Instanz beendet, kein zweites `serve`, kein `exec`, Exit ≠ 0. In jedem Lauf (mit und ohne Fehler) steht der `paused set false` des Ordners nach dem letzten ändernden Aufruf des Abgleichs und nach der `.stignore`-Prüfung, und er betrifft nur Geräte der Liste**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; stdout und stderr enthalten das Passwort in keinem Fall |
+| DS6 | `start_syncthing.sh` (D395, D396) | `tests/test_syncthing_scripts.py` | Stub `syncthing` im `PATH` mit Zustand (Ordner, Geräte, `paused`, laufende Instanz) protokolliert Argumente, stdin und Umgebung jedes Aufrufs: **GUI-Passwort (D400):** 32 Zeichen `[A-Za-z0-9]`, nur auf stdin von `generate`, nie in Argumenten oder der Umgebung eines Aufrufs; `generate` vor dem ersten `serve` (also vor jeder Freigabe); zwei Starts ergeben verschiedene Werte; `/run/syncthing/gui-password` (im Test über die Pfadzeile, siehe unten) enthält genau den an `generate` gegebenen Wert, Modus 0600, Eigentümer der aufrufende Nutzer, keine Temp-Datei übrig; `/dev/urandom` liefert zu wenig, `generate` scheitert oder Ablage scheitert → Exit 1 ohne `serve`; Reihenfolge `generate` → `serve --paused …` → Abgleich → Freigabe (Geräte, zuletzt Ordner) → `shutdown` → `exec serve` ohne `--paused`; Argument → Exit 4 ohne `serve`; **Fehlerinjektion an jedem Aufruf k nach `serve --paused` (DSS-R2, DSS-R6), je Zeitpunkt nach §6: (a) vor der Freigabe (Abgleich, `paused set false` eines Geräts): kein `paused set false` für den Ordner; (b) beim `paused set false` des Ordners; (c) nach der Freigabe (`operations shutdown` scheitert; Instanz endet nicht in 10 s, Stub ignoriert TERM): TERM und danach KILL an die vorläufige Instanz. In allen drei Fällen: vorläufige Instanz beendet, kein zweites `serve`, kein `exec`, Exit ≠ 0. In jedem Lauf (mit und ohne Fehler) steht der `paused set false` des Ordners nach dem letzten ändernden Aufruf des Abgleichs und nach der `.stignore`-Prüfung, und er betrifft nur Geräte der Liste**; SIGTERM während des Abgleichs → Instanz beendet, Exit 143; stdout und stderr enthalten das Passwort in keinem Fall; **leere oder fehlende `SYNCTHING_DEVICES` (D426 (3)):** genau eine Zeile `[syncthing] OK disabled: SYNCTHING_DEVICES is empty`, keine `.stignore`-Prüfung, kein Passwort, kein Aufruf von `syncthing`, der Prozess läuft weiter (Leerlauf); SIGTERM → Exit 0 binnen 2 s, kein Kindprozess übrig |
 | DS7 | `initialize_syncthing.sh` (D393) | `test_syncthing_scripts.py` | ohne `config.xml`: `.stfolder` und `.stignore` angelegt, `.stignore` bytegleich mit der Vorlage; vorhandene `.stignore` bytegleich; vorhandener `.stfolder` (auch als Datei) bleibt; mit `config.xml`: `data/` unverändert (Baum, Inhalte, `mtime`); `data/` fremder Eigentümer → Exit 4; Argument → Exit 4 |
 | DS8 | `configure_syncthing.sh` (D394, D395) | `test_syncthing_scripts.py` | Stub mit Zustand für die bestätigten CLI-Befehle: leerer Start → Ordner pausiert angelegt, `sendonly` usw., Geräte und Freigaben genau nach Liste, Optionen; Löschen vor Anlegen; zweiter Lauf ohne Änderung → keine ändernden Aufrufe; entferntes Gerät → gelöscht; Name geändert → gesetzt; eigene ID → Exit 4 ohne ändernden Aufruf; kein Aufruf ändert `paused` außer beim Anlegen; `STGUIADDRESS` bei keinem CLI-Aufruf gesetzt; CLI-Fehler → Exit 1; Ausgabe nur feste Zeilen, IDs und Zähler |
 | DS9 | `.stignore`-Prüfung (D393, DSS-R3) | `test_syncthing_scripts.py` | bestanden: Vorlage; Vorlage mit CRLF; Kommentare und Leerzeilen davor; eigene Regeln, `!.tmp-x` und `#include x` dahinter. Blockiert (Exit 4, feste Zeile, Datei bytegleich, kein `serve`): fehlt, Symlink, Ordner, leer, nur Kommentare, andere erste Regel, `!.tmp-x` davor, `#include x` davor, ` (?d).tmp-*` mit Leerzeichen, `(?d).tmp-*x`, BOM am Anfang |
@@ -506,7 +508,8 @@ neuen Abschnitt.
 - Docker-Abnahme A0–A14 grün im Wegwerfklon, Ergebnisse im Abschluss.
 - spec §5.7 entspricht den Proben; README und `template.env` nach §12.
 - Ohne Profil keine Änderung am bisherigen Betrieb (A0, statischer Vergleich); seit D426: mit leerer
-  `SYNCTHING_DEVICES` enden beide Dienste mit Exit 0, die übrigen starten (Abschluss, Nutzer-Review).
+  `SYNCTHING_DEVICES` endet `syncthing-init` mit Exit 0, `syncthing` läuft im Leerlauf, die übrigen starten
+  (Abschluss, Nutzer-Review).
 - Kein Secret in Ausgaben, Volumes außer dem bcrypt-Hash, Argumenten oder Logs (A13, DS6).
 - Review-Gate nach AGENTS.md bestanden; Abschluss unten ausgefüllt.
 

@@ -1971,4 +1971,6 @@ words = [
     "stignore", "style", "subn", "syncthing", "term", "volume",
     # device-sync, user review (D426, 2026-11-09)
     "unset", "anything",
+    # device-sync, review round 2 (D426 (3), 2026-11-09)
+    "pgid", "killpg",
 ]

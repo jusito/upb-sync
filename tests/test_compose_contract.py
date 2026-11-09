@@ -386,7 +386,8 @@ def test_no_gui_password_variable_anywhere_ds2():
 
 
 # DS4 (plan device-sync §3.2, §7, §10; D391, D392, D396, D398, D400, D426): the device sync, part of every
-# `docker compose up -d`; with an empty SYNCTHING_DEVICES both services end with exit 0 (DS6, DS7).
+# `docker compose up -d`; with an empty SYNCTHING_DEVICES syncthing-init ends with exit 0 and syncthing waits idle
+# (DS6, DS7).
 
 def _syncthing():
     return _project()['services']['syncthing-init'],_project()['services']['syncthing']
@@ -398,7 +399,7 @@ def test_device_sync_services_without_a_profile_ds4():
     assert c['volumes']=={'data':None,'syncthing':None} and c['networks']=={'syncthing':None}
     for name,service in _project()['services'].items():
         assert 'profiles' not in service, name
-        # nothing waits for the device sync, which may end with exit 0 (D426)
+        # nothing waits for the device sync, which may be switched off (D426)
         assert not {'syncthing','syncthing-init'}&set(service.get('depends_on') or {}) or name=='syncthing', name
     for service in _syncthing():
         assert service['image']=='upb-sync-syncthing:local' and service['pull_policy']=='build'
@@ -426,8 +427,8 @@ def test_syncthing_init_starts_as_root_only_for_the_image_entrypoint_ds4():
 def test_syncthing_reads_data_only_ds4():
     _,service=_syncthing()
     assert service['entrypoint']==['start_syncthing.sh']  # DSS-R1
-    # D426: exit 0 with an empty SYNCTHING_DEVICES stays; every failure (exit ≠ 0) restarts through the script
-    assert service['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and service['restart']=='on-failure'
+    # D426: like the other lasting services; with an empty SYNCTHING_DEVICES it waits idle and comes back idle
+    assert service['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and service['restart']=='unless-stopped'
     assert service['hostname']=='upb-sync' and 'cap_add' not in service and 'network_mode' not in service
     assert service['volumes'][0]['read_only'] is True and 'read_only' not in service['volumes'][1]
     assert service['environment']=={'SYNCTHING_DEVICES':'${SYNCTHING_DEVICES:-}'}
