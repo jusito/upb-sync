@@ -76,8 +76,9 @@ die den Schutz lockert; nach Auftrag hier angehalten.
   Zeile in `role.py`, request-policy §3.4 A1 und P5-Zeilen neu. Restrisiko: Bei veröffentlichten PDF-Anmerkungen
   ohne Note (ohne Bewertungsworkflow, sonst bleibt das Plugin verborgen) kopiert `get_widget()` fehlende
   Stempeldateien in den Bereich der Bewertung und in `systemstamps`. Meist sind sie schon kopiert, weil die
-  Lehrperson beim Anmerken dasselbe `get_widget()` aufruft; neu kopiert wird nur ein seither neu eingerichteter
-  Stempel. Braucht nach AGENTS.md die doppelte Bestätigung oder die Einstufung als technischer Zwischenspeicher
+  Lehrperson beim Anmerken dasselbe `get_widget()` aufruft; neu kopiert wird ein seither neu eingerichteter
+  Stempel und, wenn die Kopie in `systemstamps` fehlt (alte Bestände, wiederhergestellte Backups), auch ein
+  vorhandener Bewertungsstempel (`feedback/editpdf/locallib.php` Z. 121–135, Codex-Review Runde 1). Braucht nach AGENTS.md die doppelte Bestätigung oder die Einstufung als technischer Zwischenspeicher
   nach D46.
 - **C — Neue rein lesende Vorprüfung oder Quelle,** z. B. `mod_assign_get_submission_status` für Abgabe und
   Feedback-Dateibereiche ohne `assign/view.php`. Schützt vollständig, wenn der Dienst nichts schreibt; das ist
@@ -144,5 +145,6 @@ scheint mir akzeptabel, weil ich es beim öffnen selber unabsichtig getriggert h
   Test kommt hinzu). `rename_to_english.py check` 0 Befunde (nach Umbenennung des neuen Tests), `check-contracts`
   0 Befunde, `generate_locations.py --check` ohne Befund, `git diff --check` ohne Befund. Docker-Abnahme entfällt
   (Compose und Images unverändert).
-- Review-Runden: ausstehend.
+- Review-Runden: Runde 1 (Codex `5afeedc8`, auf `e08a757`): freigabefähig, ein Befund low (Risikobeschreibung
+  der Stempelkopie zu eng), im Plan korrigiert; Code unverändert.
 - Nutzerentscheidungen: D461 (Option B, 2026-11-09, Zitat in D461 und im Befund oben).
