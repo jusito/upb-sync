@@ -65,11 +65,11 @@ def _form(text,register,url):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None
 
 
-def _c1_kind(soup,text):
-    """D452: C1 without any refresh names the page kind with a fixed value, never a value of the page."""
-    if soup.select('form'):return 'c1_refresh_form'
-    if re.search(r'(?:window|document)\.location|location\.(?:href|replace|assign)',text):return 'c1_refresh_script'
-    return 'c1_refresh'
+def _page_kind(soup,text,check):
+    """D452, D480: a page without the expected element names its kind with a fixed value, never a value of the page."""
+    if soup.select('form'):return check+'_form'
+    if re.search(r'(?:window|document)\.location|location\.(?:href|replace|assign)',text):return check+'_script'
+    return check
 
 
 def _refused(a3,register):
@@ -119,7 +119,7 @@ def log_in(environment):
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
-                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_c1_kind(soup,text))
+                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_page_kind(soup,text,'c1_refresh'))
                 refresh=metas[0].get('content','')
             m=re.fullmatch(r'\s*[0-9]+\s*;\s*url\s*=\s*(.+)',refresh,re.I)
             if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')
@@ -128,11 +128,17 @@ def log_in(environment):
             n=re.match(r'-N([0-9]{15})(?:,|$)',args[0]) if len(args)==1 else None
             if not n:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_session')
             session=n[1];register.remember(session);context.set_paul_session(session)
+            third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480)
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
-            text=_text(c2,'c2');ids=BeautifulSoup(text,'html.parser').select('#sessionId')
-            if len(ids)!=1 or ids[0].get_text(strip=True)!=session:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_session_id')
+            text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
+            if not ids:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_page_kind(soup,text,'c2_session_id_missing'))
+            value=ids[0].get_text(strip=True)
+            if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
+                kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
+                      'anonymous' if value=='0'*14+'1' else 'other')
+                raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_session_id_'+kind)
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
             if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_redirect')
             mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')

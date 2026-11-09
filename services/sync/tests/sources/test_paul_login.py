@@ -112,7 +112,7 @@ def test_login_with_observed_c1_reply_field_fixes_2(d_environment,paul_mock,test
     assert rules(testserver)==['A1','A2','A3','A4','C1','C2','C2']
 
 
-@pytest.mark.parametrize('variant,comparison',[('c1_without_refresh','c1_refresh'),('session_wrong','c2_session_id'),
+@pytest.mark.parametrize('variant,comparison',[('c1_without_refresh','c1_refresh'),('session_wrong','c2_session_id_other'),
                                                ('c1_short_session','c1_session'),('c1_absolute_http','c2_reply')])
 def test_chain_error_names_the_failed_check_field_fixes_2(d_environment,paul_mock,variant,comparison):
     """Plan field-fixes-2 §2 (D410): `paul_login_chain` after C1 names the failed check with a fixed value."""
@@ -201,3 +201,37 @@ def test_failed_chain_reports_only_what_happened(d_environment,paul_mock,notes,v
     setattr(paul_mock,variant,200 if variant=='a3_status' else 500 if variant=='a1_status' else True)
     with pytest.raises(PaulLoginError):log_in(d_environment)
     assert notes()==lines
+
+
+# Plan paul-c2 (D480): the observed STARTPAGE_DISPATCH (redacted HAR paul_cal_export #3, fixture dispatch.html) passes;
+# a C2 page without the expected #sessionId names the failed check with a fixed name, never a value of the page.
+def test_login_with_observed_c1_and_c2_paul_c2(d_environment,paul_mock,testserver):
+    paul_mock.c1_observed=True
+    assert log_in(d_environment)==paul_mock.session
+    assert rules(testserver)==['A1','A2','A3','A4','C1','C2','C2']
+    mls=parse_qs(urlsplit(testserver.requests[-1].path).query)
+    assert mls['PRGNAME']==['MLSSTART'] and mls['ARGUMENTS']==['-N'+paul_mock.session+',-N000434,']
+
+
+_SESSION_ELEMENT='<div id="sessionId" style="display: none;">{}</div>'
+
+
+@pytest.mark.parametrize('c2,comparison',[
+    ('no_div','c2_session_id_missing_script'),
+    (b'<html><form name="cn_loginForm" method="post" action="/scripts/mgrqispi.dll"><input name="usrname"></form></html>','c2_session_id_missing_form'),
+    (b'<html><body>Fehler</body></html>','c2_session_id_missing'),
+    ('twice','c2_session_id_multiple'),
+    (True,'c2_session_id_third'),
+    ('0'*14+'1','c2_session_id_anonymous'),
+    ('','c2_session_id_other'),
+    ('8'*15,'c2_session_id_other')])
+def test_c2_names_the_failed_session_id_check_paul_c2(d_environment,paul_mock,testserver,c2,comparison):
+    paul_mock.c1_observed=True
+    page=paul_mock.fixture('dispatch.html')
+    if c2=='no_div':paul_mock.c2_body=page.replace(_SESSION_ELEMENT.format(paul_mock.session),'').encode()
+    elif c2=='twice':paul_mock.c2_body=page.replace(_SESSION_ELEMENT.format(paul_mock.session),_SESSION_ELEMENT.format(paul_mock.session)*2).encode()
+    elif isinstance(c2,bytes):paul_mock.c2_body=c2
+    else:paul_mock.session_wrong=c2 if c2 else ' '
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert e.value.error==ErrorCode.PAUL_LOGIN_CHAIN and e.value.comparison==comparison
+    assert rules(testserver)==['A1','A2','A3','A4','C1','C2']
