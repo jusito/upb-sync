@@ -8,6 +8,7 @@ from upb_sync_core.net import rules
 from upb_sync_core.net.response import Reply,ResponseTooLarge,ReplyWithheld,NetError
 from upb_sync_core.net.client import PolicyRejected
 from upb_sync_core.net.context import normalize
+from upb_sync import login_report
 
 DSF='https://'+rules.HOST_PAUL_DSF
 DLL='https://'+rules.HOST_PAUL+'/scripts/mgrqispi.dll'
@@ -91,8 +92,10 @@ def log_in(environment):
         if environment.credentials is None:raise PaulLoginError(ErrorCode.CREDENTIALS_MISSING)
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
+        login_report.report('attempt','paul')  # D470: before the credentials leave
         with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3','a3') as a3:
             if a3.status==200 and _refused(a3,register):
+                login_report.report('refused','paul')
                 context.abort(ErrorCode.LOGIN_REFUSED)
                 raise PaulLoginError(ErrorCode.LOGIN_REFUSED)
             destination=urljoin(a3.url,a3.head.get('location',''))
@@ -100,6 +103,7 @@ def log_in(environment):
                 context.abort(ErrorCode.LOGIN_FAILED)
                 raise PaulLoginError(ErrorCode.LOGIN_FAILED)
             attempt=False
+            login_report.report('accepted','paul')  # A3 to the bound A4 destination: credentials accepted
             a4=_reply(client.redirect(a3),'A4','a4')
         # After the bound A4 an error means an incomplete PAUL area.
         attempt=False

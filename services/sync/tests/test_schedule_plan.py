@@ -11,8 +11,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from upb_sync import schedule_plan as plan
-from upb_sync.schedule_plan import (HOLD, LOGIN_BACKOFF, apply_backoff, apply_result, classify, first_due, next_due,
-                                    reference, reserve)
+from upb_sync.schedule_plan import (HOLD, LOGIN_BACKOFF, UNKNOWN_BACKOFF, apply_backoff, apply_result, classify,
+                                    first_due, next_due, note_login, reference, reserve)
 from upb_sync_core.schedule import parse
 from upb_sync_core.storage import state as stored
 
@@ -30,12 +30,13 @@ def text(time: datetime) -> str:
     return plan.to_text(time)
 
 
-def run_once(st, now, slot, outcome, duration=timedelta(minutes=5), *, manual=False):
+def run_once(st, now, slot, outcome, duration=timedelta(minutes=5), *, manual=False, login=None):
     """Reserve and apply one confirmed result; returns the new state."""
     refusal, reserved, seq = reserve(st, now, slot, manual=manual)
     assert refusal is None and reserved is not None
     stored.check_scheduler_state(reserved)
-    result, stale = apply_result(reserved, seq, outcome, CODES[outcome], now, slot, now + duration, manual=manual)
+    result, stale = apply_result(reserved, seq, outcome, CODES[outcome], now, slot, now + duration, manual=manual,
+                                 login=login)
     assert not stale
     stored.check_scheduler_state(result)
     return result
@@ -81,6 +82,7 @@ def test_classify(code, forwarded, outcome):
 
 
 def test_hold_and_backoff():
+    assert UNKNOWN_BACKOFF == 3 * H  # D470
     assert HOLD == {"login_refused": 72 * H, "run_not_startable": 24 * H, "run_crashed": 24 * H}
     assert LOGIN_BACKOFF == 12 * H
     assert set(HOLD) == set(stored.CRITICAL)
@@ -146,7 +148,7 @@ def test_unfinished_last_run_refers_to_slot_and_start():
     refusal, reserved, seq = reserve(None, at(2) + timedelta(minutes=1), at(2))
     assert reference(reserved["last_run"]) == at(2) + timedelta(minutes=1)
     p = first_due(reserved, HOURLY, at(2.5))
-    assert p.due >= at(14)  # the block of the unknown run, then a slot; never the slot again
+    assert p.due == at(6)  # the block of the unknown run (3 h, D470), then a slot; never the slot again
 
 
 def test_invariant_every_slot_later_than_the_previous_over_random_clocks():
@@ -219,18 +221,18 @@ def test_refused_then_error_then_refused_starts_a_new_streak_and_lifts_the_block
     assert st["streak"] == {"outcome": "login_refused", "first": text(at(13)), "last": text(at(13)), "runs": 1}
 
 
-def test_refused_then_aborted_then_refused_keeps_streak_and_block():
+def test_refused_then_aborted_then_refused_keeps_streak_and_a_3_hour_block():
     st = run_once(None, at(0), at(0), "login_refused")
     st = run_once(st, at(12), at(12), "aborted")
-    assert st["streak"]["runs"] == 1 and st["login_not_before"] == text(at(24))
+    assert st["streak"]["runs"] == 1 and st["login_not_before"] == text(at(15))  # D470: no login known
     st = run_once(st, at(24), at(24), "login_refused")
     assert st["streak"]["runs"] == 2 and st["streak"]["first"] == text(at(0))
 
 
-def test_refused_then_crashed_keeps_the_block():
+def test_refused_then_crashed_keeps_a_3_hour_block():
     st = run_once(None, at(0), at(0), "login_refused")
     st = run_once(st, at(12), at(12), "run_crashed")
-    assert st["login_not_before"] == text(at(24))
+    assert st["login_not_before"] == text(at(15))
     assert st["streak"]["outcome"] == "run_crashed"
 
 
@@ -256,7 +258,7 @@ def test_pre_run_changes_only_last_run_numbers_and_block():
     assert seq == before["next_seq"] and reserved["next_seq"] == seq + 1
     assert reserved["last_run"] == {"seq": seq, "start": text(at(13)), "slot": text(at(13)), "end": None,
                                     "exit_code": None, "outcome": None}
-    assert reserved["login_not_before"] == text(at(25))
+    assert reserved["login_not_before"] == text(at(16))  # D470: 3 h while the login is unknown
     assert {k: v for k, v in reserved.items() if k not in ("last_run", "next_seq", "login_not_before")} == {
         k: v for k, v in before.items() if k not in ("last_run", "next_seq", "login_not_before")}
 
@@ -293,7 +295,7 @@ def test_element_skipped_exit_1_never_halts_d234(expression):
 def test_two_kills_72_hours_apart_never_halt_d():
     refusal, st, seq = reserve(None, at(0), at(0))  # killed before the child: result unknown
     p = first_due(st, HOURLY, at(1))
-    assert p.due >= at(12)
+    assert p.due >= at(3)
     refusal, st, seq = reserve(st, at(72), at(72))
     assert st["streak"] is None and st["halted"] is None
 
@@ -313,8 +315,8 @@ def test_refusal_unknown_refusal_72_hours_later_halts_f():
 
 def test_kill_after_exit_0_keeps_the_block_and_the_next_ok_lifts_it():
     refusal, st, seq = reserve(None, at(0), at(0))
-    assert st["login_not_before"] == text(at(12))
-    st = run_once(st, at(12), at(12), "ok")
+    assert st["login_not_before"] == text(at(3))
+    st = run_once(st, at(3), at(3), "ok")
     assert st["login_not_before"] is None
 
 
@@ -400,3 +402,74 @@ def test_states_are_not_shared_between_calls():
     reserve(st, at(12), at(12))
     apply_result(st, st["last_run"]["seq"] + 1, "ok", 0, at(12), at(12), at(13))
     assert st == copied
+
+
+# D470: the block after an abort or crash follows the login state the child reported
+
+@pytest.mark.parametrize("outcome", ["aborted", "run_crashed"])
+@pytest.mark.parametrize("login, block", [("logged_in", None), (None, 3), ("refused", 12)])
+def test_abort_or_crash_by_login_state(outcome, login, block):
+    st = run_once(run_once(None, at(-24), at(-24), "ok"), at(0), at(0), outcome, login=login)
+    assert st["login_not_before"] == (None if block is None else text(at(block)))
+    stored.check_scheduler_state(st)
+
+
+@pytest.mark.parametrize("login", [None, "logged_in", "refused"])
+def test_exit_3_always_blocks_12_hours_and_ok_always_lifts(login):
+    assert run_once(None, at(0), at(0), "login_refused", login=login)["login_not_before"] == text(at(12))
+    assert run_once(None, at(0), at(0), "ok", login=login)["login_not_before"] is None
+
+
+def test_live_case_ctrl_c_after_the_login_lifts_the_block():
+    """A manual run logged in, read pages, Ctrl+C (exit 130): the next manual run is not blocked."""
+    st = run_once(run_once(None, at(-24), at(-24), "ok"), at(0), None, "aborted", manual=True, login="logged_in")
+    assert reserve(st, at(0.5), None, manual=True)[0] is None
+
+
+def test_abort_after_login_keeps_the_streak_and_a_crash_counts():
+    st = run_once(None, at(0), at(0), "run_crashed")
+    st = run_once(st, at(3), at(3), "aborted", login="logged_in")
+    assert st["streak"] == {"outcome": "run_crashed", "first": text(at(0)), "last": text(at(0)), "runs": 1}
+    st = run_once(st, at(25), at(25), "run_crashed", login="logged_in")
+    assert st["halted"]["outcome"] == "run_crashed" and st["login_not_before"] is None
+
+
+def test_note_login_during_the_run():
+    _, st, seq = reserve(None, at(0), at(0))
+    assert st["login_not_before"] == text(at(3))
+    st = note_login(st, seq, at(0), "logged_in")  # PANDA accepted
+    assert st["login_not_before"] is None and st["applied_seq"] == 0 and st["last_run"]["end"] is None
+    st = note_login(st, seq, at(0), None)  # PAUL attempt sent, answer open
+    assert st["login_not_before"] == text(at(3))
+    st = note_login(st, seq, at(0), "refused")
+    assert st["login_not_before"] == text(at(12))
+    stored.check_scheduler_state(st)
+    result, stale = apply_result(st, seq, "login_refused", 3, at(0), at(0), at(0.1), login="refused")
+    assert not stale and result["login_not_before"] == text(at(12))
+
+
+def test_note_login_keeps_a_later_block_unless_logged_in():
+    st = run_once(None, at(0), at(0), "login_refused")
+    _, forced, seq = reserve(st, at(1), None, manual=True, force=True)
+    assert note_login(forced, seq, at(1), None)["login_not_before"] == text(at(12))
+    assert note_login(forced, seq, at(1), "logged_in")["login_not_before"] is None
+
+
+def test_note_login_with_a_stale_or_foreign_number_changes_nothing():
+    _, st, seq = reserve(None, at(0), at(0))
+    done, _ = apply_result(st, seq, "ok", 0, at(0), at(0), at(0.1))
+    assert note_login(done, seq, at(0), None) == done  # already applied
+    assert note_login(st, seq + 1, at(0), "logged_in") == st  # not handed out
+    assert note_login(None, seq, at(0), "logged_in") is None
+    copied = copy.deepcopy(st)
+    note_login(st, seq, at(0), "logged_in")
+    assert st == copied
+
+
+def test_hourly_aborts_before_the_login_run_every_3_hours_and_never_halt():
+    """Aborts without a login (D470, decision 3): 3 h apart; a refusal in between still blocks 12 h."""
+    outcomes = lambda n: "login_refused" if n == 3 else "aborted"  # noqa: E731
+    runs, st = simulate("0 * * * *", at(0), outcomes, days=2)
+    hours = [(r - at(0)) / H for r in runs]
+    assert hours[:5] == [0, 3, 6, 9, 21]
+    assert st["halted"] is None and st["streak"]["runs"] == 1

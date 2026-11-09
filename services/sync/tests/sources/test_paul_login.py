@@ -162,6 +162,47 @@ def test_c1_without_redirect_names_the_page_kind_field_fixes_3(d_environment,pau
     assert rules(testserver)==['A1','A2','A3','A4','C1']
 
 
+# D470 (plan login-backoff): the child reports attempt, acceptance and refusal to the scheduler
+
+@pytest.fixture
+def notes(monkeypatch):
+    import os
+    from upb_sync import login_report
+    read,write=os.pipe()
+    monkeypatch.setenv(login_report.VARIABLE,str(write))
+    os.set_blocking(read,False)
+    def lines():
+        try:return os.read(read,4096).decode().splitlines()
+        except BlockingIOError:return []
+    yield lines
+    os.close(read);os.close(write)
+
+
+def test_login_reports_attempt_before_a3_and_accepted_after_it(d_environment,paul_mock,notes):
+    sent=[];original=d_environment.client.send
+    def send(method,url,**kw):
+        sent.append((method,notes()))
+        return original(method,url,**kw)
+    d_environment.client.send=send
+    log_in(d_environment)
+    a3=sent.index(('POST',['attempt paul']))  # noted before the credentials leave, nothing before
+    assert all(lines==[] for _,lines in sent[:a3])
+    assert sum((lines for _,lines in sent[a3+1:]),[])+notes()==['accepted paul']
+
+
+def test_refused_a3_reports_refused(d_environment,paul_mock,notes):
+    paul_mock.a3_status=200;paul_mock.a3_body=_form_again(paul_mock,'x'*32)
+    with pytest.raises(PaulLoginError):log_in(d_environment)
+    assert notes()==['attempt paul','refused paul']
+
+
+@pytest.mark.parametrize('variant,lines',[('a3_status',['attempt paul']),('c1_without_refresh',['attempt paul','accepted paul']),('a1_status',[])])
+def test_failed_chain_reports_only_what_happened(d_environment,paul_mock,notes,variant,lines):
+    setattr(paul_mock,variant,200 if variant=='a3_status' else 500 if variant=='a1_status' else True)
+    with pytest.raises(PaulLoginError):log_in(d_environment)
+    assert notes()==lines
+
+
 # Plan paul-c2 (D480): the observed STARTPAGE_DISPATCH (redacted HAR paul_cal_export #3, fixture dispatch.html) passes;
 # a C2 page without the expected #sessionId names the failed check with a fixed name, never a value of the page.
 def test_login_with_observed_c1_and_c2_paul_c2(d_environment,paul_mock,testserver):

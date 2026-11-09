@@ -3,7 +3,8 @@
 Pure functions without clock, process, input or output. The state is the stored form of `state/sync-scheduler.json`
 (times as `YYYY-MM-DDThh:mm:ssZ`, `storage.state.check_scheduler_state`); every function returns a new state and
 never changes its argument. A run without a stored result (`last_run.end` null) is "unknown": it keeps the login
-block of its reservation, never counts towards a streak, never ends one and never halts.
+block last noted for it (reservation or login note, D470), never counts towards a streak, never ends one and never
+halts.
 """
 
 import copy
@@ -15,7 +16,8 @@ from upb_sync_core.storage.state import new_scheduler_state
 
 HOLD = {"login_refused": timedelta(hours=72), "run_not_startable": timedelta(hours=24),
         "run_crashed": timedelta(hours=24)}
-LOGIN_BACKOFF = timedelta(hours=12)
+LOGIN_BACKOFF = timedelta(hours=12)  # after a refused login (D194)
+UNKNOWN_BACKOFF = timedelta(hours=3)  # before and during the login, as long as no answer is known (D470)
 _SECOND = timedelta(seconds=1)
 
 
@@ -91,7 +93,7 @@ def reserve(state: dict | None, now: datetime, slot: datetime | None, *, manual:
     """Check and pre-run note in one step (§4.4): `(refusal, new state, run number)`.
 
     `refusal` is `halted`, `login_blocked` or None; with a refusal and without `force` there is no new state. The
-    reservation takes a run number and sets the login block to at least start + 12 h; a run of the service also
+    reservation takes a run number and sets the login block to at least start + 3 h (D470); a run of the service also
     notes start and slot as `last_run` without a result. A manual run (slot None) leaves `last_run`.
     """
     state = copy.deepcopy(state) if state is not None else new_scheduler_state()
@@ -107,8 +109,30 @@ def reserve(state: dict | None, now: datetime, slot: datetime | None, *, manual:
     if not manual:
         state["last_run"] = {"seq": seq, "start": to_text(now), "slot": to_text(slot), "end": None,
                              "exit_code": None, "outcome": None}
-    state["login_not_before"] = _later(state["login_not_before"], now + LOGIN_BACKOFF)
+    state["login_not_before"] = _block(state["login_not_before"], now, None)
     return refusal, state, seq
+
+
+def _block(current: str | None, start: datetime, login: str | None) -> str | None:
+    """The login block from the login state of a run (D470): `logged_in` lifts it, `refused` gives at least start +
+    12 h, None (before or during the login) at least start + 3 h."""
+    if login == "logged_in":
+        return None
+    return _later(current, start + (LOGIN_BACKOFF if login == "refused" else UNKNOWN_BACKOFF))
+
+
+def _current(state: dict | None, seq: int) -> bool:
+    return state is not None and state["applied_seq"] < seq < state["next_seq"]
+
+
+def note_login(state: dict | None, seq: int, start: datetime, login: str | None) -> dict | None:
+    """The login state of the running run `seq` (D470); a number this state did not hand out or already applied
+    leaves it unchanged."""
+    if not _current(state, seq):
+        return state
+    state = copy.deepcopy(state)
+    state["login_not_before"] = _block(state["login_not_before"], start, login)
+    return state
 
 
 def halt_due(state: dict, now: datetime) -> dict | None:
@@ -121,16 +145,18 @@ def halt_due(state: dict, now: datetime) -> dict | None:
 
 
 def after_run(state: dict, seq: int, outcome: str, exit_code: int, start: datetime, slot: datetime | None,
-              end: datetime, *, manual: bool = False) -> dict:
-    """The confirmed result of run `seq` on the freshly loaded state (§5.1)."""
+              end: datetime, *, manual: bool = False, login: str | None = None) -> dict:
+    """The confirmed result of run `seq` on the freshly loaded state (§5.1); `login` as reported by the child."""
     state = copy.deepcopy(state)
     if not manual:
         state["last_run"] = {"seq": seq, "start": to_text(start), "slot": to_text(slot), "end": to_text(end),
                              "exit_code": exit_code, "outcome": outcome}
     if outcome in ("ok", "error", "run_not_startable"):
         state["login_not_before"] = None  # no refusal, or no request at all
-    else:  # login_refused, aborted, run_crashed: could have been refused
-        state["login_not_before"] = _later(state["login_not_before"], start + LOGIN_BACKOFF)
+    elif outcome == "login_refused":
+        state["login_not_before"] = _block(state["login_not_before"], start, "refused")
+    else:  # aborted, run_crashed: by the reported login state (D470)
+        state["login_not_before"] = _block(state["login_not_before"], start, login)
     streak = state["streak"]
     if outcome == "aborted" or (manual and outcome == "run_not_startable"):
         pass
@@ -147,11 +173,12 @@ def after_run(state: dict, seq: int, outcome: str, exit_code: int, start: dateti
 
 
 def apply_result(state: dict | None, seq: int, outcome: str, exit_code: int, start: datetime,
-                 slot: datetime | None, end: datetime, *, manual: bool = False) -> tuple[dict | None, bool]:
+                 slot: datetime | None, end: datetime, *, manual: bool = False,
+                 login: str | None = None) -> tuple[dict | None, bool]:
     """`(new state, stale)`: a number this state did not hand out or already applied leaves the state unchanged
     (`result_stale`, SCH-R7, SCH-R9); a missing state stays missing."""
-    if state is None or seq <= state["applied_seq"] or seq >= state["next_seq"]:
+    if not _current(state, seq):
         return state, True
-    result = after_run(state, seq, outcome, exit_code, start, slot, end, manual=manual)
+    result = after_run(state, seq, outcome, exit_code, start, slot, end, manual=manual, login=login)
     result["applied_seq"] = seq
     return result, False
