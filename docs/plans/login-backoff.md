@@ -129,4 +129,6 @@ Anmeldung“ (3 h), obwohl kein Request mit Zugangsdaten gesendet wurde.
     während des Laufs die Vorab-Sperre von 3 h statt keiner, nach Strg+C weiter keine Sperre. Abnahme nach Runde 1: volle Suite
     5477 passed (1011 s), `rename_to_english.py check` 0 Befunde (nach Einordnung von „phased“, „dup“),
     `check-contracts` 0, `generate_locations.py --check` und `git diff --check` ohne Befund.
+  - Runde 2 (Codex `8417589a`, auf `91791ec` nach Integration von main 4de6fcb): LB-R1 geschlossen, keine neuen
+    Befunde, freigabefähig.
 - Nutzerentscheidungen: „Vorschläge 1-3 akzeptiert“ (Chat, 2026-11-09), Zitat oben.
