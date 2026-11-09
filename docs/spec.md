@@ -1445,7 +1445,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   Stufe `info` ohne `error`, der Grund steht in `comparison`. Ein Abbruch per Signal schreibt `run_aborted`
   (Stufe `warning`, `error=run_aborted`, `comparison=sigterm|sigint`) und `run_end` mit 143 bzw. 130.
   `paul_login_chain` nennt in `comparison` die gescheiterte Prüfung der Anmeldekette mit festem Namen
-  (`<step>_reply|_status|_encoding`, `a4_query`, `c1_refresh`, `c1_session`, `c2_session_id`, `c2_redirect`
+  (`<step>_reply|_status|_encoding`, `a4_query`, `c1_refresh` mit Seitenart `c1_refresh_form`/`c1_refresh_script` (D442), `c1_session`, `c2_session_id`, `c2_redirect`
   oder die Klasse einer erwarteten Ausnahme wie `policy_rejected`, `net_error`; D410).
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`

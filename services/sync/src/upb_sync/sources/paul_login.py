@@ -11,7 +11,9 @@ from upb_sync_core.net.context import normalize
 
 DSF='https://'+rules.HOST_PAUL_DSF
 DLL='https://'+rules.HOST_PAUL+'/scripts/mgrqispi.dll'
-LOGIN_START=DSF+'/IdentityServer/connect/authorize?'+urlencode(dict(client_id='ClassicWeb',scope='openid DSF email',response_mode='query',response_type='code',redirect_uri=DLL+'?'+urlencode(dict(APPNAME='CampusNet',PRGNAME='LOGINCHECK',ARGUMENTS='-N'+'0'*14+'1,ids_mode',ids_mode='Y'))))
+# D441: redirect_uri as in the browser's A1 (HAR paul_cal_export #0), encoded once only: a literal comma in ARGUMENTS
+LOGINCHECK=DLL+'?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N'+'0'*14+'1,ids_mode&ids_mode=Y'
+LOGIN_START=DSF+'/IdentityServer/connect/authorize?'+urlencode(dict(client_id='ClassicWeb',scope='openid DSF email',response_mode='query',response_type='code',redirect_uri=LOGINCHECK))
 _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button','__RequestVerificationToken'}
 
 
@@ -62,6 +64,13 @@ def _form(text,register,url):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None
 
 
+def _c1_kind(soup,text):
+    """D442: C1 without any refresh names the page kind with a fixed value, never a value of the page."""
+    if soup.select('form'):return 'c1_refresh_form'
+    if re.search(r'(?:window|document)\.location|location\.(?:href|replace|assign)',text):return 'c1_refresh_script'
+    return 'c1_refresh'
+
+
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
     try:_form(_text(a3,'a3'),register,a3.url)
@@ -106,7 +115,7 @@ def log_in(environment):
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
-                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')
+                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_c1_kind(soup,text))
                 refresh=metas[0].get('content','')
             m=re.fullmatch(r'\s*[0-9]+\s*;\s*url\s*=\s*(.+)',refresh,re.I)
             if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')

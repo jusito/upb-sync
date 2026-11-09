@@ -19,6 +19,7 @@ class PaulMock:
         self.returnurl='/IdentityServer/connect/authorize/callback?'+urlencode({'request':secrets.token_urlsafe(24)})
         self.a3_status=302;self.a3_delay=0;self.a3_body=b'form';self.login_extra=False;self.session_wrong=False
         self.c1_without_refresh=False;self.a1_status=302
+        self.redirect_uri=None
         self.c1_observed=False  # C1 as in redacted HAR paul_cal_export #1: `refresh` header, body without meta
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
@@ -34,6 +35,7 @@ class PaulMock:
         p=urlsplit(a.path);q=parse_qs(p.query)
         if a.host==DSF:
             if p.path.endswith('/authorize'):
+                self.redirect_uri=q.get('redirect_uri',[None])[0]  # IdentityServer keeps it decoded once
                 return Route(self.a1_status,{'Location':'/IdentityServer/Account/Login?'+urlencode({'ReturnUrl':self.returnurl})})
             if p.path.endswith('/Account/Login'):
                 if a.method=='GET':
@@ -42,7 +44,8 @@ class PaulMock:
                     return Route(body=s.encode())
                 return Route(self.a3_status,{'Location':self.returnurl},body=self.a3_body,delay=self.a3_delay)
             if p.path.endswith('/callback'):
-                redirect='https://'+PAUL+DLL+'?'+urlencode(dict(APPNAME='CampusNet',PRGNAME='LOGINCHECK',ARGUMENTS='-N'+'0'*14+'1,ids_mode',ids_mode='Y',code=self.code,scope='openid DSF email',session_state=self.session_state))
+                # As IdentityServer: the redirect_uri of A1 as received, plus code, scope and session_state
+                redirect=self.redirect_uri+'&'+urlencode(dict(code=self.code,scope='openid DSF email',session_state=self.session_state))
                 return Route(302,{'Location':redirect})
         if p.path.endswith('/filetransfer.exe'):
             data=self.months.get(self.last_month,(F/'oktober.ics').read_bytes())
@@ -61,7 +64,7 @@ class PaulMock:
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/','refresh':'0; URL='+target},
                          body=b'<html>  <header>\r\n\r\n</header>    <body> </body>  </html>\r\n\r\n')
         if prg=='LOGINCHECK':
-            return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
+            return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(self.c1_without_refresh if isinstance(self.c1_without_refresh,bytes) else b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
         if prg=='STARTPAGE_DISPATCH':
             s=self.fixture('dispatch.html')
             if self.session_wrong:s=s.replace('>'+self.session+'<','>'+'9'*15+'<')
