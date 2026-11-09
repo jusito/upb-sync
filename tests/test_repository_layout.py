@@ -30,9 +30,9 @@ def test_every_service_folder_has_image_ignore_file_and_compose_file():
         assert (f"services/{service}/pyproject.toml" in files) == (service not in WITHOUT_MEMBER), service
     for service in WITHOUT_MEMBER:
         assert not any(path.startswith((f"services/{service}/src/", f"services/{service}/tests/")) for path in files)
-    # VPN5 (plan vpn §3.2): image, Compose file, scripts and configuration
+    # VPN5 (plan vpn §3.2, §8): image, Compose file, scripts, configuration and the Docker acceptance
     assert {path.split("/")[2] for path in files if path.startswith("services/vpn/")} == {
-        "Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "config", "scripts"}
+        "Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "config", "scripts", "acceptance"}
 
 
 # Plan repo-layout §9, §13 (RL8): names with the project meaning are gone, apart from the exceptions of §13.1.
