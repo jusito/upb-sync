@@ -275,9 +275,12 @@ Zustände für Tests (VPN8):
 - **Begründung D440:** Eine verlässliche Sperre des Direktwegs bräuchte eine Sperre schon vor dem Start des Syncs,
   erzwungenes DNS und eine IPv6-Behandlung (Codex-Review Runde 1, VPS-R1, VPS-R2). ViMP-Inhalte sind öffentlich; der
   Direktweg ist kein Sicherheitsproblem und nach Aufhebung der Sperre der gewünschte Weg.
-- Die `restart: true` in `depends_on` erstellt den Sync neu, wenn Compose `vpn` neu erstellt oder neu startet
-  (Probe P4). Ein Absturz von `vpn` kommt nach §5.2 nur bei einem Fehler im Skript vor. Dann verlöre der Sync bis
-  `docker compose up -d` sein Netz (R4).
+- Geteilter Namespace (Probe P4, D492): `docker compose restart vpn` startet den Sync über `restart: true` in
+  `depends_on` mit, beide teilen danach den Namespace. Ändert sich die Konfiguration von `vpn`, erstellt
+  `docker compose up -d` beide neu. `docker compose up -d --force-recreate vpn` allein lässt den Sync mit nur `lo`,
+  bis ein weiteres `docker compose up -d` ihn neu erstellt. Startet die Engine denselben Container `vpn` neu
+  (`docker restart`, Neustart-Policy nach einem Absturz, der nach §5.2 nur bei einem Fehler im Skript vorkommt),
+  bleibt der Sync ohne Netz; `docker compose up -d` repariert das nicht, nur `docker compose restart vpn` (R4).
 
 ## 6. Logs (D436)
 
@@ -349,7 +352,7 @@ Docker). Testbausteine unter `services/vpn/acceptance/`:
 | A7 | falsches Passwort, abgelaufenes Zertifikat, fehlende Werte | Halt mit `certificate_invalid`, `certificate_expired` bzw. `credentials_missing`; der Mock-Server zählt keinen Verbindungsversuch (Serverlog); `vpn` und Sync laufen; genau ein Wert gesetzt → `validate-env` Exit 4, nichts startet |
 | A8 | Legacy-`.p12` | P9-Ergebnis bestätigt: verbindet (bzw. dokumentierter Halt `certificate_invalid` mit README-Hinweis) |
 | A9 | Secrets | synthetisches Passwort, Base64-Wert und ein Teilstück davon erscheinen nicht in `docker compose logs` aller Dienste, nicht unter `logs/`, nicht in `/proc/*/cmdline` und nicht in `/proc/<openvpn>/environ` von `vpn`; `/run/vpn/*` hat Modus 0600; `docker inspect` des Syncs zeigt keinen VPN-Wert. Bekannte Grenze, nicht geprüft als Fehler: `docker inspect` von `vpn` und `validate-env` zeigt die Werte (D114, D434, F-VPN1) |
-| A10 | Neuerstellen | `docker compose up -d --force-recreate vpn` → Sync wird mit erstellt und hat danach Netz (A2 erneut); Verhalten von `docker compose restart vpn` dokumentiert (P4) |
+| A10 | Neuerstellen und Neustart (D492) | `docker compose up -d --force-recreate vpn` allein → Sync hat nur `lo`; danach `docker compose up -d` → Sync neu erstellt mit Netz; `docker compose restart vpn` → Sync mit neu gestartet, gleicher Namespace wie `vpn`, Netz wie in A2 |
 | A11 | kein anderer Dienst im Tunnel | Netz-Namespace (`/proc/1/ns/net`) von `calendar-sync` ≠ `vpn`; `encode-videos` ohne Netz; nur `sync` teilt `vpn` |
 | A12 | Rechte | `CapEff` von `start_vpn.sh` und `openvpn` genau `NET_ADMIN`; Sync `CapEff` 0 wie bisher; Wurzeldateisystem von `vpn` schreibgeschützt |
 | A13 | Ausschalten | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` → kein `vpn`, Sync wieder im Standardnetz |
@@ -456,7 +459,7 @@ README, neuer Abschnitt „Uni-VPN für ViMP (optional)“. Er beschreibt:
 | R1 | Eine Verbindung je Person: Server und Laptop verdrängen sich gegenseitig, mit Pausen ein Hin und Her | Pausen ab 15 min; L-VPN4; Dauerverbindung vom Nutzer gewählt (F-VPN2); bei Konflikt Zeitfenster als Folgepaket (D438 (B)) |
 | R2 | OpenSSL 3 liest ein Legacy-`.p12` (RC2/3DES) nicht | P9, A8; `-legacy` bzw. `--providers legacy default`; sonst README: Zertifikat neu exportieren |
 | R3 | Nutzungsbedingungen des Uni-VPN verbieten eine Dauerverbindung eines Servers [V] | O29; Nutzer klärt; Ausschalten ist eine Zeile |
-| R4 | Absturz oder `restart` von `vpn` lässt den Sync ohne Netz (geteilter Namespace) | Skript endet nur auf Signal; `depends_on.restart: true`; P4, A10; README: `docker compose up -d` |
+| R4 | Neustart von `vpn` durch die Engine (Absturz, `docker restart`) oder `up -d --force-recreate vpn` allein lässt den Sync ohne Netz (geteilter Namespace, D492) | Skript endet nur auf Signal; `depends_on.restart: true`; P4, A10, L-VPN7; README und spec §6.2: nach jedem Eingriff `docker compose restart vpn`, nie `--force-recreate vpn` allein |
 | R5 | ViMP wechselt die Adresse während einer stehenden Verbindung | neue Adresse geht bis zur nächsten Runde direkt (D440); neue Auflösung je Runde, bestmöglich; L-VPN5; Folgepaket: periodisches Nachauflösen |
 | R6 | Öffentlich aufgelöste Adresse ist durch den Tunnel nicht erreichbar (Split-DNS) | L-VPN2; Folgepaket mit Uni-DNS im Tunnel |
 | R7 | Zertifikat läuft ab, ViMP fehlt unbemerkt | Halt `certificate_expired`, `unhealthy`; D373-Zeilen im Lauf; README |
@@ -577,4 +580,9 @@ README, neuer Abschnitt „Uni-VPN für ViMP (optional)“. Er beschreibt:
     `eth0` mit Standardroute, das echte Uni-VPN, ein Neustart des Daemons oder Hosts (D490, D492).
 - **Entscheidungen:** D490–D492 neu, provisorisch (Annahme des Umsetzers, vom Root zu bestätigen); D432 ohne
   `COMPOSE_PROFILES` (seit D426).
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Codex-Code-Review Runde 1 (HEAD 281d844, Urteil freigabefähig): VPN-R1 [medium], nur Doku: §5.3, R4 und A10
+    beschrieben nach einem Absturz von `vpn` die Wiederherstellung durch `docker compose up -d` bzw. ein automatisches
+    Neuerstellen des Syncs, entgegen D492 und der Abnahme. Behoben: §5.3, R4 und A10 unterscheiden Neustart durch die
+    Engine (nur `docker compose restart vpn` hilft) und Neuerstellen durch Compose; spec §6.2 und README nannten den
+    Weg schon richtig, unverändert.
