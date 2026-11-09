@@ -726,3 +726,5 @@ neuen Abschnitt.
       Intervall 60 s, Timeout 10 s. H1 leere und fehlende Liste: Leerlauf mit genau einer Zeile `OK disabled`, nach
       61 s `healthy`, Prüfung Exit 0, `FailingStreak` 0. H2 Liste mit einem Gerät: freigegeben, 57 s danach `healthy`,
       Ausgabe der Prüfung `OK` (GUI geantwortet).
+  - **Runde 4, Codex-Code-Review (2026-11-09, über den Root; auf 1f8e80e nach Integration von `main` 27eef92):**
+    DS-R1 geschlossen, keine neuen Befunde, freigabefähig.
