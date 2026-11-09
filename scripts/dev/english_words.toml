@@ -1975,5 +1975,10 @@ words = [
     "pgid", "killpg",
     # device-sync, Codex review round 3 (DS-R1, 2026-11-09)
     "healthcheck", "curl", "healthy", "polled",
-    "isfifo", "logins", "feed", "drain", "happened", "usable", "joins", "ctrl", "lifted", "phased", "dup"
+    "isfifo", "logins", "feed", "drain", "happened", "usable", "joins", "ctrl", "lifted", "phased", "dup",
+    # vpn (plan vpn, 2026-11-09)
+    "admin", "https", "rev", "pki", "product", "replacements", "peers", "netns", "interfaces", "openvpn", "pids",
+    "recreate", "accept", "pkgs", "cmdline", "unhealthy", "standing", "lone", "peer", "tls", "alpine", "included",
+    "privilege", "how", "unusable", "pkcs", "getent", "addresses", "anew", "pauses", "double", "tries", "elapsed",
+    "hup", "sighup", "restarts", "down", "additions", "keepends", "binascii", "vpn", "certificate"
 ]

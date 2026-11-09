@@ -442,7 +442,7 @@ def test_a_connection_resets_the_pause_and_the_next_round_follows_at_once_vpn8(b
     assert box.stop() == 143
 
 
-def test_halt_while_openvpn_still_tries_and_never_connected_vpn8(box):
+def test_halt_while_openvpn_tries_and_never_connected_vpn8(box):
     box.write_state(openvpn=[{"run": True}])
     box.start("--first-pause", "1", "--max-pause", "4", "--give-up-after", "2", "vimp.test")
     assert box.wait_line(line("ERROR", "vpn_halted reason=no_connection"), timeout=15)
