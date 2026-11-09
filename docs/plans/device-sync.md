@@ -661,4 +661,41 @@ neuen Abschnitt.
       umgestellt.
     - Offen für den Nutzer: D426 (3) (a), keine automatische Rückkehr nach Host- oder Daemon-Neustart (Optionen in
       D426); Marker-Teil von (2) ist eine Annahme des Umsetzers.
+  - **Runde 2, Nutzerentscheidung zu D426 (3) (a) (Chat, 2026-11-09, über den Root; Wahl unter drei Optionen):**
+    „Leerlauf statt Exit (Recommended)“. Befund aus Runde 1: Unter `restart: on-failure` kommt `syncthing` nach einem
+    Neustart des Hosts oder des Docker-Daemons nicht zurück. Vorher `main` (74a789d, field-fixes-4) integriert:
+    d4fae2a `chore(device-sync): integrate main`, ohne Konflikte; `docs/decisions.md` (D460, D461 von `main`) in
+    numerischer Reihenfolge, `generate_locations.py --check` 0. Umsetzung (D426 (3) neu gefasst, Commit 0950255):
+    `syncthing` mit `restart: unless-stopped` wie die übrigen dauerhaften Dienste; bei leerer oder fehlender Liste
+    schreibt `start_syncthing.sh` die Zeile `OK disabled: SYNCTHING_DEVICES is empty` und wartet danach im Leerlauf
+    (`sleep` in einer Schleife, keine Schlüssel, keine `config.xml`, kein Syncthing-Prozess); TERM oder INT beenden ihn
+    sofort mit Exit 0 und beenden auch das wartende `sleep`. `syncthing-init` unverändert: One-shot, `restart: "no"`,
+    Exit 0 ohne Marker. Folge neu in D426 (3) (b): Die Hostports bleiben im Leerlauf belegt. README, spec §5.7 und E23,
+    `template.env`, dieser Plan (Status, §1, §3.2, §6 Neustart-Vertrag, DS4, DS6, §14) nachgezogen. D432 (vpn-spec)
+    nennt `COMPOSE_PROFILES` weiter als bisherige Ausnahme; der Querverweis steht schon in D426 (4), D432 bleibt
+    unverändert.
+    - Rot (Tests zuerst, `test_syncthing_scripts.py`, `test_compose_contract.py`, `test_template_env.py`): 3 failed,
+      103 passed (Leerlauf-Test für leere und fehlende Liste, Richtlinie `unless-stopped`); grün: 106 passed. Ganze
+      Suite (0950255, `.venv` im `PATH`): 5522 passed, 17:39 min. `rename_to_english.py check` meldete 2 neue Wörter
+      (`pgid`, `killpg`), klassifiziert in `english_words.toml`; dann 0 Befunde. `check-contracts` 0,
+      `generate_locations.py --check` 0, `uv lock --offline --check` gültig, `git diff --check main...HEAD` sauber,
+      `shellcheck` des Skripts sauber.
+    - Docker-Prüfung (2026-11-09, Harness `.local/agents/scratch/device-sync/review2.py` auf `acceptance.py`,
+      Wegwerfklon von 0950255 unter `/tmp`, Projekt `upbdsaccept<hex>`, Wegwerf-Tags, internes Netz, Ports
+      zurückgesetzt; Lauf 2 `review2-run2.txt`): **26 von 26 grün, 4,3 min**, danach kein Container, Volume, Netz oder
+      Image des Laufs übrig. (a) leere und fehlende Liste, `docker compose up -d` des ganzen Projekts Exit 0:
+      `syncthing` nach 30 s `running`, genau eine Zeile `OK disabled`, Prozesse nur `docker-init`, `sh` und `sleep`,
+      `RestartCount` 0, Richtlinie `unless-stopped`; `syncthing-init` Exit 0 mit `OK disabled`, Richtlinie `no`;
+      `validate-env`, `initialize-storage` Exit 0, `sync`, `encode-videos`, `calendar-sync` laufen; keine Marker,
+      Volume `syncthing` leer; zweites `up -d` lässt denselben Container laufen; `docker restart` (0,6 s) → wieder im
+      Leerlauf mit einer neuen Zeile; KILL des Skripts → Docker startet neu (`RestartCount` 0→1), wieder im Leerlauf
+      (Ersatz für einen Daemon-Neustart, der im Devcontainer nicht geprüft werden kann); `docker stop` 0,1–0,2 s,
+      Exit 0, bleibt beendet. (b) mit B in der Liste: Marker, pausierter Start, Abgleich, Freigabe, Richtlinie
+      `unless-stopped`, Datei kommt bei B an; KILL von `syncthing serve` → Neustart (0→1), erneut freigegeben, neue Datei
+      kommt an; Liste geleert, `up -d`: Leerlauf, `config.xml` (ohne GUI-Abschnitt) unverändert, neue Datei erreicht B
+      nicht, `docker stop` 0,2 s mit Exit 0. Lauf 1 (`review2-run1-harness-fail.txt`) 24/26: Harnessfehler, der
+      KILL traf `docker-init` (PID 1, im Container gegen KILL geschützt) statt der Shell; Auswahl korrigiert.
+    - Nicht durch die Prüfung belegt: ein echter Neustart des Docker-Daemons oder Hosts (Docker-outside-of-Docker);
+      belegt sind Richtlinie `unless-stopped` und die Rückkehr in den Leerlauf bei jedem Start.
+    - Offen für den Nutzer: Marker-Teil von D426 (2) bleibt eine Annahme des Umsetzers.
   - Codex-Review: ausstehend.
