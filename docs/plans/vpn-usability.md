@@ -79,8 +79,38 @@ Müll), die Gründe in `docker compose logs vpn` und in der Logdatei, kein Wert 
 
 - **Auftrag:** siehe oben (Nutzerzitate und Root-Entscheidungen 2026-11-10).
 - **Basis-Commit:** 64c1bae (`main`, `pkg/vpn-usability/start`).
-- **Rot/Grün:** ausstehend (wird mit den Prüfungen eingetragen).
-- **Docker-Abnahme:** ausstehend.
+- **Rot/Grün** (Tests zuerst, rot gegen den Code der Basis):
+  - `packages/core/tests/test_env_checks.py`: 68 failed, 241 passed → grün.
+  - `services/util/tests/test_validate_env.py`: 7 failed, 27 passed → grün (beide zusammen 343 passed).
+  - `tests/test_vpn_scripts.py`: 3 failed, 2 passed, 99 errors (fehlende Skripte, `Box` kopiert vier) → 104 passed;
+    das Stub-`openssl` protokolliert und ruft dann das echte `openssl` mit der Test-PKI aus
+    `tests/helpers/vpn_certificates.py` auf. Ein Befund auf dem Weg: die Vorbereitung lief zuerst vor `unset`, die
+    Werte standen in der Umgebung von `openssl` (Test VPN6 rot), behoben.
+  - `tests/test_compose_contract.py`, `tests/test_build_contract.py`: 7 failed, 49 passed → 56 passed.
+  - `tests/test_template_env.py`: neue Zusicherungen grün nach der Vorlage; `test_compose_changes_are_found_oc7`
+    nimmt die VPN-Datei mit auf (sie nutzt jetzt `SYNC_UID`).
+- **Docker-Abnahme** (`services/vpn/acceptance/acceptance.py --repo /workspace/panda --start pkg/vpn/start`,
+  Wegwerfklon unter `/tmp`, Projekt `upbvpnaccept<hex>`, Test-PKI im Wegwerf-Container, ohne Uni-Kontakt):
+  - Lauf 1 auf 0f05ecf: 55/58. R9 scheiterte, weil `r9.yaml` das Image von `vpn-init` nicht ersetzte; A13, weil A14
+    `vpn` allein entfernte und `sync` im alten Namespace ließ (P4). Beides im Harness behoben (eb25a4b, 89de1cf).
+  - Lauf 2 auf 89de1cf: 57/58, Aufräumen 0 Reste. A14 alle zwölf Formen: p12 Legacy, p12 modern, PEM unverschlüsselt
+    ohne Passwort, PEM verschlüsselt und Base64 mit Umbrüchen in Doublequotes verbinden (`vpn_connected routes=1`);
+    p12 mit falschem Passwort, PEM mit falschem Passwort, kein Base64, Base64 von Müll, nur die erste Zeile,
+    abgelaufen und PEM ohne Schlüssel halten mit `certificate_password_wrong`, `certificate_password_wrong`,
+    `certificate_not_base64`, `certificate_format_unknown`, `certificate_truncated`, `certificate_expired`,
+    `certificate_key_missing`; jede Zeile in `docker compose logs vpn` und in `logs/vpn/console-<datum>.log`;
+    `validate-env` meldet dieselbe Klasse (Exit 4) außer bei PEM-Passwort und Ablauf (Exit 0, D512 (3)). Kein
+    Passwort, kein Stück eines Zertifikatswerts und kein `PRIVATE KEY`/`BEGIN CERTIFICATE` in den Compose-Logs und
+    unter `logs/vpn`. A15: `logs/vpn` 2770 `1000:1000`, Dateien 640 `0:1000`. A9 (kein Wert unter `logs/`) grün.
+  - A0 scheitert in beiden Läufen unabhängig von diesem Paket: Es vergleicht die Konfiguration ohne `COMPOSE_FILE`
+    mit `pkg/vpn/start`, und `main` weicht davon seit D500 ab (`PANDA_COURSE` in `sync` und `validate-env`). Probe in
+    `/tmp`: die Konfiguration ohne `COMPOSE_FILE` ist auf 0f05ecf gleich der von `main` 64c1bae.
+- **Prüfungen** auf 89de1cf (venv im `PATH`, `PYTHONPATH` auf die Quellen dieses Worktrees, weil die `.pth` der venv
+  auf den Hauptcheckout zeigen): Suite `PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider`:
+  5829 passed (18 min 48 s). `rename_to_english.py check` 0 (26 neue englische Wörter eingetragen),
+  `check-contracts` 0, `generate_locations.py --check` 0 (mit `--write` neu erzeugt), `shellcheck` der Skripte und
+  des Harness 0, `git diff --check main...HEAD` leer. `docker compose config` im `/tmp`-Klon: mit
+  `compose.vpn.override.yaml` binden `vpn-init` und `vpn` `.local/export/logs`, `vpn` mit `group_add` `1000`.
 - **Review-Runden:** ausstehend.
 - **Nutzerentscheidungen:** keine neuen; D510–D512 sind Annahmen des Root bzw. des Umsetzers, nachträglich zu
   bestätigen.
