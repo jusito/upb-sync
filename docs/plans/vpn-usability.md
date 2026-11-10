@@ -144,5 +144,7 @@ Müll), die Gründe in `docker compose logs vpn` und in der Logdatei, kein Wert 
     `acceptance.py --repo /workspace/panda --commit 8ea001b --start pkg/vpn/start`, 57/58 in 620 s, Aufräumen 0 Reste;
     A1, A9 (kein Wert in Logs, `/proc/*/cmdline`, Umgebung von `openvpn`; `/run/vpn` 0600), alle zwölf Formen von
     A14 und A15 grün; A0 scheitert wie in Lauf 1 und 2 unabhängig von diesem Paket (D500).
+  - Runde 2 (Codex, auf 4ba1566 nach Integration von `main` 9e7d750): VU-R1 bis VU-R3 geschlossen, Behandlung von VU-R2
+    („keine Aussage“) akzeptiert, keine neuen Befunde, freigabefähig.
 - **Nutzerentscheidungen:** keine neuen; D510–D512 sind Annahmen des Root bzw. des Umsetzers, nachträglich zu
   bestätigen.
