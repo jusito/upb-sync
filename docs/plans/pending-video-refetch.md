@@ -1,0 +1,91 @@
+# Plan pending-video-refetch — ausstehende Videos nicht erneut laden
+
+Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420c` (Tag `pkg/pending-video-refetch/start`).
+
+## Auftrag
+
+- Nutzer (Chat, 2026-11-10): „scheint so als werden Videos noch mal heruntergeladen?“
+- Root, aus Log und State des Operators: `encode-videos` endete 2026-11-10T16:13Z (`step=service_end`) und lief danach
+  nicht. Lauf 16:28Z (Code `64c1bae`, VPN aktiv) lud 17 ViMP-Videos (V1/V2/V3) und legte 17 `encoding_jobs` mit 17
+  vollständigen Rohteilen an (0,7–1,8 GB, zusammen 18 GB); `metric=encoding_pending value=12` für Kurs 54827. Lauf
+  18:21Z (Code `9e7d750`) lud dieselben Videos erneut: je cmid `media_start comparison=vimp`, `vimp_embed`,
+  `vimp_playercomm_fetch`, V1 200, V2 200, V3 206, etwa eine Minute je Video, ein neuer `.part` wuchs (z. B. Kurs 54827,
+  cmid 2768891, mit offenem Auftrag).
+- Ziel (Root): Ein Video mit unveränderter Quelle und offenem Auftrag (oder wartendem vollständigem Rohteil) wird in
+  späteren Läufen nicht erneut geladen, ob der Kodierdienst läuft oder nicht. Eine geänderte Quelle erkennt der Lauf
+  weiter, nur mit dem, was V1/V2/V3-Kopf ohnehin liefern; keine neue Requestart. D58–D63 bleiben gewahrt. Zusätzlich zu
+  prüfen: Wird ein fehlender Kodierdienst klar gemeldet (`panda:encoding`, §6)? Hat YouTube dasselbe Problem?
+- Root-Antwort auf Rückfrage (Formen aus state.json, keine Werte): In allen 17 ViMP-Aufträgen ist `version.etag`
+  leer und `version.last_modified` gesetzt (HTTP-Datum, 29 Zeichen). Bei 16 liegt es klar vor `since` (2022 bis Anfang
+  November 2026), bei einem am Downloadtag.
+
+## Befund
+
+- Unterschied zwischen den Codeständen `64c1bae` und `9e7d750`: nur PAUL-Header (`net/client.py`, `net/policy.py`),
+  nichts an Medien. Die Wiederholung liegt also im Medienpfad selbst.
+- Testprobe auf der Basis: Bleibt die V3-Adresse gleich, lädt der zweite Lauf mit offenem Auftrag 0 Bytes
+  (`job_match` greift). Die Wiederholung braucht also eine veränderte Adresse oder Version.
+- `Loader.load` (`packages/core/src/upb_sync_core/media/download.py`, Basis Z. 267–285 `job_match`) erkennt einen offenen
+  Auftrag nur bei gleicher `source_identity` und exakt gleicher Version. Für ViMP bildet `_vimp_identity` die Identität
+  über die ganze V3-Query, ohne nur den `token`-Wert. Die Zahl in der Query (request-policy V3: „beobachtet: `format`,
+  `token`, eine Zahl“) bleibt gebunden (AP-E, Nachtrag Quellinhaltshash: „Numerische Queryfelder bleiben … identitäts­
+  bestimmend“). Da die Validatoren stabil sind (Root-Antwort), wechselt mit großer Wahrscheinlichkeit die Zahl je Abruf
+  der Einbettung [Annahme, nicht live belegt]. Folge: `job_match` verfehlt, `_part_key` schließt die Rohteile offener
+  Aufträge aus (`referenced()`), der Body kommt voll in den Schlüssel `#2`. Dann findet `encoding.enqueue` denselben
+  Inhalt, verwirft das neue Rohteil und behält Auftrag und `since`; der nächste Lauf beginnt von vorn.
+- Wartendes Rohteil ohne Auftrag (Fehler zwischen Download und `enqueue`): `_part_state` verwirft `before` bei anderer
+  Identität, der Body kommt erneut.
+- YouTube: `load_youtube` überspringt nur bei bestätigtem, intaktem Eintrag (F10, D152). Bei offenem Auftrag laufen
+  Kopf und alle Stücke erneut, weil die Spur-URLs je `yt-dlp`-Aufruf neu signiert sind (die `source_identity` je Spur
+  bindet die URL) und `_part_key` die Rohteile offener Aufträge nie als Cache nimmt. Reproduziert im Test.
+- Fehlender Kodierdienst: `encoding_state` (`packages/core/src/upb_sync_core/media/encoding.py`) meldet bei offenen
+  Aufträgen und nicht aktivem Dienst `panda:encoding` unvollständig, mit `encoding_service_missing` (kein Dienststand)
+  bzw. `encoding_service_silent` (Herzschlag älter als 15 min, so beim Operator nach `service_end`), Exit 1. Die
+  Zeile `step=encoding_state … comparison=service_silent` steht im Log; operations.md nennt die Abhilfe
+  (`docker compose ps`, `docker compose logs encode-videos`). Abgedeckt durch `test_run_panda.py`
+  (`encoding_service_missing`/`_silent`). Keine Änderung nötig.
+
+## Fix (D530, provisorisch)
+
+- `download.py`: `validated(version)` (starker `ETag`, sonst Größe und `Last-Modified`). `job_match(…, any_identity=)`
+  nimmt bei ViMP statt der Identität eine gleiche, benennende Version. `_part_key`/`_part_state` finden bei ViMP genau
+  ein vollständiges, unreferenziertes Rohteil desselben Ziels und Quellpfads auch unter anderer Identität. Der
+  bestehende Cachepfad verlangt dann weiter gleiche Version, Länge, Gesamtgröße und SHA-256. Ein solches Rohteil
+  übernimmt die aktuelle Identität (wie die Legacy-Migration). Gilt nur bei wohlgeformter V3-Adresse mit genau einem
+  `token` (`_vimp_identity` nicht `None`).
+- `encoding.py`: `open_youtube_job` (F10 für offene Aufträge: gleiche `format_id` und `content_key` je Spur, gleiche
+  Spurzahl, intakte Rohteile). `media/sync.py`: Treffer → `check_job` (Secretprüfung lesend), ausstehend, kein Y3.
+- Geändert bleibt, was §5.2 ändert (Größe, `Last-Modified`, `ETag`; bei YouTube `itag`, `clen`, `lmt`). Ohne
+  benennende Version lädt der Lauf wie bisher jedes Mal. Kein neues State-Feld, keine neue Requestart.
+- Bewusste Vertragsänderung an zwei bestehenden Tests (gekennzeichnet mit D530):
+  `test_source_cache_needs_unique_resource_binding[token-source]`, `test_legacy_cache_requires_uri_length_hash_and_version[uri]`
+  und der zweite Schritt von `test_changed_format_empty_value_or_unknown_value_stays_bound`. Dort dient jetzt ein
+  vollständiges wartendes Rohteil mit gleicher Version trotz anderer Adresse als Cache. Bestätigte Dateien bleiben
+  streng gebunden (`unchanged` weiter falsch).
+- Doku: spec §5.1 (Nachtrag D530), §5.2 (Verweis), decisions D530.
+
+## Offene Folgefrage (an den Root)
+
+Bestätigte, kodierte ViMP-Dateien prüfen weiter streng über die volle V3-Adresse. Wechselt die Zahl je Abruf, lädt
+jeder Lauf nach der Übernahme jedes ViMP-Video voll und bestätigt es per Bytevergleich (AP-E-Verhalten, keine neue
+Kodierung). Das wäre die nächste sichtbare Wiederholung, sobald `encode-videos` läuft. Option: dieselbe Regel
+(gleicher Quellpfad, intaktes Ziel, gleiche benennende Version) auch für bestätigte Dateien; das ändert AP-E (Nachtrag
+Quellinhaltshash) und spec §5.2 und braucht eine Entscheidung.
+
+## Abschluss
+
+- Basis: `3e9420c`.
+- Rot (vor dem Fix, `tests/media/test_vimp_source_content.py`): `test_open_job_is_not_fetched_again_when_only_the_v3_query_changes`
+  (beide Fälle) und `test_waiting_complete_raw_file_without_job_is_not_fetched_again`: 3 failed (282 371 Body-Bytes
+  statt 0). Grün schon vorher als Wächter: `test_open_job_with_changed_validator_is_fetched_again[size|last_modified]`,
+  `test_open_job_without_validator_is_fetched_again`. YouTube `services/sync/tests/media/test_youtube.py::test_open_job_with_same_itag_clen_lmt_sends_no_y3`:
+  vor dem Fix 1 failed (gleiches `lmt`, andere Signatur), 1 passed (anderes `lmt` lädt). Nach dem Fix alle grün.
+- Abnahme (Worktree-venv, `uv sync --offline --all-packages`): volle Suite `pytest -q` 5880 passed, 1 failed in
+  `tests/test_vpn_scripts.py::test_hup_after_a_credential_halt_checks_again_vpn8`, einem Shellskript-Test ohne Bezug
+  zum Diff, gelaufen parallel zu einem zweiten Testlauf. Danach `tests/test_vpn_scripts.py` allein 5 × 108 passed
+  (Zeitabhängigkeit unter Last). Nach der letzten Umbenennung eines Testnamens `tests/media`,
+  `services/sync/tests/media`, `tests/test_locations.py`: 449 passed. `rename_to_english.py check` und
+  `check-contracts` je 0 Befunde, `generate_locations.py --check` 0 (zwei neue Orte eingetragen),
+  `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt (Compose und Images unverändert).
+- Review-Runden: ausstehend.
+- Nutzerentscheidungen: keine neuen; D530 provisorisch (Annahme des Root, Ausformung des Umsetzers).

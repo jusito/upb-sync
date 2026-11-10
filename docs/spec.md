@@ -429,6 +429,11 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   keinen Bereich unvollständig. Verworfene Aufträge (D63) und ein fehlender Kodierdienst wirken nur über den
   Meldebereich `panda:encoding` (§6). Er ist kein Lesebereich: Er bestimmt Exit-Code und Bericht, hält
   aber kein Löschen auf.
+  **Nachtrag 2026-11-10 (D530, provisorisch):** Ein Video mit offenem Auftrag (oder wartendem vollständigem Rohteil)
+  wird nicht erneut geladen, solange seine Quelle unverändert ist, ob der Kodierdienst läuft oder nicht. ViMP: gleiche
+  Version nach §5.2 im V3-Kopf (starker `ETag`, sonst Größe und `Last-Modified`) bei gleichem Quellpfad und Ziel, ohne
+  Body; die wechselnde Zahl in der V3-Query zählt dafür nicht. YouTube: gleiches `itag`, `clen` und `lmt` je Spur
+  (D152) bei intakten Rohteilen, ohne Y3-Request. Eine geänderte Version lädt voll und wechselt den Auftrag (§7.1).
 
 ### 5.2 Änderungen und Integrität
 
@@ -451,6 +456,7 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   Überspringen verlangt weiterhin passende Quellvalidatoren, lokalen SHA-256 und Kodiernachweis.
   Alte URI-Digests dürfen nur über die aktuelle vollständige URI zugeordnet werden; sonst ist
   gegebenenfalls einmaliges Laden/Kodieren nötig, auch bei gleicher Größe und `Last-Modified`.
+  Ausnahme nur für offene Aufträge und wartende Rohteile: dort genügt die gleiche Version (§5.1, D530).
 - **ViMP-Kodierausgabe bei identischen Quellbytes (Nachtrag 2026-10-28):** Nach vollständigem,
   geprüftem V3-Neuabruf oder bewiesenem Quellcache darf eine intakte bestätigte Kodierausgabe
   bei gleichem Originalquell-SHA-256 erhalten bleiben, auch nach einem URI-/Validatorwechsel.

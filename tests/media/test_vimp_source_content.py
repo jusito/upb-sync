@@ -234,7 +234,10 @@ def test_source_cache_needs_unique_resource_binding(film, monkeypatch, fraction,
         f.a.write_part(part.with_name('f'*16+'.part'), [f.body])
     save(f.a, s)
     if fraction == 'source':
-        assert f.download().files == {f.destination} and f.bytes == len(f.body)
+        # D530: with a well-formed V3 address, a single complete raw file of this source path and target with an
+        # equal, validated version is the source cache even under another identity; the encoded token stays bound.
+        assert f.download().files == {f.destination}
+        assert f.bytes == (0 if token_name == 'token' else len(f.body))
     else:
         before = part.read_bytes()
         assert not f.download().complete and f.bytes == 0
@@ -404,3 +407,79 @@ def test_confirmed_raw_inventory_stays_bound_to_old_hash(film, monkeypatch, muta
     assert new.encoded and new.source_content_sha256 == old.sha256
     assert sha256(f.destination) == new.sha256 and not load(f.a).parts
     assert 'synthetic-private-rawcopy' not in f.n.log._stderr.getvalue()
+
+
+def part_files(f):
+    return sorted(p.name for p in (f.a.root/'state/parts').glob('*.part'))
+
+
+def pending_first_run(f):
+    """Download without an encoder run: one open job, its raw file waits (D58, plan pending-video-refetch)."""
+    assert f.download().complete and f.bytes == len(f.body) and f.starts == 0
+    s = load(f.a)
+    assert len(s.encoding_jobs) == 1
+    return s.encoding_jobs, s.parts, part_files(f)
+
+
+@pytest.mark.parametrize('rotate', ['number', 'number_and_token'])
+def test_open_job_is_not_fetched_again_when_only_the_v3_query_changes(film, rotate):
+    """D530: the number in the V3 query changes with every embed; an open job with the same source path, target and
+    validators needs no body again, whether or not the encoder runs."""
+    f = film
+    jobs, parts, files = pending_first_run(f)
+    for n in (1001, 1002):
+        f.query = f'&{n}='
+        if rotate == 'number_and_token':
+            f.token = secrets.token_hex(16)
+        r = f.download()
+        assert r.complete and r.pending == {f.destination} and not r.files
+        assert f.bytes == 0
+        assert load(f.a).encoding_jobs == jobs and load(f.a).parts == parts and part_files(f) == files
+    assert f.encode()[1].complete and f.starts == 1
+    assert load(f.a).files[0].source_content_sha256 == hashlib.sha256(f.body).hexdigest()
+
+
+@pytest.mark.parametrize('change', ['size', 'last_modified'])
+def test_open_job_with_changed_validator_is_fetched_again(film, change):
+    """A changed size or `Last-Modified` stays a change (spec §5.2); same bytes keep the job including `since`."""
+    f = film
+    jobs, _, _ = pending_first_run(f)
+    f.query = '&1001='
+    if change == 'size':
+        f.body = f.variant
+    else:
+        f.lm = 'Tue, 27 Oct 2026 12:00:00 GMT'
+    r = f.download()
+    assert r.complete and r.pending == {f.destination} and f.bytes == len(f.body)
+    (k, job), = load(f.a).encoding_jobs.items()
+    if change == 'size':
+        assert job['source_content_sha256'] == hashlib.sha256(f.variant).hexdigest()
+    else:
+        assert load(f.a).encoding_jobs == jobs
+
+
+def test_open_job_without_validator_is_fetched_again(film):
+    """Without `ETag` and `Last-Modified` the run loads every time (spec §5.2); no skip by size alone."""
+    f = film
+    f.lm = None
+    pending_first_run(f)
+    f.query = '&1001='
+    assert f.download().pending == {f.destination} and f.bytes == len(f.body)
+
+
+def test_waiting_complete_raw_file_without_job_is_not_fetched_again(film, monkeypatch):
+    """A complete raw file whose job was not stored (error between download and queue) serves as source cache."""
+    from upb_sync_core.media import encoding
+    f = film
+    with monkeypatch.context() as m:
+        m.setattr(encoding, 'enqueue', lambda *a, **kw: (_ for _ in ()).throw(OSError('synthetic-enqueue-error')))
+        assert not f.download().complete and f.bytes == len(f.body)
+    (key, before), = load(f.a).parts.items()
+    assert before['complete'] and not load(f.a).encoding_jobs
+    f.query = '&1001='
+    r = f.download()
+    assert r.complete and r.pending == {f.destination} and f.bytes == 0
+    (k, job), = load(f.a).encoding_jobs.items()
+    assert job['inputs'] == [key] and job['source_content_sha256'] == before['sha256']
+    assert load(f.a).parts[key]['source_identity'] == job['source_identity']
+    assert f.encode()[1].complete and f.starts == 1

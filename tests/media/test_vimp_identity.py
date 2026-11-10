@@ -250,7 +250,8 @@ def test_legacy_cache_requires_uri_length_hash_and_version(vimp, case):
     save(f.a, state)
     route(f, url)
     result = source(f, loader(f), url)
-    assert not result.unchanged and f.was_read == len(f.body)
+    # D530: a complete waiting raw file with an equal, validated version serves even after an address change.
+    assert not result.unchanged and f.was_read == (0 if case == 'uri' else len(f.body))
     assert result.part.read_bytes() == f.body
 
 
@@ -329,10 +330,12 @@ def test_changed_format_empty_value_or_unknown_value_stays_bound(vimp):
     f = vimp
     f.url = f.url.replace('format=mp4', 'format&selection=first-value')
     confirmed(f)
-    for url in (f.url.replace('format&', 'format=&'), f.url.replace('first-value', 'second-value')):
+    for n, url in enumerate((f.url.replace('format&', 'format=&'), f.url.replace('first-value', 'second-value'))):
         route(f, url)
         f.was_read = 0
-        assert not source(f, loader(f), url).unchanged and f.was_read == len(f.body)
+        assert not source(f, loader(f), url).unchanged
+        # D530: the raw file of the first changed address waits complete with the same version and serves the second.
+        assert f.was_read == (len(f.body) if n == 0 else 0)
 
 
 @pytest.mark.parametrize('legacy', [False, True])

@@ -16,7 +16,7 @@ from upb_sync_core.storage import state as status
 from upb_sync_core.storage.storage import SecretInOutput
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.run import Area, AreaStatus
-from upb_sync_core.media.download import sha256
+from upb_sync_core.media.download import _content_key, sha256
 
 AREA = "panda:encoding"
 SILENT = timedelta(minutes=15)
@@ -78,6 +78,23 @@ def check_job(loader, k: str) -> None:
     except SecretInOutput:
         _remove(loader, k)
         raise
+
+
+def open_youtube_job(loader, tracks, destination: Path, source_path: str) -> str | None:
+    """F10 for open jobs (D152, D530): a job for this target whose tracks have the same `itag`, `clen` and `lmt` in the
+    same order, with intact raw files, needs no Y3 request; the signed track URLs change with every call."""
+    open = loader.open_job(destination, copies=True)
+    if open is None:
+        return None
+    k, job = open
+    keys = [_content_key(track["url"], source_path) for track in tracks]
+    if (None in keys or job["source_path"] != source_path or len(job["tracks"]) != len(tracks)
+            or len(job["inputs"]) != len(tracks)
+            or not all(a.get("format_id") == str(t["format_id"]) and a.get("content_key") == c
+                       for a, t, c in zip(job["tracks"], tracks, keys))
+            or not inputs_valid(loader, job)):
+        return None
+    return k
 
 
 def confirm_byte_identical(loader, downloads, destination: Path, tracks) -> bool:

@@ -179,6 +179,11 @@ def _vimp_identity(url: str, course: int, source_path: str | None) -> str | None
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
+def validated(version: dict) -> bool:
+    """A version that names the source (spec §5.2): a strong `ETag`, or size and `Last-Modified`."""
+    return strong(version.get("etag")) or (version.get("size") is not None and version.get("last_modified") is not None)
+
+
 def same_version(a, b) -> bool:
     if strong(a.etag) and strong(b["etag"]):
         return a.etag == b["etag"]
@@ -264,8 +269,10 @@ class Loader:
                     return k, a
         return None
 
-    def job_match(self, destination: Path, source_path: str, identities, version) -> tuple[str, str] | None:
-        """Open job whose complete input matches identity, version and SHA-256: no fetch."""
+    def job_match(self, destination: Path, source_path: str, identities, version, *,
+                  any_identity: bool = False) -> tuple[str, str] | None:
+        """Open job whose complete input matches identity, version and SHA-256: no fetch. With `any_identity` (ViMP,
+        D530) a validated, equal version stands in for the identity, whose V3 query rotates."""
         open = self.open_job(destination)
         if open is None or len(open[1]["inputs"]) != 1 or open[1]["source_path"] != source_path:
             return None
@@ -275,7 +282,8 @@ class Loader:
         part = self.storage.root / "state" / "parts" / f"{e}.part"
         try:
             valid = (t.get("complete") is True and t.get("source_path") == source_path
-                       and t.get("source_identity") in identities and t.get("version") == version
+                       and (t.get("source_identity") in identities or (any_identity and validated(version)))
+                       and t.get("version") == version
                        and not part.is_symlink() and part.is_file() and part.stat().st_size == t.get("length")
                        and sha256(part) == t.get("sha256"))
         except OSError:
@@ -322,7 +330,8 @@ class Loader:
             self._digests.pop(path, None)
         return digest
 
-    def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, source_path=None, second=None):
+    def _part_key(self, destination: Path, identity: str, key: str, *, legacy=None, source_path=None, second=None,
+                  any_identity=False):
         # After a folder change by B, the old resource-bound part may live on.
         rel = str(destination.relative_to(self.storage.root))
         identities = (identity,) if legacy is None else (identity, legacy)
@@ -332,6 +341,13 @@ class Loader:
                    and (source_path is None or v.get("source_path") == source_path)]
         if len(matching) > 1:
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
+        if not matching and any_identity:
+            # D530: a single complete, unreferenced raw file of this source and target waits as source cache; the
+            # caller uses it only with an equal, validated version.
+            waiting = [k for k, v in self.state.parts.items()
+                       if k not in occupied and v.get("target") == rel and v.get("source_path") == source_path
+                       and v.get("complete") is True]
+            matching = waiting if len(waiting) == 1 else []
         if matching:
             key = matching[0]
             if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
@@ -349,15 +365,16 @@ class Loader:
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         return key
 
-    def _part_state(self, destination: Path, identity: str, *, legacy=None, source_path=None):
+    def _part_state(self, destination: Path, identity: str, *, legacy=None, source_path=None, any_identity=False):
         key = self._part_key(destination, identity, self.entry_key(destination), legacy=legacy, source_path=source_path,
-                            second=self.entry_key(destination, second=True))
+                            second=self.entry_key(destination, second=True), any_identity=any_identity)
         part = self.storage.root / "state" / "parts" / f"{key}.part"
         parts = self.storage._parts(part, ("state",))
         self.storage._check_names(*parts)
         before = self.state.parts.get(key, {})
         identities = (identity,) if legacy is None else (identity, legacy)
-        if (before.get("source_identity") not in identities
+        if ((before.get("source_identity") not in identities
+                and not (any_identity and before.get("complete") is True))
                 or (source_path is not None and before.get("source_path") != source_path)):
             before = {}
         start = (
@@ -381,7 +398,8 @@ class Loader:
         vimp = _vimp_identity(url, course, source_path)
         identity = vimp or uri_identity
         legacy = uri_identity if vimp is not None else None
-        binding = {"legacy": legacy, "source_path": source_path} if is_vimp else {}
+        # D530: only a well-formed V3 address with a unique token loosens the identity of waiting raw files.
+        binding = {"legacy": legacy, "source_path": source_path, "any_identity": vimp is not None} if is_vimp else {}
         key, part, before, start = self._part_state(destination, identity, **binding)
         if not resumption or is_vimp:
             start = 0
@@ -461,7 +479,7 @@ class Loader:
                     r.unchanged = True
                     return r
                 identities = (identity,) if legacy is None else (identity, legacy)
-                match = self.job_match(destination, r.source_path, identities, version)
+                match = self.job_match(destination, r.source_path, identities, version, any_identity=vimp is not None)
                 if match is not None:
                     # Open job with a matching raw file: no body; the caller checks read-only.
                     r.job, r.entry_key = match
@@ -486,7 +504,7 @@ class Loader:
                     r.checked = self._check_cache(part)
                     if html_p7:
                         self._reject_moodle_page(part, key)
-                    if legacy is not None and before.get("source_identity") == legacy:
+                    if before.get("source_identity") != identity:  # legacy digest or rotated V3 query (D530)
                         self.state.parts[key] = {**before, "source_identity": identity}
                         self._save(part_key=key)
                     self._check_vimp_inventory(r, old)

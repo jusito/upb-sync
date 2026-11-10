@@ -153,3 +153,36 @@ def test_second_run_with_same_itag_clen_lmt_sends_no_y3(net, tmp_path, clips):
     assert second.complete and second.files == frozenset(first.files) and not second.pending
     assert not [a for a in net.server.requests[sent:] if a.host.endswith("googlevideo.com")]
     assert {p: p.read_bytes() for p in first.files} == before
+
+
+@pytest.mark.parametrize("lmt", ["1730000000000000", "1730000000000001"])
+def test_open_job_with_same_itag_clen_lmt_sends_no_y3(net, tmp_path, clips, lmt):
+    """D530 with F10 (D152): an open job whose tracks have the same `itag`, `clen` and `lmt` is not fetched again,
+    whether or not the encoder runs; another `lmt` is a change and loads the tracks."""
+    from dataclasses import replace
+    from upb_sync.media import process
+    from upb_sync_core.storage.state import load
+    from upb_sync_core.storage.storage import Storage
+    from upb_sync.sources.base import Environment
+
+    def with_lmt(stamp, signature):
+        def change(player):
+            for track in player["streamingData"]["adaptiveFormats"]:
+                track["url"] += f"&lmt={stamp}&sig={signature}"  # the signature changes with every call
+        return change
+
+    youtube_replay(net, clips, change=with_lmt("1730000000000000", "first"))
+    u = Environment(net.client, net.context, Storage(tmp_path, net.register, net.log), net.log, net.register)
+    link = MediaLink(Kind.YOUTUBE, YT_LINK, 1, tmp_path / "data")
+    first = process([link], u)
+    assert first.complete and len(first.pending) == 1
+    jobs, parts = load(u.storage).encoding_jobs, load(u.storage).parts
+    youtube_replay(net, clips, change=with_lmt(lmt, "second"))
+    sent = len(net.server.requests)
+    second = process([link], replace(u))
+    assert second.complete and second.pending == first.pending and not second.files
+    y3 = [a for a in net.server.requests[sent:] if a.host.endswith("googlevideo.com")]
+    if lmt == "1730000000000000":
+        assert y3 == [] and load(u.storage).encoding_jobs == jobs and load(u.storage).parts == parts
+    else:
+        assert any(a.header["Range"] != "bytes=0-0" for a in y3)
