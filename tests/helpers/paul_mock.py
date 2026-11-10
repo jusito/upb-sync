@@ -21,6 +21,7 @@ class PaulMock:
         self.c1_without_refresh=False;self.a1_status=302;self.c2_body=None
         self.redirect_uri=None
         self.c1_observed=False  # C1 as in redacted HAR paul_cal_export #1: `refresh` header, body without meta
+        self.c1_refresh='0; URL={}'  # format of that `refresh` header (paul-c2-fingerprint)
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
             server.routes[(method,host,path)]=self.route
@@ -61,7 +62,7 @@ class PaulMock:
             # Observed (HAR #1, field-fixes-2 §2): third element `-N<number of 12 or more digits>`, empty body
             target=DLL+'?APPNAME=CampusNet&PRGNAME=STARTPAGE_DISPATCH&ARGUMENTS=-N'+self.session+',-N000434,-N'+'9'*15
             if self.c1_observed=='http':target='http://'+PAUL+target
-            return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/','refresh':'0; URL='+target},
+            return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/','refresh':self.c1_refresh.format(target)},
                          body=b'<html>  <header>\r\n\r\n</header>    <body> </body>  </html>\r\n\r\n')
         if prg=='LOGINCHECK':
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(self.c1_without_refresh if isinstance(self.c1_without_refresh,bytes) else b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))

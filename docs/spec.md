@@ -1643,7 +1643,7 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
   Wertemengen: `version`, `commit` (40 oder 64 kleine Hex oder `unknown`), `video_preset`, `video_threads`
-  und `file_class`. `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
+  und `file_class`; dazu `page` (D540, unten). `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
   `redirect`, `login_redirect`, `encoding`, `html_type`, `moodle_page`, `rule`); den HTTP-Status trägt
   die Requestzeile desselben Requests, `Location` wird nie geloggt. Ein `OSError` ergibt `os_error` mit
   errno-Klasse in `comparison`, nie mehr den Fallback `download_reply`. Jede Fehlerzeile eines Medienlinks
@@ -1654,6 +1654,14 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `paul_login_chain` nennt in `comparison` die gescheiterte Prüfung der Anmeldekette mit festem Namen
   (`<step>_reply|_status|_encoding`, `a4_query`, `c1_refresh` mit Seitenart `c1_refresh_form`/`c1_refresh_script` (D452), `c1_session`, `c2_session_id_` mit gescheiterter Prüfung `missing` (Seitenart `_form`/`_script` wie D452), `multiple`, `third`, `anonymous` oder `other` (D480), `c2_redirect`
   oder die Klasse einer erwarteten Ausnahme wie `policy_rejected`, `net_error`; D410).
+  Scheitert eine Prüfung an der gelesenen C1- oder C2-Seite, steht davor eine Zeile `step=paul_page` (Stufe `info`,
+  `source=paul`, dasselbe `comparison`) mit dem Feld `page` (D540): Größenklasse, Inhaltstyp (`html`, `text`, `xml`,
+  `json`, `other`, `none`), Vorlagen aus `filename:`-Kommentaren, Body-Klasse und Titel aus festen Listen bekannter
+  PAUL-Seiten, bekannte Element-IDs, referenzierte `PRGNAME`s und Formularziele (nur Pfad) aus festen Listen, sonst
+  `other` bzw. die Anzahl `other_ids`; Merker (`location_script`, `password_input`, `session_first`, `session_third`,
+  `session_anonymous` und Textmerker `expired_text`, `denied_text`, `maintenance_text`, `error_text`,
+  `not_logged_in_text`) sowie die Anzahl von Formularen, Skripten, iframes und Meta-Refresh. Nie Seitentext, Werte,
+  Query oder Sitzungsnummer.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
@@ -1787,6 +1795,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `video_preset` | `veryslow`, `medium` (Kodierdienst, D64) |
 | `video_threads` | `auto`, `1` (Kodierdienst, D64) |
 | `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
+| `page` | wertfreier Fingerabdruck einer nicht erkannten PAUL-Seite C1/C2: Objekt mit festen Schlüsseln, nur Namen aus festen Listen und Anzahlen 0–999 (D540, `upb_sync_core.output.paul_page`) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
