@@ -110,5 +110,18 @@ Optionen nach dem nächsten Live-Lauf:
   `english_words.toml`) und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   `git diff --check main...HEAD`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind; die Wirkung zeigt
   erst der nächste Live-Lauf des Operators (Zeile `step=paul_page`).
-- Review-Runden: ausstehend.
+- Review-Runden:
+  - Runde 1 (Codex, `51da4f8`, freigabefähig): PCF-R1 [medium] Ein fehlerhaftes Formularziel wie
+    `https://[invalid/` ließ `urlsplit` einen `ValueError` werfen; `_unrecognised` scheiterte, und der äußere Fang
+    ersetzte die gescheiterte Prüfung durch `comparison=value_error` ohne `page`. Behoben: `_action` stuft ungültige
+    Ziele als `other` ein; einsame Surrogate werden vor dem Parsen ersetzt (BeautifulSoup scheiterte daran);
+    `_unrecognised` fängt jeden Fehler des Fingerabdrucks und behält dann `comparison` ohne `page`. Tests (zuerst rot):
+    `test_malformed_form_target_is_other` (6 Ziele), `test_fingerprint_never_raises_on_malformed_input` (3000
+    zufällige Fragmente, Startwert 540), `test_malformed_c2_page_keeps_its_comparison_and_page_paul_c2_fingerprint`
+    (2), `test_failing_fingerprint_keeps_the_comparison_paul_c2_fingerprint`. PCF-R2 [low] Der Log-Prüfer warf
+    `TypeError` bei falschem Typ einzelner Werte (`size=[]`, ebenso `type`, `body`, `title`). Behoben: erst `str`
+    prüfen, dann die Liste; Tests `test_checker_rejects_wrong_single_value_types` (20, zuerst rot) und
+    `test_checker_rejects_wrong_list_items` (25). Zusätzlich auf Wunsch des Root:
+    `test_passed_login_logs_no_page_paul_c2_fingerprint` (ganze Kette bis C3, keine `paul_page`- und keine
+    `paul_login_chain`-Zeile; vor und nach der Änderung grün).
 - Nutzerentscheidungen: keine neuen.

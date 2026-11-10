@@ -60,12 +60,16 @@ def _type(content_type) -> str:
 
 
 def _action(form) -> str:
-    target = urlsplit(form.get("action", ""))
+    try:
+        target = urlsplit(form.get("action", ""))
+    except ValueError:  # PCF-R1: a malformed target (e.g. `https://[x/`) is just another target
+        return "other"
     return "other" if target.scheme or target.netloc else ACTIONS.get(target.path, "other")
 
 
 def fingerprint(text: str, content_type, *, session=None, third=None) -> dict:
     """`session`/`third`: the first and third ARGUMENTS number of C1; only whether they occur, never the value."""
+    text = text.encode("utf-8", "replace").decode("utf-8")  # PCF-R1: lone surrogates would stop the parser
     size = len(text.encode("utf-8"))
     soup = BeautifulSoup(text, "html.parser")
     ids = [t.get("id") for t in soup.find_all(id=True)]
@@ -108,8 +112,9 @@ def valid(page) -> bool:
     """Log checker of `page`: exactly the keys, every value from its fixed list or a count 0–999."""
     if not isinstance(page, dict) or tuple(page) != KEYS:
         return False
-    return (page["size"] in {name for name, _ in SIZES} | {"larger"} and page["type"] in TYPES
-            and page["body"] in BODY_CLASSES | {"other", "none"} and page["title"] in {*TITLES.values(), "other", "none"}
+    single = {"size": {name for name, _ in SIZES} | {"larger"}, "type": TYPES, "body": BODY_CLASSES | {"other", "none"},
+               "title": {*TITLES.values(), "other", "none"}}
+    return (all(isinstance(page[k], str) and page[k] in allowed for k, allowed in single.items())  # PCF-R2: str first
             and all(_list(page[k], allowed | {"other"}) for k, allowed in _LISTS.items() if k != "ids")
             and _list(page["ids"], IDS) and _list(page["markers"], MARKERS)
             and all(type(page[k]) is int and 0 <= page[k] <= _MAXIMUM for k in _COUNTS))

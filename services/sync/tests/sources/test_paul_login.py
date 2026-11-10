@@ -348,3 +348,36 @@ def test_c2_request_as_in_the_browser_paul_c2_fingerprint(d_environment,paul_moc
                      +paul_mock.session+',-N000434,-N'+'9'*15)
     assert not any(k.lower()=='cookie' for k in c1.header)
     assert [v for k,v in c2.header.items() if k.lower()=='cookie']==['cnsc='+paul_mock.cookie]
+
+
+def test_passed_login_logs_no_page_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    """Review round 1: a login that passes C1 and C2 writes no `paul_page` line."""
+    from upb_sync.sources.paul import PaulSource
+    from sources.test_uni_web_source import prepare
+    paul_mock.c1_observed=True;prepare(d_environment)
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    assert any(z.get('rule')=='C3' for z in lines)  # the chain passed C2 and went on
+    assert not [z for z in lines if z.get('step')=='paul_page' or z.get('error')=='paul_login_chain']
+
+
+@pytest.mark.parametrize('page',[b'<form action="https://[invalid/"></form>',b'<form action="http://[::1"><i id="x">'])
+def test_malformed_c2_page_keeps_its_comparison_and_page_paul_c2_fingerprint(d_environment,paul_mock,testserver,page):
+    """Review round 1 (PCF-R1): a malformed target no longer turns the failed check into `value_error`."""
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_observed=True;paul_mock.c2_body=page
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    (line,)=[z for z in lines if z.get('step')=='paul_page']
+    (error,)=[z for z in lines if z.get('error')=='paul_login_chain']
+    assert line['comparison']==error['comparison']=='c2_session_id_missing_form' and line['page']['actions']==['other']
+
+
+def test_failing_fingerprint_keeps_the_comparison_paul_c2_fingerprint(d_environment,paul_mock,testserver,monkeypatch):
+    """Review round 1 (PCF-R1): even an unforeseen parser error never replaces the failed check."""
+    from upb_sync.sources import paul_login
+    def broken(*a,**k):raise RecursionError
+    monkeypatch.setattr(paul_login,'fingerprint',broken)
+    paul_mock.c1_observed=True;paul_mock.c2_body=b'<html></html>'
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert (e.value.comparison,e.value.page)==('c2_session_id_missing',None)

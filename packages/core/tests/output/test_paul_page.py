@@ -136,3 +136,46 @@ def test_log_rejects_anything_outside_the_lists(change):
     with pytest.raises(LogFieldInadmissible):
         log.event(step="paul_page", page=page)
     assert not valid("text") and not valid(None)
+
+
+# Review round 1 (PCF-R1): the fingerprint is total; a malformed page never replaces the failed check.
+@pytest.mark.parametrize("action", ["https://[invalid/", "http://[::1", "//[x", "https://a:99999999/", "[", ":"])
+def test_malformed_form_target_is_other(action):
+    page = fingerprint(f'<form action="{action}"></form>', "text/html")
+    assert valid(page) and page["actions"] == ["other"]
+
+
+_PIECES = ("<", ">", "</", "<!", "<![CDATA[", "<!--", "-->", "<?", "&", "&#", "&#x110000;", "&#0;", "&amp", "\x00",
+           "\ud800", "�", "'", '"', "=", " ", "\n", "form", "action", "id", "class", "title", "body", "meta",
+           "http-equiv", "refresh", "input", "type", "password", "PRGNAME=", "filename:", ".htm", "https://[", "//",
+           "?", "#", "script", "iframe", "sessionId", "value", "name", "Fehler", "0" * 14 + "1", "[", "]", ":")
+
+
+def test_fingerprint_never_raises_on_malformed_input():
+    import random
+    chance = random.Random(540)
+    for _ in range(3000):
+        text = "".join(chance.choice(_PIECES) for _ in range(chance.randrange(0, 60)))
+        page = fingerprint(text, chance.choice((None, "", ";", "text/html", "x/y+xml; a=b", "\x00")),
+                           session=chance.choice((None, "", "1" * 15)), third=chance.choice((None, "2" * 15)))
+        assert valid(page), text
+
+
+# Review round 1 (PCF-R2): wrong types of single values are rejected, not raised.
+@pytest.mark.parametrize("key", ["size", "type", "body", "title"])
+@pytest.mark.parametrize("wrong", [[], {}, ["html"], None, 1])
+def test_checker_rejects_wrong_single_value_types(key, wrong):
+    page = fingerprint("", "text/html")
+    page[key] = wrong
+    assert valid(page) is False
+    log = Log.only_stderr(SecretRegister(), strict=True, stderr=io.StringIO())
+    with pytest.raises(LogFieldInadmissible):
+        log.event(step="paul_page", page=page)
+
+
+@pytest.mark.parametrize("key", ["templates", "ids", "programs", "actions", "markers"])
+@pytest.mark.parametrize("wrong", [[[]], [{}], "other", None, [1]])
+def test_checker_rejects_wrong_list_items(key, wrong):
+    page = fingerprint("", "text/html")
+    page[key] = wrong
+    assert valid(page) is False

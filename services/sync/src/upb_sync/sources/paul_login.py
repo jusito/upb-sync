@@ -77,7 +77,8 @@ def _page_kind(soup,text,check):
 def _unrecognised(reply,text,comparison,session=None,third=()):
     """D540: the failed C1/C2 check with the value-free fingerprint of the page; the numbers only as markers."""
     number=third[0][2:] if third and re.fullmatch(r'-N[0-9]{12,}',third[0]) else None
-    page=fingerprint(text,reply.head.get('content-type'),session=session,third=number)
+    try:page=fingerprint(text,reply.head.get('content-type'),session=session,third=number)
+    except Exception:page=None  # PCF-R1: the diagnosis must never replace the failed check
     return PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,comparison,page)
 
 
