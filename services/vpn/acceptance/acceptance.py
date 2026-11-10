@@ -407,7 +407,8 @@ def accept(a: Acceptance):
 
     # R9: the product device on this host (no /dev/net/tun) stops the start with a Docker message.
     a.set_env(**common)
-    (a.clone / "r9.yaml").write_text(f"services:\n  vpn:\n    image: {a.images['vpn']}\n    pull_policy: never\n")
+    (a.clone / "r9.yaml").write_text(f"services:\n  vpn:\n    image: {a.images['vpn']}\n    pull_policy: never\n"
+                                     f"  vpn-init:\n    image: {a.images['vpn']}\n    pull_policy: never\n")
     r9 = a.compose("-f", "compose.yaml", "-f", "services/vpn/compose.yaml", "-f", "images.yaml", "-f", "r9.yaml",
                    "up", "-d", "--no-build", "vpn")
     report("R9 without /dev/net/tun on the host the start fails with a Docker message",
