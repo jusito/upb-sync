@@ -291,6 +291,13 @@ def process(links, environment) -> MediaResult:
                         continue
                     info, tracks = extract(link, u, call)
                     step = "media_download"
+                    waiting = encoding.open_youtube_job(loader, tracks, destination, f"youtube/{vid}")
+                    if waiting is not None:
+                        # Open job with the same tracks: it stays; repeated secret check read-only (D530).
+                        encoding.check_job(loader, waiting)
+                        run.youtube[vid] = waiting
+                        pending.add(destination)
+                        continue
                     downloads, versions, unchanged = loader.load_youtube(tracks, link.course, destination, f"youtube/{vid}")
                 finally:
                     u.context.stop_ytdlp(call)

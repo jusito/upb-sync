@@ -132,7 +132,7 @@ def test_real_vimp_video_after_token_change_two_follow_up_runs_without_body_enco
 
 
 @pytest.mark.parametrize('case', ['key','path','format','leerform','unknown','zusaetzlich','reihenfolge','cmid','course'])
-def test_token_exception_preserves_all_other_resource_differences(vimp, case):
+def test_address_differences_load_again_only_with_another_source_path(vimp, case):
     f = vimp
     old = confirmed(f)
     url = f.url.replace(f.token, f.new)
@@ -150,9 +150,12 @@ def test_token_exception_preserves_all_other_resource_differences(vimp, case):
         f.n.context.set_role(course, Role.STUDENT)
     route(f, url, course=course)
     r = source(f, loader(f), url, course=course, cmid=cmid)
-    assert not r.unchanged and f.was_read == len(f.body)
     assert r.source_identity != old.source_identity
     assert f.destination.read_bytes() == b'benign encoded result'
+    if case == 'cmid':  # another source path stays another source
+        assert not r.unchanged and f.was_read == len(f.body)
+    else:  # D530 (user 2026-11-10): same source path, target and version decide, not the V3 address
+        assert r.unchanged and f.was_read == 0 and load(f.a).files[0] == old
 
 
 @pytest.mark.parametrize('query,rejected', [
@@ -221,6 +224,8 @@ def test_legacy_metadata_alone_allow_no_takeover(vimp, case):
     if case == 'kodiernachweis':
         assert not load(f.a).files[0].encoded
         assert load(f.a).files[0].source_identity == _source_identity(f.url)
+    elif case in ('token_geaendert', 'digest_fehlt'):  # D530: the identity no longer decides for an encoded file
+        assert r.unchanged and f.was_read == 0
     else:
         assert not r.unchanged and f.was_read == len(f.body)
 
@@ -250,7 +255,8 @@ def test_legacy_cache_requires_uri_length_hash_and_version(vimp, case):
     save(f.a, state)
     route(f, url)
     result = source(f, loader(f), url)
-    assert not result.unchanged and f.was_read == len(f.body)
+    # D530: a complete waiting raw file with an equal, validated version serves even after an address change.
+    assert not result.unchanged and f.was_read == (0 if case == 'uri' else len(f.body))
     assert result.part.read_bytes() == f.body
 
 
@@ -325,14 +331,18 @@ def test_default_port_and_request_form_on_token_change(vimp):
     assert source(f, loader(f), url).unchanged and f.was_read == 0
 
 
-def test_changed_format_empty_value_or_unknown_value_stays_bound(vimp):
+def test_changed_format_or_query_value_with_the_same_version_stays_unchanged(vimp):
     f = vimp
     f.url = f.url.replace('format=mp4', 'format&selection=first-value')
     confirmed(f)
     for url in (f.url.replace('format&', 'format=&'), f.url.replace('first-value', 'second-value')):
         route(f, url)
         f.was_read = 0
-        assert not source(f, loader(f), url).unchanged and f.was_read == len(f.body)
+        # D530 (user 2026-11-10): with the same source path, target and version the encoded file stays unchanged; the
+        # residual risk of new content under the same size and `Last-Modified` is accepted.
+        assert source(f, loader(f), url).unchanged and f.was_read == 0
+    route(f, url, last_modified='Tue, 27 Oct 2026 12:00:00 GMT')
+    assert not source(f, loader(f), url).unchanged and f.was_read == len(f.body)
 
 
 @pytest.mark.parametrize('legacy', [False, True])
