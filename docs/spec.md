@@ -83,6 +83,8 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
   Texte aus Kurs- und Aktivitätsseiten (§3.2), Dateien aus `pluginfile.php`, Termine aus
   Kalenderexport und Monatsansicht (§5.3). Die Export-URL wird nie gespeichert.
 - **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
+  Alle PAUL-Requests tragen die Navigations-Header des beobachteten Browsers (`User-Agent`, `Accept`,
+  `Accept-Language`, an `paul.uni-paderborn.de` `Referer` nur als Ursprung; request-policy.md §1.8, D520).
   Stundenplan als ICS-Export je Monat, Prüfungen aus `EXAMREGISTRATION` (D44; An- und
   Abmeldelinks nie). `COURSEDETAILS` ist gesperrt, bis O6 geklärt ist; bis dahin gelten für
   LV-Fristen nur die Regeln.

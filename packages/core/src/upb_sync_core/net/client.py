@@ -34,6 +34,10 @@ _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 _REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
 UNREACHABLE_AFTER = 3  # connect errors in a row after which a run sends nothing more to the host (D373)
 _DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") with an expiry in the past
+# D520: observed in the redacted HAR paul_fresh_login_2026-11-10 (fixture paul/browser_headers.json)
+PAUL_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-GB,en;q=0.9"}
 
 
 class PolicyRejected(Exception):
@@ -124,6 +128,11 @@ class PolicyClient:
                     raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
                 if self._cookies.get(host):
                     head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
+            if host in (rules.HOST_PAUL, rules.HOST_PAUL_DSF):  # D520: navigation headers as in the browser
+                head = {**PAUL_HEADERS, **head}
+                if host == rules.HOST_PAUL:  # Referer as under PAUL's strict-origin: C1 from paul-dsf, all else PAUL
+                    came_from = rules.HOST_PAUL_DSF if provenance is not None and provenance.rule == "A4" else host
+                    head.setdefault("Referer", f"https://{came_from}/")
             if range is not None:
                 start, finish = range
                 head["Range"] = f"bytes={start}-{'' if finish is None else finish}"

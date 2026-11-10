@@ -1984,5 +1984,6 @@ words = [
     "algorithm", "breaks", "connects", "encrypted", "gmtime", "gnu", "hmac", "iterations", "mac", "mismatch", "mktime",
     "oid", "opened", "openssl", "outputs", "pem", "pfx", "prepares", "salt", "setgid", "stretch", "subject", "tlv",
     "unencrypted", "validation", "wrapped",
-    "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper"
+    "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper",
+    "browser", "came", "referer"
 ]
