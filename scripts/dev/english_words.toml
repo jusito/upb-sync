@@ -1980,5 +1980,6 @@ words = [
     "admin", "https", "rev", "pki", "product", "replacements", "peers", "netns", "interfaces", "openvpn", "pids",
     "recreate", "accept", "pkgs", "cmdline", "unhealthy", "standing", "lone", "peer", "tls", "alpine", "included",
     "privilege", "how", "unusable", "pkcs", "getent", "addresses", "anew", "pauses", "double", "tries", "elapsed",
-    "hup", "sighup", "restarts", "down", "additions", "keepends", "binascii", "vpn", "certificate"
+    "hup", "sighup", "restarts", "down", "additions", "keepends", "binascii", "vpn", "certificate",
+    "browser", "came", "referer"
 ]

@@ -38,5 +38,10 @@
   "quelle": "redigierter HAR paul_cal_export Antwort #83: Zeitzone und Zeiten, Titel, Orte und UIDs erfunden",
   "synthetisch": false,
   "datum": "2026-10-28"
+ },
+ "browser_headers.json": {
+  "quelle": "redigierter HAR paul_fresh_login_2026-11-10 (privates Fenster, frische Anmeldung) Requests #41 (A1), #53 (C1), #54 (C2 STARTPAGE_DISPATCH), #59 (C2 MLSSTART): nur User-Agent, Accept, Accept-Language und Referer, Werte unverändert (keine Secrets, keine Namen; scratch/paul-session/browser_headers.py)",
+  "synthetisch": false,
+  "datum": "2026-11-10"
  }
 }

@@ -57,6 +57,10 @@ YT_EMBED_TEACHING = f"{YT}/embed/{VIDEO_B}"
 GV_URL = f"https://rr1---sn-ab5l6nrs.googlevideo.com/videoplayback?expire=1&id=o-{secrets.token_hex(8)}&itag=18"
 A4_URL = f"{A}/IdentityServer/connect/authorize/callback?client_id=ClassicWeb&response_type=code"
 LOGINCHECK = f"{C}?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000001,ids_mode&ids_mode=Y"
+# D520: the navigation headers of the browser (fixture paul/browser_headers.json, step C2)
+PAUL_BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-GB,en;q=0.9", "Referer": "https://paul.uni-paderborn.de/"}
 
 
 MODULE_COURSE1 = {101: "resource", 102: "folder", 103: "page", 104: "url", 105: "assign", 106: "vimp",
@@ -693,6 +697,17 @@ CASES: list[Case] = [
     no("C5 date ungleich month", "C5", F.PARAMETER_VALUE, "POST", C, form={**C5_FORM, "date": "Y2026M12"}),
     no("C5 fremde Session", "C5", F.PAUL_SESSION, "POST", C, form={**C5_FORM, "sessionno": FOREIGN_SESSION}),
     no("C7 ohne C5-Link", "C7", F.ORIGIN_MISSING, "GET", "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.token_hex(24)),
+    # D520 (paul-session): navigation headers of the browser on PAUL hosts; Referer only as one of the two origins
+    ok("C2 mit Browser-Headern", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434"), headers=PAUL_BROWSER),
+    ok("C1 mit Referer paul-dsf", "C1", "GET", f"{LOGINCHECK}&code=c0de&scope=openid%20DSF&session_state=s1",
+       provenance=redirect_from("A4"), headers={**PAUL_BROWSER, "Referer": "https://paul-dsf.uni-paderborn.de/"}),
+    ok("A1 mit Accept-Language", "A1", "GET", A1_URL, headers={"Accept-Language": "en-GB,en;q=0.9"}),
+    no("C2 Referer mit Pfad", "C2", F.HEADER_INADMISSIBLE, "GET", paul("MLSSTART", "000434"),
+       headers={"Referer": paul("STARTPAGE_DISPATCH", "000434")}),
+    no("C2 Referer fremder Ursprung", "C2", F.HEADER_INADMISSIBLE, "GET", paul("MLSSTART", "000434"),
+       headers={"Referer": "https://panda.uni-paderborn.de/"}),
+    no("Referer an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Referer": "https://paul.uni-paderborn.de/"}),
+    no("Accept-Language an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Accept-Language": "en-GB,en;q=0.9"}),
     *[
         no(f"PAUL {prg} verboten", None, F.POLICY_FORBIDDEN, "GET", paul(prg, "000534"))
         for prg in ("REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "EXTERNALPAGES", "LOGOUT")
