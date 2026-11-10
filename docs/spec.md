@@ -458,8 +458,9 @@ Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
   gegebenenfalls einmaliges Laden/Kodieren nötig, auch bei gleicher Größe und `Last-Modified`.
   **Nachtrag 2026-11-10 (D530, entschieden):** Die V3-Adresse bindet nur noch den Abruf, nicht mehr den Abgleich.
   Ein Video mit gleichem Quellpfad und Ziel gilt nach dem V3-Kopf ohne Body als unverändert, wenn die Version
-  gleich ist (starker `ETag`, sonst Größe und `Last-Modified`): eine intakte kodierte Datei, ein offener Auftrag
-  oder ein wartendes Rohteil (§5.1). Medienkey, `format`, die je Abruf wechselnde Zahl und Kurs der Adresse zählen
+  die Quelle benennt (starker `ETag` oder Größe und `Last-Modified`) und `ETag`, Größe und `Last-Modified` alle gleich
+  sind: eine intakte kodierte Datei, ein offener Auftrag oder genau ein wartendes Rohteil (§5.1). Ein gleicher `ETag`
+  überstimmt nie eine andere Größe oder ein anderes `Last-Modified`. Medienkey, `format`, die je Abruf wechselnde Zahl und Kurs der Adresse zählen
   dafür nicht; das ersetzt für den Abgleich die Bindung oben, cmid bleibt über den Quellpfad gebunden, Origin und
   Policy gelten für den Abruf unverändert. Restrisiko (Nutzer akzeptiert): neuer Inhalt bei gleicher Größe und gleichem `Last-Modified` bleibt
   unerkannt bis zur nächsten Versionsänderung. Ohne benennende Version lädt der Lauf weiter jedes Mal.

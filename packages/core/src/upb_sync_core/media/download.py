@@ -344,9 +344,7 @@ class Loader:
         if not matching and any_identity:
             # D530: a single complete, unreferenced raw file of this source and target waits as source cache; the
             # caller uses it only with an equal, validated version.
-            waiting = [k for k, v in self.state.parts.items()
-                       if k not in occupied and v.get("target") == rel and v.get("source_path") == source_path
-                       and v.get("complete") is True]
+            waiting = self._waiting(rel, source_path)
             matching = waiting if len(waiting) == 1 else []
         if matching:
             key = matching[0]
@@ -365,6 +363,13 @@ class Loader:
             raise MediaError(ErrorCode.DOWNLOAD_INCOMPLETE)
         return key
 
+    def _waiting(self, rel: str, source_path: str | None) -> list[str]:
+        """Complete, unreferenced raw files of this target and source path, whatever their identity (D530)."""
+        occupied = self.referenced()
+        return [k for k, v in self.state.parts.items()
+                if k not in occupied and v.get("target") == rel and v.get("source_path") == source_path
+                and v.get("complete") is True]
+
     def _part_state(self, destination: Path, identity: str, *, legacy=None, source_path=None, any_identity=False):
         key = self._part_key(destination, identity, self.entry_key(destination), legacy=legacy, source_path=source_path,
                             second=self.entry_key(destination, second=True), any_identity=any_identity)
@@ -373,8 +378,9 @@ class Loader:
         self.storage._check_names(*parts)
         before = self.state.parts.get(key, {})
         identities = (identity,) if legacy is None else (identity, legacy)
-        if ((before.get("source_identity") not in identities
-                and not (any_identity and before.get("complete") is True))
+        # A foreign identity only for the single waiting raw file; with two or more none is a cache (PVR-R2).
+        foreign = any_identity and self._waiting(str(destination.relative_to(self.storage.root)), source_path) == [key]
+        if ((before.get("source_identity") not in identities and not foreign)
                 or (source_path is not None and before.get("source_path") != source_path)):
             before = {}
         start = (
@@ -467,13 +473,17 @@ class Loader:
                     destination=destination,
                     vimp=is_vimp and reply.rule == "V3",
                 )
+                bound = old is not None and (old.source_identity == identity
+                                             or (legacy is not None and old.source_identity == legacy))
                 if (
                     intact
                     and old.source_path == r.source_path
-                    and (old.source_identity == identity
-                         or (legacy is not None and old.source_identity == legacy)
-                         or vimp is not None)  # D530: the V3 query rotates; source, target and version decide
-                    and same_version(old, version)
+                    and ((bound and same_version(old, version))
+                         # D530: the V3 query rotates; without the address binding all validators must agree
+                         # (an equal `ETag` never overrides another size or `Last-Modified`, PVR-R1)
+                         or (vimp is not None and validated(version)
+                             and (old.etag, old.size, old.last_modified)
+                             == (version["etag"], version["size"], version["last_modified"])))
                 ):
                     if legacy is not None and old.source_identity == legacy and old.encoded:
                         self._save(file=replace(old, source_identity=identity))

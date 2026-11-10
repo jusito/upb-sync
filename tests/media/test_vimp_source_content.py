@@ -33,7 +33,7 @@ def film(net, tmp_path, clips, monkeypatch):
     key, token = (secrets.token_hex(16) for _ in range(2))
     f = SimpleNamespace(n=net, body=clips['aac'].read_bytes(), variant=clips['still'].read_bytes(),
         key=key, token=token, token_name='token', query='&1000=', lm='Mon, 26 Oct 2026 12:00:00 GMT',
-        bytes=0, starts=0, hook=None, after_encoding=None, etag=None, destination=tmp_path/'data/kurs/video.mp4')
+        bytes=0, starts=0, hook=None, after_encoding=None, etag=None, format='mp4', destination=tmp_path/'data/kurs/video.mp4')
     f.a = Storage(tmp_path, net.register, net.log)
     f.link = MediaLink(Kind.VIMP, V1_URL, 1, f.destination.parent, 106)
     f.base = Environment(net.client, net.context, f.a, net.log, net.register)
@@ -62,7 +62,7 @@ def film(net, tmp_path, clips, monkeypatch):
     monkeypatch.setattr(encoding_service, 'encode_stream', do_encode)
 
     def download():
-        f.url = f'{V}/getMedium/{f.key}.mp4?format=mp4&{f.token_name}={f.token}'+f.query
+        f.url = f'{V}/getMedium/{f.key}.mp4?format={f.format}&{f.token_name}={f.token}'+f.query
         html = template.replace('__SOURCES__', json.dumps([{'src':f.url,'label':'720p'}]))
         html = html.replace('__PLAYERCOMM__', '/media/playercomm?action=mediaview&context=embeded&id=4711&token='+f.token)
         net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed', body=html.encode())
@@ -530,3 +530,43 @@ def test_encoded_file_with_changed_or_missing_validator_is_fetched_again(film, c
         assert r.pending == {f.destination} and f.encode()[1].complete and f.starts == 1
     else:
         assert r.files == {f.destination} and f.encode() == {}  # same bytes: byte comparison keeps the encoding
+
+
+@pytest.mark.parametrize('resource', ['key', 'format'])
+@pytest.mark.parametrize('contradiction', ['size', 'last_modified'])
+def test_equal_strong_etag_does_not_override_another_size_or_date(film, resource, contradiction):
+    """Review PVR-R1: without the address binding an equal strong `ETag` of another resource must not hide a changed
+    size or `Last-Modified`; the file is loaded again."""
+    f = film
+    f.etag = '"v1"'
+    first_run(f)
+    if resource == 'key':
+        f.key = secrets.token_hex(16)
+    else:
+        f.format = 'source'
+    if contradiction == 'size':
+        f.body = f.variant
+    else:
+        f.lm = LM2
+    r = f.download()
+    assert r.complete and f.bytes == len(f.body)
+    if contradiction == 'size':
+        assert r.pending == {f.destination} and f.encode()[1].complete and f.starts == 1
+    else:
+        assert r.files == {f.destination} and f.encode() == {}
+
+
+def test_two_waiting_raw_files_of_foreign_identities_give_no_cache(film, monkeypatch):
+    """Review PVR-R2: two complete waiting raw files of this source and target under other identities are ambiguous;
+    neither serves as cache, the body is loaded again."""
+    f = film
+    first_run(f)
+    key, part = cache_after_commit_error(f, monkeypatch)
+    s = load(f.a)
+    s.parts[key]['source_identity'] = 'a'*64
+    s.parts['f'*16] = {**s.parts[key], 'source_identity': 'b'*64}
+    f.a.write_part(part.with_name('f'*16+'.part'), [f.body])
+    save(f.a, s)
+    f.query = '&1002='
+    r = f.download()
+    assert r.complete and r.files == {f.destination} and f.bytes == len(f.body)

@@ -704,6 +704,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.media.download:_stat_key',
     'upb_sync_core.media.download:_vimp_identity',
     'upb_sync_core.media.download:_vimp_resource',
+    'upb_sync_core.media.download:_waiting',
     'upb_sync_core.media.download:_youtube_reply',
     'upb_sync_core.media.download:apply_bindings',
     'upb_sync_core.media.download:check_entry',

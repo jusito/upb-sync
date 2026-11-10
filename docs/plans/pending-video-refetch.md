@@ -74,8 +74,10 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
 ## Fix Schritt 2: fertige Videos (D530 (5), entschieden)
 
 - `download.py`, Unverändert-Abgleich in `Loader.load`: Bei wohlgeformter V3-Adresse (`_vimp_identity` nicht `None`)
-  genügen intakte Zieldatei, gleicher Quellpfad und `same_version` (starker `ETag`, sonst Größe und `Last-Modified`);
-  die `source_identity` zählt nicht. Der Eintrag wird dabei nicht neu geschrieben (kein State-Schreiben je Lauf).
+  genügen intakte Zieldatei, gleicher Quellpfad und eine benennende Version (starker `ETag` oder Größe und
+  `Last-Modified`), bei der `ETag`, Größe und `Last-Modified` alle gleich sind (nach Review Runde 1, PVR-R1; mit
+  Adressbindung bleibt `same_version`); die `source_identity` zählt nicht. Der Eintrag wird dabei nicht neu
+  geschrieben (kein State-Schreiben je Lauf).
 - YouTube: keine Änderung. F10 (D152) vergleicht bestätigte Dateien schon über `content_key` (`itag`, `clen`, `lmt`)
   statt über die signierte URL; ohne diese drei Werte bleibt es beim Kopf-Request mit Bindung an die Spur-URL (D61).
 - Bestehende Tests, die den Query-Wechsel nur als Hebel für einen vollen Neuabruf mit gleichen Bytes nutzten
@@ -116,6 +118,26 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
   `services/sync/tests` 1410, `tests` ohne Syncthing/VPN 592, `tests/test_syncthing_scripts.py` 55,
   `tests/test_vpn_scripts.py` 108: zusammen 5887 passed, 0 failed. `rename_to_english.py check` und `check-contracts`
   je 0 Befunde, `generate_locations.py --check` 0, `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt.
-- Review-Runden: ausstehend.
+- Review-Runde 1 (Codex, auf `23a3b60`): nicht freigabefähig, drei Befunde, alle behoben:
+  - PVR-R1 [high] `download.py`, Unverändert-Abgleich: Ohne Adressbindung genügte `same_version` ein gleicher starker
+    `ETag`, auch bei anderer Größe und anderem `Last-Modified` (anderer Medienkey oder anderes `format` derselben
+    cmid). Behoben: Ohne Bindung müssen `ETag`, Größe und `Last-Modified` alle gleich sein, dazu eine benennende
+    Version. Rot→grün: `test_equal_strong_etag_does_not_override_another_size_or_date[size|last_modified ×
+    key|format]` vorher 4 failed (0 statt voller Body-Bytes).
+  - PVR-R2 [medium] `download.py`, `_part_key`/`_part_state`: Bei zwei wartenden Rohteilen fiel die Wahl auf den
+    Standardschlüssel, und `_part_state` behielt dessen Cache trotz fremder Identität. Behoben: Eine fremde Identität
+    gilt nur, wenn genau dieser Schlüssel das einzige wartende Rohteil ist (`_waiting`); sonst voller Abruf.
+    Rot→grün: `test_two_waiting_raw_files_of_foreign_identities_give_no_cache` vorher 1 failed.
+  - PVR-R3 [low] `docs/decisions.md` D530 (4): Die Zusage einer strengen Prüfung nach der Übernahme widersprach (5).
+    Behoben: als ersetzt durch (5) gekennzeichnet; spec §5.2 und D530 (5) nennen die Regel „alle drei gleich“.
+  - Abnahme nach Runde 1: volle Suite im Vordergrund ohne Parallellast in Teilen: `packages/core/tests` 3152,
+    `services/calendar-sync/tests` 391, `services/encode-videos/tests` 135, `services/util/tests` 44,
+    `services/sync/tests` 1410, `tests` ohne Syncthing/VPN 597, `tests/test_syncthing_scripts.py` 55,
+    `tests/test_vpn_scripts.py` 108: zusammen 5892 passed, 0 failed. Im ersten Durchlauf von `tests` scheiterten
+    2 Tests an Testname und `locations.py`. Behoben durch Umbenennung (`contradicting` → `another`) und
+    `generate_locations.py --write` (neuer Ort `_waiting`); danach `tests` 597 und `packages/core/tests` 3152 erneut
+    grün. `rename_to_english.py check` und `check-contracts` je 0 Befunde, `generate_locations.py --check` 0,
+    `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt.
+- Review-Runde 2: ausstehend.
 - Nutzerentscheidungen: D530 (5) entschieden (Nutzer 2026-11-10: „Ja, auch fertige (Recommended)“); D530 (1)–(4)
   provisorisch (Annahme des Root, Ausformung des Umsetzers).
