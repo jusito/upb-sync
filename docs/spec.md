@@ -1517,13 +1517,13 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
     unverschlüsselt; dann darf `VPN_CERTIFICATE_PASSWORD` leer bleiben. Eine `.p12` braucht ihr Importpasswort.
   - Nur `vpn` und `validate-env` erhalten diese Werte, einzeln über `environment:`. `vpn` erhält keine
     IMT-Zugangsdaten, und der Sync erhält keinen VPN-Wert.
-  - `start_vpn.sh` schreibt das Passwort nur mit Shell-Builtins nach `/run/vpn/certificate-password` und das
-    Zertifikat über `tr` (stdin, ohne Leerraum) nach `/run/vpn` (0600). Danach entfernt es beide aus seiner
-    Umgebung, dekodiert und prüft. Eine PEM-Datei wird zur `.p12` mit frischem Zufallspasswort (D511); OpenVPN
+  - `start_vpn.sh` schreibt als Erstes, bevor es einen Kindprozess startet, beide Werte nur mit Shell-Builtins nach
+    `/run/vpn` (0600, Passwort nach `/run/vpn/certificate-password`) und entfernt sie aus seiner Umgebung. Erst
+    danach entfernt `tr` den Leerraum aus der Datei, und das Skript dekodiert und prüft. Eine PEM-Datei wird zur `.p12` mit frischem Zufallspasswort (D511); OpenVPN
     bekommt immer `/run/vpn/certificate.p12` und `/run/vpn/certificate-password`. An `openssl` (mit `-legacy`) und
     `openvpn` gehen die Werte nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
   - Grenze wie D114: Werte aus `environment:` bleiben in `docker inspect` von `vpn` und `validate-env` sichtbar. Das
-    `unset` hält sie nur aus der Umgebung von `openssl`, `openvpn` und den Hooks.
+    `unset` hält sie nur aus der Umgebung der Kindprozesse (`openssl`, `openvpn`, Hooks, Log-Helfer, `tr`).
   - Das erweitert die Ausnahme D57 um genau diese zwei Werte; vom Nutzer so entschieden (2026-11-08, „VPN, ja sollte erst mal passen.“, F-VPN1).
     AGENTS.md wird in der Umsetzung entsprechend ergänzt (Wortlaut im Plan vpn §12).
 - **Prüfung der `.env` (D434, D116, D512):** `validate-env` prüft immer beide Werte. Sind beide leer, ist das gültig
@@ -1532,7 +1532,8 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   - `VPN_CERTIFICATE` ist ohne Leerraum Standard-Base64 von 1 bis 65 536 Bytes. Dekodiert ist es eine DER-Folge mit
     Version 3 (PKCS#12), deren Länge zum Kopf passt, oder PEM mit Zertifikat und privatem Schlüssel.
   - `VPN_CERTIFICATE_PASSWORD` folgt der Regel von `IMT_PASS` und muss den MAC einer `.p12` bestätigen
-    (RFC 7292, ohne Entschlüsselung).
+    (RFC 7292, ohne Entschlüsselung). Ohne MAC, mit PBMAC1, mit mehr als 1 000 000 MAC-Iterationen oder bei einer
+    Struktur, die nicht RFC 7292 entspricht, trifft `validate-env` dazu keine Aussage; dann entscheidet `vpn`.
   - Meldungen nennen nur den Namen, die Regel und am Ende in Klammern die Klasse aus der Vorprüfung von `vpn`
     (`credentials_missing`, `certificate_not_base64`, `certificate_truncated`, `certificate_format_unknown`,
     `certificate_key_missing`, `certificate_password_wrong`). Ablauf, ein fehlender Schlüssel in einer `.p12`, das

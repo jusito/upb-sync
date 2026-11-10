@@ -1267,6 +1267,8 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync_core.vpn_certificate:<module>',
     'upb_sync_core.vpn_certificate:_derive',
     'upb_sync_core.vpn_certificate:_elements',
+    'upb_sync_core.vpn_certificate:_fields',
+    'upb_sync_core.vpn_certificate:_mac',
     'upb_sync_core.vpn_certificate:_tlv',
     'upb_sync_core.vpn_certificate:decode',
     'upb_sync_core.vpn_certificate:form',

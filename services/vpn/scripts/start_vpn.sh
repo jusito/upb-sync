@@ -14,6 +14,7 @@ CHECK_INTERVAL=10
 
 CERTIFICATE_FILE="$RUN_DIR/certificate.p12"
 PASSWORD_FILE="$RUN_DIR/certificate-password"
+VALUE_FILE="$RUN_DIR/certificate.value"
 ENCODED_FILE="$RUN_DIR/certificate.base64"
 INPUT_FILE="$RUN_DIR/certificate.input"
 EXPORT_FILE="$RUN_DIR/certificate-export"
@@ -29,6 +30,7 @@ say() {
 }
 
 invalid_call() {
+    rm -f "$PASSWORD_FILE" "$VALUE_FILE"
     say ERROR vpn_invalid_call
     exit 4
 }
@@ -77,12 +79,12 @@ on_stop() {
     exit "$1"
 }
 
-# Schreibt beide Werte nur mit Builtins; `tr` liest das Zertifikat von stdin und lässt Leerraum weg (D434, D511).
-# Danach nicht mehr in der Umgebung. Ohne Zertifikat schreibt es nichts.
+# Schreibt beide Werte nur mit Builtins, bevor irgendein Kindprozess startet (D434, Review VU-R3); danach stehen sie
+# nicht mehr in der Umgebung. Ohne Zertifikat schreibt es nichts.
 write_credentials() {
     [ -n "${VPN_CERTIFICATE:-}" ] || return 1
     printf '%s' "${VPN_CERTIFICATE_PASSWORD:-}" >"$PASSWORD_FILE"
-    printf '%s' "$VPN_CERTIFICATE" | tr -d '[:space:]' >"$ENCODED_FILE"
+    printf '%s' "$VPN_CERTIFICATE" >"$VALUE_FILE"
 }
 
 # Form der dekodierten Datei aus den ersten Bytes, wie upb_sync_core.vpn_certificate.form: pkcs12 (DER-Folge mit
@@ -156,8 +158,10 @@ prepare_pem() {
     mv "$EXPORT_FILE" "$PASSWORD_FILE"
 }
 
-# Einmal beim Start: dekodiert, erkennt die Form und legt certificate.p12 mit certificate-password an (D511, D512).
+# Einmal beim Start: ohne Leerraum (D511), dekodiert, erkennt die Form und legt certificate.p12 mit
+# certificate-password an (D511, D512).
 prepare_certificate() {
+    tr -d '[:space:]' <"$VALUE_FILE" >"$ENCODED_FILE"
     if grep -q '[^A-Za-z0-9+/=]' "$ENCODED_FILE" || ! base64 -d <"$ENCODED_FILE" >"$INPUT_FILE" 2>/dev/null \
         || [ ! -s "$INPUT_FILE" ]; then
         reason=certificate_not_base64
@@ -266,6 +270,13 @@ restart_requested() {
     pause=$first_pause
 }
 
+umask 077
+written=0
+if write_credentials; then
+    written=1
+fi
+unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD
+
 first_pause='' max_pause='' give_up_after=''
 while [ "$#" -gt 0 ]; do
     case $1 in
@@ -297,13 +308,7 @@ hosts=$*
 trap on_hup HUP
 trap 'on_stop 143' TERM
 trap 'on_stop 130' INT
-umask 077
 say INFO vpn_starting
-written=0
-if write_credentials; then
-    written=1
-fi
-unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD
 if [ "$written" = 0 ]; then
     prepared=credentials_missing
 elif prepare_certificate; then
@@ -311,7 +316,7 @@ elif prepare_certificate; then
 else
     prepared=$reason
 fi
-rm -f "$ENCODED_FILE" "$INPUT_FILE" "$EXPORT_FILE"
+rm -f "$VALUE_FILE" "$ENCODED_FILE" "$INPUT_FILE" "$EXPORT_FILE"
 
 anchor=$(now)
 pause=$first_pause

@@ -55,8 +55,9 @@ Müll), die Gründe in `docker compose logs vpn` und in der Logdatei, kein Wert 
 
 ## Fix
 
-1. **Gründe (D512):** `start_vpn.sh` schreibt das Passwort mit Builtins, das Zertifikat über `tr -d '[:space:]'`
-   (stdin) nach `/run/vpn`, entfernt beide aus der Umgebung und bereitet einmal vor: Alphabet und `base64 -d`
+1. **Gründe (D512):** `start_vpn.sh` schreibt als Erstes, vor jedem Kindprozess, Passwort und Zertifikat nur mit
+   Builtins nach `/run/vpn`, entfernt beide aus der Umgebung (VU-R3) und bereitet einmal vor: `tr -d '[:space:]'` aus
+   der Datei, Alphabet und `base64 -d`
    (`certificate_not_base64`), Form aus den ersten Bytes mit `od` (`pkcs12`: DER-Folge mit Version 3;
    `certificate_truncated`: kürzer als der Kopf; `pem`: mit Zertifikat; sonst `certificate_format_unknown`), dann je
    Form Passwort (`certificate_password_wrong`, leer: `credentials_missing`) und Schlüssel
@@ -66,7 +67,8 @@ Müll), die Gründe in `docker compose logs vpn` und in der Logdatei, kein Wert 
    braucht kein Passwort.
 3. **validate-env (D512 (2), (3)):** neues Modul `upb_sync_core.vpn_certificate` (nur Standardbibliothek): dieselbe
    Formerkennung, PEM-Blöcke, MAC einer `.p12` nach RFC 7292 (PKCS#12-Schlüsselableitung, HMAC; UTF-16 und Byte je
-   Zeichen wie OpenSSL). `env_checks` nennt die Klasse am Ende der Regel in Klammern. Nicht geprüft: Ablauf,
+   Zeichen wie OpenSSL), nur aus einer Struktur nach RFC 7292 mit höchstens 1 000 000 MAC-Iterationen, sonst keine
+   Aussage (VU-R1, VU-R2). `env_checks` nennt die Klasse am Ende der Regel in Klammern. Nicht geprüft: Ablauf,
    Schlüssel in einer `.p12`, Passwort eines PEM-Schlüssels, Zugehörigkeit von Zertifikat und Schlüssel.
 4. **Logs (D510):** `log_vpn_event.sh` schreibt jede eigene Zeile auf stderr und nach
    `logs/vpn/console-<JJJJ-MM-TT>.log` (4 MiB, `vpn_log_truncated`, 14 Tage, 0640, keine Symlinks, nur feste Wörter);

@@ -270,3 +270,19 @@ def test_wrong_password_of_a_real_p12_named_without_values_d512(capsys, tmp_path
                          '$ as $$ (certificate_password_wrong)')
     text = '\n'.join(lines)
     assert secret not in text and 'synthetic-import' not in text and value[:16] not in text
+
+
+def test_p12_with_an_empty_mac_reports_instead_of_crashing_vu_r2(capsys, tmp_path):
+    """Review round 1 (VU-R2): a PKCS#12 head with an empty MacData is no statement of validate-env, not an IndexError;
+    the service vpn names the fault with openssl."""
+    from helpers import vpn_certificates
+    if not vpn_certificates.available():
+        pytest.skip('openssl not available')
+    raw = vpn_certificates.make(tmp_path / 'pki', 'synthetic-import')['modern.p12']
+    assert raw[:2] == raw[7:9] == b'\x30\x82'  # PFX and authSafe with two length bytes, as openssl writes them
+    pfx = raw[4:11 + int.from_bytes(raw[9:11], 'big')] + b'\x30\x00'  # version, authSafe, empty MacData
+    value = base64.b64encode(b'\x30\x82' + len(pfx).to_bytes(2, 'big') + pfx).decode()
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': value, 'VPN_CERTIFICATE_PASSWORD': 'other-synthetic'})
+    assert code == 0
+    assert '[validate-env] OK VPN_CERTIFICATE_PASSWORD' in lines
+    assert 'other-synthetic' not in '\n'.join(lines) and value[:16] not in '\n'.join(lines)

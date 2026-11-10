@@ -547,3 +547,173 @@ def test_vpn_broken_files_d512(pki, name, rule):
 def test_vpn_mismatch_pem_is_left_to_the_service_d512(pki):
     """Whether a certificate belongs to the key needs the key itself; the service vpn checks that."""
     assert failures(_with(pki['mismatch.pem']), VPN) == []
+
+
+# Review round 1 (VU-R1, VU-R2): the MAC check of a .p12 reads only a well-formed structure with a bounded iteration
+# count; anything else is no statement (None), the service vpn decides with openssl.
+
+def _split(data):
+    """(tag, value) of each DER element in `data` (definite lengths, as openssl writes them)."""
+    out, pos = [], 0
+    while pos < len(data):
+        tag, size, pos = data[pos], data[pos + 1], pos + 2
+        if size & 0x80:
+            count = size & 0x7F
+            size, pos = int.from_bytes(data[pos:pos + count], 'big'), pos + count
+        out.append((tag, data[pos:pos + size]))
+        pos += size
+    return out
+
+
+def _encoded(tag, value):
+    """One DER element with definite length (values below 64 KiB)."""
+    size = len(value)
+    return bytes([tag]) + (bytes([size]) if size < 0x80 else bytes([0x82]) + size.to_bytes(2, 'big')) + value
+
+
+def _parts(raw):
+    """(version, authSafe, MacData) as complete DER elements, and the three fields of MacData."""
+    (_, pfx), = _split(raw)
+    version, auth, mac = (_encoded(*part) for part in _split(pfx))
+    return version, auth, [_encoded(*field) for field in _split(_split(mac)[0][1])]
+
+
+def _pfx_of(*elements):
+    return _encoded(0x30, b''.join(elements))
+
+
+def _with_mac(raw, *fields):
+    version, auth, _ = _parts(raw)
+    return _pfx_of(version, auth, _encoded(0x30, b''.join(fields)))
+
+
+def _iterations(raw, count):
+    _, _, (digest, salt, _) = _parts(raw)
+    return _with_mac(raw, digest, salt, _encoded(0x02, count.to_bytes((count.bit_length() + 8) // 8, 'big')))
+
+
+def _within(seconds, call):
+    import threading
+    result = []
+    worker = threading.Thread(target=lambda: result.append(call()), daemon=True)
+    worker.start()
+    worker.join(seconds)
+    assert result, f'not done within {seconds} s'
+    return result[0]
+
+
+@pytest.fixture(scope='module')
+def many_iterations(pki, tmp_path_factory):
+    """Real .p12 files of the local openssl with the MAC iteration count at the bound and just above it."""
+    import subprocess
+    from upb_sync_core.vpn_certificate import MAX_MAC_ITERATIONS
+    folder = tmp_path_factory.mktemp('iterations')
+    (folder / 'plain.pem').write_bytes(pki['plain.pem'])
+    (folder / 'secret').write_text(IMPORT_SECRET, encoding='utf-8')
+    files = {}
+    for count in (MAX_MAC_ITERATIONS, MAX_MAC_ITERATIONS + 1):
+        subprocess.run(['openssl', 'pkcs12', '-export', '-in', 'plain.pem', '-iter', str(count), '-passout',
+                        'file:secret', '-out', f'{count}.p12'], cwd=folder, check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL)
+        files[count] = (folder / f'{count}.p12').read_bytes()
+    return files
+
+
+def test_vpn_mac_iteration_bound_covers_real_defaults_vu_r1():
+    """OpenSSL writes 2048 iterations (PKCS12_DEFAULT_ITER), Java keytool 10000, before JDK 12 100000."""
+    from upb_sync_core.vpn_certificate import MAX_MAC_ITERATIONS
+    assert MAX_MAC_ITERATIONS == 1_000_000
+
+
+@pytest.mark.parametrize('count', [2 ** 64, 2 ** 31, 1_000_001])
+def test_vpn_mac_iterations_above_the_bound_are_no_statement_vu_r1(pki, count):
+    """A crafted count must not block validate-env (and with it the whole project, D116)."""
+    raw = _iterations(pki['modern.p12'], count)
+    assert _within(5, lambda: failures(_with(raw, 'other-synthetic'), VPN)) == []
+
+
+def test_vpn_mac_iterations_of_a_real_p12_at_and_above_the_bound_vu_r1(many_iterations):
+    """Up to the bound the MAC shows a wrong password; above it validate-env says nothing and openssl decides."""
+    from upb_sync_core.vpn_certificate import MAX_MAC_ITERATIONS
+    at, above = many_iterations[MAX_MAC_ITERATIONS], many_iterations[MAX_MAC_ITERATIONS + 1]
+    assert failures(_with(at), VPN) == []
+    assert failures(_with(at, 'other-synthetic'), VPN) == [('VPN_CERTIFICATE_PASSWORD', PASSWORD_WRONG)]
+    assert failures(_with(above), VPN) == []
+    assert failures(_with(above, 'other-synthetic'), VPN) == []
+
+
+def _malformed(raw):
+    version, auth, (digest, salt, count) = _parts(raw)
+    (_, algorithm), (_, expected) = _split(_split(digest)[0][1])
+    (_, oid), (_, wrapped) = _split(_split(auth)[0][1])
+    return {
+        'mac-empty': _pfx_of(version, auth, _encoded(0x30, b'')),
+        'mac-digest-only': _with_mac(raw, digest),
+        'mac-digest-empty': _with_mac(raw, _encoded(0x30, b''), salt, count),
+        'mac-digest-without-value': _with_mac(raw, _encoded(0x30, _encoded(0x30, algorithm)), salt, count),
+        'mac-algorithm-empty': _with_mac(raw, _encoded(0x30, _encoded(0x30, b'') + _encoded(0x04, expected)), salt,
+                                         count),
+        'mac-algorithm-null-only': _with_mac(raw, _encoded(0x30, _encoded(0x30, b'\x05\x00')
+                                                           + _encoded(0x04, expected)), salt, count),
+        'mac-salt-as-integer': _with_mac(raw, digest, _encoded(0x02, b'\x01'), count),
+        'mac-count-empty': _with_mac(raw, digest, salt, _encoded(0x02, b'')),
+        'mac-count-negative': _with_mac(raw, digest, salt, _encoded(0x02, b'\x80')),
+        'mac-count-zero': _with_mac(raw, digest, salt, _encoded(0x02, b'\x00')),
+        'mac-extra-field': _with_mac(raw, digest, salt, count, _encoded(0x02, b'\x01')),
+        'mac-not-a-sequence': _pfx_of(version, auth, _encoded(0x31, digest + salt + count)),
+        'auth-empty': _pfx_of(version, _encoded(0x30, b''), _encoded(0x30, digest + salt + count)),
+        'auth-oid-only': _pfx_of(version, _encoded(0x30, _encoded(0x06, oid)), _encoded(0x30, digest + salt + count)),
+        'auth-content-empty': _pfx_of(version, _encoded(0x30, _encoded(0x06, oid) + _encoded(0xA0, b'')),
+                                      _encoded(0x30, digest + salt + count)),
+        'auth-content-twice': _pfx_of(version, _encoded(0x30, _encoded(0x06, oid) + _encoded(0xA0, wrapped + wrapped)),
+                                      _encoded(0x30, digest + salt + count)),
+        'pfx-extra-element': _pfx_of(version, auth, _encoded(0x30, digest + salt + count), _encoded(0x05, b'')),
+    }
+
+
+@pytest.mark.parametrize('case', [
+    'mac-empty', 'mac-digest-only', 'mac-digest-empty', 'mac-digest-without-value', 'mac-algorithm-empty',
+    'mac-algorithm-null-only', 'mac-salt-as-integer', 'mac-count-empty', 'mac-count-negative', 'mac-count-zero',
+    'mac-extra-field', 'mac-not-a-sequence', 'auth-empty', 'auth-oid-only', 'auth-content-empty',
+    'auth-content-twice', 'pfx-extra-element'])
+def test_vpn_malformed_p12_structure_is_no_statement_vu_r2(pki, capsys, case):
+    """A PKCS#12 head with a broken inside: no crash, no finding of the password; the service vpn names the fault."""
+    from upb_sync_core import vpn_certificate
+    raw = _malformed(pki['modern.p12'])[case]
+    assert vpn_certificate.inspect(_b64(raw)).reason is None
+    assert vpn_certificate.password_opens(raw, 'other-synthetic') is None
+    assert failures(_with(raw, 'other-synthetic'), VPN) == []
+    assert capsys.readouterr() == ('', '')
+
+
+RULES = {NOT_BASE64, TRUNCATED, FORMAT_UNKNOWN, KEY_MISSING, PASSWORD_WRONG, PASSWORD_MISSING}
+
+
+def _no_exception_no_value(capsys, raw, secret):
+    found = failures(_with(raw, secret), VPN)
+    assert {rule for _, rule in found} <= RULES, found
+    out, err = capsys.readouterr()
+    assert out == err == ''
+    for _, rule in found:
+        assert secret not in rule and _b64(raw)[:16] not in rule
+    return found
+
+
+@pytest.mark.parametrize('secret', [IMPORT_SECRET, 'other-synthetic'])
+def test_vpn_cut_and_damaged_p12_never_raises_vu_r2(pki, capsys, secret):
+    """Fuzz: each cut of the whole file, of its body and of its MacData under a correct outer length, and each byte of
+    the MacData zeroed or set to 0xff; validate-env always ends with fixed rules and prints nothing."""
+    raw = pki['modern.p12']
+    (_, body), = _split(raw)
+    version, auth, mac = (_encoded(*part) for part in _split(body))
+    (_, mac_fields), = _split(mac)
+    for cut in range(len(raw)):
+        _no_exception_no_value(capsys, raw[:cut + 1], secret)
+    for cut in range(len(body)):
+        _no_exception_no_value(capsys, _encoded(0x30, body[:cut]) if cut else b'\x30\x00', secret)
+    for cut in range(len(mac_fields)):
+        _no_exception_no_value(capsys, _pfx_of(version, auth, _encoded(0x30, mac_fields[:cut])), secret)
+    for index in range(len(mac_fields)):
+        for byte in (0x00, 0xFF):
+            damaged = mac_fields[:index] + bytes([byte]) + mac_fields[index + 1:]
+            _within(10, lambda: _no_exception_no_value(capsys, _pfx_of(version, auth, _encoded(0x30, damaged)), secret))

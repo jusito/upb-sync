@@ -5,7 +5,9 @@ line breaks are ignored. `inspect` names the same fixed classes as the halt reas
 (`services/vpn/scripts/start_vpn.sh`, form of the first bytes alike). Without decryption it cannot see expiry, a
 missing key inside a .p12, the password of a PEM key or whether certificate and key belong together; the service checks
 those with openssl. `password_opens` verifies the MAC of a .p12 (RFC 7292, PKCS#12 key derivation with HMAC), which
-shows a wrong import password without decrypting anything. Nothing here returns or logs a value.
+shows a wrong import password without decrypting anything. It reads only a well-formed structure (review round 1,
+VU-R2) with at most MAX_MAC_ITERATIONS iterations (VU-R1); anything else is no statement, and the service vpn decides
+with openssl. Nothing here returns or logs a value.
 """
 
 import base64
@@ -16,6 +18,11 @@ import re
 from dataclasses import dataclass
 
 MAX_BYTES = 65536
+# Upper bound of the MAC iteration count read from the file (VU-R1): OpenSSL writes 2048 (PKCS12_DEFAULT_ITER), Java
+# keytool 10000, before JDK 12 100000. Ten times the largest of these costs well under a second per try in Python; a
+# crafted count (an INTEGER of any size, e.g. 2**64 in eleven bytes) must not stop validate-env and the whole project
+# (D116).
+MAX_MAC_ITERATIONS = 1_000_000
 _BASE64 = re.compile(rb"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
 _WHITESPACE = re.compile(rb"[ \t\r\n\v\f]+")
 _PEM_CERTIFICATE = b"-----BEGIN CERTIFICATE-----"
@@ -111,6 +118,15 @@ def _elements(data: bytes) -> list[tuple[int, bytes]]:
     return out
 
 
+def _fields(data: bytes, *tags: int, optional: int = 0) -> list[bytes]:
+    """The values of the DER elements in `data`, exactly these tags in this order, the last `optional` of them may be
+    missing; ValueError otherwise."""
+    parts = _elements(data)
+    if not len(tags) - optional <= len(parts) <= len(tags) or any(tag != want for (tag, _), want in zip(parts, tags)):
+        raise ValueError
+    return [value for _, value in parts]
+
+
 def _derive(name: str, bmp: bytes, salt: bytes, iterations: int) -> bytes:
     """PKCS#12 key derivation (RFC 7292 appendix B.2) of the BMP password, ID 3 (MAC key), as long as one digest."""
     u, v = hashlib.new(name).digest_size, hashlib.new(name).block_size
@@ -125,27 +141,42 @@ def _derive(name: str, bmp: bytes, salt: bytes, iterations: int) -> bytes:
     return digest[:u]
 
 
+def _mac(raw: bytes) -> tuple[str, bytes, int, bytes, bytes] | None:
+    """(digest name, salt, iterations, signed content, expected MAC) of a .p12 (RFC 7292: PFX, ContentInfo of type
+    data, MacData); None without MacData, for a signed authSafe, PBMAC1 (RFC 9579), an unknown digest or more than
+    MAX_MAC_ITERATIONS iterations; ValueError for any other structure."""
+    tag, pfx, _ = _tlv(raw, 0)
+    if tag != 0x30:
+        raise ValueError
+    version, auth_safe, *mac_data = _fields(pfx, 0x02, 0x30, 0x30, optional=1)
+    oid, wrapped = _fields(auth_safe, 0x06, 0xA0)
+    content, = _fields(wrapped, 0x04)
+    if version != b"\x03" or not mac_data or oid.hex() != "2a864886f70d010701":
+        return None
+    digest_info, salt, *count = _fields(mac_data[0], 0x30, 0x04, 0x02, optional=1)
+    algorithm, expected = _fields(digest_info, 0x30, 0x04)
+    digest_oid, *_ = _fields(algorithm, 0x06, 0x05, optional=1)
+    iterations = int.from_bytes(count[0], "big", signed=True) if count else 1
+    name = _MAC_DIGESTS.get(digest_oid.hex())
+    if name is None or not 1 <= iterations <= MAX_MAC_ITERATIONS:
+        return None
+    return name, salt, iterations, content, expected
+
+
 def password_opens(raw: bytes, password: str) -> bool | None:
     """True or False from the MAC of a .p12; None when there is none or its form is not readable here."""
     try:
-        tag, pfx, _ = _tlv(raw, 0)
-        parts = _elements(pfx)
-        if tag != 0x30 or len(parts) < 3 or parts[0] != (0x02, b"\x03"):
-            return None
-        (_, oid), (explicit, wrapped) = _elements(parts[1][1])
-        (octets, content), = _elements(wrapped)
-        mac = _elements(parts[2][1])
-        (_, algorithm), (_, expected) = _elements(mac[0][1])
-        salt = mac[1][1]
-        iterations = int.from_bytes(mac[2][1], "big") if len(mac) > 2 else 1
-        name = _MAC_DIGESTS.get(_elements(algorithm)[0][1].hex())
+        found = _mac(raw)
     except ValueError:
         return None
-    if oid.hex() != "2a864886f70d010701" or explicit != 0xA0 or octets != 0x04 or name is None or iterations < 1:
-        return None  # e.g. a signed authSafe or PBMAC1 (RFC 9579)
-    # OpenSSL reads the password as UTF-8 and also tries each byte as one BMP character (asc2uni).
+    if found is None:
+        return None
+    name, salt, iterations, content, expected = found
+    # OpenSSL reads the password as UTF-8 and also tries each byte as one BMP character (asc2uni); for ASCII both are
+    # the same, so it is tried once.
     encoded = password.encode("utf-8", "surrogateescape")
-    for bmp in (password.encode("utf-16-be", "surrogatepass"), b"".join(b"\0" + bytes([c]) for c in encoded)):
+    bytewise = b"".join(b"\0" + bytes([c]) for c in encoded)
+    for bmp in dict.fromkeys((password.encode("utf-16-be", "surrogatepass"), bytewise)):
         key = _derive(name, bmp + b"\0\0", salt, iterations)
         if hmac.compare_digest(hmac.new(key, content, name).digest(), expected):
             return True

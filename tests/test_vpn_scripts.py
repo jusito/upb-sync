@@ -320,11 +320,11 @@ def test_script_style_vpn11():
 
 
 def test_secret_names_only_in_builtin_lines_vpn11():
-    """D434, D511: the two values reach only shell builtins (`[`, `printf`, `unset`); `tr` reads the certificate from
-    stdin and writes it without whitespace into a file; everything after that reads files."""
+    """D434, D511: the two values reach only shell builtins (`[`, `printf`, `unset`) and go into files before any child
+    process starts (VU-R3); everything after that, `tr` for the whitespace as well, reads files."""
     allowed = (re.compile(r'\s*\[ -n "\$\{VPN_CERTIFICATE:-\}" \] \|\| return 1'),
                re.compile(r"\s*printf '%s' \"\$\{VPN_CERTIFICATE_PASSWORD:-\}\" >\"\$PASSWORD_FILE\""),
-               re.compile(r"\s*printf '%s' \"\$VPN_CERTIFICATE\" \| tr -d '\[:space:\]' >\"\$ENCODED_FILE\""),
+               re.compile(r"\s*printf '%s' \"\$VPN_CERTIFICATE\" >\"\$VALUE_FILE\""),
                re.compile(r"\s*unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD"))
     for name in NAMES:
         for number, text in enumerate((SCRIPTS / name).read_text(encoding="utf-8").splitlines(), 1):
@@ -481,6 +481,74 @@ def test_no_value_in_arguments_environment_or_output_vpn6(box):
             assert not {"VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD"} & set(call["env"]), call["prog"]
             assert values_absent(json.dumps(call["env"])), call["prog"]
     assert values_absent(box.out.read_text())
+
+
+
+SPY = """#!/bin/sh
+# Records each call by name; a call whose environment still holds one of the two values also goes to the leak file.
+name=${0##*/}
+if [ -n "${VPN_CERTIFICATE+x}${VPN_CERTIFICATE_PASSWORD+x}" ]; then printf '%s\\n' "$name" >>__LEAKS__; fi
+printf '%s\\n' "$name" >>__CALLS__
+for folder in /usr/bin /bin; do
+    [ ! -x "$folder/$name" ] || exec "$folder/$name" "$@"
+done
+exit 127
+"""
+
+
+def _spy(box):
+    """Every program of /usr/bin and /bin, and the log helper, behind a wrapper that notes whether its environment still
+    holds VPN_CERTIFICATE or VPN_CERTIFICATE_PASSWORD (review round 1, VU-R3); the stubs stay first in the PATH."""
+    spy, calls, leaks = box.tmp / "spy", box.tmp / "spy-calls.txt", box.tmp / "spy-leaks.txt"
+    spy.mkdir()
+    wrapper = spy / ".wrapper"
+    wrapper.write_text(SPY.replace("__LEAKS__", str(leaks)).replace("__CALLS__", str(calls)))
+    wrapper.chmod(0o755)
+    for folder in (Path("/usr/bin"), Path("/bin")):
+        for program in folder.iterdir():
+            if not (spy / program.name).exists() and not (box.bin / program.name).exists():
+                (spy / program.name).symlink_to(wrapper)
+    logger = spy / "log_vpn_event.sh"
+    logger.write_text(SPY.replace("__LEAKS__", str(leaks)).replace("__CALLS__", str(calls)).replace(
+        'for folder in /usr/bin /bin; do\n    [ ! -x "$folder/$name" ] || exec "$folder/$name" "$@"\ndone\nexit 127',
+        f'exec {box.bin / "log_vpn_event.sh"} "$@"'))
+    logger.chmod(0o755)
+    _copy("start_vpn.sh", box.bin / "start_vpn.sh",
+          {"RUN_DIR": box.run_dir, "CONFIG": box.config, "HOOK": box.bin / "report_vpn_state.sh", "LOG": logger,
+           "CHECK_INTERVAL": "1"})
+    box.environment = lambda certificate=CERTIFICATE, secret=IMPORT_SECRET: {
+        **Box.environment(box, certificate, secret), "PATH": f"{box.bin}:{spy}:/usr/bin:/bin"}
+    return calls, leaks
+
+
+INVALID = ("--first-pause", "1", "--max-pause", "4", "--give-up-after", "100", "-x.test")
+
+
+@pytest.mark.parametrize("certificate, secret, args, end", [
+    ("modern.p12", IMPORT_SECRET, (), line("WARN", "vpn_round_failed pause=1")),
+    ("plain.pem", "", (), line("WARN", "vpn_round_failed pause=1")),
+    ("modern.p12", "other-synthetic", (), line("ERROR", "vpn_halted reason=certificate_password_wrong")),
+    ("modern.p12", IMPORT_SECRET, INVALID, None),
+], ids=["p12", "pem", "halt", "invalid-call"])
+def test_no_child_process_inherits_the_values_vu_r3(box, certificate, secret, args, end):
+    """D434: the values reach only builtins; every program started before and after `unset` (log helper, `tr`, `od`,
+    `base64`, `date`, `sleep`, openssl, openvpn) runs without them in its environment."""
+    calls, leaks = _spy(box)
+    box.write_state(openvpn=[{"connect_after": 0.2, "stay": 0.5}, {"exit": 1}])
+    box.start(*args, certificate=b64(certificate), secret=secret)
+    if end is None:
+        assert box.process.wait(timeout=10) == 4
+        assert list(box.run_dir.iterdir()) == []  # an invalid call leaves no value in the run folder
+    else:
+        assert box.wait_line(end)
+        assert box.stop() == 143
+    called = set(calls.read_text().split())
+    assert "log_vpn_event.sh" in called and "date" in called
+    assert args or {"tr", "od", "base64"} <= called
+    assert not leaks.exists(), leaks.read_text()
+    for call in box.calls():
+        if "argv" in call:
+            assert not {"VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD"} & set(call["env"]), call["prog"]
 
 
 # VPN7: routes (D431, D435 (1), D440).
