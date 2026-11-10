@@ -80,12 +80,16 @@ Quellinhaltshash) und spec §5.2 und braucht eine Entscheidung.
   statt 0). Grün schon vorher als Wächter: `test_open_job_with_changed_validator_is_fetched_again[size|last_modified]`,
   `test_open_job_without_validator_is_fetched_again`. YouTube `services/sync/tests/media/test_youtube.py::test_open_job_with_same_itag_clen_lmt_sends_no_y3`:
   vor dem Fix 1 failed (gleiches `lmt`, andere Signatur), 1 passed (anderes `lmt` lädt). Nach dem Fix alle grün.
-- Abnahme (Worktree-venv, `uv sync --offline --all-packages`): volle Suite `pytest -q` 5880 passed, 1 failed in
-  `tests/test_vpn_scripts.py::test_hup_after_a_credential_halt_checks_again_vpn8`, einem Shellskript-Test ohne Bezug
-  zum Diff, gelaufen parallel zu einem zweiten Testlauf. Danach `tests/test_vpn_scripts.py` allein 5 × 108 passed
-  (Zeitabhängigkeit unter Last). Nach der letzten Umbenennung eines Testnamens `tests/media`,
-  `services/sync/tests/media`, `tests/test_locations.py`: 449 passed. `rename_to_english.py check` und
-  `check-contracts` je 0 Befunde, `generate_locations.py --check` 0 (zwei neue Orte eingetragen),
-  `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt (Compose und Images unverändert).
+- Abnahme (Worktree-venv, `uv sync --offline --all-packages`, `.venv/bin` auf PATH), Stand `3ca15ef`:
+  - Erster Gesamtlauf `pytest -q`, parallel zu einem zweiten Testlauf: 5880 passed, 1 failed
+    (`tests/test_vpn_scripts.py::test_hup_after_a_credential_halt_checks_again_vpn8`, Shellskript-Test ohne Bezug
+    zum Diff; die Datei allein danach 5 × 108 passed).
+  - Wiederholung ohne Parallellast in Teilen (je Lauf unter 10 min): `packages/core/tests` 3152,
+    `services/calendar-sync/tests` 391, `services/encode-videos/tests` 135, `services/util/tests` 44,
+    `services/sync/tests` 1410, `tests` ohne Syncthing/VPN 586, `tests/test_syncthing_scripts.py` 55,
+    `tests/test_vpn_scripts.py` 108: zusammen 5881 passed, 0 failed.
+  - `rename_to_english.py check` und `check-contracts` je 0 Befunde, `generate_locations.py --check` 0 (zwei neue
+    Orte eingetragen), `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt (Compose und Images
+    unverändert).
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: keine neuen; D530 provisorisch (Annahme des Root, Ausformung des Umsetzers).
