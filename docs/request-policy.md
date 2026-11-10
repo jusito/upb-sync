@@ -57,6 +57,13 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
 8. **Cookies** gehen nur an den Host, der sie gesetzt hat. An Y-Hosts gehen
    keine Cookies und kein `Authorization`-Header. An den DAV-Host gehen keine Cookies; `Set-Cookie` wird
    verworfen. `Authorization: Basic` geht nur in K1–K5 und nur an den Ursprung aus `DAV_SERVER`.
+   **Header (Nachtrag 2026-11-10, D520):** An andere als Y- und DAV-Hosts gehen nur `Host`, `Accept`,
+   `Accept-Encoding`, `Connection`, `User-Agent`, `Content-Length`, `Content-Type`, `Cookie` und, wo die Regel es
+   erlaubt, `Range`. An die PAUL-Hosts (§2.3, §2.4) zusätzlich `Accept-Language` und `Referer`, `Referer` nur genau
+   `https://paul.uni-paderborn.de/` oder `https://paul-dsf.uni-paderborn.de/` (Ursprung wie unter PAULs
+   `Referrer-Policy: strict-origin`, nie Pfad oder Sitzungsnummer). Der Sync sendet an beide PAUL-Hosts
+   `User-Agent`, `Accept` und `Accept-Language` wie der beobachtete Browser, an `paul.uni-paderborn.de` dazu
+   `Referer`: bei C1 der Ursprung von `paul-dsf`, sonst der von PAUL. Header ändern nichts dauerhaft.
 9. **Unterprozesse:** `ffmpeg` ohne Netzwerk. `yt-dlp` nur für Y1–Y3; jeder
    seiner Requests wird vor dem Senden gegen diese Datei geprüft. Andere
    Unterprozesse mit Netzwerkzugriff gibt es nicht. Der Kalenderdienst startet keine Unterprozesse.

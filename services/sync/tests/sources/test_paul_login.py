@@ -235,3 +235,23 @@ def test_c2_names_the_failed_session_id_check_paul_c2(d_environment,paul_mock,te
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
     assert e.value.error==ErrorCode.PAUL_LOGIN_CHAIN and e.value.comparison==comparison
     assert rules(testserver)==['A1','A2','A3','A4','C1','C2']
+
+
+# Plan paul-session (D520): fresh browser login (redacted HAR paul_fresh_login_2026-11-10, fixture browser_headers.json).
+# The browser sends no `cnsc` on C1 either; it differs from the sync in its navigation headers. Every PAUL request
+# carries User-Agent, Accept and Accept-Language as observed; requests to paul.uni-paderborn.de carry the Referer
+# as an origin only, as under PAUL's Referrer-Policy strict-origin (C1 from paul-dsf, every later one from PAUL).
+def test_paul_requests_carry_the_browser_headers_paul_session(d_environment,paul_mock,testserver):
+    import json
+    from helpers.paul_mock import F
+    browser=json.loads((F/'browser_headers.json').read_text(encoding='utf-8'))
+    paul_mock.c1_observed=True
+    assert log_in(d_environment)==paul_mock.session
+    steps=rules(testserver)
+    assert steps==['A1','A2','A3','A4','C1','C2','C2']
+    for step,a in zip(['A1','A2','A3','A4','C1','C2','MLSSTART'],testserver.requests):
+        head={k.lower():v for k,v in a.header.items()}
+        for name in ('User-Agent','Accept','Accept-Language'):
+            assert head.get(name.lower())==browser['A1'][name],(step,name)
+        expected=browser[step]['Referer'] if step in browser and step!='A1' else None
+        assert head.get('referer')==expected,step
