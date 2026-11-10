@@ -4,6 +4,34 @@
 name: upb-sync
 
 services:
+  # One-shot: legt logs/vpn/ als Dienstnutzer an, für die Gruppe SYNC_GID schreibbar (D510); bestmöglich, Exit 0.
+  vpn-init:
+    build:
+      context: .
+      dockerfile: services/vpn/Dockerfile
+      target: runtime
+    image: upb-sync-vpn:local
+    pull_policy: build
+    init: true
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    user: "${SYNC_UID:-1000}:${SYNC_GID:-1000}"
+    entrypoint: [prepare_vpn_logs.sh]
+    depends_on:
+      validate-env:
+        condition: service_completed_successfully
+      initialize-storage:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
+
   # Hält die OpenVPN-Verbindung; Hostrouten nur für die IPv4-Adressen von ViMP (D431). Root im Container, aber nur
   # NET_ADMIN und das tun-Gerät; ohne /dev/net/tun auf dem Host scheitert der Start mit einer Docker-Meldung (D433).
   vpn:
@@ -30,6 +58,8 @@ services:
     depends_on:
       validate-env:
         condition: service_completed_successfully
+      vpn-init:
+        condition: service_completed_successfully
     # Nur diese zwei Werte, einzeln (D114, D434); keine IMT-Zugangsdaten.
     environment:
       VPN_CERTIFICATE: "${VPN_CERTIFICATE:-}"
@@ -37,6 +67,13 @@ services:
     # Zertifikat, Passwort, Marker und lost-at nur im Speicher, nur für root (D434).
     tmpfs:
       - /run/vpn:mode=0700
+    # Eigene Zeilen auch nach logs/vpn/ (D510); root ohne DAC_OVERRIDE schreibt dort nur über die Gruppe SYNC_GID.
+    group_add:
+      - "${SYNC_GID:-1000}"
+    volumes:
+      - type: volume
+        source: logs
+        target: /srv/upb-sync/logs
 
   # Nur der Sync teilt den Netz-Namespace von vpn (D431); er startet auch ohne stehenden Tunnel und geht dann direkt
   # (D440). Nach einem Neustart von vpn startet Compose ihn mit neu (restart: true).

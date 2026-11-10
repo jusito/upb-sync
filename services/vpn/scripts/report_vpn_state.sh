@@ -1,14 +1,16 @@
 #!/bin/sh
-# UPB Sync: OpenVPN-Hook des Dienstes vpn (plan vpn §5.2 Schritt 3; D435, D436). `up` (--route-up) setzt die Marker
+# UPB Sync: OpenVPN-Hook des Dienstes vpn (plan vpn §5.2 Schritt 3; D435, D436, D510). `up` (--route-up) setzt die Marker
 # connected und connected-once und nennt die Zahl der Hostrouten; `down` (--route-pre-down, auch vor einem Neustart
 # nach ping-restart, Probe P8) entfernt connected und schreibt die Zeit des Verlusts nach lost-at. OpenVPN hängt an
 # `down` weitere Argumente an (Gerät, MTU, Adressen); sie bleiben unbenutzt.
 set -eu
 
 RUN_DIR=/run/vpn
+LOG=/usr/local/bin/log_vpn_event.sh
 
+# Eigene Zeile auf stderr und nach logs/vpn/ (log_vpn_event.sh).
 say() {
-    printf '[upb-sync-vpn][%s] %s\n' "$1" "$2" >&2
+    "$LOG" "$1" "$2" || true
 }
 
 umask 077

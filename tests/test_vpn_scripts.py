@@ -1,9 +1,11 @@
-"""VPN6–VPN11 (plan vpn §4, §5, §10; D431, D434–D437): the two scripts and the configuration of the service vpn.
+"""VPN6–VPN11 (plan vpn §4, §5, §10; D431, D434–D437) and plan vpn-usability (D510–D512): the scripts and the
+configuration of the service vpn.
 
-The tests run copies of the scripts in which only the fixed lines at the top (paths, check interval) point to
-temporary folders and a 1-second check (plan §10). Stubs `openvpn`, `openssl`, `getent` and `ip` in the PATH log
-every call with its arguments and environment; `base64`, `date` and `sleep` are the real programs. The `openvpn` stub
-plays scenarios: exit at once, connect after a while and run the hooks as OpenVPN does (`route-up` without, and
+The tests run copies of the scripts in which only the fixed lines at the top (paths, check interval, log limits) point
+to temporary folders and a 1-second check (plan §10). Stubs `openvpn`, `getent` and `ip` in the PATH log every call
+with its arguments and environment; the stub `openssl` logs its call and then runs the real `openssl` on synthetic
+files of `helpers.vpn_certificates`. `base64`, `date`, `sleep` and the other tools are the real programs. The
+`openvpn` stub plays scenarios: exit at once, connect after a while and run the hooks as OpenVPN does (`route-up` without, and
 `route-pre-down` with the appended arguments of probe P8), stay connected, lose the connection, or run until TERM.
 """
 
@@ -12,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -26,21 +29,45 @@ from helpers.paths import ROOT
 SERVICE = ROOT / "services" / "vpn"
 SCRIPTS = SERVICE / "scripts"
 CONFIG = SERVICE / "config" / "upb-vpn.ovpn"
-NAMES = ("start_vpn.sh", "report_vpn_state.sh")
+NAMES = ("start_vpn.sh", "report_vpn_state.sh", "log_vpn_event.sh", "prepare_vpn_logs.sh")
+LOG = "/usr/local/bin/log_vpn_event.sh"
 FIXED = {"start_vpn.sh": {"RUN_DIR": "/run/vpn", "CONFIG": "/etc/openvpn/upb-vpn.ovpn",
-                          "HOOK": "/usr/local/bin/report_vpn_state.sh", "CHECK_INTERVAL": "10"},
-         "report_vpn_state.sh": {"RUN_DIR": "/run/vpn"}}
-# Synthetic values only: a DER-like byte string (first byte 0x30) and an import password.
-CERTIFICATE_BYTES = bytes([0x30, 0x82, 0x0A, 0x01]) + bytes((n * 13 + 5) % 256 for n in range(2600))
-CERTIFICATE = base64.b64encode(CERTIFICATE_BYTES).decode()
+                          "HOOK": "/usr/local/bin/report_vpn_state.sh", "LOG": LOG, "CHECK_INTERVAL": "10"},
+         "report_vpn_state.sh": {"RUN_DIR": "/run/vpn", "LOG": LOG},
+         "log_vpn_event.sh": {"LOG_DIR": "/srv/upb-sync/logs/vpn", "RUN_DIR": "/run/vpn", "LIMIT": "4194304",
+                              "KEEP_DAYS": "14"},
+         "prepare_vpn_logs.sh": {"LOG_DIR": "/srv/upb-sync/logs/vpn"}}
+# Synthetic values only: the test PKI of helpers.vpn_certificates with this import password.
 IMPORT_SECRET = "synthetic-vpn-pass $x 'y\" z"
+OPENSSL = shutil.which("openssl")
 PREFIX = "[upb-sync-vpn]"
+STAMP = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+
+
+def _pki():
+    from helpers import vpn_certificates
+    folder = Path(__import__("tempfile").mkdtemp(prefix="upb-vpn-pki-"))
+    try:
+        return vpn_certificates.make(folder, IMPORT_SECRET) if OPENSSL else {}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+PKI = _pki()
+CERTIFICATE_BYTES = PKI.get("modern.p12", b"")
+CERTIFICATE = base64.b64encode(CERTIFICATE_BYTES).decode()
+pytestmark = pytest.mark.skipif(not OPENSSL, reason="openssl not available")
+
+
+def b64(name):
+    return base64.b64encode(PKI[name]).decode()
 
 STUB = r'''
 import json, os, shlex, signal, subprocess, sys, time
 NAME = __NAME__
 STATE = __STATE__
 LOG = __LOG__
+REAL_OPENSSL = __OPENSSL__
 
 
 def log(entry):
@@ -84,18 +111,11 @@ if NAME == "ip":
     sys.exit(0)
 
 if NAME == "openssl":
-    if argv[:1] == ["x509"]:
-        entry["stdin"] = sys.stdin.read()
-        log(entry)
-        sys.exit(current.get("x509", 0))
     if "-passin" in argv:
         source = argv[argv.index("-passin") + 1]
         entry["passin_bytes"] = open(source.removeprefix("file:"), "rb").read().decode() if source.startswith("file:") else None
     log(entry)
-    code = current.get("pkcs12", 0)
-    if code == 0 and "-out" not in argv:
-        print("-----BEGIN CERTIFICATE-----\nc3ludGhldGlj\n-----END CERTIFICATE-----")
-    sys.exit(code)
+    os.execv(REAL_OPENSSL, ["openssl", *argv])
 
 # openvpn
 scenarios = current.get("openvpn", [{"exit": 1}])
@@ -169,24 +189,44 @@ class Box:
         self.state_file = tmp_path / "state.json"
         self.log = tmp_path / "calls.jsonl"
         self.out = tmp_path / "stderr.txt"
+        self.logs = tmp_path / "logs" / "vpn"
         self.bin.mkdir()
         self.run_dir.mkdir(mode=0o700)
+        self.logs.mkdir(parents=True)
         self.config = tmp_path / "upb-vpn.ovpn"
         self.config.write_text("client\n")
+        logger = self.bin / "log_vpn_event.sh"
         _copy("start_vpn.sh", self.bin / "start_vpn.sh",
               {"RUN_DIR": self.run_dir, "CONFIG": self.config, "HOOK": self.bin / "report_vpn_state.sh",
-               "CHECK_INTERVAL": "1"})
-        _copy("report_vpn_state.sh", self.bin / "report_vpn_state.sh", {"RUN_DIR": self.run_dir})
+               "LOG": logger, "CHECK_INTERVAL": "1"})
+        _copy("report_vpn_state.sh", self.bin / "report_vpn_state.sh", {"RUN_DIR": self.run_dir, "LOG": logger})
+        self.logger(LIMIT="4194304")
+        _copy("prepare_vpn_logs.sh", self.bin / "prepare_vpn_logs.sh", {"LOG_DIR": self.logs})
         for name in ("openvpn", "openssl", "getent", "ip"):
             stub = STUB.replace("__NAME__", repr(name)).replace("__STATE__", repr(str(self.state_file))).replace(
-                "__LOG__", repr(str(self.log)))
+                "__LOG__", repr(str(self.log))).replace("__OPENSSL__", repr(OPENSSL))
             (self.bin / name).write_text(f"#!{sys.executable} -IS\n{stub}", encoding="utf-8")
             (self.bin / name).chmod(0o755)
         self.write_state()
         self.process = None
 
+    def logger(self, **values):
+        _copy("log_vpn_event.sh", self.bin / "log_vpn_event.sh",
+              {"LOG_DIR": self.logs, "RUN_DIR": self.run_dir, "LIMIT": "4194304", "KEEP_DAYS": "14", **values})
+
     def write_state(self, **values):
         self.state_file.write_text(json.dumps(values))
+
+    def log_files(self):
+        return sorted(path.name for path in self.logs.iterdir())
+
+    def file_lines(self):
+        """The own lines of the log file of today (UTC) without their time stamp."""
+        path = self.logs / f"console-{time.strftime('%Y-%m-%d', time.gmtime())}.log"
+        lines = path.read_text().splitlines() if path.exists() else []
+        own = STAMP + r" \[upb-sync-vpn\]\[(INFO|WARN|ERROR)\] [a-z0-9_= ]+"
+        assert all(re.fullmatch(own, entry) for entry in lines), lines
+        return [entry.split(" ", 1)[1] for entry in lines]
 
     def environment(self, certificate=CERTIFICATE, secret=IMPORT_SECRET):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin"}
@@ -257,7 +297,8 @@ def line(level, event):
 
 
 def values_absent(text):
-    return IMPORT_SECRET not in text and CERTIFICATE[:12] not in text and CERTIFICATE[-12:] not in text
+    return IMPORT_SECRET not in text and CERTIFICATE[:12] not in text and CERTIFICATE[-12:] not in text \
+        and "PRIVATE KEY" not in text and "BEGIN CERTIFICATE" not in text
 
 
 # VPN11: script style.
@@ -265,7 +306,7 @@ def values_absent(text):
 def test_script_style_vpn11():
     modes = subprocess.run(["git", "ls-files", "-s", "services/vpn/scripts"], cwd=ROOT, check=True,
                            capture_output=True, text=True).stdout.splitlines()
-    assert sorted(entry.split()[3].rsplit("/", 1)[1] for entry in modes) == sorted(NAMES)
+    assert sorted(entry.split()[3].rsplit("/", 1)[1] for entry in modes) == sorted(NAMES)  # also log and prepare
     assert all(entry.split()[0] == "100755" for entry in modes)
     for name in NAMES:
         path = SCRIPTS / name
@@ -279,17 +320,18 @@ def test_script_style_vpn11():
 
 
 def test_secret_names_only_in_builtin_lines_vpn11():
-    """D434: the two values reach only shell builtins (`[`, `printf`, `unset`); `base64` reads them from stdin."""
-    allowed = (re.compile(r'\s*\[ -n "\$\{VPN_CERTIFICATE(_PASSWORD)?:-\}" \]( && \[ -n "\$\{VPN_CERTIFICATE_PASSWORD:-\}" \])?'
-                          r' \|\| return 1'),
-               re.compile(r"\s*printf '%s' \"\$VPN_CERTIFICATE_PASSWORD\" >\"\$PASSWORD_FILE\""),
-               re.compile(r"\s*printf '%s' \"\$VPN_CERTIFICATE\" \| base64 -d >\"\$CERTIFICATE_FILE\""),
+    """D434, D511: the two values reach only shell builtins (`[`, `printf`, `unset`); `tr` reads the certificate from
+    stdin and writes it without whitespace into a file; everything after that reads files."""
+    allowed = (re.compile(r'\s*\[ -n "\$\{VPN_CERTIFICATE:-\}" \] \|\| return 1'),
+               re.compile(r"\s*printf '%s' \"\$\{VPN_CERTIFICATE_PASSWORD:-\}\" >\"\$PASSWORD_FILE\""),
+               re.compile(r"\s*printf '%s' \"\$VPN_CERTIFICATE\" \| tr -d '\[:space:\]' >\"\$ENCODED_FILE\""),
                re.compile(r"\s*unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD"))
     for name in NAMES:
         for number, text in enumerate((SCRIPTS / name).read_text(encoding="utf-8").splitlines(), 1):
             if "VPN_CERTIFICATE" in text and not text.lstrip().startswith("#"):
                 assert any(p.fullmatch(text) for p in allowed), (name, number, text)
-    assert "VPN_CERTIFICATE" not in (SCRIPTS / "report_vpn_state.sh").read_text(encoding="utf-8")
+    for name in NAMES[1:]:
+        assert "VPN_CERTIFICATE" not in (SCRIPTS / name).read_text(encoding="utf-8"), name
 
 
 def test_fixed_lines_are_the_production_values_vpn11():
@@ -299,10 +341,10 @@ def test_fixed_lines_are_the_production_values_vpn11():
             assert re.findall(rf"^{key}=(.*)$", text, re.M) == [value], (name, key)
 
 
-# VPN6: credentials and the check without network (D434, D435 (5)).
+# VPN6: credentials and the check without network (D434, D435 (5)); input forms and reasons (D511, D512).
 
-@pytest.mark.parametrize("certificate, secret", [("", ""), (None, None), (CERTIFICATE, ""), ("", IMPORT_SECRET)])
-def test_missing_values_halt_without_openvpn_vpn6(box, certificate, secret):
+@pytest.mark.parametrize("certificate, secret", [("", ""), (None, None), ("", IMPORT_SECRET), (None, IMPORT_SECRET)])
+def test_missing_certificate_halts_without_openvpn_vpn6(box, certificate, secret):
     box.start(certificate=certificate, secret=secret)
     assert box.wait_line(line("ERROR", "vpn_halted reason=credentials_missing"))
     time.sleep(1.5)
@@ -311,14 +353,90 @@ def test_missing_values_halt_without_openvpn_vpn6(box, certificate, secret):
     assert box.stop() == 143
 
 
-@pytest.mark.parametrize("state, reason", [({"pkcs12": 1}, "certificate_invalid"), ({"x509": 1}, "certificate_expired")])
-def test_unusable_certificate_halts_without_openvpn_vpn6(box, state, reason):
-    box.write_state(**state)
-    box.start()
+def _halts(box, reason, certificate, secret=IMPORT_SECRET):
+    box.start(certificate=certificate, secret=secret)
     assert box.wait_line(line("ERROR", f"vpn_halted reason={reason}"))
     time.sleep(1.5)
     assert box.own() == [line("INFO", "vpn_starting"), line("ERROR", f"vpn_halted reason={reason}")]
     assert box.calls("openvpn") == [] and box.calls("getent") == []
+    assert box.file_lines() == box.own()  # D510: the same lines in logs/vpn/
+    assert values_absent(box.out.read_text())
+    assert sorted(p.name for p in box.run_dir.iterdir()) in ([], ["certificate-password"], ["certificate-password",
+                                                                                          "certificate.p12"])
+    assert box.stop() == 143
+
+
+@pytest.mark.parametrize("certificate, secret, reason", [
+    ("modern.p12", "", "credentials_missing"),
+    ("encrypted.pem", "", "credentials_missing"),
+    ("traditional.pem", "", "credentials_missing"),
+    ("modern.p12", "synthetic-vpn-pass $x 'y\" ", "certificate_password_wrong"),  # a `$` swallowed by Compose
+    ("legacy.p12", "other-synthetic", "certificate_password_wrong"),
+    ("encrypted.pem", "other-synthetic", "certificate_password_wrong"),
+    ("traditional.pem", "other-synthetic", "certificate_password_wrong"),
+    ("certonly.p12", IMPORT_SECRET, "certificate_key_missing"),
+    ("certonly.pem", IMPORT_SECRET, "certificate_key_missing"),
+    ("mismatch.pem", IMPORT_SECRET, "certificate_key_missing"),
+    ("keyonly.pem", IMPORT_SECRET, "certificate_format_unknown"),
+    ("client.der", IMPORT_SECRET, "certificate_format_unknown"),
+    ("garbage", IMPORT_SECRET, "certificate_format_unknown"),
+    ("expired.p12", IMPORT_SECRET, "certificate_expired"),
+    ("expired.pem", IMPORT_SECRET, "certificate_expired"),
+])
+def test_unusable_certificate_halts_with_its_reason_d512(box, certificate, secret, reason):
+    _halts(box, reason, b64(certificate), secret)
+
+
+@pytest.mark.parametrize("value", ["synthetic-not-base64!", "-----BEGIN CERTIFICATE-----", "MIIB*AAA", "ü"])
+def test_not_base64_halts_d512(box, value):
+    _halts(box, "certificate_not_base64", value)
+
+
+@pytest.mark.parametrize("cut", [76, 1000, 8])
+def test_cut_off_value_halts_d512(box, cut):
+    """Unquoted in the .env, Compose keeps only the first line of a wrapped value (GNU base64: 76 characters)."""
+    _halts(box, "certificate_truncated", CERTIFICATE[:cut])
+
+
+def _wrapped(value, width, end="\n"):
+    return end.join(value[i:i + width] for i in range(0, len(value), width)) + end
+
+
+@pytest.mark.parametrize("certificate, secret, form", [
+    ("modern.p12", IMPORT_SECRET, "one line"),
+    ("legacy.p12", IMPORT_SECRET, "one line"),
+    ("modern.p12", IMPORT_SECRET, "GNU base64"),
+    ("legacy.p12", IMPORT_SECRET, "openssl base64"),
+    ("modern.p12", IMPORT_SECRET, "CRLF and spaces"),
+    ("plain.pem", "", "one line"),
+    ("plain.pem", IMPORT_SECRET, "GNU base64"),
+    ("encrypted.pem", IMPORT_SECRET, "one line"),
+    ("traditional.pem", IMPORT_SECRET, "openssl base64"),
+])
+def test_every_input_form_connects_d511(box, certificate, secret, form):
+    value = b64(certificate)
+    value = {"one line": value, "GNU base64": _wrapped(value, 76), "openssl base64": _wrapped(value, 64),
+             "CRLF and spaces": "  " + _wrapped(value, 60, " \r\n")}[form]
+    box.write_state(openvpn=[{"connect_after": 0.2}])
+    box.start(certificate=value, secret=secret)
+    assert box.wait_line(line("INFO", "vpn_connected routes=1"))
+    (run,) = box.openvpn_runs()
+    assert run["pkcs12_sha256"] == hashlib.sha256((box.run_dir / "certificate.p12").read_bytes()).hexdigest()
+    assert sorted(p.name for p in box.run_dir.iterdir()) == [
+        "certificate-password", "certificate.p12", "connected", "connected-once"]
+    # The .p12 for OpenVPN opens with the password file it gets and holds the client certificate and its key.
+    opened = subprocess.run([OPENSSL, "pkcs12", "-legacy", "-in", str(box.run_dir / "certificate.p12"), "-passin",
+                             f"file:{box.run_dir / 'certificate-password'}", "-nokeys", "-clcerts"],
+                            capture_output=True, text=True)
+    assert opened.returncode == 0
+    subject = subprocess.run([OPENSSL, "x509", "-noout", "-subject"], input=opened.stdout, capture_output=True,
+                             text=True).stdout
+    assert "synthetic-client" in subject
+    if certificate.endswith(".pem"):
+        assert re.fullmatch(r"[0-9a-f]{64}\n?", run["askpass_bytes"])  # a fresh password, not the import password
+    else:
+        assert run["askpass_bytes"] == secret and (box.run_dir / "certificate.p12").read_bytes() == PKI[certificate]
+    assert values_absent(box.out.read_text()) and values_absent("\n".join(box.file_lines()))
     assert box.stop() == 143
 
 
@@ -343,8 +461,9 @@ def test_check_reads_the_password_only_from_the_file_vpn6(box):
     assert pkcs12 and all(c["passin_bytes"] == IMPORT_SECRET for c in pkcs12)
     for call in pkcs12:
         assert call["argv"][call["argv"].index("-passin") + 1] == f"file:{box.run_dir}/certificate-password"
-        assert call["argv"][call["argv"].index("-in") + 1] == f"{box.run_dir}/certificate.p12"
-        assert "-legacy" in call["argv"] and "-nokeys" in call["argv"]  # P9: legacy .p12 as well
+        assert call["argv"][call["argv"].index("-in") + 1] in (f"{box.run_dir}/certificate.p12",
+                                                              f"{box.run_dir}/certificate.input")
+        assert "-legacy" in call["argv"]  # P9: legacy .p12 as well
     assert any(c["argv"][:1] == ["x509"] and "-checkend" in c["argv"] for c in box.calls("openssl"))
     assert box.stop() == 143
 
@@ -513,14 +632,25 @@ def test_hup_ends_a_halt_and_restarts_the_deadline_vpn8(box):
 
 
 def test_hup_after_a_credential_halt_checks_again_vpn8(box):
-    box.write_state(pkcs12=1)
-    box.start()
-    assert box.wait_line(line("ERROR", "vpn_halted reason=certificate_invalid"))
-    box.write_state(openvpn=[{"connect_after": 0.1}])
+    """The values do not change without a new container: after HUP the same reason halts again, without OpenVPN."""
+    box.start(secret="other-synthetic")
+    assert box.wait_line(line("ERROR", "vpn_halted reason=certificate_password_wrong"))
     box.send(signal.SIGHUP)
-    assert box.wait_line(line("INFO", "vpn_connected routes=1"), timeout=10)
-    assert box.own()[:4] == [line("INFO", "vpn_starting"), line("ERROR", "vpn_halted reason=certificate_invalid"),
-                             line("INFO", "vpn_retry_requested"), line("INFO", "vpn_connected routes=1")]
+    assert box.wait_line(line("ERROR", "vpn_halted reason=certificate_password_wrong"), count=2, timeout=10)
+    assert box.own() == [line("INFO", "vpn_starting"), line("ERROR", "vpn_halted reason=certificate_password_wrong"),
+                         line("INFO", "vpn_retry_requested"),
+                         line("ERROR", "vpn_halted reason=certificate_password_wrong")]
+    assert box.openvpn_runs() == []
+    assert box.stop() == 143
+
+
+def test_certificate_expiring_in_operation_halts_before_the_next_round_vpn8(box):
+    """D491 (4): the check before every round; here the clock is the check itself (x509 -checkend of the .p12)."""
+    box.write_state(openvpn=[{"connect_after": 0.1, "stay": 0.3}, {"exit": 1}])
+    box.start()
+    assert box.wait_line(line("WARN", "vpn_round_failed pause=1"))
+    checks = [c for c in box.calls("openssl") if c["argv"][:1] == ["x509"] and "-checkend" in c["argv"]]
+    assert len(checks) >= 2
     assert box.stop() == 143
 
 
@@ -651,3 +781,137 @@ def test_configuration_has_one_remote_and_no_forbidden_option_vpn10():
                    "script-security", "management", "log", "status"):
         assert option not in active, option
     assert active.count("verb") == 1 and re.findall(r"^verb .*$", text, re.M) == ["verb 1"]
+
+
+# VPN12 (plan vpn-usability; D510): the own lines also in logs/vpn/console-<date>.log; OpenVPN's lines stay out.
+
+def _log(box, *args):
+    return subprocess.run([str(box.bin / "log_vpn_event.sh"), *args], env={"PATH": "/usr/bin:/bin"},
+                          capture_output=True, text=True, timeout=10)
+
+
+def _today(offset_days=0):
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + offset_days * 86400))
+
+
+def test_log_line_on_stderr_and_in_the_file_of_the_day_d510(box):
+    before = time.time()
+    result = _log(box, "INFO", "vpn_connected routes=2")
+    assert result.returncode == 0 and result.stdout == ""
+    assert result.stderr == line("INFO", "vpn_connected routes=2") + "\n"
+    path = box.logs / f"console-{_today()}.log"
+    (entry,) = path.read_text().splitlines()
+    assert re.fullmatch(STAMP + r" \[upb-sync-vpn\]\[INFO\] vpn_connected routes=2", entry)
+    assert abs(time.mktime(time.strptime(entry[:20], "%Y-%m-%dT%H:%M:%SZ")) - time.timezone - before) < 5
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640  # readable for the group SYNC_GID of the folder
+    assert _log(box, "ERROR", "vpn_halted reason=no_connection").returncode == 0
+    assert box.file_lines() == [line("INFO", "vpn_connected routes=2"),
+                                line("ERROR", "vpn_halted reason=no_connection")]
+
+
+@pytest.mark.parametrize("args", [(), ("INFO",), ("DEBUG", "vpn_starting"), ("info", "vpn_starting"),
+                                  ("INFO", "vpn_starting", "x"), ("INFO", ""), ("INFO", "Vpn_starting"),
+                                  ("INFO", "vpn_halted reason=/run/vpn"), ("INFO", "vpn  starting"),
+                                  ("INFO", " vpn_starting"), ("INFO", "vpn_starting "), ("INFO", "vpn\nstarting"),
+                                  ("INFO", "vpn_halted reason=" + CERTIFICATE[:40]), ("INFO", "secret=\"x\"")])
+def test_log_takes_only_fixed_words_d510(box, args):
+    result = _log(box, *args)
+    assert result.returncode == 4 and result.stderr == line("ERROR", "vpn_invalid_call") + "\n"
+    assert box.file_lines() == [line("ERROR", "vpn_invalid_call")]
+
+
+def test_log_without_its_folder_warns_once_and_goes_on_d510(box):
+    box.logs.rmdir()
+    for event in ("vpn_starting", "vpn_retry_requested"):
+        result = _log(box, "INFO", event)
+        assert result.returncode == 0
+    assert _log(box, "WARN", "vpn_disconnected").stderr == line("WARN", "vpn_disconnected") + "\n"
+    assert not box.logs.exists()
+    assert (box.run_dir / "log-unavailable").exists()
+
+
+def test_log_unavailable_line_comes_once_per_container_d510(box):
+    box.logs.rmdir()
+    outputs = [_log(box, "INFO", "vpn_starting").stderr, _log(box, "INFO", "vpn_retry_requested").stderr]
+    assert outputs == [line("INFO", "vpn_starting") + "\n" + line("WARN", "vpn_log_unavailable") + "\n",
+                       line("INFO", "vpn_retry_requested") + "\n"]
+
+
+def test_log_does_not_follow_a_symlink_d510(box):
+    target = box.tmp / "elsewhere.log"
+    target.write_text("")
+    (box.logs / f"console-{_today()}.log").symlink_to(target)
+    result = _log(box, "INFO", "vpn_starting")
+    assert result.returncode == 0 and line("WARN", "vpn_log_unavailable") in result.stderr
+    assert target.read_text() == ""
+
+
+def test_log_removes_files_older_than_14_days_on_the_first_line_of_a_day_d510(box):
+    names = [f"console-{_today(-15)}.log", f"console-{_today(-40)}.log", f"console-{_today(-14)}.log",
+             f"console-{_today(-1)}.log", "console-x.log", "other-2020-01-01.log"]
+    for name in names:
+        (box.logs / name).write_text("old\n")
+    assert _log(box, "INFO", "vpn_starting").returncode == 0
+    assert box.log_files() == sorted([f"console-{_today(-14)}.log", f"console-{_today(-1)}.log", "console-x.log",
+                                      "other-2020-01-01.log", f"console-{_today()}.log"])
+    (box.logs / f"console-{_today(-20)}.log").write_text("old\n")
+    assert _log(box, "INFO", "vpn_retry_requested").returncode == 0  # not the first line of the day: no rotation
+    assert f"console-{_today(-20)}.log" in box.log_files()
+
+
+def test_log_stops_at_the_limit_with_one_closing_line_d510(box):
+    box.logger(LIMIT="300")
+    for _ in range(12):
+        result = _log(box, "WARN", "vpn_round_failed pause=900")
+        assert result.returncode == 0 and result.stderr == line("WARN", "vpn_round_failed pause=900") + "\n"
+    path = box.logs / f"console-{_today()}.log"
+    assert path.stat().st_size <= 300
+    lines = box.file_lines()
+    assert lines[-1] == line("WARN", "vpn_log_truncated") and lines.count(line("WARN", "vpn_log_truncated")) == 1
+    assert set(lines[:-1]) == {line("WARN", "vpn_round_failed pause=900")} and len(lines) >= 3
+
+
+def test_service_lines_and_hook_lines_land_in_the_file_not_openvpn_output_d510(box):
+    box.write_state(openvpn=[{"connect_after": 0.2, "stay": 0.3}, {"exit": 1}])
+    box.start()
+    assert box.wait_line(line("WARN", "vpn_round_failed pause=1"))
+    assert box.stop() == 143
+    expected = [line("INFO", "vpn_starting"), line("INFO", "vpn_connected routes=1"), line("WARN", "vpn_disconnected"),
+                line("WARN", "vpn_round_failed pause=1")]
+    assert box.own()[:4] == expected and box.file_lines()[:4] == expected
+    assert box.file_lines() == box.own()
+    assert values_absent((box.logs / f"console-{_today()}.log").read_text())
+
+
+# vpn-init: prepare_vpn_logs.sh as the service user (D510).
+
+def _prepare(box):
+    return subprocess.run([str(box.bin / "prepare_vpn_logs.sh")], env={"PATH": "/usr/bin:/bin"}, capture_output=True,
+                          text=True, timeout=10)
+
+
+def test_prepare_creates_the_folder_group_writable_with_setgid_d510(box):
+    box.logs.rmdir()
+    for _ in range(2):  # again: unchanged, no line
+        result = _prepare(box)
+        assert result.returncode == 0 and result.stdout == result.stderr == ""
+        info = box.logs.stat()
+        assert stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o2770
+    box.logs.chmod(0o700)
+    assert _prepare(box).returncode == 0 and stat.S_IMODE(box.logs.stat().st_mode) == 0o2770
+
+
+@pytest.mark.parametrize("kind", ["file", "symlink", "parent missing"])
+def test_prepare_warns_and_exits_0_when_it_cannot_d510(box, kind):
+    box.logs.rmdir()
+    if kind == "file":
+        box.logs.write_text("")
+    elif kind == "symlink":
+        (box.tmp / "target").mkdir()
+        box.logs.symlink_to(box.tmp / "target")
+    else:
+        box.logs.parent.rmdir()
+    result = _prepare(box)
+    assert result.returncode == 0 and result.stderr == line("WARN", "vpn_log_unavailable") + "\n"
+    if kind == "symlink":
+        assert stat.S_IMODE((box.tmp / "target").stat().st_mode) != 0o2770

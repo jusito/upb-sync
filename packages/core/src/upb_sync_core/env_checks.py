@@ -8,8 +8,6 @@ Compose default (`DEFAULTS`, the one table for checks and service readers, plan 
 as empty.
 """
 
-import base64
-import binascii
 import ipaddress
 import re
 import unicodedata
@@ -17,13 +15,14 @@ from dataclasses import dataclass
 from typing import Callable, Mapping
 
 from upb_sync_core import schedule as cron
+from upb_sync_core import vpn_certificate as vpn_certificate_file
 from upb_sync_core.net.rules import DOMAIN_GOOGLEVIDEO, HOSTS_EXACT
 from upb_sync_core.secret.register import MIN_LENGTH
 
 Check = Callable[[Mapping[str, str]], "str | None"]
 
 DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
-# The optional VPN for ViMP (plan vpn §4, D434): both empty, or the .p12 as Base64 and its import password.
+# The optional VPN for ViMP (plan vpn §4, D434, D511): both empty, or the certificate file as Base64 and its password.
 VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
 # template.env, Compose and this table equal (plan operator-config §4, D173).
@@ -45,8 +44,6 @@ _DEVICE_ID = re.compile(r"[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}")
 _DEVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 _BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 MAX_DEVICES = 20
-_BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", re.ASCII)
-MAX_CERTIFICATE_BYTES = 65536
 
 
 def has_control(value: str) -> bool:
@@ -286,28 +283,45 @@ def _vpn_missing(env, name):
     """D434: both VPN values empty is valid (VPN not set up); one of them set needs the other."""
     if env.get(name, DEFAULTS[name]) or not any(env.get(n, DEFAULTS[n]) for n in VPN):
         return None
-    return "must be set when another VPN_* variable is set"
+    return "must be set when another VPN_* variable is set (credentials_missing)"
+
+
+# D512: the classes of the halt reasons of the service vpn; expiry and what needs decryption only the service checks.
+VPN_CERTIFICATE_RULES = {
+    "certificate_not_base64": "must be the Base64 of the certificate file (.p12, .pfx or .pem), 1 to 65536 bytes; "
+                              "spaces and line breaks are allowed (certificate_not_base64)",
+    "certificate_truncated": "is cut off, the file is shorter than its header says; a value with line breaks must "
+                             "stand in double quotes (certificate_truncated)",
+    "certificate_format_unknown": "must be a PKCS#12 file (.p12, .pfx) or a PEM file with certificate and private key "
+                                  "(certificate_format_unknown)",
+    "certificate_key_missing": "the PEM file has no private key (certificate_key_missing)",
+}
 
 
 def vpn_certificate(env):
-    """The .p12 as one line of standard Base64; decoded 1 to 65536 bytes, starting like a DER sequence (0x30)."""
+    """The Base64 of a PKCS#12 or PEM file (D511), whitespace allowed; a fixed class per fault (D512)."""
     value = env.get("VPN_CERTIFICATE", DEFAULTS["VPN_CERTIFICATE"])
     if not value:
         return _vpn_missing(env, "VPN_CERTIFICATE")
-    try:
-        raw = base64.b64decode(value, validate=True) if _BASE64.fullmatch(value) else b""
-    except binascii.Error:
-        raw = b""
-    if not 1 <= len(raw) <= MAX_CERTIFICATE_BYTES or raw[0] != 0x30:
-        return "must be the network certificate (.p12) as one line of standard Base64, 1 to 65536 bytes"
-    return None
+    reason = vpn_certificate_file.inspect(value).reason
+    return None if reason is None else VPN_CERTIFICATE_RULES[reason]
 
 
 def vpn_certificate_password(env):
+    """Needed for a .p12 and an encrypted PEM key, optional for an unencrypted one (D511); the MAC of a .p12 shows a
+    wrong password, the one of a PEM key only the service vpn (D512)."""
     value = env.get("VPN_CERTIFICATE_PASSWORD", DEFAULTS["VPN_CERTIFICATE_PASSWORD"])
+    certificate = env.get("VPN_CERTIFICATE", DEFAULTS["VPN_CERTIFICATE"])
+    found = vpn_certificate_file.inspect(certificate) if certificate else None
     if not value:
-        return _vpn_missing(env, "VPN_CERTIFICATE_PASSWORD")
-    return _secret_rule(value)
+        if found is None or (found.form == "pem" and not found.encrypted):
+            return None
+        return "must be set for a PKCS#12 file or an encrypted key (credentials_missing)"
+    rule = _secret_rule(value)
+    if rule is None and found is not None and found.form == "pkcs12" \
+            and vpn_certificate_file.password_opens(found.raw, value) is False:
+        return "does not open the PKCS#12 file; write every $ as $$ (certificate_password_wrong)"
+    return rule
 
 
 CHECKS: dict[str, Check] = {

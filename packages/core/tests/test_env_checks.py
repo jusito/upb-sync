@@ -389,19 +389,47 @@ def test_no_gui_password_variable_ds2():
     assert env_checks.DEFAULTS['SYNCTHING_DEVICES'] == ''
 
 
-# VPN1 (plan vpn §4, §10; D434): VPN_CERTIFICATE and VPN_CERTIFICATE_PASSWORD, both empty or both valid.
+# VPN1 (plan vpn §4, §10; D434) and plan vpn-usability (D511, D512): VPN_CERTIFICATE is the Base64 of a PKCS#12 or
+# PEM file, whitespace allowed; the checks name a fixed class like the halt reasons of the service vpn, never a value.
 
-CERTIFICATE_RULE = 'must be the network certificate (.p12) as one line of standard Base64, 1 to 65536 bytes'
-VPN_MISSING = 'must be set when another VPN_* variable is set'
+NOT_BASE64 = ('must be the Base64 of the certificate file (.p12, .pfx or .pem), 1 to 65536 bytes; spaces and line '
+              'breaks are allowed (certificate_not_base64)')
+TRUNCATED = ('is cut off, the file is shorter than its header says; a value with line breaks must stand in double '
+             'quotes (certificate_truncated)')
+FORMAT_UNKNOWN = ('must be a PKCS#12 file (.p12, .pfx) or a PEM file with certificate and private key '
+                  '(certificate_format_unknown)')
+KEY_MISSING = 'the PEM file has no private key (certificate_key_missing)'
+PASSWORD_WRONG = 'does not open the PKCS#12 file; write every $ as $$ (certificate_password_wrong)'
+VPN_MISSING = 'must be set when another VPN_* variable is set (credentials_missing)'
+PASSWORD_MISSING = 'must be set for a PKCS#12 file or an encrypted key (credentials_missing)'
 VPN = ['VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD']
+IMPORT_SECRET = 'synthetic-import $x "y" ü'
 
 
-def _certificate(size):
-    """Synthetic bytes of a DER sequence (first byte 0x30), as one line of standard Base64."""
-    return base64.b64encode(bytes([0x30]) + bytes((n * 7 + 3) % 256 for n in range(size - 1))).decode()
+def _pfx(size):
+    """Synthetic PKCS#12 shape without MAC: SEQUENCE { INTEGER 3, ContentInfo }, `size` bytes in total."""
+    body = bytes([0x02, 0x01, 0x03]) + bytes((n * 7 + 3) % 256 for n in range(max(size - 7, 0)))
+    head = bytes([0x30, 0x82]) + len(body).to_bytes(2, 'big') if len(body) > 127 else bytes([0x30, len(body)])
+    return head + body
 
 
-SET_VPN = {'VPN_CERTIFICATE': _certificate(2600), 'VPN_CERTIFICATE_PASSWORD': 'synthetic-import-pass'}
+def _b64(raw):
+    return base64.b64encode(raw).decode()
+
+
+SET_VPN = {'VPN_CERTIFICATE': _b64(_pfx(2600)), 'VPN_CERTIFICATE_PASSWORD': 'synthetic-import-pass'}
+
+
+@pytest.fixture(scope='module')
+def pki(tmp_path_factory):
+    from helpers import vpn_certificates
+    if not vpn_certificates.available():
+        pytest.skip('openssl not available')
+    return vpn_certificates.make(tmp_path_factory.mktemp('pki'), IMPORT_SECRET)
+
+
+def _with(raw, secret=IMPORT_SECRET):
+    return {**VALID, 'VPN_CERTIFICATE': _b64(raw), 'VPN_CERTIFICATE_PASSWORD': secret}
 
 
 @pytest.mark.parametrize('env', [{}, {'VPN_CERTIFICATE': '', 'VPN_CERTIFICATE_PASSWORD': ''}, {'VPN_CERTIFICATE': ''}])
@@ -411,35 +439,59 @@ def test_vpn_both_empty_is_valid_vpn1(env):
 
 
 @pytest.mark.parametrize('set_, missing', [
-    ({'VPN_CERTIFICATE': SET_VPN['VPN_CERTIFICATE']}, 'VPN_CERTIFICATE_PASSWORD'),
-    ({'VPN_CERTIFICATE_PASSWORD': SET_VPN['VPN_CERTIFICATE_PASSWORD']}, 'VPN_CERTIFICATE'),
+    ({'VPN_CERTIFICATE': SET_VPN['VPN_CERTIFICATE']}, ('VPN_CERTIFICATE_PASSWORD', PASSWORD_MISSING)),
+    ({'VPN_CERTIFICATE_PASSWORD': SET_VPN['VPN_CERTIFICATE_PASSWORD']}, ('VPN_CERTIFICATE', VPN_MISSING)),
 ])
 def test_vpn_only_one_set_names_the_missing_one_vpn1(set_, missing):
-    assert failures({**VALID, **set_}, VPN) == [(missing, VPN_MISSING)]
+    assert failures({**VALID, **set_}, VPN) == [missing]
 
 
-@pytest.mark.parametrize('size', [1, 2, 3, 4, 2600, 65535, 65536])
-def test_vpn_certificate_valid_vpn1(size):
-    assert failures({**VALID, **SET_VPN, 'VPN_CERTIFICATE': _certificate(size)}, VPN) == []
+@pytest.mark.parametrize('size', [8, 9, 130, 2600, 65535, 65536])
+def test_vpn_certificate_valid_shape_vpn1(size):
+    assert failures({**VALID, **SET_VPN, 'VPN_CERTIFICATE': _b64(_pfx(size))}, VPN) == []
 
 
 @pytest.mark.parametrize('value', [
-    _certificate(2600)[:100] + ' ' + _certificate(2600)[100:], ' ' + _certificate(30), _certificate(30) + ' ',
-    _certificate(30) + '\n', _certificate(30)[:40] + '\n' + _certificate(30)[40:], _certificate(30) + '\r',
-    '\t' + _certificate(30), 'MAAA-AAA', 'MAAA_AAA', 'MAAA.AAA',
-    _certificate(48)[:-4] + 'AA*=', 'MA=', 'MA', 'MA===', 'MAA', 'M===', '====', '=', 'MDAw=', 'MD==MDAw',
-    _certificate(65537), base64.b64encode(b'\x31' + bytes(40)).decode(), base64.b64encode(bytes(3)).decode(),
-    'synthetic-certificate-value', 'ü' + _certificate(30), _certificate(30) + '\x00',
+    _b64(_pfx(2600))[:100] + ' ' + _b64(_pfx(2600))[100:], ' ' + _b64(_pfx(30)), _b64(_pfx(30)) + ' ',
+    _b64(_pfx(30)) + '\n', _b64(_pfx(30))[:40] + '\n' + _b64(_pfx(30))[40:], _b64(_pfx(30)) + '\r\n',
+    '\t' + _b64(_pfx(30)), '\n'.join(_b64(_pfx(3000))[i:i + 76] for i in range(0, 4000, 76)),
+    '\n'.join(_b64(_pfx(3000))[i:i + 64] for i in range(0, 4000, 64)) + '\n',
 ], ids=lambda value: f'length-{len(value)}')
-def test_vpn_certificate_invalid_without_the_value_vpn1(value):
+def test_vpn_certificate_whitespace_and_line_breaks_allowed_d511(value):
+    assert CHECKS['VPN_CERTIFICATE']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': value}) is None
+
+
+@pytest.mark.parametrize('value', [
+    'MAAA-AAA', 'MAAA_AAA', 'MAAA.AAA', _b64(_pfx(48))[:-4] + 'AA*=', 'MA=', 'MA', 'MA===', 'MAA', 'M===', '====',
+    '=', 'MDAw=', 'MD==MDAw', _b64(_pfx(65537)), 'synthetic-certificate-value', 'ü' + _b64(_pfx(30)),
+    _b64(_pfx(30)) + '\x00', '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+], ids=lambda value: f'length-{len(value)}')
+def test_vpn_certificate_not_base64_without_the_value_d512(value):
     rule = CHECKS['VPN_CERTIFICATE']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': value})
-    assert rule == CERTIFICATE_RULE, value[:20]
+    assert rule == NOT_BASE64, value[:20]
     assert CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': value}) is None
     for part in value.split():
         assert len(part) < 4 or part not in rule, value[:20]
 
 
-@pytest.mark.parametrize('value', ['syn\tthetic', 'syn\x85x', 'syn\u2028x', 'x\x7fyz', 'abc', 'syn\nthetic'])
+@pytest.mark.parametrize('raw', [
+    _pfx(2600)[:1500], _pfx(2600)[:57], bytes([0x30, 0x82, 0x0a]), bytes([0x30, 0x84, 0, 1, 0, 0, 2, 1, 3]),
+], ids=['half', 'first-line', 'header', 'long'])
+def test_vpn_certificate_cut_off_d512(raw):
+    """GNU base64 wraps at 76 characters; unquoted in the .env, Compose keeps only the first line."""
+    assert CHECKS['VPN_CERTIFICATE']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': _b64(raw)}) == TRUNCATED
+
+
+@pytest.mark.parametrize('raw', [
+    bytes([0x31]) + bytes(40), bytes(3), bytes([0x30, 0x03, 0x02, 0x01, 0x02]), bytes([0x30, 0x03, 0x30, 0x01, 0x03]),
+    bytes([0x30, 0x85, 1, 0, 0, 0, 0]), b'Bag Attributes\n-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n',
+    b'synthetic text without any block',
+], ids=['set', 'zeros', 'version-2', 'sequence', 'length-5', 'pem-key-only', 'text'])
+def test_vpn_certificate_format_unknown_d512(raw):
+    assert CHECKS['VPN_CERTIFICATE']({**VALID, **SET_VPN, 'VPN_CERTIFICATE': _b64(raw)}) == FORMAT_UNKNOWN
+
+
+@pytest.mark.parametrize('value', ['syn\tthetic', 'syn\x85x', 'syn x', 'x\x7fyz', 'abc', 'syn\nthetic'])
 def test_vpn_certificate_password_like_imt_pass_vpn1(value):
     rule = CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE_PASSWORD': value})
     assert rule == CHECKS['IMT_PASS']({**VALID, 'IMT_PASS': value}) and rule
@@ -449,3 +501,49 @@ def test_vpn_certificate_password_like_imt_pass_vpn1(value):
 def test_vpn_certificate_password_special_characters_pass_vpn1():
     for value in ('a$b"c\\d #e\'f g=hü', 'abcd'):
         assert CHECKS['VPN_CERTIFICATE_PASSWORD']({**VALID, **SET_VPN, 'VPN_CERTIFICATE_PASSWORD': value}) is None
+
+
+# Real files of the local openssl (helpers.vpn_certificates): every input form of D511.
+
+@pytest.mark.parametrize('name', ['modern.p12', 'legacy.p12', 'plain.pem', 'encrypted.pem', 'traditional.pem',
+                                  'expired.p12', 'expired.pem', 'certonly.p12'])
+def test_vpn_input_forms_pass_d511(pki, name):
+    """Expiry and a missing key in a .p12 are left to the service vpn (D512: no clock, no decryption here)."""
+    assert failures(_with(pki[name]), VPN) == [], name
+
+
+def test_vpn_wrapped_like_gnu_base64_passes_d511(pki):
+    wrapped = '\n'.join(_b64(pki['legacy.p12'])[i:i + 76] for i in range(0, len(_b64(pki['legacy.p12'])), 76))
+    assert failures({**_with(pki['legacy.p12']), 'VPN_CERTIFICATE': wrapped + '\n'}, VPN) == []
+
+
+@pytest.mark.parametrize('name', ['modern.p12', 'legacy.p12', 'certonly.p12', 'expired.p12'])
+@pytest.mark.parametrize('secret', ['synthetic-import $x "y" ', 'synthetic-import x "y" ü', 'other-synthetic'])
+def test_vpn_wrong_password_for_a_p12_d512(pki, name, secret):
+    """A single `$` that Compose swallowed changes the password; the MAC of the .p12 shows it without decryption."""
+    assert failures(_with(pki[name], secret), VPN) == [('VPN_CERTIFICATE_PASSWORD', PASSWORD_WRONG)]
+
+
+def test_vpn_wrong_password_for_a_pem_is_left_to_the_service_d512(pki):
+    assert failures(_with(pki['encrypted.pem'], 'other-synthetic'), VPN) == []
+
+
+def test_vpn_unencrypted_pem_needs_no_password_d511(pki):
+    assert failures(_with(pki['plain.pem'], ''), VPN) == []
+    assert failures(_with(pki['plain.pem'], 'ignored-synthetic'), VPN) == []
+
+
+@pytest.mark.parametrize('name', ['modern.p12', 'legacy.p12', 'encrypted.pem', 'traditional.pem'])
+def test_vpn_p12_and_encrypted_pem_need_the_password_d511(pki, name):
+    assert failures(_with(pki[name], ''), VPN) == [('VPN_CERTIFICATE_PASSWORD', PASSWORD_MISSING)]
+
+
+@pytest.mark.parametrize('name, rule', [('certonly.pem', KEY_MISSING), ('keyonly.pem', FORMAT_UNKNOWN),
+                                        ('client.der', FORMAT_UNKNOWN), ('garbage', FORMAT_UNKNOWN)])
+def test_vpn_broken_files_d512(pki, name, rule):
+    assert failures(_with(pki[name]), VPN) == [('VPN_CERTIFICATE', rule)]
+
+
+def test_vpn_mismatch_pem_is_left_to_the_service_d512(pki):
+    """Whether a certificate belongs to the key needs the key itself; the service vpn checks that."""
+    assert failures(_with(pki['mismatch.pem']), VPN) == []

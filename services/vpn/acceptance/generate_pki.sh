@@ -1,6 +1,7 @@
 #!/bin/sh
 # UPB Sync, Docker-Abnahme vpn (plan vpn §8, D439): synthetische Test-PKI im Wegwerf-Container ohne Netz. CA, Server
-# vpn.test, TLS für vimp.test und panda.test, Client-.p12 gültig, abgelaufen und im Legacy-Format (RC2, Probe P9).
+# vpn.test, TLS für vimp.test und panda.test, Client-.p12 gültig, abgelaufen und im Legacy-Format (RC2, Probe P9),
+# dazu PEM-Formen und Müll (D511).
 # Das synthetische Importpasswort kommt über stdin. Aufruf: generate_pki.sh <ordner>
 set -eu
 
@@ -35,5 +36,11 @@ openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -out expired.crt -not_
 openssl pkcs12 -export -inkey client.key -in client.crt -certfile ca.crt -out client.p12 -passout file:pass
 openssl pkcs12 -export -inkey client.key -in expired.crt -certfile ca.crt -out expired.p12 -passout file:pass
 openssl pkcs12 -export -legacy -inkey client.key -in client.crt -certfile ca.crt -out legacy.p12 -passout file:pass
-rm -f ./*.csr ./*.srl ./*.ext pass
+# PEM-Formen und Müll (plan vpn-usability, D511): unverschlüsselt, mit dem Passwort verschlüsselt, ohne Schlüssel.
+openssl pkcs12 -in client.p12 -passin file:pass -nodes -out plain.pem 2>/dev/null
+cp pass pass-out
+openssl pkcs12 -in client.p12 -passin file:pass -passout file:pass-out -out encrypted.pem 2>/dev/null
+cat client.crt ca.crt >certonly.pem
+{ printf 'synthetic-garbage'; head -c 600 /dev/urandom; } >garbage.bin
+rm -f ./*.csr ./*.srl ./*.ext pass pass-out
 chmod 644 ./*

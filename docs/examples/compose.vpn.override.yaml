@@ -1,0 +1,18 @@
+# Opt-in zu compose.override.yaml, nur mit dem Dienst vpn (D510): dieselben Hostlogs in vpn-init und vpn.
+# Als compose.vpn.override.yaml in den Repository-Root kopieren und in COMPOSE_FILE ans Ende setzen:
+# COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml
+services:
+  vpn-init:
+    volumes:
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/upb-sync/logs
+        bind:
+          create_host_path: false
+  vpn:
+    volumes:
+      - type: bind
+        source: ./.local/export/logs
+        target: /srv/upb-sync/logs
+        bind:
+          create_host_path: false
