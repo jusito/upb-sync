@@ -25,6 +25,7 @@ from upb_sync.sources.base import Environment
 from helpers.hash_oracle import hash_oracle  # noqa: F401  (DP2: digests written equal a fresh read)
 
 pytestmark = pytest.mark.usefixtures("hash_oracle")
+LM2, LM3 = 'Tue, 27 Oct 2026 12:00:00 GMT', 'Wed, 28 Oct 2026 12:00:00 GMT'
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def film(net, tmp_path, clips, monkeypatch):
     key, token = (secrets.token_hex(16) for _ in range(2))
     f = SimpleNamespace(n=net, body=clips['aac'].read_bytes(), variant=clips['still'].read_bytes(),
         key=key, token=token, token_name='token', query='&1000=', lm='Mon, 26 Oct 2026 12:00:00 GMT',
-        bytes=0, starts=0, hook=None, after_encoding=None, destination=tmp_path/'data/kurs/video.mp4')
+        bytes=0, starts=0, hook=None, after_encoding=None, etag=None, destination=tmp_path/'data/kurs/video.mp4')
     f.a = Storage(tmp_path, net.register, net.log)
     f.link = MediaLink(Kind.VIMP, V1_URL, 1, f.destination.parent, 106)
     f.base = Environment(net.client, net.context, f.a, net.log, net.register)
@@ -66,7 +67,7 @@ def film(net, tmp_path, clips, monkeypatch):
         html = html.replace('__PLAYERCOMM__', '/media/playercomm?action=mediaview&context=embeded&id=4711&token='+f.token)
         net.server.route('GET', 'videos.uni-paderborn.de', '/media/embed', body=html.encode())
         net.server.routes[('GET','videos.uni-paderborn.de',urlsplit(f.url).path)] = range_route(
-            f.body, etag=None, last_modified=f.lm, **{'Content-Type':'video/mp4'})
+            f.body, etag=f.etag, last_modified=f.lm, **{'Content-Type':'video/mp4'})
         f.bytes, f.starts = 0, 0
         f.u = replace(f.base)
         return process([f.link], f.u)
@@ -105,7 +106,10 @@ def test_real_encode_then_two_bound_address_change_and_validator(film):
     e = first_run(f)
     assert e.source_content_sha256 == hashlib.sha256(f.body).hexdigest()
     original = f.destination.read_bytes(), f.destination.stat().st_mtime_ns
-    for query, lm in [('&1001=', f.lm), ('&1002=&selection=public-value', 'Tue, 27 Oct 2026 12:00:00 GMT')]:
+    f.query = '&1001='  # D530: an address change alone loads nothing
+    assert f.download().files == {f.destination} and f.bytes == 0 and f.encode() == {}
+    assert load(f.a).files[0] == e
+    for query, lm in [('&1002=', LM2), ('&1003=&selection=public-value', LM3)]:
         f.query, f.lm = query, lm
         assert f.download().files == {f.destination}
         assert f.bytes == len(f.body) and f.starts == 0 and f.encode() == {}
@@ -134,7 +138,7 @@ def test_no_wrong_byte_comparison_confirmation(film, case):
     if case == 'bytes': f.body = f.body[:-1] + bytes([f.body[-1] ^ 1])
     if case == 'lokal': change_same_length(f.destination)
     if case == 'lokal_waehrend_body': f.hook = lambda: change_same_length(f.destination)
-    f.query = '&1001='
+    f.query, f.lm = '&1001=', LM2  # D530: only a new version loads again
     assert f.download().complete and f.bytes == len(f.body)
     assert f.encode()[1].complete and f.starts == 1
     assert load(f.a).files[0].source_content_sha256 is not None
@@ -193,7 +197,7 @@ def cache_after_commit_error(f, monkeypatch):
             raise OSError('synthetic-private-commit-error')
         return original(l, **kw)
 
-    f.query = '&1001='
+    f.query, f.lm = '&1001=', LM2  # D530: only a new version loads again
     with monkeypatch.context() as m:
         m.setattr(Loader, '_save', error)
         assert not f.download().complete and f.starts == 0
@@ -280,7 +284,7 @@ def test_encode_state_commit_error_has_no_wrong_confirmation(film, monkeypatch, 
 def test_cleanup_error_after_byte_comparison_commit_preserves_valid_proof(film, monkeypatch):
     f = film
     first_run(f)
-    f.query = '&1001='
+    f.query, f.lm = '&1001=', LM2  # D530: only a new version loads again
     delete = f.a.delete_part
 
     def error(p):
@@ -297,7 +301,7 @@ def test_cleanup_error_after_byte_comparison_commit_preserves_valid_proof(film, 
 def test_foreign_adapterstate_and_moved_destination_stay_preserved(film):
     f = film
     first_run(f)
-    f.query = '&1001='
+    f.query, f.lm = '&1001=', LM2  # D530: only a new version loads again
 
     def adapter():
         s = load(f.a)
@@ -315,7 +319,7 @@ def test_foreign_adapterstate_and_moved_destination_stay_preserved(film):
     f.link = replace(f.link, dir=dir)
     s.files[0].local_path = str(f.destination.relative_to(f.a.root))
     save(f.a, s)
-    f.query = '&1002='
+    f.query, f.lm = '&1002=', LM3
     assert f.download().files == {f.destination} and f.encode() == {}
     assert f.bytes == len(f.body) and sha256(f.destination) == s.files[0].sha256
 
@@ -336,7 +340,7 @@ def test_sourcehash_bypasses_no_secret_protection(film, monkeypatch, channel):
     f = film
     old = first_run(f)
     if channel == 'body':
-        f.query = '&1001='
+        f.query, f.lm = '&1001=', LM2  # D530: only a new version loads again
         f.body = (f.token.encode() + f.body)[:len(f.body)]
     else:
         key, part = cache_after_commit_error(f, monkeypatch)
@@ -483,3 +487,46 @@ def test_waiting_complete_raw_file_without_job_is_not_fetched_again(film, monkey
     assert job['inputs'] == [key] and job['source_content_sha256'] == before['sha256']
     assert load(f.a).parts[key]['source_identity'] == job['source_identity']
     assert f.encode()[1].complete and f.starts == 1
+
+
+@pytest.mark.parametrize('rotate', ['number', 'number_and_token'])
+def test_encoded_file_is_not_fetched_again_when_only_the_v3_query_changes(film, rotate):
+    """D530 (user 2026-11-10): an encoded ViMP file with the same source path, target and validators stays without a
+    body; target bytes and mtime stay."""
+    f = film
+    first = first_run(f)
+    original = f.destination.read_bytes(), f.destination.stat().st_mtime_ns
+    for n in (1001, 1002):
+        f.query = f'&{n}='
+        if rotate == 'number_and_token':
+            f.token = secrets.token_hex(16)
+        r = f.download()
+        assert r.complete and r.files == {f.destination} and not r.pending
+        assert f.bytes == 0 and f.encode() == {}
+        assert load(f.a).files[0] == first and not load(f.a).parts
+        assert (f.destination.read_bytes(), f.destination.stat().st_mtime_ns) == original
+
+
+@pytest.mark.parametrize('change', ['size', 'last_modified', 'etag', 'no_validator'])
+def test_encoded_file_with_changed_or_missing_validator_is_fetched_again(film, change):
+    """A changed size, `Last-Modified` or strong `ETag` stays a change; without a naming version the run loads every
+    time (spec §5.2)."""
+    f = film
+    if change == 'etag':
+        f.etag = '"v1"'
+    if change == 'no_validator':
+        f.lm = None
+    first_run(f)
+    f.query = '&1001='
+    if change == 'size':
+        f.body = f.variant
+    elif change == 'last_modified':
+        f.lm = 'Tue, 27 Oct 2026 12:00:00 GMT'
+    elif change == 'etag':
+        f.etag = '"v2"'
+    r = f.download()
+    assert r.complete and f.bytes == len(f.body)
+    if change == 'size':
+        assert r.pending == {f.destination} and f.encode()[1].complete and f.starts == 1
+    else:
+        assert r.files == {f.destination} and f.encode() == {}  # same bytes: byte comparison keeps the encoding

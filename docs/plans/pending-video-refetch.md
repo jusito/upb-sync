@@ -18,6 +18,13 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
 - Root-Antwort auf Rückfrage (Formen aus state.json, keine Werte): In allen 17 ViMP-Aufträgen ist `version.etag`
   leer und `version.last_modified` gesetzt (HTTP-Datum, 29 Zeichen). Bei 16 liegt es klar vor `since` (2022 bis Anfang
   November 2026), bei einem am Downloadtag.
+- Schritt 2 (Root, nach Nutzerentscheidung): Rückfrage „Soll dieselbe Regel auch für fertige Videos gelten? Dann gilt
+  ein Video als unverändert, wenn Quelle und Ziel gleich sind und Größe und ‚Last-Modified‘ (bzw. ETag) stimmen.“,
+  Optionstext „Kein erneuter Download, solange Größe und Last-Modified gleich bleiben. Restrisiko: Ändert ViMP den
+  Inhalt bei gleicher Größe und gleichem Datum, merkt der Sync das nicht.“ Nutzer (Chat, 2026-11-10): „Ja, auch fertige
+  (Recommended)“. Auftrag: D530 auch für bestätigte, kodierte ViMP-Dateien (AP-E, spec §5.2), Test zuerst (rot:
+  zweiter Lauf lädt eine kodierte Datei voll, wenn nur Zahl/Token wechseln; Wächter: geänderte Größe,
+  `Last-Modified`, `ETag` und keine benennende Version laden weiter); YouTube prüfen (D152 `content_key`).
 
 ## Befund
 
@@ -45,7 +52,7 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
   (`docker compose ps`, `docker compose logs encode-videos`). Abgedeckt durch `test_run_panda.py`
   (`encoding_service_missing`/`_silent`). Keine Änderung nötig.
 
-## Fix (D530, provisorisch)
+## Fix Schritt 1: offene Aufträge und wartende Rohteile (D530 (1)–(4), provisorisch)
 
 - `download.py`: `validated(version)` (starker `ETag`, sonst Größe und `Last-Modified`). `job_match(…, any_identity=)`
   nimmt bei ViMP statt der Identität eine gleiche, benennende Version. `_part_key`/`_part_state` finden bei ViMP genau
@@ -61,16 +68,26 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
   `test_source_cache_needs_unique_resource_binding[token-source]`, `test_legacy_cache_requires_uri_length_hash_and_version[uri]`
   und der zweite Schritt von `test_changed_format_empty_value_or_unknown_value_stays_bound`. Dort dient jetzt ein
   vollständiges wartendes Rohteil mit gleicher Version trotz anderer Adresse als Cache. Bestätigte Dateien bleiben
-  streng gebunden (`unchanged` weiter falsch).
+  streng gebunden (`unchanged` weiter falsch); das ändert Schritt 2.
 - Doku: spec §5.1 (Nachtrag D530), §5.2 (Verweis), decisions D530.
 
-## Offene Folgefrage (an den Root)
+## Fix Schritt 2: fertige Videos (D530 (5), entschieden)
 
-Bestätigte, kodierte ViMP-Dateien prüfen weiter streng über die volle V3-Adresse. Wechselt die Zahl je Abruf, lädt
-jeder Lauf nach der Übernahme jedes ViMP-Video voll und bestätigt es per Bytevergleich (AP-E-Verhalten, keine neue
-Kodierung). Das wäre die nächste sichtbare Wiederholung, sobald `encode-videos` läuft. Option: dieselbe Regel
-(gleicher Quellpfad, intaktes Ziel, gleiche benennende Version) auch für bestätigte Dateien; das ändert AP-E (Nachtrag
-Quellinhaltshash) und spec §5.2 und braucht eine Entscheidung.
+- `download.py`, Unverändert-Abgleich in `Loader.load`: Bei wohlgeformter V3-Adresse (`_vimp_identity` nicht `None`)
+  genügen intakte Zieldatei, gleicher Quellpfad und `same_version` (starker `ETag`, sonst Größe und `Last-Modified`);
+  die `source_identity` zählt nicht. Der Eintrag wird dabei nicht neu geschrieben (kein State-Schreiben je Lauf).
+- YouTube: keine Änderung. F10 (D152) vergleicht bestätigte Dateien schon über `content_key` (`itag`, `clen`, `lmt`)
+  statt über die signierte URL; ohne diese drei Werte bleibt es beim Kopf-Request mit Bindung an die Spur-URL (D61).
+- Bestehende Tests, die den Query-Wechsel nur als Hebel für einen vollen Neuabruf mit gleichen Bytes nutzten
+  (Bytevergleich, Cacheprüfung, Secretschutz, Adapterstand, Aufräumfehler), wechseln jetzt zusätzlich `Last-Modified`
+  (`LM2`, `LM3`). Vertragstests der alten Adressbindung sind umgestellt und umbenannt:
+  `test_address_differences_load_again_only_with_another_source_path` (Key, Pfad, `format`, leere Form, unbekannte,
+  zusätzliche Felder, Reihenfolge, Kurs: unverändert ohne Body; andere cmid: lädt),
+  `test_changed_format_or_query_value_with_the_same_version_stays_unchanged` (danach lädt anderes `Last-Modified`),
+  `test_legacy_metadata_alone_allow_no_takeover[token_geaendert|digest_fehlt]` (jetzt unverändert),
+  `test_real_encode_then_two_bound_address_change_and_validator` (Adresswechsel allein lädt nichts, mit neuem
+  `Last-Modified` Bytevergleich wie bisher).
+- Doku: spec §5.2 (Nachtrag D530, entschieden), decisions D530 (5).
 
 ## Abschluss
 
@@ -80,7 +97,10 @@ Quellinhaltshash) und spec §5.2 und braucht eine Entscheidung.
   statt 0). Grün schon vorher als Wächter: `test_open_job_with_changed_validator_is_fetched_again[size|last_modified]`,
   `test_open_job_without_validator_is_fetched_again`. YouTube `services/sync/tests/media/test_youtube.py::test_open_job_with_same_itag_clen_lmt_sends_no_y3`:
   vor dem Fix 1 failed (gleiches `lmt`, andere Signatur), 1 passed (anderes `lmt` lädt). Nach dem Fix alle grün.
-- Abnahme (Worktree-venv, `uv sync --offline --all-packages`, `.venv/bin` auf PATH), Stand `3ca15ef`:
+- Rot Schritt 2 (vor dem Fix): `test_encoded_file_is_not_fetched_again_when_only_the_v3_query_changes[number|number_and_token]`
+  2 failed (282 371 Body-Bytes statt 0); Wächter `test_encoded_file_with_changed_or_missing_validator_is_fetched_again`
+  `[size|last_modified|etag|no_validator]` 4 passed. Nach dem Fix alle grün.
+- Abnahme Schritt 1 (Worktree-venv, `uv sync --offline --all-packages`, `.venv/bin` auf PATH), Stand `3ca15ef`:
   - Erster Gesamtlauf `pytest -q`, parallel zu einem zweiten Testlauf: 5880 passed, 1 failed
     (`tests/test_vpn_scripts.py::test_hup_after_a_credential_halt_checks_again_vpn8`, Shellskript-Test ohne Bezug
     zum Diff; die Datei allein danach 5 × 108 passed).
@@ -91,5 +111,11 @@ Quellinhaltshash) und spec §5.2 und braucht eine Entscheidung.
   - `rename_to_english.py check` und `check-contracts` je 0 Befunde, `generate_locations.py --check` 0 (zwei neue
     Orte eingetragen), `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt (Compose und Images
     unverändert).
+- Abnahme Schritt 2: volle Suite im Vordergrund ohne Parallellast in Teilen: `packages/core/tests` 3152,
+  `services/calendar-sync/tests` 391, `services/encode-videos/tests` 135, `services/util/tests` 44,
+  `services/sync/tests` 1410, `tests` ohne Syncthing/VPN 592, `tests/test_syncthing_scripts.py` 55,
+  `tests/test_vpn_scripts.py` 108: zusammen 5887 passed, 0 failed. `rename_to_english.py check` und `check-contracts`
+  je 0 Befunde, `generate_locations.py --check` 0, `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt.
 - Review-Runden: ausstehend.
-- Nutzerentscheidungen: keine neuen; D530 provisorisch (Annahme des Root, Ausformung des Umsetzers).
+- Nutzerentscheidungen: D530 (5) entschieden (Nutzer 2026-11-10: „Ja, auch fertige (Recommended)“); D530 (1)–(4)
+  provisorisch (Annahme des Root, Ausformung des Umsetzers).

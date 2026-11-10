@@ -471,7 +471,8 @@ class Loader:
                     intact
                     and old.source_path == r.source_path
                     and (old.source_identity == identity
-                         or (legacy is not None and old.source_identity == legacy))
+                         or (legacy is not None and old.source_identity == legacy)
+                         or vimp is not None)  # D530: the V3 query rotates; source, target and version decide
                     and same_version(old, version)
                 ):
                     if legacy is not None and old.source_identity == legacy and old.encoded:
