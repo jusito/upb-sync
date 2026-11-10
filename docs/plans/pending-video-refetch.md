@@ -138,6 +138,6 @@ Paket `pending-video-refetch`, Branch `fix/pending-video-refetch`, Basis `3e9420
     `generate_locations.py --write` (neuer Ort `_waiting`); danach `tests` 597 und `packages/core/tests` 3152 erneut
     grün. `rename_to_english.py check` und `check-contracts` je 0 Befunde, `generate_locations.py --check` 0,
     `git diff --check main...HEAD` ohne Befund. Docker-Abnahme entfällt.
-- Review-Runde 2: ausstehend.
+- Review-Runde 2 (Codex `c0fc8ada`, auf `f66881c`): PVR-R1 bis PVR-R3 geschlossen, keine neuen Befunde, freigabefähig.
 - Nutzerentscheidungen: D530 (5) entschieden (Nutzer 2026-11-10: „Ja, auch fertige (Recommended)“); D530 (1)–(4)
   provisorisch (Annahme des Root, Ausformung des Umsetzers).
