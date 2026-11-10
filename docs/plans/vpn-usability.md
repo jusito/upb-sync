@@ -113,6 +113,36 @@ Müll), die Gründe in `docker compose logs vpn` und in der Logdatei, kein Wert 
   `check-contracts` 0, `generate_locations.py --check` 0 (mit `--write` neu erzeugt), `shellcheck` der Skripte und
   des Harness 0, `git diff --check main...HEAD` leer. `docker compose config` im `/tmp`-Klon: mit
   `compose.vpn.override.yaml` binden `vpn-init` und `vpn` `.local/export/logs`, `vpn` mit `group_add` `1000`.
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Runde 1 (Codex, Code auf 921437e): Urteil freigabefähig, drei Befunde medium, alle behoben in 8ea001b (Tests
+    zuerst, rot gegen 921437e):
+    - VU-R1 [medium] `vpn_certificate.py`: die MAC-Iterationszahl kam ohne Obergrenze aus der Datei (2^64 aus einem
+      kleinen ASN.1-Wert hielt `validate-env` und damit das ganze Projekt praktisch ewig auf). Behoben:
+      `MAX_MAC_ITERATIONS = 1 000 000` (OpenSSL schreibt 2048, Java `keytool` 10 000, vor JDK 12 100 000; etwa 0,6 s
+      je Versuch in Python); darüber keine Aussage, `vpn` entscheidet mit openssl. Gleiche Kodierung für ASCII wird
+      nur einmal versucht. Tests: 2^64, 2^31, 1 000 001 (je unter 5 s ohne Befund) und echte `.p12` mit
+      `-iter 1000000` (falsches Passwort erkannt) und `-iter 1000001` (keine Aussage).
+    - VU-R2 [medium] `vpn_certificate.py`: ungeprüfte Indexzugriffe; leere MacData endete in `IndexError` statt einer
+      Meldung. Behoben: `_mac` liest PFX, ContentInfo, MacData, DigestInfo und AlgorithmIdentifier mit festen Tags und
+      Elementzahlen (`_fields`); jede andere Struktur ist keine Aussage (`password_opens` gibt None). Abweichung vom
+      Vorschlag `certificate_format_unknown`: D512 (1) bestimmt die Form aus den ersten Bytes wie `start_vpn.sh`;
+      ein strengeres Urteil allein in `validate-env` nannte eine andere Klasse als `vpn` (das für dieselbe Datei
+      `certificate_password_wrong` meldet). Tests: 17 kaputte Unterstrukturen, Fuzz über jede Kürzung der Datei, ihres
+      Inhalts und der MacData unter richtiger äußerer Länge sowie jedes MacData-Byte auf 0x00/0xff (keine Ausnahme,
+      nur feste Regeln, keine Ausgabe), dazu `validate-env` mit leerer MacData (Exit 0 statt `IndexError`).
+    - VU-R3 [medium] `start_vpn.sh`: der Log-Helfer (`vpn_starting`, auch `vpn_invalid_call` beim Parsen der
+      Argumente) und `tr` liefen vor `unset` und erbten beide Werte. Behoben: Schreiben nur mit Builtins und `unset`
+      als Erstes vor dem Parsen, `tr` liest danach die Datei; ein ungültiger Aufruf entfernt die geschriebenen
+      Dateien. Test: Spion vor jedem Programm aus `/usr/bin` und `/bin` und vor dem Log-Helfer (p12, PEM, Halt,
+      ungültiger Aufruf); rot mit `log_vpn_event.sh`, `date`, `tr` in der Umgebung mit Werten.
+  - Rot/Grün Runde 1: `test_env_checks.py -k vu_r` 14 failed, 1 error, 9 passed → grün;
+    `test_validate_env.py -k vu_r2` 1 failed (`IndexError`) → grün; `test_vpn_scripts.py -k vu_r3` 4 failed → grün.
+  - Prüfungen auf 8ea001b: Suite 5858 passed (19 min 9 s); `rename_to_english.py check` 0 (sieben englische Wörter
+    eingetragen, Testhelfer `_der` heißt `_encoded`), `check-contracts` 0, `generate_locations.py --check` 0 (neu
+    erzeugt), `shellcheck` 0, `git diff --check main...HEAD` leer.
+  - Docker-Abnahme (start_vpn.sh geändert: Reihenfolge von Schreiben, `unset` und `tr`): voller Lauf
+    `acceptance.py --repo /workspace/panda --commit 8ea001b --start pkg/vpn/start`, 57/58 in 620 s, Aufräumen 0 Reste;
+    A1, A9 (kein Wert in Logs, `/proc/*/cmdline`, Umgebung von `openvpn`; `/run/vpn` 0600), alle zwölf Formen von
+    A14 und A15 grün; A0 scheitert wie in Lauf 1 und 2 unabhängig von diesem Paket (D500).
 - **Nutzerentscheidungen:** keine neuen; D510–D512 sind Annahmen des Root bzw. des Umsetzers, nachträglich zu
   bestätigen.
