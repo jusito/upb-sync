@@ -110,6 +110,10 @@ Optionen nach dem nächsten Live-Lauf:
   `english_words.toml`) und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   `git diff --check main...HEAD`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind; die Wirkung zeigt
   erst der nächste Live-Lauf des Operators (Zeile `step=paul_page`).
+  Nach Runde 1 auf `62d96f1`: volle Suite 5998 passed (1255 s; 2 Warnungen `MarkupResemblesLocatorWarning` von
+  BeautifulSoup aus den Zufallsfragmenten des Fuzz-Tests); `rename_to_english.py check` (nach Umbenennung zweier
+  Testnamen) und `check-contracts` je 0 Befunde, `generate_locations.py --check`, `git diff --check main...HEAD` ohne
+  Befund.
 - Review-Runden:
   - Runde 1 (Codex, `51da4f8`, freigabefähig): PCF-R1 [medium] Ein fehlerhaftes Formularziel wie
     `https://[invalid/` ließ `urlsplit` einen `ValueError` werfen; `_unrecognised` scheiterte, und der äußere Fang
