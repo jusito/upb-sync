@@ -663,7 +663,7 @@ def accept_input_forms(a: Acceptance, common):
     logs = a.compose("logs", "--no-color").stdout + "\n".join(a.vpn_log())
     report("A14 no password, certificate piece or key text in any Compose log or in logs/vpn",
            not any(p and p in logs for p in pieces), f"{len(pieces)} pieces")
-    a.compose("rm", "-f", "-s", "vpn")
+    a.recreate(**common)  # vpn and sync back together in one namespace for A13 (P4)
 
 
 if __name__ == "__main__":
