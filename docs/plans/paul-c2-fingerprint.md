@@ -105,6 +105,10 @@ Optionen nach dem nächsten Live-Lauf:
 - Auftrag: siehe oben (Nutzerläufe 2026-11-09T11:28Z, 2026-11-10T16:28Z, 2026-11-10T22:04Z).
 - Basis: `ee7cf05` (`pkg/paul-c2-fingerprint/start`).
 - Entscheidungen: D540, provisorisch als Annahme des Root, nachträglich zu bestätigen.
-- Abnahme: ABNAHME
+- Abnahme: Volle Suite mit `.venv` des Worktrees im `PATH` auf `d3c4542`: 5942 passed (1212 s). Ohne Befund:
+  `rename_to_english.py check` (nach Aufnahme von `actions`, `dispatch`, `personal`, `unrecognised` in
+  `english_words.toml`) und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
+  `git diff --check main...HEAD`. Docker-Abnahme entfällt, weil Compose und Images unverändert sind; die Wirkung zeigt
+  erst der nächste Live-Lauf des Operators (Zeile `step=paul_page`).
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: keine neuen.
