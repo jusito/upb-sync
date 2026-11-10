@@ -371,7 +371,9 @@ Erst nach Merge, mit dem echten Zertifikat, auf dem Server. Kein Agent verbindet
 | L-VPN6 | `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans` | kein `vpn`; Lauf wie vorher (ViMP wieder `connect_error`) |
 | L-VPN7 | nach einem Neustart des Hosts (oder des Docker-Daemons) mit eingeschaltetem VPN: Befehl aus L-VPN2 und `docker compose exec sync python -c "import socket; print(socket.if_nameindex())"` | der Sync hat `eth0`; sonst `docker compose restart vpn` (D492, Probe P4) |
 
-Falls L-VPN1 mit `certificate_invalid` hält, obwohl das Passwort stimmt: Legacy-Format (R2, P9).
+Falls L-VPN1 mit `certificate_invalid` hält, obwohl das Passwort stimmt: Legacy-Format (R2, P9). Seit Plan
+[vpn-usability](vpn-usability.md) (D512) nennt der Halt einen genauen Grund; Abhilfe je Grund: docs/operations.md,
+Fehlerbehebung.
 
 ## 10. Tests (Pflicht → Test, Test zuerst)
 

@@ -157,11 +157,12 @@ Termin des Zeitplans und `--once` ohne Auswahl) löscht am Ende, was ein vollst�
 
 - **Wo:** `docker compose logs <dienst>` (kompakt), `logs/<zeitstempel>.log` je Lauf (JSONL), `encoding-<UTC>.log` und
   `calendar-<UTC>.log` je Dienststart. Syncthing loggt nur nach `docker compose logs syncthing-init syncthing` (D397).
-- **Konsolendateien (D175, D211):** `sync`, `encode-videos`, `calendar-sync` und `validate-env` schreiben ihre
-  geprüfte Konsolenausgabe zusätzlich nach `logs/<dienst>/console-<JJJJ-MM-TT>.log`, höchstens 4 MiB je Tag
-  (`step=console_truncated`), 14 Tage aufbewahrt. Ist der Ordner nicht beschreibbar, meldet der Dienst einmal
-  `step=console_unavailable` und läuft weiter (beim allerersten Start von `validate-env` normal). Was fremder Code roh
-  auf stderr schreibt und Dockers eigene Ereignisse (Neustart, OOM-Kill) stehen nur in `docker compose logs`.
+- **Konsolendateien (D175, D211, D510):** `sync`, `encode-videos`, `calendar-sync`, `validate-env` und `vpn`
+  schreiben ihre geprüfte Konsolenausgabe zusätzlich nach `logs/<dienst>/console-<JJJJ-MM-TT>.log`, höchstens 4 MiB
+  je Tag (`step=console_truncated`, bei `vpn` `vpn_log_truncated`), 14 Tage aufbewahrt. Ist der Ordner nicht
+  beschreibbar, meldet der Dienst einmal `step=console_unavailable` (bei `vpn` `vpn_log_unavailable`) und läuft
+  weiter (beim allerersten Start von `validate-env` normal). Was fremder Code roh auf stderr schreibt (bei `vpn` auch
+  OpenVPN) und Dockers eigene Ereignisse (Neustart, OOM-Kill) stehen nur in `docker compose logs`.
 - **Build-Kennung (D65):** `run_start` und `service_start` tragen `version` und `commit`. Ein Build aus einem
   Git-Worktree zeigt `commit=unknown`; für den Betrieb aus dem Hauptcheckout bauen.
 - **Kennungen statt Texte:** URLs, Titel, Dateinamen und Exceptiontexte erscheinen nie; Fehlerzeilen tragen feste
@@ -324,15 +325,36 @@ belegt aber die Hostports `127.0.0.1:8384` und `22000`.
 
 ViMP (`videos.uni-paderborn.de`) ist nur aus dem Uni-Netz erreichbar. Der optionale Dienst `vpn` leitet nur ViMP durch
 das Uni-VPN (OpenVPN mit dem Netzwerkzertifikat aus dem Serviceportal); alles andere geht direkt (spec §6.2, D430–D440,
-D492). Einschalten in der `.env`, dann `docker compose up -d`:
+D492, D510–D512). Einschalten in der `.env`, dann `docker compose up -d`:
 
 ```
 COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml
-VPN_CERTIFICATE=<Ausgabe von base64 -w0 Network_Certificate.p12>
+VPN_CERTIFICATE=<Base64 der Zertifikatsdatei, eine Zeile>
 VPN_CERTIFICATE_PASSWORD="<Importpasswort>"
 ```
 
-Mit `compose.override.yaml`: `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`.
+**Zertifikat (D511):** `VPN_CERTIFICATE` ist immer das Base64 der Datei, nie ihr Inhalt selbst (eine `.p12` ist binär
+und passt nicht in die `.env`). Erlaubt sind die `.p12`/`.pfx` aus dem Serviceportal (auch Legacy) und eine PEM-Datei
+mit Zertifikat und privatem Schlüssel. Einzeilig erzeugen:
+
+| System | Befehl |
+|---|---|
+| Linux | `base64 -w0 Network_Certificate.p12` |
+| macOS | `base64 -i Network_Certificate.p12` |
+| Windows PowerShell | `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\Network_Certificate.p12)))` |
+
+Zeilenumbrüche und Leerzeichen im Wert stören nicht, aber nur in Doublequotes (`VPN_CERTIFICATE="…"`); ohne Quotes
+behält Compose still nur die erste Zeile (`certificate_truncated`). `VPN_CERTIFICATE_PASSWORD` ist das Importpasswort
+der `.p12` bzw. das Passwort des PEM-Schlüssels, jedes `$` als `$$`; bei unverschlüsseltem PEM-Schlüssel leer lassen.
+
+**Logs (D510):** Die eigenen Zeilen von `vpn` stehen in `docker compose logs vpn` und in
+`logs/vpn/console-<JJJJ-MM-TT>.log`; OpenVPNs eigene Meldungen nur in `docker compose logs vpn`. Den Ordner legt der
+One-shot `vpn-init` als `SYNC_UID` an. Mit Hostverzeichnissen zusätzlich `docs/examples/compose.vpn.override.yaml` als
+`compose.vpn.override.yaml` in den Root kopieren und ans Ende setzen:
+`COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml`.
+
+Mit `compose.override.yaml`, aber ohne Hostlogs für `vpn`:
+`COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`.
 `docker compose ps vpn` zeigt `healthy`, solange der Tunnel steht. `docker compose kill -s HUP vpn` beendet Pause oder
 Halt. Nach Eingriffen an `vpn` immer `docker compose restart vpn` (startet den Sync mit), nie
 `up -d --force-recreate vpn` allein. Ausschalten: `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans`.
@@ -352,7 +374,14 @@ Live-Checks: Plan [vpn](plans/vpn.md) §9.
 | `comparison=state_full` | Platz in `state/` schaffen; der Auftrag wartet |
 | `ffmpeg_timeout` | `VIDEO_PRESET=medium` wählen (mit `VIDEO_THREADS=auto`) |
 | `old_mount_path` (Exit 4) | eigenes Override zielt noch auf das alte Mount-Ziel; Ziele auf `/srv/upb-sync/` ändern |
-| `credentials_missing` | Image und Compose-Datei passen nicht zusammen: `git pull`, `docker compose up -d` |
+| `credentials_missing` | Image und Compose-Datei passen nicht zusammen: `git pull`, `docker compose up -d`. Bei `vpn`: `VPN_CERTIFICATE` leer oder Passwort leer bei `.p12` bzw. verschlüsseltem Schlüssel |
+| `vpn_halted reason=certificate_password_wrong` oder `[validate-env] … (certificate_password_wrong)` | Passwort öffnet `.p12` bzw. Schlüssel nicht. Meist ein einzelnes `$`, das Compose still ersetzt: jedes `$` als `$$`, in Doublequotes; dann `docker compose up -d` |
+| `certificate_not_base64` | Wert ist nicht das Base64 der Datei (etwa der Dateiinhalt selbst): Befehl aus [Uni-VPN für ViMP](#uni-vpn-für-vimp) |
+| `certificate_truncated` | Wert abgeschnitten, meist umbrochen ohne Doublequotes: einzeilig erzeugen oder in `"…"` setzen |
+| `certificate_format_unknown` | weder `.p12`/`.pfx` noch PEM mit Zertifikat (etwa eine `.cer`/`.der`): die `.p12` aus dem Serviceportal nehmen |
+| `certificate_key_missing` | Datei ohne privaten Schlüssel oder ohne das Zertifikat dazu: `.p12` neu exportieren bzw. PEM mit Schlüssel |
+| `certificate_expired` | neues Zertifikat im Serviceportal, neuer Wert, `docker compose up -d` |
+| `vpn_log_unavailable` | `logs/vpn/` fehlt oder ist nicht schreibbar (etwa eigenes Override ohne `compose.vpn.override.yaml`): `docker compose logs vpn-init`; `vpn` läuft weiter |
 | `up -d` scheitert an Port 22000 | siehe [Gerätesync](#gerätesync-syncthing) |
 | Dienst `Restarting` ohne Logzeile | ungültige `VIDEO_*` bzw. `DAV_*` bei Start mit `--no-deps`: `.env` prüfen |
 

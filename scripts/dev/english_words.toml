@@ -1981,5 +1981,9 @@ words = [
     "recreate", "accept", "pkgs", "cmdline", "unhealthy", "standing", "lone", "peer", "tls", "alpine", "included",
     "privilege", "how", "unusable", "pkcs", "getent", "addresses", "anew", "pauses", "double", "tries", "elapsed",
     "hup", "sighup", "restarts", "down", "additions", "keepends", "binascii", "vpn", "certificate",
+    "algorithm", "breaks", "connects", "encrypted", "gmtime", "gnu", "hmac", "iterations", "mac", "mismatch", "mktime",
+    "oid", "opened", "openssl", "outputs", "pem", "pfx", "prepares", "salt", "setgid", "stretch", "subject", "tlv",
+    "unencrypted", "validation", "wrapped",
+    "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper",
     "browser", "came", "referer"
 ]

@@ -138,7 +138,7 @@ def test_syncthing_dockerignore_admits_only_scripts_and_template_ds5():
         "*", "!services/syncthing/scripts/", "!services/syncthing/config/", "**/*.env*", "**/.env*"]
 
 
-# VPN5 (plan vpn §3.2; D433): the VPN image, Alpine with pinned digest and package versions, two scripts, one file.
+# VPN5 (plan vpn §3.2; D433, D510): the VPN image, Alpine with pinned digest and package versions, four scripts, one file.
 
 def test_vpn_image_is_pinned_alpine_with_scripts_and_configuration_vpn5():
     dockerfile = _dockerfile("vpn")
@@ -152,7 +152,8 @@ def test_vpn_image_is_pinned_alpine_with_scripts_and_configuration_vpn5():
     assert all(re.fullmatch(r"\d+(\.\d+)+-r\d+", version) for _, version in packages)
     copies = [line.split() for line in instructions if line.startswith("COPY")]
     assert copies[0] == ["COPY", "--chmod=0755", "services/vpn/scripts/start_vpn.sh",
-                         "services/vpn/scripts/report_vpn_state.sh", "/usr/local/bin/"]
+                         "services/vpn/scripts/report_vpn_state.sh", "services/vpn/scripts/log_vpn_event.sh",
+                         "services/vpn/scripts/prepare_vpn_logs.sh", "/usr/local/bin/"]  # D510
     assert copies[1] == ["COPY", "services/vpn/config/upb-vpn.ovpn", "/etc/openvpn/upb-vpn.ovpn"]
     assert "# style-except: runtime_command" in dockerfile
     assert instructions[-3] == ('HEALTHCHECK --interval=60s --timeout=5s --start-period=120s --retries=3 '

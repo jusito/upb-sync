@@ -135,6 +135,7 @@ def test_vpn_lines_vpn3():
     assert "# compose.yaml:services/vpn/compose.yaml" in template
     assert "compose.yaml:compose.override.yaml:services/vpn/compose.yaml" in template
     assert "base64 -w0" in template
+    assert "base64 -i" in template and "PEM" in template and "Doublequotes" in template  # D511
     assert env_checks.DEFAULTS["VPN_CERTIFICATE"] == env_checks.DEFAULTS["VPN_CERTIFICATE_PASSWORD"] == ""
 
 
@@ -201,7 +202,7 @@ def test_assignment_without_explanation_oc7():
 @pytest.mark.parametrize("files, compose_change, expected", [
     ((3,), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: two different defaults"),
     ((1, 3), lambda c: c.replace('${VIDEO_THREADS:-auto}', '${VIDEO_THREADS:-1}'), "VIDEO_THREADS: default differs"),
-    ((1, 2, 3, 4, 5), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
+    ((1, 2, 3, 4, 5, 6), lambda c: c.replace('${SYNC_UID:-1000}', '${SYNC_UID:-1001}'), "SYNC_UID: default differs"),
     ((3,), lambda c: c.replace('${VIDEO_PRESET:-veryslow}', '${VIDEO_PRESET}'), "VIDEO_PRESET: expression without"),
 ])
 def test_compose_changes_are_found_oc7(files, compose_change, expected):

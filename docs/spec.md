@@ -1478,19 +1478,24 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   Root-`compose.yaml`. Eingeschaltet wird sie mit `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` in der
   `.env`. Mit `compose.override.yaml` lautet die Zeile
   `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`, weil Compose das Override bei
-  gesetztem `COMPOSE_FILE` nicht mehr selbst lädt. Die Datei definiert `vpn` und ergänzt am Dienst `sync` nur
+  gesetztem `COMPOSE_FILE` nicht mehr selbst lädt; mit Hostlogs kommt `compose.vpn.override.yaml` ans Ende (D510).
+  Die Datei definiert `vpn` und den One-shot `vpn-init` (D510) und ergänzt am Dienst `sync` nur
   `network_mode: service:vpn` und `depends_on: {vpn: {condition: service_started, restart: true}}`. Der Sync
   startet also auch ohne stehenden Tunnel. Allein ist sie nicht nutzbar (Ausnahme zu §6.1 „Eine Dienstdatei
   allein“); ihre Pfade gelten relativ zum Repository-Root. Ausschalten: Zeile entfernen, dann `docker compose up -d
   --remove-orphans`. Die Vorlage nennt `# COMPOSE_FILE=` auskommentiert mit leerem Standard.
 - **Image und Rechte (D433):** `upb-sync-vpn:local` aus `services/vpn/Dockerfile`. Basis ist `alpine:3.22` mit
-  Digest; dazu kommen `openvpn`, `iproute2` und `openssl` mit festen Versionen, zwei POSIX-sh-Skripte
-  (`start_vpn.sh`, `report_vpn_state.sh`) und `config/upb-vpn.ovpn`. Es gibt kein uv-Member (Ausnahme zu §6.1 wie
+  Digest; dazu kommen `openvpn`, `iproute2` und `openssl` mit festen Versionen, vier POSIX-sh-Skripte
+  (`start_vpn.sh`, `report_vpn_state.sh`, `log_vpn_event.sh`, `prepare_vpn_logs.sh`) und `config/upb-vpn.ovpn`. Es gibt kein uv-Member (Ausnahme zu §6.1 wie
   Syncthing). Der Dienst läuft so:
   - als root im Container, aber mit `cap_drop: [ALL]` und genau `cap_add: [NET_ADMIN]`;
   - mit `devices: [/dev/net/tun]`, `read_only: true`, `no-new-privileges`, `init: true` und
     `restart: unless-stopped`;
-  - mit `tmpfs` nur unter `/run/vpn` (0700), ohne Volumes, Ports oder Socket.
+  - mit `tmpfs` unter `/run/vpn` (0700), dem Volume `logs` und der Zusatzgruppe `SYNC_GID` (`group_add`, D510),
+    ohne weitere Volumes, Ports oder Socket.
+
+  `vpn-init` aus demselben Image läuft vorher als `SYNC_UID:SYNC_GID` ohne Netz und Capabilities und legt nur
+  `logs/vpn/` mit 2770 an (D510).
 
   Ohne `/dev/net/tun` auf dem Host scheitert sein Start mit einer Docker-Meldung.
 - **Konfiguration (D431, D437):** `config/upb-vpn.ovpn` ist die Universitätsdatei „Config Version 4.2“ vom
@@ -1505,24 +1510,38 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   „option … cannot be used in this context“). `/etc/resolv.conf` bleibt Dockers Resolver, sodass Sync
   und `vpn` dieselben Adressen sehen.
 - **Zugangsdaten (D434):** Das Uni-VPN nutzt das Netzwerkzertifikat aus dem Serviceportal (PKCS#12) und dessen
-  Importpasswort, nicht `IMT_USER`/`IMT_PASS`. In der `.env` stehen dafür `VPN_CERTIFICATE` (die `.p12` als Base64 in
-  einer Zeile) und `VPN_CERTIFICATE_PASSWORD` (Doublequote-Syntax wie `IMT_PASS`).
+  Importpasswort, nicht `IMT_USER`/`IMT_PASS`. In der `.env` stehen dafür `VPN_CERTIFICATE` und
+  `VPN_CERTIFICATE_PASSWORD` (Doublequote-Syntax wie `IMT_PASS`).
+  - **Eingabeformen (D511):** `VPN_CERTIFICATE` ist immer das Base64 der Datei: eine PKCS#12-Datei (`.p12`/`.pfx`,
+    modern oder Legacy) oder eine PEM-Datei mit Zertifikat und privatem Schlüssel (weitere Zertifikate erlaubt).
+    Leerraum und Zeilenumbrüche im Wert zählen nicht; Compose liest einen umbrochenen Wert aber nur in Doublequotes
+    und behält ohne Quotes still nur die erste Zeile. Ein PEM-Schlüssel ist mit dem Passwort verschlüsselt oder
+    unverschlüsselt; dann darf `VPN_CERTIFICATE_PASSWORD` leer bleiben. Eine `.p12` braucht ihr Importpasswort.
   - Nur `vpn` und `validate-env` erhalten diese Werte, einzeln über `environment:`. `vpn` erhält keine
     IMT-Zugangsdaten, und der Sync erhält keinen VPN-Wert.
-  - `start_vpn.sh` schreibt beide Werte nur mit Shell-Builtins nach `/run/vpn/certificate.p12` und
-    `/run/vpn/certificate-password` (0600). Danach entfernt es sie aus seiner Umgebung. An `openssl` (mit
-    `-legacy`) und `openvpn` gibt es sie nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
+  - `start_vpn.sh` schreibt als Erstes, bevor es einen Kindprozess startet, beide Werte nur mit Shell-Builtins nach
+    `/run/vpn` (0600, Passwort nach `/run/vpn/certificate-password`) und entfernt sie aus seiner Umgebung. Erst
+    danach entfernt `tr` den Leerraum aus der Datei, und das Skript dekodiert und prüft. Eine PEM-Datei wird zur `.p12` mit frischem Zufallspasswort (D511); OpenVPN
+    bekommt immer `/run/vpn/certificate.p12` und `/run/vpn/certificate-password`. An `openssl` (mit `-legacy`) und
+    `openvpn` gehen die Werte nur als Dateipfad (`-passin file:`, `--askpass`), nie als Argument.
   - Grenze wie D114: Werte aus `environment:` bleiben in `docker inspect` von `vpn` und `validate-env` sichtbar. Das
-    `unset` hält sie nur aus der Umgebung von `openssl`, `openvpn` und den Hooks.
+    `unset` hält sie nur aus der Umgebung der Kindprozesse (`openssl`, `openvpn`, Hooks, Log-Helfer, `tr`).
   - Das erweitert die Ausnahme D57 um genau diese zwei Werte; vom Nutzer so entschieden (2026-11-08, „VPN, ja sollte erst mal passen.“, F-VPN1).
     AGENTS.md wird in der Umsetzung entsprechend ergänzt (Wortlaut im Plan vpn §12).
-- **Prüfung der `.env` (D434, D116):** `validate-env` prüft immer beide Werte. Sind beide leer, ist das gültig (VPN
-  nicht eingerichtet). Ist nur einer gesetzt, ist das ein Fehler.
-  - `VPN_CERTIFICATE` muss Standard-Base64 ohne Leerraum sein. Dekodiert umfasst es 1 bis 65 536 Bytes und beginnt
-    mit `0x30` (DER-Folge).
-  - `VPN_CERTIFICATE_PASSWORD` folgt der Regel von `IMT_PASS`.
-  - Meldungen nennen nur den Namen. Sind beide leer, obwohl die Zusatzdatei aktiv ist, hält `vpn` mit
-    `credentials_missing`.
+- **Prüfung der `.env` (D434, D116, D512):** `validate-env` prüft immer beide Werte. Sind beide leer, ist das gültig
+  (VPN nicht eingerichtet). Ein Passwort ohne Zertifikat ist ein Fehler, ebenso ein Zertifikat ohne Passwort, außer
+  bei einer PEM-Datei mit unverschlüsseltem Schlüssel.
+  - `VPN_CERTIFICATE` ist ohne Leerraum Standard-Base64 von 1 bis 65 536 Bytes. Dekodiert ist es eine DER-Folge mit
+    Version 3 (PKCS#12), deren Länge zum Kopf passt, oder PEM mit Zertifikat und privatem Schlüssel.
+  - `VPN_CERTIFICATE_PASSWORD` folgt der Regel von `IMT_PASS` und muss den MAC einer `.p12` bestätigen
+    (RFC 7292, ohne Entschlüsselung). Ohne MAC, mit PBMAC1, mit mehr als 1 000 000 MAC-Iterationen oder bei einer
+    Struktur, die nicht RFC 7292 entspricht, trifft `validate-env` dazu keine Aussage; dann entscheidet `vpn`.
+  - Meldungen nennen nur den Namen, die Regel und am Ende in Klammern die Klasse aus der Vorprüfung von `vpn`
+    (`credentials_missing`, `certificate_not_base64`, `certificate_truncated`, `certificate_format_unknown`,
+    `certificate_key_missing`, `certificate_password_wrong`). Ablauf, ein fehlender Schlüssel in einer `.p12`, das
+    Passwort eines PEM-Schlüssels und die Zugehörigkeit von Zertifikat und Schlüssel prüft nur `vpn`: Sie brauchen
+    Entschlüsselung bzw. die Uhr, und ein später abgelaufenes Zertifikat soll nicht das ganze Projekt stoppen. Sind
+    beide leer, obwohl die Zusatzdatei aktiv ist, hält `vpn` mit `credentials_missing`.
 - **Verbindung und Fehlerbild (D435, D440):**
   - **Routen:** Je Runde löst `start_vpn.sh` die IPv4-Adressen von `videos.uni-paderborn.de` neu auf und übergibt
     sie OpenVPN als Hostrouten (bestmöglich, keine Garantie). Durch den Tunnel geht ViMP nur über IPv4; ein
@@ -1545,19 +1564,24 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
     intern wiederholenden `openvpn` beendet er.
   - **Wiederaufnahme:** `docker compose kill -s HUP vpn` beendet eine Pause oder einen Halt sofort. Die Werte stehen
     sichtbar in `command:` (`--first-pause 900 --max-pause 21600 --give-up-after 259200 videos.uni-paderborn.de`).
-  - **Vorprüfung ohne Netz:** Vor jeder Runde (D491). Eine `.p12`, die sich nicht öffnen lässt, ein abgelaufenes
-    Zertifikat und fehlende Werte führen zum sofortigen Halt (`certificate_invalid`, `certificate_expired`,
-    `credentials_missing`), ohne Paket an den VPN-Server.
+  - **Vorprüfung ohne Netz (D491, D512):** Beim Start einmal die Form, vor jeder Runde Öffnen und Ablauf. Jeder
+    Fehler führt zum sofortigen Halt mit genau einem Grund, ohne Paket an den VPN-Server: `credentials_missing`,
+    `certificate_not_base64`, `certificate_truncated`, `certificate_format_unknown`, `certificate_password_wrong`,
+    `certificate_key_missing`, `certificate_expired`. Nach HUP gilt derselbe Grund, solange die Werte gleich
+    bleiben; neue Werte brauchen `docker compose up -d`.
   - **IMT-Sperre:** Das VPN nutzt das IMT-Passwort nicht. Seine Fehlversuche berühren `login_refused` und die
     Sperre aus §6 (D194) nicht [V, O29].
 - **Dauerbetrieb (D438):** Der Tunnel steht dauerhaft, damit geplante, nachgeholte und Handläufe ViMP erreichen. Er
   trägt nur ViMP-Verkehr und Keepalives. Vom Nutzer so entschieden (2026-11-08, F-VPN2). Ob eine Verbindung je
   Person die VPN-Sitzung auf den Geräten des Nutzers verdrängt, zeigt der Live-Check L-VPN4 (O29).
-- **Logs (D436):** Der Dienst schreibt nur nach stdout/stderr (`docker compose logs vpn`), nicht nach `logs/`
-  (Abweichung von D175 wie D397).
+- **Logs (D436, D510):** Eigene Zeilen stehen in `docker compose logs vpn` und mit UTC-Zeit in
+  `logs/vpn/console-<JJJJ-MM-TT>.log` (höchstens 4 MiB je Tag, Schlusszeile `vpn_log_truncated`, 14 Tage, Datei
+  0640); OpenVPNs eigene Ausgabe nur in `docker compose logs vpn`.
   - Eigene Zeilen sind fest: `[upb-sync-vpn][INFO|WARN|ERROR] <ereignis>`. Ereignisse sind `vpn_starting`,
-    `vpn_connected routes=<n>`, `vpn_disconnected`, `vpn_round_failed pause=<s>`, `vpn_retry_requested` und
-    `vpn_halted reason=<grund>`. Sie enthalten keine Adressen und keine Werte aus der Umgebung.
+    `vpn_connected routes=<n>`, `vpn_disconnected`, `vpn_round_failed pause=<s>`, `vpn_retry_requested`,
+    `vpn_halted reason=<grund>`, `vpn_log_unavailable`, `vpn_log_truncated` und `vpn_invalid_call`. Sie enthalten
+    keine Adressen und keine Werte aus der Umgebung; `log_vpn_event.sh` nimmt nur Kleinbuchstaben, Ziffern, `_`,
+    `=` und einzelne Leerzeichen an.
   - OpenVPN läuft mit `verb 1`. Seine Zeilen nennen Version, Hinweise, Adresse und CN des Servers, die Namen
     verworfener Push-Optionen und die Tunneladresse, aber keine gesendeten Optionswerte, keinen Inhaber des
     Client-Zertifikats und kein Secret (Probe P6, D491).
@@ -1565,8 +1589,9 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   V1–V3. `vpn` sendet keine HTTP-Requests; es spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194). Der
   VPN-Login ist eine Sitzung ohne persistierende Änderung (AGENTS.md „Daten und Sicherheit“).
 - **Betrieb (D492):** Das Netzwerkzertifikat entsteht im Serviceportal (Benutzerverwaltung → Netzwerk Einstellungen
-  → Neues Zertifikat erstellen, Version 2); `base64 -w0 Network_Certificate.p12` ergibt den Wert für
-  `VPN_CERTIFICATE`. Jede Änderung der `.env` wirkt erst nach `docker compose up -d`.
+  → Neues Zertifikat erstellen, Version 2). Den Wert für `VPN_CERTIFICATE` ergibt `base64 -w0 <datei>` (Linux),
+  `base64 -i <datei>` (macOS) oder `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path <datei>)))`
+  (Windows PowerShell), jeweils einzeilig (D511). Jede Änderung der `.env` wirkt erst nach `docker compose up -d`.
   - Zustand: `docker compose ps vpn` (`healthy` nur bei stehendem Tunnel) und `docker compose logs vpn`. Ob ViMP
     antwortet: `docker compose exec sync python -c "import httpx;
     print(httpx.head('https://videos.uni-paderborn.de/', timeout=10).status_code)"` (L-VPN2).

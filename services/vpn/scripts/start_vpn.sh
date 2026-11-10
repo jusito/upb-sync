@@ -1,7 +1,7 @@
 #!/bin/sh
-# UPB Sync: Dienst vpn, Uni-VPN nur für ViMP (spec §6.2, plan vpn §5.2; D431, D434, D435, D440). Schreibt die
-# Zugangsdaten nach /run/vpn, prüft sie ohne Netz und hält OpenVPN in Runden: je Runde neue Auflösung der Hosts und
-# eine Hostroute je IPv4-Adresse. Pausen wachsen bis --max-pause; steht der Tunnel --give-up-after Sekunden nicht,
+# UPB Sync: Dienst vpn, Uni-VPN nur für ViMP (spec §6.2, plan vpn §5.2; D431, D434, D435, D440, D510–D512). Schreibt
+# die Zugangsdaten nach /run/vpn, macht aus .p12 oder PEM eine .p12 für OpenVPN, prüft sie ohne Netz (feste Gründe) und
+# hält OpenVPN in Runden: je Runde neue Auflösung der Hosts und eine Hostroute je IPv4-Adresse. Pausen wachsen bis --max-pause; steht der Tunnel --give-up-after Sekunden nicht,
 # hält der Dienst bis HUP. Endet nur auf TERM (143) oder INT (130), damit der Sync sein Netz behält.
 # Aufruf: start_vpn.sh --first-pause <s> --max-pause <s> --give-up-after <s> <host>…
 set -eu
@@ -9,21 +9,28 @@ set -eu
 RUN_DIR=/run/vpn
 CONFIG=/etc/openvpn/upb-vpn.ovpn
 HOOK=/usr/local/bin/report_vpn_state.sh
+LOG=/usr/local/bin/log_vpn_event.sh
 CHECK_INTERVAL=10
 
 CERTIFICATE_FILE="$RUN_DIR/certificate.p12"
 PASSWORD_FILE="$RUN_DIR/certificate-password"
+VALUE_FILE="$RUN_DIR/certificate.value"
+ENCODED_FILE="$RUN_DIR/certificate.base64"
+INPUT_FILE="$RUN_DIR/certificate.input"
+EXPORT_FILE="$RUN_DIR/certificate-export"
 child=''
 sleeper=''
 retry_requested=0
-credentials_written=0
+prepared=''
 reason=''
 
+# Eigene Zeile auf stderr und nach logs/vpn/ (log_vpn_event.sh, D510).
 say() {
-    printf '[upb-sync-vpn][%s] %s\n' "$1" "$2" >&2
+    "$LOG" "$1" "$2" || true
 }
 
 invalid_call() {
+    rm -f "$PASSWORD_FILE" "$VALUE_FILE"
     say ERROR vpn_invalid_call
     exit 4
 }
@@ -72,19 +79,111 @@ on_stop() {
     exit "$1"
 }
 
-# Schreibt beide Werte nur mit Builtins; base64 liest nur von stdin (D434). Danach nicht mehr in der Umgebung.
+# Schreibt beide Werte nur mit Builtins, bevor irgendein Kindprozess startet (D434, Review VU-R3); danach stehen sie
+# nicht mehr in der Umgebung. Ohne Zertifikat schreibt es nichts.
 write_credentials() {
-    [ -n "${VPN_CERTIFICATE:-}" ] && [ -n "${VPN_CERTIFICATE_PASSWORD:-}" ] || return 1
-    printf '%s' "$VPN_CERTIFICATE_PASSWORD" >"$PASSWORD_FILE"
-    printf '%s' "$VPN_CERTIFICATE" | base64 -d >"$CERTIFICATE_FILE"
+    [ -n "${VPN_CERTIFICATE:-}" ] || return 1
+    printf '%s' "${VPN_CERTIFICATE_PASSWORD:-}" >"$PASSWORD_FILE"
+    printf '%s' "$VPN_CERTIFICATE" >"$VALUE_FILE"
 }
 
-# Vorprüfung ohne Netz; -legacy liest auch .p12 mit RC2/3DES (Probe P9). Nur der Exit-Status zählt.
+# Form der dekodierten Datei aus den ersten Bytes, wie upb_sync_core.vpn_certificate.form: pkcs12 (DER-Folge mit
+# Version 3), truncated (kürzer als ihr Kopf angibt), pem (mit Zertifikat) oder unknown.
+input_form() {
+    # shellcheck disable=SC2046 # Wortzerlegung gewollt: je Byte eine Zahl
+    set -- $(od -An -tu1 -N9 "$INPUT_FILE")
+    if [ "$#" -lt 2 ] || [ "$1" != 48 ]; then
+        if grep -q -e '-----BEGIN CERTIFICATE-----' "$INPUT_FILE"; then echo pem; else echo unknown; fi
+        return 0
+    fi
+    length=$2
+    shift 2
+    header=2
+    if [ "$length" -gt 132 ]; then
+        echo unknown
+        return 0
+    elif [ "$length" -gt 128 ]; then
+        count=$((length - 128))
+        length=0
+        while [ "$count" -gt 0 ]; do
+            [ "$#" -gt 0 ] || { echo truncated; return 0; }
+            length=$((length * 256 + $1))
+            header=$((header + 1))
+            count=$((count - 1))
+            shift
+        done
+    elif [ "$length" = 128 ]; then
+        length=0  # BER mit unbestimmter Länge: kein Abgleich mit der Größe
+    fi
+    if [ "$(wc -c <"$INPUT_FILE")" -lt $((header + length)) ]; then
+        echo truncated
+    elif [ "${1:-}" = 2 ] && [ "${2:-}" = 1 ] && [ "${3:-}" = 3 ]; then
+        echo pkcs12
+    else
+        echo unknown
+    fi
+}
+
+# Eine .p12 (auch Legacy, -legacy liest RC2/3DES, Probe P9): Passwort, dann privater Schlüssel. Nur Exit-Status zählen.
+prepare_pkcs12() {
+    [ -s "$PASSWORD_FILE" ] || { reason=credentials_missing; return 1; }
+    if ! openssl pkcs12 -legacy -in "$INPUT_FILE" -passin "file:$PASSWORD_FILE" -noout >/dev/null 2>&1; then
+        reason=certificate_password_wrong
+        return 1
+    fi
+    if ! openssl pkcs12 -legacy -in "$INPUT_FILE" -passin "file:$PASSWORD_FILE" -nocerts -nodes 2>/dev/null \
+        | openssl pkey -noout >/dev/null 2>&1; then
+        reason=certificate_key_missing
+        return 1
+    fi
+    mv "$INPUT_FILE" "$CERTIFICATE_FILE"
+}
+
+# Eine PEM-Datei mit Zertifikat und Schlüssel, verschlüsselt mit dem Passwort oder unverschlüsselt (dann darf es leer
+# sein, D511): als .p12 mit einem frischen Passwort für OpenVPN; openssl wählt das Zertifikat zum Schlüssel.
+prepare_pem() {
+    grep -q -e 'PRIVATE KEY-----' "$INPUT_FILE" || { reason=certificate_key_missing; return 1; }
+    passin=pass:
+    [ ! -s "$PASSWORD_FILE" ] || passin="file:$PASSWORD_FILE"
+    if ! openssl pkey -in "$INPUT_FILE" -passin "$passin" -noout >/dev/null 2>&1; then
+        if [ -s "$PASSWORD_FILE" ]; then reason=certificate_password_wrong; else reason=credentials_missing; fi
+        return 1
+    fi
+    openssl rand -hex 32 >"$EXPORT_FILE"
+    if ! openssl pkcs12 -export -in "$INPUT_FILE" -inkey "$INPUT_FILE" -passin "$passin" \
+        -passout "file:$EXPORT_FILE" -out "$CERTIFICATE_FILE" >/dev/null 2>&1; then
+        reason=certificate_key_missing
+        return 1
+    fi
+    mv "$EXPORT_FILE" "$PASSWORD_FILE"
+}
+
+# Einmal beim Start: ohne Leerraum (D511), dekodiert, erkennt die Form und legt certificate.p12 mit
+# certificate-password an (D511, D512).
+prepare_certificate() {
+    tr -d '[:space:]' <"$VALUE_FILE" >"$ENCODED_FILE"
+    if grep -q '[^A-Za-z0-9+/=]' "$ENCODED_FILE" || ! base64 -d <"$ENCODED_FILE" >"$INPUT_FILE" 2>/dev/null \
+        || [ ! -s "$INPUT_FILE" ]; then
+        reason=certificate_not_base64
+        return 1
+    fi
+    case $(input_form) in
+        pkcs12) prepare_pkcs12 ;;
+        pem) prepare_pem ;;
+        truncated) reason=certificate_truncated; return 1 ;;
+        *) reason=certificate_format_unknown; return 1 ;;
+    esac
+}
+
+# Vor jeder Runde ohne Netz (D491 (4)): Ergebnis der Vorbereitung, dann Öffnen und Ablaufdatum der .p12.
 check_certificate() {
-    [ "$credentials_written" = 1 ] || { reason=credentials_missing; return 1; }
+    if [ "$prepared" != ok ]; then
+        reason=$prepared
+        return 1
+    fi
     if ! openssl pkcs12 -legacy -in "$CERTIFICATE_FILE" -passin "file:$PASSWORD_FILE" -nokeys -clcerts \
         -out /dev/null >/dev/null 2>&1; then
-        reason=certificate_invalid
+        reason=certificate_password_wrong
         return 1
     fi
     if ! openssl pkcs12 -legacy -in "$CERTIFICATE_FILE" -passin "file:$PASSWORD_FILE" -nokeys -clcerts 2>/dev/null \
@@ -171,6 +270,13 @@ restart_requested() {
     pause=$first_pause
 }
 
+umask 077
+written=0
+if write_credentials; then
+    written=1
+fi
+unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD
+
 first_pause='' max_pause='' give_up_after=''
 while [ "$#" -gt 0 ]; do
     case $1 in
@@ -202,12 +308,15 @@ hosts=$*
 trap on_hup HUP
 trap 'on_stop 143' TERM
 trap 'on_stop 130' INT
-umask 077
 say INFO vpn_starting
-if write_credentials; then
-    credentials_written=1
+if [ "$written" = 0 ]; then
+    prepared=credentials_missing
+elif prepare_certificate; then
+    prepared=ok
+else
+    prepared=$reason
 fi
-unset VPN_CERTIFICATE VPN_CERTIFICATE_PASSWORD
+rm -f "$VALUE_FILE" "$ENCODED_FILE" "$INPUT_FILE" "$EXPORT_FILE"
 
 anchor=$(now)
 pause=$first_pause

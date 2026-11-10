@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throwaway Docker acceptance A0–A13 of plan vpn §8 (D439, D490).
+"""Throwaway Docker acceptance A0–A13 of plan vpn §8 (D439, D490) and A14–A15 of plan vpn-usability (D510–D512).
 
     python3 -I services/vpn/acceptance/acceptance.py --repo <checkout> [--commit HEAD] [--start pkg/vpn/start]
 
@@ -14,6 +14,9 @@ replaces /etc/openvpn/upb-vpn.ovpn: `remote`, `<ca>`, `verify-x509-name` and `co
 `--dev null` that pushes what a real server pushes. So the acceptance shows handshake, credentials, pushed options,
 hooks, rounds, pauses, deadline, halt, signals, secrets and Compose behaviour, but not routing through a tunnel
 (A2 route and HTTPS through the tunnel, A3 (c) route via eth0): those stay live checks (L-VPN2, L-VPN3).
+A14 starts vpn with every input form of VPN_CERTIFICATE (PKCS#12 legacy and modern, PEM plain and encrypted, Base64
+with line breaks, wrong password, garbage, cut off, expired, no key) and compares the reason in `docker compose logs`,
+in logs/vpn/console-<date>.log and the class of validate-env; A15 checks owner and mode of logs/vpn.
 Output: PASS/FAIL lines with counts and codes only; never a certificate or password value.
 """
 
@@ -182,6 +185,9 @@ ENV PYTHONPATH=/opt/src:/opt/site PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 S
         lines += ["networks:", "  default:", "    internal: true", "  syncthing:", "    internal: true", ""]
         (self.clone / "images.yaml").write_text("\n".join(lines))
         (self.clone / "acceptance.yaml").write_text(f"""services:
+  vpn-init:
+    image: {self.images['vpn']}
+    pull_policy: never
   vpn:
     image: ${{ACCEPT_VPN_IMAGE}}
     pull_policy: never
@@ -220,7 +226,19 @@ ENV PYTHONPATH=/opt/src:/opt/site PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 S
         (self.clone / ".env").write_text(text)
 
     def certificate(self, name):
-        return base64.b64encode((self.pki / f"{name}.p12").read_bytes()).decode()
+        """Base64 of a file of the test PKI; a name without suffix is a .p12."""
+        return base64.b64encode((self.pki / (name if "." in name else f"{name}.p12")).read_bytes()).decode()
+
+    def vpn_log(self):
+        """The lines of logs/vpn/console-*.log in the volume logs, without time stamp (D510)."""
+        out = run(["docker", "run", "--rm", "--network", "none", "-v", f"{self.name}_logs:/logs:ro", "--entrypoint",
+                   "sh", self.images["vpn"], "-c", "cat /logs/vpn/console-*.log 2>/dev/null"]).stdout
+        return [entry.split(" ", 1)[1] for entry in out.splitlines() if " " in entry]
+
+    def validate(self):
+        """Exit code and the error lines of a one-off validate-env with the current .env."""
+        result = self.compose("run", "--rm", "--no-deps", "-T", "validate-env", timeout=120)
+        return result.returncode, [e for e in result.stderr.splitlines() if e.startswith("[validate-env] ERROR")]
 
     # ---- Compose and Docker ----------------------------------------------------------------------------------
     def compose(self, *args, timeout=600, env_file=None):
@@ -389,7 +407,8 @@ def accept(a: Acceptance):
 
     # R9: the product device on this host (no /dev/net/tun) stops the start with a Docker message.
     a.set_env(**common)
-    (a.clone / "r9.yaml").write_text(f"services:\n  vpn:\n    image: {a.images['vpn']}\n    pull_policy: never\n")
+    (a.clone / "r9.yaml").write_text(f"services:\n  vpn:\n    image: {a.images['vpn']}\n    pull_policy: never\n"
+                                     f"  vpn-init:\n    image: {a.images['vpn']}\n    pull_policy: never\n")
     r9 = a.compose("-f", "compose.yaml", "-f", "services/vpn/compose.yaml", "-f", "images.yaml", "-f", "r9.yaml",
                    "up", "-d", "--no-build", "vpn")
     report("R9 without /dev/net/tun on the host the start fails with a Docker message",
@@ -499,10 +518,9 @@ def accept(a: Acceptance):
            and after[-2:] == [f"{PREFIX}[WARN] vpn_disconnected", f"{PREFIX}[ERROR] vpn_halted reason=no_connection"],
            f"{delay:.1f} s; {after[-3:]}" if delay is not None else f"no halt; {after[-3:]}")
 
-    # A7: wrong password, expired certificate, missing values; the server sees no attempt.
+    # A7: expired certificate, missing values; the server sees no attempt (wrong password and more: A14).
     a.compose("unpause", "mock-vpn")
     for label, env, reason in (
-            ("wrong password", dict(VPN_CERTIFICATE_PASSWORD='"synthetic-wrong-pass"'), "certificate_invalid"),
             ("expired certificate", dict(VPN_CERTIFICATE=a.certificate("expired")), "certificate_expired"),
             ("both values empty", dict(VPN_CERTIFICATE="", VPN_CERTIFICATE_PASSWORD='""'), "credentials_missing")):
         attempts = a.server_attempts()
@@ -582,6 +600,16 @@ def accept(a: Acceptance):
            and modes["encode-videos"] == modes["validate-env"] == modes["initialize-storage"] == "none",
            f"{modes}; create exit {created.returncode}")
 
+    # A14 (D511, D512): every input form; vpn started without validate-env, which runs on its own.
+    accept_input_forms(a, common)
+
+    # A15 (D510): logs/vpn/ belongs to SYNC_UID with group SYNC_GID, setgid and group-writable; the file 0640.
+    modes = run(["docker", "run", "--rm", "--network", "none", "-v", f"{a.name}_logs:/logs:ro", "--entrypoint", "sh",
+                 a.images["vpn"], "-c", "stat -c '%a %u %g' /logs/vpn; stat -c '%a %u %g' /logs/vpn/console-*.log"
+                 ]).stdout.split("\n")
+    report("A15 logs/vpn 2770 1000:1000, files 640 root:1000", modes[0] == "2770 1000 1000"
+           and all(m == "640 0 1000" for m in modes[1:] if m), f"{modes}")
+
     # A13: switch off.
     a.set_env(COMPOSE_FILE="compose.yaml:images.yaml")
     off = a.up("--remove-orphans", "sync")
@@ -589,6 +617,53 @@ def accept(a: Acceptance):
     report("A13 without the extra file and with --remove-orphans: no vpn, sync in the default network",
            off.returncode == 0 and not a.compose("ps", "-aq", "vpn").stdout.strip() and mode == f"{a.name}_default",
            f"{mode}")
+
+
+def accept_input_forms(a: Acceptance, common):
+    wrong = '"synthetic-wrong-pass"'
+    wrapped = a.certificate("legacy")
+    wrapped = '"' + "\n".join(wrapped[i:i + 76] for i in range(0, len(wrapped), 76)) + '\n"'
+    connected = f"{PREFIX}[INFO] vpn_connected routes=1"
+    cases = (  # label, VPN_CERTIFICATE, VPN_CERTIFICATE_PASSWORD, own line of vpn, class of validate-env or None
+        ("p12 legacy", a.certificate("legacy"), None, connected, None),
+        ("p12 modern", a.certificate("client"), None, connected, None),
+        ("PEM unencrypted, no password", a.certificate("plain.pem"), '""', connected, None),
+        ("PEM encrypted", a.certificate("encrypted.pem"), None, connected, None),
+        ("Base64 with line breaks in double quotes", wrapped, None, connected, None),
+        ("p12 wrong password", a.certificate("client"), wrong, "certificate_password_wrong",
+         "certificate_password_wrong"),
+        ("PEM wrong password", a.certificate("encrypted.pem"), wrong, "certificate_password_wrong", None),
+        ("not Base64", '"synthetic-not-base64!"', None, "certificate_not_base64", "certificate_not_base64"),
+        ("Base64 of garbage", a.certificate("garbage.bin"), None, "certificate_format_unknown",
+         "certificate_format_unknown"),
+        ("cut off after the first line", a.certificate("client")[:76], None, "certificate_truncated",
+         "certificate_truncated"),
+        ("expired", a.certificate("expired"), None, "certificate_expired", None),
+        ("PEM without key", a.certificate("certonly.pem"), None, "certificate_key_missing", "certificate_key_missing"),
+    )
+    pieces = [a.secret, "synthetic-wrong-pass", "PRIVATE KEY", "BEGIN CERTIFICATE"]
+    a.up("vpn-init")
+    for label, certificate, secret, expected, validation in cases:
+        a.set_env(**{**common, "VPN_CERTIFICATE": certificate,
+                     "VPN_CERTIFICATE_PASSWORD": secret or common["VPN_CERTIFICATE_PASSWORD"]})
+        pieces += [certificate.strip('"')[20:44]] if len(certificate) > 60 else []
+        code, errors = a.validate()
+        validated = code == 0 and not errors if validation is None else (
+            code == 4 and any(e.endswith(f"({validation})") and e.startswith("[validate-env] ERROR VPN_CERTIFICATE")
+                              for e in errors))
+        since = str(int(time.time()) - 1)
+        before = len(a.vpn_log())
+        a.compose("up", "-d", "--no-build", "--no-deps", "--force-recreate", "vpn")
+        line = expected if expected.startswith(PREFIX) else f"{PREFIX}[ERROR] vpn_halted reason={expected}"
+        seen = wait_until(lambda: a.seen(line, since), 60)
+        in_file = wait_until(lambda: line in a.vpn_log()[before:], 10)
+        report(f"A14 {label}: '{line.removeprefix(PREFIX)}' in docker compose logs vpn and in logs/vpn; validate-env "
+               f"{'OK' if validation is None else validation}", seen and in_file and validated,
+               f"validate-env exit {code}, {len(errors)} error line(s)")
+    logs = a.compose("logs", "--no-color").stdout + "\n".join(a.vpn_log())
+    report("A14 no password, certificate piece or key text in any Compose log or in logs/vpn",
+           not any(p and p in logs for p in pieces), f"{len(pieces)} pieces")
+    a.recreate(**common)  # vpn and sync back together in one namespace for A13 (P4)
 
 
 if __name__ == "__main__":

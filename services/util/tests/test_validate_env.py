@@ -199,7 +199,8 @@ def test_syncthing_devices_checked_without_value_ds1(capsys):
 
 # VPN2 (plan vpn §4, §10; D116, D434): both VPN values are secrets; validate-env names variables, never values.
 
-VPN_CERTIFICATE = base64.b64encode(bytes([0x30, 0x82]) + bytes(range(256)) * 9).decode()
+# Synthetic PKCS#12 shape (SEQUENCE { INTEGER 3, … }, no MAC) as Base64.
+VPN_CERTIFICATE = base64.b64encode(bytes([0x30, 0x82, 0x09, 0x03, 0x02, 0x01, 0x03]) + bytes(range(256)) * 9).decode()
 VPN_PASSWORD = 'synthetic-vpn-import-pass'
 
 
@@ -219,23 +220,69 @@ def test_vpn_values_valid_and_never_in_the_output_vpn2(capsys):
 
 
 @pytest.mark.parametrize('set_, missing', [
-    ({'VPN_CERTIFICATE': VPN_CERTIFICATE}, 'VPN_CERTIFICATE_PASSWORD'),
-    ({'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD}, 'VPN_CERTIFICATE'),
+    ({'VPN_CERTIFICATE': VPN_CERTIFICATE},
+     'VPN_CERTIFICATE_PASSWORD: must be set for a PKCS#12 file or an encrypted key (credentials_missing)'),
+    ({'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD},
+     'VPN_CERTIFICATE: must be set when another VPN_* variable is set (credentials_missing)'),
 ])
 def test_only_one_vpn_value_stops_with_exit_4_vpn2(capsys, set_, missing):
     code, lines = run(capsys, {**VALID, **set_})
     assert code == 4
-    assert lines[-2:] == ['[validate-env] 1 error(s):',
-                          f'[validate-env] ERROR {missing}: must be set when another VPN_* variable is set']
+    assert lines[-2:] == ['[validate-env] 1 error(s):', f'[validate-env] ERROR {missing}']
     text = '\n'.join(lines)
     assert VPN_PASSWORD not in text and VPN_CERTIFICATE[:16] not in text
 
 
-def test_invalid_certificate_named_without_its_value_vpn2(capsys):
-    bad = VPN_CERTIFICATE[:200] + '\n' + VPN_CERTIFICATE[200:]
-    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': bad, 'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD})
+def test_certificate_with_line_breaks_passes_d511(capsys):
+    wrapped = '\n'.join(VPN_CERTIFICATE[i:i + 76] for i in range(0, len(VPN_CERTIFICATE), 76)) + '\n'
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': wrapped, 'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD})
+    assert code == 0 and '[validate-env] OK VPN_CERTIFICATE' in lines
+
+
+@pytest.mark.parametrize('value, rule', [
+    ('synthetic-certificate-value', 'must be the Base64 of the certificate file (.p12, .pfx or .pem), 1 to 65536 '
+     'bytes; spaces and line breaks are allowed (certificate_not_base64)'),
+    (VPN_CERTIFICATE[:76], 'is cut off, the file is shorter than its header says; a value with line breaks must '
+     'stand in double quotes (certificate_truncated)'),
+    (base64.b64encode(bytes([0x30, 0x03, 0x02, 0x01, 0x02])).decode(), 'must be a PKCS#12 file (.p12, .pfx) or a '
+     'PEM file with certificate and private key (certificate_format_unknown)'),
+])
+def test_invalid_certificate_named_with_its_class_without_its_value_d512(capsys, value, rule):
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': value, 'VPN_CERTIFICATE_PASSWORD': VPN_PASSWORD})
     assert code == 4
-    assert lines[-1] == ('[validate-env] ERROR VPN_CERTIFICATE: must be the network certificate (.p12) as one line '
-                         'of standard Base64, 1 to 65536 bytes')
+    assert lines[-1] == f'[validate-env] ERROR VPN_CERTIFICATE: {rule}'
     text = '\n'.join(lines)
-    assert VPN_PASSWORD not in text and VPN_CERTIFICATE[:16] not in text
+    assert VPN_PASSWORD not in text and value[:16] not in text
+
+
+def test_wrong_password_of_a_real_p12_named_without_values_d512(capsys, tmp_path):
+    from helpers import vpn_certificates
+    if not vpn_certificates.available():
+        pytest.skip('openssl not available')
+    secret = 'synthetic-import $x'
+    pki = vpn_certificates.make(tmp_path / 'pki', secret)
+    value = base64.b64encode(pki['legacy.p12']).decode()
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': value, 'VPN_CERTIFICATE_PASSWORD': secret})
+    assert code == 0
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': value, 'VPN_CERTIFICATE_PASSWORD': 'synthetic-import '})
+    assert code == 4
+    assert lines[-1] == ('[validate-env] ERROR VPN_CERTIFICATE_PASSWORD: does not open the PKCS#12 file; write every '
+                         '$ as $$ (certificate_password_wrong)')
+    text = '\n'.join(lines)
+    assert secret not in text and 'synthetic-import' not in text and value[:16] not in text
+
+
+def test_p12_with_an_empty_mac_reports_instead_of_crashing_vu_r2(capsys, tmp_path):
+    """Review round 1 (VU-R2): a PKCS#12 head with an empty MacData is no statement of validate-env, not an IndexError;
+    the service vpn names the fault with openssl."""
+    from helpers import vpn_certificates
+    if not vpn_certificates.available():
+        pytest.skip('openssl not available')
+    raw = vpn_certificates.make(tmp_path / 'pki', 'synthetic-import')['modern.p12']
+    assert raw[:2] == raw[7:9] == b'\x30\x82'  # PFX and authSafe with two length bytes, as openssl writes them
+    pfx = raw[4:11 + int.from_bytes(raw[9:11], 'big')] + b'\x30\x00'  # version, authSafe, empty MacData
+    value = base64.b64encode(b'\x30\x82' + len(pfx).to_bytes(2, 'big') + pfx).decode()
+    code, lines = run(capsys, {**VALID, 'VPN_CERTIFICATE': value, 'VPN_CERTIFICATE_PASSWORD': 'other-synthetic'})
+    assert code == 0
+    assert '[validate-env] OK VPN_CERTIFICATE_PASSWORD' in lines
+    assert 'other-synthetic' not in '\n'.join(lines) and value[:16] not in '\n'.join(lines)

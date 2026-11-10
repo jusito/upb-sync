@@ -484,18 +484,19 @@ def test_vpn_values_only_for_validate_env_in_the_project_vpn4():
 # VPN4 (plan vpn §3.3; D431–D434, D440): the extra file services/vpn/compose.yaml, switched on with COMPOSE_FILE.
 
 VPN_FILE='services/vpn/compose.yaml'
+VPN_OVERRIDE='docs/examples/compose.vpn.override.yaml'
 VPN_ENV={'VPN_CERTIFICATE':'${VPN_CERTIFICATE:-}','VPN_CERTIFICATE_PASSWORD':'${VPN_CERTIFICATE_PASSWORD:-}'}
 
 
 def _all_compose_files():
-    return [ROOT/'compose.yaml',*sorted((ROOT/'services').glob('*/compose.yaml')),ROOT/OVERRIDE]
+    return [ROOT/'compose.yaml',*sorted((ROOT/'services').glob('*/compose.yaml')),ROOT/OVERRIDE,ROOT/VPN_OVERRIDE]
 
 
 def test_vpn_file_is_not_included_by_the_root_vpn4():
     assert VPN_FILE not in _load('compose.yaml')['include']
     assert 'vpn' not in _project()['services']
     c=_load(VPN_FILE)
-    assert c['name']=='upb-sync' and set(c['services'])=={'vpn','sync'}
+    assert c['name']=='upb-sync' and set(c['services'])=={'vpn-init','vpn','sync'}
     assert not {'include','volumes','networks','secrets','configs'}&c.keys()
 
 
@@ -517,10 +518,39 @@ def test_vpn_service_least_privilege_vpn4():
     assert vpn['entrypoint']==['start_vpn.sh']
     assert vpn['command']==['--first-pause','900','--max-pause','21600','--give-up-after','259200',
                             'videos.uni-paderborn.de']
-    assert vpn['depends_on']=={'validate-env':{'condition':'service_completed_successfully'}}
+    assert vpn['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
+                               'vpn-init':{'condition':'service_completed_successfully'}}
     assert vpn['environment']==VPN_ENV
-    assert not {'ports','volumes','secrets','configs','env_file','privileged','network_mode','networks','user',
+    # D510: only logs/ for its own lines; writes into logs/vpn/ through the group SYNC_GID, no DAC_OVERRIDE.
+    assert vpn['volumes']==[{'type':'volume','source':'logs','target':'/srv/upb-sync/logs'}]
+    assert vpn['group_add']==['${SYNC_GID:-1000}']
+    assert not {'ports','secrets','configs','env_file','privileged','network_mode','networks','user',
                 'extra_hosts','dns','sysctls','healthcheck'}&vpn.keys()
+
+
+def test_vpn_init_prepares_the_log_folder_as_the_service_user_d510():
+    init=_load(VPN_FILE)['services']['vpn-init']
+    assert init['build']=={'context':'.','dockerfile':'services/vpn/Dockerfile','target':'runtime'}
+    assert init['image']=='upb-sync-vpn:local' and init['pull_policy']=='build'
+    assert init['init'] is True and init['restart']=='no' and init['read_only'] is True
+    assert init['cap_drop']==['ALL'] and 'cap_add' not in init and init['security_opt']==['no-new-privileges:true']
+    assert init['network_mode']=='none' and init['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}'
+    assert init['entrypoint']==['prepare_vpn_logs.sh']
+    assert init['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
+                                'initialize-storage':{'condition':'service_completed_successfully'}}
+    assert init['volumes']==[{'type':'volume','source':'logs','target':'/srv/upb-sync/logs'}]
+    assert not {'environment','devices','ports','tmpfs','command'}&init.keys()
+
+
+def test_vpn_override_binds_the_logs_like_the_main_override_d510():
+    """Host folders: the extra override binds the same logs/ as compose.override.yaml into vpn-init and vpn."""
+    logs=[m for m in _load(OVERRIDE)['services']['sync']['volumes'] if m['target']=='/srv/upb-sync/logs'][0]
+    c=_load(VPN_OVERRIDE)
+    assert set(c['services'])=={'vpn-init','vpn'} and set(c)=={'services'}
+    for name in ('vpn-init','vpn'):
+        (mount,)=c['services'][name]['volumes']
+        assert mount==logs, name
+    assert '/compose.vpn.override.yaml' in (ROOT/'.gitignore').read_text().splitlines()
 
 
 def test_vpn_values_only_in_vpn_and_validate_env_vpn4():
