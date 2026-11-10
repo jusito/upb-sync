@@ -51,27 +51,37 @@ Beobachtet:
   genau einem `#sessionId`, zwei Ersatzlinks und `setTimeout`-Weiterleitung, strukturgleich zu `paul_cal_export`
   #3 und zur Fixture `dispatch.html`. Die anonyme Dispatch-Seite #7 hat dieselbe Vorlage, nur mit Ziel
   `EXTERNALPAGES`.
-- **Request-Header (Abweichung):** Der Browser sendet bei jedem Request `User-Agent` (Firefox 153), `Accept`,
+- **Request-Header (nachgewiesene Abweichung):** Der Browser sendet bei jedem Request `User-Agent` (Firefox 153), `Accept`,
   `Accept-Language` (`en-GB,en;q=0.9`; PAUL antwortet trotzdem deutsch, `lang="de"`), `Accept-Encoding`, `Referer`,
   `Sec-Fetch-Dest/Mode/Site(/User)`, `Upgrade-Insecure-Requests`, `Priority`, `TE`, `Sec-GPC`, `Connection`.
   PAUL antwortet mit `Referrer-Policy: strict-origin`, daher geht an `paul.uni-paderborn.de` als `Referer` nur ein
   Ursprung: bei C1 der von `paul-dsf`, danach immer der von PAUL. Der Sync sendet über `httpx.HTTPTransport`
   ohne `httpx.Client` (`transport.py`) nur `Host` und `Cookie`: geprüft mit `httpx.Request(...).headers.raw` →
   nur `Host` und `Cookie`; die Client-Standardheader (`User-Agent: python-httpx/…`, `Accept: */*`) gibt es ohne
-  `httpx.Client` nicht. **Kein `User-Agent`, kein `Accept`, kein `Referer`** ist außer HTTP/2 der einzige
-  Unterschied zwischen dem erfolgreichen Browser-C2 und unserem C2.
+  `httpx.Client` nicht. **Kein `User-Agent`, kein `Accept`, kein `Referer`** ist damit eine nachgewiesene
+  Header-Abweichung zwischen dem erfolgreichen Browser-C2 und unserem C2; dass sie der einzige Unterschied ist, ist
+  nicht belegt (siehe Ursache).
 - **Antwortform unseres C2:** `c2_session_id_missing` ohne Suffix heißt: kein Formular, keine
   `location`-Weiterleitung im Skript. `_page_kind` auf die Browserseiten angewandt: beide Dispatch-Seiten (#7, #54)
   → `_script`, `SCHEDULER`/`SCHEDULER_EXPORT` → `_form`, `MLSSTART` (#59) und die C5-Antwort (#111) → ohne Suffix.
   Unser C2 erhielt also eine Seite ohne Formular und ohne Weiterleitung (Art einer Fehler- oder Startseite im
   PAUL-Rahmen), keine Dispatch-Seite und kein Anmeldeformular [V für den Inhalt].
 - Längen aus `headersSize`: Der `cnsc`-Wert hat 20 Zeichen; die `Set-Cookie`-Zeile von C1 ist ganz geschwärzt,
-  ihre Attribute sind offline nicht bestimmbar (der Sync speichert Cookies je Host ohne Attribute, daher ohne
-  Einfluss).
+  ihre Attribute sind offline nicht bestimmbar. Der Sync speichert Cookies je Host ohne Attribute; dass PAUL die
+  Sitzung bei uns gleich behandelt, ist damit nicht belegt.
 
-Ursache: offline nicht beweisbar [V]. Die Kette gleicht dem Browser in Requests, Reihenfolge, Redirects, URLs und
-Cookies; der verbleibende Unterschied sind die Navigations-Header. Am wahrscheinlichsten bewertet PAUL bei
-`STARTPAGE_DISPATCH` den fehlenden `User-Agent` oder `Referer`.
+Ursache: offen [V]. Die Kette gleicht dem Browser in Requests, Reihenfolge, Redirects, URLs und Cookie-Namen;
+nachgewiesen ist eine Header-Abweichung (Navigations-Header). Offline weder belegt noch ausgeschlossen sind:
+
+- **Protokoll:** Der Browser nutzte HTTP/2, der Sync nutzt `httpx.HTTPTransport` ohne HTTP/2.
+- **Zeitabstand:** Im HAR liegen rund 51 ms zwischen Ende C1 und Beginn C2; ob PAUL serverseitig eine Wartezeit
+  braucht, ist weder belegt noch ausgeschlossen.
+- **Wertebeziehungen:** Die Schwärzung bildet das erste und dritte `ARGUMENTS`-Element der `refresh`-URL von C1 und
+  `#sessionId` von C2 auf denselben Platzhalter ab; ob sie gleich oder verschieden sind, ist nicht prüfbar.
+- **Cookie-Attribute:** Die `Set-Cookie`-Zeile von C1 ist ganz geschwärzt; gleiche Sitzungsbehandlung ist nicht
+  belegt.
+
+Vermutung: Am wahrscheinlichsten bewertet PAUL bei `STARTPAGE_DISPATCH` den fehlenden `User-Agent` oder `Referer`.
 
 ## Fix
 
@@ -100,6 +110,8 @@ Optionen, falls der nächste Live-Lauf weiter `c2_session_id_missing` meldet:
   Liste bekannter Vorlagen melden; braucht eine Entscheidung zu D410/D480 (nie Werte der Seite).
 - (D) eigener `User-Agent` (z. B. wie `upb-sync-calendar-sync`) statt des Browser-Strings, falls der Nutzer keinen
   Browser-String will; dann ist offen, ob PAUL ihn wie einen Browser behandelt.
+- (E) die offenen Kandidaten aus „Ursache“ (HTTP/2, Zeitabstand C1→C2, Wertebeziehungen der `ARGUMENTS`-Elemente zu
+  `#sessionId`, Cookie-Attribute von C1) als nächste Diagnoseziele; je eine eigene Entscheidung, nie Werte melden.
 
 ## Rot/Grün
 
@@ -119,5 +131,18 @@ Optionen, falls der nächste Live-Lauf weiter `c2_session_id_missing` meldet:
   `rename_to_english.py check` (nach Aufnahme von `browser`, `came`, `referer` in `english_words.toml`) und
   `check-contracts` (je 0 Befunde), `generate_locations.py --check`, `git diff --check`. Docker-Abnahme entfällt,
   weil Compose und Images unverändert sind; die Wirkung zeigt erst der nächste Live-Lauf des Operators.
-- Review-Runden: ausstehend.
+  Nach Runde 1 (nur Test und Doku, kein Produktcode): `test_paul_login.py`, `test_paul_source.py`,
+  `test_end_to_end_d.py`, `test_policy_rules.py`, `test_client.py`: 934 passed; `check-contracts`,
+  `rename_to_english.py check` (je 0 Befunde), `generate_locations.py --check`, `git diff --check main...HEAD` ohne Befund.
+- Review-Runden:
+  - Runde 1 (Codex, `23fc883`, freigabefähig): PS-R1 [medium] Plan und D520 nannten die Header-Abweichung den
+    „einzigen“/„verbleibenden“ Unterschied, obwohl HTTP/2, rund 51 ms zwischen C1 und C2, die durch die Schwärzung
+    nicht prüfbaren Wertebeziehungen (erstes/drittes `ARGUMENTS`-Element, `#sessionId`) und die geschwärzten
+    Cookie-Attribute offen sind. Behoben: „nachgewiesene Header-Abweichung; Ursache offen“, offene Kandidaten unter
+    „Ursache“ und in D520, Option (E). PS-R2 [low] Der Regressionstest endete vor C3–C7 und prüfte keinen folgenden
+    Nicht-PAUL-Request. Behoben: Der Test liest jetzt über `read_paul` die ganze Kette (A1–C2, MLSSTART, 2×C3, C4,
+    6×(C5, C7)), prüft die Header je Schritt und danach einen Request an `www.uni-paderborn.de` ohne
+    `User-Agent`, `Accept`, `Accept-Language` und `Referer`. Mutationsprobe in `client.py` (je zurückgesetzt):
+    D520-Block aus → rot bei A1; `User-Agent`/`Accept` auch an andere Hosts → rot beim Uni-Web-Request; `Referer`
+    nur mit `provenance` → rot bei C3 (der Test von `23fc883` blieb dabei grün).
 - Nutzerentscheidungen: keine neuen.

@@ -240,18 +240,31 @@ def test_c2_names_the_failed_session_id_check_paul_c2(d_environment,paul_mock,te
 # Plan paul-session (D520): fresh browser login (redacted HAR paul_fresh_login_2026-11-10, fixture browser_headers.json).
 # The browser sends no `cnsc` on C1 either; it differs from the sync in its navigation headers. Every PAUL request
 # carries User-Agent, Accept and Accept-Language as observed; requests to paul.uni-paderborn.de carry the Referer
-# as an origin only, as under PAUL's Referrer-Policy strict-origin (C1 from paul-dsf, every later one from PAUL).
+# as an origin only, as under PAUL's Referrer-Policy strict-origin (C1 from paul-dsf, every later one from PAUL, as
+# also observed for C4, C5 and C7 in HAR #102, #111, #127). A following request to another host carries none of them.
 def test_paul_requests_carry_the_browser_headers_paul_session(d_environment,paul_mock,testserver):
     import json
     from helpers.paul_mock import F
+    from upb_sync_core.storage.state import State
+    from upb_sync.sources.paul import read_paul
+    from sources.test_uni_web_source import NOW,prepare
     browser=json.loads((F/'browser_headers.json').read_text(encoding='utf-8'))
-    paul_mock.c1_observed=True
-    assert log_in(d_environment)==paul_mock.session
-    steps=rules(testserver)
-    assert steps==['A1','A2','A3','A4','C1','C2','C2']
-    for step,a in zip(['A1','A2','A3','A4','C1','C2','MLSSTART'],testserver.requests):
+    paul_mock.c1_observed=True;prepare(d_environment)
+    read_paul(d_environment,State(),now=NOW)
+    def step(a):
+        p=urlsplit(a.path);prg=parse_qs(p.query).get('PRGNAME',[''])[0]
+        if p.path.endswith('/filetransfer.exe'):return 'C7'
+        if a.host=='paul.uni-paderborn.de' and a.method=='POST':return 'C5'
+        return {'EXAMREGISTRATION':'C3','SCHEDULER_EXPORT':'C4','MLSSTART':'MLSSTART'}.get(prg) or rules(testserver)[testserver.requests.index(a)]
+    steps=[step(a) for a in testserver.requests]
+    assert steps==['A1','A2','A3','A4','C1','C2','MLSSTART','C3','C3','C4']+['C5','C7']*6
+    for name,a in zip(steps,testserver.requests):
         head={k.lower():v for k,v in a.header.items()}
-        for name in ('User-Agent','Accept','Accept-Language'):
-            assert head.get(name.lower())==browser['A1'][name],(step,name)
-        expected=browser[step]['Referer'] if step in browser and step!='A1' else None
-        assert head.get('referer')==expected,step
+        for header in ('User-Agent','Accept','Accept-Language'):
+            assert head.get(header.lower())==browser['A1'][header],(name,header)
+        expected=None if a.host=='paul-dsf.uni-paderborn.de' else browser.get(name,browser['MLSSTART'])['Referer']
+        assert head.get('referer')==expected,name
+    testserver.route('GET','www.uni-paderborn.de','/zv/3-3/studienorganisation/termine/',body=b'ok')
+    with d_environment.client.send('GET','https://www.uni-paderborn.de/zv/3-3/studienorganisation/termine/'):pass
+    other={k.lower() for k in testserver.requests[-1].header}
+    assert testserver.requests[-1].host=='www.uni-paderborn.de' and not other&{'user-agent','accept','accept-language','referer'}
