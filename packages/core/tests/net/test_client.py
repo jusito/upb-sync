@@ -276,3 +276,66 @@ def test_a_reply_between_connect_errors_resets_the_count_d373(net, monkeypatch):
             with net.client.send("GET", f"{P}/my/courses.php"):
                 pass
     assert len(sent) == 6
+
+
+# Plan paul-c2-denied (D550): value-free facts per reply for the C1 → C2 diagnosis of the PAUL login chain.
+def test_reply_facts_name_cookies_without_values_paul_c2_denied(net):
+    value, other = secrets.token_hex(16), secrets.token_hex(12)
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php",
+                     header={"Set-Cookie": [f"cnsc={value}; HttpOnly; secure", f"Mustermann_{other}={other}; path=/"]})
+    with net.client.send("GET", f"{P}/my/courses.php") as first:
+        facts = first.facts
+    assert facts.set_cookies == ({"name": "cnsc", "attributes": ["httponly", "secure"], "deletion": False},
+                                 {"name": "other", "attributes": ["path"], "deletion": False})
+    assert (facts.stored, facts.sent, facts.http) == (("cnsc", "other"), (), "http/1.0")
+    assert facts.stream is not None
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1) as second:
+        assert (second.facts.sent, second.facts.set_cookies) == (("cnsc", "other"), ())
+    assert second.facts.stream is not facts.stream  # the test server answers HTTP/1.0: a new connection each time
+    assert not [v for v in (value, other, "Mustermann") if v in repr(facts) + repr(second.facts)]
+
+
+def test_reply_facts_see_a_reused_connection_paul_c2_denied(tmp_path):
+    """Keep-alive server (HTTP/1.1): the second reply comes over the connection of the first, read to the end."""
+    import io
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from helpers.policy_cases import base
+    from helpers.testserver import RedirectingTransport
+    from upb_sync_core.net.client import PolicyClient
+    from upb_sync_core.net.context import Context
+    from upb_sync_core.net.transport import Transport
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.output.paul_chain import chain
+    from upb_sync_core.secret.register import SecretRegister
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    context, register = Context(), SecretRegister()
+    base(context)
+    log = Log.open_in(tmp_path, register, strict=True, stderr=io.StringIO())
+    client = PolicyClient(context, log, register, Transport(RedirectingTransport(server.server_address[1])))
+    try:
+        with client.send("GET", f"{P}/my/courses.php") as first:
+            first.content(max_bytes=10)
+        with client.send("GET", f"{P}/course/view.php?id=1", course=1) as second:
+            second.content(max_bytes=10)
+        assert first.facts.http == second.facts.http == "http/1.1"
+        assert chain(first.facts, second.facts, gap=0.0)["connection_reused"] == "yes"
+    finally:
+        client.close()
+        log.close()
+        server.shutdown()
+        server.server_close()

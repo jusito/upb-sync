@@ -16,6 +16,17 @@ Paket `paul-c2-denied`, Branch `fix/paul-c2-denied`, Basis `10e8b2e` (Tag `pkg/p
   (3) nur Belegtes beheben, Test zuerst, in der Request-Policy; sonst Hypothesen nach Rang und die billigste
   Live-Probe in der Policy; (4) volle Suite, `check-contracts`, `rename_to_english.py check`,
   `generate_locations.py --check`, `git diff --check main...HEAD`.
+- Root, zweite Runde (nach dem Diagnosebericht auf `f98fc20`): die empfohlene Live-Probe umsetzen, Test zuerst, kein
+  neuer Request-Typ, keine Policy-Änderung: (1) Pause vor C2, nur im Code einstellbar, Tests ohne echtes Warten;
+  (2) wertfreie Diagnosezeilen zu C1/C2 (Anzahl `Set-Cookie`, Namen aus fester Liste, Attributnamen, `cnsc`
+  gespeichert/gelöscht, bei C2 gesendete Cookie-Namen, Verbindungswiederverwendung, Abstand C1→C2 als Klasse,
+  HTTP-Version), Feldnamen im Log-Prüfer; (3) Entscheidungszeile ab D550, Spec, Plan; (4) Lecktests mit erfundenen Werten
+  in jeder Position, volle Suite und Prüfungen.
+- Planänderung zu (1) (Nutzer, 2026-11-11, über den Root): „random delay hört sich nicht robust an“. Statt fester Pause:
+  C2 sofort wie bisher; nur wenn die Antwort als anonyme/verweigernde Seite erkannt wird (Merker `session_anonymous`
+  ohne eigene Sitzung, über die Fingerabdruck-Logik), C2 mit derselben URL und denselben Cookies begrenzt mit steigenden
+  Wartezeiten wiederholen, Abbruch an der ersten Dispatch-Seite; je Versuch wertfrei loggen. Policy §2.4 prüfen; falls
+  nötig, enge Änderung als provisorisch.
 - Keine Live-Anfragen, kein `docker compose`, kein Lesen von `.env`, `panda.examples/`, `.local/tmp/`,
   `.local/export/` oder HAR außerhalb von `har-redacted/`.
 
@@ -142,38 +153,72 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
 
 ## Fix
 
-Kein Produktcode geändert: Für keine Hypothese gibt es einen offline belegten Fehler. Keine Entscheidungszeile, weil
-keine Regel geändert wurde.
+Runde 1 (Diagnose, `011e020`, `f98fc20`): kein Produktcode. Runde 2 (Probe nach dem Auftrag des Root), D550, provisorisch:
 
-Billigste nächste Live-Probe (ein Lauf des Operators, kein neuer Request, keine Policy-Änderung), als Folgepaket:
+- **C2 begrenzt erneut** (`services/sync/src/upb_sync/sources/paul_login.py`): C2 geht wie bisher sofort. `_outcome`
+  ordnet jede C2-Antwort ein: `dispatch` (genau ein `#sessionId` gleich der eigenen Sitzung), `anonymous` (D540-Merker
+  `session_anonymous` ohne `session_first`: der beobachtete anonyme Rahmen, ebenso die anonyme Dispatch-Seite #7),
+  sonst `other`. Nur bei `anonymous` geht dieselbe C2-URL (Ziel aus C1, Herkunft C1, also dieselbe Prüfung wie beim
+  ersten C2) mit denselben Cookies erneut, nach `C2_WAITS = (0.25, 1.0, 2.0)` Sekunden, höchstens dreimal; danach die
+  bisherigen Prüfungen und Fehlernamen an der letzten Antwort. Kein anderer Request dazwischen, keine Anmeldedaten.
+  Wahl der Wartezeiten: 0,25 s deckt den beobachteten Browserabstand (51–194 ms) mit Rand, 1 s die Dauer von C1
+  (0,7–1,4 s, also die Arbeitszeit von PAUL), 2 s einen langsameren Server; zusammen höchstens 3,25 s und vier C2.
+  `SLEEP` und `CLOCK` sind Modulattribute, die Tests ersetzen sie (Fixture `paul_mock`, kein echtes Warten).
+- **Policy:** unverändert. §2.4 C2 ist ein lesender GET ohne Anzahl- oder Herkunftsgrenze (`rules.py` `_paul("C2", …)`
+  mit nur `PaulSession`); jede Wiederholung durchläuft die volle Prüfung nach §1. Die Grenze von drei Wiederholungen
+  steht im Code, in Spec §3 und in D550.
+- **Diagnose:** `packages/core/src/upb_sync_core/output/paul_chain.py` (neu): `set_cookie_facts`, `http_class`,
+  `gap_class`, `chain`, `valid`, `ReplyFacts`. `PolicyClient.send` hängt an jede `Reply` `facts`: Namensklassen,
+  Attributnamen und Löschung je `Set-Cookie`-Zeile, Namensklassen im Speicher danach und der gesendeten Cookies,
+  HTTP-Versionsklasse und das Verbindungsobjekt von httpcore (`network_stream`, nur Identitätsvergleich; im Test mit
+  Keep-Alive-Server belegt). `paul_login` schreibt je Anmeldung mit C2-Antwort eine Zeile `step=paul_chain` (Feld
+  `chain`, C1 und erstes C2) und je Versuch `step=paul_c2_attempt` (`count`, `metric=wait_ms`, `value`, `comparison`).
+  Immer Stufe `info`: eine billige, wertfreie Zeile je Lauf; erst der Vergleich mit einem erfolgreichen Lauf zeigt eine
+  Abweichung. Das Feld `chain` prüft `paul_chain.valid` im Log-Prüfer (`log.py`); Kompaktzeile als JSON wie `page`.
+- Tests: `packages/core/tests/output/test_paul_chain.py` (beobachtete Zeilen, Löschung, Namen und Attribute aus der
+  Liste, Klassen, Grenzen, Lecktest, Prüfer lehnt jede andere Form ab); `test_client.py` (Fakten ohne Werte;
+  Wiederverwendung der Verbindung mit HTTP/1.1-Keep-Alive-Server); `test_paul_login.py` (kein Warten bei Dispatch,
+  1–3 Wiederholungen mit Reihenfolge und gleicher URL, Grenze, keine Wiederholung bei anderen Seiten und bei Seiten mit
+  eigener Sitzung, anonyme Dispatch-Seite, `paul_chain` einmal, Lecktest über Logdatei und stderr mit erfundenen
+  Cookie-Werten, -Namen, Pfaden, Domains, Sitzungsnummern und Query). Fixture `tests/fixtures/paul/denied.html`
+  (synthetisch nach dem Live-Fingerabdruck, gleiche `templates`, `body`, `ids`, `programs`, `markers`).
+- Doku: `docs/spec.md` §3 PAUL und §7 (Diagnose, Feld `chain`), `docs/decisions.md` D550,
+  `scripts/dev/english_contracts.toml` (`chain`), `scripts/dev/english_words.toml`,
+  `packages/core/src/upb_sync_core/output/locations.py` (generiert).
 
-- (A) **Pause vor C2** (z. B. 1 s, fest) und im selben Lauf eine **wertfreie Cookie- und Verbindungsdiagnose** an
-  der `paul_page`-Zeile bzw. einer eigenen Zeile: bei C1 Anzahl der `Set-Cookie`-Zeilen, Namen aus fester Liste
-  (`cnsc`, sonst `other`), Attributnamen aus fester Liste (`path`, `domain`, `expires`, `max-age`, `secure`,
-  `httponly`, `samesite`, sonst `other`), ob `cnsc` gespeichert wurde; bei C2 die gesendeten Cookie-Namen; ob C2
-  dieselbe Verbindung wie C1 nutzte; gemessener Abstand C1→C2 als Größenklasse. Nie Werte. Empfohlen: deckt
-  Hypothesen 1–3 in einem Lauf ab; gelingt der Lauf, war es mit großer Wahrscheinlichkeit der Abstand, scheitert er,
-  zeigt die Diagnose, ob Cookies oder Verbindung abweichen.
-- (B) nur die Pause (kleinster Eingriff, sagt bei Misserfolg nichts über Cookies).
-- (C) nur die Diagnose (ändert kein Verhalten, braucht sicher einen weiteren Lauf).
-- (D) HTTP/2 über `h2` (neue Abhängigkeit, eigene Entscheidung), erst wenn (A) Hypothesen 1 und 2 ausschließt.
-- Ohne Code, optional: Der Operator öffnet nach einer normalen Browser-Anmeldung die C2-URL in einem privaten Fenster
-  (ohne `cnsc`). Zeigt PAUL dort dieselbe anonyme Verweigerungsseite, ist die Seitendeutung bestätigt (Sitzung ohne
-  passendes `cnsc`); ein zulässiger GET (§2.4 C2), ändert nichts.
+Auswertung des nächsten Live-Laufs:
+
+- Zeilen `paul_c2_attempt` mit `anonymous` und danach `dispatch` → Zeitabstand bestätigt; der Wert von `value` beim
+  Erfolg zeigt die nötige Wartezeit.
+- Alle vier `anonymous` → Zeitabstand ausgeschlossen; dann entscheidet `chain`: `cnsc_stored=false` oder
+  `cnsc_deletion=true` oder `c2_cookies` ohne `cnsc` → Cookie-Behandlung; sonst `connection_reused`/`c1_http` →
+  Verbindung oder Protokoll (nächster Schritt `h2`, eigene Entscheidung).
+- Optional ohne Code (Nutzer): nach einer normalen Browser-Anmeldung die C2-URL in einem privaten Fenster (ohne
+  `cnsc`) öffnen; zeigt PAUL dieselbe anonyme Verweigerungsseite, ist die Seitendeutung bestätigt. Ein zulässiger GET
+  (§2.4 C2), ändert nichts.
 
 ## Rot/Grün
 
-Entfällt (kein Produktcode). Probe im Mock: siehe Befund, Cookies.
+- `packages/core/tests/output/test_paul_chain.py`: rot (Modul fehlt, Sammelfehler), danach 82 passed.
+- `test_client.py::test_reply_facts_name_cookies_without_values_paul_c2_denied`,
+  `::test_reply_facts_see_a_reused_connection_paul_c2_denied`: rot (`Reply` ohne `facts`), danach grün.
+- `test_paul_login.py` `*_paul_c2_denied` (10): rot (Fixture ersetzt `paul_login.SLEEP`, das fehlte), danach grün.
+- Mutationsproben (je zurückgesetzt): Grenze um eins erhöht → rot (`test_c2_attempts_are_bounded`); `session_first`
+  nicht beachtet → zuerst grün, daher der Lecktest um die Prüfung „eigene Sitzung auf der Seite → keine Wiederholung“
+  ergänzt, dann rot; rohe statt klassifizierter Cookie-Namen beim Senden → rot (Client- und Login-Tests).
+- Übrige Tests von `test_paul_login.py`, `test_paul_source.py`, `test_end_to_end_d.py`, `packages/core/tests/net`,
+  `packages/core/tests/output`: 1716 passed.
 
 ## Abschluss
 
 - Auftrag: siehe oben (Nutzerlauf 2026-11-11T21:04Z, Beobachtung des Root).
 - Basis: `10e8b2e` (`pkg/paul-c2-denied/start`).
-- Entscheidungen: keine neuen.
+- Entscheidungen: Runde 1 keine; Runde 2 D550, provisorisch als Annahme des Root, nachträglich zu bestätigen.
 - Abnahme (nur Doku geändert): volle Suite mit `.venv` des Worktrees im `PATH` in vier Teilen im Vordergrund
   (`packages/core/tests` 3245, `tests` + `calendar-sync` + `encode-videos` + `util` 1330, `services/sync/tests/sources`
   689, übrige `services/sync/tests` 734): 5998 passed, 0 failed (2 Warnungen wie in paul-c2-fingerprint). Ohne Befund:
   `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
   `git diff --check main...HEAD`. Docker-Abnahme entfällt (Compose und Images unverändert).
 - Review-Runden: ausstehend.
-- Nutzerentscheidungen: keine neuen.
+- Nutzerentscheidungen: 2026-11-11 (über den Root) keine feste Pause vor C2 („random delay hört sich nicht robust an“);
+  stattdessen begrenzte Wiederholung nur bei erkannter Ablehnung (D550).

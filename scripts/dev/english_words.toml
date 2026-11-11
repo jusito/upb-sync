@@ -1986,5 +1986,6 @@ words = [
     "unencrypted", "validation", "wrapped",
     "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper",
     "browser", "came", "referer",
-    "actions", "dispatch", "personal", "unrecognised"
+    "actions", "dispatch", "personal", "unrecognised",
+    "antiforgery", "attributes", "cnsc", "denied", "expires", "fact", "facts", "gaps", "see", "shapes"
 ]

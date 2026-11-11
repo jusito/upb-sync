@@ -1,9 +1,11 @@
 """OIDC login via PolicyClient: at most one A3, no re-login."""
 import re
+import time
 from urllib.parse import urlencode,urljoin,urlsplit,parse_qs
 from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.paul_page import fingerprint
+from upb_sync_core.output.paul_chain import chain
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net import rules
 from upb_sync_core.net.response import Reply,ResponseTooLarge,ReplyWithheld,NetError
@@ -16,6 +18,10 @@ DLL='https://'+rules.HOST_PAUL+'/scripts/mgrqispi.dll'
 # D451: redirect_uri as in the browser's A1 (HAR paul_cal_export #0), encoded once only: a literal comma in ARGUMENTS
 LOGINCHECK=DLL+'?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N'+'0'*14+'1,ids_mode&ids_mode=Y'
 LOGIN_START=DSF+'/IdentityServer/connect/authorize?'+urlencode(dict(client_id='ClassicWeb',scope='openid DSF email',response_mode='query',response_type='code',redirect_uri=LOGINCHECK))
+# D550: C2 again after PAUL's anonymous answer, at most len(C2_WAITS) times, after these waits in seconds: the browser
+# sent C2 51–194 ms after C1 (0.25 s covers it), C1 itself took 0.7–1.4 s (1 s, then 2 s for a slower server).
+C2_WAITS=(0.25,1.0,2.0)
+SLEEP=time.sleep;CLOCK=time.monotonic  # injected in the tests: no real sleeping
 _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button','__RequestVerificationToken'}
 
 
@@ -82,6 +88,22 @@ def _unrecognised(reply,text,comparison,session=None,third=()):
     return PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,comparison,page)
 
 
+def _outcome(c2,text,ids,session,third):
+    """D550: `dispatch` (own #sessionId), `anonymous` (PAUL answered for the anonymous session without ours, judged by
+    the D540 fingerprint) or `other`; only `anonymous` lets C2 go again."""
+    if len(ids)==1 and ids[0].get_text(strip=True)==session:return 'dispatch'
+    page=_unrecognised(c2,text,'c2',session,third).page
+    markers=page['markers'] if page else ()
+    return 'anonymous' if 'session_anonymous' in markers and 'session_first' not in markers else 'other'
+
+
+def _log_chain(environment,c1,c2,gap):
+    """D550: one value-free line per login with the facts of C1 and the first C2; never stops the login."""
+    try:facts=chain(c1.facts,c2.facts,gap=gap)
+    except Exception:return
+    environment.log.event(source='paul',step='paul_chain',chain=facts)
+
+
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
     try:_form(_text(a3,'a3'),register,a3.url)
@@ -125,7 +147,7 @@ def log_in(environment):
                 register.remember(q[name][0])
             c1=_reply(client.redirect(a4),'C1','c1')
         with c1:
-            text=_text(c1,'c1');soup=BeautifulSoup(text,'html.parser')
+            text=_text(c1,'c1');finished=CLOCK();soup=BeautifulSoup(text,'html.parser')
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
@@ -139,19 +161,29 @@ def log_in(environment):
             if not n:raise _unrecognised(c1,text,'c1_session')
             session=n[1];register.remember(session);context.set_paul_session(session)
             third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480, D540)
+            gap=CLOCK()-finished
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
-        with c2:
-            # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
-            text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
-            if not ids:raise _unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third)
-            value=ids[0].get_text(strip=True)
-            if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
-                kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
-                      'anonymous' if value=='0'*14+'1' else 'other')
-                raise _unrecognised(c2,text,'c2_session_id_'+kind,session,third)
-            m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
-            if not m:raise _unrecognised(c2,text,'c2_redirect',session,third)
-            mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')
+        _log_chain(environment,c1,c2,gap)
+        tries,wait=1,0.0  # not `attempt`: that flag decides login_failed in the handler below
+        while True:
+            with c2:
+                # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
+                text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
+            outcome=_outcome(c2,text,ids,session,third)
+            environment.log.event(source='paul',step='paul_c2_attempt',count=tries,metric='wait_ms',
+                                  value=int(wait*1000),comparison=outcome)
+            if outcome!='anonymous' or tries>len(C2_WAITS):break
+            wait=C2_WAITS[tries-1];SLEEP(wait);tries+=1  # D550: same URL, same cookies, nothing else
+            c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
+        if not ids:raise _unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third)
+        value=ids[0].get_text(strip=True)
+        if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
+            kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
+                  'anonymous' if value=='0'*14+'1' else 'other')
+            raise _unrecognised(c2,text,'c2_session_id_'+kind,session,third)
+        m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
+        if not m:raise _unrecognised(c2,text,'c2_redirect',session,third)
+        mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')
         with mls:_text(mls,'mls')
         return session
     except PaulLoginError:raise

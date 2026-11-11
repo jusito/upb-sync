@@ -23,5 +23,8 @@ def d_environment(testserver,tmp_path):
     client.close();log.close()
 
 @pytest.fixture
-def paul_mock(testserver):
-    return PaulMock(testserver)
+def paul_mock(testserver,monkeypatch):
+    from upb_sync.sources import paul_login
+    mock=PaulMock(testserver)
+    monkeypatch.setattr(paul_login,'SLEEP',mock.sleep);monkeypatch.setattr(paul_login,'CLOCK',mock.clock)
+    return mock

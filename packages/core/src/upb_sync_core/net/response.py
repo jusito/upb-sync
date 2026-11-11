@@ -73,8 +73,9 @@ def _read(iterator_factory, diagnosis=None) -> Iterator[bytes]:
 class Reply:
     def __init__(self, response: httpx.Response, *, method: str, url: str, rule: str, chain: str,
                  provenance: Provenance | None, destination_read_only: bool = False, diagnosis=None,
-                 _y3=False, _on_close=None) -> None:
+                 _y3=False, _on_close=None, facts=None) -> None:
         self._response = response
+        self.facts = facts  # D550: value-free cookie and connection facts (`upb_sync_core.output.paul_chain`)
         self.method = method
         self.url = url
         self.rule = rule

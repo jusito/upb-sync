@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 
 import httpx
 
+from upb_sync_core.output import paul_chain
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import SecretRegister, SecretTooShort
@@ -116,6 +117,7 @@ class PolicyClient:
         method = method.upper()
         head = dict(headers or {})
         host = None
+        sent = ()
         try:
             destination = httpx.URL(url)
             if query:
@@ -128,6 +130,7 @@ class PolicyClient:
                     raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
                 if self._cookies.get(host):
                     head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
+                    sent = tuple(paul_chain.name_class(n) for n in self._cookies[host])
             if host in (rules.HOST_PAUL, rules.HOST_PAUL_DSF):  # D520: navigation headers as in the browser
                 head = {**PAUL_HEADERS, **head}
                 if host == rules.HOST_PAUL:  # Referer as under PAUL's strict-origin: C1 from paul-dsf, all else PAUL
@@ -190,12 +193,17 @@ class PolicyClient:
             raise ReplyWithheld(ErrorCode.SECRET_TOO_SHORT)
         self._log_event(method=method, host=host, rule=rule.id, status=response.status_code,
                             duration_ms=duration_ms)
+        facts = paul_chain.ReplyFacts(  # D550: names, flags and the connection object only, never a value
+            set_cookies=paul_chain.set_cookie_facts(response.headers.get_list("set-cookie")),
+            stored=tuple(paul_chain.name_class(n) for n in self._cookies.get(host, {})), sent=sent,
+            http=paul_chain.http_class(response.extensions.get("http_version")),
+            stream=response.extensions.get("network_stream"))
         reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
                        chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
                        destination_read_only=rule.destination_read_only,
                        diagnosis=lambda klass: self._net_diagnosis("net_body", klass, course),
                        _y3=rule.id == "Y3",
-                       _on_close=self._close_y3_proof if rule.id == "Y3" else None)
+                       _on_close=self._close_y3_proof if rule.id == "Y3" else None, facts=facts)
         if (rule.id == "Y3" and call is not None and call == self._context.current_call
                 and (course is None or course == call.course) and (provenance is None or redirect is not None)):
             headers = tuple((n, v) for n, v in request.headers.items() if n in ("range", "accept-encoding"))

@@ -85,6 +85,10 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
 - **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
   Alle PAUL-Requests tragen die Navigations-Header des beobachteten Browsers (`User-Agent`, `Accept`,
   `Accept-Language`, an `paul.uni-paderborn.de` `Referer` nur als Ursprung; request-policy.md §1.8, D520).
+  Antwortet PAUL auf C2 (`STARTPAGE_DISPATCH`) mit einer Seite für die anonyme Sitzung ohne die eigene
+  (Merker `session_anonymous` ohne `session_first` des D540-Fingerabdrucks, oder die anonyme Dispatch-Seite), geht
+  dieselbe C2-URL mit denselben Cookies erneut, höchstens dreimal, nach 0,25 s, 1 s und 2 s; sonst kein Request
+  dazwischen, keine erneute Anmeldung (D550).
   Stundenplan als ICS-Export je Monat, Prüfungen aus `EXAMREGISTRATION` (D44; An- und
   Abmeldelinks nie). `COURSEDETAILS` ist gesperrt, bis O6 geklärt ist; bis dahin gelten für
   LV-Fristen nur die Regeln.
@@ -1643,7 +1647,7 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
   Wertemengen: `version`, `commit` (40 oder 64 kleine Hex oder `unknown`), `video_preset`, `video_threads`
-  und `file_class`; dazu `page` (D540, unten). `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
+  und `file_class`; dazu `page` (D540, unten) und `chain` (D550, unten). `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
   `redirect`, `login_redirect`, `encoding`, `html_type`, `moodle_page`, `rule`); den HTTP-Status trägt
   die Requestzeile desselben Requests, `Location` wird nie geloggt. Ein `OSError` ergibt `os_error` mit
   errno-Klasse in `comparison`, nie mehr den Fallback `download_reply`. Jede Fehlerzeile eines Medienlinks
@@ -1662,6 +1666,17 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `session_anonymous` und Textmerker `expired_text`, `denied_text`, `maintenance_text`, `error_text`,
   `not_logged_in_text`) sowie die Anzahl von Formularen, Skripten, iframes und Meta-Refresh. Nie Seitentext, Werte,
   Query oder Sitzungsnummer.
+  Jede PAUL-Anmeldung, die eine C2-Antwort erhält, schreibt genau eine Zeile `step=paul_chain` (Stufe `info`,
+  `source=paul`) mit dem Feld `chain` (D550): HTTP-Version von C1 und erstem C2 (`http/1.0`, `http/1.1`, `http/2`,
+  `http/3`, `other`, `none`), Anzahl der `Set-Cookie`-Zeilen von C1 und je Zeile (höchstens 20) Namensklasse (`cnsc`,
+  `idsrv`, `idsrv.session`, `antiforgery`, sonst `other`), Attributnamen (`path`, `domain`, `expires`, `max-age`,
+  `httponly`, `secure`, `samesite`, sonst `other`) und ob sie löscht (leerer Wert, `Max-Age` ≤ 0, `Expires` in der
+  Vergangenheit); ob `cnsc` danach gespeichert ist und ob eine `cnsc`-Zeile löscht; die beim ersten C2 gesendeten
+  Cookie-Namensklassen und die Anzahl anderer; ob C2 die Verbindung von C1 wiederverwendet (`yes`, `no`, `unknown`)
+  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`). Je C2-Versuch eine Zeile
+  `step=paul_c2_attempt` (Stufe `info`) mit `count` (Versuch 1–4), `metric=wait_ms`, `value` (Wartezeit davor in ms:
+  0, 250, 1000, 2000) und `comparison` (`dispatch`, `anonymous`, `other`). Nie Cookie-Werte, rohe Cookie-Namen,
+  Attributwerte, Query oder Sitzungsnummer.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
@@ -1796,6 +1811,7 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `video_threads` | `auto`, `1` (Kodierdienst, D64) |
 | `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
 | `page` | wertfreier Fingerabdruck einer nicht erkannten PAUL-Seite C1/C2: Objekt mit festen Schlüsseln, nur Namen aus festen Listen und Anzahlen 0–999 (D540, `upb_sync_core.output.paul_page`) |
+| `chain` | wertfreie Fakten der PAUL-Übergabe C1 → C2: Objekt mit festen Schlüsseln, nur Namen aus festen Listen, Wahrheitswerte und Anzahlen 0–999 (D550, `upb_sync_core.output.paul_chain`) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.
