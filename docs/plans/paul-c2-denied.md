@@ -244,14 +244,25 @@ Runde 3:
 
 ## Abschluss
 
-- Auftrag: siehe oben (Nutzerlauf 2026-11-11T21:04Z, Beobachtung des Root).
+- Auftrag: siehe oben (Nutzerlauf 2026-11-11T21:04Z; Runde 2 nach dem Diagnosebericht; Runde 3 nach der Live-Probe
+  2026-11-11T22:03Z und der Nutzerentscheidung D551).
 - Basis: `10e8b2e` (`pkg/paul-c2-denied/start`).
-- Entscheidungen: Runde 1 keine; Runde 2 D550, provisorisch als Annahme des Root, nachträglich zu bestätigen.
-- Abnahme (nur Doku geändert): volle Suite mit `.venv` des Worktrees im `PATH` in vier Teilen im Vordergrund
-  (`packages/core/tests` 3245, `tests` + `calendar-sync` + `encode-videos` + `util` 1330, `services/sync/tests/sources`
-  689, übrige `services/sync/tests` 734): 5998 passed, 0 failed (2 Warnungen wie in paul-c2-fingerprint). Ohne Befund:
-  `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
-  `git diff --check main...HEAD`. Docker-Abnahme entfällt (Compose und Images unverändert).
+- Entscheidungen: D550 (Diagnose, Probe der Wiederholung und deren Entfernung; provisorisch), D551 (Nutzer: HTTP/2 und
+  Navigations-Header erproben; entschieden 2026-11-11), D552 (Umsetzung; provisorisch). Alle provisorischen als Annahme
+  des Root, nachträglich zu bestätigen.
+- Abnahme:
+  - Runde 1 (nur Doku): volle Suite 5998 passed in vier Teilen.
+  - Runde 2 auf `8025890`/`c38eafc`: volle Suite in vier Teilen (`packages/core/tests` 3329, `tests` + übrige Dienste
+    1330 nach Ergänzung des Kopfkommentars der Fixture `denied.html`, `services/sync/tests/sources` 699, übrige
+    `services/sync/tests` 734).
+  - Runde 3 auf `6f574a2`: volle Suite mit `.venv` des Worktrees (nach `uv sync --all-packages` mit `h2`) in vier Teilen
+    im Vordergrund: `packages/core/tests` 3364, `tests` + `calendar-sync` + `encode-videos` + `util` 1330,
+    `services/sync/tests/sources` 694, übrige `services/sync/tests` 734: 6122 passed, 0 failed (2 Warnungen
+    `MarkupResemblesLocatorWarning` wie in paul-c2-fingerprint). Ohne Befund: `rename_to_english.py check` und
+    `check-contracts` (je 0 Befunde), `generate_locations.py --check`, `uv lock --check`, `git diff --check main...HEAD`.
+  - Docker-Abnahme entfällt: Dockerfiles und Compose unverändert; die Images installieren `h2`, `hpack`, `hyperframe`
+    aus `uv.lock` (`uv sync --frozen`). Die Wirkung zeigt die nächste Live-Probe des Operators.
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: 2026-11-11 (über den Root) keine feste Pause vor C2 („random delay hört sich nicht robust an“);
-  stattdessen begrenzte Wiederholung nur bei erkannter Ablehnung (D550).
+  2026-11-11 (Chat, Auswahl) „Beides testen (Recommended)“: HTTP/2 nur für die PAUL-Hosts und die übrigen
+  Navigations-Header, Wiederholungen entfallen (D551).
