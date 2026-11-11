@@ -268,3 +268,116 @@ def test_paul_requests_carry_the_browser_headers_paul_session(d_environment,paul
     with d_environment.client.send('GET','https://www.uni-paderborn.de/zv/3-3/studienorganisation/termine/'):pass
     other={k.lower() for k in testserver.requests[-1].header}
     assert testserver.requests[-1].host=='www.uni-paderborn.de' and not other&{'user-agent','accept','accept-language','referer'}
+
+
+# Plan paul-c2-fingerprint (D540): an unrecognised C1 or C2 page logs one value-free `page` line before the error.
+_NAME='Mustermann'
+
+
+def _log_lines(d_environment):
+    import json
+    return [json.loads(z) for p in (d_environment.storage.root/'logs').rglob('*') if p.is_file()
+            for z in p.read_text().splitlines() if z.startswith('{')]
+
+
+def _log_text(d_environment):
+    return ''.join(p.read_text() for p in (d_environment.storage.root/'logs').rglob('*') if p.is_file())
+
+
+def test_unrecognised_c2_page_logs_a_value_free_fingerprint_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_observed=True;s=paul_mock.session
+    query='ARGUMENTS=-N'+s+',-N000434,-N'+'9'*15
+    paul_mock.c2_body=(f'<!-- filename: {_NAME.lower()}.htm --><html><head><title>{_NAME}</title></head>'
+                       f'<body class="{_NAME.lower()}"><div id="{_NAME}">Hallo {_NAME}, Ihre Sitzung ist abgelaufen.</div>'
+                       f'<a href="/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=EXTERNALPAGES&{query}">x</a>'
+                       f'<form method="post" action="/scripts/mgrqispi.dll?{query}"><input type="password" name="pass"></form>'
+                       f'</body></html>').encode()
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    (page,)=[z for z in lines if z.get('step')=='paul_page']
+    (error,)=[z for z in lines if z.get('error')=='paul_login_chain']
+    assert (page['level'],page['source'],page['comparison'])==('info','paul','c2_session_id_missing_form')
+    assert error['comparison']=='c2_session_id_missing_form' and lines.index(page)<lines.index(error)
+    # the mock sends no Content-Type
+    assert page['page']=={'size':'below_1k','type':'none','templates':['other'],'body':'other','title':'other','ids':[],
+                          'other_ids':1,'programs':['EXTERNALPAGES'],'actions':['/scripts/mgrqispi.dll'],
+                          'markers':['expired_text','password_input','session_first','session_third'],
+                          'forms':1,'scripts':0,'iframes':0,'refresh_metas':0}
+    text=_log_text(d_environment)
+    for value in (_NAME,_NAME.lower(),s,'9'*15,query,'ARGUMENTS','Hallo'):
+        assert value not in text,value
+
+
+def test_observed_dispatch_with_another_session_logs_its_fingerprint_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_observed=True;paul_mock.session_wrong=True
+    PaulSource().sync(d_environment)
+    (page,)=[z for z in _log_lines(d_environment) if z.get('step')=='paul_page']
+    assert page['comparison']=='c2_session_id_third'
+    assert (page['page']['templates'],page['page']['ids'],page['page']['programs'],page['page']['markers'])==(
+        ['redirect_startpage_dispatch'],['sessionId','wrapper'],['MLSSTART'],['location_script','session_first','session_third'])
+
+
+def test_unrecognised_c1_page_logs_its_fingerprint_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_without_refresh=f'<html><title>{_NAME}</title><body>Zugriff verweigert</body></html>'.encode()
+    PaulSource().sync(d_environment)
+    (page,)=[z for z in _log_lines(d_environment) if z.get('step')=='paul_page']
+    assert page['comparison']=='c1_refresh' and page['page']['markers']==['denied_text'] and page['page']['title']=='other'
+    assert _NAME not in _log_text(d_environment)
+
+
+def test_failure_before_c1_logs_no_page_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.a1_status=500
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    assert [z['comparison'] for z in lines if z.get('error')=='paul_login_chain']==['a1_status']
+    assert not [z for z in lines if z.get('step')=='paul_page']
+
+
+# Plan paul-c2-fingerprint §2: C2 as the browser sent it (redacted HAR paul_fresh_login_2026-11-10 #53, #54): the
+# target of C1's `refresh` byte for byte (commas literal, order kept), `cnsc` from C1 as the only cookie, none on C1.
+@pytest.mark.parametrize('refresh',['0; URL={}','0;URL={}','0; url={}',"0; URL='{}'",'0 ; URL = {}'])
+def test_c2_request_as_in_the_browser_paul_c2_fingerprint(d_environment,paul_mock,testserver,refresh):
+    paul_mock.c1_observed=True;paul_mock.c1_refresh=refresh
+    assert log_in(d_environment)==paul_mock.session
+    c1,c2=testserver.requests[4],testserver.requests[5]
+    assert c2.path==('/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=STARTPAGE_DISPATCH&ARGUMENTS=-N'
+                     +paul_mock.session+',-N000434,-N'+'9'*15)
+    assert not any(k.lower()=='cookie' for k in c1.header)
+    assert [v for k,v in c2.header.items() if k.lower()=='cookie']==['cnsc='+paul_mock.cookie]
+
+
+def test_passed_login_logs_no_page_paul_c2_fingerprint(d_environment,paul_mock,testserver):
+    """Review round 1: a login that passes C1 and C2 writes no `paul_page` line."""
+    from upb_sync.sources.paul import PaulSource
+    from sources.test_uni_web_source import prepare
+    paul_mock.c1_observed=True;prepare(d_environment)
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    assert any(z.get('rule')=='C3' for z in lines)  # the chain passed C2 and went on
+    assert not [z for z in lines if z.get('step')=='paul_page' or z.get('error')=='paul_login_chain']
+
+
+@pytest.mark.parametrize('page',[b'<form action="https://[invalid/"></form>',b'<form action="http://[::1"><i id="x">'])
+def test_malformed_c2_page_keeps_its_comparison_and_page_paul_c2_fingerprint(d_environment,paul_mock,testserver,page):
+    """Review round 1 (PCF-R1): a malformed target no longer turns the failed check into `value_error`."""
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_observed=True;paul_mock.c2_body=page
+    PaulSource().sync(d_environment)
+    lines=_log_lines(d_environment)
+    (line,)=[z for z in lines if z.get('step')=='paul_page']
+    (error,)=[z for z in lines if z.get('error')=='paul_login_chain']
+    assert line['comparison']==error['comparison']=='c2_session_id_missing_form' and line['page']['actions']==['other']
+
+
+def test_failing_fingerprint_keeps_the_comparison_paul_c2_fingerprint(d_environment,paul_mock,testserver,monkeypatch):
+    """Review round 1 (PCF-R1): even an unforeseen parser error never replaces the failed check."""
+    from upb_sync.sources import paul_login
+    def broken(*a,**k):raise RecursionError
+    monkeypatch.setattr(paul_login,'fingerprint',broken)
+    paul_mock.c1_observed=True;paul_mock.c2_body=b'<html></html>'
+    with pytest.raises(PaulLoginError) as e:log_in(d_environment)
+    assert (e.value.comparison,e.value.page)==('c2_session_id_missing',None)

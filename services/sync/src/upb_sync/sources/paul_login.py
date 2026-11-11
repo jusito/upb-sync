@@ -3,6 +3,7 @@ import re
 from urllib.parse import urlencode,urljoin,urlsplit,parse_qs
 from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.paul_page import fingerprint
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net import rules
 from upb_sync_core.net.response import Reply,ResponseTooLarge,ReplyWithheld,NetError
@@ -19,9 +20,10 @@ _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button',
 
 
 class PaulLoginError(ValueError):
-    """`comparison`: the failed check of the chain as a fixed name, never a value (field-fixes-2 §2, D410)."""
-    def __init__(self,error,comparison=None):
-        super().__init__(error.value);self.error=error;self.comparison=comparison
+    """`comparison`: the failed check of the chain as a fixed name, never a value (field-fixes-2 §2, D410);
+    `page`: value-free fingerprint of an unrecognised C1 or C2 page (D540)."""
+    def __init__(self,error,comparison=None,page=None):
+        super().__init__(error.value);self.error=error;self.comparison=comparison;self.page=page
 
 
 # D410: an expected exception class after A4 names itself by a fixed value
@@ -72,6 +74,14 @@ def _page_kind(soup,text,check):
     return check
 
 
+def _unrecognised(reply,text,comparison,session=None,third=()):
+    """D540: the failed C1/C2 check with the value-free fingerprint of the page; the numbers only as markers."""
+    number=third[0][2:] if third and re.fullmatch(r'-N[0-9]{12,}',third[0]) else None
+    try:page=fingerprint(text,reply.head.get('content-type'),session=session,third=number)
+    except Exception:page=None  # PCF-R1: the diagnosis must never replace the failed check
+    return PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,comparison,page)
+
+
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
     try:_form(_text(a3,'a3'),register,a3.url)
@@ -119,28 +129,28 @@ def log_in(environment):
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
-                if len(metas)!=1:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_page_kind(soup,text,'c1_refresh'))
+                if len(metas)!=1:raise _unrecognised(c1,text,_page_kind(soup,text,'c1_refresh'))
                 refresh=metas[0].get('content','')
             m=re.fullmatch(r'\s*[0-9]+\s*;\s*url\s*=\s*(.+)',refresh,re.I)
-            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_refresh')
+            if not m:raise _unrecognised(c1,text,'c1_refresh')
             destination=urljoin(c1.url,m[1].strip(' \"\''));query=parse_qs(urlsplit(destination).query)
             args=query.get('ARGUMENTS',[])
             n=re.match(r'-N([0-9]{15})(?:,|$)',args[0]) if len(args)==1 else None
-            if not n:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c1_session')
+            if not n:raise _unrecognised(c1,text,'c1_session')
             session=n[1];register.remember(session);context.set_paul_session(session)
-            third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480)
+            third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480, D540)
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
             text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
-            if not ids:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,_page_kind(soup,text,'c2_session_id_missing'))
+            if not ids:raise _unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third)
             value=ids[0].get_text(strip=True)
             if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
                 kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
                       'anonymous' if value=='0'*14+'1' else 'other')
-                raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_session_id_'+kind)
+                raise _unrecognised(c2,text,'c2_session_id_'+kind,session,third)
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
-            if not m:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'c2_redirect')
+            if not m:raise _unrecognised(c2,text,'c2_redirect',session,third)
             mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')
         with mls:_text(mls,'mls')
         return session

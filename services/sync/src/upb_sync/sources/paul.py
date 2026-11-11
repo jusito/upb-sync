@@ -166,6 +166,8 @@ class PaulSource:
         now=datetime.now(UTC);state=state_module.load(environment.storage)
         try:unparsed=read_paul(environment,state,now=now)
         except PaulLoginError as exc:
+            if exc.page is not None:  # D540: what the unrecognised C1/C2 page is, by fixed names only
+                environment.log.event(source='paul',step='paul_page',comparison=exc.comparison,page=exc.page)
             environment.log.event(level='error',source='paul',error=exc.error,comparison=exc.comparison,location='upb_sync.sources.paul:sync')
             return [Area('paul:login',AreaStatus.INCOMPLETE,exc.error)]
         plan=prepare_paul(environment,unparsed,now=now)

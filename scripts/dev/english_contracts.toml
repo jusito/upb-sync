@@ -74,6 +74,8 @@ video_threads = "video_threads"
 file_class = "file_class"
 # Plan scheduler (§4.7): new English field, no old name
 at = "at"
+# Plan paul-c2-fingerprint (D540): new English field, no old name
+page = "page"
 
 [log_values.level]
 warnung = "warning"
