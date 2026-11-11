@@ -128,4 +128,5 @@ Optionen nach dem nächsten Live-Lauf:
     `test_checker_rejects_wrong_list_items` (25). Zusätzlich auf Wunsch des Root:
     `test_passed_login_logs_no_page_paul_c2_fingerprint` (ganze Kette bis C3, keine `paul_page`- und keine
     `paul_login_chain`-Zeile; vor und nach der Änderung grün).
+  - Runde 2 (Codex `a882c711`, `7bae0fc`): PCF-R1 und PCF-R2 geschlossen, keine neuen Befunde, freigabefähig.
 - Nutzerentscheidungen: keine neuen.
