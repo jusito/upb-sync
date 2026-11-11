@@ -5,7 +5,8 @@ description = "UPB Sync core: events, network policy, output, secrets and storag
 requires-python = "==3.14.*"
 dependencies = [
     "beautifulsoup4==4.15.0",
-    "httpx==0.28.1",
+    "h2==4.4.1",
+    "httpx[http2]==0.28.1",
     "yt-dlp==2026.10.26",
 ]
 

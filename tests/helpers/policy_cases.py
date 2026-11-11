@@ -61,6 +61,9 @@ LOGINCHECK = f"{C}?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N000000000000
 PAUL_BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "en-GB,en;q=0.9", "Referer": "https://paul.uni-paderborn.de/"}
+# D552: the remaining navigation headers of the browser (capture paul_fresh_login_2026-11-10 #54, C2)
+PAUL_NAVIGATION = {"Accept-Encoding": "gzip, deflate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
+                   "Sec-Fetch-Site": "same-origin", "Upgrade-Insecure-Requests": "1"}
 
 
 MODULE_COURSE1 = {101: "resource", 102: "folder", 103: "page", 104: "url", 105: "assign", 106: "vimp",
@@ -708,6 +711,24 @@ CASES: list[Case] = [
        headers={"Referer": "https://panda.uni-paderborn.de/"}),
     no("Referer an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Referer": "https://paul.uni-paderborn.de/"}),
     no("Accept-Language an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Accept-Language": "en-GB,en;q=0.9"}),
+    # D552 (paul-c2-denied): Sec-Fetch-*, Upgrade-Insecure-Requests only on PAUL hosts and only with the observed values;
+    # HTTP/2 sends header names in lowercase, the check does not depend on the case
+    ok("C2 mit Navigations-Headern", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434"),
+       headers={**PAUL_BROWSER, **PAUL_NAVIGATION}),
+    ok("C2 Navigations-Header klein geschrieben", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434"),
+       headers={k.lower(): v for k, v in PAUL_NAVIGATION.items()}),
+    ok("A1 same-site vom Nutzer", "A1", "GET", A1_URL,
+       headers={**PAUL_NAVIGATION, "Sec-Fetch-Site": "same-site", "Sec-Fetch-User": "?1"}),
+    *[no(f"C2 {name} {value}", "C2", F.HEADER_INADMISSIBLE, "GET", paul("STARTPAGE_DISPATCH", "000434"),
+         headers={**PAUL_NAVIGATION, name: value})
+      for name, value in (("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Site", "none"), ("Sec-Fetch-User", "?0"),
+                          ("Sec-Fetch-Dest", "iframe"), ("Sec-Fetch-Mode", "cors"), ("Upgrade-Insecure-Requests", "0"),
+                          ("Sec-Fetch-Site", "same-origin, same-site"))],
+    no("C2 Sec-GPC", "C2", F.HEADER_INADMISSIBLE, "GET", paul("STARTPAGE_DISPATCH", "000434"), headers={"Sec-GPC": "1"}),
+    *[no(f"{name} an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={name: value})
+      for name, value in (("Sec-Fetch-Dest", "document"), ("Sec-Fetch-Mode", "navigate"),
+                          ("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-User", "?1"),
+                          ("Upgrade-Insecure-Requests", "1"))],
     *[
         no(f"PAUL {prg} verboten", None, F.POLICY_FORBIDDEN, "GET", paul(prg, "000534"))
         for prg in ("REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "EXTERNALPAGES", "LOGOUT")

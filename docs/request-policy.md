@@ -64,6 +64,12 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
    `Referrer-Policy: strict-origin`, nie Pfad oder Sitzungsnummer). Der Sync sendet an beide PAUL-Hosts
    `User-Agent`, `Accept` und `Accept-Language` wie der beobachtete Browser, an `paul.uni-paderborn.de` dazu
    `Referer`: bei C1 der Ursprung von `paul-dsf`, sonst der von PAUL. Header ändern nichts dauerhaft.
+   **Nachtrag 2026-11-11 (D551, D552):** An die PAUL-Hosts zusätzlich, je höchstens einmal und nur mit diesen Werten:
+   `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site: same-origin` oder `same-site`,
+   `Sec-Fetch-User: ?1`, `Upgrade-Insecure-Requests: 1`; an andere Hosts nie. `Accept-Encoding` sendet der Sync an
+   die PAUL-Hosts als `gzip, deflate` (nur Verfahren, die er entpacken kann). Nicht gesendet: `Sec-GPC`, `Priority`,
+   `TE`, `Origin`. Die Prüfung gilt unabhängig vom Protokoll: Der Sync bietet den PAUL-Hosts HTTP/2 an (ALPN, sonst
+   HTTP/1.1), geprüft wird der Request vor dem Senden, Namen ohne Rücksicht auf Groß- und Kleinschreibung.
 9. **Unterprozesse:** `ffmpeg` ohne Netzwerk. `yt-dlp` nur für Y1–Y3; jeder
    seiner Requests wird vor dem Senden gegen diese Datei geprüft. Andere
    Unterprozesse mit Netzwerkzugriff gibt es nicht. Der Kalenderdienst startet keine Unterprozesse.

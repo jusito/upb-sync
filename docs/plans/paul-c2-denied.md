@@ -27,6 +27,15 @@ Paket `paul-c2-denied`, Branch `fix/paul-c2-denied`, Basis `10e8b2e` (Tag `pkg/p
   ohne eigene Sitzung, über die Fingerabdruck-Logik), C2 mit derselben URL und denselben Cookies begrenzt mit steigenden
   Wartezeiten wiederholen, Abbruch an der ersten Dispatch-Seite; je Versuch wertfrei loggen. Policy §2.4 prüfen; falls
   nötig, enge Änderung als provisorisch.
+- Root, dritte Runde (Live-Probe des Operators 2026-11-11T22:03Z auf `8025890`): `paul_chain` = HTTP/1.1 bei C1 und
+  C2, eine `Set-Cookie`-Zeile `cnsc` (`httponly`, `secure`, keine Löschung), `cnsc` gespeichert und als einziges Cookie
+  bei C2 gesendet, Verbindung wiederverwendet, Abstand unter 10 ms; vier `paul_c2_attempt` nach 0/250/1000/2000 ms alle
+  `anonymous`; dann `c2_session_id_missing`. Nutzer (Chat, 2026-11-11, Auswahl „Beides testen (Recommended)“): HTTP/2 nur
+  für die PAUL-Hosts und die übrigen Navigations-Header, mit wertfreier Diagnose, dann Live-Probe; die C2-Wiederholungen
+  entfallen. Auftrag: (1) Wiederholung entfernen, `paul_chain` behalten; (2) `httpx[http2]` (PyPI nur für `uv lock`/`uv
+  sync`), HTTP/2 nur an PAUL-Hosts, Policy-Vertrag und Tests für HTTP/2 prüfen, Docker-Image über `uv.lock`; (3) übrige
+  Navigations-Header nur an PAUL-Hosts, Werte je Schritt wie beobachtet, `Accept-Encoding` nur entpackbare Verfahren,
+  §1.8 eng erweitern; (4) Entscheidungen, Spec, Policy, Plan; (5) Suite und Prüfungen inklusive `uv lock --check`.
 - Keine Live-Anfragen, kein `docker compose`, kein Lesen von `.env`, `panda.examples/`, `.local/tmp/`,
   `.local/export/` oder HAR außerhalb von `har-redacted/`.
 
@@ -151,63 +160,87 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
    unter HTTP/1.1 anders als unter HTTP/2.
 4. **Fehlende Navigations-Header** (`Sec-Fetch-*`, `Upgrade-Insecure-Requests`): für CampusNet unwahrscheinlich.
 
+## Live-Proben
+
+- 2026-11-11T22:03Z auf `8025890` (Runde 2, Wiederholung und Diagnose): siehe Auftrag, dritte Runde. Damit gilt:
+  Zeitabstand ausgeschlossen (Hypothese 1); Cookies wie im Browser (Hypothese 2 für diese Antwort ausgeschlossen: eine
+  Zeile ohne Löschung, gespeichert, gesendet); C2 lief über dieselbe HTTP/1.1-Verbindung wie C1 (kein Knotenwechsel
+  durch neue Verbindung). Offen bleiben HTTP/2 und die nicht gesendeten Navigations-Header (Hypothesen 3 und 4).
+
 ## Fix
 
-Runde 1 (Diagnose, `011e020`, `f98fc20`): kein Produktcode. Runde 2 (Probe nach dem Auftrag des Root), D550, provisorisch:
+Runde 1 (Diagnose, `011e020`, `f98fc20`): kein Produktcode.
 
-- **C2 begrenzt erneut** (`services/sync/src/upb_sync/sources/paul_login.py`): C2 geht wie bisher sofort. `_outcome`
-  ordnet jede C2-Antwort ein: `dispatch` (genau ein `#sessionId` gleich der eigenen Sitzung), `anonymous` (D540-Merker
-  `session_anonymous` ohne `session_first`: der beobachtete anonyme Rahmen, ebenso die anonyme Dispatch-Seite #7),
-  sonst `other`. Nur bei `anonymous` geht dieselbe C2-URL (Ziel aus C1, Herkunft C1, also dieselbe Prüfung wie beim
-  ersten C2) mit denselben Cookies erneut, nach `C2_WAITS = (0.25, 1.0, 2.0)` Sekunden, höchstens dreimal; danach die
-  bisherigen Prüfungen und Fehlernamen an der letzten Antwort. Kein anderer Request dazwischen, keine Anmeldedaten.
-  Wahl der Wartezeiten: 0,25 s deckt den beobachteten Browserabstand (51–194 ms) mit Rand, 1 s die Dauer von C1
-  (0,7–1,4 s, also die Arbeitszeit von PAUL), 2 s einen langsameren Server; zusammen höchstens 3,25 s und vier C2.
-  `SLEEP` und `CLOCK` sind Modulattribute, die Tests ersetzen sie (Fixture `paul_mock`, kein echtes Warten).
-- **Policy:** unverändert. §2.4 C2 ist ein lesender GET ohne Anzahl- oder Herkunftsgrenze (`rules.py` `_paul("C2", …)`
-  mit nur `PaulSession`); jede Wiederholung durchläuft die volle Prüfung nach §1. Die Grenze von drei Wiederholungen
-  steht im Code, in Spec §3 und in D550.
-- **Diagnose:** `packages/core/src/upb_sync_core/output/paul_chain.py` (neu): `set_cookie_facts`, `http_class`,
-  `gap_class`, `chain`, `valid`, `ReplyFacts`. `PolicyClient.send` hängt an jede `Reply` `facts`: Namensklassen,
-  Attributnamen und Löschung je `Set-Cookie`-Zeile, Namensklassen im Speicher danach und der gesendeten Cookies,
-  HTTP-Versionsklasse und das Verbindungsobjekt von httpcore (`network_stream`, nur Identitätsvergleich; im Test mit
-  Keep-Alive-Server belegt). `paul_login` schreibt je Anmeldung mit C2-Antwort eine Zeile `step=paul_chain` (Feld
-  `chain`, C1 und erstes C2) und je Versuch `step=paul_c2_attempt` (`count`, `metric=wait_ms`, `value`, `comparison`).
-  Immer Stufe `info`: eine billige, wertfreie Zeile je Lauf; erst der Vergleich mit einem erfolgreichen Lauf zeigt eine
-  Abweichung. Das Feld `chain` prüft `paul_chain.valid` im Log-Prüfer (`log.py`); Kompaktzeile als JSON wie `page`.
-- Tests: `packages/core/tests/output/test_paul_chain.py` (beobachtete Zeilen, Löschung, Namen und Attribute aus der
-  Liste, Klassen, Grenzen, Lecktest, Prüfer lehnt jede andere Form ab); `test_client.py` (Fakten ohne Werte;
-  Wiederverwendung der Verbindung mit HTTP/1.1-Keep-Alive-Server); `test_paul_login.py` (kein Warten bei Dispatch,
-  1–3 Wiederholungen mit Reihenfolge und gleicher URL, Grenze, keine Wiederholung bei anderen Seiten und bei Seiten mit
-  eigener Sitzung, anonyme Dispatch-Seite, `paul_chain` einmal, Lecktest über Logdatei und stderr mit erfundenen
-  Cookie-Werten, -Namen, Pfaden, Domains, Sitzungsnummern und Query). Fixture `tests/fixtures/paul/denied.html`
-  (synthetisch nach dem Live-Fingerabdruck, gleiche `templates`, `body`, `ids`, `programs`, `markers`).
-- Doku: `docs/spec.md` §3 PAUL und §7 (Diagnose, Feld `chain`), `docs/decisions.md` D550,
-  `scripts/dev/english_contracts.toml` (`chain`), `scripts/dev/english_words.toml`,
-  `packages/core/src/upb_sync_core/output/locations.py` (generiert).
+Runde 2 (`8025890`, `c38eafc`; D550): begrenzte Wiederholung von C2 nur bei erkannter anonymer Antwort (höchstens
+dreimal nach 0,25 s, 1 s, 2 s; eingespeister Schläfer) und die Diagnosezeile `paul_chain`. Die Wiederholung hat die
+Live-Probe widerlegt und Runde 3 wieder entfernt.
 
-Auswertung des nächsten Live-Laufs:
+Runde 3 (D550 bis D552):
 
-- Zeilen `paul_c2_attempt` mit `anonymous` und danach `dispatch` → Zeitabstand bestätigt; der Wert von `value` beim
-  Erfolg zeigt die nötige Wartezeit.
-- Alle vier `anonymous` → Zeitabstand ausgeschlossen; dann entscheidet `chain`: `cnsc_stored=false` oder
-  `cnsc_deletion=true` oder `c2_cookies` ohne `cnsc` → Cookie-Behandlung; sonst `connection_reused`/`c1_http` →
-  Verbindung oder Protokoll (nächster Schritt `h2`, eigene Entscheidung).
+- **Wiederholung entfernt** (`services/sync/src/upb_sync/sources/paul_login.py`): C2 geht einmal, die Prüfungen wie auf
+  `main`; geblieben sind `CLOCK` (Abstand C1→C2) und `_log_chain` (eine Zeile `step=paul_chain` je Anmeldung mit
+  C2-Antwort, Stufe `info`; Feld `chain`, Prüfer `paul_chain.valid`).
+- **HTTP/2 nur für PAUL** (`packages/core/src/upb_sync_core/net/transport.py`): eigener
+  `httpx.HTTPTransport(retries=0, trust_env=False, http2=True)` für `paul.uni-paderborn.de` und `paul-dsf`; die Wahl
+  trifft `Transport.send` nach dem Host des schon geprüften `CheckedRequest`, alle anderen Hosts nehmen den bisherigen
+  HTTP/1.1-Transport. httpcore verhandelt per ALPN und fällt auf HTTP/1.1 zurück. Abhängigkeit
+  `packages/core/pyproject.toml`: `h2==4.4.1`, `httpx[http2]==0.28.1`; `uv.lock` mit `h2` 4.4.1, `hpack` 4.2.0,
+  `hyperframe` 6.1.0. Die Images installieren aus `uv.lock` (`uv sync --frozen`), keine Dockerfile-Änderung.
+- **Policy-Vertrag unter HTTP/2:** geprüft wird das `httpx.Request` vor dem Senden, unabhängig vom Protokoll; Namen ohne
+  Rücksicht auf die Schreibweise (`{k.lower() …}` in `_check_header`). Der Client führt seine Standard-Header jetzt
+  ohne Rücksicht auf die Schreibweise mit denen des Aufrufers zusammen (vorher ergab ein klein geschriebener
+  Aufrufer-Header ein Duplikat, das die Policy ablehnte; gefunden durch den neuen Policy-Fall mit kleinen Namen).
+- **Navigations-Header** (`client.py` `PAUL_HEADERS`, `_navigation`): wie im Mitschnitt je Schritt
+  (#41 A1, #42 A2, #51 A3, #52 A4, #53 C1, #54 C2, #59 MLSSTART, #102 C4, #111 C5, #127 C7): `Sec-Fetch-Dest:
+  document`, `Sec-Fetch-Mode: navigate`, `Upgrade-Insecure-Requests: 1` immer; `Sec-Fetch-Site: same-site` bei A1 (ohne
+  Herkunft, GET an `paul-dsf`), A2 (Herkunft A1) und C1 (Herkunft A4), sonst `same-origin`; `Sec-Fetch-User: ?1` außer
+  bei Herkunft `refresh` oder `js` (C2, MLSSTART). `Accept-Encoding: gzip, deflate` statt `gzip, deflate, br, zstd`:
+  httpx 0.28.1 entpackt `br` nur mit `brotli`/`brotlicffi`, `zstd` nur mit `zstandard`; keins ist installiert
+  (`compression.zstd` von Python 3.14 nutzt httpx 0.28.1 nicht). Weggelassen: `Sec-GPC`, `Priority`, `TE`, `Origin`
+  (C3 kommt im Mitschnitt nicht vor; als Navigation des Nutzers wie C4 behandelt [Annahme]).
+- **Policy** (`policy.py`, `docs/request-policy.md` §1.8): die fünf Header nur an PAUL-Hosts, je höchstens einmal, nur
+  mit den beobachteten Werten.
+- Tests: `test_client.py` (Standard-Transport: HTTP/2 nur im PAUL-Transport; PAUL-Requests nehmen ihn, PANDA nicht;
+  `Accept-Encoding` nur mit Decodern von httpx), `tests/helpers/policy_cases.py` (3 erlaubt, darunter kleine Namen;
+  13 abgelehnt: falsche Werte, `Sec-GPC`, jeder der fünf Header an PANDA), `test_paul_login.py` (Header je Schritt
+  über die ganze Kette, Uni-Web ohne sie; gzip-Antwort von C2 wird gelesen; C2 einmal nach der anonymen Seite;
+  `paul_chain` einmal; Lecktest unverändert), `test_ytdlp.py` (Laufzeitabhängigkeiten um `h2`, `hpack`, `hyperframe`
+  erweitert; yt-dlp nutzt sie nicht als Handler).
+- Doku: `docs/spec.md` §3 PAUL und §7, `docs/request-policy.md` §1.8, `docs/decisions.md` D550 (angepasst), D551, D552.
+
+Auswertung der nächsten Live-Probe:
+
+- `chain.c1_http`/`c2_http` = `http/2` und die Anmeldung läuft durch → HTTP/2 oder die Header waren nötig (welches von
+  beiden, zeigt erst ein Gegenlauf mit nur einem davon).
+- `http/2` und weiter `c2_session_id_missing` mit dem anonymen Fingerabdruck → beide Kandidaten ausgeschlossen.
+- `http/1.1` → PAUL hat HTTP/2 abgelehnt; dann wirken nur die Header.
 - Optional ohne Code (Nutzer): nach einer normalen Browser-Anmeldung die C2-URL in einem privaten Fenster (ohne
   `cnsc`) öffnen; zeigt PAUL dieselbe anonyme Verweigerungsseite, ist die Seitendeutung bestätigt. Ein zulässiger GET
   (§2.4 C2), ändert nichts.
 
 ## Rot/Grün
 
-- `packages/core/tests/output/test_paul_chain.py`: rot (Modul fehlt, Sammelfehler), danach 82 passed.
-- `test_client.py::test_reply_facts_name_cookies_without_values_paul_c2_denied`,
-  `::test_reply_facts_see_a_reused_connection_paul_c2_denied`: rot (`Reply` ohne `facts`), danach grün.
-- `test_paul_login.py` `*_paul_c2_denied` (10): rot (Fixture ersetzt `paul_login.SLEEP`, das fehlte), danach grün.
-- Mutationsproben (je zurückgesetzt): Grenze um eins erhöht → rot (`test_c2_attempts_are_bounded`); `session_first`
-  nicht beachtet → zuerst grün, daher der Lecktest um die Prüfung „eigene Sitzung auf der Seite → keine Wiederholung“
-  ergänzt, dann rot; rohe statt klassifizierter Cookie-Namen beim Senden → rot (Client- und Login-Tests).
-- Übrige Tests von `test_paul_login.py`, `test_paul_source.py`, `test_end_to_end_d.py`, `packages/core/tests/net`,
-  `packages/core/tests/output`: 1716 passed.
+Runde 2:
+
+- `packages/core/tests/output/test_paul_chain.py`: rot (Modul fehlt), danach 82 passed. `test_client.py` Fakten und
+  Verbindungswiederverwendung (Keep-Alive-Server): rot (`Reply` ohne `facts`), danach grün. Login-Tests: rot (Fixture
+  ersetzte das fehlende `SLEEP`), danach grün. Mutationsproben: Grenze um eins, `session_first` ignoriert (erst nach
+  Ergänzung des Lecktests rot), rohe Cookie-Namen → je rot.
+
+Runde 3:
+
+- Rot vor der Umsetzung (11): Policy-Fälle `C2 mit Navigations-Headern`, `… klein geschrieben`, `A1 same-site vom
+  Nutzer` (je Policy und Client), `test_default_transport_offers_http2_only_to_paul`,
+  `test_paul_requests_take_the_http2_transport`, `test_c2_once_after_the_anonymous_page`,
+  `test_paul_requests_carry_the_navigation_headers`, `test_chain_line_once_per_login`. Danach zusätzlich rot und
+  behoben: `test_ytdlp.py::test_runtime_dependencies_without_foreign_handler` (neue Abhängigkeiten, Liste erweitert) und
+  der Client-Fall mit kleinen Namen (Duplikat, Zusammenführung behoben).
+- Schon vorher grün (Wächter): die 13 Ablehnungsfälle, `test_gzip_answers_are_read`,
+  `test_paul_accept_encoding_only_what_httpx_decodes`, Lecktest.
+- Mutationsproben (je zurückgesetzt, je rot): `Sec-Fetch-User` auch bei `refresh`/`js`; A1 nicht `same-site`; alle
+  Requests über den Basis-Transport; PAUL-Transport ohne `http2`; Policy erlaubt `cross-site`.
+- Danach `packages/core/tests/net`, `packages/core/tests/output`, `test_paul_login.py`, `test_paul_source.py`,
+  `test_end_to_end_d.py`: 1746 passed.
 
 ## Abschluss
 

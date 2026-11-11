@@ -38,7 +38,22 @@ _DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") wit
 # D520: observed in the redacted HAR paul_fresh_login_2026-11-10 (fixture paul/browser_headers.json)
 PAUL_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-GB,en;q=0.9"}
+                "Accept-Language": "en-GB,en;q=0.9",
+                # D552: the remaining navigation headers; Accept-Encoding only what httpx decodes (no br, no zstd)
+                "Accept-Encoding": "gzip, deflate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
+                "Upgrade-Insecure-Requests": "1"}
+
+
+def _navigation(host: str, method: str, provenance: Provenance | None) -> dict:
+    """D552: Sec-Fetch-Site/-User per step as in the capture: same-site for the jumps PAUL → paul-dsf (A1, A2) and
+    paul-dsf → PAUL (C1), else same-origin; no Sec-Fetch-User for `refresh` and script navigations (C2, MLSSTART)."""
+    came_from = provenance.rule if provenance is not None else None
+    jump = (came_from == "A4" if host == rules.HOST_PAUL
+            else (came_from is None and method == "GET") or came_from == "A1")
+    head = {"Sec-Fetch-Site": "same-site" if jump else "same-origin"}
+    if provenance is None or provenance.kind not in ("refresh", "js"):
+        head["Sec-Fetch-User"] = "?1"
+    return head
 
 
 class PolicyRejected(Exception):
@@ -132,10 +147,12 @@ class PolicyClient:
                     head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
                     sent = tuple(paul_chain.name_class(n) for n in self._cookies[host])
             if host in (rules.HOST_PAUL, rules.HOST_PAUL_DSF):  # D520: navigation headers as in the browser
-                head = {**PAUL_HEADERS, **head}
-                if host == rules.HOST_PAUL:  # Referer as under PAUL's strict-origin: C1 from paul-dsf, all else PAUL
+                given = {k.lower() for k in head}  # a caller's header wins in any case (HTTP/2: lowercase names)
+                defaults = {**PAUL_HEADERS, **_navigation(host, method, provenance)}
+                head = {**{k: v for k, v in defaults.items() if k.lower() not in given}, **head}
+                if host == rules.HOST_PAUL and "referer" not in given:  # Referer as under PAUL's strict-origin:
                     came_from = rules.HOST_PAUL_DSF if provenance is not None and provenance.rule == "A4" else host
-                    head.setdefault("Referer", f"https://{came_from}/")
+                    head["Referer"] = f"https://{came_from}/"  # C1 from paul-dsf, all else PAUL
             if range is not None:
                 start, finish = range
                 head["Range"] = f"bytes={start}-{'' if finish is None else finish}"

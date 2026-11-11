@@ -85,10 +85,11 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
 - **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
   Alle PAUL-Requests tragen die Navigations-Header des beobachteten Browsers (`User-Agent`, `Accept`,
   `Accept-Language`, an `paul.uni-paderborn.de` `Referer` nur als Ursprung; request-policy.md §1.8, D520).
-  Antwortet PAUL auf C2 (`STARTPAGE_DISPATCH`) mit einer Seite für die anonyme Sitzung ohne die eigene
-  (Merker `session_anonymous` ohne `session_first` des D540-Fingerabdrucks, oder die anonyme Dispatch-Seite), geht
-  dieselbe C2-URL mit denselben Cookies erneut, höchstens dreimal, nach 0,25 s, 1 s und 2 s; sonst kein Request
-  dazwischen, keine erneute Anmeldung (D550).
+  Dazu die übrigen Navigations-Header (`Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site`
+  `same-site` beim Wechsel PAUL → `paul-dsf` (A1, A2) und `paul-dsf` → PAUL (C1), sonst `same-origin`,
+  `Sec-Fetch-User: ?1` außer bei `refresh`- und Skript-Weiterleitungen (C2, MLSSTART), `Upgrade-Insecure-Requests: 1`,
+  `Accept-Encoding: gzip, deflate`, nur was httpx entpackt; D551, D552). An die beiden PAUL-Hosts bietet der Sync
+  HTTP/2 an (ALPN, sonst HTTP/1.1), an alle anderen Hosts weiter nur HTTP/1.1.
   Stundenplan als ICS-Export je Monat, Prüfungen aus `EXAMREGISTRATION` (D44; An- und
   Abmeldelinks nie). `COURSEDETAILS` ist gesperrt, bis O6 geklärt ist; bis dahin gelten für
   LV-Fristen nur die Regeln.
@@ -1673,10 +1674,8 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `httponly`, `secure`, `samesite`, sonst `other`) und ob sie löscht (leerer Wert, `Max-Age` ≤ 0, `Expires` in der
   Vergangenheit); ob `cnsc` danach gespeichert ist und ob eine `cnsc`-Zeile löscht; die beim ersten C2 gesendeten
   Cookie-Namensklassen und die Anzahl anderer; ob C2 die Verbindung von C1 wiederverwendet (`yes`, `no`, `unknown`)
-  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`). Je C2-Versuch eine Zeile
-  `step=paul_c2_attempt` (Stufe `info`) mit `count` (Versuch 1–4), `metric=wait_ms`, `value` (Wartezeit davor in ms:
-  0, 250, 1000, 2000) und `comparison` (`dispatch`, `anonymous`, `other`). Nie Cookie-Werte, rohe Cookie-Namen,
-  Attributwerte, Query oder Sitzungsnummer.
+  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`). Nie Cookie-Werte, rohe
+  Cookie-Namen, Attributwerte, Query oder Sitzungsnummer.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach

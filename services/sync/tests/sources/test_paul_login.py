@@ -383,7 +383,7 @@ def test_failing_fingerprint_keeps_the_comparison_paul_c2_fingerprint(d_environm
     assert (e.value.comparison,e.value.page)==('c2_session_id_missing',None)
 
 
-# Plan paul-c2-denied (D550): C2 again after the anonymous page, bounded, with injected waits; value-free diagnosis.
+# Plan paul-c2-denied (D550–D552): value-free diagnosis of C1 → C2; C2 once (the live probe ruled out timing).
 def _denied():
     from helpers.paul_mock import F
     return (F/'denied.html').read_bytes()
@@ -397,67 +397,52 @@ def _c2_count(testserver):
     return sum('PRGNAME=STARTPAGE_DISPATCH' in a.path for a in testserver.requests)
 
 
-def test_c2_without_wait_when_the_dispatch_page_comes_paul_c2_denied(d_environment,paul_mock,testserver):
-    paul_mock.c1_observed=True
-    assert log_in(d_environment)==paul_mock.session
-    assert paul_mock.waits==[] and _c2_count(testserver)==1
-    (attempt,)=_steps(_log_lines(d_environment),'paul_c2_attempt')
-    assert (attempt['count'],attempt['metric'],attempt['value'],attempt['comparison'])==(1,'wait_ms',0,'dispatch')
-
-
-@pytest.mark.parametrize('denied',[1,2,3])
-def test_c2_again_after_the_anonymous_page_paul_c2_denied(d_environment,paul_mock,testserver,denied):
+def test_c2_once_after_the_anonymous_page_paul_c2_denied(d_environment,paul_mock,testserver):
+    """D551: live probe 2026-11-11T22:03Z, four C2 after 0–2 s all anonymous; the repetition is gone again."""
     from upb_sync.sources import paul_login
-    paul_mock.c1_observed=True;paul_mock.c2_sequence=[_denied()]*denied
-    assert log_in(d_environment)==paul_mock.session
-    waits=list(paul_login.C2_WAITS[:denied])
-    assert [w for w,_ in paul_mock.waits]==waits
-    # each wait comes after the previous C2 answer and before the next C2; nothing else is requested in between
-    assert [n for _,n in paul_mock.waits]==[6+i for i in range(denied)]  # A1–A4, C1, then each C2
-    assert _c2_count(testserver)==denied+1
-    paths=[urlsplit(a.path) for a in testserver.requests[4:5+denied+1]]
-    assert len({a.path for a in testserver.requests[5:6+denied]})==1  # the same C2 URL every time
-    assert [parse_qs(p.query)['PRGNAME'][0] for p in paths]==['LOGINCHECK']+['STARTPAGE_DISPATCH']*(denied+1)
-    attempts=_steps(_log_lines(d_environment),'paul_c2_attempt')
-    assert [(z['count'],z['value'],z['comparison']) for z in attempts]==(
-        [(i+1,0 if i==0 else int(waits[i-1]*1000),'anonymous') for i in range(denied)]
-        +[(denied+1,int(waits[-1]*1000),'dispatch')])
-    assert {z['level'] for z in attempts}=={'info'} and {z['metric'] for z in attempts}=={'wait_ms'}
+    paul_mock.c1_observed=True;paul_mock.c2_sequence=[_denied()]*4
+    with pytest.raises(PaulLoginError) as info:log_in(d_environment)
+    assert info.value.comparison=='c2_session_id_missing' and info.value.page['markers']==['denied_text','session_anonymous']
+    assert _c2_count(testserver)==1 and not hasattr(paul_login,'C2_WAITS') and not hasattr(paul_login,'SLEEP')
+    assert not _steps(_log_lines(d_environment),'paul_c2_attempt')
 
 
-def test_c2_attempts_are_bounded_paul_c2_denied(d_environment,paul_mock,testserver):
-    from upb_sync.sources import paul_login
-    from upb_sync.sources.paul import PaulSource
-    paul_mock.c1_observed=True;paul_mock.c2_sequence=[_denied()]*10
-    PaulSource().sync(d_environment)
-    lines=_log_lines(d_environment)
-    assert [w for w,_ in paul_mock.waits]==list(paul_login.C2_WAITS)
-    assert _c2_count(testserver)==len(paul_login.C2_WAITS)+1 and not any('MLSSTART' in a.path for a in testserver.requests)
-    attempts=_steps(lines,'paul_c2_attempt')
-    assert [z['comparison'] for z in attempts]==['anonymous']*(len(paul_login.C2_WAITS)+1)
-    (page,)=_steps(lines,'paul_page');(error,)=[z for z in lines if z.get('error')=='paul_login_chain']
-    assert page['comparison']==error['comparison']=='c2_session_id_missing'
-    assert page['page']['markers']==['denied_text','session_anonymous']
-    assert lines.index(attempts[-1])<lines.index(page)<lines.index(error)
+# D552: browser navigation headers per step, as in the capture paul_fresh_login_2026-11-10 (#41–#127)
+_SITE={'A1':'same-site','A2':'same-site','A3':'same-origin','A4':'same-origin','C1':'same-site'}
+_WITHOUT_USER=('C2','MLSSTART')  # navigations by `refresh` and script, not by the user
 
 
-@pytest.mark.parametrize('body',[b'<html><body>Wartungsarbeiten</body></html>',
-                                 b'<div id="sessionId">999999999999999</div>'])
-def test_c2_not_again_after_another_page_paul_c2_denied(d_environment,paul_mock,testserver,body):
-    paul_mock.c1_observed=True;paul_mock.c2_sequence=[body]
-    with pytest.raises(PaulLoginError):log_in(d_environment)
-    assert paul_mock.waits==[] and _c2_count(testserver)==1
-    (attempt,)=_steps(_log_lines(d_environment),'paul_c2_attempt')
-    assert attempt['comparison']=='other'
+def test_paul_requests_carry_the_navigation_headers_paul_c2_denied(d_environment,paul_mock,testserver):
+    from upb_sync_core.storage.state import State
+    from upb_sync.sources.paul import read_paul
+    from sources.test_uni_web_source import NOW,prepare
+    paul_mock.c1_observed=True;prepare(d_environment)
+    read_paul(d_environment,State(),now=NOW)
+    def step(a):
+        p=urlsplit(a.path);prg=parse_qs(p.query).get('PRGNAME',[''])[0]
+        if p.path.endswith('/filetransfer.exe'):return 'C7'
+        if a.host=='paul.uni-paderborn.de' and a.method=='POST':return 'C5'
+        return {'EXAMREGISTRATION':'C3','SCHEDULER_EXPORT':'C4','MLSSTART':'MLSSTART'}.get(prg) or rules(testserver)[testserver.requests.index(a)]
+    steps=[step(a) for a in testserver.requests]
+    assert steps==['A1','A2','A3','A4','C1','C2','MLSSTART','C3','C3','C4']+['C5','C7']*6
+    for name,a in zip(steps,testserver.requests):
+        head={k.lower():v for k,v in a.header.items()}
+        expected={'sec-fetch-dest':'document','sec-fetch-mode':'navigate','sec-fetch-site':_SITE.get(name,'same-origin'),
+                  'upgrade-insecure-requests':'1','accept-encoding':'gzip, deflate'}
+        if name not in _WITHOUT_USER:expected['sec-fetch-user']='?1'
+        assert {k:head.get(k) for k in (*expected,'sec-fetch-user')}=={'sec-fetch-user':None,**expected},name
+    testserver.route('GET','www.uni-paderborn.de','/zv/3-3/studienorganisation/termine/',body=b'ok')
+    with d_environment.client.send('GET','https://www.uni-paderborn.de/zv/3-3/studienorganisation/termine/'):pass
+    other={k.lower() for k in testserver.requests[-1].header}
+    assert not other&{'sec-fetch-dest','sec-fetch-mode','sec-fetch-site','sec-fetch-user','upgrade-insecure-requests',
+                      'accept-encoding'}
 
 
-def test_c2_again_after_the_anonymous_dispatch_page_paul_c2_denied(d_environment,paul_mock,testserver):
-    """The anonymous dispatch page (#7: `#sessionId` = anonymous session) is the same refusal of the session."""
+def test_gzip_answers_are_read_paul_c2_denied(d_environment,paul_mock,testserver):
+    """D552: PAUL may now answer compressed; C2 as gzip is decoded before the checks."""
     paul_mock.c1_observed=True
-    anonymous=paul_mock.fixture('dispatch.html').replace(paul_mock.session,'0'*14+'1').encode()
-    paul_mock.c2_sequence=[anonymous]
+    paul_mock.c2_gzip=True
     assert log_in(d_environment)==paul_mock.session
-    assert [z['comparison'] for z in _steps(_log_lines(d_environment),'paul_c2_attempt')]==['anonymous','dispatch']
 
 
 def test_chain_line_once_per_login_paul_c2_denied(d_environment,paul_mock,testserver):
@@ -474,8 +459,7 @@ def test_chain_line_once_per_login_paul_c2_denied(d_environment,paul_mock,testse
                            'c1_cookies':[{'name':'cnsc','attributes':['path'],'deletion':False}],
                            'cnsc_stored':True,'cnsc_deletion':False,'c2_cookies':['cnsc'],'c2_other_cookies':0,
                            'connection_reused':'no','gap':'below_10ms'}
-    assert lines.index(line)<lines.index(_steps(lines,'paul_c2_attempt')[0])
-    assert any(z.get('rule')=='C3' for z in lines)
+    assert lines.index(line)<lines.index(_steps(lines,'paul_page')[0])
 
 
 def test_no_value_reaches_log_or_stderr_paul_c2_denied(d_environment,paul_mock,testserver):
@@ -500,8 +484,6 @@ def test_no_value_reaches_log_or_stderr_paul_c2_denied(d_environment,paul_mock,t
     assert line['chain']['c2_other_cookies']==1
     assert [z['name'] for z in line['chain']['c1_cookies']]==['cnsc','cnsc','other','antiforgery']
     assert not [z for z in lines if z.get('error')=='secret_filtered']
-    # the page carries our own session next to the anonymous one: no refusal of the session, so C2 does not go again
-    assert [z['comparison'] for z in _steps(lines,'paul_c2_attempt')]==['other'] and paul_mock.waits==[]
     logged=_log_text(d_environment)+d_environment.log._stderr.getvalue()
     for value in (v1,v2,v3,_NAME,_NAME.lower(),path,domain,suffix,paul_mock.session,third,paul_mock.code,
                   paul_mock.session_state,paul_mock.cookie,'000000000000001','Priority','Partitioned'):

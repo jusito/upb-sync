@@ -24,8 +24,8 @@ class PaulMock:
         self.c1_refresh='0; URL={}'  # format of that `refresh` header (paul-c2-fingerprint)
         self.c1_cookies=None  # Set-Cookie lines of C1 instead of the one `cnsc` line (paul-c2-denied)
         # paul-c2-denied: bodies of the next C2 dispatch answers in order (None = the dispatch page); then dispatch
-        self.c2_sequence=[]
-        self.now=0.0;self.waits=[]  # injected clock and sleeper of paul_login: no real sleeping
+        self.c2_sequence=[];self.c2_gzip=False
+        self.now=0.0  # injected clock of paul_login
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
             server.routes[(method,host,path)]=self.route
@@ -33,9 +33,6 @@ class PaulMock:
 
     def clock(self):
         return self.now
-
-    def sleep(self,seconds):
-        self.waits.append((seconds,len(self.server.requests)));self.now+=seconds
 
     def fixture(self,name):
         s=(F/name).read_text()
@@ -83,6 +80,9 @@ class PaulMock:
                 if body is not None:return Route(body=body)
             # session_wrong: True puts the third C1 element of c1_observed into #sessionId, a string puts itself
             if self.session_wrong:s=s.replace('>'+self.session+'<','>'+(self.session_wrong if isinstance(self.session_wrong,str) else '9'*15)+'<')
+            if self.c2_gzip:
+                import gzip
+                return Route(header={'Content-Encoding':'gzip'},body=gzip.compress(s.encode()))
             return Route(body=self.c2_body if self.c2_body is not None else s.encode())
         if prg=='MLSSTART':return Route(body=self.fixture('mlsstart.html').encode())
         if prg=='EXAMREGISTRATION':

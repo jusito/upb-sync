@@ -23,7 +23,12 @@ _PAUL_EXTRA = re.compile(r"-A[0-9]{2}\.[0-9]{2}\.[0-9]{4}|-AN|-AP|-N[0-9]{1,15}"
 _RANGE = re.compile(r"bytes=[0-9]{1,18}-(?:[0-9]{1,18})?")
 _HEADER_DEFAULT = frozenset(("host", "accept", "accept-encoding", "connection", "user-agent", "content-length", "content-type", "cookie"))
 # D520: on PAUL hosts also the browser's Accept-Language and Referer, the latter only as an origin (strict-origin)
-_HEADER_PAUL = frozenset(("accept-language", "referer"))
+_HEADER_PAUL = frozenset(("accept-language", "referer", *("sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site",
+                                                          "sec-fetch-user", "upgrade-insecure-requests")))
+# D552: the remaining navigation headers only with the values the browser sent to the PAUL hosts
+_NAVIGATION_PAUL = {"sec-fetch-dest": ("document",), "sec-fetch-mode": ("navigate",),
+                    "sec-fetch-site": ("same-origin", "same-site"), "sec-fetch-user": ("?1",),
+                    "upgrade-insecure-requests": ("1",)}
 _HOSTS_PAUL = frozenset((R.HOST_PAUL, R.HOST_PAUL_DSF))
 _REFERER_PAUL = tuple(f"https://{h}/" for h in sorted(_HOSTS_PAUL))
 _Y_REGISTRATION = ("cookie", "authorization", "password", "sapisid", "oauth")
@@ -326,6 +331,8 @@ def _check_header(r: R.Rule, request: httpx.Request) -> None:
     elif names - _HEADER_DEFAULT - ({"range"} if r.range else set()) - (_HEADER_PAUL if set(r.hosts) <= _HOSTS_PAUL else set()):
         raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)
     elif request.headers.get_list("referer") not in ([], *([o] for o in _REFERER_PAUL)):
+        raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)
+    elif any(request.headers.get_list(n) not in ([], *([v] for v in allowed)) for n, allowed in _NAVIGATION_PAUL.items()):
         raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)
     if "range" in names and (not r.range or not _RANGE.fullmatch(request.headers["range"])):
         raise _Storage(ErrorCode.HEADER_INADMISSIBLE, _HEADER)

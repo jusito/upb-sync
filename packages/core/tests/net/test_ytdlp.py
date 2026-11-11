@@ -84,5 +84,6 @@ def test_runtime_dependencies_without_foreign_handler():
 
     for member in ("upb-sync", "upb-sync-encode-videos", "upb-sync-util"):
         collect(member)
+    # D552: h2 with hpack and hyperframe for HTTP/2 to the PAUL hosts
     assert runtime - {"upb-sync-core"} == {"httpx", "httpcore", "h11", "anyio", "idna", "certifi", "typing-extensions", "yt-dlp",
-                        "beautifulsoup4", "soupsieve", "pyyaml"}
+                        "beautifulsoup4", "soupsieve", "pyyaml", "h2", "hpack", "hyperframe"}

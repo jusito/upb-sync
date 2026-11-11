@@ -339,3 +339,52 @@ def test_reply_facts_see_a_reused_connection_paul_c2_denied(tmp_path):
         log.close()
         server.shutdown()
         server.server_close()
+
+
+# D552 (paul-c2-denied): HTTP/2 only for the PAUL hosts; PANDA and every other host stay on the HTTP/1.1 transport.
+def test_default_transport_offers_http2_only_to_paul_paul_c2_denied():
+    from upb_sync_core.net.transport import Transport
+    transport = Transport()
+    try:
+        assert transport._paul._pool._http2 is True and transport._paul._pool._http1 is True  # ALPN, falls back
+        assert transport._base._pool._http2 is False
+    finally:
+        transport.close()
+
+
+def test_paul_requests_take_the_http2_transport_paul_c2_denied(tmp_path):
+    import io
+    from helpers.policy_cases import A1_URL, base
+    from upb_sync_core.net.client import PolicyClient
+    from upb_sync_core.net.context import Context
+    from upb_sync_core.net.transport import Transport
+    from upb_sync_core.output.log import Log
+    from upb_sync_core.secret.register import SecretRegister
+
+    seen = {"base": [], "paul": []}
+
+    def recording(name):
+        return httpx.MockTransport(lambda request: seen[name].append(request.url.host) or httpx.Response(200))
+
+    context, register = Context(), SecretRegister()
+    base(context)
+    log = Log.open_in(tmp_path, register, strict=True, stderr=io.StringIO())
+    client = PolicyClient(context, log, register, Transport(recording("base"), paul=recording("paul")))
+    try:
+        with client.send("GET", f"{P}/my/courses.php"):
+            pass
+        with client.send("GET", A1_URL):
+            pass
+    finally:
+        client.close()
+        log.close()
+    assert seen == {"base": ["panda.uni-paderborn.de"], "paul": ["paul-dsf.uni-paderborn.de"]}
+
+
+def test_paul_accept_encoding_only_what_httpx_decodes_paul_c2_denied():
+    """D552: the browser offers `gzip, deflate, br, zstd`; httpx 0.28 decodes br only with `brotli` and zstd only with
+    `zstandard`, neither installed. The PAUL headers offer no encoding the reply could not be decoded from."""
+    from httpx._decoders import SUPPORTED_DECODERS
+    from upb_sync_core.net.client import PAUL_HEADERS
+    offered = [e.strip() for e in PAUL_HEADERS["Accept-Encoding"].split(",")]
+    assert offered == ["gzip", "deflate"] and set(offered) <= set(SUPPORTED_DECODERS)
