@@ -75,14 +75,27 @@ geschwärzt, die HAR-Liste `cookies` trägt keine Attribute):
 - **Domain:** Der Browser sendet an `paul.uni-paderborn.de` außer `cnsc` kein Cookie, also auch keins von `paul-dsf`
   mit `Domain=.uni-paderborn.de`. Ein Cookie, das der Browser über die Elterndomain hielte und wir verwürfen, gibt es
   in der Kette nicht.
-- **Längen aus `headersSize`** [Schätzung]: `headersSize` minus die Summe der bekannten Kopfzeilen, Platzhalter
-  zurückgerechnet (`APPNAME` 9 statt 10 Zeichen, jede `-N`-Zahl 15 statt 10). Ohne geschwärzte Zeilen bleibt ein fester
-  Rest (Antworten #3, #54: 7; Requests ohne Cookie #7, #15: 3 nach Abzug der Platzhalter). Damit: Der `Cookie`-Header
-  von C2 hat 37 Zeichen (`cnsc=` plus 32), gleich für #54, #59, #78, #90; paul-session nannte 20 Zeichen für den
-  Wert, die Abweichung ist ungeklärt. Die `Set-Cookie`-Zeile von C1 hätte 56 Zeichen, also rund 19 Zeichen
-  Attribute — unter der Annahme, dass auch das dritte `ARGUMENTS`-Element 15 Ziffern hat. Welche Attribute, ist nicht
-  bestimmbar. Für einen Host-Cookie am selben Host ändert kein denkbares Attribut (`Path=/…`, `Secure`, `HttpOnly`,
-  `SameSite`, `Domain`, `Expires` in der Zukunft) die Menge, die an C2 geht.
+- **Pseudonymisierter Mitschnitt** (Root, 2026-11-11: `.local/agents/har-redacted/paul_fresh_login_2026-11-10_pseudo.har`,
+  gleicher Wert → gleiches Token, Semantik `scratch/REDACTION.md`; nur Tokens und Attributnamen gelesen):
+  - C1 (#53): genau `Set-Cookie: cnsc=<S48, hex, 32–63 Zeichen>; HttpOnly; secure` — **ohne `Path`, ohne `Domain`**,
+    also Host-Cookie mit Standardpfad `/scripts` (RFC 6265 §5.1.4). C2 (#54), MLSSTART (#59) und alle späteren
+    PAUL-Requests senden genau `cnsc=<S48>`: **das von C1 gesetzte Cookie**, kein früheres, kein anderes.
+  - `paul-dsf`: Antiforgery (`path=/IdentityServer; secure; samesite=strict; httponly`), `idsrv.session`
+    (`path=/IdentityServer; secure; samesite=none`), `idsrv` (A3 und A4, `path=/; expires; max-age; secure;
+    samesite=lax; httponly`) — alle **ohne `Domain`**, also nur an `paul-dsf`. Kein Cookie aus A3, A4 oder C1 geht
+    im Browser an C2 außer `cnsc`; der Sync sendet dieselbe Menge.
+  - `ARGUMENTS` der C1-Weiterleitung: `-N<S49>,-N000434,-N<S50>`; C2-URL im Browser identisch. `#sessionId` der
+    Dispatch-Seite #54 = **S49, das erste Element** (wie `paul_login.py` prüft); die Skript-Weiterleitung nach
+    MLSSTART trägt `-N<S49>,-N000434,`. MLSSTART (#59) hat kein `#sessionId`; alle Links tragen S49 als erstes
+    Element, S50 erscheint dort nur als späteres Element der `SCHEDULER`-Links.
+  - Die anonymen Seiten #7 (`#sessionId` = S1) und #15 tragen S1, dasselbe Token wie das erste Element in A1
+    (`LOGINCHECK`-Rücksprung mit der festen Nummer `000000000000001`): S1 ist die anonyme Sitzung, auf die auch der
+    Merker `session_anonymous` der Live-Seite prüft.
+  - Damit gleicht die Kette des Browsers in allen bisher verdeckten Beziehungen unserer Erwartung; die Live-Antwort
+    enthält weder unser erstes noch unser drittes Element (Merker `session_first`/`session_third` fehlen): PAUL hat
+    die Sitzung verworfen.
+  - Die Länge des `cnsc`-Werts (32–63 hex) widerlegt die Angabe „20 Zeichen“ aus paul-session. Die Attribute
+    `; HttpOnly; secure` ändern für einen Host-Cookie am selben Host nichts an der Menge, die an C2 geht.
 - **Unser Cookie-Speicher** (`packages/core/src/upb_sync_core/net/client.py:211-233`): je exaktem Host, Name→Wert,
   Attribute nur für `Max-Age=0|-1`. Abweichungen von RFC 6265 §5.2–5.4: `Expires` in der Vergangenheit löscht nicht;
   andere negative `Max-Age` löschen nicht; `Path` wird ignoriert (gleiche Namen mit verschiedenen Pfaden fallen
@@ -121,7 +134,8 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
    (der Browser lässt 51–194 ms Abstand). Passt zu „anonym + verweigert“ und zu vier gleichen Fehlläufen.
 2. **Andere C1-Antwort als beim Browser:** PAUL schickt dem Sync bei C1 andere oder zusätzliche `Set-Cookie`-Zeilen
    (z. B. eine Löschzeile mit `Expires` in der Vergangenheit oder anderem `Path`), die unser Speicher anders als ein
-   Browser behandelt; im Live-Log nicht sichtbar, weil es keine Cookie-Diagnose gibt.
+   Browser behandelt; im Live-Log nicht sichtbar, weil es keine Cookie-Diagnose gibt. Beim Browser kam genau eine
+   Zeile ohne `Path`/`Domain`; für diese ist unser Speicher gleichwertig.
 3. **Knoten/Protokoll:** C2 landet auf einem anderen PAUL-Knoten (neue Verbindung nach C1) oder PAUL verhält sich
    unter HTTP/1.1 anders als unter HTTP/2.
 4. **Fehlende Navigations-Header** (`Sec-Fetch-*`, `Upgrade-Insecure-Requests`): für CampusNet unwahrscheinlich.
@@ -156,6 +170,10 @@ Entfällt (kein Produktcode). Probe im Mock: siehe Befund, Cookies.
 - Auftrag: siehe oben (Nutzerlauf 2026-11-11T21:04Z, Beobachtung des Root).
 - Basis: `10e8b2e` (`pkg/paul-c2-denied/start`).
 - Entscheidungen: keine neuen.
-- Abnahme: siehe unten.
+- Abnahme (nur Doku geändert): volle Suite mit `.venv` des Worktrees im `PATH` in vier Teilen im Vordergrund
+  (`packages/core/tests` 3245, `tests` + `calendar-sync` + `encode-videos` + `util` 1330, `services/sync/tests/sources`
+  689, übrige `services/sync/tests` 734): 5998 passed, 0 failed (2 Warnungen wie in paul-c2-fingerprint). Ohne Befund:
+  `rename_to_english.py check` und `check-contracts` (je 0 Befunde), `generate_locations.py --check`,
+  `git diff --check main...HEAD`. Docker-Abnahme entfällt (Compose und Images unverändert).
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: keine neuen.
