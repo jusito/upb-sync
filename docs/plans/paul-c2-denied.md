@@ -419,7 +419,8 @@ Runde 6 (D556):
 - Entscheidungen: D550 (Diagnose, Probe der Wiederholung und deren Entfernung; provisorisch), D551 (Nutzer: HTTP/2 und
   Navigations-Header erproben; entschieden 2026-11-11), D552 (Umsetzung; provisorisch), D553 (Nutzer: A3 an das
   Formularziel, `RememberLogin` erst nach eigener Bestätigung; entschieden 2026-11-15), D554 (Umsetzung; provisorisch),
-  D555 (Diagnosedatei der anonymen C2-Seite; provisorisch). Alle provisorischen als Annahme
+  D555 (Diagnosedatei der anonymen C2-Seite; provisorisch); D550–D555 am 2026-11-15 zurückgezogen, überholt durch D556
+  (Ursache `cnsc =`, Cookies nach RFC 6265 §5.2; entschieden technisch). Alle provisorischen als Annahme
   des Root, nachträglich zu bestätigen.
 - Abnahme:
   - Runde 1 (nur Doku): volle Suite 5998 passed in vier Teilen.
@@ -439,6 +440,13 @@ Runde 6 (D556):
     `packages/core/tests` 3395, `tests` + übrige Dienste 1330 (nach der Freigabe erneut), `services/sync/tests/sources`
     703, übrige `services/sync/tests` 734: 6162 passed, 0 failed (2 Warnungen wie zuvor). Ohne Befund:
     `rename_to_english.py check`, `check-contracts`, `generate_locations.py --check`, `git diff --check main...HEAD`.
+  - Runde 6 auf `29cce11` (Fix, Rücknahmen; venv ohne `h2` neu synchronisiert): volle Suite in vier Teilen im
+    Vordergrund: `packages/core/tests` 3254, `tests` + übrige Dienste 1330, `services/sync/tests/sources` 690, übrige
+    `services/sync/tests` 734: 6008 passed, 0 failed (5998 auf `main` plus 10 neue Tests; 2 Warnungen wie zuvor). Ohne
+    Befund: `rename_to_english.py check`, `check-contracts`, `generate_locations.py --check`, `uv lock --check`,
+    `git diff --check main...HEAD`. Gegenüber `main` geändert: nur `client.py` (Trimmen), Tests, `paul_mock.py`,
+    `english_words.toml`, Plan und Entscheidungen. Docker-Abnahme entfällt (Dockerfiles, Compose, `uv.lock` wie `main`);
+    die Live-Prüfung macht der Root.
   - Docker-Abnahme entfällt: Dockerfiles und Compose unverändert; die Images installieren `h2`, `hpack`, `hyperframe`
     aus `uv.lock` (`uv sync --frozen`). Die Wirkung zeigt die nächste Live-Probe des Operators.
 - Review-Runden: ausstehend.
