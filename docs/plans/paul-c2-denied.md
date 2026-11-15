@@ -325,6 +325,8 @@ Runde 5 (D555):
   Symlink-Ordner; Register-Treffer); `test_paul_login.py` (Datei bei anonymer Seite, bereinigt, ohne Cookie, Sitzung,
   `code`, `session_state`; Info-Zeile vor `paul_page`; Seitentext nicht im Log; keine Datei nach Erfolg, bei anderer
   Seite, bei Seite mit eigener Sitzung oder drittem Element).
+- `tests/test_architecture.py`: `output/paul_diagnosis.py` darf schreiben (wie `console.py` unter `logs/`); sonst
+  meldete die Architekturprüfung die Schreibzugriffe.
 - Doku: Spec §7 (Diagnosedatei), D555.
 
 Später, nicht umgesetzt (Nutzerfrage 2026-11-15): Abmelden auch bei Abbruch, damit eine dauerhafte IdP-Anmeldung
@@ -374,6 +376,8 @@ Runde 5:
 - Rot vor der Umsetzung: `test_paul_diagnosis.py` (Modul fehlt), `test_anonymous_c2_page_is_kept_scrubbed`. Schon vorher
   grün (Wächter): keine Datei nach Erfolg und bei anderen Seiten. Danach angepasst: die Prüfung „Seitentext nicht im
   Log“ liest nur `*.log` und stderr (die Hilfsfunktion `_log_text` liest rekursiv auch die Diagnosedatei).
+- Volle Suite zuerst mit 1 Fehler: `tests/test_architecture.py::test_architecture_respected` (Schreibzugriff außerhalb
+  der erlaubten Module); behoben durch die enge Freigabe oben.
 - Mutationsproben (je zurückgesetzt, je rot): `session_third` nicht beachtet; versteckte Felder nicht bereinigt;
   ohne Register-Prüfung; Rotation behält eine Datei zu viel.
 - Danach `packages/core/tests/output`, `packages/core/tests/net`, `test_paul_login.py`, `test_paul_source.py`,
@@ -386,7 +390,8 @@ Runde 5:
 - Basis: `10e8b2e` (`pkg/paul-c2-denied/start`).
 - Entscheidungen: D550 (Diagnose, Probe der Wiederholung und deren Entfernung; provisorisch), D551 (Nutzer: HTTP/2 und
   Navigations-Header erproben; entschieden 2026-11-11), D552 (Umsetzung; provisorisch), D553 (Nutzer: A3 an das
-  Formularziel, `RememberLogin` erst nach eigener Bestätigung; entschieden 2026-11-15), D554 (Umsetzung; provisorisch). Alle provisorischen als Annahme
+  Formularziel, `RememberLogin` erst nach eigener Bestätigung; entschieden 2026-11-15), D554 (Umsetzung; provisorisch),
+  D555 (Diagnosedatei der anonymen C2-Seite; provisorisch). Alle provisorischen als Annahme
   des Root, nachträglich zu bestätigen.
 - Abnahme:
   - Runde 1 (nur Doku): volle Suite 5998 passed in vier Teilen.
@@ -402,10 +407,16 @@ Runde 5:
     Dienste 1330, `services/sync/tests/sources` 698, übrige `services/sync/tests` 734: 6146 passed, 0 failed (2 Warnungen
     wie zuvor). Ohne Befund: `rename_to_english.py check`, `check-contracts`, `generate_locations.py --check`,
     `uv lock --check`, `git diff --check main...HEAD`.
+  - Runde 5 auf `17a8f6e` plus Freigabe in `test_architecture.py`: volle Suite in vier Teilen im Vordergrund:
+    `packages/core/tests` 3395, `tests` + übrige Dienste 1330 (nach der Freigabe erneut), `services/sync/tests/sources`
+    703, übrige `services/sync/tests` 734: 6162 passed, 0 failed (2 Warnungen wie zuvor). Ohne Befund:
+    `rename_to_english.py check`, `check-contracts`, `generate_locations.py --check`, `git diff --check main...HEAD`.
   - Docker-Abnahme entfällt: Dockerfiles und Compose unverändert; die Images installieren `h2`, `hpack`, `hyperframe`
     aus `uv.lock` (`uv sync --frozen`). Die Wirkung zeigt die nächste Live-Probe des Operators.
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: 2026-11-11 (über den Root) keine feste Pause vor C2 („random delay hört sich nicht robust an“);
   2026-11-11 (Chat, Auswahl) „Beides testen (Recommended)“: HTTP/2 nur für die PAUL-Hosts und die übrigen
   Navigations-Header, Wiederholungen entfallen (D551); 2026-11-15 (Chat, Auswahl) „Erst (1), dann (2) (Recommended)“:
-  A3 an das Formularziel, `RememberLogin=true` nur nach eigener Bestätigung (D553).
+  A3 an das Formularziel, `RememberLogin=true` nur nach eigener Bestätigung (D553); 2026-11-15 (über den Root)
+  `RememberLogin` ruht („remember login sollte eigentlich nicht gebraucht werden“), Frage nach Abmelden bei Abbruch
+  festgehalten (Fix, Runde 5).
