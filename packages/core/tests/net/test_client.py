@@ -276,3 +276,42 @@ def test_a_reply_between_connect_errors_resets_the_count_d373(net, monkeypatch):
             with net.client.send("GET", f"{P}/my/courses.php"):
                 pass
     assert len(sent) == 6
+
+
+# Plan paul-c2-denied (D556): PAUL's C1 answers `Set-Cookie: cnsc =<value>; HttpOnly; secure`. RFC 6265 §5.2 trims
+# whitespace around the cookie name, the value and every attribute name and value; we stored `cnsc ` and sent `cnsc =…`.
+@pytest.mark.parametrize("line", ["cnsc =VALUE; HttpOnly; secure", "cnsc= VALUE", " cnsc = VALUE ;HttpOnly",
+                                  "cnsc\t=\tVALUE\t; path=/", "cnsc=VALUE"])
+def test_set_cookie_name_and_value_are_trimmed_paul_c2_denied(net, line):
+    value = secrets.token_hex(16)
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": line.replace("VALUE", value)})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1):
+        pass
+    assert net.server.requests[-1].header.get("Cookie") == f"cnsc={value}"
+    assert net.register.contains(value)
+
+
+@pytest.mark.parametrize("deletion", ["flag = ; path=/", "flag=; Max-Age = 0", "flag = x1y2z3w4 ; max-age= 0 "])
+def test_deletion_with_whitespace_removes_the_cookie_paul_c2_denied(net, deletion):
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": "flag=geheimwert; path=/"})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={"Set-Cookie": deletion})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1):
+        pass
+    assert "Cookie" not in net.server.requests[-1].header
+
+
+def test_php_deletion_placeholder_with_whitespace_is_no_secret_paul_c2_denied(net):
+    net.server.route("GET", "panda.uni-paderborn.de", "/my/courses.php", header={
+        "Set-Cookie": "MOODLEID1_ = deleted ; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age = 0; path=/"})
+    with net.client.send("GET", f"{P}/my/courses.php"):
+        pass
+    assert not net.register.contains("deleted") and net.context.aborted is None
+    with net.client.send("GET", f"{P}/course/view.php?id=1", course=1):
+        pass
+    assert "Cookie" not in net.server.requests[-1].header

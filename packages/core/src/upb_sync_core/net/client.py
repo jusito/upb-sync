@@ -33,6 +33,7 @@ _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RU
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 _REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
 UNREACHABLE_AFTER = 3  # connect errors in a row after which a run sends nothing more to the host (D373)
+_WSP = " \t"  # RFC 6265 §5.2: whitespace trimmed around cookie names, values and attributes
 _DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") with an expiry in the past
 # D520: observed in the redacted HAR paul_fresh_login_2026-11-10 (fixture paul/browser_headers.json)
 PAUL_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
@@ -213,10 +214,14 @@ class PolicyClient:
         new_items = []
         for line in response.headers.get_list("set-cookie"):
             pair, _, attribute = line.partition(";")
-            name, sep, val = pair.strip().partition("=")
+            # RFC 6265 §5.2: whitespace around name, value and each attribute name and value is not part of them;
+            # PAUL's C1 sends `cnsc =<value>` (plan paul-c2-denied, D556)
+            name, sep, val = pair.partition("=")
+            name, val = name.strip(_WSP), val.strip(_WSP)
             if not sep or not name:
                 continue
-            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            deleted = any(n.strip(_WSP).lower() == "max-age" and v.strip(_WSP) in ("0", "-1")
+                          for n, _, v in (a.partition("=") for a in attribute.split(";")))
             # D371: PHP's placeholder of a deleting cookie (Moodle drops `MOODLEID1_` at every login) is no secret
             if not (deleted and val == _DELETION_PLACEHOLDER):
                 try:

@@ -381,3 +381,11 @@ def test_failing_fingerprint_keeps_the_comparison_paul_c2_fingerprint(d_environm
     paul_mock.c1_observed=True;paul_mock.c2_body=b'<html></html>'
     with pytest.raises(PaulLoginError) as e:log_in(d_environment)
     assert (e.value.comparison,e.value.page)==('c2_session_id_missing',None)
+
+
+def test_c2_sends_cnsc_without_the_space_of_c1_paul_c2_denied(d_environment,paul_mock,testserver):
+    """D556, live 2026-11-15: C1 sets `cnsc =<value>; HttpOnly; secure`; C2 must send exactly `cnsc=<value>`."""
+    paul_mock.c1_observed=True;paul_mock.c1_set_cookie='cnsc ={}; HttpOnly; secure'
+    assert log_in(d_environment)==paul_mock.session
+    c2=[a for a in testserver.requests if 'PRGNAME=STARTPAGE_DISPATCH' in a.path]
+    assert len(c2)==1 and c2[0].header.get('Cookie')=='cnsc='+paul_mock.cookie
