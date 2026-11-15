@@ -447,9 +447,12 @@ Runde 6 (D556):
     `git diff --check main...HEAD`. Gegenüber `main` geändert: nur `client.py` (Trimmen), Tests, `paul_mock.py`,
     `english_words.toml`, Plan und Entscheidungen. Docker-Abnahme entfällt (Dockerfiles, Compose, `uv.lock` wie `main`);
     die Live-Prüfung macht der Root.
-  - Docker-Abnahme entfällt: Dockerfiles und Compose unverändert; die Images installieren `h2`, `hpack`, `hyperframe`
-    aus `uv.lock` (`uv sync --frozen`). Die Wirkung zeigt die nächste Live-Probe des Operators.
-- Review-Runden: ausstehend.
+  - (Historisch, Runde 3, durch Runde 6 zurückgenommen: Die Images installierten damals `h2`, `hpack`, `hyperframe`
+    aus `uv.lock`. Seit Runde 6 ist `uv.lock` wieder wie `main`.)
+- Live-Prüfung (Root, 2026-11-15, Devcontainer, Zugangsdaten des Nutzers mit dessen Erlaubnis): echter Sync auf fb41f47
+  meldet sich an, C2 liefert die Dispatch-Seite, C3–C7 werden gelesen.
+- Review-Runden: Runde 1 (Codex `9f14559f`, auf fb41f47, Netto-Diff): freigabefähig, ein Befund low (überholte
+  h2-Aussage in diesem Abschnitt), hier korrigiert.
 - Nutzerentscheidungen: 2026-11-11 (über den Root) keine feste Pause vor C2 („random delay hört sich nicht robust an“);
   2026-11-11 (Chat, Auswahl) „Beides testen (Recommended)“: HTTP/2 nur für die PAUL-Hosts und die übrigen
   Navigations-Header, Wiederholungen entfallen (D551); 2026-11-15 (Chat, Auswahl) „Erst (1), dann (2) (Recommended)“:
