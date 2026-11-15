@@ -344,7 +344,8 @@ Runde 4:
   2026-11-11T22:03Z und der Nutzerentscheidung D551).
 - Basis: `10e8b2e` (`pkg/paul-c2-denied/start`).
 - Entscheidungen: D550 (Diagnose, Probe der Wiederholung und deren Entfernung; provisorisch), D551 (Nutzer: HTTP/2 und
-  Navigations-Header erproben; entschieden 2026-11-11), D552 (Umsetzung; provisorisch). Alle provisorischen als Annahme
+  Navigations-Header erproben; entschieden 2026-11-11), D552 (Umsetzung; provisorisch), D553 (Nutzer: A3 an das
+  Formularziel, `RememberLogin` erst nach eigener Bestätigung; entschieden 2026-11-15), D554 (Umsetzung; provisorisch). Alle provisorischen als Annahme
   des Root, nachträglich zu bestätigen.
 - Abnahme:
   - Runde 1 (nur Doku): volle Suite 5998 passed in vier Teilen.
@@ -356,9 +357,14 @@ Runde 4:
     `services/sync/tests/sources` 694, übrige `services/sync/tests` 734: 6122 passed, 0 failed (2 Warnungen
     `MarkupResemblesLocatorWarning` wie in paul-c2-fingerprint). Ohne Befund: `rename_to_english.py check` und
     `check-contracts` (je 0 Befunde), `generate_locations.py --check`, `uv lock --check`, `git diff --check main...HEAD`.
+  - Runde 4 auf `277c512`: volle Suite in vier Teilen im Vordergrund: `packages/core/tests` 3384, `tests` + übrige
+    Dienste 1330, `services/sync/tests/sources` 698, übrige `services/sync/tests` 734: 6146 passed, 0 failed (2 Warnungen
+    wie zuvor). Ohne Befund: `rename_to_english.py check`, `check-contracts`, `generate_locations.py --check`,
+    `uv lock --check`, `git diff --check main...HEAD`.
   - Docker-Abnahme entfällt: Dockerfiles und Compose unverändert; die Images installieren `h2`, `hpack`, `hyperframe`
     aus `uv.lock` (`uv sync --frozen`). Die Wirkung zeigt die nächste Live-Probe des Operators.
 - Review-Runden: ausstehend.
 - Nutzerentscheidungen: 2026-11-11 (über den Root) keine feste Pause vor C2 („random delay hört sich nicht robust an“);
   2026-11-11 (Chat, Auswahl) „Beides testen (Recommended)“: HTTP/2 nur für die PAUL-Hosts und die übrigen
-  Navigations-Header, Wiederholungen entfallen (D551).
+  Navigations-Header, Wiederholungen entfallen (D551); 2026-11-15 (Chat, Auswahl) „Erst (1), dann (2) (Recommended)“:
+  A3 an das Formularziel, `RememberLogin=true` nur nach eigener Bestätigung (D553).
