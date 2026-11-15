@@ -36,6 +36,10 @@ Paket `paul-c2-denied`, Branch `fix/paul-c2-denied`, Basis `10e8b2e` (Tag `pkg/p
   sync`), HTTP/2 nur an PAUL-Hosts, Policy-Vertrag und Tests für HTTP/2 prüfen, Docker-Image über `uv.lock`; (3) übrige
   Navigations-Header nur an PAUL-Hosts, Werte je Schritt wie beobachtet, `Accept-Encoding` nur entpackbare Verfahren,
   §1.8 eng erweitern; (4) Entscheidungen, Spec, Policy, Plan; (5) Suite und Prüfungen inklusive `uv lock --check`.
+- Root, vierte Runde (2026-11-15): nach der Live-Probe auf `52d8173` die Kette vor C1 vergleichen (Befund Runde 4);
+  dann Nutzerentscheidung „Erst (1), dann (2) (Recommended)“: (1) A3 an das geprüfte Formularziel mit Query `ReturnUrl`
+  wie der Browser, enge Policy-Änderung (Query-`ReturnUrl` nur bei A3, gleich Body und A2, Ausnahme von §1.4),
+  `RememberLogin=false` bleibt; Diagnose, ob `idsrv` aus A3 `Expires`/`Max-Age` trägt; Suite und Prüfungen.
 - Keine Live-Anfragen, kein `docker compose`, kein Lesen von `.env`, `panda.examples/`, `.local/tmp/`,
   `.local/export/` oder HAR außerhalb von `har-redacted/`.
 
@@ -172,7 +176,7 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
   10 ms; C2 wieder die anonyme Verweigerungsseite (gleicher Fingerabdruck). HTTP/2 und die Navigations-Header sind damit
   ausgeschlossen.
 
-## Befund Runde 4: Kette vor C1 (Entscheidung offen)
+## Befund Runde 4: Kette vor C1 (entschieden: D553)
 
 Auftrag (Root, 2026-11-15): die Kette vor C1 im pseudonymisierten Mitschnitt mit unserer vergleichen (Weg zu A1,
 A1-Parameter und Tokens, A4-`Location`, C1), ebenso `paul_cal_export`; eine nötige Policy-Änderung beschreiben und auf
@@ -206,7 +210,18 @@ die Entscheidung warten.
 - Schwärzungslücke (an den Root gemeldet, ohne Inhalte): UTF-16-Bodies umgehen `har_redact.py`; im Mitschnitt #0
   (nur öffentliche Konstanten) und #127 (ICS, `text/calendar`, nicht gelesen).
 
-Vorschlag zur Entscheidung (Policy-Änderung, nicht umgesetzt): A3 sendet `RememberLogin=true` genau einmal (ASP.NET
+- **Zweiter A3-Unterschied (unabhängige Codex-Analyse desselben Mitschnitts, über den Root, 2026-11-15; hier
+  nachgeprüft):** Das A2-Formular hat `action=""` und `method="post"`; der Browser postet A3 (#51) an genau die A2-URL
+  (#42) samt Query `ReturnUrl` (URL von #51 gleich der von #42; Firefox nennt als Query-Parameter nur `ReturnUrl`, die
+  Anzeige in `url` ist einmal dekodiert). Die versteckte `ReturnUrl` des Formulars trägt dieselben Tokens (S248, S1) wie
+  die Query. A3 sendet `Origin: https://paul-dsf.uni-paderborn.de` und als `Referer` die volle A2-URL. Unser `_form`
+  löst das Ziel auf und prüft es, `log_in` postete aber an den nackten Pfad `/IdentityServer/Account/Login`; die
+  Policy lehnte Namen in Query und Body ab (§1.4).
+- Nutzerentscheidung (Chat, 2026-11-15, über den Root, Auswahl „Erst (1), dann (2) (Recommended)“): zuerst nur (1) A3 an
+  das Formularziel mit Query `ReturnUrl`, `RememberLogin=false` bleibt; dann Live-Probe; (2) `RememberLogin=true` nur
+  nach eigener Bestätigung (D553).
+
+Ursprünglicher Vorschlag (2), zurückgestellt: A3 sendet `RememberLogin=true` genau einmal (ASP.NET
 bindet denselben Wert wie bei Checkbox plus Hidden-Feld; zweimal senden bräuchte eine Ausnahme von §1.4). Änderungen:
 `docs/request-policy.md` §2.3 A3 (`RememberLogin=true`), `rules.py` A3 `Fixed("true")`, `paul_login.py`, Spec §3. Wirkung:
 IdentityServer setzt `idsrv` dauerhaft (rund 30 Tage); der Sync hält Cookies nur im Speicher und verwirft sie am
@@ -264,6 +279,29 @@ Auswertung der nächsten Live-Probe:
   `cnsc`) öffnen; zeigt PAUL dieselbe anonyme Verweigerungsseite, ist die Seitendeutung bestätigt. Ein zulässiger GET
   (§2.4 C2), ändert nichts.
 
+Runde 4 (D553, D554):
+
+- `paul_login.py`: `_form` gibt die Felder und das aufgelöste Formularziel zurück (`urljoin(a2.url, action)`, bei
+  `action=""` die A2-URL samt Query); A3 geht dorthin. Body unverändert, auch `RememberLogin=false`.
+- Policy (`rules.py`, `policy.py`, `context.py`, `client.py`; `docs/request-policy.md` §1.4, §2.3): A2 bindet seine
+  Query-`ReturnUrl` (`binds_return`, Client ruft `context.bind_a2_return`); A3 verlangt genau die Query `ReturnUrl`
+  (`query`-Schema), gleich der Body-`ReturnUrl` (`query_and_body`, sonst `parameter_value`) und gleich der gebundenen
+  A2-`ReturnUrl` (Bedingung `BoundReturnUrl`, sonst `origin_missing`). Jeder andere Name in Query und Body bleibt
+  `parameter_conflict`. A4-Bindung unverändert.
+- Diagnose: `chain.a3_idsrv` aus den Fakten der A3-Antwort (`persistent` mit `Expires`/`Max-Age`, `session`,
+  `deletion`, `none`, `unknown`).
+- Tests: `policy_cases.py` (A3-Fälle an `A3_URL`; neu abgelehnt: ohne Query-`ReturnUrl` → `parameter_missing`, ungleich
+  Body → `parameter_value`, nicht von A2 → `origin_missing`, weiterer Query-Parameter → `parameter_unknown`, `CancelUrl`
+  in Query und Body → `parameter_conflict`, C5 mit Name in Query und Body → `parameter_conflict`);
+  `test_transitions.py` (A4-Bindung über das neue A3-Ziel); `test_paul_login.py` (A3-Pfad gleich A2-Pfad, Query und Body
+  mit derselben `ReturnUrl`, `RememberLogin=false`; `a3_idsrv` für dauerhaft, Sitzung, keins, ohne Wert im Log);
+  `test_paul_chain.py` (`a3_idsrv`-Klassen, Prüfer). `paul_mock.py`: `a3_cookies`.
+- Doku: Spec §3 PAUL und §7, Request-Policy §1.4 und §2.3, D553, D554.
+
+Auswertung der Live-Probe nach Runde 4: Anmeldung läuft durch → das Formularziel war die Ursache. Weiter
+`c2_session_id_missing` mit dem anonymen Fingerabdruck → (2) zur Bestätigung; `chain.a3_idsrv` zeigt dann `session`
+(erwartet bei `RememberLogin=false`).
+
 ## Rot/Grün
 
 Runde 2:
@@ -287,6 +325,18 @@ Runde 3:
   Requests über den Basis-Transport; PAUL-Transport ohne `http2`; Policy erlaubt `cross-site`.
 - Danach `packages/core/tests/net`, `packages/core/tests/output`, `test_paul_login.py`, `test_paul_source.py`,
   `test_end_to_end_d.py`: 1746 passed.
+
+Runde 4:
+
+- Rot vor der Umsetzung: alle Fälle der `net`-Fixture (Kontext ohne `bind_a2_return`), die neuen Policy-Fälle,
+  `test_a3_posts_to_the_form_target_with_the_query_return_url`, `test_chain_says_whether_idsrv_from_a3_is_persistent`,
+  `test_a3_idsrv`, `test_checker_rejects_other_a3_idsrv`. Danach zusätzlich angepasst: `test_transitions.py` (A3 an den
+  nackten Pfad wird jetzt abgelehnt) und die Erwartung in `test_chain_line_once_per_login` (`a3_idsrv`). Reihenfolge in
+  der Policy: fehlende Query-`ReturnUrl` meldet `parameter_missing` vor der Gleichheitsprüfung.
+- Mutationsproben (je zurückgesetzt, je rot): ohne `BoundReturnUrl`; ohne Gleichheit Query/Body; A3 wieder an den
+  nackten Pfad.
+- Danach `packages/core/tests/net`, `packages/core/tests/output`, `test_paul_login.py`, `test_paul_source.py`,
+  `test_end_to_end_d.py`: 1770 passed.
 
 ## Abschluss
 

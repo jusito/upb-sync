@@ -90,7 +90,7 @@ def test_chain_as_in_the_browser_paul_c2_denied():
         "c1_http": "http/1.1", "c2_http": "http/2", "c1_set_cookies": 1,
         "c1_cookies": [{"name": "cnsc", "attributes": ["httponly", "secure"], "deletion": False}],
         "cnsc_stored": True, "cnsc_deletion": False, "c2_cookies": ["cnsc"], "c2_other_cookies": 0,
-        "connection_reused": "yes", "gap": "below_2s"}
+        "connection_reused": "yes", "gap": "below_2s", "a3_idsrv": "unknown"}
 
 
 def test_chain_without_cnsc_and_with_a_deletion():
@@ -174,3 +174,26 @@ def test_log_field_chain():
     from upb_sync_core.output.log import CHECKER, Log
     assert CHECKER["chain"](_good()) and not CHECKER["chain"]({"gap": "x"})
     assert Log._compact_part("chain", {"a": 1}) == 'chain={"a": 1}'
+
+
+# D554: whether the IdentityServer login from A3 is persistent (`idsrv` with Expires or Max-Age), as in the browser
+@pytest.mark.parametrize("lines,expected", [
+    (["idsrv=abc; expires=Fri, 11 Dec 2026 02:23:46 GMT; max-age=2628288; path=/; secure"], "persistent"),
+    (["idsrv=abc; max-age=600; path=/"], "persistent"),
+    (["idsrv=abc; expires=Fri, 11 Dec 2026 02:23:46 GMT"], "persistent"),
+    (["idsrv.session=abc; path=/IdentityServer", "idsrv=abc; path=/; secure; httponly"], "session"),
+    (["idsrv=; expires=Thu, 01 Jan 1970 00:00:01 GMT"], "deletion"),
+    (["idsrv.session=abc; path=/IdentityServer"], "none"),
+    ([], "none"),
+])
+def test_a3_idsrv(lines, expected):
+    a3 = _facts(set_cookie_facts(lines, now=NOW))
+    result = chain(_facts(), _facts(), gap=0.0, a3=a3)
+    assert result["a3_idsrv"] == expected and valid(result)
+
+
+def test_checker_rejects_other_a3_idsrv():
+    c = _good()
+    for bad in ("Persistent", "", None, True, ["persistent"]):
+        c["a3_idsrv"] = bad
+        assert not valid(c)

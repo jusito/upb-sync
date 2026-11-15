@@ -88,6 +88,7 @@ def base(k: Context) -> None:
     k.set_preferences(useexperimentalui="0", displaymode="1")
     k.set_paul_session(SESSION)
     k.bind_a4(A4_URL)
+    k.bind_a2_return(A3_FORM["ReturnUrl"])  # D554: A2 was requested with this ReturnUrl
     k.remember_link(P7_URL, Origin(rule="P4", course=1))
     k.remember_link(P7_URL_COURSE2, Origin(rule="P4", course=2))
     k.remember_link(P7_URL_WITHOUT_COURSE, Origin(rule="P11"))
@@ -298,6 +299,7 @@ A3_FORM = {
     "button": "login",
     "__RequestVerificationToken": secrets.token_hex(16),
 }
+A3_URL = f"{A}/IdentityServer/Account/Login?ReturnUrl={quote(A3_FORM['ReturnUrl'], safe='')}"
 A1_URL = (
     f"{A}/IdentityServer/connect/authorize?client_id=ClassicWeb&scope=openid%20DSF%20email"
     f"&response_mode=query&response_type=code&redirect_uri={quote(LOGINCHECK, safe='')}"
@@ -663,12 +665,23 @@ CASES: list[Case] = [
     no("A1 fremde redirect_uri", "A1", F.PARAMETER_VALUE, "GET", A1_URL.split("&redirect_uri=")[0] + "&redirect_uri=" + quote("https://example.org/cb", safe="")),
     ok("A2 Loginformular", "A2", "GET", f"{A}/IdentityServer/Account/Login?ReturnUrl={quote(A3_FORM['ReturnUrl'], safe='')}"),
     no("A2 fremde ReturnUrl", "A2", F.PARAMETER_VALUE, "GET", f"{A}/IdentityServer/Account/Login?ReturnUrl={quote('https://example.org/x', safe='')}"),
-    ok("A3 RememberLogin=false", "A3", "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM),
-    no("A3 RememberLogin=true", "A3", F.PARAMETER_VALUE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": "true"}),
-    no("A3 RememberLogin doppelt", "A3", F.PARAMETER_DUPLICATE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "RememberLogin": ["false", "false"]}),
-    ok("A3 CancelUrl leer wie im beobachteten Formular (D380)", "A3", "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "CancelUrl": ""}),
-    no("A3 fremde CancelUrl", "A3", F.PARAMETER_VALUE, "POST", f"{A}/IdentityServer/Account/Login", form={**A3_FORM, "CancelUrl": "https://example.org/x"}),
-    no("A3 zweiter Login im Lauf", "A3", F.LOGIN_LIMIT, "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM, preparation=recorded("A3")),
+    ok("A3 RememberLogin=false", "A3", "POST", A3_URL, form=A3_FORM),
+    no("A3 RememberLogin=true", "A3", F.PARAMETER_VALUE, "POST", A3_URL, form={**A3_FORM, "RememberLogin": "true"}),
+    no("A3 RememberLogin doppelt", "A3", F.PARAMETER_DUPLICATE, "POST", A3_URL, form={**A3_FORM, "RememberLogin": ["false", "false"]}),
+    ok("A3 CancelUrl leer wie im beobachteten Formular (D380)", "A3", "POST", A3_URL, form={**A3_FORM, "CancelUrl": ""}),
+    no("A3 fremde CancelUrl", "A3", F.PARAMETER_VALUE, "POST", A3_URL, form={**A3_FORM, "CancelUrl": "https://example.org/x"}),
+    no("A3 zweiter Login im Lauf", "A3", F.LOGIN_LIMIT, "POST", A3_URL, form=A3_FORM, preparation=recorded("A3")),
+    # D554 (paul-c2-denied): A3 to the form target, the A2 URL with its query ReturnUrl, as the browser does
+    no("A3 ohne Query-ReturnUrl", "A3", F.PARAMETER_MISSING, "POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM),
+    no("A3 Query-ReturnUrl ungleich Body", "A3", F.PARAMETER_VALUE, "POST", A3_URL,
+       form={**A3_FORM, "ReturnUrl": A3_FORM["ReturnUrl"] + "&x=1"}),
+    no("A3 Query-ReturnUrl nicht von A2", "A3", F.ORIGIN_MISSING, "POST", A3_URL, form=A3_FORM,
+       preparation=lambda k: k.bind_a2_return(A3_FORM["ReturnUrl"] + "&anders=1")),
+    no("A3 weiterer Query-Parameter", "A3", F.PARAMETER_UNKNOWN, "POST", A3_URL + "&x=1", form=A3_FORM),
+    no("A3 CancelUrl in Query und Body", "A3", F.PARAMETER_CONFLICT, "POST",
+       A3_URL + "&CancelUrl=" + quote(A3_FORM["CancelUrl"], safe=""), form=A3_FORM),
+    no("C5 ARGUMENTS in Query und Body", "C5", F.PARAMETER_CONFLICT, "POST", C + "?ARGUMENTS=sessionno,menuid,date",
+       form=C5_FORM),
     ok("A4 als Redirect von A3", "A4", "GET", A4_URL, provenance=redirect_from("A3")),
     no("A4 mit fremdem Parameter", "A4", F.ORIGIN_MISSING, "GET", A4_URL + "&fremd=1", provenance=redirect_from("A3")),
     no("A4 mit verändertem Wert", "A4", F.ORIGIN_MISSING, "GET", A4_URL.replace("ClassicWeb", "Fremd"), provenance=redirect_from("A3")),

@@ -65,7 +65,7 @@ def _form(text,register,url):
             register.remember(payload[name])
         register.remember(payload['__RequestVerificationToken'])
         if not payload['__RequestVerificationToken']:raise ValueError('token missing')
-        return payload
+        return payload,urljoin(url,form.get('action',''))  # D554: A3 goes to this target, the A2 URL with its query
     except (ValueError,SecretTooShort,TypeError,AttributeError):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None
 
@@ -85,9 +85,9 @@ def _unrecognised(reply,text,comparison,session=None,third=()):
     return PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,comparison,page)
 
 
-def _log_chain(environment,c1,c2,gap):
-    """D550: one value-free line per login with the facts of C1 and the first C2; never stops the login."""
-    try:facts=chain(c1.facts,c2.facts,gap=gap)
+def _log_chain(environment,c1,c2,gap,a3):
+    """D550, D554: one value-free line per login with the facts of A3, C1 and the first C2; never stops the login."""
+    try:facts=chain(c1.facts,c2.facts,gap=gap,a3=a3.facts)
     except Exception:return
     environment.log.event(source='paul',step='paul_chain',chain=facts)
 
@@ -108,12 +108,12 @@ def log_in(environment):
         with _reply(client.send('GET',LOGIN_START),'A1','a1') as a1:
             if a1.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'a1_status')
             a2=_reply(client.redirect(a1),'A2','a2')
-        with a2:form=_form(_text(a2,'a2'),register,a2.url)
+        with a2:form,target=_form(_text(a2,'a2'),register,a2.url)
         if environment.credentials is None:raise PaulLoginError(ErrorCode.CREDENTIALS_MISSING)
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
         login_report.report('attempt','paul')  # D470: before the credentials leave
-        with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3','a3') as a3:
+        with _reply(client.send('POST',target,form=form),'A3','a3') as a3:
             if a3.status==200 and _refused(a3,register):
                 login_report.report('refused','paul')
                 context.abort(ErrorCode.LOGIN_REFUSED)
@@ -151,7 +151,7 @@ def log_in(environment):
             third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480, D540)
             gap=CLOCK()-finished
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
-        _log_chain(environment,c1,c2,gap)
+        _log_chain(environment,c1,c2,gap,a3)
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
             text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')

@@ -458,7 +458,7 @@ def test_chain_line_once_per_login_paul_c2_denied(d_environment,paul_mock,testse
     assert line['chain']=={'c1_http':'http/1.0','c2_http':'http/1.0','c1_set_cookies':1,
                            'c1_cookies':[{'name':'cnsc','attributes':['path'],'deletion':False}],
                            'cnsc_stored':True,'cnsc_deletion':False,'c2_cookies':['cnsc'],'c2_other_cookies':0,
-                           'connection_reused':'no','gap':'below_10ms'}
+                           'connection_reused':'no','gap':'below_10ms','a3_idsrv':'none'}
     assert lines.index(line)<lines.index(_steps(lines,'paul_page')[0])
 
 
@@ -489,3 +489,28 @@ def test_no_value_reaches_log_or_stderr_paul_c2_denied(d_environment,paul_mock,t
                   paul_mock.session_state,paul_mock.cookie,'000000000000001','Priority','Partitioned'):
         assert value not in logged,value
     assert 'STARTPAGE_DISPATCH' not in logged and 'ARGUMENTS' not in logged
+
+
+# D554: A3 goes to the form target of A2 (action ""), the A2 URL with its query ReturnUrl, as in the capture (#42 → #51)
+def test_a3_posts_to_the_form_target_with_the_query_return_url_paul_c2_denied(d_environment,paul_mock,testserver):
+    paul_mock.c1_observed=True
+    assert log_in(d_environment)==paul_mock.session
+    a2,a3=testserver.requests[1],testserver.requests[2]
+    assert (a2.method,a3.method)==('GET','POST') and a3.path==a2.path
+    query=parse_qs(urlsplit(a3.path).query);body=parse_qs(a3.body.decode())
+    assert list(query)==['ReturnUrl'] and query['ReturnUrl']==body['ReturnUrl']==[paul_mock.returnurl]
+    assert body['RememberLogin']==['false']  # unchanged until the user decides (2)
+
+
+@pytest.mark.parametrize('lines,expected',[
+    (['idsrv=0123abcd4567efgh; expires=Fri, 11 Dec 2026 02:23:46 GMT; max-age=2628288; path=/; secure; samesite=lax; httponly'],
+     'persistent'),
+    (['idsrv=0123abcd4567efgh; path=/; secure; samesite=lax; httponly'],'session'),
+    ([],'none'),
+])
+def test_chain_says_whether_idsrv_from_a3_is_persistent_paul_c2_denied(d_environment,paul_mock,testserver,lines,expected):
+    paul_mock.c1_observed=True;paul_mock.a3_cookies=lines
+    log_in(d_environment)
+    (line,)=_steps(_log_lines(d_environment),'paul_chain')
+    assert line['chain']['a3_idsrv']==expected
+    assert '0123abcd4567efgh' not in _log_text(d_environment)

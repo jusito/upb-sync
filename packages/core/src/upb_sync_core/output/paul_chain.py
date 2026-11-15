@@ -17,7 +17,8 @@ GAPS = (("below_10ms", 0.01), ("below_100ms", 0.1), ("below_500ms", 0.5), ("belo
         ("below_5s", 5.0))
 REUSE = frozenset(("yes", "no", "unknown"))
 KEYS = ("c1_http", "c2_http", "c1_set_cookies", "c1_cookies", "cnsc_stored", "cnsc_deletion", "c2_cookies",
-        "c2_other_cookies", "connection_reused", "gap")
+        "c2_other_cookies", "connection_reused", "gap", "a3_idsrv")
+A3_IDSRV = frozenset(("persistent", "session", "deletion", "none", "unknown"))
 ENTRIES = 20  # at most so many `c1_cookies` entries; `c1_set_cookies` still counts all lines
 _MAXIMUM = 999
 
@@ -84,8 +85,21 @@ def gap_class(seconds: float) -> str:
     return next((name for name, limit in GAPS if seconds < limit), "larger")
 
 
-def chain(c1: ReplyFacts | None, c2: ReplyFacts | None, *, gap: float) -> dict:
-    """C1 and the first C2 of a PAUL login; `gap`: seconds from the end of C1 to the sending of C2."""
+def _a3_idsrv(a3: ReplyFacts | None) -> str:
+    """D554: `persistent` when A3 sets `idsrv` with Expires or Max-Age („Stay logged in“), `session` without."""
+    if a3 is None:
+        return "unknown"
+    lines = [f for f in a3.set_cookies if f["name"] == "idsrv"]
+    if not lines:
+        return "none"
+    if all(f["deletion"] for f in lines):
+        return "deletion"
+    lasting = any(not f["deletion"] and {"expires", "max-age"} & set(f["attributes"]) for f in lines)
+    return "persistent" if lasting else "session"
+
+
+def chain(c1: ReplyFacts | None, c2: ReplyFacts | None, *, gap: float, a3: ReplyFacts | None = None) -> dict:
+    """C1 and the first C2 of a PAUL login; `gap`: seconds from the end of C1 to the sending of C2; `a3`: the login."""
     set_cookies = c1.set_cookies if c1 else ()
     sent = c2.sent if c2 else ()
     if c1 is None or c2 is None or c1.stream is None or c2.stream is None:
@@ -104,6 +118,7 @@ def chain(c1: ReplyFacts | None, c2: ReplyFacts | None, *, gap: float) -> dict:
         "c2_other_cookies": min(sum(n not in NAME_CLASSES for n in sent), _MAXIMUM),
         "connection_reused": reused,
         "gap": gap_class(gap),
+        "a3_idsrv": _a3_idsrv(a3),
     }
 
 
@@ -134,4 +149,5 @@ def valid(value) -> bool:
             and type(value["cnsc_stored"]) is bool and type(value["cnsc_deletion"]) is bool
             and _names(value["c2_cookies"], NAME_CLASSES)
             and isinstance(value["connection_reused"], str) and value["connection_reused"] in REUSE
-            and isinstance(value["gap"], str) and value["gap"] in {name for name, _ in GAPS} | {"larger"})
+            and isinstance(value["gap"], str) and value["gap"] in {name for name, _ in GAPS} | {"larger"}
+            and isinstance(value["a3_idsrv"], str) and value["a3_idsrv"] in A3_IDSRV)

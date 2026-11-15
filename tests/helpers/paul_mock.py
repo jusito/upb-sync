@@ -25,6 +25,7 @@ class PaulMock:
         self.c1_cookies=None  # Set-Cookie lines of C1 instead of the one `cnsc` line (paul-c2-denied)
         # paul-c2-denied: bodies of the next C2 dispatch answers in order (None = the dispatch page); then dispatch
         self.c2_sequence=[];self.c2_gzip=False
+        self.a3_cookies=[]  # Set-Cookie lines of A3 (paul-c2-denied, D554)
         self.now=0.0  # injected clock of paul_login
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
@@ -50,7 +51,7 @@ class PaulMock:
                     s=self.fixture('login.html')
                     if self.login_extra:s=s.replace('</form>','<input name="extra" value="x"></form>')
                     return Route(body=s.encode())
-                return Route(self.a3_status,{'Location':self.returnurl},body=self.a3_body,delay=self.a3_delay)
+                return Route(self.a3_status,{'Location':self.returnurl,**({'Set-Cookie':self.a3_cookies} if self.a3_cookies else {})},body=self.a3_body,delay=self.a3_delay)
             if p.path.endswith('/callback'):
                 # As IdentityServer: the redirect_uri of A1 as received, plus code, scope and session_state
                 redirect=self.redirect_uri+'&'+urlencode(dict(code=self.code,scope='openid DSF email',session_state=self.session_state))

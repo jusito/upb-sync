@@ -1988,5 +1988,6 @@ words = [
     "browser", "came", "referer",
     "actions", "dispatch", "personal", "unrecognised",
     "antiforgery", "attributes", "cnsc", "denied", "expires", "fact", "facts", "gaps", "see", "shapes",
-    "given", "jump", "navigation", "offered", "offers"
+    "given", "jump", "navigation", "offered", "offers",
+    "idsrv", "persistent", "says", "whether"
 ]

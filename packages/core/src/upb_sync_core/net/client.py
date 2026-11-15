@@ -178,6 +178,8 @@ class PolicyClient:
         self._context.record(rule.id, course)  # before sending: counts even on timeout (N-18)
         if result.a4_destination is not None:
             self._context.bind_a4(result.a4_destination)
+        if result.a2_return is not None:
+            self._context.bind_a2_return(result.a2_return)
         begin = time.monotonic()
         kind = None
         try:

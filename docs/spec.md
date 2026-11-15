@@ -82,7 +82,8 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
 - **PANDA:** Login per Moodle-Formular. Kursliste, Struktur und Forenbeiträge kommen per AJAX,
   Texte aus Kurs- und Aktivitätsseiten (§3.2), Dateien aus `pluginfile.php`, Termine aus
   Kalenderexport und Monatsansicht (§5.3). Die Export-URL wird nie gespeichert.
-- **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
+- **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“. Das Anmeldeformular geht wie im
+  Browser an sein Ziel, die A2-URL samt Query `ReturnUrl` (D553, D554).
   Alle PAUL-Requests tragen die Navigations-Header des beobachteten Browsers (`User-Agent`, `Accept`,
   `Accept-Language`, an `paul.uni-paderborn.de` `Referer` nur als Ursprung; request-policy.md §1.8, D520).
   Dazu die übrigen Navigations-Header (`Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site`
@@ -1674,8 +1675,10 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `httponly`, `secure`, `samesite`, sonst `other`) und ob sie löscht (leerer Wert, `Max-Age` ≤ 0, `Expires` in der
   Vergangenheit); ob `cnsc` danach gespeichert ist und ob eine `cnsc`-Zeile löscht; die beim ersten C2 gesendeten
   Cookie-Namensklassen und die Anzahl anderer; ob C2 die Verbindung von C1 wiederverwendet (`yes`, `no`, `unknown`)
-  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`). Nie Cookie-Werte, rohe
-  Cookie-Namen, Attributwerte, Query oder Sitzungsnummer.
+  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`); dazu `a3_idsrv`, ob A3
+  `idsrv` dauerhaft (`persistent`: mit `Expires`/`Max-Age`), als Sitzungscookie (`session`), nur löschend
+  (`deletion`), gar nicht (`none`) oder unbekannt (`unknown`) setzt (D554). Nie Cookie-Werte, rohe Cookie-Namen,
+  Attributwerte, Query oder Sitzungsnummer.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach

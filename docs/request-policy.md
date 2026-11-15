@@ -39,7 +39,8 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
    höchstens einmal vor und hat einen gültigen Wert (Typ oder Aufzählung).
    Unbekannte oder doppelte Namen und fehlende Pflichtnamen → ablehnen. Ein
    Name in Query **und** Body → ablehnen (Moodle liest beide). Ausnahme nur
-   für Y1–Y3 (§2.6).
+   für Y1–Y3 (§2.6). **Nachtrag 2026-11-15 (D553, D554):** einzige Ausnahme für einen Namen in Query und Body:
+   `ReturnUrl` bei A3 (§2.3), beide Werte gleich.
 5. **`sesskey`** nur im Body von P9 und in der Query von P11. Jeder andere
    Request mit `sesskey` → ablehnen.
 6. **Redirects** folgt der Client nie automatisch. Jedes Ziel (`Location`,
@@ -157,8 +158,8 @@ P5-Seite einer Aktivität ohne `url` in `core_courseformat_get_state` (D236). Be
 | ID | Methode | Pfad | Parameter |
 |---|---|---|---|
 | A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1, einfach kodiert wie im Browser (Komma in `ARGUMENTS` wörtlich, D451) |
-| A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?` |
-| A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
+| A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?`; bindet diesen Wert als einzig erlaubte Query-`ReturnUrl` von A3 (D554) |
+| A3 | POST | `/IdentityServer/Account/Login` | Query (Nachtrag 2026-11-15, D553, D554): genau `ReturnUrl`, gleich der `ReturnUrl` der A2-URL desselben Laufs und gleich der Body-`ReturnUrl` — das Formularziel `action=""` ist die A2-URL, wie im Browser. Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
 | A4 | GET | `/IdentityServer/connect/authorize/callback` | unverändert aus `ReturnUrl` |
 
 ### 2.4 PAUL (`paul.uni-paderborn.de`)

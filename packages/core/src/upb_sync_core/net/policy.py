@@ -83,6 +83,7 @@ class Allowed:
     rule: R.Rule
     request: CheckedRequest
     a4_destination: str | None = None  # for A3: the only allowed A4 target, bound by the client when sending
+    a2_return: str | None = None  # for A2: the only allowed A3 query ReturnUrl, bound by the client when sending (D554)
 
 
 class _Storage(Exception):
@@ -207,7 +208,8 @@ def check(
             rejections.append((a.severity, r.id, a.error))
             continue
         a4_destination = f"https://{R.HOST_PAUL_DSF}{values[r.binds_a4]}" if r.binds_a4 else None
-        return Allowed(r, CheckedRequest(_SEAL, request, r.id, course), a4_destination)
+        a2_return = values[r.binds_return] if r.binds_return else None
+        return Allowed(r, CheckedRequest(_SEAL, request, r.id, course), a4_destination, a2_return)
     severity = max(s for s, _, _ in rejections)
     _, rule_id, error = next(a for a in rejections if a[0] == severity)
     return Rejected(rule_id, error)
@@ -294,12 +296,14 @@ def _check_rule(r: R.Rule, request, context: Context, course, provenance, path: 
         for names in ([n for n, _ in query], [n for n, _ in form]):
             if len(names) != len(set(names)):
                 raise _Storage(ErrorCode.PARAMETER_DUPLICATE, _NAMES)
-        if set(n for n, _ in query) & set(n for n, _ in form):
+        if set(n for n, _ in query) & set(n for n, _ in form) - set(r.query_and_body):
             raise _Storage(ErrorCode.PARAMETER_CONFLICT, _NAMES)
         if r.query is not None:
             _check_schema(r.query, query, r.query_names_pattern)
         if r.body is not None:
             _check_schema(r.body, form, None)
+        if any(dict(query).get(n) != dict(form).get(n) for n in r.query_and_body):  # D554: A3, both and equal
+            raise _Storage(ErrorCode.PARAMETER_VALUE, _SCHEMA)
     values = dict(query + form)
     for a, b in r.equal:
         if values.get(a) != values.get(b):
@@ -450,6 +454,9 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
                 no(ErrorCode.FORUM_PREFERENCE)
         case R.BoundA4Destination():
             if context.a4_destination is None or normalize(str(request.url)) != context.a4_destination:
+                no(ErrorCode.ORIGIN_MISSING)
+        case R.BoundReturnUrl():
+            if context.a2_return is None or values.get("ReturnUrl") != context.a2_return:
                 no(ErrorCode.ORIGIN_MISSING)
         case R.AtMostOnce():
             if context.count_sent(r.id) > 0:
