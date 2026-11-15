@@ -167,6 +167,52 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
   Zeile ohne Löschung, gespeichert, gesendet); C2 lief über dieselbe HTTP/1.1-Verbindung wie C1 (kein Knotenwechsel
   durch neue Verbindung). Offen bleiben HTTP/2 und die nicht gesendeten Navigations-Header (Hypothesen 3 und 4).
 
+- 2026-11-15T09:48Z auf `52d8173` (Runde 3, HTTP/2 und Navigations-Header): `chain` mit `http/2` bei C1 und C2,
+  `cnsc` gesetzt (`httponly`, `secure`) und als einziges Cookie bei C2 gesendet, Verbindung wiederverwendet, Abstand unter
+  10 ms; C2 wieder die anonyme Verweigerungsseite (gleicher Fingerabdruck). HTTP/2 und die Navigations-Header sind damit
+  ausgeschlossen.
+
+## Befund Runde 4: Kette vor C1 (Entscheidung offen)
+
+Auftrag (Root, 2026-11-15): die Kette vor C1 im pseudonymisierten Mitschnitt mit unserer vergleichen (Weg zu A1,
+A1-Parameter und Tokens, A4-`Location`, C1), ebenso `paul_cal_export`; eine nötige Policy-Änderung beschreiben und auf
+die Entscheidung warten.
+
+- **Weg zu A1:** Der Browser lädt `/` (#0, statisches `index.htm`, Version 15.00.004, `Last-Modified` 2025-11-13, kein
+  `Set-Cookie`), folgt dessen Meta-Refresh auf `STARTPAGE_DISPATCH&ARGUMENTS=-N<S1>` (#7) und der Skript-Weiterleitung
+  auf `EXTERNALPAGES` (#15); keine dieser Antworten setzt ein Cookie. `index.htm` ist UTF-16 und deshalb ungeschwärzt:
+  Meta-Refresh und deutscher Sprachlink tragen `000000000000001`, der englische `000000000000002`; S1 ist also die
+  bekannte anonyme Nummer, unsere Konstante stimmt.
+- **A1 (#41):** genau `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`,
+  `redirect_uri=…LOGINCHECK&ARGUMENTS=-N<S1>,ids_mode&ids_mode=Y`; kein `state`, `nonce`, `code_challenge`, `prompt`.
+  Gleich unserem `LOGIN_START`. Tokens von #0/#7/#15 (S2–S39 nur auf #15) kommen später nirgends vor, außer S1 und S248
+  (`APPNAME`-Wert, von der Schwärzung erfasst).
+- **A2–A4, C1:** `ReturnUrl` und `redirect_uri` tragen nur S1/S248; A4 (#52) leitet auf
+  `LOGINCHECK&ARGUMENTS=-N<S1>,ids_mode&ids_mode=Y&code=<S45>&scope=openid DSF email&session_state=<S46>`, C1 (#53)
+  fordert genau diese URL an (gleiche Namen, S45, S46), ohne Cookie. httpx kodiert die Ziel-URL wie ein Browser
+  (lokal geprüft: `+`, `/`, `=`, `%2B` bleiben, Leerzeichen → `%20`).
+- **Einziger Unterschied im Request-Inhalt: A3 `RememberLogin`.** Im A2-Formular (#42, ebenso Fixture `login.html` aus
+  der Kopie vom 2026-11-08) ist die Checkbox „Stay logged in“ vorausgewählt (`checked="checked"`, `value="true"`), dazu
+  das Hidden-Feld `RememberLogin=false`. Der Browser sendet daher `RememberLogin` zweimal (#51: Checkbox, dann
+  Hidden-Feld; Werte geschwärzt), ASP.NET bindet den ersten Wert: angemeldet bleiben. Beleg: `idsrv` aus #51 kommt mit
+  `expires` und `max-age=2628288` (rund 30 Tage), also dauerhaft. Der Sync sendet einmal `RememberLogin=false`
+  (Policy §2.3 A3, Spec §3 „ohne angemeldet bleiben“). Auch `paul_cal_export` (alte Schwärzung, nur Struktur) passt
+  dazu: A1 (#0) trug schon `idsrv`, `idsrv.session`, `idsrv.tenant` aus einer dauerhaften Anmeldung, A1 leitete ohne
+  Formular direkt auf C1, C2 gelang. Beide erfolgreichen Browserläufe hatten also eine dauerhafte IdP-Anmeldung.
+- Übrige, bewusst nicht gesendete Unterschiede: `Referer` an `paul-dsf` (volle A2-URL), `Origin` bei A3 und C5,
+  `Sec-GPC`, `Priority`, `TE`.
+- Wie `RememberLogin` die Annahme der PAUL-Sitzung beeinflussen sollte, ist offline nicht zu sehen [V]: C1 trägt keine
+  IdP-Cookies; denkbar ist ein serverseitiger Abgleich von CampusNet mit der IdP-Sitzung (`session_state`).
+- Schwärzungslücke (an den Root gemeldet, ohne Inhalte): UTF-16-Bodies umgehen `har_redact.py`; im Mitschnitt #0
+  (nur öffentliche Konstanten) und #127 (ICS, `text/calendar`, nicht gelesen).
+
+Vorschlag zur Entscheidung (Policy-Änderung, nicht umgesetzt): A3 sendet `RememberLogin=true` genau einmal (ASP.NET
+bindet denselben Wert wie bei Checkbox plus Hidden-Feld; zweimal senden bräuchte eine Ausnahme von §1.4). Änderungen:
+`docs/request-policy.md` §2.3 A3 (`RememberLogin=true`), `rules.py` A3 `Fixed("true")`, `paul_login.py`, Spec §3. Wirkung:
+IdentityServer setzt `idsrv` dauerhaft (rund 30 Tage); der Sync hält Cookies nur im Speicher und verwirft sie am
+Laufende, serverseitig bleibt je Lauf eine dauerhafte IdP-Anmeldung bestehen (wie beim Browser mit der
+Voreinstellung; `LOGOUT` ist verboten). Diagnose dazu wertfrei: ob `idsrv` aus A3 `expires`/`max-age` trägt.
+
 ## Fix
 
 Runde 1 (Diagnose, `011e020`, `f98fc20`): kein Produktcode.
