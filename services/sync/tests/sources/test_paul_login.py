@@ -514,3 +514,47 @@ def test_chain_says_whether_idsrv_from_a3_is_persistent_paul_c2_denied(d_environ
     (line,)=_steps(_log_lines(d_environment),'paul_chain')
     assert line['chain']['a3_idsrv']==expected
     assert '0123abcd4567efgh' not in _log_text(d_environment)
+
+
+# D555: PAUL's anonymous C2 page as a scrubbed local diagnosis file; never with our own session
+def _kept(d_environment):
+    return sorted((d_environment.storage.root/'logs'/'paul').glob('c2-anonymous-*.html'))
+
+
+def test_anonymous_c2_page_is_kept_scrubbed_paul_c2_denied(d_environment,paul_mock,testserver):
+    import stat
+    from upb_sync.sources.paul import PaulSource
+    paul_mock.c1_observed=True
+    other='55555555555555';hidden=f'<input type="hidden" name="x" value="{paul_mock.cookie}">'
+    paul_mock.c2_sequence=[_denied().replace(b'Zugang verweigert',f'Zugang verweigert {other} {hidden}'.encode())]
+    PaulSource().sync(d_environment)
+    (path,)=_kept(d_environment)
+    assert path.name==f'c2-anonymous-{d_environment.log.run}.html' and stat.S_IMODE(path.stat().st_mode)==0o600
+    text=path.read_text(encoding='utf-8')
+    assert 'Zugang verweigert' in text and '-N000000000000001' in text
+    for value in (other,paul_mock.cookie,paul_mock.session,paul_mock.code,paul_mock.session_state):
+        assert value not in text
+    lines=_log_lines(d_environment)
+    (saved,)=_steps(lines,'paul_page_saved')
+    assert (saved['level'],saved['source'],saved['comparison'])==('info','paul','c2_anonymous')
+    assert lines.index(saved)<lines.index(_steps(lines,'paul_page')[0])
+    logged=''.join(q.read_text() for q in (d_environment.storage.root/'logs').glob('*.log'))
+    assert 'Zugang' not in logged+d_environment.log._stderr.getvalue()  # the content stays in the file
+
+
+def test_no_file_after_a_passed_login_paul_c2_denied(d_environment,paul_mock,testserver):
+    paul_mock.c1_observed=True
+    log_in(d_environment)
+    assert not (d_environment.storage.root/'logs'/'paul').exists()
+    assert not _steps(_log_lines(d_environment),'paul_page_saved')
+
+
+@pytest.mark.parametrize('kind',['other','own_session','third'])
+def test_no_file_for_other_failed_pages_paul_c2_denied(d_environment,paul_mock,testserver,kind):
+    paul_mock.c1_observed=True
+    body={'other':b'<html><body>Wartungsarbeiten</body></html>',
+          'own_session':_denied().replace(b'Zugang verweigert',f'Zugang verweigert {paul_mock.session}'.encode()),
+          'third':_denied().replace(b'Zugang verweigert',b'Zugang verweigert '+b'9'*15)}[kind]
+    paul_mock.c2_sequence=[body]
+    with pytest.raises(PaulLoginError):log_in(d_environment)
+    assert not (d_environment.storage.root/'logs'/'paul').exists()

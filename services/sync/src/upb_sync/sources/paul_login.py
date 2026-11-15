@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.paul_page import fingerprint
 from upb_sync_core.output.paul_chain import chain
+from upb_sync_core.output.paul_diagnosis import keep_anonymous_page
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net import rules
 from upb_sync_core.net.response import Reply,ResponseTooLarge,ReplyWithheld,NetError
@@ -92,6 +93,18 @@ def _log_chain(environment,c1,c2,gap,a3):
     environment.log.event(source='paul',step='paul_chain',chain=facts)
 
 
+def _keep(environment,error,text):
+    """D555: PAUL's page for the anonymous session without ours (D540 markers) as a scrubbed local file, at most once
+    per run; never with our own session or the third element on it. Returns the error unchanged."""
+    markers=error.page['markers'] if error.page else ()
+    if 'session_anonymous' in markers and not {'session_first','session_third'}&set(markers):
+        try:path=keep_anonymous_page(environment.storage.root/'logs',environment.log.run,text,environment.register)
+        except OSError:path=None
+        if path is not None:
+            environment.log.event(source='paul',step='paul_page_saved',comparison='c2_anonymous')
+    return error
+
+
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
     try:_form(_text(a3,'a3'),register,a3.url)
@@ -155,12 +168,12 @@ def log_in(environment):
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
             text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
-            if not ids:raise _unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third)
+            if not ids:raise _keep(environment,_unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third),text)
             value=ids[0].get_text(strip=True)
             if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
                 kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
                       'anonymous' if value=='0'*14+'1' else 'other')
-                raise _unrecognised(c2,text,'c2_session_id_'+kind,session,third)
+                raise _keep(environment,_unrecognised(c2,text,'c2_session_id_'+kind,session,third),text)
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
             if not m:raise _unrecognised(c2,text,'c2_redirect',session,third)
             mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')

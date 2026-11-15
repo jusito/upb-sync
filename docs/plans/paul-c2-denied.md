@@ -40,6 +40,11 @@ Paket `paul-c2-denied`, Branch `fix/paul-c2-denied`, Basis `10e8b2e` (Tag `pkg/p
   dann Nutzerentscheidung „Erst (1), dann (2) (Recommended)“: (1) A3 an das geprüfte Formularziel mit Query `ReturnUrl`
   wie der Browser, enge Policy-Änderung (Query-`ReturnUrl` nur bei A3, gleich Body und A2, Ausnahme von §1.4),
   `RememberLogin=false` bleibt; Diagnose, ob `idsrv` aus A3 `Expires`/`Max-Age` trägt; Suite und Prüfungen.
+- Root, fünfte Runde (2026-11-15, nach der Live-Probe auf `ab4ffa7`): `RememberLogin` ruht (Nutzer: „remember login
+  sollte eigentlich nicht gebraucht werden“); die Seite der anonymen C2-Antwort bereinigt als lokale Diagnosedatei
+  schreiben (`logs/paul/c2-anonymous-<run id>.html`, 0600, höchstens eine je Lauf, die 5 neuesten), nie mit eigener
+  Sitzung; eine Info-Zeile ohne Inhalt; Tests zu Bereinigung, keiner Datei bei Erfolg und anderen Fehlern, Rotation und
+  Rechten; Nutzerfrage zum Abmelden bei Abbruch im Plan festhalten, nicht umsetzen.
 - Keine Live-Anfragen, kein `docker compose`, kein Lesen von `.env`, `panda.examples/`, `.local/tmp/`,
   `.local/export/` oder HAR außerhalb von `har-redacted/`.
 
@@ -176,6 +181,9 @@ Hypothesen nach Rang (Einschätzung, nicht belegt):
   10 ms; C2 wieder die anonyme Verweigerungsseite (gleicher Fingerabdruck). HTTP/2 und die Navigations-Header sind damit
   ausgeschlossen.
 
+- 2026-11-15T11:19Z auf `ab4ffa7` (Runde 4, A3 an das Formularziel): C2 wieder die anonyme Verweigerungsseite,
+  `chain.a3_idsrv=session`, übrige `chain`-Felder wie zuvor. Das Formularziel ist damit ausgeschlossen.
+
 ## Befund Runde 4: Kette vor C1 (entschieden: D553)
 
 Auftrag (Root, 2026-11-15): die Kette vor C1 im pseudonymisierten Mitschnitt mit unserer vergleichen (Weg zu A1,
@@ -302,6 +310,29 @@ Auswertung der Live-Probe nach Runde 4: Anmeldung läuft durch → das Formularz
 `c2_session_id_missing` mit dem anonymen Fingerabdruck → (2) zur Bestätigung; `chain.a3_idsrv` zeigt dann `session`
 (erwartet bei `RememberLogin=false`).
 
+Runde 5 (D555):
+
+- `packages/core/src/upb_sync_core/output/paul_diagnosis.py` (neu): `scrub` und `keep_anonymous_page` (Laufkennung
+  nur `[0-9a-f]{16}`, Ordner `logs/paul` 0700 ohne Symlink, Datei mit `O_EXCL`/`O_NOFOLLOW` und 0600, Prüfung durch das
+  Secret-Register vor dem Schreiben, Rotation auf die 5 neuesten `c2-anonymous-*.html` nach Änderungszeit).
+- `paul_login.py`: `_keep` an den beiden Fehlstellen der `#sessionId`-Prüfung von C2; schreibt nur bei Merker
+  `session_anonymous` ohne `session_first` und `session_third` und loggt dann `step=paul_page_saved`
+  (`comparison=c2_anonymous`). Der Dateiname folgt aus dem Feld `run` der Zeile (die Positivliste kennt kein freies
+  Namensfeld).
+- Tests: `packages/core/tests/output/test_paul_diagnosis.py` (erfundene Sitzungsnummern und Tokens in Link, Text,
+  Skript-Literal, verstecktem Feld, `#sessionId`, Attributen, Query und tokenartigen Feldern verschwinden; Text,
+  Struktur, anonyme Nummern und Menü-ID bleiben; eine Datei je Lauf, 0600/0700; Rotation; falsche Laufkennung;
+  Symlink-Ordner; Register-Treffer); `test_paul_login.py` (Datei bei anonymer Seite, bereinigt, ohne Cookie, Sitzung,
+  `code`, `session_state`; Info-Zeile vor `paul_page`; Seitentext nicht im Log; keine Datei nach Erfolg, bei anderer
+  Seite, bei Seite mit eigener Sitzung oder drittem Element).
+- Doku: Spec §7 (Diagnosedatei), D555.
+
+Später, nicht umgesetzt (Nutzerfrage 2026-11-15): Abmelden auch bei Abbruch, damit eine dauerhafte IdP-Anmeldung
+(Option `RememberLogin=true`) nicht bestehen bleibt. Bräuchte eine Policy-Änderung: IdentityServer-End-Session
+(`/IdentityServer/connect/endsession`, ggf. mit `id_token_hint`, den der Sync nicht hat) und/oder PAUL `LOGOUT`
+(§2.4 heute verboten). Nur nach bestem Bemühen: im `finally` der Quelle und beim Signal-Abbruch (SIGTERM/SIGINT),
+nie bei `kill -9`, Absturz oder Netzausfall; ein gescheitertes Abmelden darf den Lauf nicht verändern.
+
 ## Rot/Grün
 
 Runde 2:
@@ -337,6 +368,16 @@ Runde 4:
   nackten Pfad.
 - Danach `packages/core/tests/net`, `packages/core/tests/output`, `test_paul_login.py`, `test_paul_source.py`,
   `test_end_to_end_d.py`: 1770 passed.
+
+Runde 5:
+
+- Rot vor der Umsetzung: `test_paul_diagnosis.py` (Modul fehlt), `test_anonymous_c2_page_is_kept_scrubbed`. Schon vorher
+  grün (Wächter): keine Datei nach Erfolg und bei anderen Seiten. Danach angepasst: die Prüfung „Seitentext nicht im
+  Log“ liest nur `*.log` und stderr (die Hilfsfunktion `_log_text` liest rekursiv auch die Diagnosedatei).
+- Mutationsproben (je zurückgesetzt, je rot): `session_third` nicht beachtet; versteckte Felder nicht bereinigt;
+  ohne Register-Prüfung; Rotation behält eine Datei zu viel.
+- Danach `packages/core/tests/output`, `packages/core/tests/net`, `test_paul_login.py`, `test_paul_source.py`,
+  `test_end_to_end_d.py`: 1786 passed.
 
 ## Abschluss
 

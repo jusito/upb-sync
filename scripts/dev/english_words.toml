@@ -1989,5 +1989,6 @@ words = [
     "actions", "dispatch", "personal", "unrecognised",
     "antiforgery", "attributes", "cnsc", "denied", "expires", "fact", "facts", "gaps", "see", "shapes",
     "given", "jump", "navigation", "offered", "offers",
-    "idsrv", "persistent", "says", "whether"
+    "idsrv", "persistent", "says", "whether",
+    "everywhere", "fdopen", "makedirs", "scrub", "scrubbed"
 ]

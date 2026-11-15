@@ -1679,6 +1679,15 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `idsrv` dauerhaft (`persistent`: mit `Expires`/`Max-Age`), als Sitzungscookie (`session`), nur löschend
   (`deletion`), gar nicht (`none`) oder unbekannt (`unknown`) setzt (D554). Nie Cookie-Werte, rohe Cookie-Namen,
   Attributwerte, Query oder Sitzungsnummer.
+  **Diagnosedatei (D555):** Erkennt der Fingerabdruck die C2-Seite als Seite der anonymen Sitzung (Merker
+  `session_anonymous`, weder `session_first` noch `session_third`), schreibt der Sync sie bereinigt nach
+  `logs/paul/c2-anonymous-<run>.html` (Datei 0600, Ordner 0700, höchstens eine je Lauf, nur die 5 neuesten bleiben) und
+  loggt `step=paul_page_saved` (Stufe `info`, `source=paul`, `comparison=c2_anonymous`; den Dateinamen ergibt das Feld
+  `run` der Zeile). Bereinigung im Sync vor dem Schreiben: jede Ziffernfolge ab 8 Stellen außer den öffentlichen
+  anonymen Sitzungen `000000000000001`/`…002`, Werte versteckter und tokenartig benannter Felder, tokenartig benannte
+  Attribute, Inhalt von `#sessionId`, tokenartige Query-Werte und Skript-Literale mit langen Ziffern oder Token-Form
+  werden `[removed]`; sichtbarer Text und Struktur bleiben. Findet das Secret-Register danach noch einen Wert, wird
+  nichts geschrieben. Trägt die Seite die eigene Sitzung oder das dritte Element, entsteht keine Datei.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
