@@ -82,15 +82,9 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
 - **PANDA:** Login per Moodle-Formular. Kursliste, Struktur und Forenbeiträge kommen per AJAX,
   Texte aus Kurs- und Aktivitätsseiten (§3.2), Dateien aus `pluginfile.php`, Termine aus
   Kalenderexport und Monatsansicht (§5.3). Die Export-URL wird nie gespeichert.
-- **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“. Das Anmeldeformular geht wie im
-  Browser an sein Ziel, die A2-URL samt Query `ReturnUrl` (D553, D554).
+- **PAUL:** OIDC-Login über `paul-dsf`, jeder Lauf frisch, ohne „angemeldet bleiben“.
   Alle PAUL-Requests tragen die Navigations-Header des beobachteten Browsers (`User-Agent`, `Accept`,
   `Accept-Language`, an `paul.uni-paderborn.de` `Referer` nur als Ursprung; request-policy.md §1.8, D520).
-  Dazu die übrigen Navigations-Header (`Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site`
-  `same-site` beim Wechsel PAUL → `paul-dsf` (A1, A2) und `paul-dsf` → PAUL (C1), sonst `same-origin`,
-  `Sec-Fetch-User: ?1` außer bei `refresh`- und Skript-Weiterleitungen (C2, MLSSTART), `Upgrade-Insecure-Requests: 1`,
-  `Accept-Encoding: gzip, deflate`, nur was httpx entpackt; D551, D552). An die beiden PAUL-Hosts bietet der Sync
-  HTTP/2 an (ALPN, sonst HTTP/1.1), an alle anderen Hosts weiter nur HTTP/1.1.
   Stundenplan als ICS-Export je Monat, Prüfungen aus `EXAMREGISTRATION` (D44; An- und
   Abmeldelinks nie). `COURSEDETAILS` ist gesperrt, bis O6 geklärt ist; bis dahin gelten für
   LV-Fristen nur die Regeln.
@@ -1649,7 +1643,7 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   Bibliotheken, Ausgaben von Unterprozessen.
 - **Diagnose (Nachtrag 2026-11-03, D66, D72, D74):** Die Positivliste wächst nur um Felder mit festen
   Wertemengen: `version`, `commit` (40 oder 64 kleine Hex oder `unknown`), `video_preset`, `video_threads`
-  und `file_class`; dazu `page` (D540, unten) und `chain` (D550, unten). `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
+  und `file_class`; dazu `page` (D540, unten). `download_reply` trägt in `comparison` immer eine Ursachenklasse (`status`,
   `redirect`, `login_redirect`, `encoding`, `html_type`, `moodle_page`, `rule`); den HTTP-Status trägt
   die Requestzeile desselben Requests, `Location` wird nie geloggt. Ein `OSError` ergibt `os_error` mit
   errno-Klasse in `comparison`, nie mehr den Fallback `download_reply`. Jede Fehlerzeile eines Medienlinks
@@ -1668,26 +1662,6 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `session_anonymous` und Textmerker `expired_text`, `denied_text`, `maintenance_text`, `error_text`,
   `not_logged_in_text`) sowie die Anzahl von Formularen, Skripten, iframes und Meta-Refresh. Nie Seitentext, Werte,
   Query oder Sitzungsnummer.
-  Jede PAUL-Anmeldung, die eine C2-Antwort erhält, schreibt genau eine Zeile `step=paul_chain` (Stufe `info`,
-  `source=paul`) mit dem Feld `chain` (D550): HTTP-Version von C1 und erstem C2 (`http/1.0`, `http/1.1`, `http/2`,
-  `http/3`, `other`, `none`), Anzahl der `Set-Cookie`-Zeilen von C1 und je Zeile (höchstens 20) Namensklasse (`cnsc`,
-  `idsrv`, `idsrv.session`, `antiforgery`, sonst `other`), Attributnamen (`path`, `domain`, `expires`, `max-age`,
-  `httponly`, `secure`, `samesite`, sonst `other`) und ob sie löscht (leerer Wert, `Max-Age` ≤ 0, `Expires` in der
-  Vergangenheit); ob `cnsc` danach gespeichert ist und ob eine `cnsc`-Zeile löscht; die beim ersten C2 gesendeten
-  Cookie-Namensklassen und die Anzahl anderer; ob C2 die Verbindung von C1 wiederverwendet (`yes`, `no`, `unknown`)
-  und der Abstand vom Ende von C1 bis C2 als Klasse (`below_10ms` … `below_5s`, `larger`); dazu `a3_idsrv`, ob A3
-  `idsrv` dauerhaft (`persistent`: mit `Expires`/`Max-Age`), als Sitzungscookie (`session`), nur löschend
-  (`deletion`), gar nicht (`none`) oder unbekannt (`unknown`) setzt (D554). Nie Cookie-Werte, rohe Cookie-Namen,
-  Attributwerte, Query oder Sitzungsnummer.
-  **Diagnosedatei (D555):** Erkennt der Fingerabdruck die C2-Seite als Seite der anonymen Sitzung (Merker
-  `session_anonymous`, weder `session_first` noch `session_third`), schreibt der Sync sie bereinigt nach
-  `logs/paul/c2-anonymous-<run>.html` (Datei 0600, Ordner 0700, höchstens eine je Lauf, nur die 5 neuesten bleiben) und
-  loggt `step=paul_page_saved` (Stufe `info`, `source=paul`, `comparison=c2_anonymous`; den Dateinamen ergibt das Feld
-  `run` der Zeile). Bereinigung im Sync vor dem Schreiben: jede Ziffernfolge ab 8 Stellen außer den öffentlichen
-  anonymen Sitzungen `000000000000001`/`…002`, Werte versteckter und tokenartig benannter Felder, tokenartig benannte
-  Attribute, Inhalt von `#sessionId`, tokenartige Query-Werte und Skript-Literale mit langen Ziffern oder Token-Form
-  werden `[removed]`; sichtbarer Text und Struktur bleiben. Findet das Secret-Register danach noch einen Wert, wird
-  nichts geschrieben. Trägt die Seite die eigene Sitzung oder das dritte Element, entsteht keine Datei.
   Werte und Listen: [Plan ops-diagnostics](plans/ops-diagnostics.md) §4.
 - **Konsolendatei (Nachtrag 2026-11-05, D175, D176; entschieden 2026-11-06, D211):** Jede Zeile, die `sync`
   (`upb-sync-start`, `upb-sync`, ab dem Nachtrag Zeitplan auch `upb-sync-scheduler`), `encode-videos`, `calendar-sync` oder `validate-env` auf stderr ausgibt, steht nach
@@ -1822,7 +1796,6 @@ english-contracts](plans/english-contracts.md) EC4); Paket 3 ergänzt seine Feld
 | `video_threads` | `auto`, `1` (Kodierdienst, D64) |
 | `file_class` | Klasse der Dateiendung: `pdf`, `html`, `text`, `office`, `image`, `video`, `audio`, `archive`, `code`, `none`, `other` (D74) |
 | `page` | wertfreier Fingerabdruck einer nicht erkannten PAUL-Seite C1/C2: Objekt mit festen Schlüsseln, nur Namen aus festen Listen und Anzahlen 0–999 (D540, `upb_sync_core.output.paul_page`) |
-| `chain` | wertfreie Fakten der PAUL-Übergabe C1 → C2: Objekt mit festen Schlüsseln, nur Namen aus festen Listen, Wahrheitswerte und Anzahlen 0–999 (D550, `upb_sync_core.output.paul_chain`) |
 
 **Stufen:** `info`, `warning`, `error`. Kompaktzeile auf stderr:
 `[upb-sync][INFO|WARN|ERROR] field=value …` ohne `time`, `run` und `level`.

@@ -2,7 +2,7 @@
 
 import pytest
 
-from helpers.policy_cases import A, A3_FORM, A3_URL, C, P, P7_URL, P9_FORM, SESSION, W, paul
+from helpers.policy_cases import A, A3_FORM, C, P, P7_URL, P9_FORM, SESSION, W, paul
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.net.client import ChainEnded, DestinationRejected, DestinationReadOnly
 from upb_sync_core.net.response import Reply
@@ -125,7 +125,7 @@ def test_a4_only_exact_the_returnurl_from_a3(net, attachment, allowed):
     destination = A3_FORM["ReturnUrl"] + attachment
     net.server.route("POST", "paul-dsf.uni-paderborn.de", "/IdentityServer/Account/Login", status=302,
                       header={"Location": destination})
-    with net.client.send("POST", A3_URL, form=A3_FORM) as reply:  # D554: to the A2 URL with its query ReturnUrl
+    with net.client.send("POST", f"{A}/IdentityServer/Account/Login", form=A3_FORM) as reply:
         before = net.state_now()
         result = net.client.redirect(reply)
     if allowed:

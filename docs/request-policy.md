@@ -39,8 +39,7 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
    höchstens einmal vor und hat einen gültigen Wert (Typ oder Aufzählung).
    Unbekannte oder doppelte Namen und fehlende Pflichtnamen → ablehnen. Ein
    Name in Query **und** Body → ablehnen (Moodle liest beide). Ausnahme nur
-   für Y1–Y3 (§2.6). **Nachtrag 2026-11-15 (D553, D554):** einzige Ausnahme für einen Namen in Query und Body:
-   `ReturnUrl` bei A3 (§2.3), beide Werte gleich.
+   für Y1–Y3 (§2.6).
 5. **`sesskey`** nur im Body von P9 und in der Query von P11. Jeder andere
    Request mit `sesskey` → ablehnen.
 6. **Redirects** folgt der Client nie automatisch. Jedes Ziel (`Location`,
@@ -65,12 +64,6 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
    `Referrer-Policy: strict-origin`, nie Pfad oder Sitzungsnummer). Der Sync sendet an beide PAUL-Hosts
    `User-Agent`, `Accept` und `Accept-Language` wie der beobachtete Browser, an `paul.uni-paderborn.de` dazu
    `Referer`: bei C1 der Ursprung von `paul-dsf`, sonst der von PAUL. Header ändern nichts dauerhaft.
-   **Nachtrag 2026-11-11 (D551, D552):** An die PAUL-Hosts zusätzlich, je höchstens einmal und nur mit diesen Werten:
-   `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site: same-origin` oder `same-site`,
-   `Sec-Fetch-User: ?1`, `Upgrade-Insecure-Requests: 1`; an andere Hosts nie. `Accept-Encoding` sendet der Sync an
-   die PAUL-Hosts als `gzip, deflate` (nur Verfahren, die er entpacken kann). Nicht gesendet: `Sec-GPC`, `Priority`,
-   `TE`, `Origin`. Die Prüfung gilt unabhängig vom Protokoll: Der Sync bietet den PAUL-Hosts HTTP/2 an (ALPN, sonst
-   HTTP/1.1), geprüft wird der Request vor dem Senden, Namen ohne Rücksicht auf Groß- und Kleinschreibung.
 9. **Unterprozesse:** `ffmpeg` ohne Netzwerk. `yt-dlp` nur für Y1–Y3; jeder
    seiner Requests wird vor dem Senden gegen diese Datei geprüft. Andere
    Unterprozesse mit Netzwerkzugriff gibt es nicht. Der Kalenderdienst startet keine Unterprozesse.
@@ -158,8 +151,8 @@ P5-Seite einer Aktivität ohne `url` in `core_courseformat_get_state` (D236). Be
 | ID | Methode | Pfad | Parameter |
 |---|---|---|---|
 | A1 | GET | `/IdentityServer/connect/authorize` | fest: `client_id=ClassicWeb`, `scope=openid DSF email`, `response_mode=query`, `response_type=code`, `redirect_uri` = LOGINCHECK-URL aus C1, einfach kodiert wie im Browser (Komma in `ARGUMENTS` wörtlich, D451) |
-| A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?`; bindet diesen Wert als einzig erlaubte Query-`ReturnUrl` von A3 (D554) |
-| A3 | POST | `/IdentityServer/Account/Login` | Query (Nachtrag 2026-11-15, D553, D554): genau `ReturnUrl`, gleich der `ReturnUrl` der A2-URL desselben Laufs und gleich der Body-`ReturnUrl` — das Formularziel `action=""` ist die A2-URL, wie im Browser. Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
+| A2 | GET | `/IdentityServer/Account/Login` | `ReturnUrl`, beginnt mit `/IdentityServer/connect/authorize/callback?` |
+| A3 | POST | `/IdentityServer/Account/Login` | Body: `ReturnUrl`, `CancelUrl` (leer wie im beobachteten Formular oder beginnt mit `/IdentityServer/connect/authorize/callback?`, D380), `Username`, `Password`, `RememberLogin=false` (genau einmal), `button=login`, `__RequestVerificationToken` |
 | A4 | GET | `/IdentityServer/connect/authorize/callback` | unverändert aus `ReturnUrl` |
 
 ### 2.4 PAUL (`paul.uni-paderborn.de`)

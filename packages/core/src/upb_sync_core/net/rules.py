@@ -201,11 +201,6 @@ class AtMostOnce:
 
 
 @dataclass(frozen=True)
-class BoundReturnUrl:
-    """A3: the query ReturnUrl is exactly the one A2 was requested with in the same run (D554)."""
-
-
-@dataclass(frozen=True)
 class PaulSession:
     """First ARGUMENTS element is the own session, the second the menu ID (policy §2.4)."""
 
@@ -216,7 +211,6 @@ class PaulSession:
 Condition = (
     OnlyRedirectFrom | RoleStudent | OnceBeforeRole | CourseId | CourseCm | CourseSection | A1Fulfilled
     | PreferenceOk | FromOrigin | FromReview | FromAttempts | YtDlpCall | AtMostOnce | PaulSession | BoundA4Destination
-    | BoundReturnUrl
 )
 
 
@@ -245,8 +239,6 @@ class Rule:
     equal: tuple[tuple[str, str], ...] = ()
     redirect_307: bool = False
     binds_a4: str | None = None  # Body field whose value becomes the only allowed A4 target
-    binds_return: str | None = None  # A2: query field whose value becomes the only allowed A3 query ReturnUrl (D554)
-    query_and_body: tuple[str, ...] = ()  # names allowed in query and body at once, with equal values (D554, A3)
     redirect_final: bool = False  # a 3xx ends the fetch: the client never follows it (P12, D141)
 
     def matches_host(self, host: str) -> bool:
@@ -465,14 +457,13 @@ RULES: tuple[Rule, ...] = (
           query=schema(client_id=Fixed("ClassicWeb"), scope=Fixed("openid DSF email"), response_mode=Fixed("query"),
                        response_type=Fixed("code"), redirect_uri=LOGINCHECK_URL)),
     Rule("A2", (HOST_PAUL_DSF,), "GET", "/IdentityServer/Account/Login", "request-policy.md §2.3 A2",
-          query=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?")), binds_return="ReturnUrl"),
-    Rule("A3", (HOST_PAUL_DSF,), "POST", "/IdentityServer/Account/Login", "request-policy.md §2.3 A3, Plan A-4, D554",
-          query=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?")), query_and_body=("ReturnUrl",),
+          query=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?"))),
+    Rule("A3", (HOST_PAUL_DSF,), "POST", "/IdentityServer/Account/Login", "request-policy.md §2.3 A3, Plan A-4",
           body=schema(ReturnUrl=Prefix("/IdentityServer/connect/authorize/callback?"),
                       CancelUrl=EventType(checker=lambda v: v == "" or Prefix("/IdentityServer/connect/authorize/callback?").matches(v)),
                       Username=ANY, **{"Password": ANY}, RememberLogin=Fixed("false"), button=Fixed("login"),
                       __RequestVerificationToken=ANY),
-          body_kind="form", conditions=(AtMostOnce(), BoundReturnUrl()), binds_a4="ReturnUrl"),
+          body_kind="form", conditions=(AtMostOnce(),), binds_a4="ReturnUrl"),
     Rule("A4", (HOST_PAUL_DSF,), "GET", "/IdentityServer/connect/authorize/callback", "request-policy.md §2.3 A4",
           query=None, conditions=(OnlyRedirectFrom(frozenset({"A3"})), BoundA4Destination())),
     # PAUL, request-policy.md §2.4

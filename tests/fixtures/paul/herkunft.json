@@ -43,10 +43,5 @@
   "quelle": "redigierter HAR paul_fresh_login_2026-11-10 (privates Fenster, frische Anmeldung) Requests #41 (A1), #53 (C1), #54 (C2 STARTPAGE_DISPATCH), #59 (C2 MLSSTART): nur User-Agent, Accept, Accept-Language und Referer, Werte unverändert (keine Secrets, keine Namen; scratch/paul-session/browser_headers.py)",
   "synthetisch": false,
   "datum": "2026-11-10"
- },
- "denied.html": {
-  "quelle": "synthetisch nach dem wertfreien Fingerabdruck der Live-C2-Antwort vom 2026-11-11T21:04Z (paul-c2-denied): anonymer Rahmen head/foot mit Anmeldekasten, Links mit der anonymen Sitzung, unbekannte Inhaltsvorlage mit Verweigerungstext; Vorlagenname und Text erfunden",
-  "synthetisch": true,
-  "datum": "2026-11-11"
  }
 }

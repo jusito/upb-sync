@@ -45,6 +45,9 @@ Paket `paul-c2-denied`, Branch `fix/paul-c2-denied`, Basis `10e8b2e` (Tag `pkg/p
   schreiben (`logs/paul/c2-anonymous-<run id>.html`, 0600, höchstens eine je Lauf, die 5 neuesten), nie mit eigener
   Sitzung; eine Info-Zeile ohne Inhalt; Tests zu Bereinigung, keiner Datei bei Erfolg und anderen Fehlern, Rotation und
   Rechten; Nutzerfrage zum Abmelden bei Abbruch im Plan festhalten, nicht umsetzen.
+- Root, sechste Runde (2026-11-15): Ursache live gefunden (siehe „Ursache“); Cookies nach RFC 6265 §5.2 lesen, Test zuerst;
+  die spekulativen Änderungen der Runden 2–5 zurücknehmen; D550–D555 zurückziehen, neue Entscheidung; Plan als
+  Untersuchungsprotokoll behalten.
 - Keine Live-Anfragen, kein `docker compose`, kein Lesen von `.env`, `panda.examples/`, `.local/tmp/`,
   `.local/export/` oder HAR außerhalb von `har-redacted/`.
 
@@ -335,6 +338,21 @@ Später, nicht umgesetzt (Nutzerfrage 2026-11-15): Abmelden auch bei Abbruch, da
 (§2.4 heute verboten). Nur nach bestem Bemühen: im `finally` der Quelle und beim Signal-Abbruch (SIGTERM/SIGINT),
 nie bei `kill -9`, Absturz oder Netzausfall; ein gescheitertes Abmelden darf den Lauf nicht verändern.
 
+Runde 6 (D556, Fix der Ursache):
+
+- `packages/core/src/upb_sync_core/net/client.py` `_take_over_cookies`: Name und Wert werden einzeln um Leerraum
+  (Leerzeichen, Tab) gekürzt, ebenso Attributnamen und -werte bei der Löscherkennung (`Max-Age = 0`); das
+  Secret-Register, die Löschung und der PHP-Platzhalter (D371) sehen den gekürzten Wert.
+- Tests: `test_client.py` (`cnsc =v`, `cnsc= v`, ` cnsc = v ;HttpOnly`, Tabs → Cookie-Header genau `cnsc=v`, Wert im
+  Register; Löschungen mit Leerraum; PHP-Platzhalter mit Leerraum kein Secret und nicht gespeichert);
+  `test_paul_login.py` (C1 mit `cnsc =<Wert>; HttpOnly; secure` wie live → C2 sendet genau `cnsc=<Wert>`);
+  `paul_mock.py`: Format der `Set-Cookie`-Zeile von C1 einstellbar (`c1_set_cookie`).
+- Zurückgenommen (Stand von `main` wiederhergestellt): `h2`/`httpx[http2]` in `pyproject.toml` und `uv.lock`, der
+  HTTP/2-Transport für PAUL, die zusätzlichen Navigations-Header und der §1.8-Nachtrag, das A3-Formularziel samt
+  §1.4-Ausnahme und A2-Bindung, die Diagnose `chain` (Modul `paul_chain`, Logfeld, `Reply.facts`), die C2-Wiederholung,
+  die Diagnosedatei (`paul_diagnosis`, Freigabe in `test_architecture.py`), die Fixture `denied.html` und alle
+  zugehörigen Tests, Spec- und Policy-Einträge, Wortlisten und Vertragsnamen.
+
 ## Rot/Grün
 
 Runde 2:
@@ -383,6 +401,16 @@ Runde 5:
 - Danach `packages/core/tests/output`, `packages/core/tests/net`, `test_paul_login.py`, `test_paul_source.py`,
   `test_end_to_end_d.py`: 1786 passed.
 
+Runde 6 (D556):
+
+- Rot vor dem Fix (7): `test_set_cookie_name_and_value_are_trimmed` (4 Varianten mit Leerraum), `test_deletion_with_
+  whitespace_removes_the_cookie` (2 Varianten), `test_c2_sends_cnsc_without_the_space_of_c1`. Vorher grün und
+  nachgeschärft: `test_php_deletion_placeholder_with_whitespace_is_no_secret` bestand zunächst aus falschem Grund
+  (registrierter Wert mit Leerzeichen); jetzt prüft er auch, dass kein Cookie gespeichert und gesendet wird (rot vor dem
+  Fix).
+- Mutationsproben (je zurückgesetzt, je rot): Wert nicht getrimmt; Name nicht getrimmt; Attribute nicht getrimmt.
+- Danach `packages/core/tests/net`, `test_paul_login.py`: 1202 passed.
+
 ## Abschluss
 
 - Auftrag: siehe oben (Nutzerlauf 2026-11-11T21:04Z; Runde 2 nach dem Diagnosebericht; Runde 3 nach der Live-Probe
@@ -420,3 +448,23 @@ Runde 5:
   A3 an das Formularziel, `RememberLogin=true` nur nach eigener Bestätigung (D553); 2026-11-15 (über den Root)
   `RememberLogin` ruht („remember login sollte eigentlich nicht gebraucht werden“), Frage nach Abmelden bei Abbruch
   festgehalten (Fix, Runde 5).
+
+## Ursache
+
+Gefunden und live belegt durch den Root am 2026-11-15 (Nutzer erlaubte dafür die Verwendung seiner Zugangsdaten;
+4 Anmeldungen, alle erfolgreich):
+
+- PAULs C1 (`LOGINCHECK`) antwortet `Set-Cookie: cnsc =<Wert>; HttpOnly; secure` — mit Leerzeichen vor `=`.
+- `PolicyClient._take_over_cookies` las `pair.strip().partition("=")` und speicherte den Namen `cnsc ` (mit
+  Leerzeichen); C2 sendete `Cookie: cnsc =<Wert>`. PAUL erkannte das Cookie nicht, behandelte C2 anonym und lieferte
+  `access_denied.htm` (der anonyme Rahmen mit Verweigerungstext aus dem Fingerabdruck vom 2026-11-11).
+- Belege: (a) der echte Sync aus dem Devcontainer zeigt die Ablehnung; (b) ein eigenständiger httpx-Client mit
+  RFC-6265-Cookie-Speicher und genau unserer Kette (feste A1, keine Startseiten, kein `Referer`/`Origin` an `paul-dsf`,
+  `RememberLogin=false`) erreicht die Dispatch-Seite; (c) derselbe Client, der bei C2 das rohe Paar mit Leerzeichen
+  sendet, erhält `access_denied.htm`.
+- Unerheblich: Startseiten, `Referer`/`Origin`, `RememberLogin`, HTTP/2, Zeitabstand C1→C2, A3-Formularziel.
+- Warum die Untersuchung es nicht früher fand: Die Diagnose `chain` (Runde 2) klassifizierte Cookie-Namen nach
+  `strip()` (`cnsc ` wurde `cnsc`), und die Schwärzung der Mitschnitte normalisierte den Namen ebenso; der Byte-Abgleich
+  von `headersSize` (Runde 1) lag um ein Zeichen daneben, was als Unschärfe der Annahmen gedeutet wurde. Lehre: Diagnose-
+  und Schwärzungswerkzeuge dürfen genau die Bytes nicht normalisieren, um die es geht.
+- Fix und Rücknahmen: Runde 6 unter „Fix“; Entscheidung D556, D550–D555 zurückgezogen.

@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from upb_sync_core.build_info import COMMIT, UNKNOWN, VERSION
-from upb_sync_core.output import console, paul_chain, paul_page
+from upb_sync_core.output import console, paul_page
 from upb_sync_core.output.errors import ErrorCode, channel_location, logger_location, warning_location
 from upb_sync_core.secret.register import SecretRegister
 from upb_sync_core.net.rules import host_known
@@ -73,7 +73,6 @@ CHECKER = {
     "video_threads": lambda w: w in ("auto", "1"),
     "file_class": lambda w: w in FILE_CLASSES,
     "page": paul_page.valid,  # D540: value-free fingerprint of a PAUL page, fixed names and counts only
-    "chain": paul_chain.valid,  # D550: value-free facts of the PAUL handover C1 → C2, fixed names, flags and counts
 }
 ORDER = ("time", "run", *CHECKER)
 
@@ -201,7 +200,7 @@ class Log:
 
     @staticmethod
     def _compact_part(name: str, value) -> str:
-        return f"{name}={json.dumps(value, ensure_ascii=False) if name in ('ids', 'page', 'chain') else value}"
+        return f"{name}={json.dumps(value, ensure_ascii=False) if name in ('ids', 'page') else value}"
 
     @staticmethod
     def _compact(line: dict) -> str:

@@ -76,8 +76,6 @@ file_class = "file_class"
 at = "at"
 # Plan paul-c2-fingerprint (D540): new English field, no old name
 page = "page"
-# Plan paul-c2-denied (D550): new English field, no old name
-chain = "chain"
 
 [log_values.level]
 warnung = "warning"

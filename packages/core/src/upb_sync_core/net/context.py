@@ -137,7 +137,6 @@ class Context:
         self._review_usage: dict[tuple[int, int, int], tuple[int | None, frozenset[int]]] = {}
         self._paul_session: str | None = None
         self._a4_destination: str | None = None
-        self._a2_return: str | None = None
         self._call: Call | None = None
         self._call_ids = itertools.count(1)
         self._abort: ErrorCode | None = None
@@ -257,14 +256,6 @@ class Context:
     @property
     def a4_destination(self) -> str | None:
         return self._a4_destination
-
-    # D554: A3 posts to the A2 URL; its query ReturnUrl is exactly the one A2 was requested with
-    def bind_a2_return(self, return_url: str) -> None:
-        self._a2_return = return_url
-
-    @property
-    def a2_return(self) -> str | None:
-        return self._a2_return
 
     # yt-dlp
     def start_ytdlp(self, start_url: str, course: int) -> Call:

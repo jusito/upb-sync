@@ -22,18 +22,11 @@ class PaulMock:
         self.redirect_uri=None
         self.c1_observed=False  # C1 as in redacted HAR paul_cal_export #1: `refresh` header, body without meta
         self.c1_refresh='0; URL={}'  # format of that `refresh` header (paul-c2-fingerprint)
-        self.c1_cookies=None  # Set-Cookie lines of C1 instead of the one `cnsc` line (paul-c2-denied)
-        # paul-c2-denied: bodies of the next C2 dispatch answers in order (None = the dispatch page); then dispatch
-        self.c2_sequence=[];self.c2_gzip=False
-        self.a3_cookies=[]  # Set-Cookie lines of A3 (paul-c2-denied, D554)
-        self.now=0.0  # injected clock of paul_login
+        self.c1_set_cookie='cnsc={}; Path=/'  # format of the Set-Cookie line of C1; live: 'cnsc ={}; HttpOnly; secure'
         self.months={};self.listings={};self.form=None
         for host,path,method in [(DSF,'/IdentityServer/connect/authorize','GET'),(DSF,'/IdentityServer/Account/Login','GET'),(DSF,'/IdentityServer/Account/Login','POST'),(DSF,'/IdentityServer/connect/authorize/callback','GET'),(PAUL,DLL,'GET'),(PAUL,DLL,'POST'),(PAUL,'/scripts/filetransfer.exe','GET')]:
             server.routes[(method,host,path)]=self.route
         self.last_month=None
-
-    def clock(self):
-        return self.now
 
     def fixture(self,name):
         s=(F/name).read_text()
@@ -51,7 +44,7 @@ class PaulMock:
                     s=self.fixture('login.html')
                     if self.login_extra:s=s.replace('</form>','<input name="extra" value="x"></form>')
                     return Route(body=s.encode())
-                return Route(self.a3_status,{'Location':self.returnurl,**({'Set-Cookie':self.a3_cookies} if self.a3_cookies else {})},body=self.a3_body,delay=self.a3_delay)
+                return Route(self.a3_status,{'Location':self.returnurl},body=self.a3_body,delay=self.a3_delay)
             if p.path.endswith('/callback'):
                 # As IdentityServer: the redirect_uri of A1 as received, plus code, scope and session_state
                 redirect=self.redirect_uri+'&'+urlencode(dict(code=self.code,scope='openid DSF email',session_state=self.session_state))
@@ -70,20 +63,14 @@ class PaulMock:
             # Observed (HAR #1, field-fixes-2 §2): third element `-N<number of 12 or more digits>`, empty body
             target=DLL+'?APPNAME=CampusNet&PRGNAME=STARTPAGE_DISPATCH&ARGUMENTS=-N'+self.session+',-N000434,-N'+'9'*15
             if self.c1_observed=='http':target='http://'+PAUL+target
-            return Route(header={'Set-Cookie':self.c1_cookies or 'cnsc='+self.cookie+'; Path=/','refresh':self.c1_refresh.format(target)},
+            return Route(header={'Set-Cookie':self.c1_set_cookie.format(self.cookie),'refresh':self.c1_refresh.format(target)},
                          body=b'<html>  <header>\r\n\r\n</header>    <body> </body>  </html>\r\n\r\n')
         if prg=='LOGINCHECK':
             return Route(header={'Set-Cookie':'cnsc='+self.cookie+'; Path=/'},body=(self.c1_without_refresh if isinstance(self.c1_without_refresh,bytes) else b'<html></html>' if self.c1_without_refresh else self.fixture('logincheck.html').encode()))
         if prg=='STARTPAGE_DISPATCH':
             s=self.fixture('dispatch.html')
-            if self.c2_sequence:
-                body=self.c2_sequence.pop(0)
-                if body is not None:return Route(body=body)
             # session_wrong: True puts the third C1 element of c1_observed into #sessionId, a string puts itself
             if self.session_wrong:s=s.replace('>'+self.session+'<','>'+(self.session_wrong if isinstance(self.session_wrong,str) else '9'*15)+'<')
-            if self.c2_gzip:
-                import gzip
-                return Route(header={'Content-Encoding':'gzip'},body=gzip.compress(s.encode()))
             return Route(body=self.c2_body if self.c2_body is not None else s.encode())
         if prg=='MLSSTART':return Route(body=self.fixture('mlsstart.html').encode())
         if prg=='EXAMREGISTRATION':

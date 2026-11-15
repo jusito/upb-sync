@@ -1,12 +1,9 @@
 """OIDC login via PolicyClient: at most one A3, no re-login."""
 import re
-import time
 from urllib.parse import urlencode,urljoin,urlsplit,parse_qs
 from bs4 import BeautifulSoup
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.paul_page import fingerprint
-from upb_sync_core.output.paul_chain import chain
-from upb_sync_core.output.paul_diagnosis import keep_anonymous_page
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync_core.net import rules
 from upb_sync_core.net.response import Reply,ResponseTooLarge,ReplyWithheld,NetError
@@ -19,7 +16,6 @@ DLL='https://'+rules.HOST_PAUL+'/scripts/mgrqispi.dll'
 # D451: redirect_uri as in the browser's A1 (HAR paul_cal_export #0), encoded once only: a literal comma in ARGUMENTS
 LOGINCHECK=DLL+'?APPNAME=CampusNet&PRGNAME=LOGINCHECK&ARGUMENTS=-N'+'0'*14+'1,ids_mode&ids_mode=Y'
 LOGIN_START=DSF+'/IdentityServer/connect/authorize?'+urlencode(dict(client_id='ClassicWeb',scope='openid DSF email',response_mode='query',response_type='code',redirect_uri=LOGINCHECK))
-CLOCK=time.monotonic  # D550: measures the gap C1 → C2; injected in the tests
 _FIELDS={'ReturnUrl','CancelUrl','Username','Password','RememberLogin','button','__RequestVerificationToken'}
 
 
@@ -66,7 +62,7 @@ def _form(text,register,url):
             register.remember(payload[name])
         register.remember(payload['__RequestVerificationToken'])
         if not payload['__RequestVerificationToken']:raise ValueError('token missing')
-        return payload,urljoin(url,form.get('action',''))  # D554: A3 goes to this target, the A2 URL with its query
+        return payload
     except (ValueError,SecretTooShort,TypeError,AttributeError):
         raise PaulLoginError(ErrorCode.PAUL_LOGIN_FORM) from None
 
@@ -86,25 +82,6 @@ def _unrecognised(reply,text,comparison,session=None,third=()):
     return PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,comparison,page)
 
 
-def _log_chain(environment,c1,c2,gap,a3):
-    """D550, D554: one value-free line per login with the facts of A3, C1 and the first C2; never stops the login."""
-    try:facts=chain(c1.facts,c2.facts,gap=gap,a3=a3.facts)
-    except Exception:return
-    environment.log.event(source='paul',step='paul_chain',chain=facts)
-
-
-def _keep(environment,error,text):
-    """D555: PAUL's page for the anonymous session without ours (D540 markers) as a scrubbed local file, at most once
-    per run; never with our own session or the third element on it. Returns the error unchanged."""
-    markers=error.page['markers'] if error.page else ()
-    if 'session_anonymous' in markers and not {'session_first','session_third'}&set(markers):
-        try:path=keep_anonymous_page(environment.storage.root/'logs',environment.log.run,text,environment.register)
-        except OSError:path=None
-        if path is not None:
-            environment.log.event(source='paul',step='paul_page_saved',comparison='c2_anonymous')
-    return error
-
-
 def _refused(a3,register):
     """A3 answered with 200 and the login form of A2 again: refused, cause open (plan scheduler §5.2, D194)."""
     try:_form(_text(a3,'a3'),register,a3.url)
@@ -121,12 +98,12 @@ def log_in(environment):
         with _reply(client.send('GET',LOGIN_START),'A1','a1') as a1:
             if a1.status!=302:raise PaulLoginError(ErrorCode.PAUL_LOGIN_CHAIN,'a1_status')
             a2=_reply(client.redirect(a1),'A2','a2')
-        with a2:form,target=_form(_text(a2,'a2'),register,a2.url)
+        with a2:form=_form(_text(a2,'a2'),register,a2.url)
         if environment.credentials is None:raise PaulLoginError(ErrorCode.CREDENTIALS_MISSING)
         form.update({'Username':environment.credentials.user,'Password':environment.credentials.user_password,'RememberLogin':'false','button':'login'})
         attempt=True
         login_report.report('attempt','paul')  # D470: before the credentials leave
-        with _reply(client.send('POST',target,form=form),'A3','a3') as a3:
+        with _reply(client.send('POST',DSF+'/IdentityServer/Account/Login',form=form),'A3','a3') as a3:
             if a3.status==200 and _refused(a3,register):
                 login_report.report('refused','paul')
                 context.abort(ErrorCode.LOGIN_REFUSED)
@@ -148,7 +125,7 @@ def log_in(environment):
                 register.remember(q[name][0])
             c1=_reply(client.redirect(a4),'C1','c1')
         with c1:
-            text=_text(c1,'c1');finished=CLOCK();soup=BeautifulSoup(text,'html.parser')
+            text=_text(c1,'c1');soup=BeautifulSoup(text,'html.parser')
             refresh=c1.head.get('refresh')
             if refresh is None:
                 metas=[m for m in soup.select('meta[http-equiv]') if m['http-equiv'].casefold()=='refresh']
@@ -162,18 +139,16 @@ def log_in(environment):
             if not n:raise _unrecognised(c1,text,'c1_session')
             session=n[1];register.remember(session);context.set_paul_session(session)
             third=args[0].split(',')[2:3]  # observed -N<number>; only to name a failed C2 check (D480, D540)
-            gap=CLOCK()-finished
             c2=_reply(client.destination(destination,kind='refresh',from_=c1),'C2','c2')
-        _log_chain(environment,c1,c2,gap,a3)
         with c2:
             # #sessionId stands on STARTPAGE_DISPATCH, not on MLSSTART (observed, D380).
             text=_text(c2,'c2');soup=BeautifulSoup(text,'html.parser');ids=soup.select('#sessionId')
-            if not ids:raise _keep(environment,_unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third),text)
+            if not ids:raise _unrecognised(c2,text,_page_kind(soup,text,'c2_session_id_missing'),session,third)
             value=ids[0].get_text(strip=True)
             if len(ids)!=1 or value!=session:  # D480: the failed check by a fixed name, never the value
                 kind=('multiple' if len(ids)!=1 else 'third' if ['-N'+value]==third else
                       'anonymous' if value=='0'*14+'1' else 'other')
-                raise _keep(environment,_unrecognised(c2,text,'c2_session_id_'+kind,session,third),text)
+                raise _unrecognised(c2,text,'c2_session_id_'+kind,session,third)
             m=re.search(r'window\.location\.href\s*=\s*([\'"])(.*?)\1\s*;',text,re.S)
             if not m:raise _unrecognised(c2,text,'c2_redirect',session,third)
             mls=_reply(client.destination(urljoin(c2.url,m[2]),kind='js',from_=c2),'C2','mls')

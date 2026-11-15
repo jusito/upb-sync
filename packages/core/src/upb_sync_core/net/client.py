@@ -12,7 +12,6 @@ from urllib.parse import urljoin
 
 import httpx
 
-from upb_sync_core.output import paul_chain
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.output.log import Log
 from upb_sync_core.secret.register import SecretRegister, SecretTooShort
@@ -34,26 +33,12 @@ _FINAL_DESTINATIONS = {r.id: (r.hosts[0], r.final_destination) for r in rules.RU
 _WITH_307 = {r.id for r in rules.RULES if r.redirect_307}
 _REDIRECT_FINAL = {r.id for r in rules.RULES if r.redirect_final}
 UNREACHABLE_AFTER = 3  # connect errors in a row after which a run sends nothing more to the host (D373)
+_WSP = " \t"  # RFC 6265 §5.2: whitespace trimmed around cookie names, values and attributes
 _DELETION_PLACEHOLDER = "deleted"  # value PHP sends for setcookie(name, "") with an expiry in the past
 # D520: observed in the redacted HAR paul_fresh_login_2026-11-10 (fixture paul/browser_headers.json)
 PAUL_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-GB,en;q=0.9",
-                # D552: the remaining navigation headers; Accept-Encoding only what httpx decodes (no br, no zstd)
-                "Accept-Encoding": "gzip, deflate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
-                "Upgrade-Insecure-Requests": "1"}
-
-
-def _navigation(host: str, method: str, provenance: Provenance | None) -> dict:
-    """D552: Sec-Fetch-Site/-User per step as in the capture: same-site for the jumps PAUL → paul-dsf (A1, A2) and
-    paul-dsf → PAUL (C1), else same-origin; no Sec-Fetch-User for `refresh` and script navigations (C2, MLSSTART)."""
-    came_from = provenance.rule if provenance is not None else None
-    jump = (came_from == "A4" if host == rules.HOST_PAUL
-            else (came_from is None and method == "GET") or came_from == "A1")
-    head = {"Sec-Fetch-Site": "same-site" if jump else "same-origin"}
-    if provenance is None or provenance.kind not in ("refresh", "js"):
-        head["Sec-Fetch-User"] = "?1"
-    return head
+                "Accept-Language": "en-GB,en;q=0.9"}
 
 
 class PolicyRejected(Exception):
@@ -132,7 +117,6 @@ class PolicyClient:
         method = method.upper()
         head = dict(headers or {})
         host = None
-        sent = ()
         try:
             destination = httpx.URL(url)
             if query:
@@ -145,14 +129,11 @@ class PolicyClient:
                     raise PolicyRejected(ErrorCode.HEADER_INADMISSIBLE, None)
                 if self._cookies.get(host):
                     head["Cookie"] = "; ".join(f"{n}={w}" for n, w in self._cookies[host].items())
-                    sent = tuple(paul_chain.name_class(n) for n in self._cookies[host])
             if host in (rules.HOST_PAUL, rules.HOST_PAUL_DSF):  # D520: navigation headers as in the browser
-                given = {k.lower() for k in head}  # a caller's header wins in any case (HTTP/2: lowercase names)
-                defaults = {**PAUL_HEADERS, **_navigation(host, method, provenance)}
-                head = {**{k: v for k, v in defaults.items() if k.lower() not in given}, **head}
-                if host == rules.HOST_PAUL and "referer" not in given:  # Referer as under PAUL's strict-origin:
+                head = {**PAUL_HEADERS, **head}
+                if host == rules.HOST_PAUL:  # Referer as under PAUL's strict-origin: C1 from paul-dsf, all else PAUL
                     came_from = rules.HOST_PAUL_DSF if provenance is not None and provenance.rule == "A4" else host
-                    head["Referer"] = f"https://{came_from}/"  # C1 from paul-dsf, all else PAUL
+                    head.setdefault("Referer", f"https://{came_from}/")
             if range is not None:
                 start, finish = range
                 head["Range"] = f"bytes={start}-{'' if finish is None else finish}"
@@ -178,8 +159,6 @@ class PolicyClient:
         self._context.record(rule.id, course)  # before sending: counts even on timeout (N-18)
         if result.a4_destination is not None:
             self._context.bind_a4(result.a4_destination)
-        if result.a2_return is not None:
-            self._context.bind_a2_return(result.a2_return)
         begin = time.monotonic()
         kind = None
         try:
@@ -212,17 +191,12 @@ class PolicyClient:
             raise ReplyWithheld(ErrorCode.SECRET_TOO_SHORT)
         self._log_event(method=method, host=host, rule=rule.id, status=response.status_code,
                             duration_ms=duration_ms)
-        facts = paul_chain.ReplyFacts(  # D550: names, flags and the connection object only, never a value
-            set_cookies=paul_chain.set_cookie_facts(response.headers.get_list("set-cookie")),
-            stored=tuple(paul_chain.name_class(n) for n in self._cookies.get(host, {})), sent=sent,
-            http=paul_chain.http_class(response.extensions.get("http_version")),
-            stream=response.extensions.get("network_stream"))
         reply = Reply(response, method=method, url=str(request.url), rule=rule.id,
                        chain=provenance.chain if provenance is not None else rule.id, provenance=provenance,
                        destination_read_only=rule.destination_read_only,
                        diagnosis=lambda klass: self._net_diagnosis("net_body", klass, course),
                        _y3=rule.id == "Y3",
-                       _on_close=self._close_y3_proof if rule.id == "Y3" else None, facts=facts)
+                       _on_close=self._close_y3_proof if rule.id == "Y3" else None)
         if (rule.id == "Y3" and call is not None and call == self._context.current_call
                 and (course is None or course == call.course) and (provenance is None or redirect is not None)):
             headers = tuple((n, v) for n, v in request.headers.items() if n in ("range", "accept-encoding"))
@@ -240,10 +214,14 @@ class PolicyClient:
         new_items = []
         for line in response.headers.get_list("set-cookie"):
             pair, _, attribute = line.partition(";")
-            name, sep, val = pair.strip().partition("=")
+            # RFC 6265 §5.2: whitespace around name, value and each attribute name and value is not part of them;
+            # PAUL's C1 sends `cnsc =<value>` (plan paul-c2-denied, D556)
+            name, sep, val = pair.partition("=")
+            name, val = name.strip(_WSP), val.strip(_WSP)
             if not sep or not name:
                 continue
-            deleted = any(a.strip().lower() in ("max-age=0", "max-age=-1") for a in attribute.split(";"))
+            deleted = any(n.strip(_WSP).lower() == "max-age" and v.strip(_WSP) in ("0", "-1")
+                          for n, _, v in (a.partition("=") for a in attribute.split(";")))
             # D371: PHP's placeholder of a deleting cookie (Moodle drops `MOODLEID1_` at every login) is no secret
             if not (deleted and val == _DELETION_PLACEHOLDER):
                 try:

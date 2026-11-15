@@ -1987,8 +1987,5 @@ words = [
     "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper",
     "browser", "came", "referer",
     "actions", "dispatch", "personal", "unrecognised",
-    "antiforgery", "attributes", "cnsc", "denied", "expires", "fact", "facts", "gaps", "see", "shapes",
-    "given", "jump", "navigation", "offered", "offers",
-    "idsrv", "persistent", "says", "whether",
-    "everywhere", "fdopen", "makedirs", "scrub", "scrubbed"
+    "cnsc", "denied", "trimmed", "wsp"
 ]
