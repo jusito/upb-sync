@@ -45,16 +45,22 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
 - Überschrift `h1` „Module von <Name>“ — **Name der angemeldeten Person**; wird nie gelesen, gespeichert oder geloggt.
 - Formular `semesterchange` (POST „Aktualisieren“, `ARGUMENTS=sessionno,menuno,semester`) mit `select#semester`:
   `<Alle>` (Wert 999), dann SS 2027, **WS 2026/27 (ausgewählt)**, SS 2026 … WS 2012/13. Der `onchange` baut
-  `reloadpage.createUrlAndReload(…,'MYMODULES',<Sitzung>,'000458','-N'+Wert)`, also GET mit `-N<Semester-ID>`.
+  `reloadpage.createUrlAndReload(…,'MYMODULES',<Sitzung>,'000458','-N'+Wert)`, also vermutlich GET mit `-N<Semester-ID>` [V]; der Root beobachtete live den POST-Weg (L-MOD2).
 - Tabelle `table.nb.list`: Kopf genau „Nr.“, „Name“, „Modulverantwortliche“, „Credits“ (davor eine leere
   Logo-Spalte). Je Zeile `td.rw-mod-no` (z. B. `M.079.4067`, `A.079.2910`), `td.rw-mod-name` mit **einem**
   `MODULEDETAILS`-Link (`ARGUMENTS=-N<Sitzung>,-N000458,-N<…>,-A<…>`, beide Werte im Material ersetzt),
   `td.rw-mod-prof` (Personen; nicht gelesen), `td.rw-mod-credits` („ 6,0“, „15,0“).
-- **16 Zeilen für „WS 2026/27“ mit zusammen 139 Credits** (u. a. Bachelor-Abschlussarbeit 15, Project Group 20,
-  Analysis, Lineare Algebra, Nebenfach-Module B1 10 und A1 8). Das ist kein Semesterumfang (Regel: 30 LP). Folgerung:
-  Die Liste enthält die Module, für die die Person angemeldet ist, auch frühere und noch offene, nicht nur die des
-  gewählten Semesters [V]. **Die Summe der Liste ist keine Semesterlast**; welche Module ein Semester belasten, muss
-  aus anderer Quelle kommen (Design: PANDA-Kurse des Semesters).
+- **Live-Check L-MOD1 (Root, 2026-11-16):** `ARGUMENTS` der `MODULEDETAILS`-Links =
+  `-N<15 Ziffern>,-N<6 Ziffern>,-N<15 Ziffern>,-A<428 Zeichen>`; der `-A`-Wert besteht nur aus Buchstaben, Ziffern und
+  `-` (undurchsichtiger Blob, Länge in der ersten Zeile 428, Schwankung erwartet). Er überschreitet die allgemeine
+  Grenze von 40 Zeichen je Element (`PAUL_ARGUMENTS`, `net/rules.py:90`).
+- **16 Zeilen für „WS 2026/27“ mit zusammen 129 Credits** (u. a. Bachelor-Abschlussarbeit 15, Project Group 20,
+  Analysis, Lineare Algebra, Nebenfach-Module B1 10 und A1 8). Das ist kein Semesterumfang (Regel: 30 LP).
+- **Live-Check L-MOD2 (Root, 2026-11-16):** Ohne Wahl ist „WS 2026/27“ vorausgewählt (16 Zeilen). Zeilen und
+  Credit-Summen je Semesterwahl: `<Alle>` 31 / 253, SS 2027 16 / 129, WS 2026/27 16 / 129, SS 2026 14 / 117. Die
+  Semesterwahl ist ein POST-Formular. Folgerung: Die Liste hängt nur teilweise vom Semester ab; laufende und
+  angemeldete Module erscheinen in mehreren Semestern. **Die Summe der Liste ist keine Semesterlast**; welche Module
+  ein Semester belasten, muss aus anderer Quelle kommen (Design: PANDA-Kurse des Semesters).
 - Andere Links der Seite: nur Menü (u. a. `REGISTRATION`, `MYREGISTRATIONS`, `EXAMREGISTRATION`, `ACTION`,
   `LOGOUT`), Fuß (`EXTERNALPAGES`), Sprache (`CHANGELANGUAGE`). Keine An- oder Abmeldelinks im Inhalt.
 
@@ -71,7 +77,7 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
   dieses Pakets (die Fristen-Regeln decken die allgemeinen Phasen ab).
 - Tabelle „Kurse“ (fehlt bei der Abschlussarbeit): Kopfzeile Nummer, Name, Pflicht, Semester, Credits. Je
   **Kurselement** eine Zeile `tr.tbsubhead` mit `td.rw-detail-courseno` (`K.052.40501`), `rw-detail-name`,
-  `rw-detail-mandatory` („Ja“/„Nein“), `rw-detail-credits` („2,0“); darunter null oder mehr Zeilen `tr.tbdata` mit
+  `rw-detail-mandatory` („Ja“/„Nein“), `rw-detail-credits` („2,0“, „0,0“); darunter null oder mehr Zeilen `tr.tbdata` mit
   der **Lehrveranstaltung**: Linktext `L.052.12010`, Titel, Semester („WS 2026/27“, „SS 2026“), alle drei als
   `COURSEDETAILS`-Links (gesperrt, C6; nie gefolgt).
   - B1 (Dauer 2, 1 Wahlkurs, 10 Credits): K-Credits 2 (Pflicht) + 2 / 2 (zwei Wahl-Elemente, „Nein“) + 4 (Pflicht) —
@@ -82,8 +88,14 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
   Personen) — nicht Teil dieses Pakets.
 - Formular `moduleform` (POST) ohne Felder und ohne Schaltfläche im Inhalt; wird nie abgeschickt. Die Notiz nennt den
   Link „Abmelden“, auf der Seite gibt es ihn nicht (geprüft: im Inhalt nur `MYMODULES` und `COURSEDETAILS`).
-- Nicht im Material: ein Informatik-Modul mit Kurs-Tabelle (alle drei Detailseiten sind Abschlussarbeit und
-  Nebenfach). Annahme: gleiche Struktur, Informatik-LVs als `L.079.xxxxx` [V]; Live-Check L-MOD1.
+- Informatik-Modul (`moduledetails_rwce.html`, vom Root nachgereicht): M.079.4067 Real World Crypto Engineering,
+  Kontext „Computer Science Master v1 › Focus Area › Security“, Dauer 1, Wahlkurse 0, Credits 6,0; Kurs-Tabelle mit
+  einem Kurselement `K.079.40671` (Pflicht „Ja“, **Credits „0,0“**) und darunter `L.079.05704` „Real World Crypto
+  Engineering(in English)“, „WS 2026/27“ — gleiche Struktur wie die Nebenfach-Seiten; die LV-Nummer ist die des
+  PANDA-Kurznamens. Folgerung: Kurselement-Credits sind nicht verlässlich (hier 0,0 bei 6 Modul-Credits, bei B1 Summe
+  ≠ Modul); sie werden weder gerechnet noch angezeigt.
+- Die Kontexte eines Kontos umfassen mehrere Studiengänge (hier „Informatik Bachelor v4“ und „Computer Science Master
+  v1“).
 
 ### PANDA ↔ PAUL
 
@@ -128,12 +140,17 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
    `-N<eigene>,-N000458,` (gleich gebaut wie C3 und gleich dem Menülink „Modulübersicht“), einmal je Lauf. Keine
    Semesterwahl, kein POST.
 2. Die Seite wird strukturell geprüft (unten). Das ausgewählte Semester muss das aktuelle Semester des Laufs sein
-   (Name aus `semester_head`), sonst unbekannt.
+   (Name aus `semester_head`), sonst unbekannt. Andere Semester werden nicht gewählt (Semesterwahl wäre ein POST, und
+   die Listen überschneiden sich weitgehend, L-MOD2).
 3. **C11** GET `MODULEDETAILS` je Zeile, `ARGUMENTS` unverändert aus dem Namenslink dieser Zeile der C10-Seite
    desselben Laufs (Herkunft registriert wie C7, `context.remember_link`, `Origin(rule='C10')`), Form
-   `-N<eigene>,-N000458,-N<Ziffern>,-A<Wert>` (Zeichenklasse und Länge von `-A` nach L-MOD1 festzulegen; die
-   allgemeine Grammatik `PAUL_ARGUMENTS`, `net/rules.py:90`, erlaubt je Element höchstens 40 Zeichen). Jede Zeile
-   genau einmal, in Tabellenfolge. Umsetzung wie C8/C9 (`net/rules.py:491-498`): `PaulSession(menu='000458')`,
+   genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<Blob>` mit Blob `[A-Za-z0-9-]{1,2048}` (L-MOD1: 428 beobachtet;
+   Obergrenze großzügig, aber endlich). **Enge Ausnahme** zur allgemeinen Grenze von 40 Zeichen je Element
+   (`PAUL_ARGUMENTS`, `net/rules.py:90`): nur für C11, nur dieses vierte Element, nur diese Zeichenklasse, nur mit
+   registrierter Herkunft aus der C10-Seite desselben Laufs; jede andere PAUL-Regel behält die 40 Zeichen. Der ganze
+   Link und das dritte `-N`-Element (vermutlich eine Personen- oder Studierendennummer, wie `-N<Ziffern>` in C8 [V])
+   kommen vor dem Senden ins Secret-Register (`environment.register.remember`) und erscheinen nie in Log oder Datei.
+   Jede Zeile genau einmal, in Tabellenfolge. Umsetzung wie C8/C9 (`net/rules.py:491-498`): `PaulSession(menu='000458')`,
    `FromOrigin({'C10'})` und genaue `ARGUMENTS`-Form; C10 mit genauer Form `-N\d{15},-N000458,`, damit das sonst
    erlaubte Zusatzelement `-N<Ziffern>` (`net/policy.py:22`) nicht greift.
 4. **Obergrenze:** höchstens 60 C11 je Lauf. Hat die C10-Seite mehr Zeilen, wird kein C11 gesendet und der Bereich ist
@@ -160,25 +177,27 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
 
 ### Zuordnung und Rechnung (D565)
 
-Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
+Nur für das **aktuelle Semester** `S` (das auf der C10-Seite ausgewählte). PANDA-Kurse späterer Semester bekommen
+keine Übersicht; ein Folgepaket kann das ergänzen, falls nötig (die Moduldetails selbst hängen nicht vom Semester ab,
+aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
 
 - **Kurse:** jeder Manifest-Kurs mit `semester == S`. LV-Nummern = alle Treffer `L\.[0-9]{3}\.[0-9]{5}` im Kurznamen.
   Module des Kurses = alle Module, deren Kurs-Tabelle eine dieser LV-Nummern nennt (das Semester der LV-Zeile zählt
   nicht, weil offen ist, ob es Angebot oder Belegung ist).
   - kein Treffer (keine LV-Nummer oder kein Modul nennt sie) → Modul „unbekannt“;
-  - genau ein Modul → zugeordnet; Rolle = Kurselement (`K.`-Nummer, Name, Pflicht/Wahl, Kurselement-Credits);
+  - genau ein Modul → zugeordnet; Rolle = Kurselement (`K.`-Nummer, Name, Pflicht „Ja“/„Nein“), ohne dessen Credits;
   - mehrere Module (dieselbe LV in zwei eigenen Modulen, z. B. Nebenfach und Studium Generale) → „mehrdeutig“, alle
     Kandidaten genannt.
 - **Module des Semesters** = Module mit mindestens einem eindeutig zugeordneten PANDA-Kurs aus `S`. Nur sie gehen in
-  die Summe. Begründung: Die PAUL-Liste umfasst auch frühere und künftige Module (Befund, 139 Credits); die
+  die Summe. Begründung: Die PAUL-Liste umfasst auch laufende Module aus mehreren Semestern (Befund, 129 Credits, L-MOD2); die
   PANDA-Einschreibung ist der einzige Beleg „läuft in diesem Semester“.
 - **Rechnung je Modul:** `h_sem = Credits × 30 ÷ Dauer`, `h_woche = h_sem ÷ W(S)`. Dezimalrechnung, Anzeige auf eine
   Nachkommastelle, deutsches Komma.
   - **Mehrsemestrige Module (Dauer > 1):** gleichmäßig verteilt (Nutzerformel). Grenze: Wie viel davon tatsächlich in
     `S` fällt, sagt PAUL nicht.
   - **Mehrere PANDA-Kurse eines Moduls:** das Modul zählt einmal; jede Kurszeile zeigt den Modulwert mit dem Hinweis
-    „gemeinsam mit <anderer Kurs>“. Die Kurselement-Credits werden als Rolle gezeigt, aber nicht gerechnet (sie ergeben
-    die Modul-Credits nicht immer, Befund B1).
+    „gemeinsam mit <anderer Kurs>“. Die Kurselement-Credits werden weder gerechnet noch gezeigt (Befund: 0,0 bei
+    RWCE, Summe ≠ Modul bei B1).
   - **Wahlkurse:** „Anzahl Wahlkurse“ und Pflicht/Wahl nur angezeigt; die Rechnung nutzt die Modul-Credits.
   - **Abschluss- und Projektmodule:** keine Sonderregel. Ohne PANDA-Kurs in `S` stehen sie unter „Weitere Module“ ohne
     Summe (bekannte Grenze: eine laufende Abschlussarbeit fehlt in der Summe).
@@ -193,7 +212,7 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
 
 ### Ablage (D566)
 
-- Neue Lesedatei **`data/<semester>/general/modules.md`** je Semester `S` aus der Zuordnung oben (Beschriftung deutsch,
+- Neue Lesedatei **`data/<semester>/general/modules.md`** für das aktuelle Semester `S` aus der Zuordnung oben (Beschriftung deutsch,
   D89; Name englisch, D68). Keine Maschinendatei (D86): die Moduldaten stehen nur in dieser Datei und werden jeden Lauf
   neu aus PAUL gelesen. Grund für `general/` statt Kursordner: eine Datei der Quelle PAUL, kein Schreiben in die von
   PANDA verwalteten Kursordner, Kurs- und Semesterteil in einer Datei.
@@ -213,8 +232,8 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
 
   | Kurs | LV | Modul | Rolle im Modul | Credits | Dauer | h je Woche |
   |---|---|---|---|---|---|---|
-  | Real World Crypto Engineering | L.079.05704 | M.079.4067 Real World Crypto Engineering | K.079.40671, Pflicht, 6,0 Credits | 6,0 | 1 | 12,2 |
-  | Einführung in die Psychologie | L.052.12010 | M.052.4050 B1 – … | K.052.40501, Pflicht, 2,0 Credits | 10,0 | 2 | 10,1 (Modul, gemeinsam mit …) |
+  | Real World Crypto Engineering | L.079.05704 | M.079.4067 Real World Crypto Engineering | K.079.40671, Pflicht | 6,0 | 1 | 12,2 |
+  | Einführung in die Psychologie | L.052.12010 | M.052.4050 B1 – … | K.052.40501, Pflicht | 10,0 | 2 | 10,1 (Modul, gemeinsam mit …) |
   | Mathe-Vorkurs | – | unbekannt | | | | |
 
   ## Module dieses Semesters
@@ -229,9 +248,9 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
   nach Nummer), damit gleiche Eingaben gleiche Bytes ergeben.
 - Schreiben in der Schreibphase von PAUL über `storage.put` wie `events.md` (atomar, nur bei geänderten Bytes; Fehler
   → Bereich `paul:write` wie heute). Ist `paul:modules` unvollständig, wird keine `modules.md` angefasst. Bei
-  vollständiger Lesung: für jedes Semester `S` ab dem aktuellen mit PANDA-Kursen schreiben; für jedes Semester ab dem
-  aktuellen mit vorhandener `modules.md`, aber ohne PANDA-Kurs, `put(None)` (keine leeren Markdown-Dateien, D86).
-  Frühere Semester bleiben unberührt.
+  vollständiger Lesung: `modules.md` des aktuellen Semesters schreiben, wenn es PANDA-Kurse hat, sonst `put(None)`
+  (keine leeren Markdown-Dateien, D86). Andere Semester bleiben unberührt (eine frühere Datei bleibt als letzter
+  Stand, bis die Semesterlöschung den Ordner entfernt).
 - `deletion.py`: `modules.md` kommt in die Liste der bekannten Dateien von `general/` (`deletion.py:546-547`), damit
   die Semesterlöschung den Ordner weiter entfernt. Kein State-Abschnitt, kein Manifest-Eintrag; ein Abruf-Eintrag
   `fetches['paul-modules'] = {fetched}` (nicht validiert, `state.py:316-317`) nur zur Diagnose.
@@ -248,10 +267,11 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
 
 - Die Summe kennt nur Module mit PANDA-Kurs im Semester; Module ohne PANDA-Kurs (Abschlussarbeit, Projekt ohne
   PANDA-Raum) fehlen darin.
-- Mehrsemestrige Module sind gleichmäßig verteilt; die Kurselement-Credits werden nicht verrechnet.
+- Mehrsemestrige Module sind gleichmäßig verteilt; die Kurselement-Credits werden nicht verwendet.
+- Nur das aktuelle Semester; Kurse eines schon eingeschriebenen Folgesemesters erscheinen erst, wenn es das aktuelle ist.
 - Prüfungsvorbereitung in der vorlesungsfreien Zeit steckt in den Credits, wird aber auf die Vorlesungswochen
   verteilt; der Wochenwert liegt damit eher zu hoch.
-- Ob die `MYMODULES`-Liste vom gewählten Semester abhängt, ist offen (L-MOD2); der Sync wählt keins.
+- Die `MYMODULES`-Liste hängt nur teilweise vom Semester ab (L-MOD2); der Sync liest nur die Standardansicht.
 
 ## Vertragsänderungen (Entwurf, mit diesem Plan zu prüfen; Einarbeitung nach Freigabe)
 
@@ -260,7 +280,7 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
    | ID | Methode | `PRGNAME` | Menü-ID | weitere Parameter |
    |---|---|---|---|---|
    | C10 | GET | `MYMODULES` | `000458` | `ARGUMENTS` genau `-N<eigene>,-N000458,`; höchstens einmal je Lauf; kein `-N<Semester-ID>`, kein POST des Formulars `semesterchange` |
-   | C11 | GET | `MODULEDETAILS` | `000458` | `ARGUMENTS` unverändert aus einem Modul-Link der C10-Seite desselben Laufs, genau `-N<eigene>,-N000458,-N<Ziffern>,-A<Wert>` (Form von `-A` nach L-MOD1); je Link höchstens einmal, höchstens 60 je Lauf (D564) |
+   | C11 | GET | `MODULEDETAILS` | `000458` | `ARGUMENTS` unverändert aus einem Modul-Link der C10-Seite desselben Laufs, genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<[A-Za-z0-9-]{1,2048}>`; einzige Ausnahme zur Grenze von 40 Zeichen je Element (nur dieses `-A`-Element von C11); je Link höchstens einmal, höchstens 60 je Lauf (D564) |
 
    Nicht erlaubt (neu): `MYMODULES` außer C10 (Semesterwahl, Link „Schließen“, POST), `MODULEDETAILS` außer C11, das
    Formular `moduleform`; `COURSEDETAILS` bleibt gesperrt (C6).
@@ -270,18 +290,19 @@ Für jedes Semester `S` ab dem aktuellen, für das das Manifest PANDA-Kurse hat:
 3. **`spec.md`**: §1 Tabelle (PAUL: „eigene Module mit Credits“), §3 PAUL (Modulübersicht und Moduldetails, D563–D567);
    §4 Ablage (`general/modules.md` im Baum, Abschnitt „Lesbare Dateien“: Inhalt und Regeln); Fehlerkatalog
    `paul_modules_unknown` (Zahl im Titel); Log-Nachtrag `step=paul_modules`, Regel-IDs C10, C11; §9 neue offene
-   Punkte (L-MOD1, L-MOD2).
+   Punkt L-MOD3 (Abnahme im ersten Lauf).
 4. **`decisions.md`** (nächste freie Nummer D563):
    - D563 Je PANDA-Kurs Modul, Credits und geschätzter Wochenaufwand, dazu eine Semesterübersicht mit Summe; Formel
      Credits × Stunden je Credit ÷ Dauer ÷ Vorlesungswochen — **entschieden** (Nutzer, Chat 2026-11-16, beide Zitate
      oben).
-   - D564 Abruf: C10 einmal je Lauf ohne Semesterwahl, C11 je Zeile über unveränderte Links, Obergrenze 60, alles oder
-     nichts — provisorisch.
+   - D564 Abruf: C10 einmal je Lauf, Standardansicht ohne Semesterwahl (kein POST), nur das aktuelle Semester; C11 je
+     Zeile über unveränderte Links mit enger Ausnahme für den `-A`-Blob (`[A-Za-z0-9-]{1,2048}`, nur C11), Obergrenze
+     60, alles oder nichts — provisorisch.
    - D565 Zuordnung über LV-Nummer im Kurznamen und Kurs-Tabelle der Moduldetails; Summe nur über Module mit eindeutig
-     zugeordnetem PANDA-Kurs des Semesters; 30 h je Credit (AB EIM 2024 § 6 Abs. 2); Vorlesungswochen = Werktage der
+     zugeordnetem PANDA-Kurs des Semesters; Kurselement-Credits ungenutzt; 30 h je Credit (AB EIM 2024 § 6 Abs. 2); Vorlesungswochen = Werktage der
      Vorlesungszeit ohne vorlesungsfreie Zeit ÷ 5; mehrsemestrig gleichmäßig — provisorisch.
-   - D566 Ablage `general/modules.md` je Semester, keine Maschinendatei, unverändert bei unvollständiger Lesung —
-     provisorisch.
+   - D566 Ablage `general/modules.md` des aktuellen Semesters, keine Maschinendatei, kein Zeitstempel, unverändert bei
+     unvollständiger Lesung, in der Dateiliste der Semesterlöschung — provisorisch.
    - D567 Bereich `paul:modules`, Fehlercode `paul_modules_unknown`, Logzeile `paul_modules` — provisorisch.
 
 ## Tests (Test zuerst)
@@ -304,13 +325,15 @@ Seiten im Repo.
    eines anderen Semesters zählt nicht.
 5. Rechnung: 6 Credits, Dauer 1, 14,8 Wochen → 12,2; 10 Credits, Dauer 2 → 150 h, 10,1; Dauer 4; Wochenzahl aus
    Fixture-Daten (WS mit Weihnachten 14,8, SS 15,0), Vorlesungszeit fehlt → „unbekannt“; Rundung und Komma; Summe.
-6. Ablage: `general/modules.md` je Semester mit Kursen; byte-gleich bei gleichen Eingaben (kein Neuschreiben, kein
-   Zeitstempel); unvollständig → unverändert; Semester ab dem aktuellen ohne Kurse → Datei entfällt, früheres Semester
+6. Ablage: `general/modules.md` des aktuellen Semesters mit Kursen; PANDA-Kurse des Folgesemesters ohne Datei; byte-gleich bei gleichen Eingaben (kein Neuschreiben, kein
+   Zeitstempel); unvollständig → unverändert; aktuelles Semester ohne Kurse → Datei entfällt, andere Semester
    unberührt; Semesterlöschung entfernt `general/` samt `modules.md` (kein `foreign_content`); `|` und Zeilenumbrüche
    in Modul- und Kursnamen werden in der Tabelle maskiert; Secret-Prüfung wie bei `events.md`.
 7. Policy: C10 nur genau `-N<eigene>,-N000458,`; abgelehnt mit `-N<Semester-ID>`, `-N999`, POST `semesterchange`,
    fremder Sitzung. C11 nur mit registrierter Herkunft aus C10 desselben Laufs und genau der Form; abgelehnt:
-   konstruierte `ARGUMENTS`, Link „Schließen“, `COURSEDETAILS`, POST `moduleform`, Herkunft aus einem Vorlauf.
+   konstruierte `ARGUMENTS`, Link „Schließen“, `COURSEDETAILS`, POST `moduleform`, Herkunft aus einem Vorlauf;
+   `-A` mit 2049 Zeichen, mit `_`, `%`, `=` oder `,`; drittes Element nicht 15 Ziffern. Ein 428-Zeichen-Blob passiert
+   nur in C11; dieselbe Elementlänge in C3, C8 oder C9 bleibt abgelehnt (Ausnahme wirkt nicht über C11 hinaus).
 8. Log: Zeile `paul_modules` mit `count`; Lecktest mit erfundenen Werten für Name, Personen, Modul- und LV-Nummern,
    Sitzung und `-A`-Wert in jeder Position; Feldnamen im Log-Prüfer.
 9. Volle Suite, `check-contracts`, `rename_to_english.py check`, `generate_locations.py --check`,
@@ -319,21 +342,22 @@ Seiten im Repo.
 
 ## Live-Checks für den Root
 
-- **L-MOD1** (vor der Umsetzung von C11 nötig, sonst als Annahme): Form des `-A`-Werts und des dritten `-N`-Elements
-  in `MODULEDETAILS`-Links (Zeichenklasse, Länge, ob je Modul verschieden), wertfrei festgehalten; eine redigierte
-  Detailseite eines Informatik-Moduls mit Kurs-Tabelle (`L.079.…`).
-- **L-MOD2:** Zeilenzahl von `MYMODULES` für „WS 2026/27“, „SS 2027“ und `<Alle>` im Browser (nur Zahlen) — zeigt, ob
-  die Liste vom Semester abhängt.
+- **L-MOD1** erledigt (Root, 2026-11-16): Form `-N<15>,-N<6>,-N<15>,-A<428, [A-Za-z0-9-]>`; Informatik-Detailseite
+  `moduledetails_rwce.html` (Befund oben).
+- **L-MOD2** erledigt (Root, 2026-11-16): Zeilen/Credits je Semesterwahl 31/253 (`<Alle>`), 16/129 (SS 2027, WS
+  2026/27), 14/117 (SS 2026); Standard „WS 2026/27“; Semesterwahl per POST (Befund oben).
 - **L-MOD3** (nach der Umsetzung): erster Lauf; Log `paul_modules` mit `count` = Zeilen im Browser, C11 so oft wie
   Zeilen, Bereich vollständig; `general/modules.md` nennt für jeden PANDA-Kurs des WS 2026/27 das Modul wie im Browser,
-  Credits und Dauer gleich der Detailseite.
+  Credits und Dauer gleich der Detailseite; Länge der beobachteten `-A`-Blobs unter der Obergrenze (nur Maximum
+  wertfrei notiert).
 
 ## Offene Punkte für das Review
 
-- Summe nur über Module mit PANDA-Kurs: Alternative wäre die PAUL-Liste des Semesters, die aber laut Befund 139 Credits
-  umfasst. Falls L-MOD2 zeigt, dass die Liste je Semester genau die laufenden Module enthält, kann ein Folgepaket die
-  Semesterwahl (C10 mit `-N<Semester-ID>`) ergänzen.
-- Kurselement-Credits als feinerer Kursanteil: bewusst nur angezeigt (Befund B1: Summe ≠ Modul).
+- Summe nur über Module mit PANDA-Kurs: Die PAUL-Liste des Semesters umfasst 129 Credits und überschneidet sich mit
+  anderen Semestern (L-MOD2); sie taugt nicht als Semesterlast.
+- Kurselement-Credits als feinerer Kursanteil: verworfen (0,0 bei RWCE, Summe ≠ Modul bei B1).
+- Obergrenze des `-A`-Blobs 2048: gut viermal das Beobachtete; ein längerer Blob macht den Bereich unvollständig
+  (`paul_modules_unknown`), statt die Policy zu weiten.
 
 ## Review-Runden
 
