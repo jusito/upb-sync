@@ -1,7 +1,7 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
 Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Plan zur
-Prüfung; Code erst nach Freigabe (Test zuerst).**
+Prüfung (Runde 1 eingearbeitet); Code erst nach Freigabe (Test zuerst).**
 
 ## Auftrag
 
@@ -144,12 +144,19 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
    die Listen überschneiden sich weitgehend, L-MOD2).
 3. **C11** GET `MODULEDETAILS` je Zeile, `ARGUMENTS` unverändert aus dem Namenslink dieser Zeile der C10-Seite
    desselben Laufs (Herkunft registriert wie C7, `context.remember_link`, `Origin(rule='C10')`), Form
-   genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<Blob>` mit Blob `[A-Za-z0-9-]{1,2048}` (L-MOD1: 428 beobachtet;
+   genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<Blob>` mit Blob `[A-Za-z0-9-]{16,2048}` (L-MOD1: 428 beobachtet;
    Obergrenze großzügig, aber endlich). **Enge Ausnahme** zur allgemeinen Grenze von 40 Zeichen je Element
    (`PAUL_ARGUMENTS`, `net/rules.py:90`): nur für C11, nur dieses vierte Element, nur diese Zeichenklasse, nur mit
-   registrierter Herkunft aus der C10-Seite desselben Laufs; jede andere PAUL-Regel behält die 40 Zeichen. Der ganze
-   Link und das dritte `-N`-Element (vermutlich eine Personen- oder Studierendennummer, wie `-N<Ziffern>` in C8 [V])
-   kommen vor dem Senden ins Secret-Register (`environment.register.remember`) und erscheinen nie in Log oder Datei.
+   registrierter Herkunft aus der C10-Seite desselben Laufs; jede andere PAUL-Regel behält die 40 Zeichen.
+   **Secret-Register (Review PM-R2):** Für jede Zeile kommen beim Lesen der C10-Seite, vor dem ersten C11, drei Werte
+   einzeln ins Register (`environment.register.remember`): der ganze Link, das dritte `-N`-Element (15 Ziffern,
+   vermutlich eine Personen- oder Studierendennummer wie `-N<Ziffern>` in C8 [V]) und **der `-A`-Blob selbst** (ohne
+   `-A`). Nur der Link allein schützt den Blob nicht (Codex-Nachstellung: isolierter Blob nicht erkannt). Das Register
+   erkennt jeden Wert auch kodiert (Prozent-, HTML-, JSON-, Base64-Sicht, `secret/register.py`). Mindestlänge: Der Blob
+   muss mindestens 16 Zeichen haben (Regel und Parser, `[A-Za-z0-9-]{16,2048}`), damit `SecretTooShort` (unter 4 Byte,
+   `register.py:29-35`) nicht eintreten kann; ein kürzerer Blob oder ein anderes drittes Element macht die C10-Seite
+   unbekannt (`paul_modules_unknown`), bevor ein Wert registriert oder ein C11 gesendet wird. Keiner der Werte erscheint
+   in Log oder Datei.
    Jede Zeile genau einmal, in Tabellenfolge. Umsetzung wie C8/C9 (`net/rules.py:491-498`): `PaulSession(menu='000458')`,
    `FromOrigin({'C10'})` und genaue `ARGUMENTS`-Form; C10 mit genauer Form `-N\d{15},-N000458,`, damit das sonst
    erlaubte Zusatzelement `-N<Ziffern>` (`net/policy.py:22`) nicht greift.
@@ -162,11 +169,24 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
 
 ### Strukturprüfung
 
-- **C10:** Vorlage `mymodules.htm` (wie `page`), genau eine Tabelle mit dem Kopf oben; je `tr.tbdata` genau die fünf
-  Zellen; Nummer `[A-Z]\.[0-9]{3}\.[0-9]{4}`, eindeutig in der Tabelle; Name = Text genau eines
-  `a[href*=PRGNAME=MODULEDETAILS]`; Credits `[0-9]{1,3},[0-9]` (Dezimal, nie `float`). `select#semester` mit genau
-  einer gewählten Option (`<Alle>` wird übergangen). Leere Tabelle ist gültig (keine Module). Die Spalte
-  „Modulverantwortliche“ und `h1` werden nicht gelesen.
+- **C10 (Review PM-R1: vollständige Klassifikation):** Vorlage `mymodules.htm` (wie `page`); `select#semester` mit
+  genau einer gewählten Option (`<Alle>` wird übergangen), Name = aktuelles Semester. Die Modultabelle ist genau eine
+  `table` im Inhaltsbereich, die einen `MODULEDETAILS`-Link oder den Kopf enthält; sonst unbekannt. In ihr wird jedes
+  Element klassifiziert, nichts übersprungen:
+  - genau ein `thead` mit genau einer Zeile `tr.tbsubhead` und genau den Kopfzellen (leere Logo-Zelle, „Nr.“, „Name“,
+    „Modulverantwortliche“, „Credits“), genau ein `tbody`; sonst kein Kind der Tabelle außer Leerraum und Kommentaren;
+  - im `tbody` nur Zeilen mit Klasse genau `tbdata` (Leerraum in `class` egal) und sonst nur Leerraum und Kommentare;
+    jede andere Zeilenklasse, ein Element, das keine Zeile ist, oder Text → unbekannt;
+  - jede Zeile genau fünf `td` mit den `headers`/Klassen der Beobachtung (`rw-mod-logo` leer, `rw-mod-no`,
+    `rw-mod-name`, `rw-mod-prof`, `rw-mod-credits`); Nummer `[A-Z]\.[0-9]{3}\.[0-9]{4}`, eindeutig; im Namensfeld
+    genau ein Link, dessen URL die C11-Form erfüllt, und kein weiterer Text außerhalb des Links; Credits
+    `[0-9]{1,3},[0-9]` (Dezimal, nie `float`); die Zelle `rw-mod-prof` wird nur auf ihre Existenz geprüft, ihr Inhalt
+    nie gelesen;
+  - seitenweit: Zahl der `MODULEDETAILS`-Links im Inhaltsbereich = Zahl der Zeilen (kein Link außerhalb der Tabelle).
+  - **Leere Liste:** Eine Tabelle ohne Zeile gilt als unbekannt (`paul_modules_unknown`), die vorhandene Datei bleibt.
+    Begründung: Ein angemeldetes Konto ohne ein einziges Modul im laufenden Semester ist unplausibel (Material: 16
+    Zeilen, L-MOD2: 14–31 je Semester), eine geänderte Darstellung dagegen möglich; konservativ ist „unvollständig“.
+  - `h1` (Name der Person) wird nicht gelesen.
 - **C11:** Vorlage `moduledetails.htm`; `h1` beginnt mit der Modulnummer der Zeile; Labels „Dauer“ (Ganzzahl 1–8),
   „Anzahl Wahlkurse“ (Ganzzahl ≥ 0), „Credits“ (gleich der Zeile) je genau einmal; Kontext: Text von
   `span.breadcrumb-study` und die `span[title]` des Brotkrumenpfads ohne das letzte Element (die Modulzeile).
@@ -189,25 +209,36 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   - mehrere Module (dieselbe LV in zwei eigenen Modulen, z. B. Nebenfach und Studium Generale) → „mehrdeutig“, alle
     Kandidaten genannt.
 - **Module des Semesters** = Module mit mindestens einem eindeutig zugeordneten PANDA-Kurs aus `S`. Nur sie gehen in
-  die Summe. Begründung: Die PAUL-Liste umfasst auch laufende Module aus mehreren Semestern (Befund, 129 Credits, L-MOD2); die
+  die Teilsumme. Begründung: Die PAUL-Liste umfasst auch laufende Module aus mehreren Semestern (Befund, 129 Credits, L-MOD2); die
   PANDA-Einschreibung ist der einzige Beleg „läuft in diesem Semester“.
 - **Rechnung je Modul:** `h_sem = Credits × 30 ÷ Dauer`, `h_woche = h_sem ÷ W(S)`. Dezimalrechnung, Anzeige auf eine
   Nachkommastelle, deutsches Komma.
   - **Mehrsemestrige Module (Dauer > 1):** gleichmäßig verteilt (Nutzerformel). Grenze: Wie viel davon tatsächlich in
     `S` fällt, sagt PAUL nicht.
   - **Mehrere PANDA-Kurse eines Moduls:** das Modul zählt einmal; jede Kurszeile zeigt den Modulwert mit dem Hinweis
-    „gemeinsam mit <anderer Kurs>“. Die Kurselement-Credits werden weder gerechnet noch gezeigt (Befund: 0,0 bei
+    „Modulwert, geteilt mit „<anderer Kurs>““. Die Kurselement-Credits werden weder gerechnet noch gezeigt (Befund: 0,0 bei
     RWCE, Summe ≠ Modul bei B1).
   - **Wahlkurse:** „Anzahl Wahlkurse“ und Pflicht/Wahl nur angezeigt; die Rechnung nutzt die Modul-Credits.
-  - **Abschluss- und Projektmodule:** keine Sonderregel. Ohne PANDA-Kurs in `S` stehen sie unter „Weitere Module“ ohne
-    Summe (bekannte Grenze: eine laufende Abschlussarbeit fehlt in der Summe).
+  - **Abschluss- und Projektmodule:** keine Sonderregel. Ohne PANDA-Kurs in `S` stehen sie unter „Nicht in der
+    Teilsumme“ (bekannte Grenze: eine laufende Abschlussarbeit fehlt in der Teilsumme).
+- **Teilsumme (Review PM-R3):** Die Zahl heißt in der Datei überall „Teilsumme der eindeutig zugeordneten Module“,
+  direkt an der Zahl, nie nur „Summe“. Daneben stehen die Anzahlen der nicht enthaltenen Kurse („ohne Modul“,
+  „mehrdeutig“) und Module („ohne PANDA-Kurs in diesem Semester“); alle drei werden unter „Nicht in der Teilsumme“
+  einzeln aufgeführt (Kurs mit Grund bzw. Kandidaten, Modul mit Credits und Dauer). Ein Modul, das nur über einen
+  mehrdeutigen Kurs erreicht wird, steht dort als Kandidat und unter „Module ohne PANDA-Kurs“, nicht in der
+  Teilsumme. Die Erklärung der Schätzung (Formel, Quelle der 30 h, gleichmäßige Verteilung über die Dauer, geteilter
+  Modulwert, Prüfungsvorbereitung) steht in der Datei selbst. Leere Unterabschnitte entfallen.
   - **Nebenfach:** Kontext wird angezeigt (Studiengang und Pfad), keine Sonderregel.
-- **Vorlesungswochen `W(S)`:** Montag bis Freitag der Uni-Web-Vorlesungszeit von `S`
-  (`fetches['uni-web']['lecture_periods'][S]`) ohne die Tage der vorlesungsfreien Zeit (Termin
-  `uni-web:<S>:lecture-free-christmas` im Bestand `general-<S>`, falls vorhanden), geteilt durch 5; Feiertage zählen
-  mit. Stand = letzter Uni-Web-Lauf (Reihenfolge oben). Fixture: WS 2026/27 → (85 − 11) ÷ 5 = **14,8**;
-  SS 2027 → 75 ÷ 5 = **15,0**. Fehlt die Vorlesungszeit von `S` (z. B. noch nicht veröffentlicht), steht „unbekannt“
-  statt `h_woche`; `h_sem` bleibt.
+- **Vorlesungswochen `W(S)` (Review PM-R4):** `V` = Vorlesungszeit von `S` (`fetches['uni-web']['lecture_periods'][S]`,
+  `begin`–`end` inklusive), `P` = vorlesungsfreie Zeit (Termin `uni-web:<S>:lecture-free-christmas` im Bestand
+  `general-<S>`, Tage inklusive; fehlt er, ist `P` leer). `L` = Montage bis Freitage in `V`; `F` = Montage bis Freitage
+  in `P ∩ V` (nur Arbeitstage **innerhalb** der Vorlesungszeit werden abgezogen; Tage von `P` außerhalb von `V` zählen
+  nicht). `W(S) = (|L| − |F|) ÷ 5`. Feiertage zählen mit. Stand = letzter Uni-Web-Lauf (Reihenfolge oben). Fixture:
+  WS 2026/27 → (85 − 11) ÷ 5 = **14,8**; SS 2027 → 75 ÷ 5 = **15,0**.
+  - **„unbekannt“** statt `h_woche` (und statt der Wochenzahl im Kopf), wenn die Vorlesungszeit von `S` fehlt (z. B.
+    noch nicht veröffentlicht), `end < begin` ist oder `W(S) ≤ 0` (z. B. `P` deckt `V` ganz ab, `V` ohne Werktag).
+    `h_sem` bleibt in jedem Fall; die Teilsumme zeigt dann nur Stunden im Semester. Kein Fehler, kein unvollständiger
+    Bereich (die Moduldaten sind vollständig).
 - Stunden je Credit: Konstante `HOURS_PER_CREDIT = 30` (Beleg oben), nur im Code änderbar.
 
 ### Ablage (D566)
@@ -222,24 +253,44 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   # Module und Aufwand – WS 2026/27
 
   Quelle: PAUL „Modulübersicht“ und Moduldetails, Kurse aus PANDA.
-  Schätzung: Credits × 30 h ÷ Dauer (Semester) ÷ 14,8 Vorlesungswochen (Uni-Web, ohne vorlesungsfreie Zeit).
 
-  ## Summe
+  ## Teilsumme der eindeutig zugeordneten Module
 
-  4 Module, 630 h im Semester, **42,6 h je Vorlesungswoche**.
+  **Teilsumme der eindeutig zugeordneten Module: 42,6 h je Vorlesungswoche** (630 h im Semester, 4 Module).
+  Nicht enthalten: 1 Kurs ohne Modul, 1 Kurs mit mehrdeutigem Modul, 12 Module ohne PANDA-Kurs in diesem Semester
+  (Listen unten). Die tatsächliche Last liegt um deren Anteil höher.
+
+  ## So ist geschätzt
+
+  - Je Modul: Credits × 30 h (Allgemeine Bestimmungen EIM, § 6 Abs. 2) ÷ Dauer in Semestern ÷ 14,8 Vorlesungswochen
+    (Uni-Web: Werktage der Vorlesungszeit ohne vorlesungsfreie Zeit, ÷ 5).
+  - Module über mehrere Semester: gleichmäßig auf die Dauer verteilt; PAUL sagt nicht, wie viel in dieses Semester
+    fällt.
+  - Mehrere Kurse eines Moduls teilen sich einen Modulwert; er steht bei jedem dieser Kurse und zählt in der Teilsumme
+    einmal.
+  - Prüfungsvorbereitung steckt in den Credits, wird aber auf die Vorlesungswochen verteilt.
 
   ## Kurse
 
   | Kurs | LV | Modul | Rolle im Modul | Credits | Dauer | h je Woche |
   |---|---|---|---|---|---|---|
   | Real World Crypto Engineering | L.079.05704 | M.079.4067 Real World Crypto Engineering | K.079.40671, Pflicht | 6,0 | 1 | 12,2 |
-  | Einführung in die Psychologie | L.052.12010 | M.052.4050 B1 – … | K.052.40501, Pflicht | 10,0 | 2 | 10,1 (Modul, gemeinsam mit …) |
-  | Mathe-Vorkurs | – | unbekannt | | | | |
+  | Einführung in die Psychologie | L.052.12010 | M.052.4050 B1 – … | K.052.40501, Pflicht | 10,0 | 2 | 10,1 (Modulwert, geteilt mit „…“) |
 
-  ## Module dieses Semesters
+  ## Module in der Teilsumme
+
   | Modul | Kontext | Credits | Dauer | Wahlkurse | h im Semester | h je Woche |
 
-  ## Weitere Module (ohne PANDA-Kurs in diesem Semester, nicht in der Summe)
+  ## Nicht in der Teilsumme
+
+  ### Kurse ohne Modul
+  | Kurs | LV | Grund |
+  | Mathe-Vorkurs | – | keine LV-Nummer im Kurznamen |
+
+  ### Kurse mit mehrdeutigem Modul
+  | Kurs | LV | mögliche Module |
+
+  ### Module ohne PANDA-Kurs in diesem Semester
   | Modul | Kontext | Credits | Dauer |
   ```
 
@@ -265,7 +316,7 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
 
 ### Bekannte Grenzen
 
-- Die Summe kennt nur Module mit PANDA-Kurs im Semester; Module ohne PANDA-Kurs (Abschlussarbeit, Projekt ohne
+- Die Teilsumme kennt nur Module mit eindeutig zugeordnetem PANDA-Kurs im Semester; Module ohne PANDA-Kurs (Abschlussarbeit, Projekt ohne
   PANDA-Raum) fehlen darin.
 - Mehrsemestrige Module sind gleichmäßig verteilt; die Kurselement-Credits werden nicht verwendet.
 - Nur das aktuelle Semester; Kurse eines schon eingeschriebenen Folgesemesters erscheinen erst, wenn es das aktuelle ist.
@@ -280,7 +331,7 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
    | ID | Methode | `PRGNAME` | Menü-ID | weitere Parameter |
    |---|---|---|---|---|
    | C10 | GET | `MYMODULES` | `000458` | `ARGUMENTS` genau `-N<eigene>,-N000458,`; höchstens einmal je Lauf; kein `-N<Semester-ID>`, kein POST des Formulars `semesterchange` |
-   | C11 | GET | `MODULEDETAILS` | `000458` | `ARGUMENTS` unverändert aus einem Modul-Link der C10-Seite desselben Laufs, genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<[A-Za-z0-9-]{1,2048}>`; einzige Ausnahme zur Grenze von 40 Zeichen je Element (nur dieses `-A`-Element von C11); je Link höchstens einmal, höchstens 60 je Lauf (D564) |
+   | C11 | GET | `MODULEDETAILS` | `000458` | `ARGUMENTS` unverändert aus einem Modul-Link der C10-Seite desselben Laufs, genau `-N<eigene>,-N000458,-N<15 Ziffern>,-A<[A-Za-z0-9-]{16,2048}>`; einzige Ausnahme zur Grenze von 40 Zeichen je Element (nur dieses `-A`-Element von C11); je Link höchstens einmal, höchstens 60 je Lauf (D564) |
 
    Nicht erlaubt (neu): `MYMODULES` außer C10 (Semesterwahl, Link „Schließen“, POST), `MODULEDETAILS` außer C11, das
    Formular `moduleform`; `COURSEDETAILS` bleibt gesperrt (C6).
@@ -295,12 +346,14 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
    - D563 Je PANDA-Kurs Modul, Credits und geschätzter Wochenaufwand, dazu eine Semesterübersicht mit Summe; Formel
      Credits × Stunden je Credit ÷ Dauer ÷ Vorlesungswochen — **entschieden** (Nutzer, Chat 2026-11-16, beide Zitate
      oben).
-   - D564 Abruf: C10 einmal je Lauf, Standardansicht ohne Semesterwahl (kein POST), nur das aktuelle Semester; C11 je
-     Zeile über unveränderte Links mit enger Ausnahme für den `-A`-Blob (`[A-Za-z0-9-]{1,2048}`, nur C11), Obergrenze
+   - D564 Abruf: C10 einmal je Lauf, vollständig klassifiziert (unbekannte Zeilen und leere Liste → unvollständig), Standardansicht ohne Semesterwahl (kein POST), nur das aktuelle Semester; C11 je
+     Zeile über unveränderte Links mit enger Ausnahme für den `-A`-Blob (`[A-Za-z0-9-]{16,2048}`, nur C11, Blob einzeln im Secret-Register), Obergrenze
      60, alles oder nichts — provisorisch.
-   - D565 Zuordnung über LV-Nummer im Kurznamen und Kurs-Tabelle der Moduldetails; Summe nur über Module mit eindeutig
+   - D565 Zuordnung über LV-Nummer im Kurznamen und Kurs-Tabelle der Moduldetails; Teilsumme nur über Module mit eindeutig
      zugeordnetem PANDA-Kurs des Semesters; Kurselement-Credits ungenutzt; 30 h je Credit (AB EIM 2024 § 6 Abs. 2); Vorlesungswochen = Werktage der
-     Vorlesungszeit ohne vorlesungsfreie Zeit ÷ 5; mehrsemestrig gleichmäßig — provisorisch.
+     Vorlesungszeit ohne die Werktage der vorlesungsfreien Zeit innerhalb der Vorlesungszeit ÷ 5, „unbekannt“ bei
+     fehlender Vorlesungszeit oder `W ≤ 0`; mehrsemestrig gleichmäßig; Datei nennt „Teilsumme der eindeutig
+     zugeordneten Module“ und listet alles Ausgeschlossene — provisorisch.
    - D566 Ablage `general/modules.md` des aktuellen Semesters, keine Maschinendatei, kein Zeitstempel, unverändert bei
      unvollständiger Lesung, in der Dateiliste der Semesterlöschung — provisorisch.
    - D567 Bereich `paul:modules`, Fehlercode `paul_modules_unknown`, Logzeile `paul_modules` — provisorisch.
@@ -310,9 +363,14 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
 Fixtures synthetisch nach der beobachteten Struktur (erfundene Nummern, Titel, Kontexte; keine Personen), keine echten
 Seiten im Repo.
 
-1. Parser C10: Zeilen mit Nummer, Name, Link, Credits; leere Tabelle; ausgewähltes Semester ≠ aktuelles → unbekannt;
-   fremde Vorlage, anderer Tabellenkopf, Zeile ohne oder mit zwei Links, doppelte Nummer, Credits „6.0“/„sechs“ →
-   unbekannt; `h1`-Name und Spalte „Modulverantwortliche“ landen in keinem Ergebnisfeld (Lecktest).
+1. Parser C10: Zeilen mit Nummer, Name, Link, Credits; ausgewähltes Semester ≠ aktuelles → unbekannt; fremde
+   Vorlage, anderer Tabellenkopf, Zeile ohne oder mit zwei Links, Link in falscher Form, Text neben dem Link, doppelte
+   Nummer, Credits „6.0“/„sechs“ → unbekannt; `h1`-Name und Spalte „Modulverantwortliche“ landen in keinem
+   Ergebnisfeld (Lecktest). **PM-R1:** leere Tabelle → unbekannt; eine Zeile mit unbekannter Klasse (z. B.
+   `tbdata2`, `tbsubhead`) zwischen gültigen Zeilen → unbekannt; nur Zeilen unbekannter Klasse → unbekannt; Zeile mit
+   vier oder sechs Zellen, Element oder Text im `tbody` außerhalb einer Zeile, zweites `tbody`, `MODULEDETAILS`-Link
+   außerhalb der Tabelle → unbekannt; jeweils Ende-zu-Ende: vorhandene `modules.md` bleibt byte-gleich, Bereich
+   unvollständig, kein C11 gesendet.
 2. Parser C11: Abschlussarbeit ohne Kurs-Tabelle; Nebenfach mit Wahl-Elementen, Element ohne LV, Element mit zwei
    LVs; Dauer/Credits/Wahlkurse fehlen oder doppelt → unbekannt; Credits ≠ Zeile → unbekannt; Modulnummer ≠ Zeile →
    unbekannt; LV-Zeile vor erstem Element, fremde Zeilenklasse, andere Zellzahl → unbekannt; Kontext ohne letztes
@@ -321,14 +379,22 @@ Seiten im Repo.
    C11-Fehler in der Mitte → keine weiteren Requests, Bereich unvollständig, Datei unverändert; Netzfehler; C10 erst
    nach erfolgreicher Anmeldung; kein C10/C11 bei fehlender Anmeldung.
 4. Zuordnung: eindeutig, „unbekannt“ (keine LV-Nummer; LV in keinem Modul), „mehrdeutig“ (zwei Module), zwei
-   PANDA-Kurse eines Moduls (einmal in der Summe), Modul ohne PANDA-Kurs (unter „Weitere“, nicht in der Summe), Kurs
-   eines anderen Semesters zählt nicht.
+   PANDA-Kurse eines Moduls (einmal in der Teilsumme), Modul ohne PANDA-Kurs (unter „Nicht in der Teilsumme“), Modul
+   nur über einen mehrdeutigen Kurs erreichbar (nicht in der Teilsumme, als Kandidat gelistet), Kurs eines anderen
+   Semesters zählt nicht.
 5. Rechnung: 6 Credits, Dauer 1, 14,8 Wochen → 12,2; 10 Credits, Dauer 2 → 150 h, 10,1; Dauer 4; Wochenzahl aus
-   Fixture-Daten (WS mit Weihnachten 14,8, SS 15,0), Vorlesungszeit fehlt → „unbekannt“; Rundung und Komma; Summe.
+   Fixture-Daten (WS mit Weihnachten 14,8, SS 15,0); Rundung und Komma; Teilsumme. **PM-R4:** vorlesungsfreie Zeit
+   teils vor bzw. nach der Vorlesungszeit (nur Werktage innerhalb abgezogen), ganz außerhalb (nichts abgezogen), deckt
+   die Vorlesungszeit ganz ab (`W = 0` → „unbekannt“), Vorlesungszeit nur Samstag–Sonntag (`W = 0`), `end < begin`,
+   Vorlesungszeit fehlt, Termin der vorlesungsfreien Zeit fehlt → jeweils `h_sem` bleibt, `h_woche` und Wochenzahl
+   „unbekannt“, Bereich vollständig.
 6. Ablage: `general/modules.md` des aktuellen Semesters mit Kursen; PANDA-Kurse des Folgesemesters ohne Datei; byte-gleich bei gleichen Eingaben (kein Neuschreiben, kein
    Zeitstempel); unvollständig → unverändert; aktuelles Semester ohne Kurse → Datei entfällt, andere Semester
    unberührt; Semesterlöschung entfernt `general/` samt `modules.md` (kein `foreign_content`); `|` und Zeilenumbrüche
-   in Modul- und Kursnamen werden in der Tabelle maskiert; Secret-Prüfung wie bei `events.md`.
+   in Modul- und Kursnamen werden in der Tabelle maskiert; Secret-Prüfung wie bei `events.md`. **PM-R3:** die Zahl
+   steht nur als „Teilsumme der eindeutig zugeordneten Module“ (kein „Summe“ allein); Anzahlen und Listen der Kurse
+   ohne Modul, mehrdeutigen Kurse und Module ohne PANDA-Kurs; Erklärungsabschnitt mit Formel, 30-h-Quelle,
+   Verteilung über die Dauer und geteiltem Modulwert; leere Unterabschnitte entfallen.
 7. Policy: C10 nur genau `-N<eigene>,-N000458,`; abgelehnt mit `-N<Semester-ID>`, `-N999`, POST `semesterchange`,
    fremder Sitzung. C11 nur mit registrierter Herkunft aus C10 desselben Laufs und genau der Form; abgelehnt:
    konstruierte `ARGUMENTS`, Link „Schließen“, `COURSEDETAILS`, POST `moduleform`, Herkunft aus einem Vorlauf;
@@ -336,6 +402,11 @@ Seiten im Repo.
    nur in C11; dieselbe Elementlänge in C3, C8 oder C9 bleibt abgelehnt (Ausnahme wirkt nicht über C11 hinaus).
 8. Log: Zeile `paul_modules` mit `count`; Lecktest mit erfundenen Werten für Name, Personen, Modul- und LV-Nummern,
    Sitzung und `-A`-Wert in jeder Position; Feldnamen im Log-Prüfer.
+   **PM-R2:** nach dem Lesen der C10-Seite erkennt das Register den **isolierten** Blob (ohne `-A`, ohne Link), das
+   dritte `-N`-Element und den Link: im Klartext, prozentkodiert, HTML-maskiert, als JSON-String und in Base64, je in
+   einer Logzeile (ersetzt durch `error=secret_filtered`, `output/log.py`) und einer Ablagedatei (Schreiben scheitert
+   mit `SecretInOutput`). Blob mit 15 Zeichen, mit `_` oder mit 2049 Zeichen → C10-Seite unbekannt, kein `remember`,
+   kein C11, kein `SecretTooShort`.
 9. Volle Suite, `check-contracts`, `rename_to_english.py check`, `generate_locations.py --check`,
    `git diff --check main...HEAD`; Docker-Abnahme nur bei Änderung an Image, Compose oder Abhängigkeiten (nicht
    geplant).
@@ -361,7 +432,21 @@ Seiten im Repo.
 
 ## Review-Runden
 
-- noch keine.
+- **Runde 1** (Codex, Plan auf `9ed8dc9`): nicht freigabefähig.
+  - PM-R1 [high] C10 prüfte nur `tr.tbdata`; eine leere Tabelle galt als gültig, unbekannte Zeilenklassen wurden
+    übersprungen — eine gekürzte oder leere Übersicht wäre als vollständig geschrieben worden. → Strukturprüfung C10:
+    jedes Element der Modultabelle klassifiziert, unbekannte Zeilen/Elemente/Text → unbekannt, Linkzahl seitenweit =
+    Zeilenzahl; leere Liste konservativ unvollständig; Tests 1 (unbekannte Zeile zwischen gültigen, nur unbekannte
+    Zeilen, Datei unverändert).
+  - PM-R2 [medium] Registrieren des ganzen C11-Links und des dritten `-N` schützt den isolierten `-A`-Blob nicht
+    (nachgestellt mit `SecretRegister`). → Blob einzeln registriert, vor dem ersten C11; Mindestlänge 16 in Regel und
+    Parser, damit `SecretTooShort` nicht eintritt; Lecktests 8 (isoliert und kodiert).
+  - PM-R3 [medium] „Summe“ überzeichnet; sie ist eine Teilsumme. → Bezeichnung „Teilsumme der eindeutig zugeordneten
+    Module“ direkt an der Zahl; Anzahlen und Listen der ausgeschlossenen Kurse und Module; Erklärung von
+    Dauer-Verteilung und geteiltem Modulwert in der Datei; Tests 6.
+  - PM-R4 [medium] `W(S) ≤ 0` und Schnitt der Weihnachtspause mit der Vorlesungszeit undefiniert. → nur Werktage von
+    `P ∩ V` abgezogen; `W ≤ 0`, `end < begin` oder fehlende Vorlesungszeit → Wochenwert „unbekannt“, `h_sem` bleibt;
+    Tests 5.
 
 ## Abschluss
 
