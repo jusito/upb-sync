@@ -1,0 +1,67 @@
+<!--
+	customer: 		upb
+	version: 		15.00.007
+	filename:		mymodules.htm
+//-->
+<html><body>
+<a class="depth_1 link000458 navLink" href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=MYMODULES&amp;ARGUMENTS=-N{{SESSIONNO}},-N000458," >Modulübersicht</a>
+<h1>Module von Vorname Nachname</h1>
+<div class="tb">
+<form id="semesterchange" action="/scripts/mgrqispi.dll" method="post" class="pageElementTop">
+<select id="semester" name="semester" onchange="reloadpage.createUrlAndReload('/scripts/mgrqispi.dll','CampusNet','MYMODULES','{{SESSIONNO}}','000458','-N'+this.value);" class="tabledata">
+<option value="999" >&lt;Alle&gt;</option>
+<option value="9100" >SS 2027</option>
+<option value="9101" selected="selected">WS 2026/27</option>
+<option value="9102" >SS 2026</option>
+</select>
+<input name="Refresh" type="submit" value="Aktualisieren" class="img img_arrowReload refresh" />
+<input name="APPNAME" type="hidden" value="CampusNet" />
+<input name="PRGNAME" type="hidden" value="MYMODULES" />
+<input name="ARGUMENTS" type="hidden" value="sessionno,menuno,semester" />
+<input name="sessionno" type="hidden" value="{{SESSIONNO}}" />
+<input name="menuno" type="hidden" value="000458" />
+</form>
+<table class="nb list rw-table rw-all">
+<thead>
+<tr class="tbsubhead rw-hide">
+<th>
+<!-- logo column -->
+</th>
+<th id="Nr.">Nr.</th>
+<th id="Name">Name</th>
+<th id="Modulverantwortliche">Modulverantwortliche</th>
+<th id="Credits">Credits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="tbdata ">
+<!-- logo column -->
+<td class="rw rw-mod-logo">
+</td>
+<td headers="Nr." class="rw rw-mod-no">M.079.4067</td>
+<td headers="Name" class="rw rw-mod-name"><a class="link" href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=MODULEDETAILS&amp;ARGUMENTS=-N{{SESSIONNO}},-N000458,-N{{THIRD1}},-AAb-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-Ab-1">Real World Crypto Engineering</a></td>
+<td headers="Modulverantwortliche" class="rw rw-mod-prof">Prof. Dr. Erika Beispiel</td>
+<td headers="Credits" class="rw rw-mod-credits" style="text-align:left"> 6,0</td>
+</tr>
+<tr class="tbdata ">
+<!-- logo column -->
+<td class="rw rw-mod-logo">
+</td>
+<td headers="Nr." class="rw rw-mod-no">M.052.4050</td>
+<td headers="Name" class="rw rw-mod-name"><a class="link" href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=MODULEDETAILS&amp;ARGUMENTS=-N{{SESSIONNO}},-N000458,-N{{THIRD2}},-ACd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-Cd-2">B1 - Kognitionspsychologie und psychologische Methoden :: NF-PSY INF-BA v3</a></td>
+<td headers="Modulverantwortliche" class="rw rw-mod-prof">Prof. Dr. Erika Beispiel</td>
+<td headers="Credits" class="rw rw-mod-credits" style="text-align:left"> 10,0</td>
+</tr>
+<tr class="tbdata ">
+<!-- logo column -->
+<td class="rw rw-mod-logo">
+</td>
+<td headers="Nr." class="rw rw-mod-no">A.079.2910</td>
+<td headers="Name" class="rw rw-mod-name"><a class="link" href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=MODULEDETAILS&amp;ARGUMENTS=-N{{SESSIONNO}},-N000458,-N{{THIRD3}},-AEf-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-Ef-3">Bachelor-Abschlussarbeit</a></td>
+<td headers="Modulverantwortliche" class="rw rw-mod-prof">Prof. Dr. Erika Beispiel</td>
+<td headers="Credits" class="rw rw-mod-credits" style="text-align:left"> 15,0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</body></html>

@@ -888,6 +888,18 @@ def test_last_course_of_a_semester_takes_its_general_part_along_del17(world):
     assert {z["comparison"] for z in world.steps("deleted")} == {"course", "semester"}
 
 
+def test_semester_part_takes_modules_md_along(world):
+    """Plan paul-modules (D566): general/modules.md is a known generated file of the semester part, no foreign content."""
+    _without_course_section(world)
+    _course(world, 1)
+    _general(world, OLD)
+    (world.root / f"data/{OLD}/general/modules.md").write_text("# Module und Aufwand")
+    world.save()
+    _course_list_run(world, _listing(listed={1}))
+    assert not world.exists(f"data/{OLD}")
+    assert not [z for z in world.steps("skipped") if z.get("comparison") == "foreign_content"]
+
+
 def test_an_extra_course_of_the_semester_keeps_the_general_part_del17(world):
     _without_course_section(world)
     _course(world, 1)

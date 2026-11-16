@@ -95,6 +95,7 @@ def test_area_names_only_after_fixed_classification_log(tmp_path):
     ('panda','panda:events-inventory:general-WS2026-27','events_inventory_general',[2026,27]),
     ('paul','paul:exams:WS2026-27','exams',[2026,27]),
     ('paul','paul:sessions:2026-11','sessions',[2026,11]),
+    ('paul','paul:modules','modules',[]),  # plan paul-modules
     ('uni-web','rules:SS2027','rules',[2027]),
 ])
 def test_present_area_contracts_classified(tmp_path, source, name, type, ids):

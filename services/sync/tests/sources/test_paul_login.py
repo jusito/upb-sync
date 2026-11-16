@@ -255,9 +255,9 @@ def test_paul_requests_carry_the_browser_headers_paul_session(d_environment,paul
         p=urlsplit(a.path);prg=parse_qs(p.query).get('PRGNAME',[''])[0]
         if p.path.endswith('/filetransfer.exe'):return 'C7'
         if a.host=='paul.uni-paderborn.de' and a.method=='POST':return 'C5'
-        return {'EXAMREGISTRATION':'C3','SCHEDULER_EXPORT':'C4','MLSSTART':'MLSSTART'}.get(prg) or rules(testserver)[testserver.requests.index(a)]
+        return {'EXAMREGISTRATION':'C3','SCHEDULER_EXPORT':'C4','MLSSTART':'MLSSTART','MYMODULES':'C10','MODULEDETAILS':'C11'}.get(prg) or rules(testserver)[testserver.requests.index(a)]
     steps=[step(a) for a in testserver.requests]
-    assert steps==['A1','A2','A3','A4','C1','C2','MLSSTART','C3','C3','C4']+['C5','C7']*6
+    assert steps==['A1','A2','A3','A4','C1','C2','MLSSTART','C3','C3','C4']+['C5','C7']*6+['C10','C11','C11']  # plan paul-modules
     for name,a in zip(steps,testserver.requests):
         head={k.lower():v for k,v in a.header.items()}
         for header in ('User-Agent','Accept','Accept-Language'):
