@@ -34,7 +34,7 @@ def test_docs_reconciliation_ids():
     ids_docs = set(re.findall(r"^\| ([PVACWY]\d+) \|", text, flags=re.MULTILINE))
     ids_code = {r.id for r in RULES}
     assert ids_docs == ids_code
-    assert len(ids_docs) == 32
+    assert len(ids_docs) == 34
 
 
 def test_meta_each_id_allowed_and_rejected():

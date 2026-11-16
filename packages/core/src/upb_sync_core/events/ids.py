@@ -1,5 +1,6 @@
 """Source identity; display names are part of the ID only for provisional exams."""
 
+import hashlib
 import re
 import unicodedata
 
@@ -39,7 +40,36 @@ def panda_cm(cmid, type):
 
 
 def paul_session(uid):
+    """Old ID from an ICS UID: still readable (`check`), no longer produced (plan paul-timetable-fallback D560)."""
+    if re.match(_SESSION_RESERVED, uid if isinstance(uid, str) else ''):
+        raise ValueError('reserved session key')
     return 'paul:session:' + _text(uid)
+
+
+# D560: ICS export and month view build the same key from start minute and normalised title.
+_SESSION_RESERVED = r'[0-9]{8}T'
+_SESSION_KEY = r'[0-9]{8}T[0-9]{4}-[0-9a-f]{16}(?:~(?:[2-9]|[1-9][0-9]+))?'
+
+
+def session_title(title):
+    """Title normalisation of both paths: NFC, every whitespace run (also NBSP) one space, trimmed."""
+    if not isinstance(title, str):
+        raise ValueError('title')
+    return ' '.join(unicodedata.normalize('NFC', title).split())
+
+
+def paul_session_base(begin, title):
+    """Key without duplicate suffix: local start to the minute and the first 16 hex of SHA-256 of the title."""
+    title = session_title(title)
+    if not title:
+        raise ValueError('title')
+    return begin.strftime('%Y%m%dT%H%M') + '-' + hashlib.sha256(title.encode()).hexdigest()[:16]
+
+
+def paul_session_key(begin, title, n=None):
+    if n is not None and (type(n) is not int or n < 2):
+        raise ValueError('duplicate number')
+    return 'paul:session:' + paul_session_base(begin, title) + ('' if n is None else f'~{n}')
 
 
 def paul_exam(exam_id):
@@ -75,7 +105,12 @@ def check(id, source):
         elif source == 'panda' and len(parts) == 4 and parts[1] == 'cm':
             expectation = panda_cm(int(parts[2]), parts[3])
         elif source == 'paul' and len(parts) == 3 and parts[1] == 'session':
-            expectation = paul_session(parts[2])
+            if re.match(_SESSION_RESERVED, parts[2]):
+                if not re.fullmatch(_SESSION_KEY, parts[2]):
+                    raise ValueError('session key')
+                expectation = id
+            else:
+                expectation = paul_session(parts[2])
         elif source == 'paul' and parts[1] == 'exam' and len(parts) in (3, 4):
             expectation = paul_exam(parts[2]) if len(parts) == 3 else paul_exam_provisional(*parts[2:])
         elif source == 'uni-web' and len(parts) == 3:

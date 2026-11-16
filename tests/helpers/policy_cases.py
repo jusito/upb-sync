@@ -52,6 +52,7 @@ P7_URL_ORIGIN_CHECK = f"{P}/pluginfile.php/89/course/section/0/pruefung.pdf"
 V2_URL = f"{V}/media/playercomm?action=mediaview&context=embeded&id=4711&token={secrets.token_hex(16)}"
 V3_URL = f"{V}/getMedium/{secrets.token_hex(16)}.mp4?format&token={secrets.token_hex(16)}"
 C7_URL = "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.token_hex(24)
+PERSON = "87654321"  # -N<digits> of the PAUL timetable links (plan paul-timetable-fallback)
 YT_LINK = f"{YT}/watch?v={VIDEO_A}"
 YT_EMBED_TEACHING = f"{YT}/embed/{VIDEO_B}"
 GV_URL = f"https://rr1---sn-ab5l6nrs.googlevideo.com/videoplayback?expire=1&id=o-{secrets.token_hex(8)}&itag=18"
@@ -314,6 +315,12 @@ C5_FORM = {
 def paul(prgname, menu, *further, session=SESSION):
     args = ",".join([f"-N{session}", f"-N{menu}", *further])
     return f"{C}?APPNAME=CampusNet&PRGNAME={prgname}&ARGUMENTS={args}"
+
+
+C8_URL = paul("SCHEDULER", "000440", "-A", "-A", "-N1", f"-N{PERSON}", "-N0")
+C9_ENTRY = paul("MONTH", "000440", "-A01.11.2026", "-A", f"-N{PERSON}")
+C9_NEXT = paul("MONTH", "000440", "-A01.11.2026", "-AN", f"-N{PERSON}")
+C9_PREV = paul("MONTH", "000440", "-A01.11.2026", "-AP", f"-N{PERSON}")
 
 
 def _p2_form(**extra):
@@ -697,6 +704,28 @@ CASES: list[Case] = [
     no("C5 date ungleich month", "C5", F.PARAMETER_VALUE, "POST", C, form={**C5_FORM, "date": "Y2026M12"}),
     no("C5 fremde Session", "C5", F.PAUL_SESSION, "POST", C, form={**C5_FORM, "sessionno": FOREIGN_SESSION}),
     no("C7 ohne C5-Link", "C7", F.ORIGIN_MISSING, "GET", "https://paul.uni-paderborn.de/scripts/filetransfer.exe?" + secrets.token_hex(24)),
+    # C8, C9 (plan paul-timetable-fallback D559): timetable pages only with ARGUMENTS unchanged from a link of this run
+    ok("C8 Menülink aus C4", "C8", "GET", C8_URL, preparation=lambda k: k.remember_link(C8_URL, Origin(rule="C4"))),
+    no("C8 ohne Link", "C8", F.ORIGIN_MISSING, "GET", C8_URL),
+    no("C8 Link aus C2", "C8", F.ORIGIN_MISSING, "GET", C8_URL, preparation=lambda k: k.remember_link(C8_URL, Origin(rule="C2"))),
+    *[no(f"C8 andere Form {name}", "C8", F.PARAMETER_VALUE, "GET", url, preparation=lambda k, url=url: k.remember_link(url, Origin(rule="C4")))
+      for name, url in (("Arbeitswoche", paul("SCHEDULER", "000440", "-A", "-A", "-N1", f"-N{PERSON}", "-N1")),
+                        ("Woche mit Datum", paul("SCHEDULER", "000440", "-A16.11.2026", "-A", "-N1", f"-N{PERSON}", "-N0")),
+                        ("Tag", paul("SCHEDULER", "000440", "-A16.11.2026", "-A", "-N0", f"-N{PERSON}")),
+                        ("anderes Menü", paul("SCHEDULER", "000534", "-A", "-A", "-N1", f"-N{PERSON}", "-N0")))],
+    no("C8 fremde Sitzung", "C8", F.PAUL_SESSION, "GET", paul("SCHEDULER", "000440", "-A", "-A", "-N1", f"-N{PERSON}", "-N0", session=FOREIGN_SESSION),
+       preparation=lambda k: k.remember_link(paul("SCHEDULER", "000440", "-A", "-A", "-N1", f"-N{PERSON}", "-N0", session=FOREIGN_SESSION), Origin(rule="C4"))),
+    no("C8 als POST", "C8", F.POLICY_METHOD, "POST", C, form={"APPNAME": "CampusNet", "PRGNAME": "SCHEDULER", "ARGUMENTS": C8_URL.split("ARGUMENTS=")[1]}, preparation=lambda k: k.remember_link(C8_URL, Origin(rule="C4"))),
+    ok("C9 Monat aus C8", "C9", "GET", C9_ENTRY, preparation=lambda k: k.remember_link(C9_ENTRY, Origin(rule="C8"))),
+    ok("C9 weiter aus C9", "C9", "GET", C9_NEXT, preparation=lambda k: k.remember_link(C9_NEXT, Origin(rule="C9"))),
+    ok("C9 zurück aus C9", "C9", "GET", C9_PREV, preparation=lambda k: k.remember_link(C9_PREV, Origin(rule="C9"))),
+    no("C9 ohne Link", "C9", F.ORIGIN_MISSING, "GET", C9_NEXT),
+    no("C9 Link aus C4", "C9", F.ORIGIN_MISSING, "GET", C9_ENTRY, preparation=lambda k: k.remember_link(C9_ENTRY, Origin(rule="C4"))),
+    *[no(f"C9 andere Form {name}", "C9", F.PARAMETER_VALUE, "GET", url, preparation=lambda k, url=url: k.remember_link(url, Origin(rule="C8")))
+      for name, url in (("nicht der Erste", paul("MONTH", "000440", "-A02.11.2026", "-A", f"-N{PERSON}")),
+                        ("ohne Person", paul("MONTH", "000440", "-A01.11.2026", "-AN")),
+                        ("Zusatzelement", paul("MONTH", "000440", "-A01.11.2026", "-AN", f"-N{PERSON}", "-N0")))],
+    no("PAUL SCHEDULERPRINT verboten", None, F.POLICY_FORBIDDEN, "GET", paul("SCHEDULERPRINT", "000440", "-A16.11.2026", "-A", "-N1")),
     # D520 (paul-session): navigation headers of the browser on PAUL hosts; Referer only as one of the two origins
     ok("C2 mit Browser-Headern", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434"), headers=PAUL_BROWSER),
     ok("C1 mit Referer paul-dsf", "C1", "GET", f"{LOGINCHECK}&code=c0de&scope=openid%20DSF&session_state=s1",
@@ -710,7 +739,7 @@ CASES: list[Case] = [
     no("Accept-Language an PANDA", "P3", F.HEADER_INADMISSIBLE, "GET", f"{P}/my/courses.php", headers={"Accept-Language": "en-GB,en;q=0.9"}),
     *[
         no(f"PAUL {prg} verboten", None, F.POLICY_FORBIDDEN, "GET", paul(prg, "000534"))
-        for prg in ("REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "EXTERNALPAGES", "LOGOUT")
+        for prg in ("REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "EXTERNALPAGES", "LOGOUT")
     ],
     no("PAUL unbekannter PRGNAME", None, F.POLICY_NO_RULE, "GET", paul("IRGENDWAS", "000534")),
     no("PAUL APPNAME fremd", "C2", F.PARAMETER_VALUE, "GET", paul("MLSSTART", "000434").replace("CampusNet", "Anders")),

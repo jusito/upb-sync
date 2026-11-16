@@ -1,7 +1,7 @@
 # Request-Policy
 
 Status: freigegeben 2026-10-27 (Codex-Review 6, D41); Delta Kalender-Sync (§1, §2.7, D108): Entwurf 2026-11-04,
-Freigabe nach D71; Delta Test-Reviews (P12, §3.1, §3.4; D70, D141): Entwurf 2026-11-04, Freigabe nach D71; Delta Review-Medien (P7, P12, §3.1; D156): Entwurf 2026-11-05, Freigabe nach D71, enge Regel vom Nutzer bestätigt (2026-11-06); Delta Moodle-Abdeckung (P4, P5, P7, V1, Y1, §2.1 „Nicht erlaubt“, §3.1; D231, D236–D241, D243): Entwurf 2026-11-06, Freigabe nach D71, Ausformungen provisorisch; Delta optionales Uni-VPN (Nachtrag oben; D437): Entwurf 2026-11-08, Freigabe nach D71 · Teil des Sicherheitsvertrags aus
+Freigabe nach D71; Delta Test-Reviews (P12, §3.1, §3.4; D70, D141): Entwurf 2026-11-04, Freigabe nach D71; Delta Review-Medien (P7, P12, §3.1; D156): Entwurf 2026-11-05, Freigabe nach D71, enge Regel vom Nutzer bestätigt (2026-11-06); Delta Moodle-Abdeckung (P4, P5, P7, V1, Y1, §2.1 „Nicht erlaubt“, §3.1; D231, D236–D241, D243): Entwurf 2026-11-06, Freigabe nach D71, Ausformungen provisorisch; Delta optionales Uni-VPN (Nachtrag oben; D437): Entwurf 2026-11-08, Freigabe nach D71; Delta PAUL-Stundenplan als Rückfall (§2.4 C8, C9, §3.1; D557–D559): Entwurf 2026-11-16, Freigabe nach D71, Plan [paul-timetable-fallback](plans/paul-timetable-fallback.md) · Teil des Sicherheitsvertrags aus
 [spec.md](spec.md) §2 und §7. Jede Änderung dieser Datei ist reviewpflichtig
 wie eine Spec-Änderung. Beleg für Moodle: Code `MOODLE_405_STABLE`.
 **[V]** = Vermutung; Klärung in spec.md §9.
@@ -172,9 +172,12 @@ Weiterleitungen zuvor erlaubt geladener PAUL-Seiten oder haben die Form
 | C5 | POST | `SCHEDULER_EXPORT_START` | `000441` | Body genau: `APPNAME`, `PRGNAME`, `ARGUMENTS=sessionno,menuid,date`, `sessionno`, `menuid=000441`, `month=Y<jjjj>M<mm>`, `week=0`, `date` = `month` |
 | C6 | – | `COURSEDETAILS` | – | **gesperrt**, bis O6 geklärt und die Regel hier ergänzt ist |
 | C7 | GET | Pfad `/scripts/filetransfer.exe` | – | Query unverändert aus dem Link der C5-Antwort desselben Laufs |
+| C8 | GET | `SCHEDULER` | `000440` | `ARGUMENTS` genau `-N<eigene>,-N000440,-A,-A,-N1,-N<4–15 Ziffern>,-N0`, unverändert aus dem Menülink „Stundenplan“ der C4-Seite desselben Laufs (Wochenansicht, nur als Einstieg in C9). Der Sync sendet C8 höchstens einmal je Lauf und nur, wenn ein Monat nach D558 den Rückfall braucht |
+| C9 | GET | `MONTH` | `000440` | `ARGUMENTS` unverändert aus einem Link einer C8- oder C9-Seite desselben Laufs, genau `-N<eigene>,-N000440,-A01.<mm>.<jjjj>,-A,-N<4–15 Ziffern>` (Link „Monat“) oder `-N<eigene>,-N000440,-A<tt.mm.jjjj>,-AN` bzw. `-AP`, `-N<4–15 Ziffern>` (Vor/Zurück). Der Sync folgt nur „Monat“ der C8-Seite und Vor/Zurück der C9-Seiten, verlangt dasselbe `-N<Ziffern>` wie in C8 und sendet höchstens Fenstermonate + 1 je Lauf (D559) |
 
 Nicht erlaubt: `REGEXAM`, `EXAMUNREG`, `EXAMDETAILS` (D24), `ACTION`
-(undurchsichtiger Blob), `COURSEPREP`, `SCHEDULER`, `MONTH`,
+(undurchsichtiger Blob), `COURSEPREP`, `SCHEDULER` und `MONTH` außer C8/C9 (Tages-, Arbeitswochen- und andere
+Wochenansichten, das Formular `weekform` der Wochenseite), `SCHEDULERPRINT`,
 `EXTERNALPAGES`, `LOGOUT` und jeder andere `PRGNAME`.
 
 ### 2.5 Uni-Web (`www.uni-paderborn.de`)
@@ -293,6 +296,7 @@ Datensätze ohne Inhalt gelten als technisch, auch wenn sie einer Gruppe gehöre
 | P11 alle sieben Funktionen | keine Events, kein Schreiben; `core_course_check_updates` nur mit `filter=["configuration"]` (§3.4) | erlaubt |
 | A1–A4, C1, C2 PAUL-Login | Sitzung (`idsrv*`, `cnsc`); Einzelheiten unbelegt | erlaubt (AGENTS.md: Login) |
 | C4, C5, C7 PAUL-Export | [V] temporäre Exportdatei auf dem Server | erlaubt (Exportformular) |
+| C8, C9 PAUL-Stundenplan (Wochen-, Monatsansicht; Nachtrag 2026-11-16, D559) | Ansehen wie im Browser, Grundlast nach A1; keine sichtbar gespeicherte Ansichtswahl (Menülink vor und nach dem Besuch gleich, `docs/nebenwirkungen.md` N-61, N-62); ein etwa gemerkter Ansichtsstand wäre ein technischer Merker nach D46 [V] | erlaubt |
 | W1, W2, Y1–Y3 | anonym, ohne Cookies; `yt-dlp` markiert nur mit Option und Konto als gesehen | erlaubt (D32 für Y) |
 
 ### 3.2 Präferenzen

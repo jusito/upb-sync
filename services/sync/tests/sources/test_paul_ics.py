@@ -34,3 +34,20 @@ def test_not_supported_transition_properties_rejected(property,phase):
         read(text.replace('END:'+phase,property+'\r\nEND:'+phase).encode('utf-16-le'))
     assert exc.value.error.value=='ics_timezone'
     assert len(read(F.read_bytes()))==12
+
+
+# Plan paul-timetable-fallback D558: what makes an export unusable (and so triggers the month view)
+@pytest.mark.parametrize('cut',['one_byte','empty','before_end_calendar','inside_event'])
+def test_unusable_exports(cut):
+    text=F.read_bytes().decode('utf-16-le')
+    payload={'one_byte':b'B','empty':b'','before_end_calendar':text[:text.rindex('END:VCALENDAR')].encode('utf-16-le'),
+             'inside_event':text[:text.rindex('DTEND')].encode('utf-16-le')}[cut]
+    with pytest.raises(PaulIcsError) as e:read(payload)
+    assert e.value.error.value=='ics_invalid'
+
+
+@pytest.mark.parametrize('uid',['999000000000001​','a\u0007b'])
+def test_uid_with_control_or_format_character_invalid(uid):
+    text=F.read_bytes().decode('utf-16-le').replace('UID:999000000000001',f'UID:{uid}',1)
+    with pytest.raises(PaulIcsError) as e:read(text.encode('utf-16-le'))
+    assert e.value.error.value=='ics_invalid'

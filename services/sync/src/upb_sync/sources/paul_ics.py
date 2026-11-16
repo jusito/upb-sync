@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import re
+import unicodedata
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.events.ics import IcsInvalid, read as base_reader
 
@@ -13,7 +14,7 @@ class PaulIcsError(IcsInvalid):
 
 @dataclass(frozen=True)
 class SessionRaw:
-    uid: str
+    uid: str | None  # None: from the month view (plan paul-timetable-fallback)
     title: str
     begin: datetime
     finish: datetime
@@ -58,7 +59,7 @@ def read(payload):
             if k.name=='VTIMEZONE':continue
             if k.name!='VEVENT' or k.components:raise ValueError('event')
             uid=k.one('UID').val
-            if not uid.strip() or ':' in uid or uid in uids:raise ValueError('UID')
+            if not uid.strip() or ':' in uid or uid in uids or any(unicodedata.category(c).startswith('C') for c in uid):raise ValueError('UID')
             uids.add(uid);begin=_time(k.one('DTSTART'));finish=_time(k.one('DTEND'))
             if finish<begin:raise ValueError('time order')
             title=k.one('SUMMARY').text;location=k.one('LOCATION',required=False)
