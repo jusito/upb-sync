@@ -145,3 +145,23 @@ def b1(transform):
 ])
 def test_module_details_unknown(name,transform):
     unknown(b1(transform))
+
+
+def test_fixtures_equal_the_generators_and_parse():
+    """Fixtures with provenance (herkunft.json) are the generator output; parsed with a session filled in."""
+    from helpers.paul_mock import F
+    rows_=[module_row('M.079.4067','Real World Crypto Engineering','6,0','{{THIRD1}}','Ab-'*20+'1'),
+           module_row('M.052.4050',B1[0],'10,0','{{THIRD2}}','Cd-'*20+'2'),
+           module_row('A.079.2910','Bachelor-Abschlussarbeit','15,0','{{THIRD3}}','Ef-'*20+'3')]
+    listing=(F/'mymodules.html').read_text();assert listing==modules_page(rows_)  # third element as placeholder (pre-commit)
+    for n in (1,2,3):listing=listing.replace('{{THIRD%d}}'%n,'4'+'0'*13+str(n))
+    r=module_list(listing.replace('{{SESSIONNO}}',SESSION),SESSION,'WS2026-27').rows
+    assert [x.number for x in r]==['M.079.4067','M.052.4050','A.079.2910']
+    page=(F/'moduledetails.html').read_text()
+    assert page==module_details_page('M.052.4050',B1[0],'10,0',2,1,list(B1[4]),
+        [('K.052.40501','B1.I - Einführung in die Psychologie+Tutorium :: NF-PSY INF-BA','Ja','2,0',[('L.052.12010','Einführung in die Psychologie','WS 2026/27')]),
+         ('K.052.40503','B1.II - Entwicklungspsychologie :: NF-PSY INF-BA','Nein','2,0',[]),
+         ('K.052.40504','B1.II - Einführung in die Kognitionspsychologie :: NF-PSY INF-BA','Nein','2,0',[('L.052.12012','Einführung in die Kognitionspsychologie','SS 2026')]),
+         ('K.052.40505','B1.III - Empirische Methoden :: NF-PSY INF-BA','Ja','4,0',[])])
+    d=module_details(page.replace('{{SESSIONNO}}',SESSION),r[1])
+    assert d.duration==2 and [e.courses for e in d.elements]==[('L.052.12010',),(),('L.052.12012',),()]

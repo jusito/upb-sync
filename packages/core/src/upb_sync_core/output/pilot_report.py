@@ -38,7 +38,7 @@ _PATTERN = {
         (r'rules', 'rules'),
         (r'rules:'+_SEM, 'rules'),
         *(([(r'paul:exams:'+_SEM, 'exams'),
-             (r'paul:sessions:([0-9]{4})-(0[1-9]|1[0-2])', 'sessions')]) if q=='paul' else
+             (r'paul:sessions:([0-9]{4})-(0[1-9]|1[0-2])', 'sessions'), (r'paul:modules', 'modules')]) if q=='paul' else
           [(r'uni-web:table', 'table'), (r'uni-web:deadlines', 'deadlines')]),
     ) for q in ('paul', 'uni-web')},
 }
@@ -225,7 +225,7 @@ def evaluate(path: Path | None, *, source: str, course: int | None = None, run: 
     types = {b['type'] for b in report['areas']}
     expected = {'panda': {'course_list', 'course', 'grades', 'announcements', 'events_ics',
                           'events_month_view', 'events_html', 'encoding'},
-                'paul': {'exams', 'sessions', 'rules'},
+                'paul': {'exams', 'sessions', 'rules', 'modules'},
                 'uni-web': {'table', 'deadlines', 'rules'}}[source]
     if finish is not None:
         report['exit_code'] = finish['value']

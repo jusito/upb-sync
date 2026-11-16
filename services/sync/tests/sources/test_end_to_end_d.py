@@ -53,12 +53,12 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source):
     from urllib.parse import urlsplit,parse_qs
     if source=='uni-web':assert [urlsplit(a.path).path for a in testserver.requests]==['/zv/3-3/studienorganisation/termine/','/studium/paul-info/fristen-und-termine']
     else:
-        assert len(testserver.requests)==22  # 7 login + 2 lists + C4 + 6*(C5,C7).
+        assert len(testserver.requests)==25  # 7 login + 2 lists + C4 + 6*(C5,C7) + C10 + 2*C11 (plan paul-modules).
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
     logs=[json.loads(z) for p in (root / 'logs').glob("*.log") for z in p.read_text().splitlines()]
     request_rules=[z['rule'] for z in logs if 'status' in z]
-    assert request_rules==(['W1','W2'] if source=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6)
+    assert request_rules==(['W1','W2'] if source=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6+['C10','C11','C11'])
     assert not any(z.get('error') in ('policy_forbidden','policy_no_rule','internal_error') for z in logs)
 
 

@@ -53,5 +53,15 @@
   "quelle": "redigierte Wochenansicht samples/live-2026-11-16/paul/scheduler_week.html und HAR paul_fresh_login_2026-11-10_pseudo Antworten #78, #90 (week.htm): nur Menülink, Links „Monat“, „Woche“, Vor-Link und das Formular weekform; Werte durch Platzhalter ersetzt (paul-timetable-fallback)",
   "synthetisch": false,
   "datum": "2026-11-16"
+ },
+ "mymodules.html": {
+  "quelle": "Struktur der redigierten Modulübersicht samples/live-2026-11-16/paul-modules/mymodules.html (mymodules.htm: Formular semesterchange mit select#semester, Tabelle nb list mit Kopf Nr., Name, Modulverantwortliche, Credits, Zeilen tbdata mit rw-mod-*-Zellen und MODULEDETAILS-Link); minimiert, Kopf, Menü und Stile entfernt; Modulnummern, Namen und Credits wie beobachtet, Person, Sitzung (Platzhalter), drittes Element als Platzhalter, -A-Wert erfunden; byte-gleich mit helpers.paul_mock.modules_page (paul-modules)",
+  "synthetisch": true,
+  "datum": "2026-11-16"
+ },
+ "moduledetails.html": {
+  "quelle": "Struktur der redigierten Moduldetails samples/live-2026-11-16/paul-modules/moduledetails_1.html (moduledetails.htm: Kopfblock mit Kontext, Dauer, Anzahl Wahlkurse, Credits; Tabelle Kurse mit Kurselementen tbsubhead und LV-Zeilen tbdata), Struktur der Informatik-Seite moduledetails_rwce.html gegengeprüft; minimiert, Anmeldefristen gekürzt, Leistungen ersetzt; Personen und Links erfunden bzw. Platzhalter; byte-gleich mit helpers.paul_mock.module_details_page (paul-modules)",
+  "synthetisch": true,
+  "datum": "2026-11-16"
  }
 }

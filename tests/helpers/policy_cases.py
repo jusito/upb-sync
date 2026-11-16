@@ -321,6 +321,10 @@ C8_URL = paul("SCHEDULER", "000440", "-A", "-A", "-N1", f"-N{PERSON}", "-N0")
 C9_ENTRY = paul("MONTH", "000440", "-A01.11.2026", "-A", f"-N{PERSON}")
 C9_NEXT = paul("MONTH", "000440", "-A01.11.2026", "-AN", f"-N{PERSON}")
 C9_PREV = paul("MONTH", "000440", "-A01.11.2026", "-AP", f"-N{PERSON}")
+C10_URL = paul("MYMODULES", "000458", "")  # plan paul-modules: menu link form `-N<session>,-N000458,`
+C11_THIRD = "418263590027315"
+C11_BLOB = "AbC-9" * 85 + "x2-"  # 428 characters of [A-Za-z0-9-] as observed (L-MOD1)
+C11_URL = paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", f"-A{C11_BLOB}")
 
 
 def _p2_form(**extra):
@@ -726,6 +730,34 @@ CASES: list[Case] = [
                         ("ohne Person", paul("MONTH", "000440", "-A01.11.2026", "-AN")),
                         ("Zusatzelement", paul("MONTH", "000440", "-A01.11.2026", "-AN", f"-N{PERSON}", "-N0")))],
     no("PAUL SCHEDULERPRINT verboten", None, F.POLICY_FORBIDDEN, "GET", paul("SCHEDULERPRINT", "000440", "-A16.11.2026", "-A", "-N1")),
+    # C10, C11 (plan paul-modules D564): module overview without semester choice; details only via links of this run
+    ok("C10 Modulübersicht", "C10", "GET", C10_URL),
+    *[no(f"C10 andere Form {name}", "C10", F.PARAMETER_VALUE, "GET", url)
+      for name, url in (("Semesterwahl", paul("MYMODULES", "000458", "-N9101")), ("Alle", paul("MYMODULES", "000458", "-N999")),
+                        ("ohne Komma", paul("MYMODULES", "000458")))],
+    no("C10 fremde Sitzung", "C10", F.PAUL_SESSION, "GET", paul("MYMODULES", "000458", "", session=FOREIGN_SESSION)),
+    no("C10 als POST", "C10", F.POLICY_METHOD, "POST", C, form={"APPNAME": "CampusNet", "PRGNAME": "MYMODULES", "ARGUMENTS": "sessionno,menuno,semester",
+                                                                "sessionno": SESSION, "menuno": "000458", "semester": "9101"}),
+    ok("C11 Modul-Link aus C10", "C11", "GET", C11_URL, preparation=lambda k: k.remember_link(C11_URL, Origin(rule="C10"))),
+    no("C11 ohne Link", "C11", F.ORIGIN_MISSING, "GET", C11_URL),
+    no("C11 Link aus C11 (Schließen-Weg)", "C11", F.ORIGIN_MISSING, "GET", C11_URL, preparation=lambda k: k.remember_link(C11_URL, Origin(rule="C11"))),
+    *[no(f"C11 andere Form {name}", "C11", F.PARAMETER_VALUE, "GET", url, preparation=lambda k, url=url: k.remember_link(url, Origin(rule="C10")))
+      for name, url in (("Blob 15 Zeichen", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", "-A" + C11_BLOB[:15])),
+                        ("Blob 2049 Zeichen", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", "-A" + ("a" * 2049))),
+                        ("Blob mit Unterstrich", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", "-A" + C11_BLOB[:-1] + "_")),
+                        ("drittes Element 14 Ziffern", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD[:14]}", f"-A{C11_BLOB}")),
+                        ("Zusatzelement", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", f"-A{C11_BLOB}", "-N0")),
+                        ("anderes Menü", paul("MODULEDETAILS", "000534", f"-N{C11_THIRD}", f"-A{C11_BLOB}")))],
+    ok("C11 Blob 2048 Zeichen", "C11", "GET", paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", "-A" + "a" * 2048),
+       preparation=lambda k: k.remember_link(paul("MODULEDETAILS", "000458", f"-N{C11_THIRD}", "-A" + "a" * 2048), Origin(rule="C10"))),
+    no("C11 als POST", "C11", F.POLICY_METHOD, "POST", C, form={"APPNAME": "CampusNet", "PRGNAME": "MODULEDETAILS", "ARGUMENTS": C11_URL.split("ARGUMENTS=")[1]},
+       preparation=lambda k: k.remember_link(C11_URL, Origin(rule="C10"))),
+    # the exception for the long `-A` element holds only for C11 (review PM-R2): same element elsewhere stays rejected
+    no("C3 mit C11-Blob", "C3", F.PARAMETER_VALUE, "GET", paul("EXAMREGISTRATION", "000534", f"-A{C11_BLOB}"),
+       preparation=lambda k: k.remember_link(paul("EXAMREGISTRATION", "000534", f"-A{C11_BLOB}"), Origin(rule="C10"))),
+    no("C9 mit C11-Blob", "C9", F.PARAMETER_VALUE, "GET", paul("MONTH", "000440", f"-A{C11_BLOB}"),
+       preparation=lambda k: k.remember_link(paul("MONTH", "000440", f"-A{C11_BLOB}"), Origin(rule="C8"))),
+    no("PAUL COURSEDETAILS aus C11 gesperrt", "C6", F.BLOCKED_O6, "GET", paul("COURSEDETAILS", "000458", "-N0", "-N4711", "-N4712", "-N0", "-N0")),
     # D520 (paul-session): navigation headers of the browser on PAUL hosts; Referer only as one of the two origins
     ok("C2 mit Browser-Headern", "C2", "GET", paul("STARTPAGE_DISPATCH", "000434"), headers=PAUL_BROWSER),
     ok("C1 mit Referer paul-dsf", "C1", "GET", f"{LOGINCHECK}&code=c0de&scope=openid%20DSF&session_state=s1",

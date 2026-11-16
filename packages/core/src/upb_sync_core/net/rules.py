@@ -92,6 +92,10 @@ PAUL_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N[0-9]{6}(,[^,\x00-\x1f]{0,40}
 PAUL_C8_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N000440,-A,-A,-N1,-N[0-9]{4,15},-N0")
 PAUL_C9_ARGUMENTS = EventType(
     pattern=r"-N[0-9]{15},-N000440,-A(?:01\.[0-9]{2}\.[0-9]{4},-A|[0-9]{2}\.[0-9]{2}\.[0-9]{4},-A[NP]),-N[0-9]{4,15}")
+# C10, C11 (request-policy.md §2.4, plan paul-modules D564): module overview without semester choice; module details
+# with the opaque `-A` blob — the only exception to the 40 characters per element of PAUL_ARGUMENTS (review PM-R2)
+PAUL_C10_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N000458,")
+PAUL_C11_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N000458,-N[0-9]{15},-A[A-Za-z0-9-]{16,2048}")
 
 
 @dataclass(frozen=True)
@@ -496,6 +500,12 @@ RULES: tuple[Rule, ...] = (
     Rule("C9", (HOST_PAUL,), "GET", _PAUL_PATH, "request-policy.md §2.4 C9 (D559)",
           query=schema(APPNAME=Fixed("CampusNet"), PRGNAME=Fixed("MONTH"), ARGUMENTS=PAUL_C9_ARGUMENTS),
           prgname=frozenset({"MONTH"}), conditions=(FromOrigin(frozenset({"C8", "C9"})), PaulSession(menu="000440"))),
+    Rule("C10", (HOST_PAUL,), "GET", _PAUL_PATH, "request-policy.md §2.4 C10 (D564)",
+          query=schema(APPNAME=Fixed("CampusNet"), PRGNAME=Fixed("MYMODULES"), ARGUMENTS=PAUL_C10_ARGUMENTS),
+          prgname=frozenset({"MYMODULES"}), conditions=(PaulSession(menu="000458"), AtMostOnce())),
+    Rule("C11", (HOST_PAUL,), "GET", _PAUL_PATH, "request-policy.md §2.4 C11 (D564)",
+          query=schema(APPNAME=Fixed("CampusNet"), PRGNAME=Fixed("MODULEDETAILS"), ARGUMENTS=PAUL_C11_ARGUMENTS),
+          prgname=frozenset({"MODULEDETAILS"}), conditions=(FromOrigin(frozenset({"C10"})), PaulSession(menu="000458"))),
     # Uni-Web, request-policy.md §2.5
     Rule("W1", (HOST_UNIWEB,), "GET", "/zv/3-3/studienorganisation/termine/", "request-policy.md §2.5 W1"),
     Rule("W2", (HOST_UNIWEB,), "GET", "/studium/paul-info/fristen-und-termine", "request-policy.md §2.5 W2"),

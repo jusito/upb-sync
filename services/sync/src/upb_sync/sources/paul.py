@@ -1,13 +1,16 @@
 """PAUL fetch, pure preparation and separately released writing via C."""
 import re
-from dataclasses import dataclass,field,replace
+from dataclasses import dataclass,field,fields,replace
+from pathlib import PurePosixPath
 from datetime import UTC,date,datetime
 from upb_sync_core.storage import state as state_module
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.run import Area,AreaStatus
 from upb_sync_core.net.context import Origin
 from upb_sync.sources.paul_login import log_in,PaulLoginError,DLL
-from upb_sync.sources.paul_pages import exams,semester_choice,export_form,export_link,page,PaulPageError,scheduler_menu_link,month_entry_link,month_view
+from upb_sync.sources.paul_pages import exams,semester_choice,export_form,export_link,page,PaulPageError,scheduler_menu_link,month_entry_link,month_view,module_list,module_details
+from upb_sync.sources.paul_modules import Course,lecture_weeks,overview
+from upb_sync_core.storage.storage import SecretInOutput
 from upb_sync.sources.paul_ics import read as read_ics,PaulIcsError
 from upb_sync.sources.uni_web import (SourcesPlan,_file,_plan,_plan_rules,_boundaries,_fallback_boundary,_time,_iso,_write,NET_ERROR)
 from upb_sync_core.events import ids
@@ -23,6 +26,14 @@ class PaulRaw:
     months: dict
     error: dict = field(default_factory=dict)
     warnings: tuple = ()
+    modules: object = None  # plan paul-modules: ModulesRaw, or the ErrorCode of a failed reading; None = not read
+
+
+@dataclass(frozen=True)
+class ModulesRaw:
+    """Module overview (C10) and details (C11) of the current semester (plan paul-modules D564)."""
+    semester: str
+    modules: tuple
 
 
 @dataclass(frozen=True)
@@ -31,7 +42,11 @@ class MonthSessions:
     sessions: tuple
 
 
-PaulPlan=SourcesPlan
+@dataclass(frozen=True)
+class PaulPlan(SourcesPlan):
+    modules: tuple = ()  # (path, bytes or None) of general/modules.md (D566)
+
+MAX_MODULES=60  # at most this many C11 per run (D564)
 
 
 def _request(client,prg,session,menu,semester=None):
@@ -103,7 +118,32 @@ def read_paul(environment,state,*,now):
     for month in destination_months:  # D562: which path delivered each month, value-free
         payload=months.get(month);path='ics' if isinstance(payload,bytes) else 'month_view' if isinstance(payload,MonthSessions) else 'none'
         environment.log.event(source='paul',step='paul_sessions',ids=[month[0]*100+month[1]],comparison=path,error=reasons.get(month))
-    return PaulRaw(listings,months,error,tuple(warnings))
+    return PaulRaw(listings,months,error,tuple(warnings),_read_modules(environment,session,current))
+
+
+def _read_modules(environment,session,current):
+    """D564: C10 once (default view, current semester), then C11 for every row via its unchanged link; all or nothing.
+    Link, third element and `-A` blob of every row are registered as secrets before the first C11 (review PM-R2)."""
+    client=environment.client;modules=[]
+    try:
+        text=_html(_request(client,'MYMODULES',session,'000458'))
+        if text is None:raise PaulPageError(ErrorCode.PAUL_MODULES_UNKNOWN)
+        rows=module_list(text,session,current).rows
+        for row in rows:
+            for secret in (row.url,row.third,row.blob):environment.register.remember(secret)
+            environment.context.remember_link(row.url,Origin(rule='C10'))
+        if len(rows)>MAX_MODULES:raise PaulPageError(ErrorCode.PAUL_MODULES_UNKNOWN)
+        for row in rows:
+            text=_html(client.send('GET',row.url))
+            if text is None:raise PaulPageError(ErrorCode.PAUL_MODULES_UNKNOWN)
+            modules.append(module_details(text,row))
+    except NET_ERROR:error=ErrorCode.NET_ERROR
+    except PaulPageError as exc:error=exc.error
+    else:
+        environment.log.event(source='paul',step='paul_modules',count=len(modules))
+        return ModulesRaw(current,tuple(modules))
+    environment.log.event(level='warning',source='paul',step='paul_modules',error=error,count=len(modules))
+    return error
 
 
 def _read_month_view(environment,session,export_text,fallback,window,months,error):
@@ -208,11 +248,30 @@ def prepare_paul(environment,unparsed,*,now):
     if covered:
         full.add(Subsource.RULES);fetches['rules']=(Subsource.RULES,{'fetched':_iso(now)},tuple(covered))
     for b in rb:bq[b.name]=Subsource.RULES
-    return _plan('paul',files,full,areas,fetches,metrics,warnings,bq)
+    modules=()
+    if isinstance(unparsed.modules,ModulesRaw):
+        sem=unparsed.modules.semester;key='general-'+sem
+        general=files[key] if key in files else _file(environment,sem)[1]
+        free=next((t.time for t in general.inventory.events if t.id==ids.uni_web(sem,'lecture-free-christmas')),None)
+        weeks=lecture_weeks(lectures.get(sem),None if free is None else (free.start,free.finish))
+        courses=[Course(PurePosixPath(c['path']).name,c['shortname']) for c in state.manifest['courses'].values() if c['semester']==sem]
+        text=overview(sem,courses,unparsed.modules.modules,weeks)
+        modules=((environment.storage.root/'data'/sem/'general'/'modules.md',None if text is None else text.encode()),)
+        areas.append(Area('paul:modules',AreaStatus.COMPLETE));metrics['paul_modules']=len(unparsed.modules.modules)
+    elif unparsed.modules is not None:
+        warnings.append(unparsed.modules);areas.append(Area('paul:modules',AreaStatus.INCOMPLETE,unparsed.modules))
+    plan=_plan('paul',files,full,areas,fetches,metrics,warnings,bq)
+    return PaulPlan(**{f.name:getattr(plan,f.name) for f in fields(plan)},modules=modules)
 
 
 def write_paul(environment,plan,state,*,complete,delete=frozenset(),executable=None):
-    return _write(environment,plan,state,complete=complete,delete=delete,executable=executable)
+    areas=_write(environment,plan,state,complete=complete,delete=delete,executable=executable)
+    try:
+        for path,payload in plan.modules:environment.storage.put(path,payload)  # D566: only on changed bytes
+    except (OSError,SecretInOutput):
+        environment.log.event(level='error',source='paul',error=ErrorCode.INTERNAL_ERROR,location='upb_sync.sources.paul:write_paul')
+        return [*areas,Area('paul:write',AreaStatus.INCOMPLETE,ErrorCode.INTERNAL_ERROR)]
+    return areas
 
 
 class PaulSource:

@@ -544,7 +544,7 @@ def _delete_semester(phase: _Phase, semester: str, area: _Area) -> bool:
         return False
     errors = len(phase.failures)
     ok = all(phase.drop_generated(f"{base}/general/{name}", []) for name in ("events.json", "events.md",
-                                                                           "timetable.json"))
+                                                                           "timetable.json", "modules.md"))
     ok = all([_drop_store(phase, f"{kind}-{semester}", []) for kind in ("general", "timetable")]) and ok
     for path in (f"{base}/general", base):
         if phase.exists(path):
