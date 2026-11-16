@@ -43,7 +43,8 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source):
     r,root,credentials=cli_run(tmp_path,testserver,source)
     assert r.returncode==0 and not r.stdout
     register=SecretRegister()
-    for v in (*credentials,paul_mock.session,paul_mock.token,paul_mock.returnurl,paul_mock.code,paul_mock.session_state,paul_mock.cookie,paul_mock.filetransfer):register.remember(v)
+    for v in (*credentials,paul_mock.session,paul_mock.token,paul_mock.returnurl,paul_mock.code,paul_mock.session_state,paul_mock.cookie,paul_mock.filetransfer,
+              *(x[k] for x in paul_mock.module_rows for k in ('blob','third'))):register.remember(v)
     assert not register.contains(r.stdout+r.stderr)
     for p in root.rglob('*'):
         assert not register.contains(str(p.relative_to(root)))
@@ -56,6 +57,8 @@ def test_cli_full_run_and_secret_channels(tmp_path,testserver,paul_mock,source):
         assert len(testserver.requests)==25  # 7 login + 2 lists + C4 + 6*(C5,C7) + C10 + 2*C11 (plan paul-modules).
         assert sum(a.method=='POST' and a.host==DSF for a in testserver.requests)==1
         assert sum(parse_qs(urlsplit(a.path).query).get('PRGNAME')==['EXAMREGISTRATION'] for a in testserver.requests)==2
+        # L-MOD3 round 2: a PAUL-only run (no PANDA course in the manifest) writes general/modules.md too
+        assert 'Keine PANDA-Kurse dieses Semesters im Bestand' in next((root/'data').glob('*/general/modules.md')).read_text()
     logs=[json.loads(z) for p in (root / 'logs').glob("*.log") for z in p.read_text().splitlines()]
     request_rules=[z['rule'] for z in logs if 'status' in z]
     assert request_rules==(['W1','W2'] if source=='uni-web' else ['A1','A2','A3','A4','C1','C2','C2','C3','C3','C4']+['C5','C7']*6+['C10','C11','C11'])

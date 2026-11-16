@@ -344,8 +344,9 @@ logs/  state/                               state/state.json mit Manifest
   Wochenwert „unbekannt“. Nur Module mit eindeutig zugeordnetem PANDA-Kurs des Semesters bilden die „Teilsumme der
   eindeutig zugeordneten Module“; Kurse ohne oder mit mehrdeutigem Modul und alle übrigen Module stehen einzeln unter
   „Nicht in der Teilsumme“. Die Datei erklärt die Schätzung selbst, hat keinen Zeitstempel und ändert sich nur mit
-  ihren Eingaben. Ist der Bereich `paul:modules` unvollständig, bleibt sie unverändert; hat das Semester keinen
-  PANDA-Kurs, entfällt sie. Andere Semester berührt der Lauf nicht; die Semesterlöschung (D288) entfernt sie mit
+  ihren Eingaben. Ist der Bereich `paul:modules` unvollständig, bleibt sie unverändert; sonst wird sie immer
+  geschrieben, auch ohne PANDA-Kurs des Semesters im Manifest (dann mit Hinweis und allen Modulen unter „Nicht in der
+  Teilsumme“). Ein voller Lauf liest PANDA vor PAUL und hat damit die Kurse desselben Laufs. Andere Semester berührt der Lauf nicht; die Semesterlöschung (D288) entfernt sie mit
   `general/`. Keine Maschinendatei, kein State-Abschnitt; Personen (Modulverantwortliche, Lehrende, Name der
   angemeldeten Person) werden nie gelesen.
 - **Keine Abgabeordner (Nachtrag 2026-11-05, D154; Vertragsänderung, ersetzt D33, D87, D145, D150):** Es gibt

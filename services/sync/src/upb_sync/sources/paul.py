@@ -44,7 +44,7 @@ class MonthSessions:
 
 @dataclass(frozen=True)
 class PaulPlan(SourcesPlan):
-    modules: tuple = ()  # (path, bytes or None) of general/modules.md (D566)
+    modules: tuple = ()  # (path, bytes) of general/modules.md (D566)
 
 MAX_MODULES=60  # at most this many C11 per run (D564)
 
@@ -256,7 +256,7 @@ def prepare_paul(environment,unparsed,*,now):
         weeks=lecture_weeks(lectures.get(sem),None if free is None else (free.start,free.finish))
         courses=[Course(PurePosixPath(c['path']).name,c['shortname']) for c in state.manifest['courses'].values() if c['semester']==sem]
         text=overview(sem,courses,unparsed.modules.modules,weeks)
-        modules=((environment.storage.root/'data'/sem/'general'/'modules.md',None if text is None else text.encode()),)
+        modules=((environment.storage.root/'data'/sem/'general'/'modules.md',text.encode()),)
         areas.append(Area('paul:modules',AreaStatus.COMPLETE));metrics['paul_modules']=len(unparsed.modules.modules)
     elif unparsed.modules is not None:
         warnings.append(unparsed.modules);areas.append(Area('paul:modules',AreaStatus.INCOMPLETE,unparsed.modules))

@@ -1,6 +1,6 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
-Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; L-MOD3 Runde 1 nicht bestanden, behoben; Runde 2 und Codereview ausstehend.**
+Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; L-MOD3 Runden 1 und 2 nicht bestanden, behoben; Runde 3 und Codereview ausstehend.**
 
 ## Auftrag
 
@@ -300,8 +300,8 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   nach Nummer), damit gleiche Eingaben gleiche Bytes ergeben.
 - Schreiben in der Schreibphase von PAUL über `storage.put` wie `events.md` (atomar, nur bei geänderten Bytes; Fehler
   → Bereich `paul:write` wie heute). Ist `paul:modules` unvollständig, wird keine `modules.md` angefasst. Bei
-  vollständiger Lesung: `modules.md` des aktuellen Semesters schreiben, wenn es PANDA-Kurse hat, sonst `put(None)`
-  (keine leeren Markdown-Dateien, D86). Andere Semester bleiben unberührt (eine frühere Datei bleibt als letzter
+  vollständiger Lesung: `modules.md` des aktuellen Semesters immer schreiben, auch ohne PANDA-Kurs des Semesters
+  (dann mit Hinweis und allen Modulen unter „Nicht in der Teilsumme“; L-MOD3 Runde 2, vorher `put(None)`). Andere Semester bleiben unberührt (eine frühere Datei bleibt als letzter
   Stand, bis die Semesterlöschung den Ordner entfernt).
 - `deletion.py`: `modules.md` kommt in die Liste der bekannten Dateien von `general/` (`deletion.py:546-547`), damit
   die Semesterlöschung den Ordner weiter entfernt. Kein State-Abschnitt, kein Manifest-Eintrag, kein Abruf-Eintrag in
@@ -392,7 +392,8 @@ Seiten im Repo.
    abgezogen. **„unbekannt“** (`h_woche` und Wochenzahl, `h_sem` bleibt, Bereich vollständig): Vorlesungszeit fehlt,
    `end < begin`, `P` deckt die Vorlesungszeit ganz ab (`W = 0`), Vorlesungszeit nur Samstag–Sonntag (`W = 0`).
 6. Ablage: `general/modules.md` des aktuellen Semesters mit Kursen; PANDA-Kurse des Folgesemesters ohne Datei; byte-gleich bei gleichen Eingaben (kein Neuschreiben, kein
-   Zeitstempel); unvollständig → unverändert; aktuelles Semester ohne Kurse → Datei entfällt, andere Semester
+   Zeitstempel); unvollständig → unverändert; aktuelles Semester ohne Kurse → Datei mit Hinweis und allen Modulen
+   (L-MOD3 Runde 2), Kurse ohne jeden Treffer → Datei mit allen Kursen „ohne Modul“; andere Semester
    unberührt; Semesterlöschung entfernt `general/` samt `modules.md` (kein `foreign_content`); `|` und Zeilenumbrüche
    in Modul- und Kursnamen werden in der Tabelle maskiert; Secret-Prüfung wie bei `events.md`. **PM-R3:** die Zahl
    steht nur als „Teilsumme der eindeutig zugeordneten Module“ (kein „Summe“ allein); Anzahlen und Listen der Kurse
@@ -448,6 +449,23 @@ Seiten im Repo.
     Neue Fixture `moduledetails_lmod3.html` (beide Formen, minimiert, Herkunft). Hinweis außerhalb des Pakets: der
     Kursordnername (`paths.course_name`) entfernt nur fünfstellige LV-Nummern am Anfang; ein PANDA-Kurs mit
     sechsstelliger Nummer behält sie im Ordnernamen (unverändert, nicht Teil dieses Pakets).
+  - **Runde 2** (Root, 2026-11-16, auf `6af0705`, `--source uni-web`, dann `--source paul`): C10 200, C11 200 × 16,
+    `paul_modules count=16`, Kennzahl 16, Bereich `modules` vollständig — aber **keine `modules.md`**. Ursache: so
+    entworfen (D566 alt): Ohne PANDA-Kurs des laufenden Semesters im Manifest gab `overview` `None` zurück, und
+    `storage.put(None)` legte keine Datei an bzw. entfernte eine. Ein PAUL-Lauf ohne PANDA-Daten (die Probe des Root)
+    fand keinen Kurs. Ein vollständiger Bereich ohne Datei ist verwirrend (Root). Änderung (Test zuerst): Ist
+    `paul:modules` vollständig, wird die Datei immer geschrieben; ohne PANDA-Kurs mit dem Hinweis „Keine PANDA-Kurse
+    dieses Semesters im Bestand (PANDA noch nicht gelesen oder in keinem Kurs dieses Semesters eingeschrieben)“ und
+    allen Modulen unter „Nicht in der Teilsumme“. Bedingungen jetzt: geschrieben genau dann, wenn C10 und alle C11
+    erkannt sind (Bereich vollständig) und der Schreibschritt gelingt; nur für das auf der C10-Seite gewählte, laufende
+    Semester; unverändert bei unvollständigem Bereich. (a) Ein geplanter voller Lauf liest die Quellen in der Folge
+    PANDA, PAUL, Uni-Web (`cli.py:39`); PAUL sieht das Manifest desselben Laufs und schreibt die Datei mit den
+    Zuordnungen. Grenze: Im allerersten Lauf ohne Uni-Web-Vorlauf fehlt die Vorlesungszeit, der Wochenwert steht dann
+    „unbekannt“ bis zum nächsten Lauf. (b) Gibt es PANDA-Kurse, aber keiner passt, wurde die Datei schon bisher
+    geschrieben (alle Kurse „ohne Modul“, alle Module unter „Nicht in der Teilsumme“); jetzt mit Test belegt. Tests:
+    `test_without_panda_courses_all_modules_are_listed`, `test_without_panda_courses_the_file_lists_all_modules`,
+    `test_unmatched_courses_write_the_file`; der CLI-Lauf `--source paul` in `test_end_to_end_d.py`
+    prüft die Datei und dass weder Blob noch drittes Element in einer Datei unter `data/`, `state/` oder `logs/` steht.
 
 ## Offene Punkte für das Review
 
@@ -541,4 +559,11 @@ Seiten im Repo.
   vorbestehenden `test_live_check.py`-Fälle wie oben). Ohne Befund: `rename_to_english.py check` (0, fünf neue
   englische Wörter), `check-contracts` (0), `generate_locations.py --check` (nach `--write` für `_cluster_cell`),
   `git diff --check main...HEAD`.
-- **Offen:** Live-Check L-MOD3 Runde 2 (Root), Codereview.
+- **L-MOD3 Runde 2** (Root, auf `6af0705`): Bereich vollständig, aber keine Datei (ohne PANDA-Kurs so entworfen);
+  geändert: Datei immer bei vollständigem Bereich (Abschnitt „Live-Checks“). Golden-Snapshot
+  `storage-readability.json` um `WS2026-27/general/modules.md` ergänzt (`GOLDEN_WRITE=1`; einzige Änderung).
+  Abnahme (alles im Vordergrund): `packages/core/tests` 3340 passed; `tests` + übrige Dienste 1330 passed;
+  `services/sync/tests/sources` 850 passed; übrige `services/sync/tests` 734 passed, 3 failed (dieselben drei
+  vorbestehenden `test_live_check.py`-Fälle). Ohne Befund: `rename_to_english.py check` (0, ein neues Wort),
+  `check-contracts` (0), `generate_locations.py --check`, `git diff --check main...HEAD`.
+- **Offen:** Live-Check L-MOD3 Runde 3 (Root), Codereview.

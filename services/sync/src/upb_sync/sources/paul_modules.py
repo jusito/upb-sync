@@ -44,9 +44,9 @@ def _table(head,rows):
 
 
 def overview(semester,courses,modules,weeks):
-    """Text of `general/modules.md` of `semester`, None without a PANDA course. Only modules with a uniquely assigned
-    course of the semester enter the partial sum (D565); everything left out is listed."""
-    if not courses:return None
+    """Text of `general/modules.md` of `semester`. Only modules with a uniquely assigned course of the semester enter
+    the partial sum (D565); everything left out is listed. Without PANDA courses (e.g. a PAUL-only run before the first
+    PANDA run) every module is listed as without course (L-MOD3 round 2)."""
     hours={m.number:m.credits*HOURS_PER_CREDIT/m.duration for m in modules}
     weekly=lambda n:_num(hours[n]/weeks) if weeks else 'unbekannt'
     label=lambda m:f'{m.number} {m.name}'
@@ -70,6 +70,9 @@ def overview(semester,courses,modules,weeks):
     left=[x for x in (_plural(len(unknown),'Kurs','Kurse')+' ohne Modul' if unknown else '',
                       _plural(len(ambiguous),'Kurs','Kurse')+' mit mehrdeutigem Modul' if ambiguous else '',
                       _plural(len(others),'Modul','Module')+' ohne eindeutig zugeordneten PANDA-Kurs in diesem Semester' if others else '') if x]
+    if not courses:
+        parts[-1]+=('\nKeine PANDA-Kurse dieses Semesters im Bestand (PANDA noch nicht gelesen oder in keinem Kurs dieses '
+                    'Semesters eingeschrieben); alle Module stehen unter „Nicht in der Teilsumme“.')
     if left:
         parts[-1]+=('\nNicht enthalten: '+', '.join(left)+' (Listen unten). Zusätzlicher Aufwand aus diesen Einträgen ist nicht '
                     'berücksichtigt; ob und in welcher Höhe er dieses Semester anfällt, ist unbekannt.')

@@ -87,9 +87,21 @@ def test_unknown_lecture_weeks_keep_hours_per_semester():
     assert '**Teilsumme der eindeutig zugeordneten Module: 150,0 h im Semester** (1 Modul); h je Vorlesungswoche unbekannt' in t
 
 
-def test_no_course_no_file_and_no_partial_sum_without_assignment():
-    assert text([])is None
+def test_without_panda_courses_all_modules_are_listed():
+    """L-MOD3 round 2: the file exists whenever the module reading is complete; without PANDA courses of the semester
+    every module is listed as without course and a note says why."""
+    t=text([])
+    assert 'Keine PANDA-Kurse dieses Semesters im Bestand' in t
+    assert '**Teilsumme der eindeutig zugeordneten Module: 0,0 h je Vorlesungswoche** (0,0 h im Semester, 0 Module).' in t
+    assert 'Nicht enthalten: 3 Module ohne eindeutig zugeordneten PANDA-Kurs in diesem Semester' in t
+    for m in ('| A.079.2910 Bachelor-Abschlussarbeit |','| M.052.4050 B1 - Kognitionspsychologie |','| M.079.4067 Real World Crypto Engineering |'):
+        assert m in t
+    assert '## Kurse\n' not in t and '### Kurse ohne Modul' not in t
+
+
+def test_no_partial_sum_without_assignment():
     t=text([Course('Vorkurs','Vorkurs')])
+    assert 'Keine PANDA-Kurse' not in t
     assert '**Teilsumme der eindeutig zugeordneten Module: 0,0 h je Vorlesungswoche** (0,0 h im Semester, 0 Module).' in t
     assert '## Kurse\n' not in t and '## Module in der Teilsumme' not in t
 

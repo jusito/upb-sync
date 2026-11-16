@@ -126,10 +126,20 @@ def test_network_error_is_incomplete(d_environment,paul_mock,testserver,monkeypa
     assert area(b).status=='incomplete' and area(b).error==ErrorCode.NET_ERROR and path.read_text()=='alt\n'
 
 
-def test_no_course_of_the_semester_removes_the_file(d_environment,paul_mock,testserver):
+def test_without_panda_courses_the_file_lists_all_modules(d_environment,paul_mock,testserver):
+    """L-MOD3 round 2: a PAUL-only run (no PANDA course of the semester in the manifest) writes the file too."""
     u=d_environment;setup(u,());path=keep(u)
     other=u.storage.root/'data/SS2027/general/modules.md';other.parent.mkdir(parents=True,exist_ok=True);other.write_text('alt\n')
-    r,b=full(u);assert area(b).status=='complete' and not path.exists() and other.read_text()=='alt\n'
+    r,b=full(u);t=path.read_text()
+    assert area(b).status=='complete' and 'Keine PANDA-Kurse dieses Semesters im Bestand' in t and other.read_text()=='alt\n'
+    assert '| M.079.4067 Real World Crypto Engineering |' in t and '| A.079.2910 Bachelor-Abschlussarbeit |' in t
+
+
+def test_unmatched_courses_write_the_file(d_environment,paul_mock,testserver):
+    u=d_environment;setup(u,(('Vorkurs','Vorkurs Mathe'),('Fremd','L.999.00001.WS2627')));r,b=full(u)
+    t=(u.storage.root/FILE).read_text()
+    assert '| Vorkurs | – | keine LV-Nummer im Kurznamen |' in t and '| Fremd | L.999.00001 | LV-Nummer in keinem eigenen Modul |' in t
+    assert 'Nicht enthalten: 2 Kurse ohne Modul, 2 Module ohne eindeutig zugeordneten PANDA-Kurs' in t
 
 
 def test_isolated_blob_and_third_are_secrets(d_environment,paul_mock,testserver):
