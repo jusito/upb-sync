@@ -7,7 +7,7 @@ from decimal import Decimal,ROUND_HALF_UP
 from upb_sync_core.output.views import _cell
 
 HOURS_PER_CREDIT=Decimal(30)  # Allgemeine Bestimmungen EIM (AM.Uni.PB 31.24, 24.05.2024) § 6 Abs. 2; only in code
-_LV=re.compile(r'(?<![A-Za-z0-9])L\.[0-9]{3}\.[0-9]{5}(?![0-9])')
+_LV=re.compile(r'(?<![A-Za-z0-9])L\.[0-9]{3}\.[0-9]{5,6}(?![0-9])')  # six digits: project groups (L-MOD3)
 
 
 @dataclass(frozen=True)

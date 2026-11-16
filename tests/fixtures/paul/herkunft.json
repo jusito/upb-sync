@@ -63,5 +63,10 @@
   "quelle": "Struktur der redigierten Moduldetails samples/live-2026-11-16/paul-modules/moduledetails_1.html (moduledetails.htm: Kopfblock mit Kontext, Dauer, Anzahl Wahlkurse, Credits; Tabelle Kurse mit Kurselementen tbsubhead und LV-Zeilen tbdata), Struktur der Informatik-Seite moduledetails_rwce.html gegengeprüft; minimiert, Anmeldefristen gekürzt, Leistungen ersetzt; Personen und Links erfunden bzw. Platzhalter; byte-gleich mit helpers.paul_mock.module_details_page (paul-modules)",
   "synthetisch": true,
   "datum": "2026-11-16"
+ },
+ "moduledetails_lmod3.html": {
+  "quelle": "Live-Check L-MOD3 Runde 1 (Root, 2026-11-16): Formen der redigierten Seiten samples/live-2026-11-16/paul-modules/fail_10_M.079.4201.html (sechsstellige LV-Nummern L.079.07040x) und fail_13_M.105.9611.html, fail_15_M.105.9621.html (letzte Zelle der LV-Zeile mit Link „Verbundene Veranstaltungen“ auf COURSEOFFERINGCLUSTER); auf einer Seite zusammengefasst und minimiert, Titel gekürzt, Personen und Links erfunden bzw. Platzhalter; byte-gleich mit helpers.paul_mock.module_details_page (paul-modules)",
+  "synthetisch": true,
+  "datum": "2026-11-16"
  }
 }

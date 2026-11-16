@@ -414,6 +414,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.paul_pages:<module>',
     'upb_sync.sources.paul_pages:__init__',
     'upb_sync.sources.paul_pages:_clean',
+    'upb_sync.sources.paul_pages:_cluster_cell',
     'upb_sync.sources.paul_pages:_course_table',
     'upb_sync.sources.paul_pages:_credits',
     'upb_sync.sources.paul_pages:_day',

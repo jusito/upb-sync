@@ -1,6 +1,6 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
-Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; Live-Check L-MOD3 und Codereview ausstehend.**
+Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; L-MOD3 Runde 1 nicht bestanden, behoben; Runde 2 und Codereview ausstehend.**
 
 ## Auftrag
 
@@ -191,7 +191,8 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
   `span.breadcrumb-study` und die `span[title]` des Brotkrumenpfads ohne das letzte Element (die Modulzeile).
   Tabelle „Kurse“ optional; wenn vorhanden: Kopf genau wie oben; Zeilen nur `tr.tbsubhead` (Kurselement: `K.` +
   Nummer, Name, „Ja“/„Nein“, Credits `[0-9]{1,3},[0-9]` oder leer) und darunter `tr.tbdata` (LV: Linktext
-  `L\.[0-9]{3}\.[0-9]{5}`, Titel, Semester nach `semester_head` oder leer). Eine LV-Zeile vor dem ersten Kurselement,
+  `L\.[0-9]{3}\.[0-9]{5,6}` (sechsstellig: L-MOD3), Titel, Semester nach `semester_head` oder leer; letzte Zelle leer oder
+  genau der Link „Verbundene Veranstaltungen“ auf `COURSEOFFERINGCLUSTER`, L-MOD3). Eine LV-Zeile vor dem ersten Kurselement,
   eine unbekannte Zeilenklasse oder Zellzahl → unbekannt.
 
 ### Zuordnung und Rechnung (D565)
@@ -200,7 +201,7 @@ Nur für das **aktuelle Semester** `S` (das auf der C10-Seite ausgewählte). PAN
 keine Übersicht; ein Folgepaket kann das ergänzen, falls nötig (die Moduldetails selbst hängen nicht vom Semester ab,
 aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
 
-- **Kurse:** jeder Manifest-Kurs mit `semester == S`. LV-Nummern = alle Treffer `L\.[0-9]{3}\.[0-9]{5}` im Kurznamen.
+- **Kurse:** jeder Manifest-Kurs mit `semester == S`. LV-Nummern = alle Treffer `L\.[0-9]{3}\.[0-9]{5,6}` im Kurznamen.
   Module des Kurses = alle Module, deren Kurs-Tabelle eine dieser LV-Nummern nennt (das Semester der LV-Zeile zählt
   nicht, weil offen ist, ob es Angebot oder Belegung ist).
   - kein Treffer (keine LV-Nummer oder kein Modul nennt sie) → Modul „unbekannt“;
@@ -423,6 +424,30 @@ Seiten im Repo.
   Zeilen, Bereich vollständig; `general/modules.md` nennt für jeden PANDA-Kurs des WS 2026/27 das Modul wie im Browser,
   Credits und Dauer gleich der Detailseite; Länge der beobachteten `-A`-Blobs unter der Obergrenze (nur Maximum
   wertfrei notiert).
+  - **Runde 1** (Root, 2026-11-16, auf `2c71399`, `--source uni-web`, dann `--source paul`): **nicht bestanden.** C10
+    200, C11 200 × 11, dann `paul_modules_unknown` (`step=paul_modules`, `count=10`), Bereich `modules` unvollständig,
+    keine `modules.md`; nach dem ersten Fehler kein weiteres C11 (alles oder nichts wie geplant). Der Root ließ die
+    Parser über alle 16 Live-Detailseiten laufen: 13 gelesen, 3 abgelehnt; redigierte Kopien
+    `samples/live-2026-11-16/paul-modules/fail_10_M.079.4201.html`, `fail_13_M.105.9611.html`,
+    `fail_15_M.105.9621.html`.
+    Ursachen (Befund des Subagenten an den Kopien):
+    - M.079.4201 Project Group (20 CP, 31 LV-Zeilen): LV-Nummern mit **sechs** Ziffern nach dem zweiten Punkt
+      (`L.079.070402` …; 30 von 41 LV-Nummern im Material), abgelehnt von `L\.[0-9]{3}\.[0-9]{5}`.
+    - M.105.9611 Analysis für Informatiker, M.105.9621 Stochastik für Informatiker: die letzte Zelle jeder LV-Zeile
+      (je 2) trägt den Link „Verbundene Veranstaltungen“ (`class="img img_arrowRight pageElementRight"`, `PRGNAME=
+      COURSEOFFERINGCLUSTER`); die Prüfung verlangte eine leere Zelle. Außerdem steht in der Semesterzelle des
+      Kurselements „1“ (wurde schon nicht gelesen) und der Brotkrumenpfad endet mit einer anderen Modulnummer
+      (`M.105.9710 | …`; wird nicht mit der Zeile verglichen).
+    Bewertung: beides legitime Darstellungen derselben Seite, keine Auslassung und kein Überlauf. Änderung (Test
+    zuerst): LV-Nummer `L\.[0-9]{3}\.[0-9]{5,6}` in Parser und Zuordnung (sieben oder vier Ziffern bleiben
+    unbekannt bzw. kein Treffer); letzte Zelle leer oder genau ein Link ohne Kindelemente mit Text „Verbundene
+    Veranstaltungen“ und `PRGNAME=COURSEOFFERINGCLUSTER`, sonst nichts (anderes Ziel, anderer Text, Zusatztext, zwei
+    Links, der Link in einer anderen Zelle → unbekannt). Der Link wird nie aufgerufen; keine Regel erlaubt
+    `COURSEOFFERINGCLUSTER` (Standard Ablehnen), die Policy bleibt unverändert. Alle übrigen Prüfungen unverändert
+    streng. Gegenprobe: alle 7 im Repo-Umfeld vorhandenen Live-Seiten (3 abgelehnte, 4 frühere) werden gelesen.
+    Neue Fixture `moduledetails_lmod3.html` (beide Formen, minimiert, Herkunft). Hinweis außerhalb des Pakets: der
+    Kursordnername (`paths.course_name`) entfernt nur fünfstellige LV-Nummern am Anfang; ein PANDA-Kurs mit
+    sechsstelliger Nummer behält sie im Ordnernamen (unverändert, nicht Teil dieses Pakets).
 
 ## Offene Punkte für das Review
 
@@ -508,4 +533,12 @@ Seiten im Repo.
     `git diff --check main...HEAD`.
   - Docker-Abnahme: keine (keine Änderung an Image, Compose oder Abhängigkeiten).
 - **Nutzerentscheidungen:** D563 (entschieden 2026-11-16). D564–D567 provisorisch (Root-Annahmen).
-- **Offen:** Live-Check L-MOD3 (Root), Codereview.
+- **L-MOD3 Runde 1** (Root, auf `2c71399`): nicht bestanden, Ursachen und Änderung im Abschnitt „Live-Checks“; neue
+  Tests in `test_paul_modules_pages.py` (sechsstellige LV-Nummern, Link „Verbundene Veranstaltungen“, 7 strenge
+  Gegenfälle, Fixture) und `test_paul_modules_overview.py` (sechsstellige LV-Nummer im Kurznamen).
+  Abnahme nach der Änderung (alles im Vordergrund): `packages/core/tests` 3340 passed; `tests` + übrige Dienste 1330
+  passed; `services/sync/tests/sources` 848 passed; übrige `services/sync/tests` 734 passed, 3 failed (dieselben drei
+  vorbestehenden `test_live_check.py`-Fälle wie oben). Ohne Befund: `rename_to_english.py check` (0, fünf neue
+  englische Wörter), `check-contracts` (0), `generate_locations.py --check` (nach `--write` für `_cluster_cell`),
+  `git diff --check main...HEAD`.
+- **Offen:** Live-Check L-MOD3 Runde 2 (Root), Codereview.

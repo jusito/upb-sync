@@ -210,8 +210,10 @@ def module_details_page(number,name,credits,duration,electives,context,elements,
         h.append('<table class="tb rw-table rw-all">\n<caption>Kurse</caption>\n<tr class="tbsubhead rw-hide">\n<td><!--Logo column--></td>\n<td>Nummer</td>\n<td>Name</td>\n<td>Pflicht</td>\n<td>Semester</td>\n<td>Credits</td>\n<td>&nbsp;</td>\n</tr>\n')
         for k,kname,mandatory,kcredits,courses in elements:
             h.append(f'<tr class="tbsubhead">\n<td class="rw rw-detail-logo"><!--Logo column--></td>\n<td class="rw rw-detail-courseno">{k}</td>\n<td class="rw rw-detail-name">{html.escape(kname)}</td>\n<td class="rw rw-detail-mandatory"> {mandatory} </td>\n<td class="rw rw-detail-semester"></td>\n<td class="rw rw-detail-credits"> {kcredits}</td>\n<td>&nbsp;</td>\n</tr>\n')
-            for lv,title,sem in courses:
-                h.append(f'<tr class="tbdata">\n<td class="tbdata"><!--logo column-->\n</td>\n<td><a name="eventLink" class="link" href="{C}">{lv}</a></td>\n<td><a name="eventLink" class="link" href="{C}">{html.escape(title)}</a></td>\n<td>&nbsp;</td>\n<td><a name="eventLink" class="link" href="{C}">{sem}</a></td>\n<td>&nbsp;</td>\n<td>\n</td>\n</tr>\n')
+            for lv,title,sem,*cluster in courses:
+                # L-MOD3: some rows carry the link "Verbundene Veranstaltungen" (COURSEOFFERINGCLUSTER) in the last cell
+                last='\n<a href="'+D+f'COURSEOFFERINGCLUSTER&amp;ARGUMENTS=-N{session},-N000458,-N4713" class="img img_arrowRight pageElementRight" >Verbundene Veranstaltungen</a>\n' if cluster else ''
+                h.append(f'<tr class="tbdata">\n<td class="tbdata"><!--logo column-->\n</td>\n<td><a name="eventLink" class="link" href="{C}">{lv}</a></td>\n<td><a name="eventLink" class="link" href="{C}">{html.escape(title)}</a></td>\n<td>&nbsp;</td>\n<td><a name="eventLink" class="link" href="{C}">{sem}</a></td>\n<td>&nbsp;</td>\n<td>{last}\n</td>\n</tr>\n')
         h.append('</table>\n')
     h.append('<!-- Kurse END -->\n<table class="tb rw-table rw-all" summary="Leistungen">\n<caption>Leistungen</caption>\n<tbody>\n<tr>\n<td class="tbborderleft rw rw-detail-reqachieve">Klausur</td>\n</tr>\n</tbody>\n</table>\n</div>\n</form>\n</body></html>\n')
     return ''.join(h)

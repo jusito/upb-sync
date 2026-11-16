@@ -323,7 +323,7 @@ def month_view(text,session,person,expected):
 _MODULE=re.compile(r'[A-Z]\.[0-9]{3}\.[0-9]{4}')
 _CREDITS=re.compile(r'[0-9]{1,3},[0-9]')
 _ELEMENT=re.compile(r'K\.[0-9]{3}\.[0-9]{5}')
-_LV=re.compile(r'L\.[0-9]{3}\.[0-9]{5}')
+_LV=re.compile(r'L\.[0-9]{3}\.[0-9]{5,6}')  # six digits: project groups (L-MOD3)
 
 
 @dataclass(frozen=True)
@@ -439,6 +439,18 @@ def _labels(td):
     return found
 
 
+def _cluster_cell(td):
+    """Last cell of a course row: empty, or exactly the link "Verbundene Veranstaltungen" to COURSEOFFERINGCLUSTER
+    (L-MOD3; never requested, no rule allows it)."""
+    links=_module_children(td)
+    if not links:
+        if _text(td):raise _modules_unknown()
+        return
+    if len(links)!=1 or links[0].name!='a' or links[0].find(True) is not None or _text(links[0])!='Verbundene Veranstaltungen':raise _modules_unknown()
+    q=parse_qs(urlsplit(urljoin(_DLL,links[0].get('href',''))).query)
+    if q.get('PRGNAME')!=['COURSEOFFERINGCLUSTER']:raise _modules_unknown()
+
+
 def _course_table(soup):
     tables=[t for t in soup.find_all('table') if t.find('caption',recursive=False) and _text(t.find('caption',recursive=False))=='Kurse']
     if not tables:return (),0
@@ -466,7 +478,8 @@ def _course_table(soup):
             lv=_text(links[0][0]);sem=_text(links[2][0])
             if not _LV.fullmatch(lv):raise _modules_unknown()
             if sem:semester_head(sem)
-            if any(_text(td) for td in (tds[0],tds[3],tds[5],tds[6])) or any(_module_children(td) for td in (tds[0],tds[3],tds[5],tds[6])):raise _modules_unknown()
+            if any(_text(td) for td in (tds[0],tds[3],tds[5])) or any(_module_children(td) for td in (tds[0],tds[3],tds[5])):raise _modules_unknown()
+            _cluster_cell(tds[6])
             elements[-1][3].append(lv);lvs+=1
         else:raise _modules_unknown()
     return tuple(CourseElement(n,t,m,tuple(c)) for n,t,m,c in elements),lvs

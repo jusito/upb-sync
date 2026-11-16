@@ -2,7 +2,7 @@
 from decimal import Decimal
 import pytest
 from upb_sync_core.output.errors import ErrorCode
-from upb_sync.sources.paul_pages import module_list,module_details,PaulPageError
+from upb_sync.sources.paul_pages import module_list,module_details,PaulPageError,ModuleRow
 from helpers.paul_mock import modules_page,module_details_page,module_row,blob,third
 
 SESSION='382915640017263'
@@ -165,3 +165,61 @@ def test_fixtures_equal_the_generators_and_parse():
          ('K.052.40505','B1.III - Empirische Methoden :: NF-PSY INF-BA','Ja','4,0',[])])
     d=module_details(page.replace('{{SESSIONNO}}',SESSION),r[1])
     assert d.duration==2 and [e.courses for e in d.elements]==[('L.052.12010',),(),('L.052.12012',),()]
+
+
+# Live check L-MOD3 round 1 (root, 2026-11-16): 3 of 16 live detail pages were rejected although legitimate.
+PG=ModuleRow('M.079.4201','Project Group',Decimal('20.0'),'u',third(),blob())
+ANALYSIS=ModuleRow('M.105.9611','Analysis für Informatiker',Decimal('8.0'),'u',third(),blob())
+
+
+def test_project_group_with_six_digit_course_numbers():
+    """M.079.4201: course numbers L.079.070402 (six digits after the second dot)."""
+    page=module_details_page('M.079.4201','Project Group','20,0',1,0,['Project Group'],
+        [('K.079.42011','Project Group','Ja','0,0',[('L.079.070402','Project Group: A','SS 2026'),('L.079.070404','Project Group: B','SS 2026')])],
+        session=SESSION,study='Computer Science Master v1')
+    d=module_details(page,PG);assert d.elements[0].courses==('L.079.070402','L.079.070404') and d.credits==Decimal('20.0')
+
+
+def test_linked_courses_link_in_the_last_cell():
+    """M.105.9611/M.105.9621: the last cell of a course row carries the link "Verbundene Veranstaltungen"
+    (COURSEOFFERINGCLUSTER, never requested); element semester cell "1"."""
+    page=module_details_page('M.105.9611','Analysis für Informatiker','8,0',1,0,['Hauptfach','1. Studienabschnitt','Mathematik (ohne NF Mathematik)'],
+        [('K.105.97100','Analysis für Informatiker','Ja','0,0',[('L.105.96200','Analysis für Informatik','SS 2026',True)]),
+         ('K.105.97101','Analysis für Informatiker (Übung)','Nein','0,0',[('L.105.96201','Analysis für Informatik (Übung)','SS 2026',True)])],session=SESSION)
+    page=page.replace('<td class="rw rw-detail-semester"></td>','<td class="rw rw-detail-semester">1</td>')
+    d=module_details(page,ANALYSIS)
+    assert [e.courses for e in d.elements]==[('L.105.96200',),('L.105.96201',)]
+    assert d.context==('Informatik Bachelor v4','Hauptfach','1. Studienabschnitt','Mathematik (ohne NF Mathematik)')
+
+
+def analysis(transform):
+    page=module_details_page('M.105.9611','Analysis für Informatiker','8,0',1,0,['Hauptfach'],
+        [('K.105.97100','Analysis für Informatiker','Ja','0,0',[('L.105.96200','Analysis für Informatik','SS 2026',True)])],session=SESSION)
+    return lambda:module_details(transform(page),ANALYSIS)
+
+
+@pytest.mark.parametrize('name,transform',[
+    ('LV-Nummer sieben Ziffern',lambda p:p.replace('>L.105.96200<','>L.105.9620000<')),
+    ('LV-Nummer vier Ziffern',lambda p:p.replace('>L.105.96200<','>L.105.9620<')),
+    ('anderes Ziel in der letzten Zelle',lambda p:p.replace('PRGNAME=COURSEOFFERINGCLUSTER','PRGNAME=REGISTRATION')),
+    ('anderer Text in der letzten Zelle',lambda p:p.replace('>Verbundene Veranstaltungen<','>Anmelden<')),
+    ('Text neben dem Link',lambda p:p.replace('Verbundene Veranstaltungen</a>\n','Verbundene Veranstaltungen</a>\nmehr\n')),
+    ('zwei Links',lambda p:p.replace('Verbundene Veranstaltungen</a>\n','Verbundene Veranstaltungen</a>\n<a href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=COURSEOFFERINGCLUSTER&amp;ARGUMENTS=-N1">Verbundene Veranstaltungen</a>\n')),
+    ('Link in der vierten Zelle',lambda p:p.replace('<td>&nbsp;</td>\n<td><a name="eventLink"','<td><a href="/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=COURSEOFFERINGCLUSTER&amp;ARGUMENTS=-N1">Verbundene Veranstaltungen</a></td>\n<td><a name="eventLink"',1)),
+])
+def test_last_cell_and_course_numbers_stay_strict(name,transform):
+    unknown(analysis(transform))
+
+
+LMOD3=('M.105.9611','Analysis für Informatiker','8,0',1,0,['Hauptfach','1. Studienabschnitt','Mathematik (ohne NF Mathematik)'],
+       [('K.105.97100','Analysis für Informatiker','Ja','0,0',[('L.105.96200','Analysis für Informatik','SS 2026',True)]),
+        ('K.105.97101','Analysis für Informatiker (Übung)','Nein','0,0',[('L.105.96201','Analysis für Informatik (Übung)','SS 2026',True),
+                                                                          ('L.079.070402','Project Group: A','SS 2026')])])
+
+
+def test_lmod3_fixture_equals_the_generator_and_parses():
+    """Fixture moduledetails_lmod3.html (herkunft.json): both live shapes of L-MOD3 round 1 on one minimised page."""
+    from helpers.paul_mock import F
+    page=(F/'moduledetails_lmod3.html').read_text();assert page==module_details_page(*LMOD3)
+    d=module_details(page.replace('{{SESSIONNO}}',SESSION),ANALYSIS)
+    assert [e.courses for e in d.elements]==[('L.105.96200',),('L.105.96201','L.079.070402')]

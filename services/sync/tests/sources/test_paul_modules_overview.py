@@ -98,3 +98,10 @@ def test_cells_masked_and_output_deterministic():
     odd=module('M.079.4999','A | B\nC','6.0',1,['L.079.09999'])
     a=text([Course('Z | Kurs','L.079.09999'),Course('A','Vorkurs')],(odd,RWCE));b=text([Course('A','Vorkurs'),Course('Z | Kurs','L.079.09999')],(RWCE,odd))
     assert a==b and 'Z \\| Kurs' in a and 'A \\| B C' in a
+
+
+def test_six_digit_course_number_in_the_short_name():
+    """L-MOD3: project groups have course numbers with six digits after the second dot."""
+    pg=module('M.079.4201','Project Group','20.0',1,['L.079.070402'])
+    t=text([Course('PG A','L.079.070402.SS26'),Course('Zu lang','L.079.0704021')],(pg,))
+    assert '| PG A | L.079.070402 | M.079.4201 Project Group |' in t and '| Zu lang | – | keine LV-Nummer im Kurznamen |' in t
