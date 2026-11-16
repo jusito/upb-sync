@@ -7,7 +7,7 @@ from upb_sync_core.output.errors import ErrorCode
 from upb_sync_core.run import Area,AreaStatus
 from upb_sync_core.net.context import Origin
 from upb_sync.sources.paul_login import log_in,PaulLoginError,DLL
-from upb_sync.sources.paul_pages import exams,semester_choice,export_form,export_link,page,PaulPageError
+from upb_sync.sources.paul_pages import exams,semester_choice,export_form,export_link,page,PaulPageError,scheduler_menu_link,month_entry_link,month_view
 from upb_sync.sources.paul_ics import read as read_ics,PaulIcsError
 from upb_sync.sources.uni_web import (SourcesPlan,_file,_plan,_plan_rules,_boundaries,_fallback_boundary,_time,_iso,_write,NET_ERROR)
 from upb_sync_core.events import ids
@@ -23,6 +23,12 @@ class PaulRaw:
     months: dict
     error: dict = field(default_factory=dict)
     warnings: tuple = ()
+
+
+@dataclass(frozen=True)
+class MonthSessions:
+    """Sessions of one month read from the month view (plan paul-timetable-fallback D559)."""
+    sessions: tuple
 
 
 PaulPlan=SourcesPlan
@@ -50,7 +56,7 @@ def read_paul(environment,state,*,now):
     session=log_in(environment);client=environment.client
     boundaries=_boundaries(state);current=semester_of(now.astimezone(BERLIN).date(),boundaries)
     boundary=next((g for g in boundaries if g.name==current),_fallback_boundary(current))
-    listings={};months={};error={};warnings=[]
+    listings={};months={};error={};warnings=[];export_text=None
     try:
         text=_html(_request(client,'EXAMREGISTRATION',session,'000534'))
         if text is None:raise PaulPageError(ErrorCode.PAUL_PAGE_UNKNOWN)
@@ -71,8 +77,9 @@ def read_paul(environment,state,*,now):
     try:
         text=_html(_request(client,'SCHEDULER_EXPORT',session,'000441'))
         if text is None:raise PaulPageError(ErrorCode.PAUL_PAGE_UNKNOWN)
-        form=export_form(text);warnings.extend(form.warnings)
+        form=export_form(text);warnings.extend(form.warnings);export_text=text
     except (*NET_ERROR,PaulPageError):form=None
+    fallback=[]
     for month in destination_months:
         key='paul:sessions:%04d-%02d'%month
         if form is None or month not in form.months:
@@ -86,10 +93,67 @@ def read_paul(environment,state,*,now):
             link=export_link(text);environment.register.remember(link);environment.context.remember_link(link,Origin(rule='C5'))
             with client.send('GET',link) as reply:
                 if reply.status!=200 or reply.head.get('content-type','').split(';')[0].strip().lower()!='text/calendar':raise PaulPageError(ErrorCode.PAUL_PAGE_UNKNOWN)
-                months[month]=reply.content(max_bytes=2*1024*1024)
+                payload=reply.content(max_bytes=2*1024*1024)
+            read_ics(payload)  # D558: only a completely readable export counts as usable
+            months[month]=payload
         except NET_ERROR:months[month]=None
-        except PaulPageError as exc:months[month]=None;error[key]=exc.error
+        except (PaulPageError,PaulIcsError) as exc:months[month]=None;error[key]=exc.error;fallback.append(month)
+    reasons={m:error['paul:sessions:%04d-%02d'%m] for m in fallback}
+    if fallback:_read_month_view(environment,session,export_text,fallback,destination_months,months,error)
+    for month in destination_months:  # D562: which path delivered each month, value-free
+        payload=months.get(month);path='ics' if isinstance(payload,bytes) else 'month_view' if isinstance(payload,MonthSessions) else 'none'
+        environment.log.event(source='paul',step='paul_sessions',ids=[month[0]*100+month[1]],comparison=path,error=reasons.get(month))
     return PaulRaw(listings,months,error,tuple(warnings))
+
+
+def _read_month_view(environment,session,export_text,fallback,window,months,error):
+    """D559: C8 = menu link of the C4 page, C9 = "Monat" link of the C8 page, then only the next/previous links of the
+    month pages, each taken unchanged; at most one C8 and len(window) + 1 C9 per run. An unknown page ends the chain:
+    the months still open stay incomplete (no coverage, no deletion candidates)."""
+    client=environment.client;pending=set(fallback);sent=0
+    def follow(url,rule):
+        environment.register.remember(url);environment.context.remember_link(url,Origin(rule=rule))
+    try:
+        url,person=scheduler_menu_link(export_text,session)
+        environment.register.remember(person);follow(url,'C4')
+        text=_html(client.send('GET',url))
+        if text is None:raise PaulPageError(ErrorCode.PAUL_MONTH_VIEW_UNKNOWN)
+        url,expected=month_entry_link(text,session,person);follow(url,'C8')
+        while pending:
+            if sent>len(window):raise PaulPageError(ErrorCode.PAUL_MONTH_VIEW_UNKNOWN)
+            text=_html(client.send('GET',url));sent+=1
+            if text is None:raise PaulPageError(ErrorCode.PAUL_MONTH_VIEW_UNKNOWN)
+            view=month_view(text,session,person,expected)
+            if expected in pending:
+                months[expected]=MonthSessions(view.sessions);error.pop('paul:sessions:%04d-%02d'%expected,None);pending.discard(expected)
+            if not pending:break
+            step=view.prev if min(pending)<expected else view.next
+            if step is None:raise PaulPageError(ErrorCode.PAUL_MONTH_VIEW_UNKNOWN)
+            url,expected=step;follow(url,'C9')
+    except NET_ERROR:pass  # the open months keep the error of their ICS export
+    except PaulPageError as exc:
+        for month in pending:error['paul:sessions:%04d-%02d'%month]=exc.error
+        environment.log.event(level='warning',source='paul',step='paul_month_view',error=exc.error,count=len(pending))
+
+
+def session_events(sessions,now):
+    """D560: the same events from the ICS export and the month view. Key = local start minute and title hash; grouped
+    by the key without suffix; different titles in one group are a collision, equal titles are siblings `~2`, `~3` …
+    sorted by exact start, end and location (none first)."""
+    groups={}
+    for s in sessions:
+        title=ids.session_title(s.title)
+        try:base=ids.paul_session_base(s.begin,title)
+        except ValueError:raise PaulIcsError(ErrorCode.ICS_INVALID) from None
+        groups.setdefault(base,[]).append((s,title))
+    events=[]
+    for members in groups.values():
+        if len({t for _,t in members})>1:raise PaulIcsError(ErrorCode.PAUL_SESSION_ID_COLLISION)
+        members.sort(key=lambda x:(x[0].begin,x[0].finish,x[0].location is not None,x[0].location or ''))
+        for n,(s,title) in enumerate(members,1):
+            id=ids.paul_session_key(s.begin,title,None if n==1 else n)
+            events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,title,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,location=s.location))
+    return events
 
 
 def _courses(manifest,sem,lv):
@@ -127,11 +191,7 @@ def prepare_paul(environment,unparsed,*,now):
         d=files[key];bname='paul:sessions:%04d-%02d'%month
         try:
             if payload is None:raise PaulIcsError(unparsed.error.get(bname,ErrorCode.ICS_INVALID))
-            sessions=read_ics(payload);events=[]
-            for s in sessions:
-                try:id=ids.paul_session(s.uid)
-                except ValueError:raise PaulIcsError(ErrorCode.ICS_INVALID) from None
-                events.append(Event(id,Source.PAUL,frozenset({Subsource.PAUL_ICS}),EventType.COURSE_EVENT,s.title,_time(s.begin,s.finish,s.begin.isoformat()+'–'+s.finish.isoformat()),True,Attribution.OPEN,now,location=s.location))
+            events=session_events(payload.sessions if isinstance(payload,MonthSessions) else read_ics(payload),now)
             present={t.id:t for t in d.new}
             if any(t.id in present and present[t.id]!=t for t in events):raise PaulIcsError(ErrorCode.ICS_INVALID)
             present.update({t.id:t for t in events});intervals=(*d.coverage.get(Subsource.PAUL_ICS,()),*month_intervals([month]))

@@ -98,6 +98,8 @@ class ErrorCode(StrEnum):
     PAUL_DATE_UNKNOWN = "paul_date_unknown"
     PAUL_EXAMS_UNKNOWN = "paul_exams_unknown"
     PAUL_EXAM_ID_COLLISION = "paul_exam_id_collision"
+    PAUL_MONTH_VIEW_UNKNOWN = "paul_month_view_unknown"
+    PAUL_SESSION_ID_COLLISION = "paul_session_id_collision"
     ICS_TIMEZONE = "ics_timezone"
     UNIWEB_TABLE_UNKNOWN = "uniweb_table_unknown"
     DEADLINES_PAGE_UNKNOWN = "deadlines_page_unknown"

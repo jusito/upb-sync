@@ -1933,6 +1933,8 @@ words = [
     "reviews", "selector", "textarea", "numbered", "online", "stamps", "external", "sheet", "submitted",
     "adds", "dedent", "enough", "excl", "initial", "injected", "injector", "isalnum", "leftover", "memoryview", "raced",
     "racing", "rerun", "scandir", "symlinks", "textwrap", "torn", "within", "requested", "misattributed",
+    "cancellation", "containers", "div", "evs", "flow", "grid", "monthdayscalendar", "normalisation", "person", "prev",
+    "rindex", "rooms", "siblings", "titled",
     "alnum", "bmp", "cached", "continued", "decodes", "decoding", "dense", "differential", "digits", "edges", "fast",
     "fromhex", "fuzz", "getrandbits", "grown", "learned", "lengths", "margin", "memo", "mid", "negative", "noise",
     "overlapping", "randbytes", "replacement", "roll", "seeds", "shorter", "spaced", "subsequences", "surrogate",

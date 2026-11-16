@@ -1,7 +1,7 @@
 # Plan paul-timetable-fallback — PAUL-Sitzungen aus der Monatsansicht, wenn der ICS-Export eines Monats unbrauchbar ist
 
 Paket `paul-timetable-fallback`, Branch `feat/paul-timetable-fallback`, Basis `c2ae911` (Tag
-`pkg/paul-timetable-fallback/start`). Status: **Plan freigegeben nach Review-Runde 2 (R5/R6 eingearbeitet); Umsetzung läuft.**
+`pkg/paul-timetable-fallback/start`). Status: **Umgesetzt; Live-Check des Root und Codereview ausstehend.**
 
 ## Auftrag
 
@@ -339,4 +339,45 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
 
 ## Abschluss
 
-(folgt nach Umsetzung)
+- **Auftrag:** Nutzer 2026-11-16 (Zitat oben, D557); Root-Auftrag und Nachtrag (Monatsansicht) 2026-11-16; GO des Root
+  nach Plan-Review-Runde 2 (2026-11-16). Umgesetzt ab Plan-Commit `48aebf9` (Stand nach Runde 2).
+- **Basis:** `c2ae911` (Tag `pkg/paul-timetable-fallback/start`).
+- **Plan-Reviews:** Runde 1 auf `3bde003` nicht freigabefähig (TTF-R1–R4), Runde 2 auf `754bdde` freigabefähig (TTF-R5,
+  TTF-R6 vor der Umsetzung im Plan geklärt). Codereview ausstehend; der Root macht vorher einen Live-Check (L-TT1).
+- **Umsetzung (Test zuerst, je Schritt rot, dann grün):**
+  - `events/ids.py`: `session_title`, `paul_session_base`, `paul_session_key`; `check` prüft die reservierte Form
+    `[0-9]{8}T…` streng, Alt-IDs bleiben lesbar; `paul_session` lehnt die reservierte Form ab.
+  - `output/errors.py`: `paul_month_view_unknown`, `paul_session_id_collision`.
+  - `net/rules.py`: C8 (`SCHEDULER`, Herkunft C4) und C9 (`MONTH`, Herkunft C8/C9) mit genauen `ARGUMENTS`-Formen,
+    erst Herkunft, dann Sitzung geprüft; `SCHEDULERPRINT` verboten.
+  - `paul_pages.py`: `scheduler_menu_link`, `month_entry_link`, `month_view` mit struktureller Eins-zu-eins-Prüfung.
+  - `paul_ics.py`: UID mit Steuer- oder Formatzeichen → `ics_invalid` (bisher über die ID-Bildung); `SessionRaw.uid`
+    darf `None` sein (Monatsansicht).
+  - `paul.py`: Lesen des ICS direkt nach C7; Rückfallkette `_read_month_view`; `MonthSessions`; `session_events`
+    (Schlüssel, Gruppen, Geschwister, Kollision) für beide Wege; Logzeilen `paul_sessions` und `paul_month_view`.
+  - Verträge: request-policy §2.4 C8/C9, „Nicht erlaubt“, §3.1, Status; nebenwirkungen N-61, N-62; spec §3, §4.1,
+    §4.2, Fehlerkatalog (133), Nachtrag Log, O4 entfallen, O30 mit L-TT1/L-TT2, Status; decisions D557–D562.
+  - Fixtures: `month.html` (synthetisch, Struktur der redigierten Live-Seite, byte-gleich mit
+    `helpers.paul_mock.month_page`), `week.html`, Menülink in `export.html`; Herkunft in `herkunft.json`. Mock: Routen
+    `SCHEDULER`, `MONTH`, Personennummer.
+  - Tests: `test_ids.py` (+3 Gruppen), `test_paul_ics.py` (unbrauchbare Exporte, UID), `test_paul_month_view.py`
+    (Parser, Einstiegslinks, 16 Strukturfälle, Fixture = Helfer), `test_paul_fallback.py` (Ablauf, Grenzen, Gleichwertigkeit,
+    Wechsel, Geschwister, Sekunden, Kollision, Lecktest), `test_paul_timetable_flow.py` (Wechsel, Absage, Zurückstellung
+    mit Kalendermarke, Bestätigung, Tombstones, sofortige Löschung), Policy-Fälle C8/C9.
+  - Repo-Pflege: `english_contracts.toml` (zwei neue Codes), `english_words.toml` (neue Wörter), `locations.py`
+    neu erzeugt.
+- **Abnahme** (worktree-eigene `.venv` nach `uv sync --all-packages --offline`, alles im Vordergrund):
+  - `packages/core/tests`: 3299 passed (2 Warnungen `MarkupResemblesLocatorWarning` wie zuvor).
+  - `tests` + `calendar-sync` + `encode-videos` + `util`: 1327 passed, 3 failed (`test_english_contracts` 1,
+    `test_locations` 2: neue Codes und Orte noch nicht eingetragen); nach `english_contracts.toml` und
+    `generate_locations.py --write` beide Dateien erneut: 16 passed.
+  - `services/sync/tests/sources`: 745 passed.
+  - übrige `services/sync/tests`: 733 passed, 3 failed in `test_live_check.py`
+    (`test_new_log_must_prove_exactly_own_run[eigen-0]`, `test_present_old_log_no_confirmation_of_new_run`,
+    `test_new_service_log_file_changes_the_f_report_not`, jeweils `report_incomplete`); dieselben 3 scheitern auf `main`
+    `c2ae911` mit dessen `.venv` ebenso (vorbestehend, nicht Teil dieses Pakets; Ursache nicht untersucht).
+  - Ohne Befund: `rename_to_english.py check` (0), `check-contracts` (0), `generate_locations.py --check`,
+    `git diff --check main...HEAD` und für den Arbeitsstand.
+  - Docker-Abnahme: keine (keine Änderung an Image, Compose oder Abhängigkeiten).
+- **Nutzerentscheidungen:** D557 (entschieden 2026-11-16). D558–D562 provisorisch (Root-Annahmen).
+- **Offen:** Live-Check L-TT1/L-TT2 (O30) durch den Root, Codereview; L-TT2-Ergebnis mit Datum hier eintragen.

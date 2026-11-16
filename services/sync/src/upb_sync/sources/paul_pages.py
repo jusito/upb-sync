@@ -1,11 +1,12 @@
 """PAUL HTML as raw records; action links are never taken over."""
 import re
 from dataclasses import dataclass
-from datetime import date,datetime
-from urllib.parse import urljoin,urlsplit
-from bs4 import BeautifulSoup,Comment
+from datetime import date,datetime,timedelta
+from urllib.parse import urljoin,urlsplit,parse_qs
+from bs4 import BeautifulSoup,Comment,NavigableString,Tag
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync.sources.uni_web_pages import normalize,semester_head
+from upb_sync.sources.paul_ics import SessionRaw
 
 
 class PaulPageError(ValueError):
@@ -152,3 +153,132 @@ def semester_choice(text):
         return tuple(semester)
     except (ValueError,TypeError,AttributeError):
         raise PaulPageError(ErrorCode.PAUL_EXAMS_UNKNOWN) from None
+
+
+# Plan paul-timetable-fallback (D559): month view as fallback for an unusable ICS export. Entry over the menu link of
+# the C4 page (C8, week view) and its "Monat" link; afterwards only the next/previous links of the month pages (C9).
+# Every link is taken unchanged; anything not recognised is `paul_month_view_unknown`.
+
+_DLL='https://paul.uni-paderborn.de/scripts/mgrqispi.dll'
+_GERMAN_MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
+_ENTRY=re.compile(r'([0-9]{2}):([0-9]{2}) - ([0-9]{2}):([0-9]{2}) / (.*?) / (.+)',re.S)
+
+
+@dataclass(frozen=True)
+class MonthView:
+    sessions: tuple
+    next: tuple | None  # (URL, (year, month)) of the next month
+    prev: tuple | None
+
+
+def _view_unknown():
+    return PaulPageError(ErrorCode.PAUL_MONTH_VIEW_UNKNOWN)
+
+
+def _links(soup,prgname,pattern):
+    """Distinct absolute PAUL links with exactly APPNAME=CampusNet, the PRGNAME and ARGUMENTS fully matching `pattern`."""
+    found={}
+    for a in soup.find_all('a',href=True):
+        url=urljoin(_DLL,a['href']);u=urlsplit(url)
+        if (u.scheme,u.netloc,u.path,u.fragment)!=('https','paul.uni-paderborn.de','/scripts/mgrqispi.dll',''):continue
+        q=parse_qs(u.query,keep_blank_values=True)
+        if set(q)!={'APPNAME','PRGNAME','ARGUMENTS'} or any(len(v)!=1 for v in q.values()):continue
+        if q['APPNAME']!=['CampusNet'] or q['PRGNAME']!=[prgname]:continue
+        m=re.fullmatch(pattern,q['ARGUMENTS'][0])
+        if m:found[url]=m
+    return found
+
+
+def _one(found):
+    if len(found)!=1:raise _view_unknown()
+    return next(iter(found.items()))
+
+
+def _template(text,template):
+    try:return page(text,template)[0]
+    except PaulPageError:raise _view_unknown() from None
+
+
+def scheduler_menu_link(text,session):
+    """C4 page: the menu link "Stundenplan" (current week, full week) and the person number in it."""
+    soup=_template(text,'scheduler_export.htm')
+    url,m=_one(_links(soup,'SCHEDULER',rf'-N{re.escape(session)},-N000440,-A,-A,-N1,-N([0-9]{{4,15}}),-N0'))
+    return url,m[1]
+
+
+def month_entry_link(text,session,person):
+    """C8 page (week view): the link "Monat" with the first of a month."""
+    soup=_template(text,'week.htm')
+    url,m=_one(_links(soup,'MONTH',rf'-N{re.escape(session)},-N000440,-A01\.([0-9]{{2}})\.([0-9]{{4}}),-A,-N{re.escape(person)}'))
+    month=(int(m[2]),int(m[1]))
+    if not 1<=month[1]<=12:raise _view_unknown()
+    return url,month
+
+
+def _skip(soup,session,person,direction,month):
+    found=_links(soup,'MONTH',rf'-N{re.escape(session)},-N000440,-A[0-9]{{2}}\.[0-9]{{2}}\.[0-9]{{4}},-A{direction},-N{re.escape(person)}')
+    if len(found)!=1:return None
+    y,m=month;m+=1 if direction=='N' else -1
+    return next(iter(found)),((y+1,1) if m==13 else (y-1,12) if m==0 else (y,m))
+
+
+def _clean(node):
+    """Child elements of `node`; any other non-blank text (comments aside) makes the page unknown."""
+    elements=[]
+    for c in node.children:
+        if isinstance(c,Comment):continue
+        if isinstance(c,NavigableString):
+            if c.strip():raise _view_unknown()
+            continue
+        if isinstance(c,Tag):elements.append(c)
+    return elements
+
+
+def _day(div,n,year,month):
+    children=_clean(div)
+    if not children or children[0].name!='div' or children[0].get('class')!=['tbsubhead']:raise _view_unknown()
+    head=_clean(children[0])
+    if len(head)!=1 or head[0].name!='a' or ' '.join(head[0].get_text().split())!=str(n):raise _view_unknown()
+    sessions=[]
+    for c in children[1:]:
+        if c.name!='div' or c.get('class')!=['appMonth']:raise _view_unknown()
+        inner=[e for e in _clean(c) if e.name!='br']
+        if len(inner)!=1 or inner[0].name!='a' or inner[0].get('class')!=['apmntLink'] or inner[0].find(True) is not None:raise _view_unknown()
+        a=inner[0];m=_ENTRY.fullmatch(a.get('title',''))
+        if not m:raise _view_unknown()
+        try:
+            begin=datetime(year,month,n,int(m[1]),int(m[2]));finish=datetime(year,month,n,int(m[3]),int(m[4]))
+        except ValueError:raise _view_unknown() from None
+        title=' '.join(m[6].split());location=' '.join(m[5].split()) or None
+        if finish<begin or not title or not ' '.join(a.get_text().split()).startswith(f'{m[1]}:{m[2]} - '):raise _view_unknown()
+        sessions.append((begin,finish,location,title))
+    return sessions
+
+
+def month_view(text,session,person,expected):
+    """C9 page of the month `expected` (year, month): every entry, checked one to one against its containers."""
+    soup=_template(text,'month.htm');year,month=expected
+    try:
+        head=soup.select('div.tbhead')
+        if len(head)!=1 or ' '.join(head[0].get_text().split())!=f'{_GERMAN_MONTHS[month-1]} {year}':raise _view_unknown()
+        grid=soup.select('table#tbMonth')
+        if len(grid)!=1:raise _view_unknown()
+        grid=grid[0];days=[];sessions=[]
+        for td in grid.find_all('td'):
+            if td.get('class')!=['tbMonthDayCell']:raise _view_unknown()
+            inner=_clean(td)
+            if len(inner)!=1 or inner[0].name!='div':raise _view_unknown()
+            div=inner[0];classes=div.get('class') or []
+            if classes==['tbMonthDay','nb','emptyDay']:
+                if any(e.name!='img' or e.get('alt')!='empty' for e in _clean(div)):raise _view_unknown()
+                continue
+            if classes!=['tbMonthDay'] or not re.fullmatch(r'\s*[0-9]{1,2}',div.get('title','')):raise _view_unknown()
+            n=int(div['title']);days.append(n);sessions.extend(_day(div,n,year,month))
+        last=((date(year+1,1,1) if month==12 else date(year,month+1,1))-timedelta(days=1)).day
+        if days!=list(range(1,last+1)):raise _view_unknown()
+        containers=soup.find_all(class_='appMonth');links=soup.find_all(class_='apmntLink')
+        if len(containers)!=len(sessions) or len(links)!=len(sessions) or any(grid not in x.parents for x in (*containers,*links)):
+            raise _view_unknown()
+    except (ValueError,TypeError,AttributeError,KeyError):
+        raise _view_unknown() from None
+    return MonthView(tuple(SessionRaw(None,t,b,f,o) for b,f,o,t in sessions),_skip(soup,session,person,'N',expected),_skip(soup,session,person,'P',expected))

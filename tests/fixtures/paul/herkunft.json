@@ -25,7 +25,7 @@
   "datum": "2026-10-28"
  },
  "export.html": {
-  "quelle": "redigierter HAR paul_cal_export Antwort #58: Monatsoptionen; übrige Felder rekonstruiert (scratch/paul_fixtures.py); Formular gegen samples/live-2026-11-08 „terminexport“ geprüft",
+  "quelle": "redigierter HAR paul_cal_export Antwort #58: Monatsoptionen; übrige Felder rekonstruiert (scratch/paul_fixtures.py); Formular gegen samples/live-2026-11-08 „terminexport“ geprüft; dazu der Menülink „Stundenplan“ (SCHEDULER, Menü 000440) in der Form der redigierten Seiten (samples/live-2026-11-08 „after login“, live-2026-11-16 Woche und Monat), Platzhalter für Sitzung und Personennummer (paul-timetable-fallback)",
   "synthetisch": false,
   "datum": "2026-10-28"
  },
@@ -43,5 +43,15 @@
   "quelle": "redigierter HAR paul_fresh_login_2026-11-10 (privates Fenster, frische Anmeldung) Requests #41 (A1), #53 (C1), #54 (C2 STARTPAGE_DISPATCH), #59 (C2 MLSSTART): nur User-Agent, Accept, Accept-Language und Referer, Werte unverändert (keine Secrets, keine Namen; scratch/paul-session/browser_headers.py)",
   "synthetisch": false,
   "datum": "2026-11-10"
+ },
+ "month.html": {
+  "quelle": "Struktur der redigierten Monatsansicht samples/live-2026-11-16/paul/month_0.html (month.htm: tbhead, tbcontrol mit Vor/Zurück, table#tbMonth, tbMonthDayCell, emptyDay, tbsubhead, appMonth, apmntLink mit title „HH:MM - HH:MM / Ort / Titel“); minimiert, Kopf, Menü und Stile entfernt; Titel, Orte und Termine erfunden; Sitzung und Personennummer als Platzhalter; byte-gleich mit helpers.paul_mock.month_page(2026, 11, …) (paul-timetable-fallback)",
+  "synthetisch": true,
+  "datum": "2026-11-16"
+ },
+ "week.html": {
+  "quelle": "redigierte Wochenansicht samples/live-2026-11-16/paul/scheduler_week.html und HAR paul_fresh_login_2026-11-10_pseudo Antworten #78, #90 (week.htm): nur Menülink, Links „Monat“, „Woche“, Vor-Link und das Formular weekform; Werte durch Platzhalter ersetzt (paul-timetable-fallback)",
+  "synthetisch": false,
+  "datum": "2026-11-16"
  }
 }

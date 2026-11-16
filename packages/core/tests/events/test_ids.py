@@ -27,3 +27,36 @@ def test_invalid_free_texts(fn,args):
 def test_check_patterns(id,source):
     with pytest.raises(ValueError):
         ids.check(id,source)
+
+
+# Plan paul-timetable-fallback D560: content key shared by the ICS export and the month view
+def test_paul_session_key_form_and_normalisation():
+    from datetime import datetime
+    import hashlib
+    begin = datetime(2026, 11, 2, 8, 0, 30)
+    h = hashlib.sha256('Kurs A'.encode()).hexdigest()[:16]
+    assert ids.paul_session_key(begin, 'Kurs A') == f'paul:session:20261102T0800-{h}'
+    assert ids.paul_session_key(begin, 'Kurs A', 2) == f'paul:session:20261102T0800-{h}~2'
+    assert ids.session_title(' Kurs  A\n') == 'Kurs A'
+    assert ids.session_title('Café') == 'Café'
+    assert ids.paul_session_key(begin, ' Kurs  A ') == ids.paul_session_key(begin, 'Kurs A')
+    for n in (0, 1, -1, True):
+        with pytest.raises(ValueError):
+            ids.paul_session_key(begin, 'Kurs A', n)
+    with pytest.raises(ValueError):
+        ids.paul_session_key(begin, '  ')
+
+
+@pytest.mark.parametrize('id', ['paul:session:20261102T0800-0123456789abcdef', 'paul:session:20261102T0800-0123456789abcdef~2',
+    'paul:session:20261102T0800-0123456789abcdef~12', 'paul:session:999000000000001', 'paul:session:abc'])
+def test_check_paul_session_new_and_old(id):
+    ids.check(id, 'paul')
+
+
+@pytest.mark.parametrize('id', ['paul:session:20261102T0800-0123456789abcdef~1', 'paul:session:20261102T0800-0123456789ABCDEF',
+    'paul:session:20261102T08-0123456789abcdef', 'paul:session:20261102T0800-0123456789abcde',
+    'paul:session:20261102T0800-0123456789abcdef~02', 'paul:session:20261102T0800:0123456789abcdef',
+    'paul:session:20261102Tx'])
+def test_check_paul_session_reserved_form_strict(id):
+    with pytest.raises(ValueError):
+        ids.check(id, 'paul')

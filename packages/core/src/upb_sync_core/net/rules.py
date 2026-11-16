@@ -88,6 +88,10 @@ HEX40 = EventType(pattern=r"[0-9a-f]{40}")
 EMPTY = Fixed("")
 ANY = EventType(pattern=r"[^\x00-\x1f\x7f]{0,4096}")
 PAUL_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N[0-9]{6}(,[^,\x00-\x1f]{0,40}){0,8}")
+# C8, C9 (request-policy.md §2.4, plan paul-timetable-fallback D559): exactly the observed link forms
+PAUL_C8_ARGUMENTS = EventType(pattern=r"-N[0-9]{15},-N000440,-A,-A,-N1,-N[0-9]{4,15},-N0")
+PAUL_C9_ARGUMENTS = EventType(
+    pattern=r"-N[0-9]{15},-N000440,-A(?:01\.[0-9]{2}\.[0-9]{4},-A|[0-9]{2}\.[0-9]{2}\.[0-9]{4},-A[NP]),-N[0-9]{4,15}")
 
 
 @dataclass(frozen=True)
@@ -486,6 +490,12 @@ RULES: tuple[Rule, ...] = (
           prgname=frozenset({"COURSEDETAILS"}), blocked=ErrorCode.BLOCKED_O6),
     Rule("C7", (HOST_PAUL,), "GET", "/scripts/filetransfer.exe", "request-policy.md §2.4 C7",
           query=None, conditions=(FromOrigin(frozenset({"C5"})),)),
+    Rule("C8", (HOST_PAUL,), "GET", _PAUL_PATH, "request-policy.md §2.4 C8 (D559)",
+          query=schema(APPNAME=Fixed("CampusNet"), PRGNAME=Fixed("SCHEDULER"), ARGUMENTS=PAUL_C8_ARGUMENTS),
+          prgname=frozenset({"SCHEDULER"}), conditions=(FromOrigin(frozenset({"C4"})), PaulSession(menu="000440"))),
+    Rule("C9", (HOST_PAUL,), "GET", _PAUL_PATH, "request-policy.md §2.4 C9 (D559)",
+          query=schema(APPNAME=Fixed("CampusNet"), PRGNAME=Fixed("MONTH"), ARGUMENTS=PAUL_C9_ARGUMENTS),
+          prgname=frozenset({"MONTH"}), conditions=(FromOrigin(frozenset({"C8", "C9"})), PaulSession(menu="000440"))),
     # Uni-Web, request-policy.md §2.5
     Rule("W1", (HOST_UNIWEB,), "GET", "/zv/3-3/studienorganisation/termine/", "request-policy.md §2.5 W1"),
     Rule("W2", (HOST_UNIWEB,), "GET", "/studium/paul-info/fristen-und-termine", "request-policy.md §2.5 W2"),
@@ -516,7 +526,8 @@ FORBIDDEN_PATHS = frozenset((
 ))
 FORBIDDEN_PATH_PREFIXES = ("/grade/report/grader/",)
 FORBIDDEN_PRGNAMES = frozenset((
-    "REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "EXTERNALPAGES", "LOGOUT",
+    "REGEXAM", "EXAMUNREG", "EXAMDETAILS", "ACTION", "COURSEPREP", "SCHEDULER", "MONTH", "SCHEDULERPRINT",
+    "EXTERNALPAGES", "LOGOUT",
 ))
 
 
