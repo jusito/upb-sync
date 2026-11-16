@@ -1,7 +1,7 @@
 # Plan paul-timetable-fallback — PAUL-Sitzungen aus der Monatsansicht, wenn der ICS-Export eines Monats unbrauchbar ist
 
 Paket `paul-timetable-fallback`, Branch `feat/paul-timetable-fallback`, Basis `c2ae911` (Tag
-`pkg/paul-timetable-fallback/start`). Status: **Plan und Vertragsänderung im Entwurf, Review-Runde 1 eingearbeitet, Runde 2 ausstehend; noch kein Code.**
+`pkg/paul-timetable-fallback/start`). Status: **Plan freigegeben nach Review-Runde 2 (R5/R6 eingearbeitet); Umsetzung läuft.**
 
 ## Auftrag
 
@@ -161,9 +161,11 @@ Zeit: wie ICS lokale Zeit `Europe/Berlin` (`CampusNetZeit`), über dasselbe `_ti
     `<k>` = `<jjjjmmtt>T<hhmm>-<h>[~<n>]`: lokaler Beginn (Europe/Berlin, wie im ICS und in der Monatsansicht), `<h>`
     = die ersten 16 Hex-Zeichen (64 Bit) von SHA-256 über den normalisierten Titel in UTF-8, `~<n>` mit `n` ≥ 2 nur für
     Duplikate. Muster `[0-9]{8}T[0-9]{4}-[0-9a-f]{16}(~([2-9]|[1-9][0-9]+))?`.
-  - **Erzeugen und Prüfen:** neue Funktion in `events/ids.py` (z. B. `paul_session_key(begin, title, n)`), die beide
-    Wege benutzen. `check` behält den Dreiteil-Zweig `paul:session:<x>`: `<x>` passt auf das neue Muster **oder** ist
-    eine Alt-ID (bisherige Regel von `paul_session`: freier Text ohne `:` und Steuerzeichen). Alt-IDs bleiben lesbar
+  - **Erzeugen und Prüfen (Review TTF-R6):** neue Funktion in `events/ids.py` (z. B. `paul_session_key(begin, title,
+    n)`), die beide Wege benutzen. `check` behält den Dreiteil-Zweig `paul:session:<x>`; die neue Form ist reserviert:
+    Beginnt `<x>` mit `[0-9]{8}T`, muss es das neue Muster ganz erfüllen (sonst ungültig, z. B. `~1`, Großbuchstaben im
+    Hash, fehlende Minuten); jedes andere `<x>` ist eine Alt-ID nach der bisherigen Regel von `paul_session` (freier
+    Text ohne `:` und Steuerzeichen). Alt-UIDs (Ziffern) beginnen nie so. Alt-IDs bleiben lesbar
     (`events.json`, `timetable.json`, `state`, Kalender) und werden nie mehr erzeugt; ein Lauf, der den Monat
     vollständig liest, ersetzt sie wie jede verschwundene ID. Nach Root-Prüfung hält die Ablage des Nutzers keine
     `paul:session:`-Termine (kein `timetable.json`); der Umstieg kostet dort nichts. Tests: Erzeugen, `check` für neue,
@@ -172,11 +174,16 @@ Zeit: wie ICS lokale Zeit `Europe/Berlin` (`CampusNetZeit`), über dasselbe `_ti
     Basisleser; HTML: Attributwert über den Parser, Entitäten aufgelöst), Unicode NFC, jede Folge von Leerraum (auch
     NBSP) zu einem Leerzeichen, außen getrimmt. Der gespeicherte Titel ist dieser normalisierte Text.
   - **Kollision des gekürzten Hashes:** Haben im selben Monat zwei Termine denselben Beginn, verschiedene normalisierte
-    Titel und dasselbe `<h>`, wird nichts überschrieben: der Monat ist unvollständig mit `paul_session_id_collision`
+    Titel und dasselbe `<h>` (also denselben Schlüssel), wird nichts überschrieben: der Monat ist unvollständig mit `paul_session_id_collision`
     (neuer Fehlercode, analog `paul_exam_id_collision`), keine Abdeckung, keine Kandidaten. Monatsübergreifend sind
     Kollisionen ausgeschlossen, weil der Beginn Teil der ID ist.
-  - **Duplikate (Review TTF-R2):** Gleiche (Beginn, normalisierter Titel) mehrfach im Monat (z. B. parallele Gruppen
-    eines Kurses): nach (Ende, Ort; fehlender Ort zuerst) sortiert; der erste ohne Suffix, die weiteren `~2`, `~3` …
+  - **Gruppen nach dem erzeugten Schlüssel (Review TTF-R5):** Gruppiert wird nach dem Schlüssel ohne Suffix
+    (`<jjjjmmtt>T<hhmm>-<h>`), nicht nach dem genauen Beginn. Der ICS-Leser nimmt Sekunden an; Termine mit Beginn
+    10:00:00 und 10:00:30 fallen so in dieselbe Gruppe. In einer Gruppe gilt: verschiedene normalisierte Titel →
+    Kollision (oben); gleiche Titel → Duplikate.
+  - **Duplikate (Review TTF-R2):** Gleiche Gruppe und gleicher normalisierter Titel mehrfach im Monat (z. B. parallele
+    Gruppen eines Kurses, oder Beginn in derselben Minute mit verschiedenen Sekunden): nach (genauer Beginn, Ende, Ort;
+    fehlender Ort zuerst) sortiert; der erste ohne Suffix, die weiteren `~2`, `~3` …
     Völlig gleiche Einträge (auch Ende und Ort) zählen einzeln. Grenze: Die Zuordnung zwischen ununterscheidbaren
     Geschwistern ist nicht stabil. Verhalten, das der Abgleich daraus macht (immer: Ergebnis = Stand der Quelle):
     - einer entfällt → die verbleibenden rücken auf (`~2` wird ohne Suffix, mit geändertem Ende/Ort als Änderung), die
@@ -213,7 +220,8 @@ Zeit: wie ICS lokale Zeit `Europe/Berlin` (`CampusNetZeit`), über dasselbe `_ti
 
 ### Log (D562, provisorisch)
 
-Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=["<jjjj-mm>"]`, `comparison` ∈ `ics`, `month_view`,
+Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=[<jjjjmm>]` (Ganzzahl, weil der Log-Prüfer `ids` nur
+als Ganzzahlen zulässt), `comparison` ∈ `ics`, `month_view`,
 `none`; bei `month_view` und `none` zusätzlich `error=<ICS-Fehlercode>` als Grund. Bei Abbruch der Kette eine Zeile
 `warning`, `error=paul_month_view_unknown`. Keine Titel, Orte, Links, Sitzungs- oder Personennummern.
 
@@ -235,7 +243,7 @@ Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=["<jjjj-mm>"]`, `c
    | ID | Methode | `PRGNAME` | Menü-ID | weitere Parameter |
    |---|---|---|---|---|
    | C8 | GET | `SCHEDULER` | `000440` | `ARGUMENTS` genau `-N<eigene>,-N000440,-A,-A,-N1,-N<Ziffern>,-N0`, unverändert aus dem Menülink der C4-Seite desselben Laufs; höchstens einmal je Lauf und nur, wenn ein Monat nach D558 den Rückfall braucht |
-   | C9 | GET | `MONTH` | `000440` | `ARGUMENTS` unverändert aus dem `Monat`-Link der C8-Seite (`-A01.<mm>.<jjjj>,-A,-N<Ziffern>`) oder aus dem Vor-/Zurück-Link einer C9-Seite desselben Laufs (`-A<tt.mm.jjjj>,-AN` bzw. `-AP`, `-N<Ziffern>`); `-N<Ziffern>` gleich C8; höchstens Fenstermonate + 1 je Lauf |
+   | C9 | GET | `MONTH` | `000440` | `ARGUMENTS` unverändert aus einem Link einer C8- oder C9-Seite desselben Laufs, genau `-N<eigene>,-N000440,-A01.<mm>.<jjjj>,-A,-N<Ziffern>` (Link „Monat“) oder `-N<eigene>,-N000440,-A<tt.mm.jjjj>,-AN` bzw. `-AP`,`-N<Ziffern>` (Vor/Zurück); der Sync folgt nur „Monat“ der C8-Seite und Vor/Zurück der C9-Seiten, verlangt dasselbe `-N<Ziffern>` wie in C8 und sendet höchstens Fenstermonate + 1 je Lauf |
 
    Nicht erlaubt (neu): `SCHEDULER` und `MONTH` außer C8/C9 (Tages-, Arbeitswochen- und andere Wochenansichten,
    `weekform`-POST), `SCHEDULERPRINT`, `COURSEPREP`; übrige Liste unverändert.
@@ -271,8 +279,9 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
    leerer Tag mit Inhalt; Rasterzelle anderer Klasse. Dazu Ende-zu-Ende: gespeicherter Bestand + solche Seite → Bereich
    unvollständig, keine `paul-ics`-Abdeckung, keine Löschkandidaten, Bestand unverändert.
 3. Menülink der C4-Seite gefunden; fehlt oder hat andere Form → kein C8, Monate aus `F` unvollständig.
-4. IDs (TTF-R2, TTF-R3): Generator und `check` für neue Form, Alt-ID `paul:session:<15 Ziffern>`, ungültige Formen
-   (vier Teile, falsches Muster, `~1`); Rundlauf über `timetable.json` und `state`; Normalisierung (NFC/NFD, NBSP,
+4. IDs (TTF-R2, TTF-R3, TTF-R5, TTF-R6): Generator und `check` für neue Form, Alt-ID `paul:session:<15 Ziffern>`,
+   ungültige reservierte Formen (vier Teile, `~1`, Großbuchstaben, fehlende Minuten) werden abgelehnt; gleicher Titel
+   mit Beginn 10:00:00 und 10:00:30 → eine Gruppe, `~2`, nichts überschrieben; Rundlauf über `timetable.json` und `state`; Normalisierung (NFC/NFD, NBSP,
    Mehrfach-Leerraum, ICS-Faltung und `\,`-Maskierung gegen HTML-Entitäten) ergibt in beiden Wegen dieselbe ID;
    erzwungene Hash-Kollision (Hashfunktion im Test ersetzt) → `paul_session_id_collision`, nichts überschrieben, keine
    Kandidaten; Duplikate: Vergabe `~2`/`~3`, dann je ein Lauf mit entferntem ersten, hinzugefügtem und umsortiertem
@@ -320,6 +329,13 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
   - TTF-R4 [medium] Löschschutz falsch beschrieben („Bestätigung nötig“); Absage-Darstellung offen. → Löschschutz nach
     §5.6 genau (automatische Bestätigung durch späteren vollständigen Lauf, Schwellen, Kalendermarke, Tombstones);
     „Termin entfällt“ bleibt `location` wie heute im ICS-Weg, keine Marke; Flusstest 7.
+- **Runde 2** (Codex, Plan auf `754bdde`): freigabefähig; TTF-R1 und TTF-R4 erledigt, R2/R3 weitgehend. Vor der
+  Umsetzung im Plan geklärt:
+  - TTF-R5 [medium] Sekunden: Gruppierung und Kollision nicht am erzeugten Schlüssel ausgerichtet. → Gruppen nach dem
+    Schlüssel ohne Suffix; Sekunden-Test.
+  - TTF-R6 [medium] `check` mit „neu oder Alt-Text“ lässt ungültige neue Formen als Alt-Text durch. → neue Form
+    reserviert (Präfix `[0-9]{8}T` wird streng geprüft); Negativtests.
+  - Danach GO des Root für die Umsetzung (2026-11-16).
 
 ## Abschluss
 
