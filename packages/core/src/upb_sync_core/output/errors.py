@@ -100,6 +100,7 @@ class ErrorCode(StrEnum):
     PAUL_EXAM_ID_COLLISION = "paul_exam_id_collision"
     PAUL_MONTH_VIEW_UNKNOWN = "paul_month_view_unknown"
     PAUL_SESSION_ID_COLLISION = "paul_session_id_collision"
+    PAUL_MODULES_UNKNOWN = "paul_modules_unknown"
     ICS_TIMEZONE = "ics_timezone"
     UNIWEB_TABLE_UNKNOWN = "uniweb_table_unknown"
     DEADLINES_PAGE_UNKNOWN = "deadlines_page_unknown"

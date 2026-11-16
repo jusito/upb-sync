@@ -34,6 +34,14 @@ class PaulMock:
         # Plan paul-timetable-fallback: C8 week page shows the month `week_month`; C9 month pages from `month_entries`
         # ({(year, month): {day: [(title attribute, link text)]}}), `month_pages` replaces a whole page
         self.week_month=(2026,10);self.month_entries={};self.month_pages={};self.week_body=None
+        # Plan paul-modules: rows of the module overview (C10) and per module number the details (C11) as arguments of
+        # module_details_page; `modules_body`/`details_bodies` replace whole pages
+        self.module_rows=[module_row('M.079.4067','Real World Crypto Engineering','6,0',third(),blob()),
+                          module_row('A.079.2910','Bachelor-Abschlussarbeit','15,0',third(),blob())]
+        self.module_details={'M.079.4067':('Real World Crypto Engineering','6,0',1,0,['Focus Area','Security'],
+                                           [('K.079.40671','Real World Crypto Engineering','Ja','0,0',[('L.079.05704','Real World Crypto Engineering(in English)','WS 2026/27')])]),
+                             'A.079.2910':('Bachelor-Abschlussarbeit','15,0',1,0,['Hauptfach','Abschlussarbeit'],None)}
+        self.modules_body=None;self.details_bodies={}
 
     def fixture(self,name):
         s=(F/name).read_text()
@@ -102,6 +110,12 @@ class PaulMock:
             if (y,m) in self.month_pages:return Route(body=self.month_pages[(y,m)].encode())
             return Route(body=month_page(y,m,self.month_entries.get((y,m),{}),self.session,self.person).encode())
         if prg=='SCHEDULER_EXPORT':return Route(body=(self.form or self.fixture('export.html')).encode())
+        if prg=='MYMODULES':
+            return Route(body=(self.modules_body if self.modules_body is not None else modules_page(self.module_rows,self.session)).encode())
+        if prg=='MODULEDETAILS':
+            row=next(r for r in self.module_rows if q['ARGUMENTS'][0].endswith(',-A'+r['blob']))
+            if row['number'] in self.details_bodies:return Route(body=self.details_bodies[row['number']].encode())
+            return Route(body=module_details_page(row['number'],*self.module_details[row['number']],session=self.session).encode())
         raise AssertionError('Unerwartete PAUL-Mock-Route')
 
 
@@ -135,4 +149,69 @@ def month_page(y,m,entries,session='{{SESSIONNO}}',person='{{PERSON}}'):
             h.append('<!-- Rows with Appointments in each day END-->\n</div>\n</td>\n')
         h.append('</tr>\n')
     h.append('</table>\n</div>\n</body></html>\n')
+    return ''.join(h)
+
+
+# Plan paul-modules: module overview (C10, mymodules.htm) and module details (C11, moduledetails.htm) in the structure of
+# the redacted live pages of 2026-11-16 (samples/live-2026-11-16/paul-modules), with synthetic content.
+_HEAD='<!--\n\tcustomer: \t\tupb\n\tversion: \t\t15.00.007\n\tfilename:\t\t{}\n//-->\n'
+_SEMESTERS=('SS 2027','WS 2026/27','SS 2026')
+
+
+def module_row(number,name,credits,third,blob):
+    return dict(number=number,name=name,credits=credits,third=third,blob=blob)
+
+
+def blob(n=428):
+    return secrets.token_urlsafe(n).replace('_','-')[:n]
+
+
+def third():
+    return ''.join(secrets.choice('123456789') for _ in range(15))
+
+
+def modules_page(rows,session='{{SESSIONNO}}',chosen='WS 2026/27',body_rows=None):
+    """MYMODULES (C10): semester form, table Nr., Name, Modulverantwortliche, Credits; `body_rows` replaces the rows."""
+    D='/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=';h=[_HEAD.format('mymodules.htm')]
+    h.append('<html><body>\n<a class="depth_1 link000458 navLink" href="'+D+f'MYMODULES&amp;ARGUMENTS=-N{session},-N000458," >Modulübersicht</a>\n')
+    h.append('<h1>Module von Vorname Nachname</h1>\n<div class="tb">\n<form id="semesterchange" action="/scripts/mgrqispi.dll" method="post" class="pageElementTop">\n')
+    h.append(f'<select id="semester" name="semester" onchange="reloadpage.createUrlAndReload(\'/scripts/mgrqispi.dll\',\'CampusNet\',\'MYMODULES\',\'{session}\',\'000458\',\'-N\'+this.value);" class="tabledata">\n')
+    h.append('<option value="999" >&lt;Alle&gt;</option>\n')
+    for i,s in enumerate(_SEMESTERS):
+        h.append(f'<option value="{9100+i}"'+(' selected="selected"' if s==chosen else ' ')+f'>{s}</option>\n')
+    h.append('</select>\n<input name="Refresh" type="submit" value="Aktualisieren" class="img img_arrowReload refresh" />\n')
+    h.append(f'<input name="APPNAME" type="hidden" value="CampusNet" />\n<input name="PRGNAME" type="hidden" value="MYMODULES" />\n<input name="ARGUMENTS" type="hidden" value="sessionno,menuno,semester" />\n<input name="sessionno" type="hidden" value="{session}" />\n<input name="menuno" type="hidden" value="000458" />\n</form>\n')
+    h.append('<table class="nb list rw-table rw-all">\n<thead>\n<tr class="tbsubhead rw-hide">\n<th>\n<!-- logo column -->\n</th>\n<th id="Nr.">Nr.</th>\n<th id="Name">Name</th>\n<th id="Modulverantwortliche">Modulverantwortliche</th>\n<th id="Credits">Credits</th>\n</tr>\n</thead>\n<tbody>\n')
+    if body_rows is not None:h.append(body_rows)
+    for r in rows:
+        h.append('<tr class="tbdata ">\n<!-- logo column -->\n<td class="rw rw-mod-logo">\n</td>\n')
+        h.append(f'<td headers="Nr." class="rw rw-mod-no">{r["number"]}</td>\n')
+        h.append('<td headers="Name" class="rw rw-mod-name"><a class="link" href="'+D+f'MODULEDETAILS&amp;ARGUMENTS=-N{session},-N000458,-N{r["third"]},-A{r["blob"]}">{html.escape(r["name"])}</a></td>\n')
+        h.append(f'<td headers="Modulverantwortliche" class="rw rw-mod-prof">Prof. Dr. Erika Beispiel</td>\n<td headers="Credits" class="rw rw-mod-credits" style="text-align:left"> {r["credits"]}</td>\n</tr>\n')
+    h.append('</tbody>\n</table>\n</div>\n</body></html>\n')
+    return ''.join(h)
+
+
+def module_details_page(number,name,credits,duration,electives,context,elements,session='{{SESSIONNO}}',study='Informatik Bachelor v4'):
+    """MODULEDETAILS (C11). `context`: path below the study programme; `elements`: [(K, name, 'Ja'|'Nein', credits,
+    [(L, title, semester)])]."""
+    D='/scripts/mgrqispi.dll?APPNAME=CampusNet&amp;PRGNAME=';C=D+f'COURSEDETAILS&amp;ARGUMENTS=-N{session},-N000458,-N0,-N4711,-N4712,-N0,-N0'
+    h=[_HEAD.format('moduledetails.htm'),'<html><body>\n']
+    h.append(f'<h1 >        {number}&nbsp;\n{html.escape(name)} </h1>\n<form name="moduleform" id="moduleform" action="/scripts/mgrqispi.dll" method="post">\n<div class="contentlayoutleft" id="contentlayoutleft">\n')
+    h.append('<table class="tb">\n<caption>Moduldetails</caption>\n<tr class="tbsubhead">\n<td colspan="3">\nSie sind angemeldet!\n</td>\n</tr>\n<tr class="tbcontrol">\n<td>\n')
+    h.append(f'<a href="/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=MYMODULES&ARGUMENTS=-N{session},-N000458,-N9101" class="arrow">Schließen</a>\n</td>\n</tr>\n<tr class="tbdata">\n<td colspan="3">\n')
+    h.append(f'<b>Kontext: </b>\n<span class="breadcrumb-study" title="{study}">\n{study}\n</span><details class="breadcrumb-toggle">\n<summary title="Vollen Kontext anzeigen" class="link">\nKontext \n</summary>\n<nav aria-label="Kontext als Brotkrumenpfad" class="breadcrumb">\n<ol class="breadcrumbs">\n')
+    for c in context:h.append(f'<li>\n<span title="{html.escape(c,quote=True)}">\n{html.escape(c)}\n</span>\n</li>\n')
+    h.append(f'<li>\n<span class="breadcrumb-current"\naria-current="page"\ntitle="{number} | {html.escape(name,quote=True)} (Modul)">\n{number} | {html.escape(name)}\n</span>\n</li>\n</ol>\n</nav>\n</details>\n<br /><br />\n')
+    h.append('<b>Modulverantwortliche: </b>\n<span id="dozenten">Prof. Dr. Erika Beispiel</span>\n<br /><br />\n<b>Anzeige im Stundenplan: </b>\nXY\n<br /><br />\n')
+    h.append(f'<b>Dauer: </b>\n{duration}\n<br /><br />\n<b>Anzahl Wahlkurse: </b>\n{electives}\n<br /><br />\n<b>Credits: </b>\n{credits}\n<br /><br />\n<!-- Start participant selection -->\n<!-- End participant selection -->\n</td>\n</tr>\n</table>\n')
+    h.append('<!-- Phasen START -->\n<table class="tb rw-table rw-all">\n<caption>Anmeldefristen WS 2026/27</caption>\n<tr class="tbsubhead rw-hide">\n<td> Phase </td>\n<td> Block </td>\n<td> Anmeldung von | bis </td>\n<td> Ende Abmeldung*</td>\n</tr>\n<tr class="tbdata">\n<td class="rw rw-detail-phase"> Anmeldephase (direkte Zulassung) </td>\n<td class="rw rw-detail-block"> Semester </td>\n<td class="rw rw-detail-regstart"> 17.08.2026 08:00 | 15.09.2026 23:59 </td>\n<td class="rw rw-detail-unreg"> 15.09.2026 23:59 </td>\n</tr>\n</table>\n<!-- Phasen END -->\n<!-- Kurse START -->\n')
+    if elements is not None:
+        h.append('<table class="tb rw-table rw-all">\n<caption>Kurse</caption>\n<tr class="tbsubhead rw-hide">\n<td><!--Logo column--></td>\n<td>Nummer</td>\n<td>Name</td>\n<td>Pflicht</td>\n<td>Semester</td>\n<td>Credits</td>\n<td>&nbsp;</td>\n</tr>\n')
+        for k,kname,mandatory,kcredits,courses in elements:
+            h.append(f'<tr class="tbsubhead">\n<td class="rw rw-detail-logo"><!--Logo column--></td>\n<td class="rw rw-detail-courseno">{k}</td>\n<td class="rw rw-detail-name">{html.escape(kname)}</td>\n<td class="rw rw-detail-mandatory"> {mandatory} </td>\n<td class="rw rw-detail-semester"></td>\n<td class="rw rw-detail-credits"> {kcredits}</td>\n<td>&nbsp;</td>\n</tr>\n')
+            for lv,title,sem in courses:
+                h.append(f'<tr class="tbdata">\n<td class="tbdata"><!--logo column-->\n</td>\n<td><a name="eventLink" class="link" href="{C}">{lv}</a></td>\n<td><a name="eventLink" class="link" href="{C}">{html.escape(title)}</a></td>\n<td>&nbsp;</td>\n<td><a name="eventLink" class="link" href="{C}">{sem}</a></td>\n<td>&nbsp;</td>\n<td> \n</td>\n</tr>\n')
+        h.append('</table>\n')
+    h.append('<!-- Kurse END -->\n<table class="tb rw-table rw-all" summary="Leistungen">\n<caption>Leistungen</caption>\n<tbody>\n<tr>\n<td class="tbborderleft rw rw-detail-reqachieve">Klausur</td>\n</tr>\n</tbody>\n</table>\n</div>\n</form>\n</body></html>\n')
     return ''.join(h)

@@ -2,9 +2,11 @@
 import re
 from dataclasses import dataclass
 from datetime import date,datetime,timedelta
+from decimal import Decimal
 from urllib.parse import urljoin,urlsplit,parse_qs
 from bs4 import BeautifulSoup,Comment,NavigableString,Tag
 from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.events.semester import name as semester_name
 from upb_sync.sources.uni_web_pages import normalize,semester_head
 from upb_sync.sources.paul_ics import SessionRaw
 
@@ -312,3 +314,185 @@ def month_view(text,session,person,expected):
     except (ValueError,TypeError,AttributeError,KeyError):
         raise _view_unknown() from None
     return MonthView(tuple(SessionRaw(None,t,b,f,o) for b,f,o,t in sessions),_skip(soup,session,person,'N',expected),_skip(soup,session,person,'P',expected))
+
+
+# Plan paul-modules (D564): module overview MYMODULES (C10) and module details MODULEDETAILS (C11). Every element of the
+# module table and of the course table is classified (review PM-R1); anything not recognised is `paul_modules_unknown`.
+# Person names (heading, "Modulverantwortliche", lecturers) are never read.
+
+_MODULE=re.compile(r'[A-Z]\.[0-9]{3}\.[0-9]{4}')
+_CREDITS=re.compile(r'[0-9]{1,3},[0-9]')
+_ELEMENT=re.compile(r'K\.[0-9]{3}\.[0-9]{5}')
+_LV=re.compile(r'L\.[0-9]{3}\.[0-9]{5}')
+
+
+@dataclass(frozen=True)
+class ModuleRow:
+    number: str
+    name: str
+    credits: Decimal
+    url: str
+    third: str  # third ARGUMENTS element (15 digits); secret, never logged
+    blob: str  # opaque `-A` value; secret, never logged
+
+
+@dataclass(frozen=True)
+class ModuleList:
+    rows: tuple
+
+
+@dataclass(frozen=True)
+class CourseElement:
+    number: str
+    name: str
+    mandatory: bool
+    courses: tuple  # course numbers L.xxx.xxxxx
+
+
+@dataclass(frozen=True)
+class ModuleDetails:
+    number: str
+    name: str
+    credits: Decimal
+    duration: int
+    electives: int
+    context: tuple
+    elements: tuple
+
+
+def _modules_unknown():
+    return PaulPageError(ErrorCode.PAUL_MODULES_UNKNOWN)
+
+
+def _module_children(node):
+    """Child elements; non-blank text (comments aside) is unknown."""
+    try:return _clean(node)
+    except PaulPageError:raise _modules_unknown() from None
+
+
+def _text(node):
+    return ' '.join(node.get_text(' ').split())
+
+
+def _credits(text):
+    if not _CREDITS.fullmatch(text):raise _modules_unknown()
+    return Decimal(text.replace(',','.'))
+
+
+def _detail_link(a,session):
+    """C11 link: exactly `-N<session>,-N000458,-N<15 digits>,-A<16–2048 of [A-Za-z0-9-]>` (L-MOD1, review PM-R2)."""
+    found=_links(BeautifulSoup(str(a),'html.parser'),'MODULEDETAILS',rf'-N{re.escape(session)},-N000458,-N([0-9]{{15}}),-A([A-Za-z0-9-]{{16,2048}})')
+    if len(found)!=1:raise _modules_unknown()
+    return next(iter(found.items()))
+
+
+def module_list(text,session,current):
+    """C10 page: the rows of the module table; the chosen semester must be `current` (e.g. WS2026-27)."""
+    try:soup,_=page(text,'mymodules.htm')
+    except PaulPageError:raise _modules_unknown() from None
+    try:
+        select=soup.select('select#semester')
+        if len(select)!=1:raise _modules_unknown()
+        chosen=[o for o in select[0].select('option') if o.has_attr('selected')]
+        if len(chosen)!=1:raise _modules_unknown()
+        if semester_name(*semester_head(chosen[0].get_text(' ',strip=True)))!=current:raise _modules_unknown()
+        tables=[t for t in soup.find_all('table') if t.find('th',id='Modulverantwortliche') or t.find('a',href=re.compile('PRGNAME=MODULEDETAILS'))]
+        if len(tables)!=1:raise _modules_unknown()
+        parts=_module_children(tables[0])
+        if [p.name for p in parts]!=['thead','tbody']:raise _modules_unknown()
+        head=_module_children(parts[0])
+        if len(head)!=1 or head[0].name!='tr' or head[0].get('class')!=['tbsubhead','rw-hide']:raise _modules_unknown()
+        cells=_module_children(head[0])
+        if [c.name for c in cells]!=['th']*5 or [_text(c) for c in cells]!=['','Nr.','Name','Modulverantwortliche','Credits']:raise _modules_unknown()
+        result=[]
+        for tr in _module_children(parts[1]):
+            if tr.name!='tr' or tr.get('class')!=['tbdata']:raise _modules_unknown()
+            tds=_module_children(tr)
+            if [td.name for td in tds]!=['td']*5 or [td.get('class') for td in tds]!=[['rw',f'rw-mod-{k}'] for k in ('logo','no','name','prof','credits')]:
+                raise _modules_unknown()
+            if _module_children(tds[0]) or _text(tds[0]):raise _modules_unknown()
+            number=_text(tds[1])
+            if tds[1].find(True) is not None or not _MODULE.fullmatch(number):raise _modules_unknown()
+            links=_module_children(tds[2])
+            if len(links)!=1 or links[0].name!='a' or links[0].find(True) is not None:raise _modules_unknown()
+            url,m=_detail_link(links[0],session)
+            name=_text(links[0])
+            if not name:raise _modules_unknown()
+            result.append(ModuleRow(number,name,_credits(_text(tds[4])),url,m[1],m[2]))
+        if not result or len({r.number for r in result})!=len(result):raise _modules_unknown()  # empty list: PM-R1
+        if len(soup.find_all('a',href=re.compile('PRGNAME=MODULEDETAILS')))!=len(result):raise _modules_unknown()
+    except (ValueError,TypeError,AttributeError,KeyError):
+        raise _modules_unknown() from None
+    return ModuleList(tuple(result))
+
+
+def _labels(td):
+    """Head block of the module details: `<b>Label: </b>` value up to the next `<br>`, every label with its values."""
+    found={}
+    for b in td.find_all('b',recursive=False):
+        label=_text(b).removesuffix(':').strip();value=[]
+        for s in b.next_siblings:
+            if isinstance(s,Tag) and s.name in ('br','b'):break
+            if isinstance(s,Comment):continue
+            value.append(s.get_text(' ') if isinstance(s,Tag) else str(s))
+        found.setdefault(label,[]).append(' '.join(' '.join(value).split()))
+    return found
+
+
+def _course_table(soup):
+    tables=[t for t in soup.find_all('table') if t.find('caption',recursive=False) and _text(t.find('caption',recursive=False))=='Kurse']
+    if not tables:return (),0
+    if len(tables)!=1:raise _modules_unknown()
+    rows=_module_children(tables[0])
+    if not rows or rows[0].name!='caption':raise _modules_unknown()
+    rows=rows[1:]
+    if not rows or rows[0].name!='tr' or rows[0].get('class')!=['tbsubhead','rw-hide']:raise _modules_unknown()
+    if [c.name for c in _module_children(rows[0])]!=['td']*7 or [_text(c) for c in _module_children(rows[0])]!=['','Nummer','Name','Pflicht','Semester','Credits','']:
+        raise _modules_unknown()
+    elements=[];lvs=0
+    for tr in rows[1:]:
+        tds=_module_children(tr) if tr.name=='tr' else None
+        if tds is None or len(tds)!=7 or any(td.name!='td' for td in tds):raise _modules_unknown()
+        if tr.get('class')==['tbsubhead']:
+            if [td.get('class') for td in tds[:6]]!=[['rw',f'rw-detail-{k}'] for k in ('logo','courseno','name','mandatory','semester','credits')]:raise _modules_unknown()
+            number=_text(tds[1]);mandatory=_text(tds[3])
+            if not _ELEMENT.fullmatch(number) or mandatory not in ('Ja','Nein'):raise _modules_unknown()
+            if _text(tds[5]):_credits(_text(tds[5]))  # course element credits are checked, never used (PM: 0,0 for RWCE)
+            elements.append([number,_text(tds[2]),mandatory=='Ja',[]])
+        elif tr.get('class')==['tbdata']:
+            if not elements:raise _modules_unknown()
+            links=[_module_children(td) for td in (tds[1],tds[2],tds[4])]
+            if any(len(x)!=1 or x[0].name!='a' or x[0].find(True) is not None for x in links):raise _modules_unknown()
+            lv=_text(links[0][0]);sem=_text(links[2][0])
+            if not _LV.fullmatch(lv):raise _modules_unknown()
+            if sem:semester_head(sem)
+            if any(_text(td) for td in (tds[0],tds[3],tds[5],tds[6])) or any(_module_children(td) for td in (tds[0],tds[3],tds[5],tds[6])):raise _modules_unknown()
+            elements[-1][3].append(lv);lvs+=1
+        else:raise _modules_unknown()
+    return tuple(CourseElement(n,t,m,tuple(c)) for n,t,m,c in elements),lvs
+
+
+def module_details(text,row):
+    """C11 page of the module `row`: duration, electives, credits (equal to the row), context and course table."""
+    try:soup,_=page(text,'moduledetails.htm')
+    except PaulPageError:raise _modules_unknown() from None
+    try:
+        h1=soup.find_all('h1')
+        if len(h1)!=1 or _text(h1[0]).split(' ',1)[0]!=row.number:raise _modules_unknown()
+        heads=[td for td in soup.find_all('td') if any(_text(b)=='Kontext:' for b in td.find_all('b',recursive=False))]
+        if len(heads)!=1:raise _modules_unknown()
+        labels=_labels(heads[0])
+        if any(len(labels.get(k,()))!=1 for k in ('Kontext','Dauer','Anzahl Wahlkurse','Credits')):raise _modules_unknown()
+        duration=labels['Dauer'][0];electives=labels['Anzahl Wahlkurse'][0]
+        if not re.fullmatch(r'[1-8]',duration) or not re.fullmatch(r'[0-9]{1,2}',electives):raise _modules_unknown()
+        if _credits(labels['Credits'][0])!=row.credits:raise _modules_unknown()
+        study=heads[0].select('span.breadcrumb-study')
+        if len(study)!=1 or not _text(study[0]):raise _modules_unknown()
+        path=[_text(s) for s in heads[0].select('nav.breadcrumb ol > li > span[title]')]
+        current=heads[0].select('nav.breadcrumb ol > li > span.breadcrumb-current')
+        if len(current)!=1 or not path or path[-1]!=_text(current[0]) or not all(path):raise _modules_unknown()
+        elements,lvs=_course_table(soup)
+        if len(soup.find_all('a',href=re.compile('PRGNAME=COURSEDETAILS')))!=3*lvs:raise _modules_unknown()
+    except (ValueError,TypeError,AttributeError,KeyError):
+        raise _modules_unknown() from None
+    return ModuleDetails(row.number,row.name,row.credits,int(duration),int(electives),(_text(study[0]),*path[:-1]),elements)
