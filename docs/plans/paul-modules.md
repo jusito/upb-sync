@@ -1,7 +1,6 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
-Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Plan zur
-Prüfung (Runde 1 eingearbeitet); Code erst nach Freigabe (Test zuerst).**
+Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Plan freigegeben (Review Runde 2); Umsetzung.**
 
 ## Auftrag
 
@@ -258,7 +257,8 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
 
   **Teilsumme der eindeutig zugeordneten Module: 42,6 h je Vorlesungswoche** (630 h im Semester, 4 Module).
   Nicht enthalten: 1 Kurs ohne Modul, 1 Kurs mit mehrdeutigem Modul, 12 Module ohne PANDA-Kurs in diesem Semester
-  (Listen unten). Die tatsächliche Last liegt um deren Anteil höher.
+  (Listen unten). Zusätzlicher Aufwand aus diesen Einträgen ist nicht berücksichtigt; ob und in welcher Höhe er
+  dieses Semester anfällt, ist unbekannt.
 
   ## So ist geschätzt
 
@@ -383,11 +383,11 @@ Seiten im Repo.
    nur über einen mehrdeutigen Kurs erreichbar (nicht in der Teilsumme, als Kandidat gelistet), Kurs eines anderen
    Semesters zählt nicht.
 5. Rechnung: 6 Credits, Dauer 1, 14,8 Wochen → 12,2; 10 Credits, Dauer 2 → 150 h, 10,1; Dauer 4; Wochenzahl aus
-   Fixture-Daten (WS mit Weihnachten 14,8, SS 15,0); Rundung und Komma; Teilsumme. **PM-R4:** vorlesungsfreie Zeit
-   teils vor bzw. nach der Vorlesungszeit (nur Werktage innerhalb abgezogen), ganz außerhalb (nichts abgezogen), deckt
-   die Vorlesungszeit ganz ab (`W = 0` → „unbekannt“), Vorlesungszeit nur Samstag–Sonntag (`W = 0`), `end < begin`,
-   Vorlesungszeit fehlt, Termin der vorlesungsfreien Zeit fehlt → jeweils `h_sem` bleibt, `h_woche` und Wochenzahl
-   „unbekannt“, Bereich vollständig.
+   Fixture-Daten (WS mit Weihnachten 14,8, SS 15,0); Rundung und Komma; Teilsumme. **PM-R4/PM-R6, gerechnet**
+   (gültige Vorlesungszeit, `W > 0`): vorlesungsfreie Zeit teils vor bzw. nach der Vorlesungszeit → nur die Werktage
+   von `P ∩ V` abgezogen; ganz außerhalb → nichts abgezogen; Termin der vorlesungsfreien Zeit fehlt (`P = ∅`) → nichts
+   abgezogen. **„unbekannt“** (`h_woche` und Wochenzahl, `h_sem` bleibt, Bereich vollständig): Vorlesungszeit fehlt,
+   `end < begin`, `P` deckt die Vorlesungszeit ganz ab (`W = 0`), Vorlesungszeit nur Samstag–Sonntag (`W = 0`).
 6. Ablage: `general/modules.md` des aktuellen Semesters mit Kursen; PANDA-Kurse des Folgesemesters ohne Datei; byte-gleich bei gleichen Eingaben (kein Neuschreiben, kein
    Zeitstempel); unvollständig → unverändert; aktuelles Semester ohne Kurse → Datei entfällt, andere Semester
    unberührt; Semesterlöschung entfernt `general/` samt `modules.md` (kein `foreign_content`); `|` und Zeilenumbrüche
@@ -447,6 +447,16 @@ Seiten im Repo.
   - PM-R4 [medium] `W(S) ≤ 0` und Schnitt der Weihnachtspause mit der Vorlesungszeit undefiniert. → nur Werktage von
     `P ∩ V` abgezogen; `W ≤ 0`, `end < begin` oder fehlende Vorlesungszeit → Wochenwert „unbekannt“, `h_sem` bleibt;
     Tests 5.
+- **Runde 2** (Codex, Plan auf `8cb9e81`): freigabefähig; PM-R1, PM-R2 erledigt, PM-R3, PM-R4 im Kern. Vor der
+  Umsetzung im Plan geklärt:
+  - PM-R5 [medium] „Die tatsächliche Last liegt um deren Anteil höher.“ ist unbelegt (ausgeschlossene Module können
+    früher oder ruhend sein, mehrdeutige Kandidaten denselben Kurs meinen; die Teilsumme ist keine Untergrenze). → Satz
+    ersetzt: „Zusätzlicher Aufwand aus diesen Einträgen ist nicht berücksichtigt; ob und in welcher Höhe er dieses
+    Semester anfällt, ist unbekannt.“
+  - PM-R6 [medium] Tests 5 erwarteten „unbekannt“ auch in Fällen, die das Design rechnet. → getrennt: gültige
+    Vorlesungszeit mit `W > 0` wird gerechnet (Schnitt bzw. `P = ∅`), nur fehlende/verkehrte Vorlesungszeit oder
+    `W ≤ 0` ergibt „unbekannt“.
+  - Danach GO des Root für die Umsetzung (2026-11-16).
 
 ## Abschluss
 
