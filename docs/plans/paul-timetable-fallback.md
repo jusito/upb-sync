@@ -1,7 +1,7 @@
 # Plan paul-timetable-fallback — PAUL-Sitzungen aus der Monatsansicht, wenn der ICS-Export eines Monats unbrauchbar ist
 
 Paket `paul-timetable-fallback`, Branch `feat/paul-timetable-fallback`, Basis `c2ae911` (Tag
-`pkg/paul-timetable-fallback/start`). Status: **Plan und Vertragsänderung im Entwurf, Review ausstehend; noch kein Code.**
+`pkg/paul-timetable-fallback/start`). Status: **Plan und Vertragsänderung im Entwurf, Review-Runde 1 eingearbeitet, Runde 2 ausstehend; noch kein Code.**
 
 ## Auftrag
 
@@ -124,12 +124,26 @@ ICS (`paul_ics.read`) aus `prepare_paul` in `read_paul` direkt nach C7 vorgezoge
 4. C9: der `Monat`-Link der C8-Seite (Form `-A01.<mm>.<jjjj>,-A,-N<Ziffern>`), danach nur die Vor/Zurück-Links
    (`-AN`/`-AP`) der zuletzt geladenen C9-Seite, bis alle Monate aus `F` gelesen sind. Monate zwischen zwei Monaten
    aus `F` werden durchlaufen; ihr Inhalt wird verworfen (ICS hat Vorrang).
-5. Jede C9-Seite wird geprüft: Vorlage `month.htm`; Kopf = erwarteter Monat und Jahr; Tage 1 bis Monatsende je genau
-   einmal; jeder Eintrag `a.apmntLink` mit `title` nach `^HH:MM - HH:MM / <Ort> / <Titel>$` (Ort darf leer sein →
-   kein Ort; Titel nicht leer; Ende ≥ Beginn; `<Ort>` bis zum ersten ` / `, der Rest ist der Titel). Ein Eintrag in
-   anderer Form (z. B. ganztägig oder über Mitternacht) macht die Seite unbekannt. Unbekannte Seite oder fehlender
-   Folgelink: dieser und alle späteren Monate aus `F` bleiben unvollständig (`paul_month_view_unknown`), die Kette
-   endet; früher gelesene Monate bleiben vollständig.
+5. Jede C9-Seite wird **strukturell vollständig** geprüft (Review TTF-R1). Gültig ist sie nur, wenn alles gilt:
+   - Vorlage `month.htm`; `div.tbhead` = erwarteter Monat und Jahr („November 2026“).
+   - Das Monatsraster enthält nur Zellen `td.tbMonthDayCell` (neben den Wochennummern `th.KW_month` und den
+     Spaltenköpfen), jede mit genau einem `div.tbMonthDay`.
+   - Leerer Tag `div.tbMonthDay.emptyDay`: nur `img alt="empty"`, Leerraum, Kommentare.
+   - Tag mit `title="<n>"`: Die Tage 1 bis Monatsende kommen je genau einmal in aufsteigender Folge vor. Kindelemente
+     genau: ein `div.tbsubhead` (ein Link, Text = `<n>`), danach null oder mehr `div.appMonth`; sonst kein Element und
+     kein Text außer Leerraum und Kommentaren.
+   - Jedes `div.appMonth` enthält genau einen `a.apmntLink` und sonst nur `br`, Leerraum, Kommentare. Sein `title`
+     passt auf `^(HH:MM) - (HH:MM) / (<Ort>) / (<Titel>)$` (Ort darf leer sein → kein Ort; `<Ort>` bis zum ersten
+     ` / `, der Rest ist der Titel; Titel nach Normalisierung nicht leer; Ende ≥ Beginn), und sein Linktext beginnt mit
+     derselben Beginnzeit `HH:MM - `.
+   - Seitenweit: Anzahl `div.appMonth` = Anzahl `a.apmntLink` = Anzahl erkannter Einträge; außerhalb des Rasters kein
+     Element mit Klasse `appMonth` oder `apmntLink`.
+
+   Damit macht jeder nicht erkannte Termincontainer, ein anders dargestellter Eintrag (ganztägig, über Mitternacht,
+   anderer Typ) und jeder Überlauf- oder „mehr“-Hinweis im Tag (ein zusätzliches Element oder Text) die Seite
+   unbekannt; nichts wird übersprungen. Unbekannte Seite oder fehlender Folgelink: dieser und alle späteren Monate aus
+   `F` bleiben unvollständig (`paul_month_view_unknown`): keine Abdeckung, keine Löschkandidaten, der Bestand bleibt.
+   Die Kette endet; früher gelesene Monate bleiben vollständig.
 6. Obergrenze je Lauf: ein C8 und höchstens `len(Fenstermonate) + 1` C9; danach kein weiterer Request, Rest
    unvollständig.
 7. Jeder Link wird vor dem Senden mit Herkunft (Regel C4 bzw. C8/C9) registriert wie heute der C7-Link
@@ -141,19 +155,53 @@ Zeit: wie ICS lokale Zeit `Europe/Berlin` (`CampusNetZeit`), über dasselbe `_ti
 ### Ausgabe, IDs und Teilquelle
 
 - Gleiche `Event`-Felder wie heute: Typ `course-event`, Titel, Beginn/Ende, Ort, `Attribution.OPEN`.
-- **IDs (D560, provisorisch, Empfehlung A):**
-  - (A) Beide Wege bilden dieselbe inhaltliche ID: `paul:session:<jjjjmmtt>T<hhmm>:<h>`, `<h>` = die ersten 12
-    Hex-Zeichen von SHA-256 über den Titel (UTF-8). Gleiche (Beginn, Titel) mehrfach in einem Monat: nach (Ende, Ort)
-    sortiert, ab dem zweiten Suffix `~2`, `~3` … Wechsel ICS ↔ Monatsansicht erzeugt dann keine Löschung; ein
-    abweichender Ort ist eine Änderung desselben Termins. Folgen: einmaliger Wechsel aller schon gespeicherten
-    `paul:session:<UID>` (Löschschutz M stellt das einmal zurück, Bestätigung nötig); eine verschobene Sitzung oder ein
-    umbenannter Kurs wird gelöscht und neu angelegt statt geändert; die Frage O4 (UID stabil?) entfällt.
-  - (B) ICS behält `paul:session:<UID>`, der Rückfall bekommt eigene IDs. Folge: Jeder Wechsel ersetzt alle Sitzungen
-    der betroffenen Monate; das löst je Wechsel den Löschschutz M (≥ 50 % und ≥ 3) aus, Exit 2, Bestätigung nötig; bis
-    dahin stehen alte und neue Termine doppelt im Kalender.
-  - Vor der Umsetzung prüft der Root, ob die Server-Ablage schon `paul:session:<UID>`-Termine hält (`timetable.json`);
-    wenn nein, kostet (A) nichts.
-- **Teilquelle (D561, provisorisch):** Termine aus der Monatsansicht tragen weiter `paul-ics`; der Wert bedeutet ab jetzt
+- **IDs (D560, provisorisch, Root-Annahme 2026-11-16: Option A).** Beide Wege bilden dieselbe inhaltliche ID; die
+  ICS-UID wird nicht mehr verwendet.
+  - **Form (Review TTF-R3):** drei Teile wie bisher, `paul:session:<k>`, mit
+    `<k>` = `<jjjjmmtt>T<hhmm>-<h>[~<n>]`: lokaler Beginn (Europe/Berlin, wie im ICS und in der Monatsansicht), `<h>`
+    = die ersten 16 Hex-Zeichen (64 Bit) von SHA-256 über den normalisierten Titel in UTF-8, `~<n>` mit `n` ≥ 2 nur für
+    Duplikate. Muster `[0-9]{8}T[0-9]{4}-[0-9a-f]{16}(~([2-9]|[1-9][0-9]+))?`.
+  - **Erzeugen und Prüfen:** neue Funktion in `events/ids.py` (z. B. `paul_session_key(begin, title, n)`), die beide
+    Wege benutzen. `check` behält den Dreiteil-Zweig `paul:session:<x>`: `<x>` passt auf das neue Muster **oder** ist
+    eine Alt-ID (bisherige Regel von `paul_session`: freier Text ohne `:` und Steuerzeichen). Alt-IDs bleiben lesbar
+    (`events.json`, `timetable.json`, `state`, Kalender) und werden nie mehr erzeugt; ein Lauf, der den Monat
+    vollständig liest, ersetzt sie wie jede verschwundene ID. Nach Root-Prüfung hält die Ablage des Nutzers keine
+    `paul:session:`-Termine (kein `timetable.json`); der Umstieg kostet dort nichts. Tests: Erzeugen, `check` für neue,
+    alte und ungültige Formen, Rundlauf über `events.json`/`timetable.json` und `state`.
+  - **Titel-Normalisierung, beide Wege gleich:** Text nach dem Entschlüsseln (ICS: entfaltet und entmaskiert über den
+    Basisleser; HTML: Attributwert über den Parser, Entitäten aufgelöst), Unicode NFC, jede Folge von Leerraum (auch
+    NBSP) zu einem Leerzeichen, außen getrimmt. Der gespeicherte Titel ist dieser normalisierte Text.
+  - **Kollision des gekürzten Hashes:** Haben im selben Monat zwei Termine denselben Beginn, verschiedene normalisierte
+    Titel und dasselbe `<h>`, wird nichts überschrieben: der Monat ist unvollständig mit `paul_session_id_collision`
+    (neuer Fehlercode, analog `paul_exam_id_collision`), keine Abdeckung, keine Kandidaten. Monatsübergreifend sind
+    Kollisionen ausgeschlossen, weil der Beginn Teil der ID ist.
+  - **Duplikate (Review TTF-R2):** Gleiche (Beginn, normalisierter Titel) mehrfach im Monat (z. B. parallele Gruppen
+    eines Kurses): nach (Ende, Ort; fehlender Ort zuerst) sortiert; der erste ohne Suffix, die weiteren `~2`, `~3` …
+    Völlig gleiche Einträge (auch Ende und Ort) zählen einzeln. Grenze: Die Zuordnung zwischen ununterscheidbaren
+    Geschwistern ist nicht stabil. Verhalten, das der Abgleich daraus macht (immer: Ergebnis = Stand der Quelle):
+    - einer entfällt → die verbleibenden rücken auf (`~2` wird ohne Suffix, mit geändertem Ende/Ort als Änderung), die
+      höchste Nummer wird Löschkandidat; genau so viele Kandidaten wie Termine entfallen;
+    - einer kommt hinzu → je nach Sortierung neue höchste Nummer oder Aufrücken; nur Neuanlage und Änderungen;
+    - Orts- oder Endänderung ordnet um → die Geschwister tauschen den Inhalt (Änderungen), keine Löschung.
+    Termine ohne Geschwister sind davon nicht betroffen.
+  - **Folgen von A:** Wechsel ICS ↔ Monatsansicht erzeugt keine Löschung; ein abweichender Ort ist eine Änderung
+    desselben Termins. Eine verschobene Sitzung oder ein umbenannter Kurs wird Löschkandidat plus Neuanlage statt
+    Änderung; die Kandidaten durchlaufen den Löschschutz (unten). Die Frage O4 (UID stabil?) entfällt.
+  - **Löschschutz genau (Review TTF-R4, spec §5.6, D284, D212):** Erreichen die neuen Kandidaten eines Bereichs ≥ 50 %
+    und ≥ 3 seines eigenen Bestands derselben Art (M; dazu H2/H3), werden sie zurückgestellt: nicht gelöscht,
+    `state.deferred`, Exit 2 (wenn kein Bereich unvollständig ist), der Kalender markiert sie `STATUS:CANCELLED` mit
+    erster Beschreibungszeile `CANCELED` (D312). Niemand wird gefragt: Ein späterer Lauf mit `scope: full`, der den
+    Bereich vollständig liest, bestätigt die noch fälligen Kandidaten von selbst; dann werden sie entfernt, und der
+    Kalender löscht sie über Tombstones (D326). Unterhalb der Schwellen (z. B. 1–2 Kandidaten) wird sofort gelöscht.
+  - Verworfene Option B (UID für ICS, eigene IDs im Rückfall): Jeder Wechsel macht alle Sitzungen der betroffenen
+    Monate zu Kandidaten plus Neuanlagen; ab den Schwellen von M zurückgestellt (bis dahin alt und neu doppelt, die
+    alten als `CANCELLED` markiert), sonst sofort gelöscht.
+- **Absage „Termin entfällt“ (Review TTF-R4):** Heute bildet der ICS-Weg eine Absage nur als Ort ab
+  (`LOCATION:Termin entfällt` → `location`), ohne Status; kein Code wertet „entfällt“ aus (geprüft: keine Fundstelle
+  außerhalb der Tests; `STATUS:CANCELLED` setzt nur der Kalenderdienst für zurückgestellte Löschungen). Die
+  Monatsansicht liefert denselben Text an derselben Stelle (`<Ort>`); er wird genauso als `location` übernommen. Eine
+  Absage ist damit eine Ortsänderung desselben Termins, kein Löschkandidat und keine Löschmarke.
+- **Teilquelle (D561, provisorisch, Root-Annahme 2026-11-16):** Termine aus der Monatsansicht tragen weiter `paul-ics`; der Wert bedeutet ab jetzt
   „PAUL-Sitzungen eines Monats“ (ICS-Export oder Monatsansicht). Grund: `merge` löscht einen fehlenden Termin nur, wenn
   alle seine Teilquellen das Intervall abdecken; eine neue Teilquelle `paul-month-view` ließe frühere ICS-Termine eines
   Rückfallmonats nie verschwinden, oder ihre Abdeckung müsste für `paul-ics` mitzählen (Modell, `state`-Muster,
@@ -172,7 +220,12 @@ Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=["<jjjj-mm>"]`, `c
 ### Bekannte Grenzen
 
 - Ob die Monatsansicht an sehr vollen Tagen Termine auslässt (z. B. „mehr …“), ist unbelegt (im Material höchstens 2
-  je Tag) [V]; kein Hinweis darauf in der Vorlage. Live-Check L-TT2.
+  je Tag) [V]. Ohne Beleg gilt die konservative Regel aus Schritt 5: Ein Überlaufhinweis ist ein zusätzliches Element
+  oder Text im Tag und macht den Monat unvollständig. Was die Struktur nicht verrät, ist ein stilles Weglassen ohne
+  jeden Hinweis; dafür Live-Check **L-TT2** mit Abnahmekriterium: Der Operator wählt im ersten Lauf mit Rückfall eine
+  Woche mit dem vollsten Tag; die Zahl der Sitzungen je Tag dieser Woche in `timetable.json` ist gleich der Zahl der
+  Termine je Tag in PAULs Wochenansicht im Browser. Ergebnis mit Datum in diesem Plan; bei Abweichung wird der Rückfall
+  per Folgepaket abgeschaltet oder auf Wochenseiten umgestellt.
 - Ein Termin ohne Ort oder mit anderer `title`-Form ist im Material nicht belegt; die Regel oben ist eine Annahme.
 
 ## Vertragsänderungen (Entwurf, mit diesem Plan zu prüfen; Einarbeitung nach Freigabe)
@@ -190,17 +243,17 @@ Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=["<jjjj-mm>"]`, `c
    wäre technischer Merker (D46), unbelegt [V] — erlaubt.
 2. **`nebenwirkungen.md`**: N-61 (C8 SCHEDULER Woche) und N-62 (C9 MONTH) mit dem Befund oben.
 3. **`spec.md`**: §3 PAUL („Stundenplan als ICS-Export je Monat; ist er für einen Monat unbrauchbar, die Monatsansicht“
-   mit Verweis D557–D562); §4.1 Bedeutung von `paul-ics`; §4.2 Zeile PAUL-Sitzung nach D560; Fehlerkatalog
-   `paul_month_view_unknown`; Logkatalog `step=paul_sessions` mit `comparison`-Werten; O4 nach D560 erledigt oder
+   mit Verweis D557–D562); §4.1 Bedeutung von `paul-ics`; §4.2 Zeile PAUL-Sitzung nach D560 (Form, Normalisierung,
+   Duplikate, Kollision, Alt-IDs lesbar); Fehlerkatalog `paul_month_view_unknown`, `paul_session_id_collision`; Logkatalog `step=paul_sessions` mit `comparison`-Werten; O4 nach D560 erledigt oder
    bleibt; Live-Checks L-TT1 (Rückfall live: Monate `month_view`, Termine wie Browser) und L-TT2 (voller Tag).
 4. **`decisions.md`** (nächste freie Nummer D557):
    - D557 Rückfall auf den regulären Stundenplan, wenn der ICS-Export eines Monats unbrauchbar ist; ICS bleibt erster
      Weg — **entschieden** (Nutzer, Chat 2026-11-16, Zitat oben).
    - D558 Definition „unbrauchbar“ und Ausschlüsse — provisorisch.
    - D559 Monatsansicht mit Wochenseite als Einstieg, Kette über Links, Grenzen — provisorisch.
-   - D560 IDs (A) inhaltlich für beide Wege, Alternative (B) — provisorisch; Kandidat für eine Nutzerfrage, weil sich
-     der Vertrag der Termin-ID ändert.
-   - D561 Teilquelle `paul-ics` für beide Wege — provisorisch.
+   - D560 IDs inhaltlich für beide Wege (Option A) samt Form, Normalisierung, Duplikat- und Kollisionsregel, Alt-IDs
+     lesbar — provisorisch (Root-Annahme 2026-11-16; Ablage ohne `paul:session:`-Termine).
+   - D561 Teilquelle `paul-ics` für beide Wege — provisorisch (Root-Annahme 2026-11-16).
    - D562 Log je Monat — provisorisch.
 
 ## Tests (Test zuerst)
@@ -208,33 +261,65 @@ Je Fenstermonat eine Zeile `info`, `step=paul_sessions`, `ids=["<jjjj-mm>"]`, `c
 Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Nummern), keine echten Seiten im Repo.
 
 1. Parser Monatsansicht (`paul_pages` oder neues Modul): Einträge mit Ort, mit leerem Ort, `Termin entfällt`, Titel mit
-   ` / `; Kopf ≠ erwarteter Monat → unbekannt; fehlender oder doppelter Tag → unbekannt; `title` in fremder Form,
-   Ende < Beginn, leerer Titel → unbekannt; falsche Vorlage → unbekannt; Links `-AN`/`-AP`/`Monat` erkannt, andere
-   `SCHEDULER`/`MONTH`-Links ignoriert; Monat über Zeitumstellung (Oktober, März) ergibt richtige UTC-Zeiten.
-2. Menülink der C4-Seite gefunden; fehlt oder hat andere Form → kein C8, Monate aus `F` unvollständig.
-3. Gleichwertigkeit: Ein synthetisches ICS und eine synthetische Monatsseite mit denselben Terminen ergeben dieselben
-   `Event`s (IDs nach D560, Titel, Zeiten, Orte).
-4. Ablauf mit Fake-Client: alle ICS brauchbar → kein C8/C9; nur November „B“ → C8 + ein C9, Dezember aus ICS;
+   ` / `; Kopf ≠ erwarteter Monat → unbekannt; fehlender, doppelter oder ungeordneter Tag → unbekannt; `title` in
+   fremder Form, Ende < Beginn, leerer Titel, Linktext mit anderer Beginnzeit → unbekannt; falsche Vorlage → unbekannt;
+   Links `-AN`/`-AP`/`Monat` erkannt, andere `SCHEDULER`/`MONTH`-Links ignoriert; Monat über Zeitumstellung (Oktober,
+   März) ergibt richtige UTC-Zeiten.
+2. Strukturelle Vollständigkeit (TTF-R1), je Fall → unbekannt: `div.appMonth` ohne Link; `div.appMonth` mit zwei
+   Links; Link ohne `div.appMonth`; zusätzliches Element im Tag (z. B. `div class="more"` oder `a` „mehr …“); Text im
+   Tag außerhalb der Container; ganztägig dargestellter Eintrag (anderes `title`); `apmntLink` außerhalb des Rasters;
+   leerer Tag mit Inhalt; Rasterzelle anderer Klasse. Dazu Ende-zu-Ende: gespeicherter Bestand + solche Seite → Bereich
+   unvollständig, keine `paul-ics`-Abdeckung, keine Löschkandidaten, Bestand unverändert.
+3. Menülink der C4-Seite gefunden; fehlt oder hat andere Form → kein C8, Monate aus `F` unvollständig.
+4. IDs (TTF-R2, TTF-R3): Generator und `check` für neue Form, Alt-ID `paul:session:<15 Ziffern>`, ungültige Formen
+   (vier Teile, falsches Muster, `~1`); Rundlauf über `timetable.json` und `state`; Normalisierung (NFC/NFD, NBSP,
+   Mehrfach-Leerraum, ICS-Faltung und `\,`-Maskierung gegen HTML-Entitäten) ergibt in beiden Wegen dieselbe ID;
+   erzwungene Hash-Kollision (Hashfunktion im Test ersetzt) → `paul_session_id_collision`, nichts überschrieben, keine
+   Kandidaten; Duplikate: Vergabe `~2`/`~3`, dann je ein Lauf mit entferntem ersten, hinzugefügtem und umsortiertem
+   Geschwister (Kandidatenzahl = entfallene Termine, sonst nur Änderungen).
+5. Gleichwertigkeit: Ein synthetisches ICS und eine synthetische Monatsseite mit denselben Terminen ergeben dieselben
+   `Event`s (IDs, Titel, Zeiten, Orte); „Termin entfällt“ in beiden Wegen als `location`, kein Status.
+6. Ablauf mit Fake-Client: alle ICS brauchbar → kein C8/C9; nur November „B“ → C8 + ein C9, Dezember aus ICS;
    November und Februar kaputt → Kette Nov–Feb, Dez/Jan aus ICS; alle kaputt → 1 + Monate Requests; Monatsseite
    unbekannt in der Mitte → frühere vollständig, Rest `paul_month_view_unknown`, keine weiteren Requests;
    `paul_month_missing` und Netzfehler → kein Rückfall; gültiges leeres ICS → kein Rückfall; abgeschnitten vor
    `END:VCALENDAR` → Rückfall; Obergrenze greift.
-5. Wechsel über zwei Läufe (ICS → Monatsansicht → ICS) über `merge`: keine Löschkandidaten, nur geänderter Ort; ein im
-   Rückfallmonat verschwundener Termin wird Kandidat (Teilquelle `paul-ics`).
-6. Policy: C8/C9 nur mit registrierter Herkunft aus demselben Lauf und genau den Formen oben; abgelehnt: konstruierte
+7. Wechsel und Löschfluss (TTF-R4) über mehrere Läufe mit den vorhandenen Helfern für Löschsteuerung und Kalender:
+   (a) ICS → Monatsansicht → ICS: keine Kandidaten, nur Änderungen (Ort); (b) Absage (Ort wird „Termin entfällt“):
+   Änderung derselben ID, kein Kandidat, keine Marke; (c) Monatsansicht ohne 3 von 4 Terminen: M stellt zurück
+   (`state.deferred`, Exit 2), der Kalender markiert die drei `STATUS:CANCELLED`/`CANCELED`; folgender vollständiger
+   `scope: full`-Lauf bestätigt, entfernt sie, Tombstones im Kalender; (d) ein entfallener von vier Terminen: sofort
+   gelöscht, Tombstone; (e) ein im Rückfallmonat verschwundener ICS-Termin wird Kandidat (Teilquelle `paul-ics`).
+8. Policy: C8/C9 nur mit registrierter Herkunft aus demselben Lauf und genau den Formen oben; abgelehnt: konstruierte
    `ARGUMENTS`, Tagesansicht, Arbeitswoche (`-N1` am Ende), fremde Sitzungsnummer, anderes `-N<Ziffern>`, POST,
    `SCHEDULERPRINT`, `COURSEPREP`.
-7. Log: je Monat eine `paul_sessions`-Zeile mit richtigem `comparison`; Lecktest mit erfundenen Werten für Sitzung,
+9. Log: je Monat eine `paul_sessions`-Zeile mit richtigem `comparison`; Lecktest mit erfundenen Werten für Sitzung,
    `-N<Ziffern>`, Titel, Ort in jeder Position; Feldnamen im Log-Prüfer.
-8. Volle Suite, `check-contracts`, `rename_to_english.py check`, `generate_locations.py --check`,
+10. Volle Suite, `check-contracts`, `rename_to_english.py check`, `generate_locations.py --check`,
    `git diff --check main...HEAD`; Docker-Abnahme durch den Root nach Plan.
 
 ## Offene Punkte für das Review
 
-- D560 (A) oder (B); bei (A) Root-Prüfung der Server-Ablage auf vorhandene `paul:session:<UID>`.
-- D561 Teilquelle beibehalten oder neue Teilquelle.
 - Einstieg: alternativ wäre eine selbst gebaute `MONTH`-URL mit `-A01.<mm>.<jjjj>` nach der Grammatik von §2.4 möglich
   (ohne C8, ohne Kette); verworfen, weil der Auftrag nur unveränderte Links erlaubt.
+
+## Review-Runden
+
+- **Runde 1** (Codex, Plan auf `3bde003`): nicht freigabefähig. Vorher Root-Annahmen (2026-11-16): D560 Option A (die
+  Ablage des Nutzers hält keine `paul:session:`-Termine, kein `timetable.json`), D561 Teilquelle `paul-ics`; beide
+  provisorisch.
+  - TTF-R1 [high] Vollständigkeit nur über vorhandene Links geprüft; übersehene Container, andere Darstellungen oder
+    Überlaufhinweise gäben volle Abdeckung und Löschkandidaten. → Schritt 5: strukturelle Eins-zu-eins-Prüfung von
+    Tagen, Containern und Einträgen; alles Unbekannte macht den Monat unvollständig (keine Abdeckung, keine Kandidaten);
+    L-TT2 mit Abnahmekriterium; Tests 2.
+  - TTF-R2 [medium] Duplikat-Suffix nicht stabil; Normalisierung und Hash-Kollision offen. → Grenze und Verhalten bei
+    Entfallen, Hinzukommen, Umsortieren beschrieben; Normalisierung für beide Wege gleich; Kollision →
+    `paul_session_id_collision` ohne Überschreiben; Tests 4.
+  - TTF-R3 [medium] Vierteilige ID passt nicht zu `ids.check` (`events/ids.py` Z. 77). → ID bleibt dreiteilig
+    (`paul:session:<jjjjmmtt>T<hhmm>-<h>[~n]`), Generator und `check` im Umfang, Alt-IDs lesbar, Rundlauf-Tests.
+  - TTF-R4 [medium] Löschschutz falsch beschrieben („Bestätigung nötig“); Absage-Darstellung offen. → Löschschutz nach
+    §5.6 genau (automatische Bestätigung durch späteren vollständigen Lauf, Schwellen, Kalendermarke, Tombstones);
+    „Termin entfällt“ bleibt `location` wie heute im ICS-Weg, keine Marke; Flusstest 7.
 
 ## Abschluss
 
