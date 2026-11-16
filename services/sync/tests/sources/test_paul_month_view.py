@@ -111,3 +111,48 @@ def test_fixture_matches_mock_month_page():
         16:[('08:00 - 11:00 / Termin entfällt / Veranstaltung 1','08:00 - V1')],
         19:[('10:00 - 12:00 / C 3 / Veranstaltung 5','10:00 - V5'),('10:00 - 12:00 / C 4 / Veranstaltung 5','10:00 - V5')]}
     assert month_page(2026,11,entries)==(F/'month.html').read_text()
+
+
+# Code review round 1, TTF-C1: the whole grid hierarchy is allow-listed, not only `td`
+def _moved_into_th(s):
+    entry=_first_entry(s).extract();entry['class']='appX';entry.find('a')['class']='linkX'
+    th=s.new_tag('th',attrs={'class':'unknownAppointments'});th.append(entry)
+    s.select_one('th.KW_month').insert_after(th)
+
+
+GRID={
+    'entry_moved_into_unknown_th':_moved_into_th,
+    'more_row':lambda s:s.select_one('table#tbMonth').append(BeautifulSoup('<tr class="more"><th>2 weitere Termine</th></tr>','html.parser')),
+    'row_with_class':lambda s:s.select('table#tbMonth tr')[1].__setitem__('class','more'),
+    'text_in_row':lambda s:s.select('table#tbMonth tr')[1].append('2 weitere'),
+    'text_in_table':lambda s:s.select_one('table#tbMonth').append('2 weitere'),
+    'tbody_wrapper':lambda s:s.select_one('table#tbMonth').append(BeautifulSoup('<tbody><tr></tr></tbody>','html.parser')),
+    'week_number_text':lambda s:s.select_one('th.KW_month a').string.replace_with('45 +2'),
+    'header_cell_text':lambda s:s.select_one('th.monthColHead').string.replace_with('Montag (2 weitere)'),
+    'eight_cells':lambda s:s.select('table#tbMonth tr')[1].append(BeautifulSoup('<td class="tbMonthDayCell"><div class="tbMonthDay nb emptyDay"><img alt="empty"/></div></td>','html.parser')),
+}
+
+
+@pytest.mark.parametrize('name',sorted(GRID))
+def test_grid_allow_list(name):
+    s=_soup();GRID[name](s);unknown(str(s))
+
+
+def _positions(s):
+    """Every element of the grid (table#tbMonth and below) except the text of links, whose own text is checked."""
+    return [t for t in [s.select_one('table#tbMonth'),*s.select_one('table#tbMonth').find_all(True)]]
+
+
+def test_mutation_any_element_or_text_in_the_grid_is_rejected():
+    count=len(_positions(_soup()));assert count>100
+    for i in range(count):
+        for where in ('first','after'):
+            for kind in ('element','text'):
+                s=_soup();t=_positions(s)[i]
+                if kind=='text' and t.name=='a' and where=='first' and 'apmntLink' in (t.get('class') or []):continue
+                if where=='after' and t.name=='table':continue  # outside the grid
+                new=s.new_tag('span',attrs={'class':'x'}) if kind=='element' else s.new_string('1 weitere')
+                if new.name=='span':new.string='1'
+                if where=='first':t.insert(0,new)
+                else:t.insert_after(new)
+                with pytest.raises(PaulPageError):month_view(str(s),SESSION,PERSON,(2026,11))

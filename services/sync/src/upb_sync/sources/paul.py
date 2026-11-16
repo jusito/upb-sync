@@ -98,7 +98,7 @@ def read_paul(environment,state,*,now):
             months[month]=payload
         except NET_ERROR:months[month]=None
         except (PaulPageError,PaulIcsError) as exc:months[month]=None;error[key]=exc.error;fallback.append(month)
-    reasons={m:error['paul:sessions:%04d-%02d'%m] for m in fallback}
+    reasons={m:error.get('paul:sessions:%04d-%02d'%m) for m in destination_months}  # D562: known error of the ICS path, kept if the fallback fails
     if fallback:_read_month_view(environment,session,export_text,fallback,destination_months,months,error)
     for month in destination_months:  # D562: which path delivered each month, value-free
         payload=months.get(month);path='ics' if isinstance(payload,bytes) else 'month_view' if isinstance(payload,MonthSessions) else 'none'

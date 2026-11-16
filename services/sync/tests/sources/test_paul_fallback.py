@@ -6,6 +6,7 @@ import pytest
 from upb_sync_core.storage.state import State
 from upb_sync_core.run import exit_code
 from upb_sync_core.events import ids
+from upb_sync_core.events.model import Subsource
 from upb_sync.sources import paul as paul_module
 from upb_sync.sources.paul import PaulRaw,MonthSessions,read_paul,prepare_paul,write_paul
 from upb_sync.sources.paul_ics import SessionRaw,read as read_ics
@@ -89,6 +90,7 @@ def test_unknown_page_in_the_middle_stops_the_chain(d_environment,paul_mock,test
     assert r.months[(2026,12)] is None and r.months[(2027,1)] is None
     assert r.error['paul:sessions:2026-12']==r.error['paul:sessions:2027-01']=='paul_month_view_unknown'
     assert any(x.get('step')=='paul_month_view' and x['level']=='warning' and x['error']=='paul_month_view_unknown' for x in log_lines(u))
+    assert paths(u)[(202612,)]==paths(u)[(202701,)]==('none','ics_invalid')  # TTF-C2: the ICS error stays the reason
 
 
 @pytest.mark.parametrize('case',['month_missing','valid_empty','no_menu_link','truncated'])
@@ -188,3 +190,34 @@ def test_truncated_hash_collision_never_overwrites(d_environment,monkeypatch):
     p,bs,_=run(u,months(view([('Kurs A',b,f,None),('Kurs B',b,f,None)])),delete=True)
     area=next(x for x in bs if x.name=='paul:sessions:2026-11')
     assert area.status=='incomplete' and area.error=='paul_session_id_collision' and nov(u)==before
+
+
+# Code review round 1, TTF-C1: an unrecognised grid gives neither coverage nor deletion candidates
+def test_unknown_grid_keeps_stored_sessions(d_environment,paul_mock,testserver):
+    from upb_sync_core.events.coverage import covers
+    from helpers.paul_mock import month_page
+    u=d_environment;prepare(u);paul_mock.months[(2026,11)]=b'B'
+    entries={2:[('08:00 - 11:00 / A 1 101 / Veranstaltung 1','08:00 - V1')],3:[('09:00 - 11:00 / A 1 101 / Veranstaltung 2','09:00 - V2')]}
+    run(u,months(view([('Veranstaltung 1',datetime(2026,11,2,8),datetime(2026,11,2,11),'A 1 101'),
+        ('Veranstaltung 2',datetime(2026,11,3,9),datetime(2026,11,3,11),'A 1 101')])),delete=True)  # one login per environment
+    before=nov(u);assert len(before)==2
+    page=month_page(2026,11,entries,paul_mock.session,paul_mock.person)
+    paul_mock.month_pages[(2026,11)]=page.replace('<tr>\n<th class="nb KW_month"','<tr class="more"><th>2 weitere Termine</th></tr>\n<tr>\n<th class="nb KW_month"',1)
+    r=read_paul(u,State(),now=NOW);assert prgs(testserver).count('MONTH')==2
+    p,b,_=run(u,r,delete=True)
+    area=next(x for x in b if x.name=='paul:sessions:2026-11')
+    assert area.status=='incomplete' and area.error=='paul_month_view_unknown' and nov(u)==before
+    assert not any(covers(p.files['timetable-WS2026-27'].coverage.get(Subsource.PAUL_ICS,()),t) for t in before.values())
+
+
+# Code review round 1, TTF-C2: the month line carries the known error of every month that is not read from ICS
+@pytest.mark.parametrize('case',['c4_unusable','month_missing'])
+def test_month_line_keeps_known_errors(d_environment,paul_mock,testserver,case):
+    from bs4 import BeautifulSoup
+    u=d_environment;prepare(u)
+    if case=='c4_unusable':paul_mock.form='<html>fremd</html>'
+    else:
+        soup=BeautifulSoup(paul_mock.fixture('export.html'),'html.parser');soup.select_one('option[value="Y2026M11"]').decompose();paul_mock.form=str(soup)
+    read_paul(u,State(),now=NOW)
+    if case=='c4_unusable':assert all(v==('none','paul_page_unknown') for v in paths(u).values()) and len(paths(u))==6
+    else:assert paths(u)[(202611,)]==('none','paul_month_missing') and paths(u)[(202610,)]==('ics',None)

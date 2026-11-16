@@ -1,7 +1,7 @@
 # Plan paul-timetable-fallback — PAUL-Sitzungen aus der Monatsansicht, wenn der ICS-Export eines Monats unbrauchbar ist
 
 Paket `paul-timetable-fallback`, Branch `feat/paul-timetable-fallback`, Basis `c2ae911` (Tag
-`pkg/paul-timetable-fallback/start`). Status: **Umgesetzt; Live-Check des Root und Codereview ausstehend.**
+`pkg/paul-timetable-fallback/start`). Status: **Umgesetzt; Live-Check bestanden; Codereview Runde 1 eingearbeitet, Runde 2 ausstehend.**
 
 ## Auftrag
 
@@ -383,4 +383,24 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
     Test durch kürzere ersetzt; nur `COURSEPREP`-Links, die nie gelesen werden). Danach alle PAUL-, ID-, Policy- und
     Vertragsdoku-Tests erneut: 645 passed; `git diff --check main...HEAD` ohne Befund.
 - **Nutzerentscheidungen:** D557 (entschieden 2026-11-16). D558–D562 provisorisch (Root-Annahmen).
-- **Offen:** Live-Check L-TT1/L-TT2 (O30) durch den Root, Codereview; L-TT2-Ergebnis mit Datum hier eintragen.
+- **Live-Check (Root, 2026-11-16, auf `63f1bdb`):** L-TT1 bestanden: C8 1×, C9 5×; 2026-11 bis 2027-02 `ics_invalid` →
+  `month_view`, 2027-03 `paul_page_unknown` → `month_view`; Sitzungen 22/17/16/6/0; alle Bereiche `paul:sessions:*`
+  vollständig. L-TT2 bestanden: in der aktuellen Woche gleicht die Zahl der Sitzungen je Tag der Wochenansicht im Browser.
+- **Codereview Runde 1** (Codex, auf `63f1bdb`): nicht freigabefähig.
+  - TTF-C1 [high] Die Strukturprüfung sah nur `td`; ein unbekanntes `th`, zusätzliche Rasterelemente und ihr Text
+    blieben ungeprüft, die Endzählung erfasste nur bekannte Klassen (nachgestellt: Eintrag in `th.unknownAppointments`
+    mit geänderten Klassen → 7 statt 6 Sitzungen erkannt, ein Löschkandidat bei Monatsabdeckung; `<tr class="more">`
+    angenommen). Behoben (Test zuerst): `_grid_cells` prüft die ganze Rasterhierarchie gegen eine Allow-List (Zeilen
+    ohne Attribute; Kopfzeile `th#KW` und sieben Wochentage mit Text; je Woche `th.nb.KW_month` mit genau einem Link
+    mit Wochennummer, dann 1–7 `td.tbMonthDayCell`); Linktexte nur als Blatt (`_leaf`); leerer Tag genau ein `img`.
+    Mock und Fixture tragen jetzt Kalenderwochen wie live (`  44` …). Tests: 9 Rasterfälle, Mutationstest (ein
+    Element oder Text vor bzw. hinter jedem Element des Rasters, ausgenommen der eigene Linktext eines Eintrags → jeweils
+    abgelehnt), Ende-zu-Ende: Bestand bleibt, keine Abdeckung, keine Kandidaten.
+  - TTF-C2 [medium] Die Monatszeile trug den Fehler nur für Rückfallmonate; bei unbrauchbarer C4-Seite oder fehlendem
+    Monat stand `comparison=none` ohne Fehler. Behoben (Test zuerst): Gründe für alle Fenstermonate vor dem Rückfall
+    gemerkt; ein abgebrochener Rückfall behält den ICS-Fehler als Grund.
+  - Abnahme Runde 1 (volle Suite im Vordergrund, vier Teile): `packages/core/tests` 3299 passed; `tests` + übrige
+    Dienste 1330 passed; `services/sync/tests/sources` 759 passed; übrige `services/sync/tests` 733 passed, 3 failed
+    (dieselben vorbestehenden `test_live_check.py`-Fälle wie oben, auch auf `main`). Ohne Befund:
+    `rename_to_english.py check` (0, zwei neue Wörter in `english_words.toml`), `check-contracts` (0),
+    `generate_locations.py --check` (nach `--write` für `_leaf`, `_grid_cells`), `git diff --check main...HEAD`.

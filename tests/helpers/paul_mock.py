@@ -1,5 +1,6 @@
 """Own PAUL routes; all session values are created only at test run time."""
 import calendar
+import datetime
 import html
 import re
 import secrets
@@ -122,7 +123,8 @@ def month_page(y,m,entries,session='{{SESSIONNO}}',person='{{PERSON}}'):
     for d in ('Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'):h.append(f'<th id="{d}" scope="col" class="monthColHead">{d}</th>\n')
     h.append('</tr>\n')
     for w in calendar.Calendar().monthdayscalendar(y,m):
-        h.append('<tr>\n<th class="nb KW_month" scope="row"><a href="'+D+'SCHEDULER&amp;ARGUMENTS='+S+f',-A{first},-A,-N1,'+P+'">KW</a></th>\n')
+        week=datetime.date(y,m,next(d for d in w if d)).isocalendar()[1]
+        h.append('<tr>\n<th class="nb KW_month" scope="row"><a href="'+D+'SCHEDULER&amp;ARGUMENTS='+S+f',-A{first},-A,-N1,'+P+f'">  {week}</a></th>\n')
         for d in w:
             if d==0:
                 h.append('<td class="tbMonthDayCell">\n<div class="tbMonthDay nb emptyDay">\n<img src="/gfx/_default/clear.gif" alt="empty" />\n</div>\n</td>\n');continue

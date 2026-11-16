@@ -234,11 +234,41 @@ def _clean(node):
     return elements
 
 
+def _leaf(node):
+    """Normalised text of an element without child elements (comments aside)."""
+    if node.find(True) is not None:raise _view_unknown()
+    return ' '.join(''.join(c for c in node.children if isinstance(c,NavigableString) and not isinstance(c,Comment)).split())
+
+
+_WEEKDAYS=('Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag')
+
+
+def _grid_cells(grid):
+    """Code review TTF-C1: the grid hierarchy against an allow-list. Rows `tr` without attributes; the head row `th#KW`
+    and the seven weekday heads; every further row one week number `th.nb.KW_month` with one link and 1–7 day cells
+    `td.tbMonthDayCell`. Any other element, attribute class or text is unknown."""
+    rows=_clean(grid)
+    if len(rows)<2 or any(r.name!='tr' or r.attrs for r in rows):raise _view_unknown()
+    head=_clean(rows[0])
+    if [c.name for c in head]!=['th']*8 or head[0].get('id')!='KW' or head[0].get('class') or _leaf(head[0])!='KW':raise _view_unknown()
+    for th,name in zip(head[1:],_WEEKDAYS):
+        if th.get('class')!=['monthColHead'] or th.get('id')!=name or _leaf(th)!=name:raise _view_unknown()
+    cells=[]
+    for row in rows[1:]:
+        found=_clean(row)
+        if not 2<=len(found)<=8 or found[0].name!='th' or found[0].get('class')!=['nb','KW_month']:raise _view_unknown()
+        week=_clean(found[0])
+        if len(week)!=1 or week[0].name!='a' or not re.fullmatch(r'[0-9]{1,2}',_leaf(week[0])):raise _view_unknown()
+        if any(td.name!='td' or td.get('class')!=['tbMonthDayCell'] for td in found[1:]):raise _view_unknown()
+        cells.extend(found[1:])
+    return cells
+
+
 def _day(div,n,year,month):
     children=_clean(div)
     if not children or children[0].name!='div' or children[0].get('class')!=['tbsubhead']:raise _view_unknown()
     head=_clean(children[0])
-    if len(head)!=1 or head[0].name!='a' or ' '.join(head[0].get_text().split())!=str(n):raise _view_unknown()
+    if len(head)!=1 or head[0].name!='a' or _leaf(head[0])!=str(n):raise _view_unknown()
     sessions=[]
     for c in children[1:]:
         if c.name!='div' or c.get('class')!=['appMonth']:raise _view_unknown()
@@ -264,13 +294,13 @@ def month_view(text,session,person,expected):
         grid=soup.select('table#tbMonth')
         if len(grid)!=1:raise _view_unknown()
         grid=grid[0];days=[];sessions=[]
-        for td in grid.find_all('td'):
-            if td.get('class')!=['tbMonthDayCell']:raise _view_unknown()
+        for td in _grid_cells(grid):
             inner=_clean(td)
             if len(inner)!=1 or inner[0].name!='div':raise _view_unknown()
             div=inner[0];classes=div.get('class') or []
             if classes==['tbMonthDay','nb','emptyDay']:
-                if any(e.name!='img' or e.get('alt')!='empty' for e in _clean(div)):raise _view_unknown()
+                empty=_clean(div)
+                if len(empty)!=1 or empty[0].name!='img' or empty[0].get('alt')!='empty' or _leaf(empty[0]):raise _view_unknown()
                 continue
             if classes!=['tbMonthDay'] or not re.fullmatch(r'\s*[0-9]{1,2}',div.get('title','')):raise _view_unknown()
             n=int(div['title']);days.append(n);sessions.extend(_day(div,n,year,month))
