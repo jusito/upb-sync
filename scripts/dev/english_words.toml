@@ -1989,5 +1989,8 @@ words = [
     "above", "bytewise", "crashing", "malformed", "statement", "worker", "wrapper",
     "browser", "came", "referer",
     "actions", "dispatch", "personal", "unrecognised",
-    "cnsc", "denied", "trimmed", "wsp"
+    "cnsc", "denied", "trimmed", "wsp",
+    "computed", "credit", "credits", "details", "electives", "generators", "heads", "informatics", "isolated", "kcredits",
+    "kname", "lvs", "mandatory", "masked", "minor", "num", "odd", "overview", "plural", "quantize", "rounding", "rwce",
+    "study", "tds", "thesis", "transform", "workdays", "xmas"
 ]

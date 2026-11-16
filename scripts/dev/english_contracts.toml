@@ -363,6 +363,7 @@ deletion_deferred = "deletion_deferred"
 # Plan paul-timetable-fallback (D559, D560): new codes, no old name
 paul_month_view_unknown = "paul_month_view_unknown"
 paul_session_id_collision = "paul_session_id_collision"
+paul_modules_unknown = "paul_modules_unknown"
 
 # Old names with a second role (state.json, termine.json, storage, area names, page text, test-internal):
 # never replaced as whole literals (rule 1); only at log calls (rule 2) or by hand (rule 4). Plan §3.11.

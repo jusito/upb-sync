@@ -200,7 +200,7 @@ def module_details_page(number,name,credits,duration,electives,context,elements,
     h.append(f'<h1 >        {number}&nbsp;\n{html.escape(name)} </h1>\n<form name="moduleform" id="moduleform" action="/scripts/mgrqispi.dll" method="post">\n<div class="contentlayoutleft" id="contentlayoutleft">\n')
     h.append('<table class="tb">\n<caption>Moduldetails</caption>\n<tr class="tbsubhead">\n<td colspan="3">\nSie sind angemeldet!\n</td>\n</tr>\n<tr class="tbcontrol">\n<td>\n')
     h.append(f'<a href="/scripts/mgrqispi.dll?APPNAME=CampusNet&PRGNAME=MYMODULES&ARGUMENTS=-N{session},-N000458,-N9101" class="arrow">Schließen</a>\n</td>\n</tr>\n<tr class="tbdata">\n<td colspan="3">\n')
-    h.append(f'<b>Kontext: </b>\n<span class="breadcrumb-study" title="{study}">\n{study}\n</span><details class="breadcrumb-toggle">\n<summary title="Vollen Kontext anzeigen" class="link">\nKontext \n</summary>\n<nav aria-label="Kontext als Brotkrumenpfad" class="breadcrumb">\n<ol class="breadcrumbs">\n')
+    h.append(f'<b>Kontext: </b>\n<span class="breadcrumb-study" title="{study}">\n{study}\n</span><details class="breadcrumb-toggle">\n<summary title="Vollen Kontext anzeigen" class="link">\nKontext\n</summary>\n<nav aria-label="Kontext als Brotkrumenpfad" class="breadcrumb">\n<ol class="breadcrumbs">\n')
     for c in context:h.append(f'<li>\n<span title="{html.escape(c,quote=True)}">\n{html.escape(c)}\n</span>\n</li>\n')
     h.append(f'<li>\n<span class="breadcrumb-current"\naria-current="page"\ntitle="{number} | {html.escape(name,quote=True)} (Modul)">\n{number} | {html.escape(name)}\n</span>\n</li>\n</ol>\n</nav>\n</details>\n<br /><br />\n')
     h.append('<b>Modulverantwortliche: </b>\n<span id="dozenten">Prof. Dr. Erika Beispiel</span>\n<br /><br />\n<b>Anzeige im Stundenplan: </b>\nXY\n<br /><br />\n')
@@ -211,7 +211,7 @@ def module_details_page(number,name,credits,duration,electives,context,elements,
         for k,kname,mandatory,kcredits,courses in elements:
             h.append(f'<tr class="tbsubhead">\n<td class="rw rw-detail-logo"><!--Logo column--></td>\n<td class="rw rw-detail-courseno">{k}</td>\n<td class="rw rw-detail-name">{html.escape(kname)}</td>\n<td class="rw rw-detail-mandatory"> {mandatory} </td>\n<td class="rw rw-detail-semester"></td>\n<td class="rw rw-detail-credits"> {kcredits}</td>\n<td>&nbsp;</td>\n</tr>\n')
             for lv,title,sem in courses:
-                h.append(f'<tr class="tbdata">\n<td class="tbdata"><!--logo column-->\n</td>\n<td><a name="eventLink" class="link" href="{C}">{lv}</a></td>\n<td><a name="eventLink" class="link" href="{C}">{html.escape(title)}</a></td>\n<td>&nbsp;</td>\n<td><a name="eventLink" class="link" href="{C}">{sem}</a></td>\n<td>&nbsp;</td>\n<td> \n</td>\n</tr>\n')
+                h.append(f'<tr class="tbdata">\n<td class="tbdata"><!--logo column-->\n</td>\n<td><a name="eventLink" class="link" href="{C}">{lv}</a></td>\n<td><a name="eventLink" class="link" href="{C}">{html.escape(title)}</a></td>\n<td>&nbsp;</td>\n<td><a name="eventLink" class="link" href="{C}">{sem}</a></td>\n<td>&nbsp;</td>\n<td>\n</td>\n</tr>\n')
         h.append('</table>\n')
     h.append('<!-- Kurse END -->\n<table class="tb rw-table rw-all" summary="Leistungen">\n<caption>Leistungen</caption>\n<tbody>\n<tr>\n<td class="tbborderleft rw rw-detail-reqachieve">Klausur</td>\n</tr>\n</tbody>\n</table>\n</div>\n</form>\n</body></html>\n')
     return ''.join(h)

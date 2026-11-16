@@ -1,6 +1,6 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
-Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Plan freigegeben (Review Runde 2); Umsetzung.**
+Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; Live-Check L-MOD3 und Codereview ausstehend.**
 
 ## Auftrag
 
@@ -256,7 +256,7 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   ## Teilsumme der eindeutig zugeordneten Module
 
   **Teilsumme der eindeutig zugeordneten Module: 42,6 h je Vorlesungswoche** (630 h im Semester, 4 Module).
-  Nicht enthalten: 1 Kurs ohne Modul, 1 Kurs mit mehrdeutigem Modul, 12 Module ohne PANDA-Kurs in diesem Semester
+  Nicht enthalten: 1 Kurs ohne Modul, 1 Kurs mit mehrdeutigem Modul, 12 Module ohne eindeutig zugeordneten PANDA-Kurs in diesem Semester
   (Listen unten). Zusätzlicher Aufwand aus diesen Einträgen ist nicht berücksichtigt; ob und in welcher Höhe er
   dieses Semester anfällt, ist unbekannt.
 
@@ -290,7 +290,7 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   ### Kurse mit mehrdeutigem Modul
   | Kurs | LV | mögliche Module |
 
-  ### Module ohne PANDA-Kurs in diesem Semester
+  ### Module ohne eindeutig zugeordneten PANDA-Kurs in diesem Semester
   | Modul | Kontext | Credits | Dauer |
   ```
 
@@ -303,12 +303,14 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   (keine leeren Markdown-Dateien, D86). Andere Semester bleiben unberührt (eine frühere Datei bleibt als letzter
   Stand, bis die Semesterlöschung den Ordner entfernt).
 - `deletion.py`: `modules.md` kommt in die Liste der bekannten Dateien von `general/` (`deletion.py:546-547`), damit
-  die Semesterlöschung den Ordner weiter entfernt. Kein State-Abschnitt, kein Manifest-Eintrag; ein Abruf-Eintrag
-  `fetches['paul-modules'] = {fetched}` (nicht validiert, `state.py:316-317`) nur zur Diagnose.
+  die Semesterlöschung den Ordner weiter entfernt. Kein State-Abschnitt, kein Manifest-Eintrag, kein Abruf-Eintrag in
+  `state.fetches` (in der Umsetzung entfallen: `_write` übernimmt Abruf-Einträge nur für vollständige Teilquellen,
+  und für Module gibt es keine; die Diagnose leisten Log und Bereich).
 
 ### Bereich, Log, Fehler (D567)
 
-- Bereich `paul:modules` (vollständig/unvollständig). Kennzahl `paul_modules` (Zahl der Module).
+- Bereich `paul:modules` (vollständig/unvollständig); im Pilotbericht Bereichstyp `modules`, für PAUL erwartet (sonst
+  meldete `log_areas` den unbekannten Namen als `log_field_inadmissible`). Kennzahl `paul_modules` (Zahl der Module).
 - Neuer Fehlercode `paul_modules_unknown` (Gruppe „PAUL, Uni-Web, Fristen“): C10/C11 nicht erkannt, Obergrenze,
   Zuordnungsfehler.
 - Log: eine Zeile `info`, `source=paul`, `step=paul_modules`, `count` (Module), bei Abbruch `warning` mit `error`.
@@ -460,4 +462,50 @@ Seiten im Repo.
 
 ## Abschluss
 
-- noch offen.
+- **Auftrag:** Nutzer 2026-11-16 (beide Zitate oben, D563); Root-Auftrag 2026-11-16 (Plan, Vertragsentwurf, Halt bis
+  zum Review); Live-Ergebnisse L-MOD1, L-MOD2 des Root (2026-11-16); GO des Root nach Plan-Review Runde 2
+  (2026-11-16). Umgesetzt ab Plan-Commit `0686b47` (Stand nach Runde 2 mit PM-R5, PM-R6).
+- **Basis:** `08d292f` (Tag `pkg/paul-modules/start`).
+- **Plan-Reviews:** Runde 1 (Codex, `9ed8dc9`) nicht freigabefähig (PM-R1 high, PM-R2–R4 medium), eingearbeitet in
+  `8cb9e81`; Runde 2 (Codex, `8cb9e81`) freigabefähig, PM-R5/PM-R6 vor der Umsetzung geklärt (`0686b47`).
+  Codereview: ausstehend.
+- **Umsetzung (Test zuerst, je Schritt rot, dann grün):**
+  - `paul_pages.py`: `module_list` (C10, jedes Element der Modultabelle klassifiziert, leere Liste unbekannt,
+    Linkform mit Blob 16–2048, Linkzahl seitenweit = Zeilen), `module_details` (C11, Kopfblock, Kontext, Kurs-Tabelle,
+    `COURSEDETAILS`-Links = 3 × LV-Zeilen); Personen nie gelesen.
+  - `paul_modules.py` (neu, rein): `lecture_weeks` (Schnitt `P ∩ V`, `None` bei ungültig oder ≤ 0), `overview`
+    (Zuordnung, Teilsumme, Erklärung, Listen „Nicht in der Teilsumme“), `HOURS_PER_CREDIT = 30`.
+  - `paul.py`: `_read_modules` (C10, Secrets registrieren, Obergrenze 60, C11 je Zeile, alles oder nichts, Logzeile
+    `paul_modules`), `ModulesRaw`, `PaulRaw.modules`, `PaulPlan.modules`, Bereich `paul:modules`, Kennzahl, Schreiben
+    über `storage.put` in `write_paul`.
+  - `net/rules.py`: C10 (`PAUL_C10_ARGUMENTS`, `PaulSession`, `AtMostOnce`), C11 (`PAUL_C11_ARGUMENTS`, `FromOrigin`
+    C10, `PaulSession`). `output/errors.py`: `paul_modules_unknown`. `output/pilot_report.py`: Bereichstyp `modules`.
+    `deletion.py`: `modules.md` in der Semesterlöschung.
+  - Verträge: request-policy Status, §2.4 C10/C11 samt Ausnahme, „Nicht erlaubt“, §3.1; nebenwirkungen N-63, N-64;
+    spec Status, §1, §3, §4 (Baum, Nachtrag „Lesbare Dateien“), Fehlerkatalog (134), Log-Nachtrag, O31 (L-MOD3);
+    decisions D563 (entschieden) bis D567.
+  - Fixtures `mymodules.html`, `moduledetails.html` (Struktur der redigierten Live-Seiten, minimiert, byte-gleich mit
+    `helpers.paul_mock.modules_page`/`module_details_page`; drittes Element als Platzhalter, weil der Pre-Commit-Hook
+    15-stellige Nummern sperrt), Herkunft in `herkunft.json`; Mock-Routen `MYMODULES`, `MODULEDETAILS`.
+  - Tests: `test_paul_modules_pages.py` (51), `test_paul_modules_overview.py` (16), `test_paul_modules_flow.py` (11),
+    Policy-Fälle C10/C11 samt Gegenproben C3/C9 mit langem Blob, Pilotbericht `paul:modules`, Semesterlöschung mit
+    `modules.md`; angepasst: erwartete Request-Folgen in `test_paul_login.py` und `test_end_to_end_d.py` (+ C10, 2 × C11),
+    Regelzahl 36 in `test_policy_rules.py`.
+  - Gegenprobe ohne Repo-Spur: Die Parser lesen die vier redigierten Live-Seiten (Platzhalter im Speicher ersetzt):
+    16 Zeilen, 129 Credits; Dauer/Wahlkurse/Kontext/LV-Nummern wie im Befund.
+  - Repo-Pflege: `english_contracts.toml` (Fehlercode), `english_words.toml` (neue englische Wörter), `locations.py`
+    neu erzeugt.
+- **Abnahme** (worktree-eigene `.venv`, alles im Vordergrund, 2026-11-16):
+  - `packages/core/tests`: 3340 passed (2 Warnungen wie zuvor).
+  - `tests` + `calendar-sync`, `encode-videos`, `syncthing`, `util`, `vpn`: 1330 passed.
+  - `services/sync/tests/sources`: 837 passed.
+  - übrige `services/sync/tests`: 734 passed, 3 failed in `test_live_check.py`
+    (`test_new_log_must_prove_exactly_own_run[eigen-0]`, `test_present_old_log_no_confirmation_of_new_run`,
+    `test_new_service_log_file_changes_the_f_report_not`, jeweils `report_incomplete` mit `--source panda`); dieselben
+    drei sind im Plan paul-timetable-fallback als vorbestehend auf `main` dokumentiert; dieses Paket ändert am
+    PANDA-Teil des Pilotberichts nichts.
+  - Ohne Befund: `rename_to_english.py check` (0), `check-contracts` (0), `generate_locations.py --check`,
+    `git diff --check main...HEAD`.
+  - Docker-Abnahme: keine (keine Änderung an Image, Compose oder Abhängigkeiten).
+- **Nutzerentscheidungen:** D563 (entschieden 2026-11-16). D564–D567 provisorisch (Root-Annahmen).
+- **Offen:** Live-Check L-MOD3 (Root), Codereview.

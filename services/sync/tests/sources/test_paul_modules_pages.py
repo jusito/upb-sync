@@ -134,7 +134,7 @@ def b1(transform):
     ('fremde Vorlage',lambda p:p.replace('moduledetails.htm','coursedetails.htm')),
     ('LV vor dem ersten Kurselement',lambda p:p.replace('<tr class="tbsubhead">\n<td class="rw rw-detail-logo">','<tr class="tbdata">\n<td class="tbdata"></td>\n<td><a href="#">L.052.99999</a></td>\n<td>x</td>\n<td>&nbsp;</td>\n<td>WS 2026/27</td>\n<td>&nbsp;</td>\n<td> </td>\n</tr>\n<tr class="tbsubhead">\n<td class="rw rw-detail-logo">',1)),
     ('fremde Zeilenklasse',lambda p:p.replace('<tr class="tbdata">\n<td class="tbdata"><!--logo column-->','<tr class="tbdata2">\n<td class="tbdata"><!--logo column-->',1)),
-    ('LV-Zeile mit sechs Zellen',lambda p:p.replace('<td>&nbsp;</td>\n<td> \n</td>\n</tr>','<td> \n</td>\n</tr>',1)),
+    ('LV-Zeile mit sechs Zellen',lambda p:p.replace('<td>&nbsp;</td>\n<td>\n</td>\n</tr>','<td>\n</td>\n</tr>',1)),
     ('LV-Nummer fremder Form',lambda p:p.replace('>L.052.12010<','>L.052.1201<')),
     ('Pflicht unbekannt',lambda p:p.replace('> Ja </td>','> Vielleicht </td>',1)),
     ('Kurselement fremder Form',lambda p:p.replace('>K.052.40501<','>X.052.40501<')),
