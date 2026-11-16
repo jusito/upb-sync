@@ -379,5 +379,8 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
   - Ohne Befund: `rename_to_english.py check` (0), `check-contracts` (0), `generate_locations.py --check`,
     `git diff --check main...HEAD` und für den Arbeitsstand.
   - Docker-Abnahme: keine (keine Änderung an Image, Compose oder Abhängigkeiten).
+  - Nach den Suiten verlangte der Pre-Commit-Hook andere erfundene Nummern (15-stellige `-N`-Werte in Fixture, Mock und
+    Test durch kürzere ersetzt; nur `COURSEPREP`-Links, die nie gelesen werden). Danach alle PAUL-, ID-, Policy- und
+    Vertragsdoku-Tests erneut: 645 passed; `git diff --check main...HEAD` ohne Befund.
 - **Nutzerentscheidungen:** D557 (entschieden 2026-11-16). D558–D562 provisorisch (Root-Annahmen).
 - **Offen:** Live-Check L-TT1/L-TT2 (O30) durch den Root, Codereview; L-TT2-Ergebnis mit Datum hier eintragen.
