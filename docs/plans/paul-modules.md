@@ -534,7 +534,7 @@ Seiten im Repo.
 - **Basis:** `08d292f` (Tag `pkg/paul-modules/start`).
 - **Plan-Reviews:** Runde 1 (Codex, `9ed8dc9`) nicht freigabefähig (PM-R1 high, PM-R2–R4 medium), eingearbeitet in
   `8cb9e81`; Runde 2 (Codex, `8cb9e81`) freigabefähig, PM-R5/PM-R6 vor der Umsetzung geklärt (`0686b47`).
-  Codereview: ausstehend.
+  Codereview: Runde 1 und 2 (Claude-Reviewer nach D71), freigabefähig.
 - **Umsetzung (Test zuerst, je Schritt rot, dann grün):**
   - `paul_pages.py`: `module_list` (C10, jedes Element der Modultabelle klassifiziert, leere Liste unbekannt,
     Linkform mit Blob 16–2048, Linkzahl seitenweit = Zeilen), `module_details` (C11, Kopfblock, Kontext, Kurs-Tabelle,
@@ -597,4 +597,6 @@ Seiten im Repo.
   vorbestehenden `test_live_check.py`-Fälle). Ohne Befund: `rename_to_english.py check` (0, drei neue englische
   Wörter), `check-contracts` (0), `generate_locations.py --check` (nach `--write` für `semester_weeks`),
   `git diff --check main...HEAD`.
-- **Offen:** letzte Gate-Runde (Codereview der Änderungen nach Runde 1) und Merge durch den Root.
+- **Codereview Runde 2** (Claude-Reviewer nach D71, `5daed9d1`; auf `3f71fd9`): PMC-1 bis PMC-4 geschlossen, keine neuen
+  Befunde, freigabefähig. Live-Re-Check des Root auf `3f71fd9` (2026-11-16, mit Manifest des Operators): C10 + 16 C11,
+  Bereich vollständig, Teilsumme unverändert 36,5 h je Vorlesungswoche.
