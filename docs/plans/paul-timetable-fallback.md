@@ -1,7 +1,7 @@
 # Plan paul-timetable-fallback — PAUL-Sitzungen aus der Monatsansicht, wenn der ICS-Export eines Monats unbrauchbar ist
 
 Paket `paul-timetable-fallback`, Branch `feat/paul-timetable-fallback`, Basis `c2ae911` (Tag
-`pkg/paul-timetable-fallback/start`). Status: **Umgesetzt; Live-Check bestanden; Codereview Runde 1 eingearbeitet, Runde 2 ausstehend.**
+`pkg/paul-timetable-fallback/start`). Status: **Umgesetzt; Live-Check bestanden; Codereview Runde 2 freigabefähig.**
 
 ## Auftrag
 
@@ -343,7 +343,10 @@ Fixtures synthetisch nach der beobachteten Struktur (erfundene Titel, Orte, Numm
   nach Plan-Review-Runde 2 (2026-11-16). Umgesetzt ab Plan-Commit `48aebf9` (Stand nach Runde 2).
 - **Basis:** `c2ae911` (Tag `pkg/paul-timetable-fallback/start`).
 - **Plan-Reviews:** Runde 1 auf `3bde003` nicht freigabefähig (TTF-R1–R4), Runde 2 auf `754bdde` freigabefähig (TTF-R5,
-  TTF-R6 vor der Umsetzung im Plan geklärt). Codereview ausstehend; der Root macht vorher einen Live-Check (L-TT1).
+  TTF-R6 vor der Umsetzung im Plan geklärt). Codereview: Runde 1 (Codex `d55e6683`, `63f1bdb`) nicht freigabefähig
+  (TTF-C1 high, TTF-C2 medium), behoben in `7de2831`; Runde 2 (Codex, `7de2831`) freigabefähig, keine neuen Befunde;
+  Hinweis ohne Blockade: der Skip in `test_paul_month_view.py` (Text vor dem Linktext) kann entfallen. Live-Re-Check des
+  Root auf `7de2831` (2026-11-16): unverändert bestanden (alle Monate month_view, 22/17/16/6/0, alle Bereiche vollständig).
 - **Umsetzung (Test zuerst, je Schritt rot, dann grün):**
   - `events/ids.py`: `session_title`, `paul_session_base`, `paul_session_key`; `check` prüft die reservierte Form
     `[0-9]{8}T…` streng, Alt-IDs bleiben lesbar; `paul_session` lehnt die reservierte Form ab.
