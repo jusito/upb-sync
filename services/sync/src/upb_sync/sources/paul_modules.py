@@ -31,6 +31,13 @@ def lecture_weeks(period,free):
     return Decimal(days)/5 if days>0 else None
 
 
+def semester_weeks(semester,period,free):
+    """Code review PMC-2: a winter semester has a lecture-free time at Christmas; without it the weekly value would be
+    about 12 % too low, so it stays unknown. A summer semester has none."""
+    if semester.startswith('WS') and free is None:return None
+    return lecture_weeks(period,free)
+
+
 def _num(value):
     return str(value.quantize(Decimal('0.1'),rounding=ROUND_HALF_UP)).replace('.',',')
 
@@ -66,7 +73,7 @@ def overview(semester,courses,modules,weeks):
     if weeks:
         parts.append(f'**Teilsumme der eindeutig zugeordneten Module: {_num(total/weeks)} h je Vorlesungswoche** ({_num(total)} h im Semester, {count}).')
     else:
-        parts.append(f'**Teilsumme der eindeutig zugeordneten Module: {_num(total)} h im Semester** ({count}); h je Vorlesungswoche unbekannt (keine gültige Vorlesungszeit von Uni-Web).')
+        parts.append(f'**Teilsumme der eindeutig zugeordneten Module: {_num(total)} h im Semester** ({count}); h je Vorlesungswoche unbekannt (Vorlesungszeit oder vorlesungsfreie Zeit von Uni-Web fehlt).')
     left=[x for x in (_plural(len(unknown),'Kurs','Kurse')+' ohne Modul' if unknown else '',
                       _plural(len(ambiguous),'Kurs','Kurse')+' mit mehrdeutigem Modul' if ambiguous else '',
                       _plural(len(others),'Modul','Module')+' ohne eindeutig zugeordneten PANDA-Kurs in diesem Semester' if others else '') if x]
@@ -76,7 +83,7 @@ def overview(semester,courses,modules,weeks):
     if left:
         parts[-1]+=('\nNicht enthalten: '+', '.join(left)+' (Listen unten). Zusätzlicher Aufwand aus diesen Einträgen ist nicht '
                     'berücksichtigt; ob und in welcher Höhe er dieses Semester anfällt, ist unbekannt.')
-    w=f'{_num(weeks)} Vorlesungswochen' if weeks else 'Vorlesungswochen (unbekannt: keine gültige Vorlesungszeit von Uni-Web)'
+    w=f'{_num(weeks)} Vorlesungswochen' if weeks else 'Vorlesungswochen (unbekannt: Vorlesungszeit oder vorlesungsfreie Zeit von Uni-Web fehlt)'
     sections=['## Teilsumme der eindeutig zugeordneten Module\n\n'+parts[0],
               '## So ist geschätzt\n\n'
               f'- Je Modul: Credits × 30 h (Allgemeine Bestimmungen EIM, § 6 Abs. 2) ÷ Dauer in Semestern ÷ {w} (Uni-Web: '

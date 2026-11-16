@@ -9,7 +9,7 @@ from upb_sync_core.run import Area,AreaStatus
 from upb_sync_core.net.context import Origin
 from upb_sync.sources.paul_login import log_in,PaulLoginError,DLL
 from upb_sync.sources.paul_pages import exams,semester_choice,export_form,export_link,page,PaulPageError,scheduler_menu_link,month_entry_link,month_view,module_list,module_details
-from upb_sync.sources.paul_modules import Course,lecture_weeks,overview
+from upb_sync.sources.paul_modules import Course,semester_weeks,overview
 from upb_sync_core.storage.storage import SecretInOutput
 from upb_sync.sources.paul_ics import read as read_ics,PaulIcsError
 from upb_sync.sources.uni_web import (SourcesPlan,_file,_plan,_plan_rules,_boundaries,_fallback_boundary,_time,_iso,_write,NET_ERROR)
@@ -253,7 +253,7 @@ def prepare_paul(environment,unparsed,*,now):
         sem=unparsed.modules.semester;key='general-'+sem
         general=files[key] if key in files else _file(environment,sem)[1]
         free=next((t.time for t in general.inventory.events if t.id==ids.uni_web(sem,'lecture-free-christmas')),None)
-        weeks=lecture_weeks(lectures.get(sem),None if free is None else (free.start,free.finish))
+        weeks=semester_weeks(sem,lectures.get(sem),None if free is None else (free.start,free.finish))
         courses=[Course(PurePosixPath(c['path']).name,c['shortname']) for c in state.manifest['courses'].values() if c['semester']==sem]
         text=overview(sem,courses,unparsed.modules.modules,weeks)
         modules=((environment.storage.root/'data'/sem/'general'/'modules.md',text.encode()),)
@@ -266,6 +266,7 @@ def prepare_paul(environment,unparsed,*,now):
 
 def write_paul(environment,plan,state,*,complete,delete=frozenset(),executable=None):
     areas=_write(environment,plan,state,complete=complete,delete=delete,executable=executable)
+    if any(b.name=='paul:write' for b in areas):return areas  # code review PMC-3: no modules.md after a failed write
     try:
         for path,payload in plan.modules:environment.storage.put(path,payload)  # D566: only on changed bytes
     except (OSError,SecretInOutput):

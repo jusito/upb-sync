@@ -117,3 +117,14 @@ def test_six_digit_course_number_in_the_short_name():
     pg=module('M.079.4201','Project Group','20.0',1,['L.079.070402'])
     t=text([Course('PG A','L.079.070402.SS26'),Course('Zu lang','L.079.0704021')],(pg,))
     assert '| PG A | L.079.070402 | M.079.4201 Project Group |' in t and '| Zu lang | – | keine LV-Nummer im Kurznamen |' in t
+
+
+def test_winter_semester_without_known_break_has_unknown_weeks():
+    """Code review PMC-2: a winter semester without the lecture-free time (e.g. general store missing) gives no weekly
+    value instead of one about 12 % too low; a summer semester has no such break and is computed."""
+    from upb_sync.sources.paul_modules import semester_weeks
+    assert semester_weeks('WS2026-27',WS,None) is None
+    assert semester_weeks('WS2026-27',WS,XMAS)==Decimal('14.8')
+    assert semester_weeks('SS2027',{'begin':'2027-04-05','end':'2027-07-16'},None)==Decimal('15')
+    t=text([Course('Kognitionspsychologie','L.052.12012')],weeks=None)
+    assert 'unbekannt: Vorlesungszeit oder vorlesungsfreie Zeit von Uni-Web fehlt' in t

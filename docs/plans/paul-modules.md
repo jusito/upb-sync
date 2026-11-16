@@ -1,6 +1,6 @@
 # Plan paul-modules — Credits, Modul und geschätzter Wochenaufwand je Kurs aus PAUL
 
-Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; L-MOD3 Runden 1 und 2 nicht bestanden, behoben; Runde 3 und Codereview ausstehend.**
+Paket `paul-modules`, Branch `feat/paul-modules`, Basis `08d292f` (Tag `pkg/paul-modules/start`). Status: **Umgesetzt; L-MOD3 Runde 3 bestanden; Codereview Runde 1 freigabefähig, Befunde low behoben.**
 
 ## Auftrag
 
@@ -190,7 +190,8 @@ Material: `samples/live-2026-11-16/paul-modules/` (`mymodules.html`, `moduledeta
   „Anzahl Wahlkurse“ (Ganzzahl ≥ 0), „Credits“ (gleich der Zeile) je genau einmal; Kontext: Text von
   `span.breadcrumb-study` und die `span[title]` des Brotkrumenpfads ohne das letzte Element (die Modulzeile).
   Tabelle „Kurse“ optional; wenn vorhanden: Kopf genau wie oben; Zeilen nur `tr.tbsubhead` (Kurselement: `K.` +
-  Nummer, Name, „Ja“/„Nein“, Credits `[0-9]{1,3},[0-9]` oder leer) und darunter `tr.tbdata` (LV: Linktext
+  Nummer, Name, „Ja“/„Nein“, Credits `[0-9]{1,3},[0-9]` oder leer; Logo- und letzte Zelle leer, Semesterzelle leer
+  oder `[0-9]{1,2}`, PMC-1) und darunter `tr.tbdata` (LV: Linktext
   `L\.[0-9]{3}\.[0-9]{5,6}` (sechsstellig: L-MOD3), Titel, Semester nach `semester_head` oder leer; letzte Zelle leer oder
   genau der Link „Verbundene Veranstaltungen“ auf `COURSEOFFERINGCLUSTER`, L-MOD3). Eine LV-Zeile vor dem ersten Kurselement,
   eine unbekannte Zeilenklasse oder Zellzahl → unbekannt.
@@ -236,7 +237,8 @@ aber nur für `S` ist die gelesene Liste die von PAUL gezeigte).
   nicht). `W(S) = (|L| − |F|) ÷ 5`. Feiertage zählen mit. Stand = letzter Uni-Web-Lauf (Reihenfolge oben). Fixture:
   WS 2026/27 → (85 − 11) ÷ 5 = **14,8**; SS 2027 → 75 ÷ 5 = **15,0**.
   - **„unbekannt“** statt `h_woche` (und statt der Wochenzahl im Kopf), wenn die Vorlesungszeit von `S` fehlt (z. B.
-    noch nicht veröffentlicht), `end < begin` ist oder `W(S) ≤ 0` (z. B. `P` deckt `V` ganz ab, `V` ohne Werktag).
+    noch nicht veröffentlicht), `end < begin` ist, in einem Wintersemester `P` unbekannt ist (Codereview PMC-2) oder
+    `W(S) ≤ 0` (z. B. `P` deckt `V` ganz ab, `V` ohne Werktag).
     `h_sem` bleibt in jedem Fall; die Teilsumme zeigt dann nur Stunden im Semester. Kein Fehler, kein unvollständiger
     Bereich (die Moduldaten sind vollständig).
 - Stunden je Credit: Konstante `HOURS_PER_CREDIT = 30` (Beleg oben), nur im Code änderbar.
@@ -466,6 +468,10 @@ Seiten im Repo.
     `test_without_panda_courses_all_modules_are_listed`, `test_without_panda_courses_the_file_lists_all_modules`,
     `test_unmatched_courses_write_the_file`; der CLI-Lauf `--source paul` in `test_end_to_end_d.py`
     prüft die Datei und dass weder Blob noch drittes Element in einer Datei unter `data/`, `state/` oder `logs/` steht.
+  - **Runde 3** (Root, 2026-11-16, auf `a27a615`, mit dem PANDA-Manifest des Operators): **bestanden.** C10 + 16 C11,
+    Bereich vollständig, `modules.md` geschrieben: Teilsumme 36,5 h je Vorlesungswoche über 3 Module (darunter Key
+    Skills, geteilt von zwei Seminaren), 14,8 Vorlesungswochen; 1 Kurs ohne Modul; 13 Module ohne eindeutig
+    zugeordneten PANDA-Kurs.
 
 ## Offene Punkte für das Review
 
@@ -502,6 +508,23 @@ Seiten im Repo.
     Vorlesungszeit mit `W > 0` wird gerechnet (Schnitt bzw. `P = ∅`), nur fehlende/verkehrte Vorlesungszeit oder
     `W ≤ 0` ergibt „unbekannt“.
   - Danach GO des Root für die Umsetzung (2026-11-16).
+- **Codereview Runde 1** (frischer, rein lesender Claude-Reviewer nach D71, weil Codex nicht verfügbar war:
+  Nutzungslimit, Probe des Root 2026-11-16 19:22 UTC; auf `a27a615`): freigabefähig, vier Befunde low. Behoben (Test
+  zuerst):
+  - PMC-1 [low] `_course_table`, Zeile Kurselement: Zellen 0, 4 und 6 ungeprüft. → Logozelle und letzte Zelle leer
+    (kein Text, kein Element), Semesterzelle leer oder `[0-9]{1,2}` (beobachtet „1“, L-MOD3) ohne Element; sonst
+    unbekannt. Tests: 6 Gegenfälle, „1“ und „12“ gültig; alle 7 Live-Kopien weiter gelesen.
+  - PMC-2 [low] Fehlt die Weihnachtspause (Bestand `general-<S>` fehlt oder unlesbar) bei bekannter Vorlesungszeit,
+    wurde nicht abgezogen (Wert rund 12 % zu niedrig), die Datei sagte trotzdem „ohne vorlesungsfreie Zeit“. →
+    konservativ: Wintersemester ohne bekannte vorlesungsfreie Zeit → Wochenwert „unbekannt“ (`semester_weeks`),
+    Sommersemester unverändert; Hinweistext „unbekannt: Vorlesungszeit oder vorlesungsfreie Zeit von Uni-Web fehlt“.
+    Tests: Einheit und Ende-zu-Ende (Bestand gelöscht).
+  - PMC-3 [low] `write_paul` schrieb `modules.md` auch nach gescheitertem `_write`; `paul:write` konnte doppelt
+    erscheinen. → kein `modules.md` nach gescheitertem `_write`, `paul:write` genau einmal. Test mit erzwungenem
+    `OSError` beim Bestandsschreiben.
+  - PMC-4 [low] „Personen werden nie gelesen“ ungenau (`_labels` las „Modulverantwortliche“ in den Speicher). →
+    `_labels` übernimmt das Label nicht mehr; Spec und Code-Kommentar: „nie ausgewertet, gespeichert oder geloggt“.
+    Test: `_labels` ohne den Schlüssel.
 
 ## Abschluss
 
@@ -566,4 +589,12 @@ Seiten im Repo.
   `services/sync/tests/sources` 850 passed; übrige `services/sync/tests` 734 passed, 3 failed (dieselben drei
   vorbestehenden `test_live_check.py`-Fälle). Ohne Befund: `rename_to_english.py check` (0, ein neues Wort),
   `check-contracts` (0), `generate_locations.py --check`, `git diff --check main...HEAD`.
-- **Offen:** Live-Check L-MOD3 Runde 3 (Root), Codereview.
+- **L-MOD3 Runde 3** (Root, auf `a27a615`): bestanden (Abschnitt „Live-Checks“).
+- **Codereview Runde 1** (Claude-Reviewer nach D71, Codex nicht verfügbar; auf `a27a615`): freigabefähig, PMC-1 bis
+  PMC-4 [low] behoben (Abschnitt „Review-Runden“); D71 mit Datum und Grund des Ausweichwegs ergänzt. Abnahme (alles
+  im Vordergrund): `packages/core/tests` 3340 passed; `tests` + übrige Dienste 1330 passed;
+  `services/sync/tests/sources` 862 passed; übrige `services/sync/tests` 734 passed, 3 failed (dieselben drei
+  vorbestehenden `test_live_check.py`-Fälle). Ohne Befund: `rename_to_english.py check` (0, drei neue englische
+  Wörter), `check-contracts` (0), `generate_locations.py --check` (nach `--write` für `semester_weeks`),
+  `git diff --check main...HEAD`.
+- **Offen:** letzte Gate-Runde (Codereview der Änderungen nach Runde 1) und Merge durch den Root.

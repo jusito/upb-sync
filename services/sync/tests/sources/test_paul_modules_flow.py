@@ -153,3 +153,22 @@ def test_isolated_blob_and_third_are_secrets(d_environment,paul_mock,testserver)
                 assert u.register.contains('vorher '+form+' nachher')
             with pytest.raises(SecretInOutput):u.storage.write(target,'x '+value+' y')
             assert not target.exists()
+
+
+def test_winter_break_missing_gives_unknown_weekly_value(d_environment,paul_mock,testserver):
+    """Code review PMC-2 end to end: lecture period known, general store of the semester (with the break) missing."""
+    u=d_environment;setup(u)
+    for p in (u.storage.root/'data/WS2026-27/general/events.json',u.storage.root/'state/events/general-WS2026-27.json'):p.unlink()
+    r,b=full(u);t=(u.storage.root/FILE).read_text()
+    assert area(b).status=='complete' and '| 6,0 | 1 | unbekannt |' in t and '180,0 h im Semester' in t
+
+
+def test_failed_store_write_skips_modules_md(d_environment,paul_mock,testserver,monkeypatch):
+    """Code review PMC-3: after a failed store write no modules.md is written and `paul:write` appears once."""
+    import upb_sync.sources.uni_web as uni_web
+    u=d_environment;setup(u);path=keep(u)
+    r=read_paul(u,load(u.storage),now=NOW);p=prepare_paul(u,r,now=NOW)
+    def failing(*a,**k):raise OSError('disk')
+    monkeypatch.setattr(uni_web,'write',failing)
+    b=write_paul(u,p,load(u.storage),complete=p.complete)
+    assert [x.name for x in b].count('paul:write')==1 and path.read_text()=='alt\n'

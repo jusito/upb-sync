@@ -340,15 +340,15 @@ logs/  state/                               state/state.json mit Manifest
   „ohne Modul“ oder „mehrdeutig“), Rolle im Modul (Kurselement, Pflicht/Wahl), Modul-Credits, Dauer und geschätzter
   Wochenaufwand. Rechnung je Modul: Credits × 30 h (Allgemeine Bestimmungen EIM, AM 31.24, § 6 Abs. 2) ÷ Dauer ÷
   Vorlesungswochen; Vorlesungswochen = Montage bis Freitage der Uni-Web-Vorlesungszeit ohne die der vorlesungsfreien
-  Zeit innerhalb der Vorlesungszeit, ÷ 5; fehlt eine gültige Vorlesungszeit oder ist das Ergebnis ≤ 0, steht der
-  Wochenwert „unbekannt“. Nur Module mit eindeutig zugeordnetem PANDA-Kurs des Semesters bilden die „Teilsumme der
+  Zeit innerhalb der Vorlesungszeit, ÷ 5; fehlt eine gültige Vorlesungszeit, fehlt in einem Wintersemester die
+  vorlesungsfreie Zeit (Weihnachten) oder ist das Ergebnis ≤ 0, steht der Wochenwert „unbekannt“. Nur Module mit eindeutig zugeordnetem PANDA-Kurs des Semesters bilden die „Teilsumme der
   eindeutig zugeordneten Module“; Kurse ohne oder mit mehrdeutigem Modul und alle übrigen Module stehen einzeln unter
   „Nicht in der Teilsumme“. Die Datei erklärt die Schätzung selbst, hat keinen Zeitstempel und ändert sich nur mit
   ihren Eingaben. Ist der Bereich `paul:modules` unvollständig, bleibt sie unverändert; sonst wird sie immer
   geschrieben, auch ohne PANDA-Kurs des Semesters im Manifest (dann mit Hinweis und allen Modulen unter „Nicht in der
   Teilsumme“). Ein voller Lauf liest PANDA vor PAUL und hat damit die Kurse desselben Laufs. Andere Semester berührt der Lauf nicht; die Semesterlöschung (D288) entfernt sie mit
   `general/`. Keine Maschinendatei, kein State-Abschnitt; Personen (Modulverantwortliche, Lehrende, Name der
-  angemeldeten Person) werden nie gelesen.
+  angemeldeten Person) werden nie ausgewertet, gespeichert oder geloggt.
 - **Keine Abgabeordner (Nachtrag 2026-11-05, D154; Vertragsänderung, ersetzt D33, D87, D145, D150):** Es gibt
   kein `submissions/`, keine Abgabeordner und keine Kopien. Einen vorhandenen Ordner `submissions/` unter der
   Wurzel liest, ändert und löscht der Lauf nicht; aufräumen kann ihn nur der Nutzer ([Plan

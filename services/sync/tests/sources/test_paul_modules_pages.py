@@ -223,3 +223,30 @@ def test_lmod3_fixture_equals_the_generator_and_parses():
     page=(F/'moduledetails_lmod3.html').read_text();assert page==module_details_page(*LMOD3)
     d=module_details(page.replace('{{SESSIONNO}}',SESSION),ANALYSIS)
     assert [e.courses for e in d.elements]==[('L.105.96200',),('L.105.96201','L.079.070402')]
+
+
+# Code review round 1 (Claude reviewer under D71), PMC-1 and PMC-4
+@pytest.mark.parametrize('name,transform',[
+    ('Logozelle des Kurselements mit Text',lambda p:p.replace('<td class="rw rw-detail-logo"><!--Logo column--></td>','<td class="rw rw-detail-logo">x</td>',1)),
+    ('letzte Zelle des Kurselements mit Text',lambda p:p.replace('<td class="rw rw-detail-credits"> 2,0</td>\n<td>&nbsp;</td>','<td class="rw rw-detail-credits"> 2,0</td>\n<td>mehr</td>',1)),
+    ('letzte Zelle des Kurselements mit Link',lambda p:p.replace('<td class="rw rw-detail-credits"> 2,0</td>\n<td>&nbsp;</td>','<td class="rw rw-detail-credits"> 2,0</td>\n<td><a href="#">x</a></td>',1)),
+    ('Semesterzelle des Kurselements mit Text',lambda p:p.replace('<td class="rw rw-detail-semester"></td>','<td class="rw rw-detail-semester">WS</td>',1)),
+    ('Semesterzelle des Kurselements dreistellig',lambda p:p.replace('<td class="rw rw-detail-semester"></td>','<td class="rw rw-detail-semester">100</td>',1)),
+    ('Semesterzelle des Kurselements mit Element',lambda p:p.replace('<td class="rw rw-detail-semester"></td>','<td class="rw rw-detail-semester"><b>1</b></td>',1)),
+])
+def test_course_element_cells_strict(name,transform):
+    unknown(b1(transform))
+
+
+@pytest.mark.parametrize('value',['1','12'])
+def test_course_element_semester_cell_small_number(value):
+    d=b1(lambda p:p.replace('<td class="rw rw-detail-semester"></td>',f'<td class="rw rw-detail-semester">{value}</td>'))()
+    assert len(d.elements)==4
+
+
+def test_responsible_persons_are_not_taken_into_the_labels():
+    from bs4 import BeautifulSoup
+    from upb_sync.sources.paul_pages import _labels
+    page,_=details('M.052.4050',B1)
+    td=[t for t in BeautifulSoup(page,'html.parser').find_all('td') if t.find('b',string='Kontext: ',recursive=False)][0]
+    labels=_labels(td);assert 'Modulverantwortliche' not in labels and 'Erika' not in repr(labels) and labels['Dauer']==['2']

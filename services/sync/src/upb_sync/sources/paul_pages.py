@@ -318,7 +318,7 @@ def month_view(text,session,person,expected):
 
 # Plan paul-modules (D564): module overview MYMODULES (C10) and module details MODULEDETAILS (C11). Every element of the
 # module table and of the course table is classified (review PM-R1); anything not recognised is `paul_modules_unknown`.
-# Person names (heading, "Modulverantwortliche", lecturers) are never read.
+# Person names (heading, "Modulverantwortliche", lecturers) are never evaluated, stored or logged (code review PMC-4).
 
 _MODULE=re.compile(r'[A-Z]\.[0-9]{3}\.[0-9]{4}')
 _CREDITS=re.compile(r'[0-9]{1,3},[0-9]')
@@ -431,6 +431,7 @@ def _labels(td):
     found={}
     for b in td.find_all('b',recursive=False):
         label=_text(b).removesuffix(':').strip();value=[]
+        if label=='Modulverantwortliche':continue  # persons: not taken over (code review PMC-4)
         for s in b.next_siblings:
             if isinstance(s,Tag) and s.name in ('br','b'):break
             if isinstance(s,Comment):continue
@@ -470,6 +471,9 @@ def _course_table(soup):
             number=_text(tds[1]);mandatory=_text(tds[3])
             if not _ELEMENT.fullmatch(number) or mandatory not in ('Ja','Nein'):raise _modules_unknown()
             if _text(tds[5]):_credits(_text(tds[5]))  # course element credits are checked, never used (PM: 0,0 for RWCE)
+            # code review PMC-1: logo and last cell empty, semester cell empty or a small number (observed "1", L-MOD3)
+            if any(td.find(True) is not None for td in (tds[0],tds[4],tds[6])) or _text(tds[0]) or _text(tds[6]):raise _modules_unknown()
+            if not re.fullmatch(r'(?:[0-9]{1,2})?',_text(tds[4])):raise _modules_unknown()
             elements.append([number,_text(tds[2]),mandatory=='Ja',[]])
         elif tr.get('class')==['tbdata']:
             if not elements:raise _modules_unknown()

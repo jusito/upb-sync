@@ -409,6 +409,7 @@ KNOWN_LOCATIONS = frozenset({
     'upb_sync.sources.paul_modules:_workdays',
     'upb_sync.sources.paul_modules:lecture_weeks',
     'upb_sync.sources.paul_modules:overview',
+    'upb_sync.sources.paul_modules:semester_weeks',
     'upb_sync.sources.paul_pages:<genexpr>',
     'upb_sync.sources.paul_pages:<lambda>',
     'upb_sync.sources.paul_pages:<module>',
