@@ -119,4 +119,5 @@ genau die acht Workshop-Vergangenheitsformen.
       übrige `services/sync/tests` 737 passed; `tests` + übrige Dienste 1330 passed. Ohne Befund:
       `rename_to_english.py check` (0), `check-contracts` (0), `generate_locations.py --check`,
       `git diff --check main...HEAD`.
+  - Runde 2 (Codex `162accb5`, auf `cd4f68a`): FF5-R1 und FF5-R2 geschlossen, keine neuen Befunde, freigabefähig.
 - **Nutzerentscheidungen:** keine neuen; D568–D571 provisorisch (Root-Annahmen).
