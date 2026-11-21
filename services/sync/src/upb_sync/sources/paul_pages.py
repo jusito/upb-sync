@@ -16,13 +16,19 @@ class PaulPageError(ValueError):
         super().__init__(error.value);self.error=error
 
 
+# PAUL versions whose pages were checked against this parser (D569): 15.00.007 since about 2026-11-10.
+KNOWN_VERSIONS=frozenset(('14.10.008','15.00.007'))
+# PAUL marker for an exam without a booked date (D570): stays `unknown` with `raw_text`, no warning.
+NO_DATE_BOOKED='k.Terminbuchung'
+
+
 def page(text,template):
     soup=BeautifulSoup(text,'html.parser')
     comments='\n'.join(str(x) for x in soup.find_all(string=lambda x:isinstance(x,Comment)))
     if not re.search(r'filename:\s*'+re.escape(template)+r'(?:\s|$)',comments):
         raise PaulPageError(ErrorCode.PAUL_PAGE_UNKNOWN)
     version=re.search(r'version:\s*([^\s]+)',comments)
-    warnings=() if version and version[1]=='14.10.008' else (ErrorCode.PAUL_VERSION,)
+    warnings=() if version and version[1] in KNOWN_VERSIONS else (ErrorCode.PAUL_VERSION,)
     return soup,warnings
 
 
@@ -89,7 +95,7 @@ def exams(text):
                 ids.add(id);result.append(ExamRaw(*lv,label,kind,raw_text,*date_value(raw_text)))
             elif row.get_text(strip=True):raise ValueError('line type')
         if not result:raise ValueError('unproven empty list')
-        if any(p.begin is None for p in result):warnings=(*warnings,ErrorCode.PAUL_DATE_UNKNOWN)
+        if any(p.begin is None and p.raw_text!=NO_DATE_BOOKED for p in result):warnings=(*warnings,ErrorCode.PAUL_DATE_UNKNOWN)
         return ExamList(tuple(semester),tuple(result),warnings)
     except PaulPageError:raise
     except (ValueError,TypeError,AttributeError):

@@ -637,3 +637,33 @@ def test_write_without_release_and_first_write_leave_no_tombstone_cc2(tmp_path):
     run(env, unparsed(events=[moodle_event(id=9000001), moodle_event(id=9000002, cmid=9900002)]), targets)
     run(env, unparsed(events=[moodle_event(id=9000001)]), targets, delete=frozenset())  # pilot or single source
     assert len(inventory(env, targets)) == 2 and _tombstones(tmp_path) == {}
+
+
+def test_unknown_label_log_names_course_activity_and_module_field_fixes_5(tmp_path):
+    """Plan field-fixes-5 §4 (D571): one warning per unknown date line with `ids=[course, cmid]` and the module
+    name as `comparison`; the label text never reaches the log."""
+    env,stderr = environment(tmp_path)
+    targets = destinations(tmp_path)
+    rows = (line(),line(cmid=9900002,module_name='workshop',label='Fremdes Label:'))
+    p,b,_ = run(env,unparsed(courses=[course_raw(*rows,cmids=frozenset({9900001,9900002}))]),targets)
+    assert exit_code(b) == 1
+    lines = [x for x in stderr.getvalue().splitlines() if 'event_label_unknown' in x]
+    assert len(lines) == 1
+    assert 'comparison=workshop' in lines[0] and '980001' in lines[0] and '9900002' in lines[0]
+    assert 'Fremdes' not in stderr.getvalue()
+
+
+def test_unknown_label_log_module_from_fixed_list_and_per_line_field_fixes_5_r1_r2(tmp_path):
+    """Review round 1: FF5-R1 a module name outside the fixed list (D244) is logged as `other`; FF5-R2 two unknown
+    date lines of one activity give two warning lines."""
+    env,stderr = environment(tmp_path)
+    targets = destinations(tmp_path)
+    rows = (line(cmid=9900002,module_name='operator_private_value',label='Erstes:'),
+            line(cmid=9900003,module_name='workshop',label='Zweites:'),
+            line(cmid=9900003,module_name='workshop',label='Drittes:'))
+    run(env,unparsed(courses=[course_raw(*rows,cmids=frozenset({9900002,9900003}))]),targets)
+    lines = [x for x in stderr.getvalue().splitlines() if 'event_label_unknown' in x]
+    assert 'operator_private_value' not in stderr.getvalue()
+    assert sum('9900002' in x and 'comparison=other' in x for x in lines) == 1
+    assert sum('9900003' in x and 'comparison=workshop' in x for x in lines) == 2
+    assert len(lines) == 3

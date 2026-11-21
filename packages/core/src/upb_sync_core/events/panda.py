@@ -76,6 +76,7 @@ class Projection:
     events: tuple[Event, ...]
     warnings: tuple[ErrorCode, ...] = ()
     complete: bool = True
+    unknown_labels: tuple[tuple[int, str], ...] = ()  # (cmid, module) per date line with an unknown label (D571)
 
 
 def _event(id, subsources, title, time, fetch, **kwargs):
@@ -193,6 +194,10 @@ def build_month(unparsed, fetched):
         raise ValueError('month view unknown') from exc
 
 
+# Moodle 4.5 modules and those seen on PANDA (plan moodle-coverage §5.3, D244): only these name a module in the log.
+KNOWN_MODULES = frozenset({'assign', 'bigbluebuttonbn', 'book', 'chat', 'choice', 'data', 'feedback', 'folder', 'forum',
+                           'glossary', 'h5pactivity', 'imscp', 'label', 'lesson', 'lti', 'page', 'quiz', 'resource',
+                           'scorm', 'subsection', 'survey', 'url', 'wiki', 'workshop', 'vimp', 'zoom', 'grouptool'})
 _LABELS = {
     'öffnet':EventType.OPENS,'geöffnet':EventType.OPENS,'opens':EventType.OPENS,'opened':EventType.OPENS,
     'fällig':EventType.SUBMISSION,'due':EventType.SUBMISSION,'schließt':EventType.CLOSES,'geschlossen':EventType.CLOSES,
@@ -200,10 +205,15 @@ _LABELS = {
 }
 _MODULE_LABELS = {
     'assign': {'letzte abgabemöglichkeit':EventType.CUTOFF,'cut-off date':EventType.CUTOFF},
+    # Moodle 4.5 switches to the past tense once a date has passed (`mod/workshop/classes/dates.php`, D568).
     'workshop': {'abgaben öffnen':EventType.OPENS,'submissions open':EventType.OPENS,
+        'abgaben geöffnet':EventType.OPENS,'submissions opened':EventType.OPENS,
         'abgaben schließen':EventType.SUBMISSION,'submissions close':EventType.SUBMISSION,
+        'abgaben geschlossen':EventType.SUBMISSION,'submissions closed':EventType.SUBMISSION,
         'beurteilungen öffnen':EventType.GRADING_OPENS,'assessments open':EventType.GRADING_OPENS,
-        'beurteilungen schließen':EventType.GRADING_CLOSES,'assessments close':EventType.GRADING_CLOSES},
+        'beurteilungen geöffnet':EventType.GRADING_OPENS,'assessments opened':EventType.GRADING_OPENS,
+        'beurteilungen schließen':EventType.GRADING_CLOSES,'assessments close':EventType.GRADING_CLOSES,
+        'beurteilungen geschlossen':EventType.GRADING_CLOSES,'assessments closed':EventType.GRADING_CLOSES},
     'grouptool': {'anmeldebeginn':EventType.OPENS,'registration starts':EventType.OPENS,
         'anmeldeende':EventType.CLOSES,'registration ends':EventType.CLOSES},
     'zoom': {'startet':EventType.START,'starts':EventType.START},
@@ -228,13 +238,14 @@ def _html_time(text):
 
 
 def build_activity_data(unparsed):
-    events, warnings = [], set()
+    events, warnings, unknown = [], set(), []
     complete = unparsed.complete
     for date_value in unparsed.payload:
         label = date_value.label.strip().rstrip(':').lower()
         type = _MODULE_LABELS.get(date_value.module_name,{}).get(label,_LABELS.get(label))
         if type is None:
             warnings.add(ErrorCode.EVENT_LABEL_UNKNOWN)
+            unknown.append((date_value.cmid,date_value.module_name))
             complete = False
             continue
         if unparsed.profile_timezone not in ('Europa/Berlin','Europe/Berlin'):
@@ -249,7 +260,7 @@ def build_activity_data(unparsed):
         events.append(_event(ids.panda_cm(date_value.cmid,type),subsource,date_value.activity_name,time,unparsed.fetched,
             type=type,course=unparsed.course,activity=date_value.cmid,attribution=Attribution.SAFE,
             url=f'https://panda.uni-paderborn.de/mod/{date_value.module_name}/view.php?id={date_value.cmid}'))
-    return Projection(tuple(events),tuple(sorted(warnings)),complete)
+    return Projection(tuple(events),tuple(sorted(warnings)),complete,tuple(unknown))
 
 
 def _simultaneous(a,b):
@@ -344,7 +355,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
     inventories = {s:read(storage,s,p) for s,p in files.items()}
     areas, full, fetches, metrics = [], set(), {}, {}
     ics, months, html, course_coverage = (), [], [], {}
-    warnings = set()
+    warnings, unknown_labels = set(), []
     try:
         if unparsed.ics is None:
             raise IcsInvalid('ICS missing')
@@ -388,6 +399,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
         r = build_activity_data(course)
         html.extend(r.events)
         warnings.update(r.warnings)
+        unknown_labels.extend((course.course,cmid,module) for cmid,module in r.unknown_labels)
         if r.complete:
             full.update({Subsource.PANDA_HTML,Subsource.PANDA_ASSIGNMENT_PAGE})
             old = inventories[f'course-{course.course}'].events
@@ -438,9 +450,16 @@ def prepare_panda(environment, unparsed, destinations, *, now):
             areas.append(Area(f'panda:events-inventory:{entry_key}',AreaStatus.INCOMPLETE,
                                     ErrorCode.EVENTS_INVENTORY_INVALID))
     for error in sorted(warnings):
+        if error == ErrorCode.EVENT_LABEL_UNKNOWN:  # logged below per date line (D571)
+            continue
         environment.log.event(level='error' if error in (ErrorCode.ICS_INVALID,ErrorCode.MONTH_VIEW_UNKNOWN,
             ErrorCode.TIMEZONE_UNKNOWN) else 'warning',source='panda',error=error,
             location='upb_sync_core.events.panda:prepare_panda')
+    # D571: one line per unknown date line, value-free: course, cmid and the module name, never the label text.
+    for course,cmid,module in unknown_labels:
+        environment.log.event(level='warning',source='panda',error=ErrorCode.EVENT_LABEL_UNKNOWN,ids=[course,cmid],
+            location='upb_sync_core.events.panda:prepare_panda',
+            comparison=module if module in KNOWN_MODULES else 'other')
     return PandaPlan(plan_files,frozenset(full),tuple(areas),fetches,metrics)
 
 

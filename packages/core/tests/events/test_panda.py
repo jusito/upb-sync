@@ -120,6 +120,43 @@ def test_html_closing_labels_kb1(module_name, label, type):
     assert r.complete
 
 
+# Plan field-fixes-5 §1 (D568): every `activitydate:*` label of Moodle 4.5 core (`mod/*/classes/dates.php`) in English
+# (`lang/en`) and in the German language pack 4.5 (`de`). Workshop switches to the past tense once a date has passed.
+@pytest.mark.parametrize('module_name, label, type', [
+    *[('workshop',label,type) for label,type in [
+        ('Abgaben öffnen:',EventType.OPENS),('Abgaben geöffnet:',EventType.OPENS),
+        ('Submissions open:',EventType.OPENS),('Submissions opened:',EventType.OPENS),
+        ('Abgaben schließen:',EventType.SUBMISSION),('Abgaben geschlossen:',EventType.SUBMISSION),
+        ('Submissions close:',EventType.SUBMISSION),('Submissions closed:',EventType.SUBMISSION),
+        ('Beurteilungen öffnen:',EventType.GRADING_OPENS),('Beurteilungen geöffnet:',EventType.GRADING_OPENS),
+        ('Assessments open:',EventType.GRADING_OPENS),('Assessments opened:',EventType.GRADING_OPENS),
+        ('Beurteilungen schließen:',EventType.GRADING_CLOSES),('Beurteilungen geschlossen:',EventType.GRADING_CLOSES),
+        ('Assessments close:',EventType.GRADING_CLOSES),('Assessments closed:',EventType.GRADING_CLOSES)]],
+    *[('assign',label,type) for label,type in [
+        ('Öffnet:',EventType.OPENS),('Geöffnet:',EventType.OPENS),('Opens:',EventType.OPENS),('Opened:',EventType.OPENS),
+        ('Fällig:',EventType.SUBMISSION),('Due:',EventType.SUBMISSION)]],
+    ('forum','Fällig:',EventType.SUBMISSION),('forum','Due:',EventType.SUBMISSION),
+    *[(module_name,label,type) for module_name in ('choice','data','feedback','lesson','quiz','scorm')
+      for label,type in [('Öffnet:',EventType.OPENS),('Geöffnet:',EventType.OPENS),('Opens:',EventType.OPENS),
+                         ('Opened:',EventType.OPENS),('Schließt:',EventType.CLOSES),('Geschlossen:',EventType.CLOSES),
+                         ('Closes:',EventType.CLOSES),('Closed:',EventType.CLOSES)]]])
+def test_html_moodle_45_activity_date_labels_field_fixes_5(module_name, label, type):
+    r = build_activity_data(course_raw(line(module_name=module_name,label=label,val='Montag, 2. November 2026, 23:59')))
+    event, = r.events
+    assert event.type is type
+    assert 'event_label_unknown' not in r.warnings
+    assert r.complete
+
+
+def test_html_unknown_label_names_activity_field_fixes_5():
+    """Plan field-fixes-5 §4 (D571): an unknown label names course, cmid and module, never the label text."""
+    r = build_activity_data(course_raw(line(),line(cmid=9900002,module_name='workshop',label='Unbekannt:')))
+    assert not r.complete
+    assert r.unknown_labels == ((9900002,'workshop'),)
+    r = build_activity_data(course_raw(*[line(cmid=9900002,module_name='workshop',label=x) for x in ('A:','B:')]))
+    assert r.unknown_labels == ((9900002,'workshop'),(9900002,'workshop'))  # FF5-R2: one entry per date line
+
+
 def test_html_assignment_page_event_inventory_and_override():
     html = build_activity_data(course_raw(line(),line(page=Page.ASSIGNMENT,val='Montag, 19. Oktober 2026, 12:00')))
     r = join([],[],html.events,[])
