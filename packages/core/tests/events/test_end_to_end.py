@@ -651,3 +651,19 @@ def test_unknown_label_log_names_course_activity_and_module_field_fixes_5(tmp_pa
     assert len(lines) == 1
     assert 'comparison=workshop' in lines[0] and '980001' in lines[0] and '9900002' in lines[0]
     assert 'Fremdes' not in stderr.getvalue()
+
+
+def test_unknown_label_log_module_from_fixed_list_and_per_line_field_fixes_5_r1_r2(tmp_path):
+    """Review round 1: FF5-R1 a module name outside the fixed list (D244) is logged as `other`; FF5-R2 two unknown
+    date lines of one activity give two warning lines."""
+    env,stderr = environment(tmp_path)
+    targets = destinations(tmp_path)
+    rows = (line(cmid=9900002,module_name='operator_private_value',label='Erstes:'),
+            line(cmid=9900003,module_name='workshop',label='Zweites:'),
+            line(cmid=9900003,module_name='workshop',label='Drittes:'))
+    run(env,unparsed(courses=[course_raw(*rows,cmids=frozenset({9900002,9900003}))]),targets)
+    lines = [x for x in stderr.getvalue().splitlines() if 'event_label_unknown' in x]
+    assert 'operator_private_value' not in stderr.getvalue()
+    assert sum('9900002' in x and 'comparison=other' in x for x in lines) == 1
+    assert sum('9900003' in x and 'comparison=workshop' in x for x in lines) == 2
+    assert len(lines) == 3

@@ -18,7 +18,7 @@ from upb_sync_core.net.rules import p7_component_allowed
 from upb_sync.sources.panda.pages import PandaError, SecretUnmemorable, date_lines, read
 from upb_sync.sources.panda.skips import ELEMENT_ERRORS
 from upb_sync.sources.panda.session import HTML_LIMIT, PANDA
-from upb_sync_core.events.panda import Page
+from upb_sync_core.events.panda import KNOWN_MODULES, Page
 
 MY_SUBMISSION = 'my-submission'
 # Plan quiz-submissions §5.1 (D144): the own submission only from the plugin fields of the status table; the
@@ -36,9 +36,6 @@ MIRRORED = frozenset({'resource', 'folder', 'page', 'url', 'vimp', 'assign', 'qu
 # The mirrored activities that are read through a page of their own (P5, P6, book print view); `url` in `get_state`
 # proves that page (review round 1, MCR-R2, D255)
 OWN_PAGE = frozenset({'resource', 'folder', 'page', 'url', 'vimp', 'assign', 'book', 'forum'})
-KNOWN_MODULES = frozenset({'assign', 'bigbluebuttonbn', 'book', 'chat', 'choice', 'data', 'feedback', 'folder', 'forum',
-                           'glossary', 'h5pactivity', 'imscp', 'label', 'lesson', 'lti', 'page', 'quiz', 'resource',
-                           'scorm', 'subsection', 'survey', 'url', 'wiki', 'workshop', 'vimp', 'zoom', 'grouptool'})
 
 
 @dataclass(frozen=True)

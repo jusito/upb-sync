@@ -76,7 +76,7 @@ class Projection:
     events: tuple[Event, ...]
     warnings: tuple[ErrorCode, ...] = ()
     complete: bool = True
-    unknown_labels: tuple[tuple[int, str], ...] = ()  # (cmid, module) of date lines with an unknown label (D571)
+    unknown_labels: tuple[tuple[int, str], ...] = ()  # (cmid, module) per date line with an unknown label (D571)
 
 
 def _event(id, subsources, title, time, fetch, **kwargs):
@@ -194,6 +194,10 @@ def build_month(unparsed, fetched):
         raise ValueError('month view unknown') from exc
 
 
+# Moodle 4.5 modules and those seen on PANDA (plan moodle-coverage §5.3, D244): only these name a module in the log.
+KNOWN_MODULES = frozenset({'assign', 'bigbluebuttonbn', 'book', 'chat', 'choice', 'data', 'feedback', 'folder', 'forum',
+                           'glossary', 'h5pactivity', 'imscp', 'label', 'lesson', 'lti', 'page', 'quiz', 'resource',
+                           'scorm', 'subsection', 'survey', 'url', 'wiki', 'workshop', 'vimp', 'zoom', 'grouptool'})
 _LABELS = {
     'öffnet':EventType.OPENS,'geöffnet':EventType.OPENS,'opens':EventType.OPENS,'opened':EventType.OPENS,
     'fällig':EventType.SUBMISSION,'due':EventType.SUBMISSION,'schließt':EventType.CLOSES,'geschlossen':EventType.CLOSES,
@@ -234,14 +238,14 @@ def _html_time(text):
 
 
 def build_activity_data(unparsed):
-    events, warnings, unknown = [], set(), {}
+    events, warnings, unknown = [], set(), []
     complete = unparsed.complete
     for date_value in unparsed.payload:
         label = date_value.label.strip().rstrip(':').lower()
         type = _MODULE_LABELS.get(date_value.module_name,{}).get(label,_LABELS.get(label))
         if type is None:
             warnings.add(ErrorCode.EVENT_LABEL_UNKNOWN)
-            unknown[(date_value.cmid,date_value.module_name)] = None
+            unknown.append((date_value.cmid,date_value.module_name))
             complete = False
             continue
         if unparsed.profile_timezone not in ('Europa/Berlin','Europe/Berlin'):
@@ -455,7 +459,7 @@ def prepare_panda(environment, unparsed, destinations, *, now):
     for course,cmid,module in unknown_labels:
         environment.log.event(level='warning',source='panda',error=ErrorCode.EVENT_LABEL_UNKNOWN,ids=[course,cmid],
             location='upb_sync_core.events.panda:prepare_panda',
-            comparison=module if re.fullmatch(r'[a-z][a-z0-9_]{0,39}',module) else 'other')
+            comparison=module if module in KNOWN_MODULES else 'other')
     return PandaPlan(plan_files,frozenset(full),tuple(areas),fetches,metrics)
 
 

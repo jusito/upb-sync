@@ -1889,7 +1889,7 @@ Note), `updates_unknown` (P11 ungültig, mit Warnung oder ohne die Instanz). Nac
 
 **Nachtrag 2026-11-21 (D568–D571, provisorisch; Plan field-fixes-5):** Keine neuen Fehlercodes und Felder.
 `event_label_unknown` aus den PANDA-Datumszeilen steht je unbekannter Zeile einmal im Log, Stufe `warning`, mit
-`ids=[Kurs, cmid]` und `comparison` = Modulname (Bezeichner, sonst `other`); der Labeltext nie. Bekannt sind alle
+`ids=[Kurs, cmid]` und `comparison` = Modulname aus der festen Liste `KNOWN_MODULES` (D244), sonst `other`; der Labeltext nie. Bekannt sind alle
 `activitydate:*`-Labels von Moodle 4.5 (Kern, Englisch und deutsches Sprachpaket), beim Workshop auch die
 Vergangenheitsform nach Ablauf eines Datums (D568). PAUL: `paul_version` nur bei einer Version außerhalb der geprüften
 (`14.10.008`, `15.00.007`; D569); `paul_date_unknown` nicht mehr für `k.Terminbuchung` (keine Terminbuchung), das als

@@ -153,6 +153,8 @@ def test_html_unknown_label_names_activity_field_fixes_5():
     r = build_activity_data(course_raw(line(),line(cmid=9900002,module_name='workshop',label='Unbekannt:')))
     assert not r.complete
     assert r.unknown_labels == ((9900002,'workshop'),)
+    r = build_activity_data(course_raw(*[line(cmid=9900002,module_name='workshop',label=x) for x in ('A:','B:')]))
+    assert r.unknown_labels == ((9900002,'workshop'),(9900002,'workshop'))  # FF5-R2: one entry per date line
 
 
 def test_html_assignment_page_event_inventory_and_override():

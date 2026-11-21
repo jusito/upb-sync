@@ -80,10 +80,12 @@ genau die acht Workshop-Vergangenheitsformen.
 - Befund: `prepare_panda` loggte je Fehlercode eine Sammelzeile ohne Angabe; Kurs und Aktivität standen nur im
   Bereich des Pilotberichts.
 - Fix: `Projection.unknown_labels` (cmid, Modul) aus `build_activity_data`; `prepare_panda` loggt je unbekannter Zeile
-  einmal `warning`, `error=event_label_unknown`, `ids=[Kurs, cmid]`, `comparison` = Modulname (Bezeichner, sonst
-  `other`, wie D244), statt der Sammelzeile. Der Labeltext kommt nie ins Log. Keine neuen Felder oder Codes.
+  einmal `warning`, `error=event_label_unknown`, `ids=[Kurs, cmid]`, `comparison` = Modulname aus der festen
+  Liste `KNOWN_MODULES` (D244; seit Review-Runde 1 in `upb_sync_core.events.panda`, `activities.py` importiert sie),
+  sonst `other`, statt der Sammelzeile. Der Labeltext kommt nie ins Log. Keine neuen Felder oder Codes.
 - Tests: `test_html_unknown_label_names_activity_field_fixes_5` (`test_panda.py`),
-  `test_unknown_label_log_names_course_activity_and_module_field_fixes_5` (`test_end_to_end.py`).
+  `test_unknown_label_log_names_course_activity_and_module_field_fixes_5`,
+  `test_unknown_label_log_module_from_fixed_list_and_per_line_field_fixes_5_r1_r2` (`test_end_to_end.py`).
 
 ## Doku
 
@@ -102,5 +104,19 @@ genau die acht Workshop-Vergangenheitsformen.
   `syncthing`, `util`, `vpn` 1330 passed. Ohne Befund: `rename_to_english.py check` (0, drei neue englische Wörter),
   `check-contracts` (0), `generate_locations.py --check`, `git diff --check main...HEAD`.
 - **Docker-Abnahme:** keine (keine Änderung an Image, Compose oder Abhängigkeiten).
-- **Review-Runden:** ausstehend.
+- **Review-Runden:**
+  - Runde 1 (Codex, auf `468d6fe`): freigabefähig, zwei Befunde, beide Test zuerst behoben:
+    - FF5-R1 [medium] `comparison` nahm jeden Bezeichner als Modulnamen (z. B. `operator_private_value`), entgegen der
+      festen Liste D244. Fix: nur `KNOWN_MODULES`, sonst `other`; die Liste liegt jetzt einmal in
+      `upb_sync_core.events.panda` (Duplikat in `activities.py` entfernt, dort importiert).
+    - FF5-R2 [low] `build_activity_data` fasste Zeilen nach (cmid, Modul) zusammen; zwei unbekannte Labels derselben
+      Aktivität ergaben nur eine Logzeile. Fix: ein Eintrag je Datumszeile.
+    - Rot vor dem Fix: `test_html_unknown_label_names_activity_field_fixes_5` (zwei Zeilen einer Aktivität) und
+      `test_unknown_label_log_module_from_fixed_list_and_per_line_field_fixes_5_r1_r2` (fremder Modulname → `other`,
+      nicht im Log; zwei Zeilen derselben Aktivität → zwei Logzeilen); 2 failed, 139 passed.
+    - Abnahme nach Runde 1: betroffene Tests (`test_panda.py`, `test_end_to_end.py`, `services/sync/tests/sources/panda`) 683
+      passed; `packages/core/tests` 3415 passed (2 Warnungen wie zuvor); `services/sync/tests/sources` 867 passed;
+      übrige `services/sync/tests` 737 passed; `tests` + übrige Dienste 1330 passed. Ohne Befund:
+      `rename_to_english.py check` (0), `check-contracts` (0), `generate_locations.py --check`,
+      `git diff --check main...HEAD`.
 - **Nutzerentscheidungen:** keine neuen; D568–D571 provisorisch (Root-Annahmen).
