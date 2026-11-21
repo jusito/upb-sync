@@ -48,3 +48,19 @@ def test_observed_relative_export_destination_and_week_select():
     assert 'action="mgrqispi.dll"' in s and '<select name="week">' in s
     assert (2026,10) in export_form(s).months
     with pytest.raises(PaulPageError):export_form(s.replace('action="mgrqispi.dll"','action="https://fremd.invalid/scripts/mgrqispi.dll"'))
+@pytest.mark.parametrize('version,warned',[('14.10.008',False),('15.00.007',False),('15.00.008',True),('99.0',True)])
+def test_known_paul_versions_field_fixes_5(version,warned):
+    """Plan field-fixes-5 §2 (D569): PAUL reports 15.00.007 since about 2026-11-10; the pages parse unchanged."""
+    p=exams((F/'pruefungen.html').read_text().replace('14.10.008',version))
+    assert ('paul_version' in [x.value for x in p.warnings])==warned
+
+
+def test_no_date_booking_marker_without_warning_field_fixes_5():
+    """Plan field-fixes-5 §3 (D570): `k.Terminbuchung` is the PAUL marker for "no date booked"; the exam stays
+    without a date (`raw_text` kept), but only an otherwise unreadable date warns `paul_date_unknown`."""
+    s=(F/'pruefungen.html').read_text()
+    r=exams(s)
+    assert sum(x.begin is None and x.raw_text=='k.Terminbuchung' for x in r.exams)==4
+    assert 'paul_date_unknown' not in [x.value for x in r.warnings]
+    r=exams(s.replace('k.Terminbuchung','9. Fremd. 2027',1))
+    assert 'paul_date_unknown' in [x.value for x in r.warnings]

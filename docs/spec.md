@@ -1887,6 +1887,14 @@ Neue Werte im Kalenderdienst: `comparison=invalid` für `calendar_deletion_defer
 Note), `updates_unknown` (P11 ungültig, mit Warnung oder ohne die Instanz). Nachtrag D461 (entschieden): `grade_record`
 (Bereich `grades`) entfällt, weil der Bereich A1 nicht mehr ausschließt.
 
+**Nachtrag 2026-11-21 (D568–D571, provisorisch; Plan field-fixes-5):** Keine neuen Fehlercodes und Felder.
+`event_label_unknown` aus den PANDA-Datumszeilen steht je unbekannter Zeile einmal im Log, Stufe `warning`, mit
+`ids=[Kurs, cmid]` und `comparison` = Modulname (Bezeichner, sonst `other`); der Labeltext nie. Bekannt sind alle
+`activitydate:*`-Labels von Moodle 4.5 (Kern, Englisch und deutsches Sprachpaket), beim Workshop auch die
+Vergangenheitsform nach Ablauf eines Datums (D568). PAUL: `paul_version` nur bei einer Version außerhalb der geprüften
+(`14.10.008`, `15.00.007`; D569); `paul_date_unknown` nicht mehr für `k.Terminbuchung` (keine Terminbuchung), das als
+`unknown` mit `raw_text` bleibt (D570).
+
 **F-Bericht** (JSON auf stdout von `upb-sync-live-check`): `source`, `ids`, `complete`, `areas` (je `type`,
 `ids`, `status`, optional `error`), `requests`, `rejected`, `ffmpeg` (`succeeded`, `duration_ms`),
 `confirmed_files`, `pending_files` (je `ids`, `count`), `resources` (`body_transfer`, `ram_peak`, ohne

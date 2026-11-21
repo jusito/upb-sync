@@ -146,8 +146,11 @@ Login-/Exportfakten bleiben AP F; leere unbelegte Prüfungslisten sind unvollst�
   - `tr.tbsubhead.level02` = LV-Nummer und Titel; `tr.tbdata` = Prüfung
     (`td[2]` Bezeichnung, `td[3]` Datum).
   - Semesterwechsel über `-N<Semester-ID>` aus `select#semester`.
-- Die Version steht im HTML-Kommentar (`version: 14.10.008`); weicht sie ab,
-  als Warnung melden.
+- Die Version steht im HTML-Kommentar (`version: 14.10.008`, seit etwa 2026-11-10
+  `15.00.007`); weicht sie von den geprüften Versionen (`KNOWN_VERSIONS` in
+  `paul_pages.py`, D569) ab, als Warnung melden.
+- Datum `k.Terminbuchung` (keine Terminbuchung) bleibt `unknown` mit `raw_text`, ohne
+  Warnung; nur ein sonst unlesbares Datum warnt `paul_date_unknown` (D570).
 
 ### Uni-Web
 
