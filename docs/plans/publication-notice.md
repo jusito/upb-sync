@@ -16,7 +16,7 @@ Abnahmekriterien:
 2. `.gitignore` ignoriert `*.log` mit kurzem Kommentar; `compose.log` bleibt unangetastet.
 3. Im aktuellen Stand der Doku stehen keine Einträge der lokalen Namensliste (Commit-Sperre) mehr.
 4. `docs/decisions.md` hat zwei neue Einträge (D583, D584), als provisorisch markiert.
-5. Pre-commit-Hook läuft bei jedem Commit; Testsuite grün.
+5. Pre-commit-Hook läuft bei jedem Commit; Testsuite grün — nicht erfüllt, siehe Abweichung unter „Abnahme“.
 
 ## Basis
 
@@ -35,21 +35,38 @@ vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
 
 ## Abnahme
 
-- `uv run pytest -q` (volle Suite, 2026-11-23): 6382 bestanden, 5 fehlgeschlagen. Alle 5 in
-  `tests/test_vpn_scripts.py` (Signal-Tests `*_vpn8`, Zeitüberschreitung bei paralleler Last); die Datei allein:
-  108 bestanden. Ein erster Lauf mit `-x` brach an einem dieser Tests ab, der einzeln bestand. Die Änderungen
-  berühren keinen Code; Befund: lastabhängig, nicht durch dieses Paket verursacht (Beobachtung, nicht geprüft
-  gegen `main` unter gleicher Last).
+- `uv run pytest -q` (volle Suite, 2026-11-23), zwei Läufe, einmal auf 4dc1a71-Stand mit Doku-Änderungen, einmal auf
+  der Branch-Spitze 21d7327: jeweils 6382 bestanden, 5 fehlgeschlagen, dieselben 5 Tests in
+  `tests/test_vpn_scripts.py` (`test_hup_ends_a_pause_vpn8`, `test_hup_ends_a_halt_and_restarts_the_deadline_vpn8`,
+  `test_hup_after_a_credential_halt_checks_again_vpn8`, `test_term_and_int_stop_openvpn_vpn8[2-130]`,
+  `test_term_and_int_end_a_pause_vpn8[2-130]`; Zeitüberschreitung beim Warten auf ein Signal).
+- Vergleich: `tests/test_vpn_scripts.py` allein, 108 bestanden — auf der Branch-Spitze und auf der Basis 4031ab3
+  (temporärer detached Worktree, danach entfernt). Ein Lauf der vollen Suite auf der Basis fand nicht statt.
+- **Abweichung vom Kriterium 5:** Die volle Suite ist nicht grün. Vermutung (nicht belegt): Die Fehlschläge hängen
+  mit der Last im vollen Lauf zusammen und nicht mit diesem Paket, denn das Paket ändert nur Doku und
+  `.gitignore`, und die Datei besteht allein auf Basis und Branch. Geprüft wurde das nicht gegen die Basis unter
+  gleicher Last. Der Root entscheidet über die Abnahme.
 - Namenssuche: `git grep -i -F -f` mit der lokalen Namensliste über den Stand: keine Treffer.
 - Alle Commits liefen durch den pre-commit-Hook.
 
 ## Annahmen des Root (provisorisch, nachträglich zu bestätigen)
 
-- Ein Hinweis im README genügt als Disclaimer (Nutzerfrage: „evt reicht ja auch ein Disclaimer“).
+- Ein Hinweis im README soll nur Erwartung und Zuordnung klären (kein Bezug zur Universität, eigenes Konto, Kursmaterial). Offene Rechtsfragen der Veröffentlichung entscheidet er nicht und ersetzt keine rechtliche Absicherung (Nutzerfrage: „evt reicht ja auch ein Disclaimer“).
 - Der Wortlaut des Hinweises stammt vom Root; er ist keine Rechtsberatung.
 - Eigene Namen des Nutzers gehören nicht in die aktuelle Doku; die Git-Historie bleibt unverändert.
 - Die Lizenz wählt der Nutzer; MIT ist nur vorbereitet.
 
 ## Review-Runden
 
-(Der Root trägt die Runden mit Befunden nach.)
+- **Abnahme des Root:** HTML-Entität im Pfad in `docs/plans/readability.md:423`; behoben in 21d7327 (neutrales
+  Beispiel `vorname.name`, gleiche Länge).
+- **Korrektur aus dem Codex-Review der Bewertung:** README ohne „ohne Gewähr … eigenes Risiko“ (kein
+  Gewährleistungsausschluss gewollt), nur der Verweis auf die gesetzlichen Haftungsregelungen; f50069d und 3259885
+  (D583).
+- **Codex-Gate Runde 1 auf 21d7327:** freigabefähig, drei Befunde nur in diesem Plan.
+  - PN-R1 (medium): Annahme „genügt als Disclaimer“ klang nach rechtlicher Absicherung. Behandelt: auf Erwartungs-
+    und Zuordnungsklärung begrenzt, offene Rechtsfragen ausdrücklich nicht entschieden.
+  - PN-R2 (medium): „Testsuite grün“ nicht erfüllt, Ursache nur vermutet. Behandelt: volle Suite erneut auf der
+    Branch-Spitze (dieselben 5 Fehlschläge), `tests/test_vpn_scripts.py` auf der Basis 4031ab3 (108 bestanden),
+    Ursache als Vermutung, Abweichung vom Kriterium ausdrücklich festgehalten.
+  - PN-R3 (low): Review-Runden als Platzhalter. Behandelt: dieser Abschnitt.
