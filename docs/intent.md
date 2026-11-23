@@ -1,6 +1,6 @@
 # Intent: Uni-Stand lokal spiegeln
 
-Autor: Lucas Briese (Student, Nutzer). Status: freigegeben 2026-10-27; Nachtrag Videos 2026-11-03
+Autor: der Nutzer (Student). Status: freigegeben 2026-10-27; Nachtrag Videos 2026-11-03
 (D58–D60): vom Nutzer freigegeben 2026-11-03 nach unabhängigem Claude-Review (D62, keine offenen Befunde);
 Nachtrag Preset (D64) vom Nutzer freigegeben 2026-11-03.
 Nachtrag Kalender 2026-11-04 vom Nutzer freigegeben 2026-11-04 („Freigeben“, D111).

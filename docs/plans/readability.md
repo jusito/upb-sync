@@ -420,7 +420,7 @@ Syncthing-Ordners + Trennzeichen + relativer Pfad.
 - **Grenzen:** jeder Dateipfad ≤ 200, jeder Ordnerpfad ≤ 160, jedes Ordnersegment ≤ 64. Neben der Byte-Grenze aus
   §5.1 gelten diese Grenzen für alle vom Lauf vergebenen Namen.
 - **Begründung:** Mit 200 bleiben für das Präfix auf dem Gerät 259 − 1 − 200 = 58 Einheiten, z. B.
-  `C:\Users\lucas.briese\Syncthing\panda` (37). Ordner unterschreiten mit 160 die Ordnergrenze bei jedem
+  `C:\Users\&lt;Benutzer&gt;\Syncthing\panda` (37). Ordner unterschreiten mit 160 die Ordnergrenze bei jedem
   zulässigen Präfix (58 + 1 + 160 < 247) und lassen jeder Datei darin mindestens 39 Einheiten. Segmentmaximum
   und Reserve (unten) halten tiefere Ebenen frei: Ein langer Kurs- oder Abschnittstitel verbraucht nicht das
   Budget der Aktivitäten darunter. Der heutige Bestand erreicht mit ID-Suffixen 200 (B13); ohne Suffixe kürzt die Regel nur
