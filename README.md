@@ -48,3 +48,13 @@ docker compose logs -f sync           # Fortschritt; Fehler der .env: docker com
 - [Nebenwirkungen](docs/nebenwirkungen.md): was das Lesen auf den Uni-Systemen auslöst
 - [Entscheidungen](docs/decisions.md) und [Pläne](docs/plans/): Herkunft jeder Regel
 - [AGENTS.md](AGENTS.md): Regeln für Coding-Agenten
+
+## 4. Hinweis
+
+UPB Sync ist ein privates, nicht kommerzielles Projekt und steht in keiner Verbindung zur Universität Paderborn, zu PANDA, PAUL oder deren Betreibern. Namen und Marken gehören ihren Inhabern.
+
+Die Software wird ohne Gewähr bereitgestellt; die Nutzung erfolgt auf eigenes Risiko. Es gelten die gesetzlichen Haftungsregelungen.
+
+Verwende die Software nur mit deinem eigenen Konto und beachte die Ordnungen und Nutzungsbedingungen der Universität, etwa die PANDA-Nutzungshinweise und die Nutzungsordnung des ZIM. Gib dein Passwort nicht weiter. Heruntergeladenes Kursmaterial ist urheberrechtlich geschützt: Nutze es nur für dein Studium, gib es nicht weiter und veröffentliche keine personenbezogenen Daten aus PANDA oder PAUL.
+
+Die Funktion zum Laden eingebetteter YouTube-Videos kann gegen Rechte Dritter oder Nutzungsbedingungen verstoßen; du entscheidest und verantwortest ihren Einsatz selbst. Diese Hinweise sind keine Rechtsberatung.
