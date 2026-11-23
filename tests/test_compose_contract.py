@@ -94,16 +94,48 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['configs'][0]['target']=='/srv/upb-sync/config/deadline-rules.yaml'
 
 
-def test_bind_opt_in_touches_no_initializer_mounts():
+# Plan host-folders (D580–D582): the opt-in binds ./data, ./logs and ./state of the repository root. Docker creates a
+# missing folder on the first start (create_host_path: true); initialize-storage prepares it like a fresh volume root.
+HOST_FOLDERS={'/srv/upb-sync/'+n:'./'+n for n in ('data','logs','state')}
+
+
+def test_bind_opt_in_binds_the_host_folders_of_the_root_hf1():
     c=_load(OVERRIDE)
-    assert set(c['services'])=={'sync','encode-videos','calendar-sync','validate-env','syncthing-init','syncthing'}
-    for service in c['services'].values():
-        for mount in service['volumes']:
-            assert mount['type']=='bind' and mount['bind']['create_host_path'] is False
+    assert set(c['services'])=={'sync','encode-videos','calendar-sync','validate-env','initialize-storage',
+                                'syncthing-init','syncthing'}
+    for rel in (OVERRIDE,VPN_OVERRIDE):
+        for name,service in _load(rel)['services'].items():
+            for mount in service['volumes']:
+                assert mount['type']=='bind' and mount['bind']=={'create_host_path':True}, (rel,name)
+                assert mount['source']==HOST_FOLDERS[mount['target']], (rel,name)
     service=c['services']['encode-videos']
     assert [m['target'] for m in service['volumes']]==['/srv/upb-sync/'+n for n in ('data','logs','state')]
     sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
     assert all(sources[m['target']]==m['source'] for m in service['volumes'])  # the same host paths (V3)
+
+
+def test_initialize_storage_prepares_the_host_folders_only_in_the_opt_in_hf2():
+    init=_project()['services']['initialize-storage']
+    assert [(m['type'],m['source']) for m in init['volumes']]==[('volume',n) for n in ('data','logs','state')]
+    override=_load(OVERRIDE)['services']
+    assert override['initialize-storage']=={'volumes':override['sync']['volumes']}  # same binds, same order
+
+
+def test_templates_only_replace_mounts_hf3():
+    """No new capability, user, command or service setting: every block of both templates holds only its mounts."""
+    for rel in (OVERRIDE,VPN_OVERRIDE):
+        c=_load(rel)
+        assert set(c)=={'services'}, rel
+        assert all(set(service)=={'volumes'} for service in c['services'].values()), rel
+
+
+def test_templates_name_both_ways_to_switch_them_on_hf4():
+    """As a copy in the root or directly with COMPOSE_FILE; the VPN template at the end (D432, D510)."""
+    head='\n'.join(line for line in (ROOT/OVERRIDE).read_text().splitlines() if line.startswith('#'))
+    assert 'compose.override.yaml' in head and 'COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml' in head
+    head='\n'.join(line for line in (ROOT/VPN_OVERRIDE).read_text().splitlines() if line.startswith('#'))
+    assert ('COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:'
+            'docs/examples/compose.vpn.override.yaml') in head
 
 
 def test_encoding_service_without_net_and_secrets():
@@ -289,7 +321,7 @@ def test_bind_override_binds_two_paths_for_the_calendar_cs15():
     service=c['services']['calendar-sync']
     assert [m['target'] for m in service['volumes']]==['/srv/upb-sync/logs','/srv/upb-sync/state']
     sources={m['target']:m['source'] for m in c['services']['sync']['volumes']}
-    assert all(m['type']=='bind' and m['bind']['create_host_path'] is False and sources[m['target']]==m['source']
+    assert all(m['type']=='bind' and m['bind']['create_host_path'] is True and sources[m['target']]==m['source']
                for m in service['volumes'])
 
 
@@ -341,7 +373,7 @@ def test_faculties_only_for_sync_and_validate_env_ct14():
 
 def test_validate_env_console_file_oc16():
     """OC16 (plan operator-config §6.2): validate-env runs as SYNC_UID:SYNC_GID with logs/; the override binds it;
-    initialize-storage is unchanged; the util image sets SYNC_ROOT."""
+    initialize-storage keeps its user and volumes in the project; the util image sets SYNC_ROOT."""
     c=_project()
     validate,init=c['services']['validate-env'],c['services']['initialize-storage']
     assert validate['user']=='${SYNC_UID:-1000}:${SYNC_GID:-1000}' and validate['network_mode']=='none'
@@ -351,7 +383,7 @@ def test_validate_env_console_file_oc16():
     sync={m['target']:m['source'] for m in _load(OVERRIDE)['services']['sync']['volumes']}
     assert [(m['type'],m['target'],m['source']) for m in override['volumes']]==[
         ('bind','/srv/upb-sync/logs',sync['/srv/upb-sync/logs'])]
-    assert override['volumes'][0]['bind']['create_host_path'] is False
+    assert override['volumes'][0]['bind']['create_host_path'] is True
     dockerfile=(ROOT/'services/util/Dockerfile').read_text()
     assert 'SYNC_ROOT=/srv/upb-sync' in dockerfile
 
@@ -467,7 +499,7 @@ def test_override_binds_data_into_both_device_sync_services_ds4():
     for name,read_only in (('syncthing-init',None),('syncthing',True)):
         (mount,)=c[name]['volumes']
         assert mount['type']=='bind' and mount['source']==data['source'] and mount['target']==data['target']
-        assert mount['bind']['create_host_path'] is False and mount.get('read_only')==read_only, name
+        assert mount['bind']['create_host_path'] is True and mount.get('read_only')==read_only, name
 
 
 def test_vpn_values_only_for_validate_env_in_the_project_vpn4():

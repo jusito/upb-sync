@@ -160,14 +160,16 @@ def test_compose_file_section_field_fixes_6():
     text = " ".join(line.removeprefix("# ") for line in block)
     vpn_head = (ROOT / "services/vpn/compose.yaml").read_text(encoding="utf-8")
     vpn_logs_head = (ROOT / "docs/examples/compose.vpn.override.yaml").read_text(encoding="utf-8")
-    values = [re.search(r"COMPOSE_FILE=(compose\.yaml:services/vpn/compose\.yaml)", vpn_head)[1],
-              "compose.yaml:compose.override.yaml:services/vpn/compose.yaml",
-              re.search(r"COMPOSE_FILE=(\S+)", vpn_logs_head)[1]]
-    assert values[2] == values[1] + ":compose.vpn.override.yaml"
+    direct = "compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml"
+    copies = "compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml"
+    values = [re.search(r"COMPOSE_FILE=(compose\.yaml:services/vpn/compose\.yaml)", vpn_head)[1], direct, copies]
+    assert f"# COMPOSE_FILE={direct}" in vpn_logs_head and f"# COMPOSE_FILE={copies}" in vpn_logs_head
     assert [block.index(f"# {c}") for c in values] == sorted(block.index(f"# {c}") for c in values)
     assert template.count("services/vpn/compose.yaml") == len(values)  # only in this section
     for name in ("compose.override.yaml", "compose.vpn.override.yaml"):
-        assert template.count(f"docs/examples/{name}") == 1 and f"docs/examples/{name}" in text, name
+        assert f"docs/examples/{name}" in text, name
+    # host-folders (D580-D582): location and creation on the first start
+    assert "./data, ./logs, ./state" in text and "erste Start legt" in text and "SYNC_UID:SYNC_GID" in text
     assert "lädt Compose compose.override.yaml nicht mehr selbst" in text
     vpn = " ".join(line.removeprefix("# ") for line in _block_above(lines, "# VPN_CERTIFICATE="))
     assert "COMPOSE_FILE" in vpn and "zusätzliche Compose-Dateien" in vpn and "compose.yaml" not in vpn
