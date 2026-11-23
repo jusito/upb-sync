@@ -200,4 +200,3 @@ def test_restricted_name_is_masked_like_other_names_field_fixes_6_r1():
     u = SimpleNamespace(register=SecretRegister())
     line = _restricted_line(u, BeautifulSoup('', 'html.parser'), SimpleNamespace(id=1, name='<Pflicht> & &lt;b&gt;'))
     assert line == '- \\<Pflicht> & \\&lt;b\\&gt; (gesperrt)'
-

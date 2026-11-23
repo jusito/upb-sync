@@ -199,3 +199,13 @@ def test_markdown_text_keeps_literal_character_references_field_fixes_6():
     assert views.markdown_text('Tags: &lt;b&gt; &#60; &#x3C; &copy;') == 'Tags: \\&lt;b\\&gt; \\&#60; \\&#x3C; \\&copy;'
     assert views.markdown_text('A & B &amp C & D;') == 'A & B &amp C & D;'
     assert views.course_instructions('Tags: &lt;b&gt;', 'u', [(0, 'T', ['Text'])]).splitlines()[0] == '# Tags: \\&lt;b\\&gt;'
+
+
+def test_markdown_text_escapes_backslash_before_punctuation_field_fixes_6():
+    """Plan field-fixes-6 review round 2 (FF6-R2 rest): `\\&lt;b&gt;` must not turn into `\\\\&lt;b\\&gt;`, where two
+    backslashes cancel each other and the reference is decoded again (CommonMark). A backslash before ASCII
+    punctuation is doubled; other backslashes and plain text stay."""
+    assert views.markdown_text('\\&lt;b&gt;') == '\\\\\\&lt;b\\&gt;'
+    assert views.markdown_text('\\<b>') == '\\\\\\<b>'
+    assert views.markdown_text('C:\\Users\\neu Q\\*') == 'C:\\Users\\neu Q\\\\*'
+    assert views.markdown_text('Pfad \\x') == 'Pfad \\x'

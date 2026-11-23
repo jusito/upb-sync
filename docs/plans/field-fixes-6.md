@@ -214,6 +214,14 @@ Satz in §4 „Umstellung“ zur Version von `events.json`.
       baute `course_instructions` ohne Abschnitt); danach behoben, `test_views.py` + `test_field_fixes_6.py` 26 passed.
       `rename_to_english.py check` und `check-contracts` 0 Befunde, `generate_locations.py --check` ohne Abweichung,
       `git diff --check main...HEAD` sauber.
+  - Runde 2 (Codex: FF6-R1 geschlossen; FF6-R2 Rest, medium, und `git diff --check`), Test zuerst behoben:
+    - FF6-R2 Rest: `markdown_text` maskierte vorhandene Backslashes nicht; `\&lt;b&gt;` ergab `\\&lt;b\&gt;`, die
+      ersten beiden Backslashes heben sich auf (CommonMark), `&lt;` wird wieder dekodiert. Rot:
+      `'\\&lt;b\&gt;' == '\\\&lt;b\&gt;'` (AssertionError in `test_views.py`). Fix: Backslash vor ASCII-Satzzeichen
+      wird zuerst verdoppelt; andere Backslashes und Klartext unverändert. Grün.
+    - `git diff --check`: überzählige Leerzeile am Ende von `test_field_fixes_6.py` entfernt.
+    - Prüfung: `packages/core/tests/output` + `test_field_fixes_6.py` 403 passed, `rename_to_english.py check` und
+      `git diff --check main...HEAD` ohne Befund.
 - **Nutzerentscheidungen:** keine neuen; D572–D575 provisorisch (Root-Annahmen nach der Regel des Nutzers vom
   2026-11-23). Offen für den Fragenkatalog: wo `&amp;` sichtbar war (Kalender-App, Markdown-Quelltext, Gerät);
   Version 3 mit einmaligem Zurücksetzen von Häkchen; Aufgaben nicht synchronisierter Kurse behalten `&amp;`;
