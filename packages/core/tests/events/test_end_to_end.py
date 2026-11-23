@@ -9,9 +9,10 @@ import pytest
 
 from upb_sync_core.storage.state import State
 from upb_sync_core.run import exit_code
-from upb_sync_core.events.model import Date, Source, Subsource, EventType, from_json
+from upb_sync_core.events.model import Date, Source, Subsource, EventType, TimePoint, from_json
 from upb_sync_core.events.panda import (PandaEventsRaw, PandaDestinations, prepare_panda, write_panda)
 from upb_sync_core.events.store import read, write
+from upb_sync_core.events.times import BERLIN
 from events.test_model import event
 from events.test_panda import NOW, course_raw, month, line
 from events.test_store import storage_for
@@ -667,3 +668,51 @@ def test_unknown_label_log_module_from_fixed_list_and_per_line_field_fixes_5_r1_
     assert sum('9900002' in x and 'comparison=other' in x for x in lines) == 1
     assert sum('9900003' in x and 'comparison=workshop' in x for x in lines) == 2
     assert len(lines) == 3
+
+
+def _store_version_2(tmp_path, key, path, events):
+    """A store as the code before D573 wrote it: version 2, the copy in `data/` byte-identical."""
+    payload = json.dumps({'version':2,'events':[e.to_json() for e in events]},ensure_ascii=False,indent=1,
+                         sort_keys=True).encode('utf-8')
+    for target in (tmp_path/'state/events'/f'{key}.json',path):
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(payload)
+
+
+def test_stored_html_titles_decoded_once_without_new_ids_field_fixes_6(tmp_path):
+    """Plan field-fixes-6 §2 (D573): a store of version 2 holds the PANDA titles as HTML. The next run writes version
+    3 with plain titles, also for an event outside the ICS window and one whose title comes from the store (an HTML
+    date joined with a kept event); same IDs, no new ones, no tombstones; another source stays as it is. A second
+    run changes no byte: the titles are decoded once."""
+    env,_ = environment(tmp_path)
+    targets = destinations(tmp_path)
+    course_path, general_path = targets.courses[980001]/'events.json', tmp_path/'data/WS2026-27/general/events.json'
+    window = event(title='Research &amp; Writing beginnt',course=980001,
+                   time=TimePoint(datetime(2026,11,23,12,0,tzinfo=BERLIN)))  # delivered again by the ICS
+    outside = event(id='panda:event:9000002',title='Q&amp;A &amp;lt;Sitzung&amp;gt;',course=980001,
+                    time=Date(date(2026,9,1),date(2026,9,1)))  # outside the ICS window: kept as stored
+    joined = event(id='panda:event:9000003',title='Abgabe &amp; Test',type=EventType.SUBMISSION,course=980001,
+                   activity=9900001,time=TimePoint(datetime(2026,10,19,11,0,tzinfo=BERLIN)))  # takes the HTML date
+    general = event(id='panda:event:9000004',title='Sprechstunde &amp; Fragen',time=Date(date(2026,9,2),date(2026,9,2)))
+    web = event(id='uni-web:WS2026-27:other-a-amp-b',source=Source.UNI_WEB,subsources=frozenset({Subsource.UNI_WEB}),
+                title='A &amp; B')
+    _store_version_2(tmp_path,'course-980001',course_path,[window,outside,joined])
+    _store_version_2(tmp_path,'general-WS2026-27',general_path,[general,web])
+    ics = ('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:9000001@panda.uni-paderborn.de\r\n'
+           'SUMMARY:Research &amp\\; Writing beginnt\r\nDTSTART:20261123T110000Z\r\n'
+           'CATEGORIES:L.999.00001.WS2627\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n').encode()
+    raw = unparsed(ics=ics,courses=[course_raw(line(activity_name='Abgabe & Test'))])
+    _,b,_ = run(env,raw,targets)
+    assert exit_code(b) == 0
+    assert {t.id:t.title for t in inventory(env,targets)} == {
+        window.id:'Research & Writing beginnt',outside.id:'Q&A &lt;Sitzung&gt;',joined.id:'Abgabe & Test'}
+    assert {t.id:t.title for t in read(env.storage,'general-WS2026-27',general_path).events} == {
+        general.id:'Sprechstunde & Fragen',web.id:'A &amp; B'}
+    for key,path in (('course-980001',course_path),('general-WS2026-27',general_path)):
+        assert (tmp_path/'state/events'/f'{key}.json').read_bytes() == path.read_bytes()
+        assert json.loads(path.read_bytes())['version'] == 3
+    assert not (tmp_path/'state/event-tombstones.json').exists()
+    stores = lambda: {k:v for k,v in hash_files(tmp_path).items() if k.startswith(('state/events/','data/'))}
+    before = stores()
+    run(env,raw,targets)
+    assert stores() == before

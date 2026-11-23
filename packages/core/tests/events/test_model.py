@@ -66,11 +66,12 @@ def test_unknown_and_json_duplicates():
 
 
 def test_version_2_with_english_keys_and_version_1_rejected():
-    """RD10 (plan readability §3.5): version 2, English fields and values; version 1 only for the migration."""
+    """RD10 (plan readability §3.5): English fields and values since version 2; version 1 only for the migration.
+    Written is version 3 (D573); version 2 is still read (test below)."""
     t = event(caveats=frozenset({Caveat.CUTOFF_DATE_UNCLEAR}), scope='general', location='H1', course=980011,
                   paul_course_number='L.999.00001', activity=9900001)
     payload = to_json([t])
-    assert set(payload) == {'version', 'events'} and payload['version'] == 2
+    assert set(payload) == {'version', 'events'} and payload['version'] == 3
     assert set(payload['events'][0]) <= {'id', 'source', 'subsources', 'type', 'title', 'time', 'binding',
                                          'attribution', 'fetched', 'caveats', 'scope', 'location', 'course',
                                          'paul_course_number', 'activity', 'related', 'url'}
@@ -81,6 +82,26 @@ def test_version_2_with_english_keys_and_version_1_rejected():
     assert {e.value for e in Subsource} == {'panda-ics', 'panda-month-view', 'panda-html', 'panda-assignment-page',
                                             'paul-ics', 'paul-exams', 'uni-web', 'rules'}
     assert {e.value for e in Attribution} == {'safe', 'open'} and Source.RULES.value == 'rules'
-    for old in ({**payload, 'version': 1}, {'version': 1, 'termine': payload['events']}, {**payload, 'version': 3}):
+    for old in ({**payload, 'version': 1}, {'version': 1, 'termine': payload['events']}, {**payload, 'version': 4}):
         with pytest.raises(ValueError):
             from_json(old)
+
+
+def test_version_2_panda_titles_decoded_once_field_fixes_6():
+    """Plan field-fixes-6 §2 (D573): version 2 holds the PANDA titles as HTML (one level, Moodle `format_string()`).
+    Reading decodes them exactly once, for every reader (also the calendar); written is only version 3, which is read
+    as it is. Other sources, other fields and a title that would be blank stay."""
+    web = replace(event(), id='uni-web:WS2026-27:other-a-amp-b', source=Source.UNI_WEB,
+                  subsources=frozenset({Subsource.UNI_WEB}), title='A &amp; B')
+    stored = [event(title='Research &amp; Writing beginnt', location='Raum &amp; Zeit', url='https://x.org/?a&amp;b',
+                    time=Date(date(2026, 11, 8), date(2026, 11, 8), 'Mo &amp; Di')),
+              event(id='panda:cm:9900001:submission', title='Tags: &amp;lt;b&amp;gt;'),
+              event(id='panda:event:9000002', title='&nbsp;'), web]
+    payload = {'version': 2, 'events': [t.to_json() for t in stored]}
+    read = {t.id: t for t in from_json(payload)}
+    assert {i: t.title for i, t in read.items()} == {
+        'panda:event:9000001': 'Research & Writing beginnt', 'panda:cm:9900001:submission': 'Tags: &lt;b&gt;',
+        'panda:event:9000002': '&nbsp;', web.id: 'A &amp; B'}
+    assert read['panda:event:9000001'] == replace(stored[0], title='Research & Writing beginnt')  # only the title
+    again = to_json(read.values())
+    assert again['version'] == 3 and from_json(again) == from_json(payload)  # read as it is: no second decoding

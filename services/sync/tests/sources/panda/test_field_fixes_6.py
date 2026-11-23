@@ -8,12 +8,12 @@ from pathlib import PurePosixPath
 from helpers.panda_routes import HOST, PandaScenario
 from upb_sync_core.run import exit_code
 from upb_sync_core.storage import paths
-from upb_sync_core.storage.state import load
+from upb_sync_core.storage.state import load, save
 from upb_sync.sources.panda import PandaSource
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.structure import structure_of
 
-from sources.panda.test_run_panda import NOW
+from sources.panda.test_run_panda import NOW, fresh_run
 
 COURSE, ASSIGN = 980011, 9900023
 # `core_courseformat_get_state` as PANDA sends it: cm `name` and section `title` through format_string()
@@ -97,3 +97,50 @@ def test_run_writes_plain_names_and_keeps_folders(panda, net):
     assert texts['instructions.md'].startswith('# Research & Writing\n') and '\n## Abschnitt & Mehr\n' in texts[
         'instructions.md']
     assert texts['activity'].startswith('# Aktivität & 2\n')
+
+
+def _html(text):
+    """A name as PANDA sends it and as the code before D572 stored it."""
+    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def test_next_run_decodes_a_store_of_version_2_field_fixes_6(panda, net):
+    """Plan field-fixes-6 §2 (D573) at the highest level: store and manifest as the code before the fix left them
+    (version 2, HTML names, a kept event outside the ICS window). The next run writes the plain titles under the same
+    IDs, without tombstones, and the plain manifest names; the run after it changes no byte."""
+    u, r = panda
+    scenario_with_html_names(r)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    root, state = u.storage.root, load(u.storage)
+    course = root / state.manifest['courses'][str(COURSE)]['path']
+    store = root / 'state' / 'events' / f'course-{COURSE}.json'
+    events = json.loads(store.read_text(encoding='utf-8'))['events']
+    kept = {'id': 'panda:event:9000150', 'source': 'panda', 'subsources': ['panda-ics'], 'type': 'other',
+            'title': 'Alt & vergangen', 'time': {'kind': 'date', 'start': '2026-09-01', 'end': '2026-09-01'},
+            'binding': True, 'attribution': 'open', 'fetched': '2026-09-01T10:00:00Z', 'course': COURSE}
+    plain = {e['id']: e['title'] for e in (*events, kept)}
+    payload = json.dumps({'version': 2, 'events': [{**e, 'title': _html(e['title'])} for e in (*events, kept)]},
+                         ensure_ascii=False, indent=1, sort_keys=True).encode('utf-8')
+    for path in (store, course / 'events.json'):
+        path.write_bytes(payload)
+    for kind, field in (('courses', 'fullname'), ('courses', 'shortname'), ('sections', 'title'),
+                        ('activities', 'name')):
+        for entry in state.manifest[kind].values():
+            entry[field] = _html(entry[field])
+    state.courses[str(COURSE)]['shortname'] = _html(state.courses[str(COURSE)]['shortname'])
+    save(u.storage, state)
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    stored = json.loads(store.read_bytes())
+    assert {e['id']: e['title'] for e in stored['events']} == plain and stored['version'] == 3
+    assert store.read_bytes() == (course / 'events.json').read_bytes()
+    assert not (root / 'state' / 'event-tombstones.json').exists()
+    manifest = load(u.storage).manifest
+    assert manifest['courses'][str(COURSE)]['fullname'] == 'Research & Writing'
+    assert not any('&amp;' in json.dumps(manifest[kind], ensure_ascii=False)
+                   for kind in ('courses', 'sections', 'activities'))
+
+    def files():
+        return {p: p.read_bytes() for base in ('data', 'state/events') for p in (root / base).rglob('*') if p.is_file()}
+    before = files()
+    assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
+    assert files() == before

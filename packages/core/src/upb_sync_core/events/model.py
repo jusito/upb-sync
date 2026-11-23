@@ -1,13 +1,16 @@
-"""Version 2 of events.json and timetable.json (plan readability §3.5); strict reader."""
+"""Version 3 of events.json and timetable.json (plan readability §3.5, D573); strict reader."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from upb_sync_core.events import ids
 from upb_sync_core.events.times import BERLIN, sort_key
+from upb_sync_core.moodle_text import plain_text
 
-VERSION = 2
+VERSION = 3
+# D573: version 2 holds the titles of PANDA events as HTML (D572); reading decodes them once, writing gives version 3
+HTML_TITLES = 2
 
 
 class Source(StrEnum):
@@ -254,9 +257,12 @@ def to_json(events):
 def from_json(unparsed):
     try:
         _fields(unparsed, {'version', 'events'})
-        if type(unparsed['version']) is not int or unparsed['version'] != VERSION or not isinstance(unparsed['events'], list):
+        version = unparsed['version']
+        if type(version) is not int or version not in (HTML_TITLES, VERSION) or not isinstance(unparsed['events'], list):
             raise ValueError('schema version')
         events = tuple(Event.from_json(t) for t in unparsed['events'])
+        if version == HTML_TITLES:
+            events = tuple(replace(t, title=plain_text(t.title)) if t.source == Source.PANDA else t for t in events)
         to_json(events)  # including uniqueness
         return tuple(sorted(events, key=sort_key))
     except (TypeError, KeyError, OverflowError) as exc:

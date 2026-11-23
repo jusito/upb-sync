@@ -359,13 +359,13 @@ logs/  state/                               state/state.json mit Manifest
   Neudownload, SHA-256 und Kodieraufträge bleiben gültig. Ein Journal in `state/` macht die Umstellung
   idempotent und nach Abbruch fortsetzbar. Jeder nicht fortsetzbare Fall endet
   mit Exit 4 (`migration_failed`) vor jedem Request; eine Vorschau per `--dry-run` (`migration_pending`) gibt es
-  seit D158 nicht mehr. Neue Dateien tragen Version 2;
+  seit D158 nicht mehr. Neue Dateien tragen Version 2 (`events.json` und `timetable.json` seit D573 Version 3);
   ältere Versionen lesen sie nicht und scheitern vor jedem Schreiben. Kein automatischer Downgrade. Ablauf:
   Plan readability §8.
 
 ### 4.1 `events.json` (auch `timetable.json`)
 
-`{"version": 2, "events": [...]}`. Pflichtfelder je Termin: `id` (§4.2), `source` (`panda`, `paul`, `uni-web`,
+`{"version": 3, "events": [...]}`. Pflichtfelder je Termin: `id` (§4.2), `source` (`panda`, `paul`, `uni-web`,
 `rules`), `subsources` (beitragende Teilquellen, z. B. `panda-ics`, `panda-month-view`, `panda-html`,
 `panda-assignment-page`, `paul-ics` (PAUL-Sitzungen eines Monats aus dem ICS-Export oder der Monatsansicht, D561),
 `paul-exams`, `uni-web`, `rules`), `type` (`submission`, `opens`,
@@ -374,8 +374,8 @@ logs/  state/                               state/state.json mit Manifest
 `time` (§4.3), `binding` (`false` nur bei `rules`), `attribution` (`safe` über IDs oder `open`) und `fetched`
 (UTC). Optional sind `caveats` (`cutoff-date-unclear`, `id-provisional`), `scope` (bei Regeln `general`,
 `faculty-kw`, `teaching-units`), `location` (Raum laut Quelle, z. B. PAUL `LOCATION`), `course`,
-`paul_course_number`, `activity`, `related` und `url` (nur nach §7.1). Unbekannte Felder und andere Versionen
-werden abgelehnt. `events.json` ist die Schnittstelle für den Kalender; `events.md` ist nur eine Lesefassung.
+`paul_course_number`, `activity`, `related` und `url` (nur nach §7.1). Unbekannte Felder und andere Versionen als 3
+und 2 werden abgelehnt. `events.json` ist die Schnittstelle für den Kalender; `events.md` ist nur eine Lesefassung.
 Der Kalenderdienst liest die bytegleiche, maßgebliche Kopie `state/events/<key>.json`, nicht die Datei in `data/`
 (§5.5, D101).
 Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
@@ -387,6 +387,12 @@ Sync dekodiert sie dort, wo sie ankommen, genau einmal (im ICS nach der RFC-5545
 nur Leerraum wäre, bleibt unverändert. `title`, die Namen im Manifest und alle Ausgaben zeigen daher `&`, nie `&amp;`.
 Formatbedingte Maskierung bleibt: RFC 5545 im Kalender, in Markdown-Zellen `\|` und in Zellen und Überschriften `\<`.
 Ordnernamen ändern sich nicht. PAUL, Uni-Web und Regeln liefern schon Klartext und bleiben unverändert.
+**Bestand (D573, provisorisch):** Geschrieben wird nur Version 3. Version 2 hält die Titel der Termine mit `source`
+`panda` noch als HTML; der gemeinsame Leser (Sync, Löschphase, Kalenderdienst) dekodiert sie beim Lesen genau einmal,
+andere Quellen und Felder bleiben. So korrigiert der nächste Lauf auch behaltene Termine (außerhalb des ICS-Fensters,
+Titel aus dem Bestand) mit gleichen IDs und ohne Tombstones; der Kalender aktualisiert dieselben Ressourcen per PUT
+mit `If-Match`. Ältere Builds lehnen Version 3 ab (Sync `events_inventory_invalid`, im Kalenderdienst ein ungültiger
+Bestand, §5.5).
 
 ### 4.2 Termin-Identität
 
