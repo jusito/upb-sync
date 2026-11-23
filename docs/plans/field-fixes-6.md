@@ -227,3 +227,19 @@ Satz in §4 „Umstellung“ zur Version von `events.json`.
   Version 3 mit einmaligem Zurücksetzen von Häkchen; Aufgaben nicht synchronisierter Kurse behalten `&amp;`;
   `<` in Linktexten und gesperrten Zeilen; Autorname der Ankündigungen; ob mit `COMPOSE_FILE=` die eigene `.env`
   gemeint war (dort ist die Zeile womöglich nicht auskommentiert; nicht gelesen).
+
+## Integration von main 67fb82b
+
+- Merge `main` (Paket host-folders, D580–D582) in `fix/field-fixes-6`, kein Rebase; Merge-Commit 55cb174.
+- Konflikte: (1) `template.env`: Struktur von field-fixes-6 (ein Abschnitt, genau ein `# COMPOSE_FILE=`, Hinweise auf
+  `docs/examples/`) mit den Aussagen von host-folders (Ort `./data`, `./logs`, `./state`, Anlegen beim ersten Start,
+  VPN-Kombinationen direkt über `docs/examples/…` und mit Kopien im Root); der VPN-Abschnitt verweist nur darauf.
+  (2) `docs/decisions.md`: D572–D575 und D580–D582 behalten, D575 an den neuen Abschnitt angepasst (nennt nun Ort und
+  Anlegen). `docs/spec.md`, `docs/operations.md`, `README.md` ließen sich ohne Konflikt zusammenführen.
+- Tests: `tests/test_template_env.py::test_compose_file_section_field_fixes_6` prüft jetzt beide Verträge (Zeilen
+  direkt und mit Kopien, Ort und Anlegen der Hostordner); zuvor rot nach dem Merge (Erwartung nur Kopien).
+- Ergebnis: `tests/test_template_env.py` + `tests/test_compose_contract.py` 76 passed; `tests/` komplett 764 passed
+  (ein erster Lauf als Hintergrundjob: 2 Fehler in `test_term_and_int_*[2-130]`, weil Hintergrundjobs SIGINT
+  ignorieren; einzeln und im Vordergrundlauf grün); `rename_to_english.py check` und `check-contracts` 0 Befunde;
+  `generate_locations.py --check` ohne Abweichung; `git diff --check main...HEAD` sauber;
+  `git merge-base --is-ancestor main HEAD` gilt.
