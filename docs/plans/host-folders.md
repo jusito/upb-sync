@@ -106,7 +106,9 @@ Unverändert: Python-Code, Dockerfiles, `.gitignore`, `.dockerignore`, `services
 - spec §6, Opt-in: Bullet „Hostordner statt Volumes (Nachtrag 2026-11-23)“ ersetzt `create_host_path: false` und „der
   root-Job sieht sie nicht“: Ort, automatisches Anlegen, der root-Job sieht im Opt-in die drei Hostwurzeln, richtet nur
   leere root-eigene ein, prüft vorhandene nur, nichts rekursiv; kein Import, Umzug durch den Operator; Grenzen.
-- spec §6.1 (Compose): Hostordner als Kopie oder direkt in `COMPOSE_FILE`.
+- Plan Compose-only §2 Punkt 6 („Root-Job … keine … Hostdaten“: im Opt-in sieht er die drei Hostwurzeln) und die Abnahme
+  Compose-only.md:109 („fehlender Bind-Pfad bricht ab“: er wird angelegt); Nachtrag in D581.
+- spec §6.1 (Compose): Hostordner als Kopie oder direkt in `COMPOSE_FILE`; der Hinweis „Override mit `-f`“ entfällt.
 - spec §6.2 (VPN): beide Vorlagen in `COMPOSE_FILE`, ohne VPN-Vorlage `vpn_log_unavailable`.
 - spec §7.1 (Konsolendatei): Beispiel „vor der Initialisierung eines frischen Volumes oder Hostordners“.
 - spec §6, Opt-in, und `docs/operations.md`: bei schon eingerichtetem Gerätesync die Syncthing-Marker in `data/` erst
@@ -155,7 +157,8 @@ Ohne Requests an Uni-Systeme: gestartet werden nur Dienste ohne Netz (`validate-
 - HA4 mit VPN (direkte Zeile mit beiden Vorlagen): `docker compose up vpn-init` endet mit 0; `logs/vpn` 2770
   `SYNC_UID:SYNC_GID`.
 - HA5 Negativfälle: vorhandene Wurzel `SYNC_UID:SYNC_GID` mit 0755, eine fremde und eine root-eigene belegte Wurzel →
-  `initialize-storage` Exit 4 mit genau der festen Zeile, nichts geändert.
+  `initialize-storage` Exit 4 mit genau der festen Zeile; die fehlerhafte und alle späteren Wurzeln bleiben unverändert
+  (frühere werden vor dem Fehler schon eingerichtet, kein Rollback).
 - HA6 Dienste ohne Netz auf den eingerichteten Ordnern: `encode-videos` läuft (kein Exit 4); `syncthing-init` mit
   synthetischer Geräte-ID legt `data/.stfolder` und `data/.stignore` als `SYNC_UID` an.
 - HA7 ohne Opt-in: die aufgelöste Konfiguration (synthetische `.env`) gleicht der von `pkg/host-folders/start`.
@@ -193,6 +196,20 @@ Ohne Requests an Uni-Systeme: gestartet werden nur Dienste ohne Netz (`validate-
     mit VPN direkt (`…:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml`); mit VPN und Kopien beider
     Vorlagen (danach entfernt). Gegenprobe: `COMPOSE_FILE` aus der `--env-file` wirkt (eine fehlende Datei darin endet
     mit Exit 1).
-- **Docker-Abnahme:** folgt durch Abnahme-Agent (Plan oben).
-- **Review-Runden:** folgt.
+- **Docker-Abnahme** (Belege `.local/agents/scratch/host-folders/accept-run1/out/`): S1–S4 im frischen Klon
+  bestanden: S1 Kopie als `compose.override.yaml` (Container angelegt, `initialize-storage` Exit 0, `data`, `logs`,
+  `state` je `SYNC_UID:SYNC_GID` mit 0750, kein `.local/export`), S2 zweiter Start unverändert (Vorher-/Nachher-Baum
+  gleich), S3 direkter `COMPOSE_FILE`-Weg wie S1, S4 mit VPN-Vorlage (`validate-env`, `initialize-storage`, `vpn-init`
+  Exit 0). S5–S8 nicht in Docker ausgeführt (Root-Entscheidung wegen Kosten); abgedeckt durch
+  `services/util/tests/test_initialize_storage.py` und Probe Q3. HA5–HA7 sind damit **nicht in Docker abgenommen**.
+- **Review-Runde 1** (Codex `gpt-6.1-sol`: freigabefähig; dazu interne Prüfung):
+  - HF-R1 (Codex, medium): Zusage „Host-Symlinks werden abgelehnt“ falsch, `lstat` sieht im Container nur das Ziel →
+    behoben: spec §6 und `operations.md` nennen Symlinks als nicht abgesichert; keine Codeänderung.
+  - IV-K-F1 (medium): VPN ein/aus passt nicht zum direkten `COMPOSE_FILE`-Weg → behoben (Ein- und Ausschalten mit
+    Hostordnern in `operations.md` und spec §6.2).
+  - IV-K-F2: wie HF-R1. IV-D-F1 (Umzug, `mv -T`), IV-D-F2 (Root-Override bei `COMPOSE_FILE`), IV-D-F4/IV-K-F4 (Gruppe
+    `SYNC_GID`, rootless) → in `operations.md`/spec behoben. IV-D-F5/IV-K-F3 (Compose-only §2 Punkt 6) → D581 und
+    Vertragsänderungen ergänzt. IV-K-F7 (HA5-Erwartung) → Wortlaut angepasst. IV-K-F8 (§6.1) → Hinweis ersetzt.
+  - Zurückgestellt: IV-D-F3 und IV-K-F5 (schärfere Assertions in `test_compose_contract.py`/`test_template_env.py`:
+    nur Testhärtung, kein Fehlverhalten), IV-K-F6 (Kopfzeile der VPN-Vorlage: Fall steht schon in der Fehlerbehebung).
 - **Nutzerentscheidungen:** keine neuen; D580–D582 provisorisch (Annahmen des Root, nachträglich zu bestätigen).

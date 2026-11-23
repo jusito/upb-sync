@@ -1373,7 +1373,9 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   - Der root-Job sieht im Opt-in die drei Hostwurzeln und behandelt sie wie Volume-Wurzeln: Eine leere, root-eigene
     Wurzel erhält Modus 0750 und dann `SYNC_UID:SYNC_GID`. Eine Wurzel, die schon `SYNC_UID:SYNC_GID` mit genau 0750
     gehört, prüft er nur und lässt sie samt Inhalt unverändert. Alles andere (anderer Eigentümer oder Modus, belegt
-    und root-eigen, Symlink) stoppt das Projekt mit `directory_not_writable` (Exit 4). Nichts rekursiv, kein
+    und root-eigen) stoppt das Projekt mit `directory_not_writable` (Exit 4). Ein Symlink als Hostquelle bleibt
+    unerkannt: Der Daemon löst ihn auf, der Job sieht im Container nur das Ziel und behandelt es wie eine Wurzel (nicht
+    abgesichert). Nichts rekursiv, kein
     Umeignen von Inhalt, keine neue Capability, kein neuer Dienst. Er läuft bei jedem `up`; die Bedingung gilt also
     dauerhaft.
   - Vorhandene Bestände werden weiter weder importiert noch umgeownt: Ein Wechsel von den Volumes zu Hostordnern
@@ -1382,8 +1384,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     Gerätesync legt er die Marker in `data/` erst nach dem Neuladen an (sonst meldete Syncthing die fehlenden Dateien
     als gelöscht, vgl. „folder marker missing“ in §5.7).
   - Grenzen: Ein falscher Pfad (anderer Checkout, andere Pfadsicht des Docker-Daemons) legt still einen leeren Baum
-    an, statt abzubrechen. `SYNC_UID`/`SYNC_GID` sind am besten die IDs des Hostnutzers; sonst kann er die Ordner
-    nicht lesen.
+    an, statt abzubrechen. `SYNC_UID`/`SYNC_GID` sind am besten die IDs des Hostnutzers; sonst kann er sie nur als Mitglied der Gruppe `SYNC_GID` lesen (rootful Docker; unter rootless Docker oder
+    userns-remap gehören sie einer Sub-UID).
   - Wer eine eigene Kopie des Overrides nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync
     `encoding_service_missing`.
 
@@ -1492,7 +1494,7 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   dem Root. Eine Dienstdatei allein dient Entwicklung und Ansicht: `docker compose --env-file .env -f
   services/<dienst>/compose.yaml …`; ohne `--env-file` liest Compose die Root-`.env` nicht, und mit `-f` lädt es
   das Root-`compose.override.yaml` nicht. Bei Bind-Mounts liefe ein so gestarteter Dienst gegen die leeren
-  benannten Volumes; das Override muss dann ausdrücklich mit `-f compose.override.yaml` dazu. Hostordner: `docs/examples/compose.override.yaml` als `compose.override.yaml`
+  benannten Volumes; das Override gehört dann in die Root-Zeile `COMPOSE_FILE` (Dienstdateien und Vorlage allein ergeben kein vollständiges Compose-Projekt). Hostordner: `docs/examples/compose.override.yaml` als `compose.override.yaml`
   in den Root kopieren (ersetzt `compose.bind.yaml` und die `COMPOSE_FILE`-Zeile) oder, seit dem Nachtrag
   2026-11-23 (§6, D582), direkt in `COMPOSE_FILE` nennen; `compose.override.yaml` ist
   ignoriert. Die Regeldatei liegt unter `services/sync/config/deadline-rules.yaml`.
@@ -1542,7 +1544,8 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   Die Datei definiert `vpn` und den One-shot `vpn-init` (D510) und ergänzt am Dienst `sync` nur
   `network_mode: service:vpn` und `depends_on: {vpn: {condition: service_started, restart: true}}`. Der Sync
   startet also auch ohne stehenden Tunnel. Allein ist sie nicht nutzbar (Ausnahme zu §6.1 „Eine Dienstdatei
-  allein“); ihre Pfade gelten relativ zum Repository-Root. Ausschalten: Zeile entfernen, dann `docker compose up -d
+  allein“); ihre Pfade gelten relativ zum Repository-Root. Ausschalten: `services/vpn/compose.yaml` und die VPN-Vorlage aus der Zeile streichen (mit Hostordnern direkt bleibt
+  `compose.yaml:docs/examples/compose.override.yaml`, mit Kopie die Zeile entfernen), dann `docker compose up -d
   --remove-orphans`. Die Vorlage nennt `# COMPOSE_FILE=` auskommentiert mit leerem Standard.
 - **Image und Rechte (D433):** `upb-sync-vpn:local` aus `services/vpn/Dockerfile`. Basis ist `alpine:3.22` mit
   Digest; dazu kommen `openvpn`, `iproute2` und `openssl` mit festen Versionen, vier POSIX-sh-Skripte

@@ -41,13 +41,18 @@ Volumes überstehen Neustart, Rebuild und `docker compose down`; `down -v` lösc
 - als Kopie: `cp docs/examples/compose.override.yaml compose.override.yaml` (Git ignoriert sie, Compose lädt sie
   automatisch); nach einer Änderung der Vorlage neu kopieren;
 - direkt in der `.env`: `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml` (mit VPN siehe
-  [Uni-VPN für ViMP](#uni-vpn-für-vimp)).
+  [Uni-VPN für ViMP](#uni-vpn-für-vimp)). Ein `compose.override.yaml` im Root lädt Compose dann nicht mehr; eigene
+  Ergänzungen (etwa Ports) als letzten Eintrag in die Zeile setzen.
 
 Das erste `docker compose up -d` legt fehlende Ordner an: Docker als root mit Modus 0755, dann gibt
 `initialize-storage` sie `SYNC_UID:SYNC_GID` mit Modus 0750. Bedingungen:
 
 - `SYNC_UID`/`SYNC_GID` am besten gleich den IDs des Hostnutzers (`id -u`, `id -g`); sonst laufen die Dienste, aber der
-  Hostnutzer kann die Ordner weder lesen noch löschen.
+  Hostnutzer kann die Ordner nur als Mitglied der Gruppe `SYNC_GID` lesen (0750), nie darin schreiben oder löschen.
+  Das gilt für rootful Docker; unter rootless Docker oder userns-remap gehören die Ordner einer Sub-UID, Zugriff dann
+  nur über `sudo`.
+- Ein Symlink als `./data`, `./logs` oder `./state` ist nicht abgesichert: Docker löst ihn auf, und der Job prüft nur
+  das Ziel (es wird wie eine Wurzel eingerichtet oder geprüft). Keine Symlinks verwenden.
 - Vorhandene Ordner müssen genau `SYNC_UID:SYNC_GID` gehören und Modus 0750 haben (geprüft werden nur die drei
   Wurzeln, bei jedem `up`). Sonst stoppt `initialize-storage` das Projekt mit Exit 4 und `directory_not_writable` (siehe
   [Fehlerbehebung](#fehlerbehebung)); Modus oder Gruppe also später nicht ändern.
@@ -63,7 +68,8 @@ Das erste `docker compose up -d` legt fehlende Ordner an: Docker als root mit Mo
   `mkdir -m 0750 data/.stfolder`, dann `docker compose restart syncthing`.
 - Umzug alter Hostordner aus `.local/export/` (Vorlage bis 2026-11-23): einmal nach `docker compose down` im Root als
   Eigentümer der Ordner (sonst mit `sudo`) `mv -T .local/export/data data`, ebenso `logs` und `state` (`-T` ersetzt
-  höchstens einen leeren Ordner, den ein Start ohne Umzug angelegt hat, und bricht sonst ab), dann
+  nur einen leeren Ordner, etwa nach einem abgebrochenen Start, und bricht sonst ab; hat ein Start ohne Umzug sie schon
+  gefüllt, nach `docker compose down` erst `data logs state` entfernen), dann
   `chmod 0750 data logs state`; gehören sie nicht `SYNC_UID:SYNC_GID`, vorher
   `chown <SYNC_UID>:<SYNC_GID> data logs state`. Danach neu kopieren bzw. `COMPOSE_FILE` setzen und
   `docker compose up -d`. Ohne Umzug entstehen neue, leere Ordner; der Bestand bleibt in `.local/export/`.
@@ -357,7 +363,8 @@ belegt aber die Hostports `127.0.0.1:8384` und `22000`.
 
 ViMP (`videos.uni-paderborn.de`) ist nur aus dem Uni-Netz erreichbar. Der optionale Dienst `vpn` leitet nur ViMP durch
 das Uni-VPN (OpenVPN mit dem Netzwerkzertifikat aus dem Serviceportal); alles andere geht direkt (spec §6.2, D430–D440,
-D492, D510–D512). Einschalten in der `.env`, dann `docker compose up -d`:
+D492, D510–D512). Einschalten in der `.env`, dann `docker compose up -d` (mit Hostordnern stattdessen die Zeilen
+unter „Logs“, sonst laufen die Dienste still auf den Volumes):
 
 ```
 COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml
@@ -390,7 +397,9 @@ Ohne die VPN-Vorlage landen die Zeilen von `vpn` nicht in `./logs/vpn/`: `vpn-in
 `logs`, das mit Hostordnern niemand einrichtet, und `vpn-init` meldet meist `vpn_log_unavailable` (D582).
 `docker compose ps vpn` zeigt `healthy`, solange der Tunnel steht. `docker compose kill -s HUP vpn` beendet Pause oder
 Halt. Nach Eingriffen an `vpn` immer `docker compose restart vpn` (startet den Sync mit), nie
-`up -d --force-recreate vpn` allein. Ausschalten: `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans`.
+`up -d --force-recreate vpn` allein. Ausschalten: `services/vpn/compose.yaml` und die VPN-Vorlage aus `COMPOSE_FILE` streichen; mit Hostordnern direkt bleibt
+`COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml`, mit Kopie die Zeile entfernen (sonst fallen die Dienste
+auf die Volumes zurück). Dann `docker compose up -d --remove-orphans`.
 Live-Checks: Plan [vpn](plans/vpn.md) §9.
 
 ## Fehlerbehebung
@@ -415,7 +424,7 @@ Live-Checks: Plan [vpn](plans/vpn.md) §9.
 | `certificate_key_missing` | Datei ohne privaten Schlüssel oder ohne das Zertifikat dazu: `.p12` neu exportieren bzw. PEM mit Schlüssel |
 | `certificate_expired` | neues Zertifikat im Serviceportal, neuer Wert, `docker compose up -d` |
 | `vpn_log_unavailable` | `logs/vpn/` fehlt oder ist nicht schreibbar (etwa Hostordner oder eigenes Override ohne `compose.vpn.override.yaml`): `docker compose logs vpn-init`; `vpn` läuft weiter |
-| `up -d` bricht ab, weil `initialize-storage` mit Exit 4 endet; `docker compose logs initialize-storage` zeigt `directory_not_writable` | eine Wurzel `data/`, `logs/` oder `state/` gehört nicht genau `SYNC_UID:SYNC_GID` mit Modus 0750, ist root-eigen und belegt oder ein Symlink. Mit Hostordnern: `ls -ld data logs state`, dann `chmod 0750` bzw. `chown <SYNC_UID>:<SYNC_GID>` an der Wurzel (siehe [Dienste und Speicher](#dienste-und-speicher)), `docker compose up -d` |
+| `up -d` bricht ab, weil `initialize-storage` mit Exit 4 endet; `docker compose logs initialize-storage` zeigt `directory_not_writable` | eine Wurzel `data/`, `logs/` oder `state/` gehört nicht genau `SYNC_UID:SYNC_GID` mit Modus 0750, ist root-eigen und belegt. Mit Hostordnern: `ls -ld data logs state`, dann `chmod 0750` bzw. `chown <SYNC_UID>:<SYNC_GID>` an der Wurzel (siehe [Dienste und Speicher](#dienste-und-speicher)), `docker compose up -d` |
 | `bind source path does not exist: …/.local/export/…` | alte Kopie der Hostordner-Vorlage (bis 2026-11-23): neu kopieren oder direkt in `COMPOSE_FILE` nennen, Bestand umziehen (siehe [Dienste und Speicher](#dienste-und-speicher)) |
 | `up -d` scheitert an Port 22000 | siehe [Gerätesync](#gerätesync-syncthing) |
 | Dienst `Restarting` ohne Logzeile | ungültige `VIDEO_*` bzw. `DAV_*` bei Start mit `--no-deps`: `.env` prüfen |
