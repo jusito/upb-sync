@@ -23,8 +23,16 @@ und D580–D582 entschieden) passen dazu.
 - `docs/decisions.md`: D583 neu; D572–D575, D580–D582 auf entschieden.
 - Tests: `tests/test_compose_contract.py` (`HOST_FOLDERS`), `tests/test_template_env.py` (Ortstext), zuerst rot.
 
-## Tests und Abnahme
+## Abschluss
 
-Rot vor der Änderung: 2 Tests (`test_bind_opt_in_binds_the_host_folders_of_the_root_hf1`,
-`test_compose_file_section_field_fixes_6`). Ergebnisse der Läufe: siehe Annotation von `pkg/host-folders-location/done`.
-Keine Docker-Abnahme: Es ändern sich nur Pfade; der Mechanismus ist in host-folders abgenommen (S1–S4).
+- Rot vor der Änderung: 2 failed (`test_bind_opt_in_binds_the_host_folders_of_the_root_hf1`,
+  `test_compose_file_section_field_fixes_6`).
+- Grün: `tests/` 764 passed.
+- `rename_to_english.py check` und `check-contracts`: 0 Befunde; `generate_locations.py --check`: Exit 0.
+- `git diff --check main...HEAD`: ohne Befund (vom Root nachgeholt).
+- `docker compose config --quiet` mit synthetischer Datei: OK für Kopie, direkt per `COMPOSE_FILE`, VPN direkt und
+  VPN mit Kopien.
+- Docker-Abnahme: keine; es ändern sich nur Pfade, der Mechanismus ist in host-folders abgenommen (S1–S4).
+- Review-Runde 1 (Codex ec4ebdb4): freigabefähig; Befund HFL-R1 (medium: Abnahme nur per Verweis auf den done-Tag)
+  behoben durch diesen Abschnitt.
+- Letzte Gate-Runde und Merge-Commit: Annotation von `pkg/host-folders-location/done`.
