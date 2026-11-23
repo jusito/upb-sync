@@ -1,5 +1,5 @@
-# Opt-in zu compose.override.yaml, nur mit dem Dienst vpn (D510, D582): dieselben Hostlogs ./logs in vpn-init und vpn.
-# Ohne sie schreibt vpn mit Hostordnern nicht nach ./logs/vpn/ (meist vpn_log_unavailable, nur docker compose logs vpn).
+# Opt-in zu compose.override.yaml, nur mit dem Dienst vpn (D510, D582): dieselben Hostlogs ./.local/export/logs in vpn-init und vpn.
+# Ohne sie schreibt vpn mit Hostordnern nicht nach ./.local/export/logs/vpn/ (meist vpn_log_unavailable, nur docker compose logs vpn).
 # In COMPOSE_FILE ans Ende setzen, direkt:
 # COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml
 # oder mit Kopien beider Vorlagen im Repository-Root:
@@ -8,14 +8,14 @@ services:
   vpn-init:
     volumes:
       - type: bind
-        source: ./logs
+        source: ./.local/export/logs
         target: /srv/upb-sync/logs
         bind:
           create_host_path: true
   vpn:
     volumes:
       - type: bind
-        source: ./logs
+        source: ./.local/export/logs
         target: /srv/upb-sync/logs
         bind:
           create_host_path: true

@@ -94,9 +94,9 @@ def test_default_without_hostprep_with_restricted_init():
     assert sync['configs'][0]['target']=='/srv/upb-sync/config/deadline-rules.yaml'
 
 
-# Plan host-folders (D580–D582): the opt-in binds ./data, ./logs and ./state of the repository root. Docker creates a
+# Plan host-folders (D580–D582): the opt-in binds ./.local/export/{data,logs,state} (D583). Docker creates a
 # missing folder on the first start (create_host_path: true); initialize-storage prepares it like a fresh volume root.
-HOST_FOLDERS={'/srv/upb-sync/'+n:'./'+n for n in ('data','logs','state')}
+HOST_FOLDERS={'/srv/upb-sync/'+n:'./.local/export/'+n for n in ('data','logs','state')}
 
 
 def test_bind_opt_in_binds_the_host_folders_of_the_root_hf1():
