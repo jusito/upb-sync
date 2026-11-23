@@ -21,7 +21,8 @@ docker compose logs -f sync           # Fortschritt; Fehler der .env: docker com
 ```
 
 - Die Ablage liegt im Volume `upb-sync_data`, Logs in `upb-sync_logs`, der Zustand in `upb-sync_state`. Auf eigene
-  Geräte kommt sie per Syncthing, als Hostordner mit `docs/examples/compose.override.yaml`.
+  Geräte kommt sie per Syncthing, als Hostordner `./data`, `./logs`, `./state` mit
+  `docs/examples/compose.override.yaml` (der erste Start legt sie an).
 - Alle Optionen erklärt `template.env`; Bedienung, Fehlerbilder und Umstiege stehen in [Betrieb](docs/operations.md).
 
 ## 2. Features

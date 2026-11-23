@@ -1352,21 +1352,43 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
 - `data/`, `logs/` und `state/` bleiben unter ihren bisherigen Containerpfaden
   persistent und consumer-unabhängig, standardmäßig in drei benannten Volumes (Volume `submissions` entfällt,
   D154; Aufräumen nur durch den Nutzer nach [Plan user-decisions](plans/user-decisions.md) §3.4). Nur der
-  netzlose Initialisierungsjob läuft als root und richtet frische Volume-Wurzeln mit Modus
-  `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
+  netzlose Initialisierungsjob läuft als root und richtet frische, leere Wurzeln (Volumes, im Opt-in unten die
+  Hostordner) mit Modus `0750` für die Runtime-UID/GID ein; keine rekursive Rechteänderung. Der Sync bleibt
   nicht-root mit schreibgeschütztem Root-Dateisystem und ohne Capabilities. Falsche Rechte
   werden vor Requests gemeldet. Bis zur Umsetzung von D114 muss die UID/GID auch das nur gelesene Datei-Secret
   `.env` lesen können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen. Danach
   liest kein Container mehr die `.env`.
   `services/sync/config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
-- Vorhandene Hostbestände werden weder importiert noch umgeownt. Für deren Weiterverwendung
-  kopiert der Operator vor dem ersten neuen Start die Vorlage `docs/examples/compose.override.yaml` als
-  `compose.override.yaml` in den Repository-Root; Compose lädt sie automatisch. Das Override bindet die drei
-  vorhandenen Verzeichnisse mit `create_host_path: false` in den Sync und `data/`, `logs/` und
-  `state/` in den Kodierdienst ein; der root-Job sieht sie nicht. Wer eine eigene Kopie des Overrides
-  nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync `encoding_service_missing`.
-  Ohne dieses Opt-in verwenden neue Deployments benannte Volumes.
-  Ein weiterer `up` bzw. ein Rebuild verwendet dieselben Volumes; kein Löschen mit `down -v`.
+- **Hostordner statt Volumes (Opt-in; Nachtrag 2026-11-23, D580–D582, Plan [host-folders](plans/host-folders.md);
+  ersetzt `create_host_path: false` und „der root-Job sieht sie nicht“):** Die Vorlage
+  `docs/examples/compose.override.yaml` bindet `./data`, `./logs` und `./state` im Repository-Root statt der drei
+  Volumes ein: in Sync, Kodierdienst und `initialize-storage` alle drei, im Kalenderdienst `logs/` und `state/`, in
+  `validate-env` nur `logs/`, in `syncthing-init` und (nur lesend) `syncthing` nur `data/`. Der Operator kopiert sie
+  als `compose.override.yaml` in den Repository-Root (Compose lädt sie automatisch) oder nennt sie direkt in
+  `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml`; relative Quellen gelten in beiden Fällen gegen den
+  Root (D432).
+  - Jeder Bind hat `create_host_path: true`: Einen fehlenden Ordner legt Docker beim ersten `docker compose up -d`
+    als root mit Modus 0755 an; im Root entsteht nur das Blatt, kein Elternordner. Ein eigener Init-Dienst könnte das
+    nicht vorher tun, weil Compose alle Container anlegt, bevor es einen startet (Proben im Plan).
+  - Der root-Job sieht im Opt-in die drei Hostwurzeln und behandelt sie wie Volume-Wurzeln: Eine leere, root-eigene
+    Wurzel erhält Modus 0750 und dann `SYNC_UID:SYNC_GID`. Eine Wurzel, die schon `SYNC_UID:SYNC_GID` mit genau 0750
+    gehört, prüft er nur und lässt sie samt Inhalt unverändert. Alles andere (anderer Eigentümer oder Modus, belegt
+    und root-eigen, Symlink) stoppt das Projekt mit `directory_not_writable` (Exit 4). Nichts rekursiv, kein
+    Umeignen von Inhalt, keine neue Capability, kein neuer Dienst. Er läuft bei jedem `up`; die Bedingung gilt also
+    dauerhaft.
+  - Vorhandene Bestände werden weiter weder importiert noch umgeownt: Ein Wechsel von den Volumes zu Hostordnern
+    beginnt leer, und der nächste Sync lädt neu. Alte Hostordner (bis 2026-11-23 `./.local/export/{data,logs,state}`)
+    zieht der Operator selbst um (`docs/operations.md`, Abschnitt „Dienste und Speicher“). Bei schon eingerichtetem
+    Gerätesync legt er die Marker in `data/` erst nach dem Neuladen an (sonst meldete Syncthing die fehlenden Dateien
+    als gelöscht, vgl. „folder marker missing“ in §5.7).
+  - Grenzen: Ein falscher Pfad (anderer Checkout, andere Pfadsicht des Docker-Daemons) legt still einen leeren Baum
+    an, statt abzubrechen. `SYNC_UID`/`SYNC_GID` sind am besten die IDs des Hostnutzers; sonst kann er die Ordner
+    nicht lesen.
+  - Wer eine eigene Kopie des Overrides nutzt, ergänzt den Kodierdienst ebenso; fehlt er dort, meldet der Sync
+    `encoding_service_missing`.
+
+  Ohne dieses Opt-in verwenden neue Deployments benannte Volumes. Ein weiterer `up` bzw. ein Rebuild verwendet
+  dieselben Volumes bzw. Ordner; kein Löschen mit `down -v`.
 - Exit-Codes: `0` = alle Bereiche vollständig; `1` = Fehler oder ein Bereich
   unvollständig; `2` = vollständig, aber Löschungen nach H2/H3 zurückgestellt (ab AP G auch nach M und dem Fensterschutz, §5.6, D292); ab dem Nachtrag Zeitplan `3` =
   Anmeldung abgewiesen (`login_refused` oder `password_expired`, D194), vor 1 und 2.
@@ -1470,8 +1492,9 @@ Umsetzung des Kalenders (D123). Bis dahin gilt §6 unverändert.
   dem Root. Eine Dienstdatei allein dient Entwicklung und Ansicht: `docker compose --env-file .env -f
   services/<dienst>/compose.yaml …`; ohne `--env-file` liest Compose die Root-`.env` nicht, und mit `-f` lädt es
   das Root-`compose.override.yaml` nicht. Bei Bind-Mounts liefe ein so gestarteter Dienst gegen die leeren
-  benannten Volumes; das Override muss dann ausdrücklich mit `-f compose.override.yaml` dazu. Hostbestände: `docs/examples/compose.override.yaml` als `compose.override.yaml`
-  in den Root kopieren (ersetzt `compose.bind.yaml` und die `COMPOSE_FILE`-Zeile); `compose.override.yaml` ist
+  benannten Volumes; das Override muss dann ausdrücklich mit `-f compose.override.yaml` dazu. Hostordner: `docs/examples/compose.override.yaml` als `compose.override.yaml`
+  in den Root kopieren (ersetzt `compose.bind.yaml` und die `COMPOSE_FILE`-Zeile) oder, seit dem Nachtrag
+  2026-11-23 (§6, D582), direkt in `COMPOSE_FILE` nennen; `compose.override.yaml` ist
   ignoriert. Die Regeldatei liegt unter `services/sync/config/deadline-rules.yaml`.
 - **Umstieg (D125):** Die neuen Volumes beginnen leer; die alten `panda_*` werden nie gelesen und nicht
   migriert. Bei Bind-Mounts (Override) bleibt der Bestand in den Hostverzeichnissen. Bei benannten Volumes lädt
@@ -1509,9 +1532,13 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   ohne Netz. `calendar-sync` und die Syncthing-Dienste behalten ihr eigenes Netz.
 - **Ein- und ausschalten (D432):** Die Zusatzdatei `services/vpn/compose.yaml` steht nicht im `include:` der
   Root-`compose.yaml`. Eingeschaltet wird sie mit `COMPOSE_FILE=compose.yaml:services/vpn/compose.yaml` in der
-  `.env`. Mit `compose.override.yaml` lautet die Zeile
-  `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`, weil Compose das Override bei
-  gesetztem `COMPOSE_FILE` nicht mehr selbst lädt; mit Hostlogs kommt `compose.vpn.override.yaml` ans Ende (D510).
+  `.env`. Mit Hostordnern (§6, Nachtrag 2026-11-23, D582) kommen beide Vorlagen in die Zeile, weil Compose das
+  Override bei gesetztem `COMPOSE_FILE` nicht mehr selbst lädt, die VPN-Vorlage ans Ende (D510): direkt
+  `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml`,
+  mit Kopien im Root `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml`.
+  Fehlt die VPN-Vorlage, binden `vpn-init` und `vpn` weiter das Volume `logs`, das im Opt-in niemand einrichtet; die
+  Zeilen von `vpn` landen dann nicht in `./logs/vpn/`, und in einem nie eingerichteten Volume meldet `vpn-init`
+  `vpn_log_unavailable` (bestmöglich, `vpn` läuft weiter und schreibt nach `docker compose logs vpn`).
   Die Datei definiert `vpn` und den One-shot `vpn-init` (D510) und ergänzt am Dienst `sync` nur
   `network_mode: service:vpn` und `depends_on: {vpn: {condition: service_started, restart: true}}`. Der Sync
   startet also auch ohne stehenden Tunnel. Allein ist sie nicht nutzbar (Ausnahme zu §6.1 „Eine Dienstdatei
@@ -1693,7 +1720,7 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   bleiben. `validate-env` erhält dafür das Volume `logs` (einzige Ausnahme zu „ohne Volumes“, §6), läuft mit
   `SYNC_UID`/`SYNC_GID` wie die Dienste und prüft ihre Zeilen zusätzlich gegen `IMT_USER`, `IMT_PASS` und
   `DAV_PASSWORD`; sie schreibt nur, wenn sie nicht als root läuft und `logs/` ihr gehört, sonst gilt der Fehlerfall
-  (so beim ersten Start vor der Initialisierung eines frischen Volumes). `initialize-storage` schreibt keine Konsolendatei. Jeder Einstieg ersetzt als ersten Schritt
+  (so beim ersten Start vor der Initialisierung eines frischen Volumes oder Hostordners). `initialize-storage` schreibt keine Konsolendatei. Jeder Einstieg ersetzt als ersten Schritt
   `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` und `warnings.showwarning` durch Kanäle mit nur
   `internal_error` bzw. `python_warning` und `location` und gibt dem Root-Logger von `logging` einen Handler, der nur
   `library_log` mit `location` schreibt (`lastResort` aus); beim Wiederherstellen kehrt er zu diesen zurück (D176).

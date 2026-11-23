@@ -9,7 +9,7 @@ im Repository-Root (`docker compose …` ohne `-f`).
 | Dienst | Aufgabe | Lebensdauer |
 |---|---|---|
 | `validate-env` | prüft jede Variable der `.env` vor jedem Start, ohne Netz und ohne Werte auszugeben | One-shot |
-| `initialize-storage` | setzt Modus und Eigentümer frischer, leerer Volume-Wurzeln (nie rekursiv), einziger root-Job | One-shot |
+| `initialize-storage` | setzt Modus und Eigentümer frischer, leerer Wurzeln (Volumes oder Hostordner, nie rekursiv), einziger root-Job | One-shot |
 | `sync` | Zeitplaner `upb-sync-scheduler`, startet je Termin einen Lauf `upb-sync` | dauerhaft |
 | `encode-videos` | kodiert Videos aus der Warteschlange, einziges Image mit `ffmpeg`, ohne Netz | dauerhaft |
 | `calendar-sync` | spiegelt Termine in einen CalDAV-Kalender; ohne `DAV_*` untätig | dauerhaft |
@@ -34,12 +34,44 @@ Volumes überstehen Neustart, Rebuild und `docker compose down`; `down -v` lösc
 `state/.storage.lock` wirkt nur, wenn `state/` für Sync und Kodierdienst auf demselben lokalen Dateisystem liegt
 (Volume oder Bind-Mount desselben Hosts, nicht NFS/SMB).
 
-**Hostverzeichnisse statt Volumes:** `docs/examples/compose.override.yaml` als `compose.override.yaml` in den Root
-kopieren (Git ignoriert sie, Compose lädt sie automatisch). Sie bindet `.local/export/{data,logs,state}/` in Sync,
-Kodierdienst und Kalenderdienst ein, `logs/` in `validate-env` und `data/` lesend in Syncthing; die Verzeichnisse
-müssen existieren und `SYNC_UID:SYNC_GID` gehören. Ein eigenes Override braucht dieselben Blöcke für
-`encode-videos` und `calendar-sync`; fehlen sie, arbeiten diese Dienste auf leeren Volumes (`encoding_service_missing`
-im Sync, `service_waiting` mit `comparison=state_unavailable` im Kalenderdienst). Prüfen:
+**Hostordner statt Volumes (D580–D582):** `docs/examples/compose.override.yaml` bindet `./data`, `./logs` und
+`./state` im Repository-Root in Sync, Kodierdienst, Kalenderdienst und `initialize-storage` ein, `logs/` in
+`validate-env` und `data/` lesend in Syncthing. Einschalten auf einem von zwei Wegen:
+
+- als Kopie: `cp docs/examples/compose.override.yaml compose.override.yaml` (Git ignoriert sie, Compose lädt sie
+  automatisch); nach einer Änderung der Vorlage neu kopieren;
+- direkt in der `.env`: `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml` (mit VPN siehe
+  [Uni-VPN für ViMP](#uni-vpn-für-vimp)).
+
+Das erste `docker compose up -d` legt fehlende Ordner an: Docker als root mit Modus 0755, dann gibt
+`initialize-storage` sie `SYNC_UID:SYNC_GID` mit Modus 0750. Bedingungen:
+
+- `SYNC_UID`/`SYNC_GID` am besten gleich den IDs des Hostnutzers (`id -u`, `id -g`); sonst laufen die Dienste, aber der
+  Hostnutzer kann die Ordner weder lesen noch löschen.
+- Vorhandene Ordner müssen genau `SYNC_UID:SYNC_GID` gehören und Modus 0750 haben (geprüft werden nur die drei
+  Wurzeln, bei jedem `up`). Sonst stoppt `initialize-storage` das Projekt mit Exit 4 und `directory_not_writable` (siehe
+  [Fehlerbehebung](#fehlerbehebung)); Modus oder Gruppe also später nicht ändern.
+- Ein Tippfehler im Pfad oder ein Start aus einem anderen Checkout legt still neue, leere Ordner an, statt
+  abzubrechen. Nach dem ersten Start prüfen: `ls -ld data logs state` zeigt drei Ordner `drwxr-x---` mit
+  `SYNC_UID:SYNC_GID`.
+- Ein Wechsel von den Volumes beginnt leer, ohne Import; der nächste Sync lädt alles neu, die Volumes bleiben
+  unberührt. Ist der Gerätesync schon eingerichtet (`SYNCTHING_DEVICES` gesetzt, Volume `upb-sync_syncthing` mit
+  Konfiguration), legt `syncthing-init` keine Marker an, und `syncthing` endet mit Exit 4
+  (`.stignore: first rule must be (?d).tmp-*`), bis `data/.stignore` da ist. Die Marker erst anlegen, wenn Sync und
+  Kodierdienst `data/` wieder gefüllt haben (sonst meldet Syncthing den Geräten die fehlenden Dateien als gelöscht),
+  als `SYNC_UID` im Root: `cp services/syncthing/config/stignore data/.stignore` (erste Regel `(?d).tmp-*`) und
+  `mkdir -m 0750 data/.stfolder`, dann `docker compose restart syncthing`.
+- Umzug alter Hostordner aus `.local/export/` (Vorlage bis 2026-11-23): einmal nach `docker compose down` im Root als
+  Eigentümer der Ordner (sonst mit `sudo`) `mv -T .local/export/data data`, ebenso `logs` und `state` (`-T` ersetzt
+  höchstens einen leeren Ordner, den ein Start ohne Umzug angelegt hat, und bricht sonst ab), dann
+  `chmod 0750 data logs state`; gehören sie nicht `SYNC_UID:SYNC_GID`, vorher
+  `chown <SYNC_UID>:<SYNC_GID> data logs state`. Danach neu kopieren bzw. `COMPOSE_FILE` setzen und
+  `docker compose up -d`. Ohne Umzug entstehen neue, leere Ordner; der Bestand bleibt in `.local/export/`.
+
+Ein eigenes Override braucht dieselben Blöcke für `encode-videos`, `calendar-sync` und `initialize-storage`; fehlen
+die ersten beiden, arbeiten diese Dienste auf leeren Volumes (`encoding_service_missing` im Sync, `service_waiting` mit
+`comparison=state_unavailable` im Kalenderdienst), ohne `initialize-storage` bleiben neu angelegte Ordner root-eigen
+(`directory_not_writable` in den Diensten). Prüfen:
 `docker compose config --format json | grep -c '"type": "bind"'` ist mit Override größer als 0.
 
 ## Konfiguration (`.env`)
@@ -349,12 +381,13 @@ der `.p12` bzw. das Passwort des PEM-Schlüssels, jedes `$` als `$$`; bei unvers
 
 **Logs (D510):** Die eigenen Zeilen von `vpn` stehen in `docker compose logs vpn` und in
 `logs/vpn/console-<JJJJ-MM-TT>.log`; OpenVPNs eigene Meldungen nur in `docker compose logs vpn`. Den Ordner legt der
-One-shot `vpn-init` als `SYNC_UID` an. Mit Hostverzeichnissen zusätzlich `docs/examples/compose.vpn.override.yaml` als
-`compose.vpn.override.yaml` in den Root kopieren und ans Ende setzen:
+One-shot `vpn-init` als `SYNC_UID` an. Mit Hostordnern gehört `docs/examples/compose.vpn.override.yaml` ans Ende,
+direkt:
+`COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml`,
+oder mit Kopien beider Vorlagen im Root:
 `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml`.
-
-Mit `compose.override.yaml`, aber ohne Hostlogs für `vpn`:
-`COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml`.
+Ohne die VPN-Vorlage landen die Zeilen von `vpn` nicht in `./logs/vpn/`: `vpn-init` und `vpn` binden dann das Volume
+`logs`, das mit Hostordnern niemand einrichtet, und `vpn-init` meldet meist `vpn_log_unavailable` (D582).
 `docker compose ps vpn` zeigt `healthy`, solange der Tunnel steht. `docker compose kill -s HUP vpn` beendet Pause oder
 Halt. Nach Eingriffen an `vpn` immer `docker compose restart vpn` (startet den Sync mit), nie
 `up -d --force-recreate vpn` allein. Ausschalten: `COMPOSE_FILE` entfernen, `docker compose up -d --remove-orphans`.
@@ -381,12 +414,18 @@ Live-Checks: Plan [vpn](plans/vpn.md) §9.
 | `certificate_format_unknown` | weder `.p12`/`.pfx` noch PEM mit Zertifikat (etwa eine `.cer`/`.der`): die `.p12` aus dem Serviceportal nehmen |
 | `certificate_key_missing` | Datei ohne privaten Schlüssel oder ohne das Zertifikat dazu: `.p12` neu exportieren bzw. PEM mit Schlüssel |
 | `certificate_expired` | neues Zertifikat im Serviceportal, neuer Wert, `docker compose up -d` |
-| `vpn_log_unavailable` | `logs/vpn/` fehlt oder ist nicht schreibbar (etwa eigenes Override ohne `compose.vpn.override.yaml`): `docker compose logs vpn-init`; `vpn` läuft weiter |
+| `vpn_log_unavailable` | `logs/vpn/` fehlt oder ist nicht schreibbar (etwa Hostordner oder eigenes Override ohne `compose.vpn.override.yaml`): `docker compose logs vpn-init`; `vpn` läuft weiter |
+| `up -d` bricht ab, weil `initialize-storage` mit Exit 4 endet; `docker compose logs initialize-storage` zeigt `directory_not_writable` | eine Wurzel `data/`, `logs/` oder `state/` gehört nicht genau `SYNC_UID:SYNC_GID` mit Modus 0750, ist root-eigen und belegt oder ein Symlink. Mit Hostordnern: `ls -ld data logs state`, dann `chmod 0750` bzw. `chown <SYNC_UID>:<SYNC_GID>` an der Wurzel (siehe [Dienste und Speicher](#dienste-und-speicher)), `docker compose up -d` |
+| `bind source path does not exist: …/.local/export/…` | alte Kopie der Hostordner-Vorlage (bis 2026-11-23): neu kopieren oder direkt in `COMPOSE_FILE` nennen, Bestand umziehen (siehe [Dienste und Speicher](#dienste-und-speicher)) |
 | `up -d` scheitert an Port 22000 | siehe [Gerätesync](#gerätesync-syncthing) |
 | Dienst `Restarting` ohne Logzeile | ungültige `VIDEO_*` bzw. `DAV_*` bei Start mit `--no-deps`: `.env` prüfen |
 
 ## Umstiege
 
+- **Hostordner nach `./data`, `./logs`, `./state` (D580–D582, 2026-11-23):** Die Vorlage bindet nicht mehr
+  `.local/export/{data,logs,state}` und legt fehlende Ordner selbst an. Eine Kopie im Root bleibt beim alten Stand,
+  bis sie neu kopiert wird; wer die Vorlage direkt in `COMPOSE_FILE` nennt, bekommt den neuen Ort mit dem nächsten
+  `up`. Umzug, Bedingungen und Gerätesync: [Dienste und Speicher](#dienste-und-speicher).
 - **`PANDA_COURSE` entfällt (D500, 2026-11-09):** Ein Kurs wird nur noch mit `--course` gewählt, etwa
   `docker compose run --rm sync --source panda --course <id>`. Compose gibt `PANDA_COURSE` keinem Dienst mehr; ein
   alter Eintrag in der `.env` erreicht keinen Container, `validate-env` prüft und nennt ihn nicht, und nichts bricht
