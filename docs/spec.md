@@ -1375,16 +1375,17 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
   `.env` lesen können; bei restriktiver `.env` eines anderen Hostnutzers sind die beiden Werte anzupassen. Danach
   liest kein Container mehr die `.env`.
   `services/sync/config/deadline-rules.yaml` kommt als schreibgeschützte Compose-Config aus dem Checkout.
-- **Hostordner statt Volumes (Opt-in; Nachtrag 2026-11-23, D580–D582, Plan [host-folders](plans/host-folders.md);
+- **Hostordner statt Volumes (Opt-in; Nachtrag 2026-11-23, D580–D583, Plan [host-folders](plans/host-folders.md), Ort nach D583 `.local/export`;
   ersetzt `create_host_path: false` und „der root-Job sieht sie nicht“):** Die Vorlage
-  `docs/examples/compose.override.yaml` bindet `./data`, `./logs` und `./state` im Repository-Root statt der drei
+  `docs/examples/compose.override.yaml` bindet `./.local/export/data`, `./.local/export/logs` und `./.local/export/state` statt der drei
   Volumes ein: in Sync, Kodierdienst und `initialize-storage` alle drei, im Kalenderdienst `logs/` und `state/`, in
   `validate-env` nur `logs/`, in `syncthing-init` und (nur lesend) `syncthing` nur `data/`. Der Operator kopiert sie
   als `compose.override.yaml` in den Repository-Root (Compose lädt sie automatisch) oder nennt sie direkt in
   `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml`; relative Quellen gelten in beiden Fällen gegen den
   Root (D432).
   - Jeder Bind hat `create_host_path: true`: Einen fehlenden Ordner legt Docker beim ersten `docker compose up -d`
-    als root mit Modus 0755 an; im Root entsteht nur das Blatt, kein Elternordner. Ein eigener Init-Dienst könnte das
+    als root mit Modus 0755 an; auf einem frischen Klon entstehen auch `.local/` und `.local/export/` als root
+    (0755, Abhilfe `docs/operations.md`). Ein eigener Init-Dienst könnte das
     nicht vorher tun, weil Compose alle Container anlegt, bevor es einen startet (Proben im Plan).
   - Der root-Job sieht im Opt-in die drei Hostwurzeln und behandelt sie wie Volume-Wurzeln: Eine leere, root-eigene
     Wurzel erhält Modus 0750 und dann `SYNC_UID:SYNC_GID`. Eine Wurzel, die schon `SYNC_UID:SYNC_GID` mit genau 0750
@@ -1395,9 +1396,8 @@ Endgeräten“; Antworten im Wortlaut bei D390 und D399. Gilt ab der Umsetzung d
     Umeignen von Inhalt, keine neue Capability, kein neuer Dienst. Er läuft bei jedem `up`; die Bedingung gilt also
     dauerhaft.
   - Vorhandene Bestände werden weiter weder importiert noch umgeownt: Ein Wechsel von den Volumes zu Hostordnern
-    beginnt leer, und der nächste Sync lädt neu. Alte Hostordner (bis 2026-11-23 `./.local/export/{data,logs,state}`)
-    zieht der Operator selbst um (`docs/operations.md`, Abschnitt „Dienste und Speicher“). Bei schon eingerichtetem
-    Gerätesync legt er die Marker in `data/` erst nach dem Neuladen an (sonst meldete Syncthing die fehlenden Dateien
+    beginnt leer, und der nächste Sync lädt neu. Bei schon eingerichtetem
+    Gerätesync legt der Operator die Marker in `.local/export/data/` erst nach dem Neuladen an (sonst meldete Syncthing die fehlenden Dateien
     als gelöscht, vgl. „folder marker missing“ in §5.7).
   - Grenzen: Ein falscher Pfad (anderer Checkout, andere Pfadsicht des Docker-Daemons) legt still einen leeren Baum
     an, statt abzubrechen. `SYNC_UID`/`SYNC_GID` sind am besten die IDs des Hostnutzers; sonst kann er sie nur als Mitglied der Gruppe `SYNC_GID` lesen (rootful Docker; unter rootless Docker oder
@@ -1555,7 +1555,7 @@ Zusatzdatei gilt alles Übrige dieser Spec unverändert.
   `COMPOSE_FILE=compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml`,
   mit Kopien im Root `COMPOSE_FILE=compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml`.
   Fehlt die VPN-Vorlage, binden `vpn-init` und `vpn` weiter das Volume `logs`, das im Opt-in niemand einrichtet; die
-  Zeilen von `vpn` landen dann nicht in `./logs/vpn/`, und in einem nie eingerichteten Volume meldet `vpn-init`
+  Zeilen von `vpn` landen dann nicht in `./.local/export/logs/vpn/`, und in einem nie eingerichteten Volume meldet `vpn-init`
   `vpn_log_unavailable` (bestmöglich, `vpn` läuft weiter und schreibt nach `docker compose logs vpn`).
   Die Datei definiert `vpn` und den One-shot `vpn-init` (D510) und ergänzt am Dienst `sync` nur
   `network_mode: service:vpn` und `depends_on: {vpn: {condition: service_started, restart: true}}`. Der Sync

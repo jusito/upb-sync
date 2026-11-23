@@ -169,7 +169,7 @@ def test_compose_file_section_field_fixes_6():
     for name in ("compose.override.yaml", "compose.vpn.override.yaml"):
         assert f"docs/examples/{name}" in text, name
     # host-folders (D580-D582): location and creation on the first start
-    assert "./data, ./logs, ./state" in text and "erste Start legt" in text and "SYNC_UID:SYNC_GID" in text
+    assert "./.local/export/{data,logs,state}" in text and "erste Start legt" in text and "SYNC_UID:SYNC_GID" in text
     assert "lädt Compose compose.override.yaml nicht mehr selbst" in text
     vpn = " ".join(line.removeprefix("# ") for line in _block_above(lines, "# VPN_CERTIFICATE="))
     assert "COMPOSE_FILE" in vpn and "zusätzliche Compose-Dateien" in vpn and "compose.yaml" not in vpn
