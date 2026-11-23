@@ -170,3 +170,35 @@ def test_html_assignment_page_event_inventory_and_override():
     assert len(r.events) == 1 and r.events[0].id == m.id
     assert 'event_ambiguous' in r.warnings
     assert r.events[0].time == m.time
+
+
+# Plan field-fixes-6 §1 (D572): PANDA sends names as HTML (Moodle `format_string()`, one level); the events hold the
+# plain text. The ICS export escapes `;` of `&amp;` per RFC 5545 (`&amp\;`): RFC 5545 first, then HTML.
+def ics_event(summary, categories=None):
+    lines = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:9000001@panda.uni-paderborn.de', f'SUMMARY:{summary}',
+             'DTSTART:20261102T225900Z', *([f'CATEGORIES:{categories}'] if categories else []), 'END:VEVENT',
+             'END:VCALENDAR']
+    return '\r\n'.join(lines).encode()
+
+
+def test_ics_title_and_category_are_plain_text_field_fixes_6():
+    short_names = {'L.999.00001.WS2627 R&W': 980001}  # read_courses gives plain text as well
+    event, = build_ics(ics_event(r'Research &amp\; Writing Skills beginnt', r'L.999.00001.WS2627 R&amp\;W'),NOW,
+                       short_names)
+    assert (event.title, event.course) == ('Research & Writing Skills beginnt', 980001)
+    event, = build_ics(ics_event(r'Tags &amp\;lt\;b&amp\;gt\; &lt\;Pflicht&gt\;'),NOW,{})
+    assert event.title == 'Tags &lt;b&gt; <Pflicht>'  # exactly one level
+
+
+def test_month_view_name_is_plain_text_field_fixes_6():
+    e = month()['weeks'][0]['days'][0]['events'][0] | {'name':'Q&amp;A Forum &lt;Pflicht&gt; ist fällig'}
+    event, = build_month(month(e),NOW)
+    assert event.title == 'Q&A Forum <Pflicht> ist fällig'
+
+
+def test_name_of_whitespace_only_keeps_its_text_field_fixes_6():
+    """Guard (green before the fix as well): `&nbsp;` alone would be an empty title and fail the whole export."""
+    event, = build_ics(ics_event(r'&nbsp\;'),NOW,{})
+    assert event.title == '&nbsp;'
+    e = month()['weeks'][0]['days'][0]['events'][0] | {'name':'&nbsp;'}
+    assert build_month(month(e),NOW)[0].title == '&nbsp;'

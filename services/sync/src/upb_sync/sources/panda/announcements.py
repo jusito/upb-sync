@@ -6,7 +6,9 @@ from html import escape
 from urllib.parse import parse_qs, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
+from upb_sync_core.moodle_text import plain_text
 from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.views import markdown_text
 from upb_sync.sources.panda.activities import media_links
 from upb_sync.sources.panda.pages import PandaError
 from upb_sync.sources.panda.session import PANDA
@@ -110,13 +112,15 @@ def read_forum(session, course, cmid, dir, skips=None):
                     if post['discussionid'] != did or post['id'] in seen or not isinstance(post['message'], str):
                         raise ValueError
                     seen.add(post['id'])
-                    html.append('<h2>'+escape(post['subject'])+'</h2><p>'+escape(post['author']['fullname'])+'</p>'+post['message'])
+                    # D574: the subject is format_string() HTML; plain once, then escaped for this HTML (`<` for Markdown)
+                    subject = escape(markdown_text(plain_text(post['subject'])))
+                    html.append('<h2>'+subject+'</h2><p>'+escape(post['author']['fullname'])+'</p>'+post['message'])
                     for attachment in post.get('attachments', []):
                         html.append('<p><a href="'+escape(attachment['url'], quote=True)+'">'+escape(attachment['filename'])+'</a></p>')
                 text = '\n'.join(html)
                 links = media_links(text, session.u, rule='P11', course=course,
                                    dir=dir, cmid=cmid, skips=skips)
-                result.append(Announcement(did, date_value.isoformat(), roots[0]['subject'], text, links))
+                result.append(Announcement(did, date_value.isoformat(), plain_text(roots[0]['subject']), text, links))
         return Forum(True, tuple(result))
     except (ValueError, KeyError, TypeError, OverflowError, OSError):
         raise PandaError(ErrorCode.ANNOUNCEMENTS_UNKNOWN) from None

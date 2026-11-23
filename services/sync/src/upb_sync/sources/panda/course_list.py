@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 
+from upb_sync_core.moodle_text import plain_text
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync.sources.panda.pages import PandaError
 from upb_sync.sources.panda.session import NET_ERROR
@@ -41,7 +42,9 @@ def read_courses(session):
                             not isinstance(raw["shortname"], str) or not isinstance(raw["fullname"], str) or \
                             type(raw.get("startdate", 0)) is not int:
                         raise ValueError
-                    course = CourseEntry(raw["id"], raw["shortname"], raw["fullname"], raw.get("startdate", 0))
+                    # D572: both names come through format_string(); the ICS categories are decoded alike
+                    course = CourseEntry(raw["id"], plain_text(raw["shortname"]), plain_text(raw["fullname"]),
+                                         raw.get("startdate", 0))
                     if course.id in courses and courses[course.id] != course:
                         raise ValueError
                     courses[course.id] = course

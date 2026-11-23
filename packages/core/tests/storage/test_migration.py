@@ -130,9 +130,9 @@ def test_migration_probe(root):
                              "paul-exams:WS2026-27", "rules", "uni-web", "uni-web-deadlines"}
     assert s.fetches["uni-web"]["semester_boundaries"] == [{"name": "WS2026-27", "begin": "2026-10-01", "end": "2027-03-31"}]
     assert s.encoding_reports == {"980011": {"epoch": "e" * 32, "number": 1}} and s.runs[0].time
-    # events version 2 in data and state
+    # events in data and state, written as version 3 (D573)
     events = json.loads((root / NEW_COURSE / "events.json").read_text())
-    assert events["version"] == 2 and events["events"][0]["id"] == "panda:cm:9900001:submission"
+    assert events["version"] == 3 and events["events"][0]["id"] == "panda:cm:9900001:submission"
     assert json.loads((root / f"data/{SEM}/general/events.json").read_text())["events"][0]["id"] == \
         "rules:WS2026-27:lv-phase-1"
     assert json.loads((root / f"data/{SEM}/general/timetable.json").read_text())["events"][0]["id"] == \
@@ -515,6 +515,23 @@ def test_old_inventory_fixture_converts(tmp_path):
     new = migration.events_v2(payload)
     (event,) = events_model.from_json(new)
     assert event.source == "rules" and event.scope == "general" and event.caveats == {"cutoff-date-unclear"}
+
+
+def test_old_panda_titles_are_decoded_once_field_fixes_6():
+    """Plan field-fixes-6 §2 (D573): version 1 held the PANDA titles as HTML like version 2; converted, they are read
+    like every store of version 2 (decoded once), the titles of other sources stay."""
+    day = {"art": "datum", "start": "2026-11-08", "ende": "2026-11-08"}
+    payload = {"version": 1, "termine": [
+        {"id": "panda:event:9000001", "quelle": "panda", "herkunft": ["panda-ics"], "typ": "sonstiges",
+         "titel": "Q&amp;A &amp;lt;b&amp;gt;", "zeit": day, "verbindlich": True, "zuordnung": "offen",
+         "abgerufen": "2026-10-20T10:00:00Z"},
+        {"id": "regeln:WS2026-27:lv-phase-1", "quelle": "regeln", "herkunft": ["regeln"], "typ": "anmeldung",
+         "titel": "A &amp; B", "zeit": day, "verbindlich": False, "zuordnung": "offen",
+         "abgerufen": "2026-10-20T10:00:00Z", "geltungsbereich": "allgemein"}]}
+    new = migration.events_v2(payload)
+    assert new["version"] == 3
+    assert {e.id: e.title for e in events_model.from_json(new)} == {
+        "panda:event:9000001": "Q&A &lt;b&gt;", "rules:WS2026-27:lv-phase-1": "A &amp; B"}
 
 
 # CC26 (plan calendar-confirmation §3.1, D326): the migration writes stores without tombstones and removes a

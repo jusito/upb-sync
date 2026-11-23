@@ -21,6 +21,7 @@ from upb_sync_core.events.semester import SemesterBoundary, semester_of
 from upb_sync_core.output import views
 from upb_sync_core.events.store import Inventory, read, write
 from upb_sync_core.events.merge import Resolution, check_executable, merge
+from upb_sync_core.moodle_text import plain_text
 
 
 EVENTS = 'events.json'
@@ -116,10 +117,11 @@ def build_ics(payload, fetched, short_names):
                 if finish is not None and (type(finish) is not datetime or finish < start):
                     raise IcsInvalid('ICS time end')
                 time = TimePoint(from_utc(start).start,from_utc(finish).start if finish and finish != start else None)
+            # D572: RFC 5545 first, then exactly one HTML level (`&amp\;` → `&amp;` → `&`); the course list is plain too
             category = event.one('CATEGORIES',required=False)
-            course = short_names.get(category.text) if category else None
+            course = short_names.get(plain_text(category.text)) if category else None
             result.append(_event(ids.panda_event(int(match[1])),Subsource.PANDA_ICS,
-                event.one('SUMMARY').text,time,fetched,course=course,
+                plain_text(event.one('SUMMARY').text),time,fetched,course=course,
                 url=f'https://panda.uni-paderborn.de/course/view.php?id={course}' if course else None))
         return tuple(result)
     except (ValueError, TypeError, OverflowError) as exc:
@@ -183,7 +185,7 @@ def build_month(unparsed, fetched):
                     finish = from_unix(e['timestart']+e['timeduration']).start if e['timeduration'] else None
                     url = f'https://panda.uni-paderborn.de/mod/{module_name}/view.php?id={activity}' if activity \
                         else f'https://panda.uni-paderborn.de/course/view.php?id={course}' if course else None
-                    t = _event(id,Subsource.PANDA_MONTH_VIEW,e['name'],TimePoint(start,finish),fetched,
+                    t = _event(id,Subsource.PANDA_MONTH_VIEW,plain_text(e['name']),TimePoint(start,finish),fetched,
                         type=_event_type(module_name,e['eventtype']),course=course,activity=activity,url=url,
                         attribution=Attribution.SAFE if not module_name or (course and activity) else Attribution.OPEN)
                     if id in result and result[id] != t:

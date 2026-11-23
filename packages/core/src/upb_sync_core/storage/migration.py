@@ -112,7 +112,8 @@ def event_id(old: str) -> str:
 
 
 def events_v2(old) -> dict:
-    """`termine.json` version 1 → `events.json` version 2 (§3.5); ValueError if the result is not valid."""
+    """`termine.json` version 1 → `events.json` with the fields of version 2 (§3.5); ValueError if the result is not
+    valid. Read as version 2, so its PANDA titles are decoded once like those of every store of version 2 (D573)."""
     if not isinstance(old, dict) or old.get("version") != 1 or not isinstance(old.get("termine"), list):
         raise ValueError("events version 1")
     events = []
@@ -136,7 +137,7 @@ def events_v2(old) -> dict:
                 value = _VALUES[name].get(value, value)
             new[name] = value
         events.append(new)
-    return events_model.to_json(events_model.from_json({"version": events_model.VERSION, "events": events}))
+    return events_model.to_json(events_model.from_json({"version": events_model.HTML_TITLES, "events": events}))
 
 
 _FETCH_KEYS = {"panda-monatsansicht": "panda-month-view", "uni-web-fristen": "uni-web-deadlines", "regeln": "rules"}

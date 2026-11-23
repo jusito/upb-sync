@@ -453,3 +453,68 @@ def test_invalid_submitted_in_state_json_no_round_kf6(world):
     from upb_sync_calendar_sync import snapshot
     with pytest.raises(snapshot.Unavailable):
         world.snapshot()
+
+
+# Plan field-fixes-6 §2 (D573): a store of version 2 still holds the PANDA titles as HTML (`&amp;`)
+
+def test_stored_html_titles_updated_in_place_field_fixes_6(world):
+    """The calendar holds what the code before D573 read from a store of version 2 (`&amp\\;` in SUMMARY). The next
+    round reads the same files with plain PANDA titles: PUT with If-Match under the same names, no DELETE, no new
+    resource; another source stays. After the sync wrote version 3 and the manifest names, the task follows with one
+    PUT (D314: this resets a tick once); then nothing changes."""
+    import json
+    from dataclasses import replace
+
+    from calendar_fixtures import NOW
+    from upb_sync_core.events.model import Event, from_json
+    from upb_sync_core.events.store import write
+    from upb_sync_core.storage.storage import Storage
+
+    cmid, key, general_key = 9900023, "course-72243", "general-WS2026-27"
+    link = f"https://panda.uni-paderborn.de/mod/assign/view.php?id={cmid}"
+    world.manifest["activities"][str(cmid)] = {"course": 72243, "section": 1, "position": 1, "module": "assign",
+                                               "name": "Abgabe &amp; Test", "path": "data/WS2026-27/Krypto/A",
+                                               "url": link}
+    world.write_state()
+    world.set_inventory(key, [  # version 2, written by the sync before the fix
+        event_json("panda:event:1", "Research &amp; Writing beginnt", day=23),
+        event_json(f"panda:cm:{cmid}:submission", "Abgabe &amp; Test", day=24, activity=cmid, url=link, course=72243)])
+    world.set_inventory(general_key, [event_json("uni-web:WS2026-27:other-a-amp-b", "A &amp; B", day=25,
+                                                 source="uni-web", subsources=["uni-web"])])
+    calendar = world.calendar()
+    before = {k: tuple(Event.from_json(e) for e in events) for k, events in world.inventories.items()}
+    first = calendar.round(replace(world.snapshot(), inventories=before), NOW)  # as read before D573
+    assert (first.metrics["items_created"], first.metrics["tasks_created"]) == (3, 1)
+    names, task_names = set(world.mock.names()), set(world.mock.names(TASKS))
+
+    def summaries(segment="upb-sync/"):
+        return sorted(line for _, body in world.mock.names(segment).values()
+                      for line in body.decode().replace("\r\n ", "").split("\r\n") if line.startswith("SUMMARY:"))
+
+    assert summaries() == [r"SUMMARY:A &amp\; B", r"SUMMARY:Krypto: Abgabe &amp\; Test",
+                           r"SUMMARY:Krypto: Research &amp\; Writing beginnt"]
+    count = len(world.mock.requests)
+    second = calendar.round(world.snapshot(), NOW)
+    assert [second.metrics[m] for m in ("items_updated", "items_created", "items_deleted")] == [2, 0, 0]
+    assert [second.metrics[m] for m in ("tasks_updated", "tasks_created", "tasks_deleted")] == [0, 0, 0]
+    writes = [r for r in world.mock.requests[count:] if r.method in ("PUT", "DELETE", "MKCALENDAR")]
+    assert {r.method for r in writes} == {"PUT"} and all("if-match" in r.headers for r in writes)
+    assert (set(world.mock.names()), set(world.mock.names(TASKS))) == (names, task_names)
+    assert summaries() == [r"SUMMARY:A &amp\; B", "SUMMARY:Krypto: Abgabe & Test",
+                           "SUMMARY:Krypto: Research & Writing beginnt"]
+    # the next sync run: the stores as version 3, the manifest with the plain name
+    storage = Storage(world.root, world.register, world.log)
+    for k, folder in ((key, "Krypto"), (general_key, "general")):
+        stored = from_json(json.loads((world.root / "state" / "events" / f"{k}.json").read_text(encoding="utf-8")))
+        write(storage, world.register, k, world.root / "data" / "WS2026-27" / folder / "events.json", stored)
+    world.manifest["activities"][str(cmid)]["name"] = "Abgabe & Test"
+    world.write_state()
+    third = calendar.round(world.snapshot(), NOW)
+    assert [third.metrics[m] for m in ("items_updated", "tasks_updated", "items_deleted", "tasks_deleted")] == [
+        0, 1, 0, 0]
+    assert summaries(TASKS) == ["SUMMARY:Krypto: Abgabe & Test"]
+    assert (set(world.mock.names()), set(world.mock.names(TASKS))) == (names, task_names)
+    count = len(world.mock.writes())
+    calendar.round(world.snapshot(), NOW)
+    assert len(world.mock.writes()) == count
+    assert_conditions(world)

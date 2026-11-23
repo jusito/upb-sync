@@ -139,6 +139,45 @@ def test_vpn_lines_vpn3():
     assert env_checks.DEFAULTS["VPN_CERTIFICATE"] == env_checks.DEFAULTS["VPN_CERTIFICATE_PASSWORD"] == ""
 
 
+def _block_above(lines, line):
+    """The comment lines directly above `line`, up to the previous line that is no comment."""
+    end = start = lines.index(line)
+    while start > 0 and lines[start - 1].startswith("#"):
+        start -= 1
+    return lines[start:end]
+
+
+def test_compose_file_section_field_fixes_6():
+    """Plan field-fixes-6 §4 (D575): one section „Optional: zusätzliche Compose-Dateien“ holds the only
+    `# COMPOSE_FILE=` and directly above it the hints: both templates of docs/examples/, the COMPOSE_FILE values with
+    services/vpn/compose.yaml in the order of the head comments, Compose loads compose.override.yaml itself only while
+    COMPOSE_FILE is empty. The VPN section only refers to it, SYNC_UID/SYNC_GID keep no hint; no hint twice; every
+    line at most 120 characters."""
+    template, _ = _real()
+    lines = template.splitlines()
+    block = _block_above(lines, "# COMPOSE_FILE=")
+    assert block[0].startswith("# Optional: zusätzliche Compose-Dateien")
+    text = " ".join(line.removeprefix("# ") for line in block)
+    vpn_head = (ROOT / "services/vpn/compose.yaml").read_text(encoding="utf-8")
+    vpn_logs_head = (ROOT / "docs/examples/compose.vpn.override.yaml").read_text(encoding="utf-8")
+    direct = "compose.yaml:docs/examples/compose.override.yaml:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml"
+    copies = "compose.yaml:compose.override.yaml:services/vpn/compose.yaml:compose.vpn.override.yaml"
+    values = [re.search(r"COMPOSE_FILE=(compose\.yaml:services/vpn/compose\.yaml)", vpn_head)[1], direct, copies]
+    assert f"# COMPOSE_FILE={direct}" in vpn_logs_head and f"# COMPOSE_FILE={copies}" in vpn_logs_head
+    assert [block.index(f"# {c}") for c in values] == sorted(block.index(f"# {c}") for c in values)
+    assert template.count("services/vpn/compose.yaml") == len(values)  # only in this section
+    for name in ("compose.override.yaml", "compose.vpn.override.yaml"):
+        assert f"docs/examples/{name}" in text, name
+    # host-folders (D580-D582): location and creation on the first start
+    assert "./data, ./logs, ./state" in text and "erste Start legt" in text and "SYNC_UID:SYNC_GID" in text
+    assert "lädt Compose compose.override.yaml nicht mehr selbst" in text
+    vpn = " ".join(line.removeprefix("# ") for line in _block_above(lines, "# VPN_CERTIFICATE="))
+    assert "COMPOSE_FILE" in vpn and "zusätzliche Compose-Dateien" in vpn and "compose.yaml" not in vpn
+    ids = _block_above(lines, "# SYNC_UID=1000") + lines[lines.index("# SYNC_GID=1000"):][:2]
+    assert "compose" not in " ".join(ids)
+    assert max(len(line) for line in lines) <= 120
+
+
 def test_no_gui_password_in_the_template_ds2():
     """DS2 (plan device-sync §5.2; D400): the template names no GUI password variable."""
     template, compose = _real()
