@@ -45,7 +45,11 @@ vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
 - **Abweichung vom Kriterium 5:** Die volle Suite ist nicht grün. Vermutung (nicht belegt): Die Fehlschläge hängen
   mit der Last im vollen Lauf zusammen und nicht mit diesem Paket, denn das Paket ändert nur Doku und
   `.gitignore`, und die Datei besteht allein auf Basis und Branch. Geprüft wurde das nicht gegen die Basis unter
-  gleicher Last. Der Root entscheidet über die Abnahme.
+  gleicher Last. Entscheidung des Root (2026-11-24): Die Abweichung ist angenommen. Es scheitern 5 Signal-Tests in
+  `tests/test_vpn_scripts.py`; die Datei allein ist auf Basis und Spitze grün; das Paket ändert nur Doku und
+  `.gitignore`. Die Beobachtung ist lokal als offener Fehler vermerkt.
+- **Docker-Abnahme:** nicht durchgeführt, für dieses reine Doku-/Ignore-Paket nicht erforderlich, weil Images,
+  Compose-Dateien und Code unverändert sind.
 - Namenssuche: `git grep -i -F -f` mit der lokalen Namensliste über den Stand: keine Treffer.
 - Alle Commits liefen durch den pre-commit-Hook.
 
@@ -70,3 +74,6 @@ vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
     Branch-Spitze (dieselben 5 Fehlschläge), `tests/test_vpn_scripts.py` auf der Basis 4031ab3 (108 bestanden),
     Ursache als Vermutung, Abweichung vom Kriterium ausdrücklich festgehalten.
   - PN-R3 (low): Review-Runden als Platzhalter. Behandelt: dieser Abschnitt.
+- **Codex-Gate Runde 2 auf 24c8e77:** freigabefähig, ein Befund.
+  - PN-R4 (low): Abschlussnachweis unvollständig (Annahme der Testabweichung offen, Docker-Status fehlt).
+    Behandelt: Entscheidung des Root und Docker-Begründung unter „Abnahme“ eingetragen.
