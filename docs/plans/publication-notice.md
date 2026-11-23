@@ -15,7 +15,7 @@ Abnahmekriterien:
 1. `README.md` endet mit dem Abschnitt `## 4. Hinweis` im vorgegebenen Wortlaut; sonst keine Änderung am README.
 2. `.gitignore` ignoriert `*.log` mit kurzem Kommentar; `compose.log` bleibt unangetastet.
 3. Im aktuellen Stand der Doku stehen keine Einträge der lokalen Namensliste (Commit-Sperre) mehr.
-4. `docs/decisions.md` hat zwei neue Einträge (D583, D584), als provisorisch markiert.
+4. `docs/decisions.md` hat zwei neue Einträge (D584, D585), als provisorisch markiert.
 5. Pre-commit-Hook läuft bei jedem Commit; Testsuite grün — nicht erfüllt, siehe Abweichung unter „Abnahme“.
 
 ## Basis
@@ -28,7 +28,7 @@ Abnahmekriterien:
 2. `chore(publication-notice)`: `.gitignore` um `*.log`.
 3. `docs(publication-notice)`: `docs/intent.md` Zeile 3 und `docs/plans/readability.md` Zeile 423; die Suche über den
    ganzen Stand fand keine weiteren Treffer.
-4. `docs(publication-notice)`: D583 (README-Hinweis, `*.log`), D584 (eigene Namen), dieser Plan.
+4. `docs(publication-notice)`: D584 (README-Hinweis, `*.log`), D585 (eigene Namen), dieser Plan.
 
 Nebenbranch `docs/license-mit`: ein Commit mit `LICENSE` (Standard-MIT-Text, „Copyright (c) 2026 jusito“) —
 vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
@@ -53,6 +53,11 @@ vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
 - Namenssuche: `git grep -i -F -f` mit der lokalen Namensliste über den Stand: keine Treffer.
 - Alle Commits liefen durch den pre-commit-Hook.
 
+**Integration von main (2026-11-24):** `main` stand inzwischen auf b800d66 (Paket host-folders-location, vergibt
+D583). Konflikt in `docs/decisions.md`: die Einträge von `main` blieben unverändert, unsere beiden Einträge heißen
+jetzt D584 (README-Hinweis, `*.log`) und D585 (eigene Namen); Verweise in diesem Plan angepasst. Neue Gate-Runde
+folgt.
+
 ## Annahmen des Root (provisorisch, nachträglich zu bestätigen)
 
 - Ein Hinweis im README soll nur Erwartung und Zuordnung klären (kein Bezug zur Universität, eigenes Konto, Kursmaterial). Offene Rechtsfragen der Veröffentlichung entscheidet er nicht und ersetzt keine rechtliche Absicherung (Nutzerfrage: „evt reicht ja auch ein Disclaimer“).
@@ -66,7 +71,7 @@ vorbereitet, wartet auf Nutzerentscheidung, nicht gemergt.
   Beispiel `vorname.name`, gleiche Länge).
 - **Korrektur aus dem Codex-Review der Bewertung:** README ohne „ohne Gewähr … eigenes Risiko“ (kein
   Gewährleistungsausschluss gewollt), nur der Verweis auf die gesetzlichen Haftungsregelungen; f50069d und 3259885
-  (D583).
+  (D584).
 - **Codex-Gate Runde 1 auf 21d7327:** freigabefähig, drei Befunde nur in diesem Plan.
   - PN-R1 (medium): Annahme „genügt als Disclaimer“ klang nach rechtlicher Absicherung. Behandelt: auf Erwartungs-
     und Zuordnungsklärung begrenzt, offene Rechtsfragen ausdrücklich nicht entschieden.
