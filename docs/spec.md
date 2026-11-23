@@ -387,6 +387,8 @@ Sync dekodiert sie dort, wo sie ankommen, genau einmal (im ICS nach der RFC-5545
 nur Leerraum wäre, bleibt unverändert. `title`, die Namen im Manifest und alle Ausgaben zeigen daher `&`, nie `&amp;`.
 Formatbedingte Maskierung bleibt: RFC 5545 im Kalender, in Markdown-Zellen `\|` und in Zellen und Überschriften `\<`.
 Ordnernamen ändern sich nicht. PAUL, Uni-Web und Regeln liefern schon Klartext und bleiben unverändert.
+Ebenso der Betreff der Ankündigungen (D574): Titel im Manifest und Überschrift jedes Beitrags sind Klartext, der
+Dateiname bleibt.
 **Bestand (D573, provisorisch):** Geschrieben wird nur Version 3. Version 2 hält die Titel der Termine mit `source`
 `panda` noch als HTML; der gemeinsame Leser (Sync, Löschphase, Kalenderdienst) dekodiert sie beim Lesen genau einmal,
 andere Quellen und Felder bleiben. So korrigiert der nächste Lauf auch behaltene Termine (außerhalb des ICS-Fensters,

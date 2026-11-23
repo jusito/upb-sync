@@ -5,14 +5,17 @@ text now, decoded once where it enters the sync; folder names stay the same."""
 import json
 from pathlib import PurePosixPath
 
-from helpers.panda_routes import HOST, PandaScenario
+from helpers.panda_routes import HOST, PANDA, PandaScenario, page
+from upb_sync_core.output.markdown import markdown
 from upb_sync_core.run import exit_code
 from upb_sync_core.storage import paths
 from upb_sync_core.storage.state import load, save
 from upb_sync.sources.panda import PandaSource
+from upb_sync.sources.panda.announcements import read_forum
 from upb_sync.sources.panda.course_list import read_courses
 from upb_sync.sources.panda.structure import structure_of
 
+from sources.panda.test_announcements import prepare
 from sources.panda.test_run_panda import NOW, fresh_run
 
 COURSE, ASSIGN = 980011, 9900023
@@ -144,3 +147,22 @@ def test_next_run_decodes_a_store_of_version_2_field_fixes_6(panda, net):
     before = files()
     assert exit_code(PandaSource(now=NOW).sync(fresh_run(u, net))) == 0
     assert files() == before
+
+
+def test_forum_subject_is_plain_text_field_fixes_6(panda, net):
+    """Plan field-fixes-6 §3 (D574): the subject of a post comes through format_string() as well, and the sync escaped
+    it once more (`&amp;amp;` in the HTML, `&amp;` in the Markdown). Title and heading hold the plain text now, `<` with
+    a backslash in the heading (D572); the file name stays."""
+    u, r = panda
+    s = prepare(panda)
+    link = f'<a href="{PANDA}/mod/forum/discuss.php?d=950001">T</a>'
+    listing = page('forum', COURSE, 9900001, f'<table class="discussion-list"><tr><td>{link}</td></tr></table>')
+    r.get('/mod/forum/view.php', listing.replace('class="course-', 'class="forumtype-news course-'))
+    subject = 'Q&amp;A: Termine &amp; Fristen &lt;Pflicht&gt;'
+    r.functions['mod_forum_get_discussion_posts'] = lambda a: {'courseid': COURSE, 'forumid': 940001, 'warnings': [],
+        'posts': [{'id': 930001, 'discussionid': 950001, 'parentid': None, 'subject': subject,
+                   'message': '<p>Nachricht</p>', 'timecreated': 1792576800, 'author': {'fullname': 'Person 01'}}]}
+    (announcement,) = read_forum(s, COURSE, 9900001, u.storage.root / 'data/kurs').announcements
+    assert announcement.title == 'Q&A: Termine & Fristen <Pflicht>'
+    assert markdown(announcement.html, u.register).startswith('## Q&A: Termine & Fristen \\<Pflicht>\n')
+    assert paths.safe_name(announcement.title) == paths.safe_name(subject)
