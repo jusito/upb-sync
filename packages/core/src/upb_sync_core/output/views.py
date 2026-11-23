@@ -39,6 +39,12 @@ def is_empty(text: str) -> bool:
     return all(not line.strip() or _HEADING.fullmatch(line.strip()) for line in text.splitlines())
 
 
+def markdown_text(text) -> str:
+    """A plain name in a heading or table cell (plan field-fixes-6 §1, D572): `<` gets a backslash, so that a
+    renderer shows it instead of taking it for HTML, as it showed the `&lt;` of the HTML name before."""
+    return str(text).replace('<', '\\<')
+
+
 def clean_description(html: str, name: str) -> str:
     """Remove completion and date blocks and screen reader text of the activity header (B7) and a heading
     equal to the activity name, before the Markdown conversion."""
@@ -104,7 +110,7 @@ def _grade_text(values) -> str:
 def activity_instructions(name, module, url, events, grades, status, description, note=None) -> str | None:
     """`instructions.md` of an activity (§6.2); `grades` are its manifest grade items in table order (a workshop has
     two, plan field-fixes-2 §3), `description` Markdown; `note` the section „Hinweis“ before the description."""
-    head = f'# {name}\n\n{MODULES.get(module, module)} · [{OPEN}]({url})'
+    head = f'# {markdown_text(name)}\n\n{MODULES.get(module, module)} · [{OPEN}]({url})'
     parts = []
     if events:
         parts.append('## Fristen\n\n' + '\n'.join(
@@ -130,12 +136,12 @@ def course_instructions(fullname, url, sections) -> str | None:
     for depth, title, texts in sections:
         texts = [t.strip() for t in texts if t and not is_empty(t)]
         if texts:
-            parts.append('#' * (2 + depth) + f' {title}\n\n' + '\n\n'.join(texts))
-    return _join(f'# {fullname}\n\n[{OPEN}]({url})', parts)
+            parts.append('#' * (2 + depth) + f' {markdown_text(title)}\n\n' + '\n\n'.join(texts))
+    return _join(f'# {markdown_text(fullname)}\n\n[{OPEN}]({url})', parts)
 
 
 def _cell(text) -> str:
-    return str(text).replace('\n', ' ').replace('|', '\\|').strip()
+    return markdown_text(text).replace('\n', ' ').replace('|', '\\|').strip()
 
 
 def events_md(fullname, events, activity_names) -> str | None:
@@ -146,7 +152,7 @@ def events_md(fullname, events, activity_names) -> str | None:
     for e in events:
         lines.append(f'| {_cell(when(e.time) + notes(e))} | {_cell(e.title)} | '
                      f'{_cell(EVENT_TYPES.get(str(e.type), "Termin"))} | {_cell(activity_names.get(e.activity, ""))} |')
-    return f'# Termine – {fullname}\n\n' + '\n'.join(lines) + '\n'
+    return f'# Termine – {markdown_text(fullname)}\n\n' + '\n'.join(lines) + '\n'
 
 
 def general_events_md(semester, events) -> str | None:
@@ -184,7 +190,7 @@ def grades_md(fullname, shown, hidden, links) -> str | None:
     P13 no longer shows. `links`: cmid → canonical activity URL. Content part is every item row."""
     if not any(item['kind'] == 'item' for _, item in [*shown, *hidden]):
         return None
-    parts = [f'# Bewertungen – {fullname}']
+    parts = [f'# Bewertungen – {markdown_text(fullname)}']
     if shown:
         parts.append(_grade_table(shown, links))
         feedback = _feedback(shown)
@@ -217,7 +223,7 @@ class ReviewQuestion:
 def review_md(name, url, number, summary, questions) -> str:
     """`review-<k>.md` of a quiz attempt (D143): summary rows, then per question text, answer, feedback, the
     right answer and the teacher's comment, as far as the review page shows them."""
-    parts = [f'# {name} – Versuch {number}', f'{MODULES["quiz"]} · [{OPEN}]({url})']
+    parts = [f'# {markdown_text(name)} – Versuch {number}', f'{MODULES["quiz"]} · [{OPEN}]({url})']
     if summary:
         parts.append('## Zusammenfassung\n\n' + '\n'.join(f'- {label}: {value}' for label, value in summary))
     for q in questions:
@@ -235,4 +241,4 @@ def review_md(name, url, number, summary, questions) -> str:
 
 def online_text_md(name, text) -> str | None:
     """`my-submission/online-text.md` (plan quiz-submissions §5.1): the own online text, `text` Markdown."""
-    return _join(f'# Online-Text – {name}', [text])
+    return _join(f'# Online-Text – {markdown_text(name)}', [text])

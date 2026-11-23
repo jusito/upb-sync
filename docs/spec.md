@@ -380,6 +380,14 @@ Der Kalenderdienst liest die bytegleiche, maßgebliche Kopie `state/events/<key>
 (§5.5, D101).
 Das ganze Schema steht in den Notizen §8 (Namen nach Plan readability §3.5).
 
+**Nachtrag 2026-11-23 (D572, provisorisch; Plan field-fixes-6):** Namen sind Klartext. PANDA liefert sie als HTML
+(Moodle `format_string()`, genau eine Ebene): Terminnamen im ICS-Export (`SUMMARY`, Kurszuordnung über `CATEGORIES`)
+und in der Monatsansicht, Aktivitäts- und Abschnittsnamen aus `get_state`, Kurz- und Langname aus der Kursliste. Der
+Sync dekodiert sie dort, wo sie ankommen, genau einmal (im ICS nach der RFC-5545-Entmaskierung); ein Name, der danach
+nur Leerraum wäre, bleibt unverändert. `title`, die Namen im Manifest und alle Ausgaben zeigen daher `&`, nie `&amp;`.
+Formatbedingte Maskierung bleibt: RFC 5545 im Kalender, in Markdown-Zellen `\|` und in Zellen und Überschriften `\<`.
+Ordnernamen ändern sich nicht. PAUL, Uni-Web und Regeln liefern schon Klartext und bleiben unverändert.
+
 ### 4.2 Termin-Identität
 
 | Herkunft | `id` | bis zur Klärung |

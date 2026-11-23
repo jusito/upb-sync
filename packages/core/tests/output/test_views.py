@@ -165,3 +165,29 @@ def test_note_of_an_activity_that_is_not_mirrored_mc17():
     assert views.note('foo_bar') == 'foo_bar: nicht gespiegelt (nur in PANDA).'
     assert views.activity_instructions('Ohne', 'lti', URL, [], [], None, '', note=views.note('lti')).endswith(
         '## Hinweis\n\nExternes Tool: nicht gespiegelt (nur in PANDA).\n')
+
+
+def test_names_in_cells_and_headings_stay_visible_field_fixes_6():
+    """Plan field-fixes-6 §1 (D572): names are plain text now; `<` in a cell or a heading gets a backslash, so that a
+    Markdown renderer shows it as before (then `&lt;`) instead of taking it for HTML. `&` stays as it is."""
+    row = replace(event(), title='Q&A <Pflicht> | Teil 1')
+    text = views.events_md('Kurs <K> & Co', [row], {9900001: 'Übung <1> & 2'})
+    assert text.splitlines()[0] == '# Termine – Kurs \\<K> & Co'
+    assert text.splitlines()[-1] == '| Di, 10.11.2026, 23:59 | Q&A \\<Pflicht> \\| Teil 1 | Fällig | Übung \\<1> & 2 |'
+    assert views.general_events_md('WS2026-27', [row]).splitlines()[-1] == \
+        '| Di, 10.11.2026, 23:59 | Q&A \\<Pflicht> \\| Teil 1 | Fällig |'
+    course = views.course_instructions('Kurs <K>', 'u', [(0, 'Teil <A>', ['Text']), (1, 'Teil <B>', ['Text'])])
+    assert course.splitlines()[0] == '# Kurs \\<K>' and '\n## Teil \\<A>\n' in course and '\n### Teil \\<B>\n' in course
+    assert views.activity_instructions('Übung <1> & 2', 'assign', URL, [event()], [], None, '').startswith(
+        '# Übung \\<1> & 2\n')
+    item = ('item-2', {'kind': 'item', 'name': 'Exercise 01', 'type': 'Test', 'position': 2, 'values': {'grade': '1'}})
+    assert views.grades_md('Kurs <K>', [item], [], {}).startswith('# Bewertungen – Kurs \\<K>\n')
+    assert views.online_text_md('Übung <1>', 'Text').startswith('# Online-Text – Übung \\<1>\n')
+    assert views.review_md('Test <1>', URL, 1, [], []).startswith('# Test \\<1> – Versuch 1\n')
+
+
+def test_heading_equal_to_the_name_is_removed_field_fixes_6():
+    """Plan field-fixes-6 §1: with the plain name the heading of the description equal to it goes (B7), also with `&`;
+    before the fix the HTML name (`Q&amp;A`) never matched the heading text."""
+    html = '<div class="activity-description"><h2>Q&amp;A Forum</h2><p>Fragen hier.</p></div>'
+    assert markdown(views.clean_description(html, 'Q&A Forum'), SecretRegister()) == 'Fragen hier.\n'

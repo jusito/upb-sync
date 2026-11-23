@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from upb_sync_core.moodle_text import plain_text
 from upb_sync_core.output.errors import ErrorCode
 from upb_sync.sources.panda.pages import PandaError
 
@@ -100,7 +101,7 @@ def structure_of(unparsed, course):
             section = sections[sid]
             visible_section = visible_parents and section.get("visible", True) is True
             if visible_section:
-                topics.append(Topic(sid, section["title"], position, parent))
+                topics.append(Topic(sid, plain_text(section["title"]), position, parent))
             for n, rawid in enumerate(section["cmlist"], 1):
                 cmid = _id(rawid)
                 cm = cms[cmid]
@@ -110,11 +111,11 @@ def structure_of(unparsed, course):
                 if visible_cm:
                     visible.add(cmid)
                 elif visible_section:
-                    restricted.append(Restricted(cmid, cm["name"], sid, n))
+                    restricted.append(Restricted(cmid, plain_text(cm["name"]), sid, n))
                 if cm.get("hasdelegatedsection"):
                     visit(_id(cm["delegatesectionid"]), n, sid, visible_cm)
                 elif visible_cm:
-                    activities.append(Activity(cmid, cm["name"], cm["module"], sid, n, isinstance(cm.get("url"), str)))
+                    activities.append(Activity(cmid, plain_text(cm["name"]), cm["module"], sid, n, isinstance(cm.get("url"), str)))
             path.remove(sid)
 
         for position, sid in enumerate([i for i in order if i not in delegates], 1):
