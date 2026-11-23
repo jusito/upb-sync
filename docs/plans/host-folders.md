@@ -196,12 +196,19 @@ Ohne Requests an Uni-Systeme: gestartet werden nur Dienste ohne Netz (`validate-
     mit VPN direkt (`…:services/vpn/compose.yaml:docs/examples/compose.vpn.override.yaml`); mit VPN und Kopien beider
     Vorlagen (danach entfernt). Gegenprobe: `COMPOSE_FILE` aus der `--env-file` wirkt (eine fehlende Datei darin endet
     mit Exit 1).
-- **Docker-Abnahme** (Belege `.local/agents/scratch/host-folders/accept-run1/out/`): S1–S4 im frischen Klon
-  bestanden: S1 Kopie als `compose.override.yaml` (Container angelegt, `initialize-storage` Exit 0, `data`, `logs`,
-  `state` je `SYNC_UID:SYNC_GID` mit 0750, kein `.local/export`), S2 zweiter Start unverändert (Vorher-/Nachher-Baum
-  gleich), S3 direkter `COMPOSE_FILE`-Weg wie S1, S4 mit VPN-Vorlage (`validate-env`, `initialize-storage`, `vpn-init`
-  Exit 0). S5–S8 nicht in Docker ausgeführt (Root-Entscheidung wegen Kosten); abgedeckt durch
-  `services/util/tests/test_initialize_storage.py` und Probe Q3. HA5–HA7 sind damit **nicht in Docker abgenommen**.
+- **Docker-Abnahme** (Belege `.local/agents/scratch/host-folders/accept-run1/`, `bin/` und `out/`): S1–S4 im frischen
+  Klon bestanden. Aufbau: zusätzlich zur Vorlage eine Abnahme-Zusatzdatei `accept.yaml` (nur lokal, nicht im
+  Repository), die für `sync`, `calendar-sync` und `syncthing` `network_mode: none` setzt (bei `syncthing` zusätzlich
+  `networks` und `ports` zurückgesetzt). Gestartet liefen `sync`, `calendar-sync`, `encode-videos` und `syncthing`
+  (laut `s1`–`s3-obs.txt` je `network_mode none`, keine Ports), dazu die One-shots; es waren keine Requests an
+  Uni-Systeme möglich. S1 Kopie als `compose.override.yaml` (Container angelegt, `initialize-storage` Exit 0, `data`,
+  `logs`, `state` je `SYNC_UID:SYNC_GID` mit 0750, kein `.local/export`), S2 zweiter Start: Eigentümer und Modus der
+  Wurzeln unverändert; der Gesamtbaum ist **nicht** gleich, denn die Dienste schreiben bei jedem Start Dateien
+  (`s2-before-tree.txt` gegen `s2-after-tree.txt`: zusätzlich `logs/validate-env/*`, anderer Inode für
+  `state/encoding-service.json`). S3 direkter `COMPOSE_FILE`-Weg wie S1, S4 mit VPN-Vorlage (`validate-env`,
+  `initialize-storage`, `vpn-init` Exit 0). S5–S8 nicht in Docker ausgeführt (Root-Entscheidung wegen Kosten); abgedeckt
+  durch `services/util/tests/test_initialize_storage.py` und Probe Q3. HA5–HA7 sind damit **nicht in Docker
+  abgenommen**.
 - **Review-Runde 1** (Codex `gpt-6.1-sol`: freigabefähig; dazu interne Prüfung):
   - HF-R1 (Codex, medium): Zusage „Host-Symlinks werden abgelehnt“ falsch, `lstat` sieht im Container nur das Ziel →
     behoben: spec §6 und `operations.md` nennen Symlinks als nicht abgesichert; keine Codeänderung.
@@ -212,4 +219,8 @@ Ohne Requests an Uni-Systeme: gestartet werden nur Dienste ohne Netz (`validate-
     Vertragsänderungen ergänzt. IV-K-F7 (HA5-Erwartung) → Wortlaut angepasst. IV-K-F8 (§6.1) → Hinweis ersetzt.
   - Zurückgestellt: IV-D-F3 und IV-K-F5 (schärfere Assertions in `test_compose_contract.py`/`test_template_env.py`:
     nur Testhärtung, kein Fehlverhalten), IV-K-F6 (Kopfzeile der VPN-Vorlage: Fall steht schon in der Fehlerbehebung).
+- **Review-Runde 2** (Codex `gpt-6.1-sol`): HF-R1 und interne Befunde geschlossen; HF-R2 neu (medium, Doku: Beschreibung
+  der Docker-Abnahme ungenau: „Vorher-/Nachher-Baum gleich“, fehlende Zusatzdatei und Dienste) → behoben: Aufbau,
+  gestartete Dienste, `network_mode none` und Idempotenz (Wurzeln unverändert, Gesamtbaum nicht gleich) korrekt
+  beschrieben; keine Codeänderung.
 - **Nutzerentscheidungen:** keine neuen; D580–D582 provisorisch (Annahmen des Root, nachträglich zu bestätigen).
