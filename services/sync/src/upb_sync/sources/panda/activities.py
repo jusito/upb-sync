@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 
 from upb_sync_core.media.file_class import AUDIO_EXTENSIONS, extension
 from upb_sync_core.output.errors import ErrorCode
+from upb_sync_core.output.views import markdown_text
 from upb_sync_core.secret.register import SecretTooShort
 from upb_sync.media.job import Kind, MediaLink
 from upb_sync_core.net.client import DestinationReadOnly
@@ -187,7 +188,7 @@ def read_activity(session, activity, course, dir, skips=None):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED) from None
                 if not isinstance(destination, DestinationReadOnly):
                     raise PandaError(ErrorCode.PAGE_UNRECOGNIZED)
-                html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(activity.name)+'</a>'
+                html = '<a href="'+escape(destination.url, quote=True)+'">'+escape(markdown_text(activity.name))+'</a>'
                 links = media_links(html, u, rule='P5', course=course, dir=dir, cmid=cmid, owner=activity.name,
                                     skips=skips) if video_id(destination.url) else ()
                 return ActivityPage(html, links)

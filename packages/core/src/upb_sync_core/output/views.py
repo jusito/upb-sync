@@ -28,6 +28,7 @@ STATUS_ROWS = ('Abgabestatus', 'Bewertungsstatus', 'Submission status', 'Grading
 OPEN = 'In PANDA öffnen'
 NOT_SHOWN = 'Nicht mehr in PANDA angezeigt'
 _WEEKDAYS = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
+_REFERENCE = re.compile(r'&(?=(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)')
 _HEADING = re.compile(r'#{1,6}(\s.*)?')
 _REMOVE = ('.activity-information', '.completion-info', '.automatic-completion-conditions', '.activity-dates',
            '[data-region="activity-information"]', '[data-region="activity-dates"]',
@@ -41,8 +42,10 @@ def is_empty(text: str) -> bool:
 
 def markdown_text(text) -> str:
     """A plain name in a heading or table cell (plan field-fixes-6 §1, D572): `<` gets a backslash, so that a
-    renderer shows it instead of taking it for HTML, as it showed the `&lt;` of the HTML name before."""
-    return str(text).replace('<', '\\<')
+    renderer shows it instead of taking it for HTML, as it showed the `&lt;` of the HTML name before. A literal
+    character reference (`&lt;`, `&#60;`) gets a backslash before `&`, so that it is not decoded a second time
+    (FF6-R2); a plain `&` stays."""
+    return _REFERENCE.sub(r'\\&', str(text)).replace('<', '\\<')
 
 
 def clean_description(html: str, name: str) -> str:

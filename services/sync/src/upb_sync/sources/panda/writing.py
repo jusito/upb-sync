@@ -916,7 +916,7 @@ def _restricted_line(u, course_page, restricted) -> str:
         for part in node.select('.collapsed-content'):
             part.decompose()
         text = ' '.join(markdown(str(node), u.register).split())
-    name = replace_links(restricted.name, u.register)
+    name = replace_links(views.markdown_text(restricted.name), u.register)
     return f'- {name} (gesperrt): {text}' if text else f'- {name} (gesperrt)'
 
 

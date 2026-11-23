@@ -175,7 +175,7 @@ def test_link_text_and_description_heading_follow_the_plain_name_field_fixes_6(p
     u, r = panda
     scenario = scenario_with_html_names(r)
     state = scenario.statuses[COURSE]
-    state['cm'].append({'id': '9900007', 'name': 'Slides &amp; Code', 'module': 'url',
+    state['cm'].append({'id': '9900007', 'name': 'Slides &amp; Code &lt;neu&gt;', 'module': 'url',
                         'sectionid': state['section'][0]['id'], 'uservisible': True})
     state['section'][0]['cmlist'].append('9900007')
     box = '<div class="box generalbox"><h2>Aktivität &amp; 1</h2><p>Seitentext</p></div>'
@@ -185,6 +185,19 @@ def test_link_text_and_description_heading_follow_the_plain_name_field_fixes_6(p
     activities = load(u.storage).manifest['activities']
     text = {cmid: (u.storage.root / activities[str(cmid)]['path'] / 'instructions.md').read_text(encoding='utf-8')
             for cmid in (9900001, 9900007)}
-    assert '[Slides & Code](https://example.org/ziel)' in text[9900007]
+    assert '[Slides & Code \\<neu>](https://example.org/ziel)' in text[9900007]
     assert text[9900001].startswith('# Aktivität & 1\n') and text[9900001].count('Aktivität & 1') == 1
     assert 'Seitentext' in text[9900001]
+
+
+def test_restricted_name_is_masked_like_other_names_field_fixes_6_r1():
+    """Review round 1 (FF6-R1): a restricted activity name goes through `markdown_text`, so that `<Pflicht>` and a
+    literal `&lt;` stay visible in a renderer."""
+    from upb_sync.sources.panda.writing import _restricted_line
+    from bs4 import BeautifulSoup
+    from upb_sync_core.secret.register import SecretRegister
+    from types import SimpleNamespace
+    u = SimpleNamespace(register=SecretRegister())
+    line = _restricted_line(u, BeautifulSoup('', 'html.parser'), SimpleNamespace(id=1, name='<Pflicht> & &lt;b&gt;'))
+    assert line == '- \\<Pflicht> & \\&lt;b\\&gt; (gesperrt)'
+

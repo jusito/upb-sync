@@ -200,7 +200,20 @@ Satz in §4 „Umstellung“ zur Version von `events.json`.
   `moodle_text` und `markdown_text`), `git diff --check main...HEAD`.
 - **Docker-Abnahme:** keine; kein Image, keine Compose-Datei, kein Dockerfile und keine Abhängigkeit geändert,
   `template.env` nur in Kommentaren. Die Compose-Konfiguration ist mit synthetischer env-Datei geprüft (§4).
-- **Review-Runden:** folgt.
+- **Review-Runden:**
+  - Runde 1 (Codex, freigabefähig, zwei Befunde medium), beide Test zuerst behoben:
+    - FF6-R1: gesperrte Namen (`_restricted_line`) und der Linktext einer URL-Aktivität (`activities.py`) schrieben
+      den dekodierten Namen unmaskiert (`<Pflicht>` verschwindet im Renderer). Rot: `'- <Pflicht> & &lt;b&gt;
+      (gesperrt)' != '- \<Pflicht> & \&lt;b\&gt; (gesperrt)'` und `[Slides & Code <neu>](…)` statt `\<neu>`. Fix:
+      beide Namen laufen durch `markdown_text`. Grün.
+    - FF6-R2: `markdown_text` maskierte nur `<`; ein wörtliches `&lt;b&gt;` wurde vom Renderer erneut dekodiert.
+      Rot: `'Tags: &lt;b&gt; …' != 'Tags: \&lt;b\&gt; …'`. Fix: `&` vor einem Zeichenreferenzmuster
+      (`&name;`, `&#N;`, `&#xH;`) bekommt einen Backslash (CommonMark: `\&` bleibt wörtlich); Klartext `A & B`
+      unverändert. Kein Markdown-Renderer im Repo: getestet wird die Quelle nach der CommonMark-Regel. Grün.
+    - Suite nach der Runde: `packages/core/tests` + `services/sync/tests/sources` 4313 passed, 1 failed (mein neuer Test
+      baute `course_instructions` ohne Abschnitt); danach behoben, `test_views.py` + `test_field_fixes_6.py` 26 passed.
+      `rename_to_english.py check` und `check-contracts` 0 Befunde, `generate_locations.py --check` ohne Abweichung,
+      `git diff --check main...HEAD` sauber.
 - **Nutzerentscheidungen:** keine neuen; D572–D575 provisorisch (Root-Annahmen nach der Regel des Nutzers vom
   2026-11-23). Offen für den Fragenkatalog: wo `&amp;` sichtbar war (Kalender-App, Markdown-Quelltext, Gerät);
   Version 3 mit einmaligem Zurücksetzen von Häkchen; Aufgaben nicht synchronisierter Kurse behalten `&amp;`;

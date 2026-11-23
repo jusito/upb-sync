@@ -191,3 +191,11 @@ def test_heading_equal_to_the_name_is_removed_field_fixes_6():
     before the fix the HTML name (`Q&amp;A`) never matched the heading text."""
     html = '<div class="activity-description"><h2>Q&amp;A Forum</h2><p>Fragen hier.</p></div>'
     assert markdown(views.clean_description(html, 'Q&A Forum'), SecretRegister()) == 'Fragen hier.\n'
+
+
+def test_markdown_text_keeps_literal_character_references_field_fixes_6():
+    """Plan field-fixes-6 review round 1 (FF6-R2): a plain name `Tags: &lt;b&gt;` (PANDA sent `&amp;lt;b&amp;gt;`) would
+    be decoded a second time by a renderer; `\\&` keeps the text literal (CommonMark). Plain `&` stays readable."""
+    assert views.markdown_text('Tags: &lt;b&gt; &#60; &#x3C; &copy;') == 'Tags: \\&lt;b\\&gt; \\&#60; \\&#x3C; \\&copy;'
+    assert views.markdown_text('A & B &amp C & D;') == 'A & B &amp C & D;'
+    assert views.course_instructions('Tags: &lt;b&gt;', 'u', [(0, 'T', ['Text'])]).splitlines()[0] == '# Tags: \\&lt;b\\&gt;'
