@@ -166,3 +166,25 @@ def test_forum_subject_is_plain_text_field_fixes_6(panda, net):
     assert announcement.title == 'Q&A: Termine & Fristen <Pflicht>'
     assert markdown(announcement.html, u.register).startswith('## Q&A: Termine & Fristen \\<Pflicht>\n')
     assert paths.safe_name(announcement.title) == paths.safe_name(subject)
+
+
+def test_link_text_and_description_heading_follow_the_plain_name_field_fixes_6(panda, net):
+    """Plan field-fixes-6 §1 (D572), consequences without own code: the link of a URL activity names it in plain text
+    (before `[Slides &amp; Code]`), and a description heading equal to the name goes (B7), which the HTML name never
+    matched."""
+    u, r = panda
+    scenario = scenario_with_html_names(r)
+    state = scenario.statuses[COURSE]
+    state['cm'].append({'id': '9900007', 'name': 'Slides &amp; Code', 'module': 'url',
+                        'sectionid': state['section'][0]['id'], 'uservisible': True})
+    state['section'][0]['cmlist'].append('9900007')
+    box = '<div class="box generalbox"><h2>Aktivität &amp; 1</h2><p>Seitentext</p></div>'
+    r.server.routes[('GET', HOST, '/mod/page/view.php')] = lambda request: r.html(page('page', COURSE, 9900001, box)) \
+        if 'id=9900001' in request.path else scenario.activity(request)
+    assert exit_code(PandaSource(now=NOW).sync(u)) == 0
+    activities = load(u.storage).manifest['activities']
+    text = {cmid: (u.storage.root / activities[str(cmid)]['path'] / 'instructions.md').read_text(encoding='utf-8')
+            for cmid in (9900001, 9900007)}
+    assert '[Slides & Code](https://example.org/ziel)' in text[9900007]
+    assert text[9900001].startswith('# Aktivität & 1\n') and text[9900001].count('Aktivität & 1') == 1
+    assert 'Seitentext' in text[9900001]
