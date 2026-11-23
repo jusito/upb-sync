@@ -15,3 +15,5 @@ __pycache__/
 # Compose-Overrides des Operators; Vorlagen docs/examples/compose.override.yaml und compose.vpn.override.yaml.
 /compose.override.yaml
 /compose.vpn.override.yaml
+# Lokale Logdateien (z. B. compose.log)
+*.log
