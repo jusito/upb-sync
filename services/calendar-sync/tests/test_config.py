@@ -60,3 +60,22 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     config.load(dict(VALID), SecretRegister())
     assert asked == list(env_checks.DAV)
+
+
+@pytest.mark.parametrize("value, expected", [(None, True), ("", True), ("on", True), ("off", False)])
+def test_review_tasks_switch_eo(value, expected):
+    """Plan env-options §A, §G: CALENDAR_REVIEW_TASKS on by default, empty counts as the default."""
+    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_REVIEW_TASKS": value}
+    assert config.load(environ, SecretRegister()).options.review_tasks is expected
+
+
+@pytest.mark.parametrize("value", ["ON", "yes", "1", "on "])
+def test_invalid_switch_names_only_the_variable_eo(value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, "CALENDAR_REVIEW_TASKS": value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_REVIEW_TASKS")
+    assert value not in str(invalid.value) + repr(invalid.value.args)
+
+
+def test_options_are_not_read_while_the_calendar_is_disabled_eo():
+    assert config.load({"CALENDAR_REVIEW_TASKS": "x"}, SecretRegister()) is None

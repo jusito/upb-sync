@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import httpx
 
 from helpers.dav_mock import HOST, PORT, DavMock
+from upb_sync_core import env_checks
 from upb_sync_core.net import rules
 from upb_sync_core.net.client import DavClient
 from upb_sync_core.net.transport import Transport
@@ -106,10 +107,12 @@ class World:
         base = transport or httpx.MockTransport(self.mock.handle)
         return DavClient(dav_rules, self.log, Transport(base), self.authorization)
 
-    def calendar(self, transport=None, stopping=None):
+    def calendar(self, transport=None, stopping=None, options=None):
+        """`options`: a dict of `CalendarOptions` fields (plan env-options); none: every default."""
         dav_rules = self.dav_rules()
+        extra = {} if options is None else {"options": env_checks.CalendarOptions(**options)}
         return service.Calendar(Storage(self.root, self.register, self.log), self.log, self.register,
-                                self.client(dav_rules, transport), dav_rules, stopping=stopping)
+                                self.client(dav_rules, transport), dav_rules, stopping=stopping, **extra)
 
     def lines(self):
         (file,) = (self.root / "logs").iterdir()

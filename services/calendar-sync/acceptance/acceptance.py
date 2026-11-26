@@ -448,7 +448,8 @@ def seed_payload(*, drop=(), deferred=(), tombstones=None, retired=None, submitt
 # 14 course events, one without a point in time; in the general store no semester entry, two markers, two
 # registration and one deregistration bar (plan calendar-tweaks §3.1); one timetable session
 EXPECTED_ITEMS = 13 + 5 + 1
-EXPECTED_TASKS = 3 + 2  # two assignments and one test (calendar-confirmation §10 item 2), two registrations (D348)
+EXPECTED_TASKS = 3 + 2 + 1  # two assignments and one test (calendar-confirmation §10 item 2), two registrations
+# (D348), one review task for the week of the timetable session (plan env-options §A)
 
 
 def marker(part: str) -> str:
@@ -733,7 +734,7 @@ def radicale(repo: Path, commit: str, before: str = "pkg/calendar-tweaks/start")
         texts = {n: unfold(t) for n, t in tasks.items()}
         a, q, a2 = (texts.get(task_resource(KEY, c), "") for c in (ASSIGN, QUIZ, ASSIGN2))
         timed, dated = (texts.get(task_resource(GENERAL, i), "") for i in (PHASE_TIMED[0], PHASE_DATE[0]))
-        results.append(report("F exactly the tasks of the two assignments, the test and the two registrations",
+        results.append(report("F exactly the tasks of the two assignments, the test, the two registrations and the review week",
                               len(tasks) == EXPECTED_TASKS and all((a, q, a2, timed, dated)),
                               f"{len(tasks)} of {EXPECTED_TASKS}"))
         results.append(report("F DTSTART and DUE with TZID, start line Ab: in the description",

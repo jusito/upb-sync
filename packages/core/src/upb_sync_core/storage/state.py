@@ -428,8 +428,9 @@ _CALENDAR_FIELDS_1 = frozenset({"version", "calendar_sha256", "items", "deferred
 _ITEM_NAME = re.compile(r"[0-9a-f]{32}\.ics")
 _RESOURCE_NAME = re.compile(r"[A-Za-z0-9._~%!$&'()*+,;=:@-]{1,255}")
 _EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
-# Task keys: course stores, and general stores for registration phases (plan calendar-tweaks §4, D348)
-_TASK_KEY = re.compile(r"course-[1-9][0-9]{0,17}|general-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
+# Task keys: course stores, general stores for registration phases (plan calendar-tweaks §4, D348) and timetable stores
+# for review tasks (plan env-options §A)
+_TASK_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
 
 

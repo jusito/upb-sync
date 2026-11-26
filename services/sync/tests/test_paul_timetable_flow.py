@@ -91,7 +91,10 @@ def test_switch_cancellation_deferral_confirmation_tombstones(world):
         round_()
         writes = [r for r in mock.requests[start:] if r.method in ("PUT", "DELETE")]
         assert [(r.method, r.path.rsplit("/", 1)[1]) for r in writes if r.path.rsplit("/", 1)[1] == _name(FOUR[3])] == [("PUT", _name(FOUR[3]))]
-        assert not any(r.method == "DELETE" for r in writes) and not any(b"STATUS:CANCELLED" in r.body for r in writes)
+        assert not any(r.method == "DELETE" for r in writes if "/upb-sync-tasks/" not in r.path)
+        assert not any(b"STATUS:CANCELLED" in r.body for r in writes)
+        # plan env-options §A: the week of that course has no session left that counts, its review task goes
+        assert [r.method for r in writes if "/upb-sync-tasks/" in r.path] == ["DELETE"]
 
         code, areas = _run(world, _ics(FOUR[:1]))  # back to ICS, 3 of 4 gone: rule M defers them, nothing deleted
         assert areas[f"events:{KEY}"].status == "deferred" and areas[f"events:{KEY}"].error == "deletion_deferred"
@@ -109,8 +112,9 @@ def test_switch_cancellation_deferral_confirmation_tombstones(world):
         assert set(removed) == {ids.paul_session_key(b, t) for t, b, *_ in FOUR[1:]}
         start = len(mock.requests)
         round_()
-        deleted = {r.path.rsplit("/", 1)[1] for r in mock.requests[start:] if r.method == "DELETE"}
-        assert deleted == {_name(e) for e in FOUR[1:]}
+        deletes = [r for r in mock.requests[start:] if r.method == "DELETE"]
+        assert {r.path.rsplit("/", 1)[1] for r in deletes if "/upb-sync-tasks/" not in r.path} == {_name(e) for e in FOUR[1:]}
+        assert len([r for r in deletes if "/upb-sync-tasks/" in r.path]) == 2  # the review tasks of FOUR[1], FOUR[2]
     finally:
         log.close()
 

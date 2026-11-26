@@ -3,16 +3,18 @@
 A task follows only from the event store and lives as long as its due event (review round 1, CCS-R2): per course
 store and activity with a due event whose URL names the module `assign`, `quiz` or `workshop`, at most one task. The
 manifest adds only the activity name and `submitted`, the reviews `finished`. Per general store every registration
-phase with a point in time is a task as well (plan calendar-tweaks §4; D343, D348), due at the end of the phase. Serialized by hand like the events
+phase with a point in time is a task as well (plan calendar-tweaks §4; D343, D348), due at the end of the phase. Per
+timetable store, PAUL course (session title) and ISO week with a session that is not cancelled there is a review task
+(plan env-options §A; D587): all day, Monday to Sunday, content only from course and week. Serialized by hand like the events
 (`ical`), deterministic up to DTSTAMP, LAST-MODIFIED and, before the start, the prefix of option B.
 """
 
 import hashlib
 import re
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
-from upb_sync_core.events.model import Date, Event, EventType, TimePoint, Unknown
+from upb_sync_core.events.model import Date, Event, EventType, Source, Subsource, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN, sort_key
 from upb_sync_core.output import links
 from upb_sync_core.secret.register import SecretRegister
@@ -22,13 +24,18 @@ from upb_sync_calendar_sync.ical import Names
 DOMAIN = "upb-sync-tasks-v1"  # another hash domain than the events (§6.2)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
 _GENERAL_KEY = re.compile(r"general-.+")
+_TIMETABLE_KEY = re.compile(r"timetable-.+")
+REVIEW = "review"  # the module of a review task
+BLANK = {"caveats": frozenset(), "location": None, "url": None}  # what a review task takes from no session
+CANCELED_LOCATION = "Termin entfällt"  # how the PAUL export marks a cancelled session (plan paul-timetable-fallback)
 _URL = re.compile(r"https://panda\.uni-paderborn\.de/mod/(assign|quiz|workshop)/view\.php\?id=([1-9][0-9]{0,17})")
 DUE = {"assign": (EventType.SUBMISSION, EventType.CLOSES), "quiz": (EventType.CLOSES,),
        "workshop": (EventType.SUBMISSION,)}
 DUE_TYPES = frozenset({"submission", "closes"})  # D1t: only a tombstone of these deletes a task (CCS-R5)
 ALARM_HOUR = time(8)  # a date without a time counts as 08:00 Europe/Berlin for reminders (D347 (1), F-CT3)
 HALFWAY_FROM = timedelta(days=2)  # the halfway reminder only from this span between start and due on (D347 (2))
-KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung"}
+KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung",
+         REVIEW: "Nacharbeiten"}
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,40 @@ def derive(inventories: dict, names: Names, finished: dict, marked: frozenset) -
         for event in inventories[key]:
             if event.type == EventType.REGISTRATION and not isinstance(event.time, Unknown):
                 found[(key, event.id)] = _phase(key, event, (key, event.id) in marked)
+    for key in sorted(inventories):
+        if _TIMETABLE_KEY.fullmatch(key) is not None:
+            found.update(_reviews(key, inventories[key]))
+    return found
+
+
+def is_review_key(key: str) -> bool:
+    """Only review tasks have a timetable store as their key."""
+    return _TIMETABLE_KEY.fullmatch(key) is not None
+
+
+def _reviews(key: str, events) -> dict[tuple[str, str], Task]:
+    """Plan env-options §A: one task per (title, ISO week in Europe/Berlin) with a PAUL ICS session that is not
+    cancelled; the due event is a stand-in of such a session with the Sunday, the start event one with the Monday, no
+    location, URL or caveat, so that nothing but course and week reaches the body."""
+    weeks = {}
+    for event in events:
+        if event.source != Source.PAUL or Subsource.PAUL_ICS not in event.subsources \
+                or event.type != EventType.COURSE_EVENT or isinstance(event.time, Unknown) \
+                or event.location == CANCELED_LOCATION:
+            continue
+        when = event.time
+        day = when.start if isinstance(when, Date) else when.start.astimezone(BERLIN).date()
+        year, week, _ = day.isocalendar()
+        weeks.setdefault((event.title, year, week), event)
+    found = {}
+    for (title, year, week), event in sorted(weeks.items(), key=lambda item: item[0]):
+        monday = date.fromisocalendar(year, week, 1)
+        sunday = monday + timedelta(days=6)
+        plain = replace(event, **BLANK)
+        cmid = f"{REVIEW}:{hashlib.sha256(title.encode('utf-8')).hexdigest()[:16]}:{year}-W{week:02d}"
+        found[(key, cmid)] = Task(key, cmid, REVIEW, replace(plain, time=Date(sunday, sunday)),
+                                  replace(plain, time=Date(monday, monday)), f"Nacharbeiten: {title} (KW {week})",
+                                  None, False)
     return found
 
 
@@ -110,12 +151,14 @@ def _instant(event: Event) -> datetime:
 
 
 def _before_start(task: Task, now: datetime) -> bool:
-    return task.start is not None and now.astimezone(UTC) < _instant(task.start)
+    """Not for a review task: its content must not change when its week begins (the user's tick, D314)."""
+    return task.module != REVIEW and task.start is not None and now.astimezone(UTC) < _instant(task.start)
 
 
 def started(found: dict, now: datetime) -> list[str]:
     """Option B (D316): names of the tasks whose start is reached; part of the digest of a tick."""
-    return sorted(task_name(t.key, t.cmid) for t in found.values() if t.start is not None and not _before_start(t, now))
+    return sorted(task_name(t.key, t.cmid) for t in found.values()
+                  if t.module != REVIEW and t.start is not None and not _before_start(t, now))
 
 
 def _alarm_instant(event: Event, *, due: bool) -> datetime:
@@ -129,7 +172,7 @@ def alarms(task: Task) -> list[datetime]:
     """Every reminder of the rule, whatever the clock (plan calendar-tweaks §6.1; D345, D347): only an open task;
     with a start S before the due F at S and, from a span of two days, at the halfway point (down to the minute);
     otherwise one day before F. Sorted, each instant once, UTC."""
-    if task.marked or task.completed:
+    if task.marked or task.completed or task.module == REVIEW:
         return []
     due = _alarm_instant(task.due, due=True)
     start = _alarm_instant(task.start, due=False) if task.start is not None else None
@@ -180,16 +223,21 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
             lines.append(f"DTSTART{start}")
     lines.append(f"DUE{due}")
     lines.append(f"SUMMARY:{ical.escape(summary)}")
-    category = (course_name or f"Kurs {course}") if course_key else "Allgemein"
+    category = (course_name or f"Kurs {course}") if course_key else "Stundenplan" if task.module == REVIEW \
+        else "Allgemein"
     lines.append(f"CATEGORIES:{ical.escape(category)}")
     if url:
         lines.append(f"URL:{url}")
     description = [ical.CANCELED] if task.marked else []
-    if task.start is not None:
+    if task.start is not None and task.module != REVIEW:
         description.append(_start_line(task.start))
     description.append(f"Art: {KINDS[task.module]}")
     if course_name:
         description.append(f"Kurs: {course_name}")
+    if task.module == REVIEW:
+        monday, sunday = task.start.time.start, task.due.time.start
+        description += [f"Kurs: {task.due.title}",
+                        f"Woche: KW {monday.isocalendar().week} ({monday:%d.%m.}–{sunday:%d.%m.%Y})"]
     description.append(f"Quelle: {ical.SOURCES[task.due.source]}")
     description += [f"Vorbehalt: {ical.CAVEATS[c]}" for c in sorted(task.due.caveats)]
     if isinstance(task.due.time, TimePoint) and task.due.time.ambiguous:

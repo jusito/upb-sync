@@ -978,7 +978,12 @@ def test_transition_writes_only_a_changed_comparison_content_ct6(tmp_path, monke
     start = len(w.mock.requests)
     result = calendar.round(w.snapshot(), now=NOW_CT6)
     found = writes_by_part(w, start)
-    assert found == expected_transition()
+    snap = w.snapshot()
+    derived = task_module.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+    reviews = {("upb-sync-tasks", "PUT", task_module.task_name(*k) + ".ics", "create")  # plan env-options §A
+               for k, t in derived.items() if t.module == task_module.REVIEW}
+    assert len(reviews) == 1
+    assert found == expected_transition() | reviews
     assert not {name for _, _, name, _ in found} & unchanged
     assert result.status == "complete" and result.metrics["items_failed"] == 0
     start = len(w.mock.requests)

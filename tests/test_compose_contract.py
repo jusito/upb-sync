@@ -224,9 +224,10 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw'}
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw',
+          'CALENDAR_REVIEW_TASKS':'on'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','SYNCTHING_DEVICES',
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_REVIEW_TASKS','SYNCTHING_DEVICES',
          'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
 
 
@@ -307,13 +308,25 @@ def test_calendar_service_cs15():
     assert service['cap_drop']==['ALL'] and 'cap_add' not in service and service['security_opt']==['no-new-privileges:true']
     assert service['user']==sync['user'] and 'network_mode' not in service  # default network; the policy is the limit
     assert service['environment']=={'DAV_SERVER':'${DAV_SERVER:-}','DAV_USER':'${DAV_USER:-}',
-                                    'DAV_PASSWORD':'${DAV_PASSWORD:-}'}
+                                    'DAV_PASSWORD':'${DAV_PASSWORD:-}',
+                                    'CALENDAR_REVIEW_TASKS':'${CALENDAR_REVIEW_TASKS:-on}'}
     assert not {'secrets','configs','env_file','ports','tmpfs'}&service.keys()
     assert [(m['type'],m['source'],m['target']) for m in service['volumes']]==[
         ('volume',n,'/srv/upb-sync/'+n) for n in ('logs','state')]
     assert service['depends_on']=={'validate-env':{'condition':'service_completed_successfully'},
                                    'initialize-storage':{'condition':'service_completed_successfully'}}
     assert not any(k.startswith('DAV_') for k in sync['environment'])
+
+
+def test_calendar_switches_only_for_the_calendar_and_validate_env_eo():
+    """Plan env-options §G (D586): every CALENDAR_* switch with the same expression for calendar-sync and validate-env
+    only; no other service gets one."""
+    for name,service in _project()['services'].items():
+        env=service.get('environment') or {}
+        if name in ('calendar-sync','validate-env'):
+            assert env['CALENDAR_REVIEW_TASKS']=='${CALENDAR_REVIEW_TASKS:-on}', name
+        else:
+            assert not any(v.startswith('CALENDAR_') for v in env), name
 
 
 def test_bind_override_binds_two_paths_for_the_calendar_cs15():

@@ -22,6 +22,8 @@ from upb_sync_core.secret.register import MIN_LENGTH
 Check = Callable[[Mapping[str, str]], "str | None"]
 
 DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
+# The options of the calendar service (plan env-options §G, D586): `on` or `off`, empty counts as the default.
+CALENDAR = ("CALENDAR_REVIEW_TASKS",)
 # The optional VPN for ViMP (plan vpn §4, D434, D511): both empty, or the certificate file as Base64 and its password.
 VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
@@ -29,7 +31,8 @@ VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "SYNC_SEMESTERS": "1",
     "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
-    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "", "SYNCTHING_DEVICES": "",
+    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
+    "CALENDAR_REVIEW_TASKS": "on", "SYNCTHING_DEVICES": "",
     "VPN_CERTIFICATE": "", "VPN_CERTIFICATE_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
@@ -279,6 +282,31 @@ def dav_password(env):
     return _secret_rule(env["DAV_PASSWORD"])
 
 
+def _switch(name):
+    """`on` or `off`; empty counts as the default, like `${NAME:-default}` in Compose (plan env-options, D586)."""
+    def check(env):
+        return None if (env.get(name) or DEFAULTS[name]) in ("on", "off") else "must be on or off"
+    check.__name__ = name.lower()
+    return check
+
+
+def _is_on(env, name) -> bool:
+    if _switch(name)(env) is not None:
+        raise ValueError
+    return (env.get(name) or DEFAULTS[name]) == "on"
+
+
+@dataclass(frozen=True)
+class CalendarOptions:
+    """The checked options of the calendar service (plan env-options, D586); ValueError without a value."""
+
+    review_tasks: bool = True
+
+
+def calendar_options(env) -> CalendarOptions:
+    return CalendarOptions(review_tasks=_is_on(env, "CALENDAR_REVIEW_TASKS"))
+
+
 def _vpn_missing(env, name):
     """D434: both VPN values empty is valid (VPN not set up); one of them set needs the other."""
     if env.get(name, DEFAULTS[name]) or not any(env.get(n, DEFAULTS[n]) for n in VPN):
@@ -339,6 +367,7 @@ CHECKS: dict[str, Check] = {
     "DAV_SERVER": dav_server,
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,
+    "CALENDAR_REVIEW_TASKS": _switch("CALENDAR_REVIEW_TASKS"),
     "SYNCTHING_DEVICES": syncthing_devices,
     "VPN_CERTIFICATE": vpn_certificate,
     "VPN_CERTIFICATE_PASSWORD": vpn_certificate_password,
