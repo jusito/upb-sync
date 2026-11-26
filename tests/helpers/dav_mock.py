@@ -2,7 +2,7 @@
 
 `DavMock.handle(httpx.Request) -> httpx.Response` serves in process through `httpx.MockTransport`, and
 `DavMock.serve()` puts the same handler behind a local HTTP server for subprocess tests (with
-`RedirectingTransport`). It implements PROPFIND (Depth 0/1), MKCALENDAR, PUT (If-Match, If-None-Match, 412) and
+`RedirectingTransport`). It implements PROPFIND (Depth 0/1), MKCALENDAR, GET, PUT (If-Match, If-None-Match, 412) and
 DELETE, Basic authentication, principal and home, `/.well-known/caldav` with 301, and counts requests (Δ0).
 Switches for server quirks are plain attributes.
 """
@@ -125,6 +125,12 @@ class DavMock:
             if self.mkcalendar_status == 201:
                 self.calendars[seen.path] = {"kind": "vtodo" if b'name="VTODO"' in seen.body else "calendar"}
             return httpx.Response(self.mkcalendar_status)
+        if method == "GET":
+            current = self.items.get(seen.path)
+            if current is None:
+                return httpx.Response(404)
+            return httpx.Response(200, content=current[1],
+                                  headers={"ETag": current[0], "Content-Type": "text/calendar; charset=utf-8"})
         if method == "PUT":
             return self._put(seen, request)
         if method == "DELETE":

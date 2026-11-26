@@ -1,6 +1,6 @@
 """CalDAV protocol of the calendar service (plan calendar-sync §4, §6.3–§6.5; RFC 4791, 5397, 6764).
 
-Discovery, create or adopt the calendar, list it, PUT and DELETE, all through the `DavClient` (K1–K5). XML
+Discovery, create or adopt the calendar, list it, GET, PUT and DELETE, all through the `DavClient` (K1–K6). XML
 with the standard library only, after rejecting DOCTYPE and ENTITY. Every `href` is resolved against the
 request URL and must stay on the origin of DAV_SERVER; the service never sends to anything else.
 """
@@ -293,6 +293,19 @@ def put(client: DavClient, path: str, body: bytes, if_match: str | None) -> Writ
     etag = reply.headers.get("etag")
     strong = etag if rules.dav_etag_valid(etag) and not etag.startswith("W/") else None
     return Written(reply.status, strong)
+
+
+@dataclass(frozen=True)
+class Fetched:
+    status: int
+    body: bytes
+
+
+def get(client: DavClient, path: str) -> Fetched:
+    """K6: the server's version of one of our own tasks (D592)."""
+    reply = client.send("GET", path)
+    _check_status(reply)
+    return Fetched(reply.status, reply.body)
 
 
 def delete(client: DavClient, path: str, if_match: str) -> Written:

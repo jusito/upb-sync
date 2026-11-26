@@ -541,12 +541,12 @@ FORBIDDEN_PRGNAMES = frozenset((
 ))
 
 
-# request-policy.md §2.7: the DAV rule set K1–K5 of the calendar service (D108). It is disjoint from the rule
+# request-policy.md §2.7: the DAV rule set K1–K6 of the calendar service (D108, K6: D592). It is disjoint from the rule
 # set above: `RULES` knows no K rule and `host_known` no DAV host, so the sync never reaches the DAV host; the
 # calendar client checks only against `DavRules`, built at runtime from DAV_SERVER, so it reaches nothing else.
 
-DAV_RULES = ("K1", "K2", "K3", "K4", "K5")
-DAV_METHODS = {"K1": "PROPFIND", "K2": "MKCALENDAR", "K3": "PROPFIND", "K4": "PUT", "K5": "DELETE"}
+DAV_RULES = ("K1", "K2", "K3", "K4", "K5", "K6")
+DAV_METHODS = {"K1": "PROPFIND", "K2": "MKCALENDAR", "K3": "PROPFIND", "K4": "PUT", "K5": "DELETE", "K6": "GET"}
 DAV_HEADERS = frozenset(("host", "authorization", "depth", "content-type", "content-length", "if-match",
                          "if-none-match", "accept", "accept-encoding", "user-agent"))
 DAV_MAX_PUT = 64 * 1024
@@ -569,7 +569,7 @@ def dav_etag_valid(etag: str | None) -> bool:
 
 @dataclass
 class DavRules:
-    """The facts K1–K5 depend on (request-policy §2.7). Origin, start path and the K2 bodies are fixed at start;
+    """The facts K1–K6 depend on (request-policy §2.7). Origin, start path and the K2 bodies are fixed at start;
     principal, home, calendar, task list and their listings are learned from responses of the same origin by the
     service. The task list `<auf>` (plan calendar-confirmation §6.6, D324) has the same rules as the calendar."""
 

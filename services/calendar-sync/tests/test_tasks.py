@@ -515,3 +515,36 @@ def test_another_number_of_days_changes_the_content_hash_eo_e7():
     hashes = {days: tasks.item(task, names(), SecretRegister(), EARLY, reminder_days=days).sha256 for days in (0, 1, 2)}
     assert len(set(hashes.values())) == 3
     assert hashes[1] == tasks.item(task, names(), SecretRegister(), EARLY).sha256
+
+
+# KC1 (plan keep-checkmarks, D592): the user's checkmark survives an update
+
+OPEN = b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:x\r\nSTATUS:NEEDS-ACTION\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\n" \
+       b"TRIGGER;VALUE=DATE-TIME:20261119T090000Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+
+
+@pytest.mark.parametrize("server, expected", [
+    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z\r\nEND:VTODO\r\n", "20261110T120000Z"),
+    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:2026-11-10\r\nEND:VTODO\r\n", "20261105T093000Z"),
+    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n", "20261105T093000Z"),  # no time: now
+    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:2026111\r\n 0T120000Z\r\nEND:VTODO\r\n", "20261110T120000Z"),
+    (b"BEGIN:VTODO\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\n", None),
+    (b"BEGIN:VTODO\r\nSTATUS:CANCELLED\r\nEND:VTODO\r\n", None),
+    (b"BEGIN:VTODO\r\nDESCRIPTION:STATUS:COMPLETED\r\nEND:VTODO\r\n", None),
+    (b"", None),
+])
+def test_checkmark_stamp_of_the_server_version_kc1(server, expected):
+    assert tasks.checkmark(server, NOW) == expected
+
+
+def test_with_checkmark_completes_an_open_body_and_drops_the_reminders_kc1():
+    done = tasks.with_checkmark(OPEN, "20261110T120000Z")
+    assert b"\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z\r\nPERCENT-COMPLETE:100\r\n" in done
+    assert b"NEEDS-ACTION" not in done and b"VALARM" not in done and b"TRIGGER" not in done
+    assert done.startswith(b"BEGIN:VCALENDAR\r\n") and done.endswith(b"END:VCALENDAR\r\n")
+
+
+def test_with_checkmark_leaves_a_completed_or_cancelled_body_kc1():
+    for status in (b"COMPLETED", b"CANCELLED"):
+        body = OPEN.replace(b"NEEDS-ACTION", status)
+        assert tasks.with_checkmark(body, "20261110T120000Z") == body

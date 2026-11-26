@@ -265,6 +265,30 @@ def item(task: Task, names: Names, register: SecretRegister, now: datetime, *,
     return ical.Item(task_name(task.key, task.cmid) + ".ics", task.key, payload, ical.content_sha256(compared))
 
 
+OPEN = b"\r\nSTATUS:NEEDS-ACTION\r\n"  # in the body of a task that nobody has completed
+_STAMP = re.compile(rb"[0-9]{8}T[0-9]{6}Z")
+_ALARM = re.compile(rb"BEGIN:VALARM\r\n.*?END:VALARM\r\n", re.DOTALL)
+
+
+def checkmark(server: bytes, now: datetime) -> str | None:
+    """The user's checkmark in the server's version of a task (D592): the COMPLETED time `YYYYMMDDTHHMMSSZ` of the
+    version, `now` when it has none (or none we could read); None when the version is not completed."""
+    lines = server.replace(b"\r\n ", b"").replace(b"\r\n\t", b"").split(b"\r\n")
+    if b"STATUS:COMPLETED" not in (line.upper() for line in lines):
+        return None
+    stamps = [line[10:] for line in lines if line.startswith(b"COMPLETED:") and _STAMP.fullmatch(line[10:])]
+    return stamps[0].decode() if stamps else f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+
+
+def with_checkmark(body: bytes, completed: str) -> bytes:
+    """Our body of an open task, completed at `completed` the way the rule of D314 writes it: STATUS, COMPLETED and
+    PERCENT-COMPLETE, and no reminder (`alarms`: only an open task has one). Other bodies stay as they are."""
+    if OPEN not in body:
+        return body
+    return _ALARM.sub(b"", body).replace(
+        OPEN, f"\r\nSTATUS:COMPLETED\r\nCOMPLETED:{completed}\r\nPERCENT-COMPLETE:100\r\n".encode(), 1)
+
+
 def released(tombstones: dict, stores: dict, derivable: set) -> set[str]:
     """D1t: a tombstone of a due event (`submission`, `closes`) with activity c in a present, valid store (`stores`:
     key → events) that no longer holds the ID, no task (key, c) derivable any more, and no due event of c left in the

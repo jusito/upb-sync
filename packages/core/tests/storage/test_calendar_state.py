@@ -97,6 +97,26 @@ def test_task_of_a_timetable_store_is_valid_eo_a(storage):
     assert state.load_calendar_state(storage) == payload
 
 
+def test_task_item_may_carry_the_checkmark_stamp_kc1(storage):
+    """Plan keep-checkmarks (D592): a task we wrote with the user's checkmark remembers its COMPLETED time."""
+    payload = valid()
+    payload["tasks"]["items"][NAME]["completed"] = "20261110T120000Z"
+    state.save_calendar_state(storage, payload)
+    assert state.load_calendar_state(storage) == payload
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["items"][NAME].update(completed="20261110T120000Z"),  # an event of the calendar has none
+    lambda d: d["tasks"]["items"][NAME].update(completed="2026-11-10T12:00:00Z"),
+    lambda d: d["tasks"]["items"][NAME].update(completed=None),
+])
+def test_invalid_checkmark_stamp_counts_as_missing_kc1(storage, change):
+    payload = valid()
+    change(payload)
+    (storage.root / "state" / "calendar-sync.json").write_text(json.dumps(payload), encoding="utf-8")
+    assert state.load_calendar_state(storage) is None
+
+
 def test_not_json_or_unreadable_counts_as_missing(storage):
     path = storage.root / "state" / "calendar-sync.json"
     path.write_text("{", encoding="utf-8")
