@@ -535,6 +535,7 @@ def calendar_of(*lines):
     (calendar_of(b"STATUS:NEEDS-ACTION"), None),
     (calendar_of(b"STATUS:CANCELLED"), None),
     (calendar_of(b"DESCRIPTION:STATUS:COMPLETED"), None),
+    (calendar_of(b"STATUS:NEEDS-ACTION", b"BEGIN:VALARM", b"STATUS:COMPLETED", b"END:VALARM"), None),  # not of the task
 ])
 def test_checkmark_stamp_of_the_server_version_kc1(server, expected):
     assert tasks.checkmark(server, NOW) == expected
@@ -543,6 +544,14 @@ def test_checkmark_stamp_of_the_server_version_kc1(server, expected):
 @pytest.mark.parametrize("server", [
     b"", b"<html><body>Login</body></html>", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
     b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n", b"\xff\xfe\x00",
+    # round 2: lines of the right kind in the wrong structure
+    b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VCALENDAR\r\nEND:VTODO\r\n",
+    b"BEGIN:VTODO\r\nBEGIN:VCALENDAR\r\nSTATUS:COMPLETED\r\nEND:VCALENDAR\r\nEND:VTODO\r\n",
+    b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\nEND:VEVENT\r\n"
+    b"END:VCALENDAR\r\n",
+    calendar_of(b"STATUS:COMPLETED") + b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+    b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nEND:VTODO\r\nBEGIN:VTODO\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",  # two VTODO
+    calendar_of(b"STATUS:COMPLETED", b"STATUS:NEEDS-ACTION"),  # a duplicate property
 ])
 def test_checkmark_of_something_that_is_no_task_is_an_error_kc_r1(server):
     """KC-R1: a reply that is no calendar with a VTODO says nothing about the checkmark: never read as open."""

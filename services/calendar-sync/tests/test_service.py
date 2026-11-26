@@ -907,6 +907,23 @@ def test_unreadable_server_version_is_never_overwritten_kc_r1(tasks_world, broke
     assert result.metrics["tasks_failed"] == 1
 
 
+def test_checkmark_set_after_an_open_put_without_an_etag_stays_kc_r2_round_2(tasks_world):
+    """KC-R2, round 2: our PUT gave no strong ETag, the user ticks the task off, the next change must read first."""
+    w = tasks_world
+    w.mock.put_etag = "none"
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task(), change=b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z")
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())  # unchanged round: the user's ETag is not taken over
+    assert reads_and_writes(w, start) == []
+    change_due(w)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]
+    assert b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z" in w.mock.names(TASKS)[task()][1]
+
+
 def test_removed_checkmark_does_not_come_back_after_a_put_without_an_etag_kc_r2(tasks_world):
     """KC-R2: our PUT gave no strong ETag; the user takes the tick back; the next change reads and writes it open."""
     w = tasks_world

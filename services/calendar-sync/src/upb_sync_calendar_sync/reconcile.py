@@ -99,8 +99,8 @@ def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[st
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] == listed.etag:
             p.unchanged += 1
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] is None:
-            if remembered.get("completed"):
-                p.unchanged += 1  # not taken over: the server's version may be the user's (KC-R2), read at the next change
+            if keep_user_changes:
+                p.unchanged += 1  # a task: never taken over, the version may be the user's (KC-R2), read at the next change
             else:
                 p.adopt[name] = listed.etag
         elif keep_user_changes and remembered is not None and remembered["sha256"] == want.sha256:

@@ -58,6 +58,29 @@ Nutzer; Lesen mit 404 und 403), `packages/core/tests/net/test_policy_dav.py` (K6
     zusammen 2256 bestanden; `rename_to_english.py check` 0 Befunde (zwei Wörter in `english_words.toml`),
     `generate_locations.py --check` sauber, `git diff --check main...HEAD` sauber.
 
+- **Codex-Review Runde 2** (auf `12ae635`): nicht freigabefähig, zwei Befunde (KC-R2 nicht vollständig geschlossen, Rest
+  von KC-R1).
+  - KC-R2 (high) `reconcile.py`: Ohne gespeichertes `completed` übernahm `reconcile` einen unbekannten ETag weiterhin
+    (offener PUT ohne Antwort-ETag, der Nutzer setzt das Häkchen, ein unveränderter Lauf übernahm dessen ETag, die
+    nächste Änderung überschrieb ohne GET). Grundsätzlich behandelt: Bei der Aufgabenliste (`keep_user_changes`) wird
+    ein unbekannter ETag nie als eigener Schreibstand übernommen, unabhängig von `completed`; der Lauf zählt als
+    unverändert, der nächste Inhaltswechsel liest immer zuerst. Der Kalender übernimmt wie bisher. Rot (ohne Fix):
+    `test_unknown_etag_of_a_task_is_never_taken_over_checkmark_or_not_kc_r2_round_2` und
+    `test_checkmark_set_after_an_open_put_without_an_etag_stays_kc_r2_round_2` (genau dieser Ablauf, Mock mit
+    `put_etag="none"`); grün mit dem Fix. Die Regel von D592 ändert sich nicht (Ausformung von (1)).
+  - KC-R1 (Rest, medium) `tasks.py`: Die Prüfung sah nur vorhandene `BEGIN`/`END`-Zeilen; falsch verschachtelte Daten
+    galten als offene Aufgabe. Grundsätzlich behandelt: `tasks.checkmark` liest die Antwort mit dem vorhandenen
+    RFC-5545-Leser (`upb_sync_core.events.ics.read`) und verlangt ein `VCALENDAR` mit genau einer `VTODO`; `STATUS`
+    und `COMPLETED` stammen nur aus den Eigenschaften der `VTODO` (nicht aus einem `VALARM`, nicht aus Text); ein
+    doppeltes `STATUS` oder jede Strukturverletzung ergibt `ValueError`, also kein PUT (wie in Runde 1). Rot (ohne
+    Fix): 7 Fälle in `test_tasks.py` (falsche Verschachtelung in drei Formen, zweites `VCALENDAR`, zwei `VTODO`,
+    doppeltes `STATUS`, `STATUS:COMPLETED` nur im `VALARM`); grün mit dem Fix.
+    Die neun roten Tests der Runde wurden vor dem Fix beobachtet (9 failed, 236 passed).
+  - Abnahme der Runde (Vordergrund): `services/calendar-sync/tests`, `packages/core/tests/net`,
+    `packages/core/tests/events` und `packages/core/tests/storage` zusammen 2524 bestanden;
+    `rename_to_english.py check` 0 Befunde (`rfc`, `todos` in `english_words.toml`), `generate_locations.py --check`
+    sauber, `git diff --check main...HEAD` sauber.
+
 ## Abschluss
 
 - Auftrag und Basis: siehe oben (Basis `4e39162`).
