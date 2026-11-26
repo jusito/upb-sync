@@ -39,6 +39,7 @@ services:
       DAV_USER: "${DAV_USER:-}"
       DAV_PASSWORD: "${DAV_PASSWORD:-}"
       CALENDAR_SESSIONS: "${CALENDAR_SESSIONS:-on}"
+      CALENDAR_DEADLINES: "${CALENDAR_DEADLINES:-both}"
       CALENDAR_REVIEW_TASKS: "${CALENDAR_REVIEW_TASKS:-on}"
       SYNCTHING_DEVICES: "${SYNCTHING_DEVICES:-}"
       # Nur für den optionalen Dienst vpn (services/vpn/compose.yaml, D434); geprüft, auch wenn er aus ist.

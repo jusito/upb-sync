@@ -108,3 +108,41 @@ def test_sessions_off_removes_a_remembered_session_that_left_the_store_b4(world)
     assert item(TIMETABLE, session_json(16)["id"]) in calendar_names(w)
     w.calendar(options={"sessions": False}).round(w.snapshot())
     assert not any(n in calendar_names(w) for n in session_names() | {item(TIMETABLE, session_json(16)["id"])})
+
+
+# EO-C CALENDAR_DEADLINES: both, start, end, off; only the events of PANDA activities
+
+OPENING = {"panda:event:2", "panda:event:5", "panda:event:7", "panda:event:8"}  # opens, opens, start, grading-opens
+CLOSING = {"panda:event:3", "panda:event:4", "panda:event:6", "panda:event:9"}  # submission, cutoff, closes, grading-closes
+UNTOUCHED = {(COURSE, "panda:event:1"), ("general-WS2026-27", "rules:WS2026-27:lv-phase-1"),
+             ("general-WS2026-27", "paul:exam:1")}
+
+
+def course_names(ids_):
+    return {item(COURSE, i) for i in ids_}
+
+
+@pytest.mark.parametrize("mode, shown", [("both", OPENING | CLOSING), ("start", OPENING), ("end", CLOSING),
+                                         ("off", set())])
+def test_deadline_modes_show_the_matching_side_only_c1(world, mode, shown):
+    w = world
+    result = w.calendar(options={"deadlines": mode}).round(w.snapshot())
+    names = calendar_names(w)
+    assert {item(COURSE, i) for i in OPENING | CLOSING} & names == course_names(shown)
+    assert {item(*k) for k in UNTOUCHED} <= names and session_names() <= names
+    assert len(task_names(w)) == 4  # two activity tasks and two review weeks: no deadline switch touches a task
+    assert result.metrics["items_created"] == len(names)
+
+
+def test_switching_between_the_modes_removes_and_creates_c2(world):
+    w = world
+    w.calendar().round(w.snapshot())
+    full = calendar_names(w)
+    result = w.calendar(options={"deadlines": "end"}).round(w.snapshot())
+    assert calendar_names(w) == full - course_names(OPENING) and result.metrics["items_deleted"] == 4
+    result = w.calendar(options={"deadlines": "off"}).round(w.snapshot())
+    assert calendar_names(w) == full - course_names(OPENING | CLOSING) and result.metrics["items_deleted"] == 4
+    result = w.calendar(options={"deadlines": "start"}).round(w.snapshot())
+    assert calendar_names(w) == full - course_names(CLOSING) and result.metrics["items_created"] == 4
+    result = w.calendar().round(w.snapshot())
+    assert calendar_names(w) == full and result.metrics["items_created"] == 4 and result.metrics["items_deleted"] == 0

@@ -168,7 +168,8 @@ class Calendar:
 
     def _hidden(self, key: str, event) -> bool:
         """The events of a class that a CALENDAR_* switch turns off (plan env-options §B)."""
-        return not self.options.sessions and ical.is_session(key, event)
+        return (not self.options.sessions and ical.is_session(key, event)) \
+            or ical.deadline_hidden(self.options.deadlines, key, event)
 
     def _items_released(self, remembered: dict, desired: dict) -> set[str]:
         """Plan env-options §B: with the sessions off, every remembered session resource that is no target goes, also

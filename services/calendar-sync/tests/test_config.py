@@ -84,3 +84,17 @@ def test_invalid_switch_names_only_the_variable_eo(name, value):
 
 def test_options_are_not_read_while_the_calendar_is_disabled_eo():
     assert config.load({"CALENDAR_REVIEW_TASKS": "x"}, SecretRegister()) is None
+
+
+@pytest.mark.parametrize("value, expected", [(None, "both"), ("", "both"), ("start", "start"), ("end", "end"),
+                                             ("off", "off")])
+def test_deadlines_mode_eo(value, expected):
+    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_DEADLINES": value}
+    assert config.load(environ, SecretRegister()).options.deadlines == expected
+
+
+@pytest.mark.parametrize("value", ["on", "Both", "begin", "start "])
+def test_invalid_deadlines_mode_names_only_the_variable_eo(value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, "CALENDAR_DEADLINES": value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_DEADLINES")
