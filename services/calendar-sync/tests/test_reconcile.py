@@ -232,3 +232,57 @@ def test_user_changed_reminder_kept_until_our_content_changes_ct12():
     p = run_plan({name(1): want("general-WS2026-27", "s2")}, {name(1): Listed('"snoozed"')}, items,
                  keep_user_changes=True)
     assert [(x.name, x.if_match) for x in p.puts] == [(name(1), '"snoozed"')]
+
+
+# KC1 (plan keep-checkmarks, D592): the task list reads the server's version before it overwrites a changed one
+
+OPEN = b"BEGIN:VCALENDAR\r\nSTATUS:NEEDS-ACTION\r\nEND:VCALENDAR\r\n"
+
+
+@pytest.mark.parametrize("remembered, keep, body, expected", [
+    ({"key": "k", "sha256": "old", "etag": '"ours"'}, True, OPEN, True),  # foreign ETag, our content changed
+    ({"key": "k", "sha256": "old", "etag": '"e"'}, True, OPEN, False),  # ETag as we wrote it: no read
+    ({"key": "k", "sha256": "old", "etag": None}, True, OPEN, True),  # no ETag remembered: cannot tell
+    (None, True, OPEN, True),  # nothing remembered: cannot tell
+    ({"key": "k", "sha256": "old", "etag": '"ours"'}, False, OPEN, False),  # the calendar never reads
+    ({"key": "k", "sha256": "old", "etag": '"ours"'}, True, OPEN.replace(b"NEEDS-ACTION", b"COMPLETED"), False),
+    ({"key": "k", "sha256": "old", "etag": '"ours"'}, True, OPEN.replace(b"NEEDS-ACTION", b"CANCELLED"), False),
+])
+def test_read_first_only_for_a_changed_foreign_version_of_an_open_task_kc1(remembered, keep, body, expected):
+    items = {name(1): remembered} if remembered else {}
+    p = run_plan({name(1): Desired("k", body, "s1")}, {name(1): Listed('"e"')}, items, keep_user_changes=keep)
+    (put,) = p.puts
+    assert put.read_first is expected
+
+
+def test_create_and_unchanged_never_read_kc1():
+    p = run_plan({name(1): Desired("k", OPEN, "s1")})
+    assert [x.read_first for x in p.puts] == [False]
+
+
+def test_stored_checkmark_is_applied_without_a_read_while_the_etag_is_ours_kc1():
+    items = {name(1): {"key": "k", "sha256": "old", "etag": '"e"', "completed": "20261110T120000Z"}}
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"e"')}, items, keep_user_changes=True)
+    assert [(x.read_first, x.completed) for x in p.puts] == [(False, "20261110T120000Z")]
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert [(x.read_first, x.completed) for x in p.puts] == [(True, None)]  # the user changed it: read again
+
+
+def test_unknown_server_version_is_not_taken_over_with_a_stored_checkmark_kc_r2():
+    """KC-R2: our PUT gave no strong ETag; the listing ETag may already be the user's (ticked off again)."""
+    items = {name(1): {"key": "k", "sha256": "s1", "etag": None, "completed": "20261110T120000Z"}}
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert p.puts == [] and p.adopt == {} and p.unchanged == 1  # nothing is taken over, nothing is sent
+    p = run_plan({name(1): Desired("k", OPEN, "s2")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert [(x.read_first, x.completed) for x in p.puts] == [(True, None)]  # the next change reads again
+
+
+def test_unknown_etag_of_a_task_is_never_taken_over_checkmark_or_not_kc_r2_round_2():
+    """KC-R2, round 2: also without a stored checkmark (an open PUT without an ETag, then the user ticks it off)."""
+    items = {name(1): {"key": "k", "sha256": "s1", "etag": None}}
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert p.puts == [] and p.adopt == {} and p.unchanged == 1
+    p = run_plan({name(1): Desired("k", OPEN, "s2")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert [(x.read_first, x.completed) for x in p.puts] == [(True, None)]
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"e"')}, items)  # the calendar takes it over
+    assert p.adopt == {name(1): '"e"'}

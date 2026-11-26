@@ -235,7 +235,7 @@ class Calendar:
         touched_412: set = set()
         ended = self._part("items", calendar, children, desired, st["items"],
                            released | unrepresentable | self._items_released(st["items"], desired), snap, result,
-                           touched_412)
+                           touched_412, now)
         if ended is None and self._stopping():
             result.status = reconcile.INCOMPLETE
         elif ended is None:  # then the task list, strictly after the calendar (§6.6)
@@ -248,7 +248,7 @@ class Calendar:
                 released |= tasks.without_task(snap.inventories, set(found))  # D3 of registration tasks (D7 too)
                 released |= self._switched_released(found, st["tasks"]["items"], snap, tasks_desired)
                 ended = self._part("tasks", path, children, tasks_desired, st["tasks"]["items"], released, snap,
-                                   result, touched_412)
+                                   result, touched_412, now)
             except dav.DavError as error:
                 if error.error in (ErrorCode.DAV_CALENDAR_INVALID, ErrorCode.DAV_CALENDAR_CREATE_FAILED):
                     self.log.event(level="error", step="tasks", error=error.error)  # only this part ends
@@ -291,7 +291,7 @@ class Calendar:
             raise
 
     def _part(self, prefix: str, path: str, children: dict, desired: dict, items: dict, released: set,
-              snap: Snapshot, result: Result, touched_412: set) -> "RoundEnded | None":
+              snap: Snapshot, result: Result, touched_412: set, now: datetime) -> "RoundEnded | None":
         """Plan and execute one collection (`items`: calendar, `tasks`: task list), PUTs before DELETEs; KH4 ends
         only this part. Returns the error that ends the round, or None."""
         metrics = result.metrics
@@ -325,7 +325,20 @@ class Calendar:
                 if self._stopping() or self._kh4(metrics, planned, prefix):
                     result.status = reconcile.INCOMPLETE
                     break
-                written = self._write(lambda: dav.put(self.client, path + put.name, put.body, put.if_match),
+                completed = put.completed
+                if put.read_first:  # D592: the user's checkmark on the server's version stays
+                    fetched = self._write(lambda: dav.get(self.client, path + put.name), metrics, prefix)
+                    if fetched is None or fetched.status not in (200, 404):
+                        if fetched is not None:
+                            self._rejected(metrics, prefix)
+                        continue  # what we could not read, we do not overwrite
+                    try:
+                        completed = tasks.checkmark(fetched.body, now) if fetched.status == 200 else None
+                    except ValueError:  # no task in the reply: it says nothing about the checkmark (KC-R1)
+                        self._rejected(metrics, prefix)
+                        continue
+                body = tasks.with_checkmark(put.body, completed) if completed else put.body
+                written = self._write(lambda: dav.put(self.client, path + put.name, body, put.if_match),
                                       metrics, prefix)
                 if written is None:
                     continue
@@ -333,6 +346,8 @@ class Calendar:
                     touched_412.add(put.name)
                 elif 200 <= written.status < 300:
                     items[put.name] = {"key": put.key, "sha256": put.sha256, "etag": written.etag}
+                    if completed and body != put.body:
+                        items[put.name]["completed"] = completed
                     metrics[f"{prefix}_updated" if put.if_match else f"{prefix}_created"] += 1
                 else:
                     self._rejected(metrics, prefix)

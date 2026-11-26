@@ -515,3 +515,58 @@ def test_another_number_of_days_changes_the_content_hash_eo_e7():
     hashes = {days: tasks.item(task, names(), SecretRegister(), EARLY, reminder_days=days).sha256 for days in (0, 1, 2)}
     assert len(set(hashes.values())) == 3
     assert hashes[1] == tasks.item(task, names(), SecretRegister(), EARLY).sha256
+
+
+# KC1 (plan keep-checkmarks, D592): the user's checkmark survives an update
+
+OPEN = b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:x\r\nSTATUS:NEEDS-ACTION\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\n" \
+       b"TRIGGER;VALUE=DATE-TIME:20261119T090000Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+
+
+def calendar_of(*lines):
+    return b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\n" + b"".join(l + b"\r\n" for l in lines) + b"END:VTODO\r\nEND:VCALENDAR\r\n"
+
+
+@pytest.mark.parametrize("server, expected", [
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:20261110T120000Z"), "20261110T120000Z"),
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:2026-11-10"), "20261105T093000Z"),
+    (calendar_of(b"STATUS:COMPLETED"), "20261105T093000Z"),  # no time: now
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:2026111", b" 0T120000Z"), "20261110T120000Z"),
+    (calendar_of(b"STATUS:NEEDS-ACTION"), None),
+    (calendar_of(b"STATUS:CANCELLED"), None),
+    (calendar_of(b"DESCRIPTION:STATUS:COMPLETED"), None),
+    (calendar_of(b"STATUS:NEEDS-ACTION", b"BEGIN:VALARM", b"STATUS:COMPLETED", b"END:VALARM"), None),  # not of the task
+])
+def test_checkmark_stamp_of_the_server_version_kc1(server, expected):
+    assert tasks.checkmark(server, NOW) == expected
+
+
+@pytest.mark.parametrize("server", [
+    b"", b"<html><body>Login</body></html>", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+    b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n", b"\xff\xfe\x00",
+    # round 2: lines of the right kind in the wrong structure
+    b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VCALENDAR\r\nEND:VTODO\r\n",
+    b"BEGIN:VTODO\r\nBEGIN:VCALENDAR\r\nSTATUS:COMPLETED\r\nEND:VCALENDAR\r\nEND:VTODO\r\n",
+    b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\nEND:VEVENT\r\n"
+    b"END:VCALENDAR\r\n",
+    calendar_of(b"STATUS:COMPLETED") + b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+    b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nEND:VTODO\r\nBEGIN:VTODO\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",  # two VTODO
+    calendar_of(b"STATUS:COMPLETED", b"STATUS:NEEDS-ACTION"),  # a duplicate property
+])
+def test_checkmark_of_something_that_is_no_task_is_an_error_kc_r1(server):
+    """KC-R1: a reply that is no calendar with a VTODO says nothing about the checkmark: never read as open."""
+    with pytest.raises(ValueError):
+        tasks.checkmark(server, NOW)
+
+
+def test_with_checkmark_completes_an_open_body_and_drops_the_reminders_kc1():
+    done = tasks.with_checkmark(OPEN, "20261110T120000Z")
+    assert b"\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z\r\nPERCENT-COMPLETE:100\r\n" in done
+    assert b"NEEDS-ACTION" not in done and b"VALARM" not in done and b"TRIGGER" not in done
+    assert done.startswith(b"BEGIN:VCALENDAR\r\n") and done.endswith(b"END:VCALENDAR\r\n")
+
+
+def test_with_checkmark_leaves_a_completed_or_cancelled_body_kc1():
+    for status in (b"COMPLETED", b"CANCELLED"):
+        body = OPEN.replace(b"NEEDS-ACTION", status)
+        assert tasks.with_checkmark(body, "20261110T120000Z") == body

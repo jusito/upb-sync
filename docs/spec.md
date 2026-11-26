@@ -52,7 +52,7 @@ Sync ViMP durch das Uni-VPN; nur ViMP geht durch den Tunnel, alles andere direkt
    [request-policy.md](request-policy.md) geprüft; Standard ist Ablehnen. Die Policy ist Teil
    des Sicherheitsvertrags, jede Änderung ist reviewpflichtig. `ffmpeg` hat kein Netzwerk;
    ein Unterprozess, dessen Requests sich nicht prüfen lassen, läuft nicht. Sync und Kalenderdienst haben
-   disjunkte Regelsätze (request-policy.md §2.7, D108): Der Kalenderdienst sendet nur K1–K5 an den
+   disjunkte Regelsätze (request-policy.md §2.7, D108): Der Kalenderdienst sendet nur K1–K6 an den
    konfigurierten DAV-Host, nie an PANDA, PAUL, ViMP, Uni-Web oder YouTube; der Sync sendet nie an den DAV-Host.
    Mit dem optionalen VPN (§6.2, D437) ändern sich die Regelsätze nicht; bei stehendem Tunnel laufen Verbindungen zu den bekannten ViMP-IPv4-Zieladressen durch ihn, sonst direkt (D440). Der Dienst `vpn`
    sendet keine HTTP-Requests und spricht nur OpenVPN mit `vpn.uni-paderborn.de` (UDP 1194).
@@ -736,6 +736,17 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - Änderungen des Nutzers an einer Aufgabe (z. B. Häkchen) bleiben, bis sich die Aufgabe bei uns ändert; dann wird sie
     mit `If-Match` überschrieben (Einwegsync). Eine gelöschte Aufgabe legt die nächste Runde neu an; eigene Aufgaben des
     Nutzers in dieser Liste werden wie fremde Ressourcen gelöscht.
+  - **Nachtrag 2026-11-26 (D592; Plan [keep-checkmarks](plans/keep-checkmarks.md)):** Nutzer: „Häkchen sollte bleiben“.
+    Ein Häkchen des Nutzers (`STATUS:COMPLETED` auf dem Server) bleibt auch dann, wenn der Dienst die Aufgabe mit neuem
+    Inhalt überschreibt (Erinnerungen, Titel, Daten; auch Nacharbeiten); der Rest der Aufgabe wird wie oben
+    überschrieben. Hat sich unser Inhalt geändert und weicht der ETag von dem ab, den wir zuletzt geschrieben haben,
+    liest der Dienst vor dem PUT die Fassung des Servers (K6, ein `GET` auf die eigene Aufgabe; sonst kein zusätzlicher
+    Request) und schreibt die neue Fassung ebenfalls erledigt (`COMPLETED` des Servers, sonst die Zeit des Laufs,
+    `PERCENT-COMPLETE:100`, keine Erinnerungen). Das übernommene Häkchen merkt der Eintrag der Aufgabe in
+    `calendar-sync.json` als optionales `completed`, damit es auch die nächste Änderung übersteht. „Erledigt“ ergibt
+    sich, wenn der Nutzer oder die Regel aus D314 und D323 es sagt; hakt der Nutzer ab, gilt die offene Fassung.
+    Löschungen bleiben unverändert. Das ändert die Hinweise zu D314, D345 und D589 unten: Ein Häkchen geht beim Update
+    nicht mehr verloren (Details provisorisch, D592).
   - Löschen nach Tombstones und Markierung gelten unverändert; eine Aufgabe gehört zum Bestand ihres Kurses, ist
     markiert, wenn ihr Fälligkeitstermin markiert ist, und wird nur gelöscht, wenn ein Tombstone einen
     Fälligkeitstermin (`submission`, `closes`) ihrer Aktivität nennt, sie nicht mehr ableitbar ist und kein
@@ -828,7 +839,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - Änderungen des Nutzers an Erinnerungen (Schlummern, Löschen, eigene) bleiben wie ein Häkchen, bis sich die Aufgabe
     bei uns ändert; dann überschreibt der PUT sie (D345, wie D314).
   - Mit dem Update erhält jede offene Aufgabe Erinnerungen, ihr Vergleichsinhalt ändert sich also einmal: ein Häkchen
-    des Nutzers an einer bei uns offenen Aufgabe wird dabei einmal überschrieben (D314). Erledigte und markierte
+    des Nutzers an einer bei uns offenen Aufgabe bleibt dabei (D592; vorher D314: einmal überschrieben). Erledigte und markierte
     Aufgaben tragen keine Erinnerungen und bleiben ohne Request.
 - **Optionen über die `.env` (Nachtrag 2026-11-26, D586–D591; Plan [env-options](plans/env-options.md)):** Nutzer: „Ich
   möchte über die .env Konfigurationsoptionen anbieten. D.h. z.B. genau diese Termine an/aus, Fristen nur Start / Ende /
@@ -868,7 +879,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     Europe/Berlin am Tag F − N, bei einem Zeitpunkt F − N × 24 h; 0 = keine. Beginn und Halbzeit lösen keine
     Erinnerung mehr aus. Form, „keine Erinnerung in der Vergangenheit“ und der Vergleichs-Hash bleiben wie oben; ein
     anderer Wert ändert den Hash und schreibt die offenen Aufgaben beim nächsten Abgleich einmal neu (ein Häkchen an
-    einer bei uns offenen Aufgabe wird dabei überschrieben, D314). Nacharbeiten-Aufgaben erinnern nie.
+    einer bei uns offenen Aufgabe bleibt dabei, D592; vorher D314). Nacharbeiten-Aufgaben erinnern nie.
   - **`SYNC_VIDEOS` (D590, Sync, nicht Kalender):** `on`/`off`, Standard `on`, nur `sync` und `validate-env`. `off`:
     der Sync lädt keine Videos (Videoelemente, ViMP, YouTube, Dateien mit der Endung `mp4`, `m4v`, `mov`, `mkv`,
     `webm`, `avi`); die Links bleiben wie bei anderen nicht geladenen Medien in der Ablage. Bereits geladene Videos

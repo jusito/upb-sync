@@ -499,7 +499,7 @@ def _check_condition(b, r: R.Rule, request, context: Context, course, provenance
             raise TypeError("unbekannte Bedingung")
 
 
-# request-policy.md §2.7: K1–K5 for the calendar service only (D108). The sync never calls this function and
+# request-policy.md §2.7: K1–K6 for the calendar service only (D108). The sync never calls this function and
 # `check` above never allows a DAV host; this function allows nothing but the origin of DAV_SERVER.
 
 @dataclass(frozen=True)
@@ -620,6 +620,19 @@ def _dav_rule(request: httpx.Request, rules: R.DavRules) -> str:
                 or not body.endswith(b"END:VCALENDAR\r\n") or b"\r\nMETHOD:" in body
                 or body.count(b"\r\nBEGIN:" + component + b"\r\n") != 1 or b"\r\nBEGIN:" + other + b"\r\n" in body):
             raise _dav_rejected(ErrorCode.BODY_INVALID, rule)  # exactly one VEVENT resp. VTODO (D324)
+    elif rule == "K6":  # an own task of the last K3 of the task list, read only (D592)
+        tasks = rules.tasks
+        if tasks is None or path == tasks or not path.startswith(tasks) or "/" in path[len(tasks):]:
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if not R.DAV_ITEM.fullmatch(path[len(tasks):]):
+            raise _dav_rejected(ErrorCode.POLICY_PATH, rule)
+        listed = rules.tasks_listing.get(path)
+        if listed is None or listed[1] or listed[0] is None:
+            raise _dav_rejected(ErrorCode.ORIGIN_MISSING, rule)
+        if if_match or if_none or request.headers.get_list("content-type"):
+            raise _dav_rejected(ErrorCode.HEADER_INADMISSIBLE, rule)
+        if body:
+            raise _dav_rejected(ErrorCode.BODY_INVALID, rule)
     else:  # K5: a direct child of a collection from the last K3 of the same collection
         found = [listing.get(path) for c, listing, _ in collections
                  if path != c and path.startswith(c) and "/" not in path[len(c):].rstrip("/")]

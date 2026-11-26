@@ -641,7 +641,7 @@ def test_user_change_kept_until_ours_changes_deleted_task_created_again_cc20(tas
     calendar.round(w.snapshot())
     writes = writes_since(w, start)
     assert ("PUT", task(), w.mock.requests[start:][-1].headers.get("if-match")) in writes
-    assert b"STATUS:NEEDS-ACTION" in w.mock.names(TASKS)[task()][1]
+    assert b"STATUS:COMPLETED" in w.mock.names(TASKS)[task()][1]  # KC1 (D592): the user's checkmark stays
     del w.mock.items["/upb-sync/upb-sync-tasks/" + task()]  # the user deletes it
     start = len(w.mock.requests)
     calendar.round(w.snapshot())
@@ -771,6 +771,181 @@ def test_start_reached_digest_changes_and_one_put_without_prefix_cc23(tmp_path, 
         l.tick()
     assert len(w.mock.requests) == count
     w.close()
+
+
+# KC1 (plan keep-checkmarks, D592): the user's checkmark stays when we write a task with new content
+
+def reads_and_writes(world, start):
+    return [(r.method, r.path.rsplit("/", 1)[1]) for r in world.mock.requests[start:]
+            if r.method in ("GET", "PUT", "DELETE") and "/upb-sync-tasks/" in r.path]
+
+
+def change_due(w, start="2026-11-21T10:00:00+01:00"):
+    events = w.inventories["course-72243"]
+    events[2]["time"]["start"] = start
+    w.set_inventory("course-72243", events)
+
+
+def test_user_checkmark_kept_when_our_content_changes_read_only_for_a_foreign_etag_kc1(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task(), change=b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z")
+    change_due(w)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]  # one read, then the write
+    body = w.mock.names(TASKS)[task()][1]
+    assert b"\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z\r\nPERCENT-COMPLETE:100\r\n" in body
+    assert b"NEEDS-ACTION" not in body and b"VALARM" not in body and b"20261121T" in body  # the new due time
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())  # nothing changed: neither read nor write
+    assert reads_and_writes(w, start) == [] and result.metrics["tasks_unchanged"] == 2
+    events = w.inventories["course-72243"]
+    events[2]["title"] = "Fällig neu"  # our second change: the ETag is as we wrote it, the checkmark stays, no read
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("PUT", task())]
+    again = w.mock.names(TASKS)[task()][1]
+    assert "Fällig neu" in again.decode() and b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z" in again
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == []
+
+
+def test_checkmark_without_a_time_gets_ours_kc1(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())  # STATUS:COMPLETED only
+    change_due(w)
+    calendar.round(w.snapshot())
+    assert b"STATUS:COMPLETED\r\nCOMPLETED:20261105T100000Z\r\n" in w.mock.names(TASKS)[task()][1]
+
+
+def test_unticked_by_the_user_is_not_completed_again_kc1(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    change_due(w)
+    calendar.round(w.snapshot())
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    body = w.mock.items[path][1]
+    open_again = body.replace(b"STATUS:COMPLETED", b"STATUS:NEEDS-ACTION")  # the user takes the tick back
+    w.mock.items[path] = ('"unticked"', open_again)
+    events = w.inventories["course-72243"]
+    events[2]["title"] = "Fällig neu"
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]
+    assert b"STATUS:NEEDS-ACTION" in w.mock.items[path][1] and b"VALARM" in w.mock.items[path][1]
+
+
+def test_no_read_without_a_foreign_etag_and_none_for_the_calendar_kc1(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    change_due(w)  # our change only; the user changed nothing
+    events = w.inventories["course-72243"]
+    events[0]["title"] = "Anderer Termin"  # and an event of the calendar
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert [m for m, _ in reads_and_writes(w, start)].count("GET") == 0
+    assert ("PUT", task()) in reads_and_writes(w, start) and b"STATUS:NEEDS-ACTION" in w.mock.names(TASKS)[task()][1]
+
+
+def test_our_completed_stays_without_a_read_kc1(tasks_world):
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task(), change=b"STATUS:NEEDS-ACTION")  # a foreign ETag on an open task
+    w.manifest["activities"][str(CMID)] = {
+        "course": 72243, "section": 1, "position": 1, "name": "Blatt 1", "module": "assign",
+        "path": "data/WS2026-27/Krypto/A", "url": f"https://panda.uni-paderborn.de/mod/assign/view.php?id={CMID}",
+        "submitted": "2026-11-04T08:12:00Z"}
+    w.write_state()
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("PUT", task())]  # we say completed: no read needed
+    assert b"STATUS:COMPLETED\r\nCOMPLETED:20261104T081200Z" in w.mock.names(TASKS)[task()][1]
+
+
+@pytest.mark.parametrize("status, written", [(404, True), (403, False)])
+def test_reading_fails_kc1(tasks_world, status, written):
+    """404: the resource is gone, the write goes on (it fails or creates anew); another status: never overwrite
+    what we could not read."""
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    change_due(w)
+    w.mock.status_for[("GET", "/upb-sync/upb-sync-tasks/" + task())] = status
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert (("PUT", task()) in reads_and_writes(w, start)) is written
+    assert (b"STATUS:NEEDS-ACTION" if written else b"STATUS:COMPLETED") in w.mock.names(TASKS)[task()][1]
+    assert result.metrics["tasks_failed"] == (0 if written else 1)
+
+
+@pytest.mark.parametrize("broken", [b"", b"<html><body>Login</body></html>", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"])
+def test_unreadable_server_version_is_never_overwritten_kc_r1(tasks_world, broken):
+    """KC-R1: HTTP 200 with a body that is no task: no PUT for this task, counted as failed."""
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    w.mock.user_edit(task())
+    w.mock.items[path] = (w.mock.items[path][0], broken)
+    change_due(w)
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task())] and w.mock.items[path][1] == broken
+    assert result.metrics["tasks_failed"] == 1
+
+
+def test_checkmark_set_after_an_open_put_without_an_etag_stays_kc_r2_round_2(tasks_world):
+    """KC-R2, round 2: our PUT gave no strong ETag, the user ticks the task off, the next change must read first."""
+    w = tasks_world
+    w.mock.put_etag = "none"
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task(), change=b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z")
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())  # unchanged round: the user's ETag is not taken over
+    assert reads_and_writes(w, start) == []
+    change_due(w)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]
+    assert b"STATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z" in w.mock.names(TASKS)[task()][1]
+
+
+def test_removed_checkmark_does_not_come_back_after_a_put_without_an_etag_kc_r2(tasks_world):
+    """KC-R2: our PUT gave no strong ETag; the user takes the tick back; the next change reads and writes it open."""
+    w = tasks_world
+    w.mock.put_etag = "none"
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    change_due(w)
+    calendar.round(w.snapshot())  # read, written completed, no ETag remembered
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    assert b"STATUS:COMPLETED" in w.mock.items[path][1]
+    w.mock.items[path] = ('"unticked"', w.mock.items[path][1].replace(b"STATUS:COMPLETED", b"STATUS:NEEDS-ACTION"))
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())  # unchanged round: nothing is taken over, nothing is sent
+    assert reads_and_writes(w, start) == []
+    events = w.inventories["course-72243"]
+    events[2]["title"] = "Fällig neu"
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]
+    assert b"STATUS:NEEDS-ACTION" in w.mock.items[path][1] and b"STATUS:COMPLETED" not in w.mock.items[path][1]
 
 
 # CC13 (plan calendar-confirmation §7; D149, D321): reconcile_end lines from a positive list, after a change only

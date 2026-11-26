@@ -17,6 +17,8 @@ Exit codes, `runs` and the share of deletions play no part (KH0, KH2, KH3 are go
 import re
 from dataclasses import dataclass, field
 
+from upb_sync_calendar_sync.tasks import OPEN
+
 OWN_NAME = re.compile(r"[0-9a-f]{32}\.ics")
 COMPLETE, INCOMPLETE = "complete", "incomplete"
 
@@ -41,6 +43,8 @@ class Put:
     body: bytes
     sha256: str
     if_match: str | None  # None: create with `If-None-Match: *`
+    read_first: bool = False  # task list: the server's version may carry the user's checkmark, read it first (D592)
+    completed: str | None = None  # task list: write it completed at this time, the user's checkmark we wrote (D592)
 
 
 @dataclass(frozen=True)
@@ -95,9 +99,16 @@ def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[st
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] == listed.etag:
             p.unchanged += 1
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] is None:
-            p.adopt[name] = listed.etag
+            if keep_user_changes:
+                p.unchanged += 1  # a task: never taken over, the version may be the user's (KC-R2), read at the next change
+            else:
+                p.adopt[name] = listed.etag
         elif keep_user_changes and remembered is not None and remembered["sha256"] == want.sha256:
             p.kept_by_user.append(name)  # only the user changed it (e.g. ticked it off): send nothing
+        elif keep_user_changes and OPEN in want.body:  # an open task keeps the user's checkmark (D592)
+            ours = remembered is not None and remembered["etag"] is not None and remembered["etag"] == listed.etag
+            p.puts.append(Put(name, want.key, want.body, want.sha256, listed.etag, not ours,
+                              remembered.get("completed") if ours else None))
         else:
             p.puts.append(Put(name, want.key, want.body, want.sha256, listed.etag))
     p.puts.sort(key=lambda put: (put.if_match is not None, put.name))  # create before update (§6.1)

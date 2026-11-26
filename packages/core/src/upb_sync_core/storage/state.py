@@ -432,6 +432,7 @@ _EVENTS_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0
 # for review tasks (plan env-options §A)
 _TASK_KEY = re.compile(r"course-[1-9][0-9]{0,17}|(?:general|timetable)-(?:WS[0-9]{4}-[0-9]{2}|SS[0-9]{4})")
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]*"')
+_STAMP = re.compile(r"[0-9]{8}T[0-9]{6}Z")
 
 
 def _is_etag(w) -> bool:
@@ -443,11 +444,16 @@ def new_calendar_state(calendar_sha256: str, tasks: dict | None = None) -> dict:
             "tasks": tasks}
 
 
-def _check_items(items, keys) -> None:
+def _check_items(items, keys, *, tasks=False) -> None:
+    """`tasks`: an item may also carry `completed`, the COMPLETED time of the user's checkmark we wrote (D592)."""
+    fields = {"key", "sha256", "etag"}
     _check(isinstance(items, dict) and all(
-        isinstance(n, str) and _ITEM_NAME.fullmatch(n) and isinstance(e, dict) and set(e) == {"key", "sha256", "etag"}
+        isinstance(n, str) and _ITEM_NAME.fullmatch(n) and isinstance(e, dict)
+        and set(e) in (fields, fields | {"completed"} if tasks else fields)
         and isinstance(e["key"], str) and keys.fullmatch(e["key"]) and _is_sha(e["sha256"])
-        and _is_etag(e["etag"]) for n, e in items.items()), "calendar state items")
+        and _is_etag(e["etag"]) and ("completed" not in e or (isinstance(e["completed"], str)
+                                                              and _STAMP.fullmatch(e["completed"])))
+        for n, e in items.items()), "calendar state items")
 
 
 def _check_round(r, statuses) -> None:
@@ -464,7 +470,7 @@ def check_calendar_state(d) -> None:
     _check(t is None or (isinstance(t, dict) and set(t) == {"calendar_sha256", "items"}
                          and _is_sha(t["calendar_sha256"])), "calendar state tasks")
     if t is not None:
-        _check_items(t["items"], _TASK_KEY)
+        _check_items(t["items"], _TASK_KEY, tasks=True)
 
 
 def _from_version_1(d) -> dict:

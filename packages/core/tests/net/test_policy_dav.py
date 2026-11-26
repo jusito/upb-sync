@@ -65,6 +65,8 @@ ALLOWED = [
     ("K4", request("PUT", TASK, body=TODO, **{"If-Match": '"t1"', "Content-Type": "text/calendar; charset=utf-8"})),
     ("K5", request("DELETE", TASK, **{"If-Match": '"t1"'})),
     ("K5", request("DELETE", TASKS + "own-of-the-user.ics", **{"If-Match": '"t2"'})),
+    # KC1 (plan keep-checkmarks, D592): read an own task of the last K3 of the task list
+    ("K6", request("GET", TASK)),
 ]
 
 
@@ -119,7 +121,7 @@ REJECTED = [
     ("userinfo", request("PROPFIND", "/dav/", depth="0", body=rules.K1_BODY, origin=f"https://u:p@{HOST}:{PORT}"),
      "policy_url"),
     ("query", request("PROPFIND", "/dav/?a=1", depth="0", body=rules.K1_BODY), "parameter_unknown"),
-    ("GET", request("GET", "/dav/"), "policy_method"),
+    ("GET outside the task list", request("GET", "/dav/"), "origin_missing"),
     ("POST", request("POST", "/dav/", body=b"x"), "policy_method"),
     ("PROPPATCH", request("PROPPATCH", CAL, body=b"x"), "policy_method"),
     ("unknown K1 path", request("PROPFIND", "/elsewhere/", depth="0", body=rules.K1_BODY), "origin_missing"),
@@ -195,6 +197,15 @@ REJECTED = [
     ("DELETE child of another collection", request("DELETE", "/upb-sync/other/x.ics", **{"If-Match": '"e1"'}),
      "origin_missing"),
     ("REPORT", request("REPORT", TASKS, depth="1", body=b"<x/>"), "policy_method"),
+    # KC1 (D592): K6 reads only an own task of the last K3 of the task list, with no condition and no body
+    ("K6 on an event of the calendar", request("GET", ITEM), "origin_missing"),
+    ("K6 on the task list", request("GET", TASKS), "origin_missing"),
+    ("K6 on a task not listed", request("GET", TASKS + OTHER), "origin_missing"),
+    ("K6 on a foreign name of the task list", request("GET", TASKS + "own-of-the-user.ics"), "policy_path"),
+    ("K6 with If-Match", request("GET", TASK, **{"If-Match": '"t1"'}), "header_inadmissible"),
+    ("K6 with Depth", request("GET", TASK, depth="0"), "header_inadmissible"),
+    ("K6 with a body", request("GET", TASK, body=b"x"), "body_invalid"),
+    ("K6 with a query", request("GET", TASK + "?a=1"), "parameter_unknown"),
     ("MKCALENDAR on the home", request("MKCALENDAR", "/upb-sync/", body=K2_TASKS_BODY), "origin_missing"),
 ]
 
@@ -324,6 +335,7 @@ def test_k1_redirects_at_most_five(client):
     ("PUT", ITEM, {"body": BODY, "headers": {"If-Match": '"e1"', "Content-Type": "text/calendar; charset=utf-8"}}),
     ("DELETE", ITEM, {"headers": {"If-Match": '"e1"'}}),
     ("PROPFIND", CAL, {"depth": "1", "body": rules.K3_BODY}),
+    ("GET", TASK, {}),
 ])
 def test_k3_to_k5_never_follow(client, method, path, kw):
     make, _ = client

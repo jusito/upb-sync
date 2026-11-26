@@ -11,8 +11,8 @@ diese Datei; was keine Regel erlaubt, geht nicht raus.
 
 **Nachtrag 2026-11-04 (Kalender-Sync, D96–D108; Vertragsänderung, reviewpflichtig):** Diese Datei hat zwei
 disjunkte Regelsätze. Der Sync prüft nur gegen §2.1–§2.6, der Kalenderdienst `calendar-sync` nur gegen §2.7
-(K1–K5). Jeder Prozess baut seinen Regelsatz beim Start; es gibt keinen gemeinsamen Client. Der Kalenderdienst
-kann damit keine Quelle erreichen, und der Sync erreicht den DAV-Host nicht. Wo §1 für K1–K5 abweicht, steht es
+(K1–K6). Jeder Prozess baut seinen Regelsatz beim Start; es gibt keinen gemeinsamen Client. Der Kalenderdienst
+kann damit keine Quelle erreichen, und der Sync erreicht den DAV-Host nicht. Wo §1 für K1–K6 abweicht, steht es
 bei der Regel.
 
 **Nachtrag 2026-11-08 (optionales Uni-VPN, D430–D440, spec §6.2; Vertragsänderung, reviewpflichtig):** Mit der
@@ -30,9 +30,9 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
 
 1. Nur `https`, Port 443, Host exakt wie in §2, keine IP-Adressen, keine
    Zugangsdaten in der URL. Kein Fallback auf `*.upb.de`. Ein Platzhalter
-   `*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>`. Für K1–K5 sind Host und Port die aus
+   `*.<domain>` passt nur auf ganze DNS-Labels vor `.<domain>`. Für K1–K6 sind Host und Port die aus
    `DAV_SERVER` (§2.7); auch dort nur `https`, keine IP-Adresse, keine Zugangsdaten in der URL.
-2. Nur GET und POST; für K1–K5 nur PROPFIND, MKCALENDAR, PUT und DELETE (§2.7).
+2. Nur GET und POST; für K1–K6 nur PROPFIND, MKCALENDAR, GET (nur K6), PUT und DELETE (§2.7).
 3. Pfad exakt nach Normalisierung; kein `..`, kein `//`. Prozentkodierung
    nur im Dateinamensteil von `pluginfile.php` und `getMedium`.
 4. **Parameter:** Jeder Name ist für seine Regel ausdrücklich erlaubt, kommt
@@ -56,7 +56,7 @@ Geräten verdrängt, ist offen (D437, O29; Live-Check L-VPN4).
    kommagetrennt in Reihenfolge.
 8. **Cookies** gehen nur an den Host, der sie gesetzt hat. An Y-Hosts gehen
    keine Cookies und kein `Authorization`-Header. An den DAV-Host gehen keine Cookies; `Set-Cookie` wird
-   verworfen. `Authorization: Basic` geht nur in K1–K5 und nur an den Ursprung aus `DAV_SERVER`.
+   verworfen. `Authorization: Basic` geht nur in K1–K6 und nur an den Ursprung aus `DAV_SERVER`.
    **Header (Nachtrag 2026-11-10, D520):** An andere als Y- und DAV-Hosts gehen nur `Host`, `Accept`,
    `Accept-Encoding`, `Connection`, `User-Agent`, `Content-Length`, `Content-Type`, `Cookie` und, wo die Regel es
    erlaubt, `Range`. An die PAUL-Hosts (§2.3, §2.4) zusätzlich `Accept-Language` und `Referer`, `Referer` nur genau
@@ -238,12 +238,13 @@ einen anderen Ursprung wird nie angefragt.
 | K3 | PROPFIND, `Depth: 1` | nur `<kal>` | fester Body: `getetag`, `resourcetype`, `getcontenttype` |
 | K4 | PUT | `<kal><32 kleine hex>.ics` | `Content-Type: text/calendar; charset=utf-8`; genau eine Bedingung: `If-None-Match: *` oder `If-Match` mit dem ETag dieser Ressource aus dem letzten K3; Body ≤ 64 KiB, ein `VCALENDAR` ohne `METHOD` |
 | K5 | DELETE | direktes Kind von `<kal>` aus dem letzten K3, nie `<kal>` selbst, keine Collection | `If-Match` mit dem ETag aus diesem K3 |
+| K6 | GET | `<auf><32 kleine hex>.ics` aus dem letzten K3 von `<auf>` (nur Aufgabenliste, D592), keine Collection, mit ETag | keine Bedingung, kein `Content-Type`, kein `Depth`, kein Body; ohne Umleitung; Antwort höchstens 64 KiB. Liest nur die Fassung einer eigenen Aufgabe vor dem Überschreiben (Häkchen des Nutzers, [keep-checkmarks](plans/keep-checkmarks.md)) |
 
 - Header nur `Host`, `Authorization` (Basic), `Depth` (K1, K3), `Content-Type`, `Content-Length`, `If-Match`,
   `If-None-Match`, `Accept`, `Accept-Encoding: identity`, `User-Agent`. Kein Cookie, keine Query.
 - Pfad nach Normalisierung ohne `..` und `//`; Prozentkodierung nur, wie sie der Server im `href` geliefert hat.
 - Antworten: 207 höchstens 8 MiB, sonst 64 KiB; Antworten mit `<!DOCTYPE` oder `<!ENTITY` werden nicht geparst.
-- **Nebenwirkungen:** K2, K4 und K5 schreiben, aber nur in den Kalender `<kal>` auf dem Server des Nutzers. Das
+- **Nebenwirkungen:** K6 liest nur, ohne Wirkung auf dem Server. K2, K4 und K5 schreiben, aber nur in den Kalender `<kal>` auf dem Server des Nutzers. Das
   ist erlaubt (D98). Garantie 1 „nur lesen“ für die Quellen bleibt unberührt. Der Dienst setzt keine
   Eigenschaften (`PROPPATCH`) und fasst andere Collections nicht an.
 - **Aufgabenliste (Nachtrag 2026-11-07, D313 entschieden, D324 provisorisch; gilt ab der Umsetzung des Plans

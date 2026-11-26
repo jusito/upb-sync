@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
+from upb_sync_core.events import ics as rfc5545
 from upb_sync_core.events.model import Date, Event, EventType, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN, sort_key
 from upb_sync_core.output import links
@@ -263,6 +264,36 @@ def item(task: Task, names: Names, register: SecretRegister, now: datetime, *,
     if register.contains(payload):
         raise ical.SecretInBody
     return ical.Item(task_name(task.key, task.cmid) + ".ics", task.key, payload, ical.content_sha256(compared))
+
+
+OPEN = b"\r\nSTATUS:NEEDS-ACTION\r\n"  # in the body of a task that nobody has completed
+_STAMP = re.compile(r"[0-9]{8}T[0-9]{6}Z")
+_ALARM = re.compile(rb"BEGIN:VALARM\r\n.*?END:VALARM\r\n", re.DOTALL)
+
+
+def checkmark(server: bytes, now: datetime) -> str | None:
+    """The user's checkmark in the server's version of a task (D592): the COMPLETED time `YYYYMMDDTHHMMSSZ` of the
+    version, `now` when it has none (or none we could read); None when the version is not completed. ValueError when
+    the reply is no VCALENDAR with exactly one VTODO as RFC 5545 reads it (empty, HTML, broken, wrongly nested, a
+    property twice): it says nothing about the checkmark (KC-R1)."""
+    todos = [c for c in rfc5545.read(server).components if c.name == "VTODO"]  # IcsInvalid is a ValueError
+    if len(todos) != 1:
+        raise ValueError("not exactly one VTODO")
+    status, completed = todos[0].one("STATUS", required=False), todos[0].one("COMPLETED", required=False)
+    if status is None or status.val.upper() != "COMPLETED":
+        return None
+    if completed is not None and _STAMP.fullmatch(completed.val):
+        return completed.val
+    return f"{now.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+
+
+def with_checkmark(body: bytes, completed: str) -> bytes:
+    """Our body of an open task, completed at `completed` the way the rule of D314 writes it: STATUS, COMPLETED and
+    PERCENT-COMPLETE, and no reminder (`alarms`: only an open task has one). Other bodies stay as they are."""
+    if OPEN not in body:
+        return body
+    return _ALARM.sub(b"", body).replace(
+        OPEN, f"\r\nSTATUS:COMPLETED\r\nCOMPLETED:{completed}\r\nPERCENT-COMPLETE:100\r\n".encode(), 1)
 
 
 def released(tombstones: dict, stores: dict, derivable: set) -> set[str]:
