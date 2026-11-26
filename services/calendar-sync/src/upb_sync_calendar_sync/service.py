@@ -148,6 +148,9 @@ class Calendar:
         desired, unrepresentable = {}, set()
         for key in sorted(snap.inventories):
             for event in snap.inventories[key]:
+                if self._hidden(key, event):  # a switch of plan env-options: no resource, and it goes (not D8)
+                    unrepresentable |= ical.event_names(key, event.id)
+                    continue
                 marked = (key, event.id) in snap.marked
                 try:
                     found = ical.items(key, event, snap.names, self.register, now, marked=marked)
@@ -162,6 +165,17 @@ class Calendar:
                     metrics["items_marked"] += marked
                 unrepresentable |= ical.event_names(key, event.id) - {item.name for item in found}
         return desired, unrepresentable
+
+    def _hidden(self, key: str, event) -> bool:
+        """The events of a class that a CALENDAR_* switch turns off (plan env-options §B)."""
+        return not self.options.sessions and ical.is_session(key, event)
+
+    def _items_released(self, remembered: dict, desired: dict) -> set[str]:
+        """Plan env-options §B: with the sessions off, every remembered session resource that is no target goes, also
+        one whose event left the store without a tombstone."""
+        if self.options.sessions:
+            return set()
+        return {n for n, entry in remembered.items() if ical.is_timetable_key(entry["key"]) and n not in desired}
 
     def _tasks_desired(self, found: dict, snap: Snapshot, now: datetime, metrics: dict) -> dict:
         desired = {}
@@ -208,8 +222,9 @@ class Calendar:
             snap.tombstones, stores, ical.event_names)
         result = Result(reconcile.COMPLETE, metrics=metrics)
         touched_412: set = set()
-        ended = self._part("items", calendar, children, desired, st["items"], released | unrepresentable, snap,
-                           result, touched_412)
+        ended = self._part("items", calendar, children, desired, st["items"],
+                           released | unrepresentable | self._items_released(st["items"], desired), snap, result,
+                           touched_412)
         if ended is None and self._stopping():
             result.status = reconcile.INCOMPLETE
         elif ended is None:  # then the task list, strictly after the calendar (§6.6)

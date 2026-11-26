@@ -35,6 +35,7 @@ services:
       DAV_SERVER: "${DAV_SERVER:-}"
       DAV_USER: "${DAV_USER:-}"
       DAV_PASSWORD: "${DAV_PASSWORD:-}"
+      CALENDAR_SESSIONS: "${CALENDAR_SESSIONS:-on}"
       CALENDAR_REVIEW_TASKS: "${CALENDAR_REVIEW_TASKS:-on}"
     volumes:
       - type: volume

@@ -225,9 +225,9 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw',
-          'CALENDAR_REVIEW_TASKS':'on'}
+          'CALENDAR_SESSIONS':'on','CALENDAR_REVIEW_TASKS':'on'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_REVIEW_TASKS','SYNCTHING_DEVICES',
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_SESSIONS','CALENDAR_REVIEW_TASKS','SYNCTHING_DEVICES',
          'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
 
 
@@ -308,7 +308,7 @@ def test_calendar_service_cs15():
     assert service['cap_drop']==['ALL'] and 'cap_add' not in service and service['security_opt']==['no-new-privileges:true']
     assert service['user']==sync['user'] and 'network_mode' not in service  # default network; the policy is the limit
     assert service['environment']=={'DAV_SERVER':'${DAV_SERVER:-}','DAV_USER':'${DAV_USER:-}',
-                                    'DAV_PASSWORD':'${DAV_PASSWORD:-}',
+                                    'DAV_PASSWORD':'${DAV_PASSWORD:-}','CALENDAR_SESSIONS':'${CALENDAR_SESSIONS:-on}',
                                     'CALENDAR_REVIEW_TASKS':'${CALENDAR_REVIEW_TASKS:-on}'}
     assert not {'secrets','configs','env_file','ports','tmpfs'}&service.keys()
     assert [(m['type'],m['source'],m['target']) for m in service['volumes']]==[
@@ -324,7 +324,8 @@ def test_calendar_switches_only_for_the_calendar_and_validate_env_eo():
     for name,service in _project()['services'].items():
         env=service.get('environment') or {}
         if name in ('calendar-sync','validate-env'):
-            assert env['CALENDAR_REVIEW_TASKS']=='${CALENDAR_REVIEW_TASKS:-on}', name
+            for switch in ('CALENDAR_SESSIONS','CALENDAR_REVIEW_TASKS'):
+                assert env[switch]=='${%s:-on}'%switch, (name,switch)
         else:
             assert not any(v.startswith('CALENDAR_') for v in env), name
 

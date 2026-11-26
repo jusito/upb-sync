@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from upb_sync_core.events.model import Date, Event, EventType, Source, TimePoint, Unknown
+from upb_sync_core.events.model import Date, Event, EventType, Source, Subsource, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN
 from upb_sync_core.output import links
 from upb_sync_core.secret.register import SecretRegister
@@ -49,6 +49,7 @@ PHASES = frozenset({EventType.REGISTRATION, EventType.DEREGISTRATION})
 MARKERS = {"begin": "Vorlesungsbeginn", "end": "Vorlesungsende"}  # D341: fixed titles of the two markers
 CANCELED = "CANCELED"  # the first description line of a marked resource, spelled as the user wrote it (D312, F-CC3)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
+_TIMETABLE_KEY = re.compile(r"timetable-.+")
 _STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
 
 
@@ -58,6 +59,16 @@ class Item:
     key: str
     body: bytes
     sha256: str
+
+
+def is_timetable_key(key: str) -> bool:
+    return _TIMETABLE_KEY.fullmatch(key) is not None
+
+
+def is_session(key: str, event: Event) -> bool:
+    """A session of the PAUL timetable (plan env-options §B; the export and the month view write the same events)."""
+    return is_timetable_key(key) and event.source == Source.PAUL and Subsource.PAUL_ICS in event.subsources \
+        and event.type == EventType.COURSE_EVENT
 
 
 def item_name(key: str, event_id: str) -> str:

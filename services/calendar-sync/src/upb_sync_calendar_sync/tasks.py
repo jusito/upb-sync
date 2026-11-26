@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
-from upb_sync_core.events.model import Date, Event, EventType, Source, Subsource, TimePoint, Unknown
+from upb_sync_core.events.model import Date, Event, EventType, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN, sort_key
 from upb_sync_core.output import links
 from upb_sync_core.secret.register import SecretRegister
@@ -24,7 +24,6 @@ from upb_sync_calendar_sync.ical import Names
 DOMAIN = "upb-sync-tasks-v1"  # another hash domain than the events (§6.2)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
 _GENERAL_KEY = re.compile(r"general-.+")
-_TIMETABLE_KEY = re.compile(r"timetable-.+")
 REVIEW = "review"  # the module of a review task
 BLANK = {"caveats": frozenset(), "location": None, "url": None}  # what a review task takes from no session
 CANCELED_LOCATION = "Termin entfällt"  # how the PAUL export marks a cancelled session (plan paul-timetable-fallback)
@@ -94,14 +93,14 @@ def derive(inventories: dict, names: Names, finished: dict, marked: frozenset) -
             if event.type == EventType.REGISTRATION and not isinstance(event.time, Unknown):
                 found[(key, event.id)] = _phase(key, event, (key, event.id) in marked)
     for key in sorted(inventories):
-        if _TIMETABLE_KEY.fullmatch(key) is not None:
+        if ical.is_timetable_key(key):
             found.update(_reviews(key, inventories[key]))
     return found
 
 
 def is_review_key(key: str) -> bool:
     """Only review tasks have a timetable store as their key."""
-    return _TIMETABLE_KEY.fullmatch(key) is not None
+    return ical.is_timetable_key(key)
 
 
 def _reviews(key: str, events) -> dict[tuple[str, str], Task]:
@@ -110,9 +109,7 @@ def _reviews(key: str, events) -> dict[tuple[str, str], Task]:
     location, URL or caveat, so that nothing but course and week reaches the body."""
     weeks = {}
     for event in events:
-        if event.source != Source.PAUL or Subsource.PAUL_ICS not in event.subsources \
-                or event.type != EventType.COURSE_EVENT or isinstance(event.time, Unknown) \
-                or event.location == CANCELED_LOCATION:
+        if not ical.is_session(key, event) or isinstance(event.time, Unknown) or event.location == CANCELED_LOCATION:
             continue
         when = event.time
         day = when.start if isinstance(when, Date) else when.start.astimezone(BERLIN).date()

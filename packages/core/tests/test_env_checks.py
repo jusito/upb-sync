@@ -12,14 +12,14 @@ from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failu
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
              'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
-             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'CALENDAR_REVIEW_TASKS', 'SYNCTHING_DEVICES',
-             'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD']
+             'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'CALENDAR_SESSIONS', 'CALENDAR_REVIEW_TASKS',
+             'SYNCTHING_DEVICES', 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '',
          'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
          'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav',
-         'CALENDAR_REVIEW_TASKS': 'on', 'SYNCTHING_DEVICES': '', 'VPN_CERTIFICATE': '', 'VPN_CERTIFICATE_PASSWORD': ''}
+         'CALENDAR_SESSIONS': 'on', 'CALENDAR_REVIEW_TASKS': 'on', 'SYNCTHING_DEVICES': '', 'VPN_CERTIFICATE': '', 'VPN_CERTIFICATE_PASSWORD': ''}
 
 
 def test_one_named_check_per_variable():
@@ -49,7 +49,7 @@ def test_single_variable_rules(name, good, bad):
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE',
                  'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES',
-                 'CALENDAR_REVIEW_TASKS', 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'):
+                 'CALENDAR_SESSIONS', 'CALENDAR_REVIEW_TASKS', 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'):
         assert CHECKS[name]({}) is None, name
     assert CHECKS['IMT_USER']({}) and CHECKS['IMT_PASS']({})
 
@@ -149,7 +149,8 @@ def test_rule_texts_are_fixed_and_english():
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x',
                'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
                'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
-               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'CALENDAR_REVIEW_TASKS': 'x', 'SYNCTHING_DEVICES': 'x',
+               'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'CALENDAR_SESSIONS': 'x', 'CALENDAR_REVIEW_TASKS': 'x',
+               'SYNCTHING_DEVICES': 'x',
                'VPN_CERTIFICATE': 'x', 'VPN_CERTIFICATE_PASSWORD': 'x'}
     for name, rule in failures(env_bad, VARIABLES):
         rules.add(rule)
@@ -298,24 +299,29 @@ def test_sync_faculties_default_is_non_kw_ct14():
 
 # env-options (plan env-options §3, D586): the switches of the calendar service, on by default; empty is the default.
 
+SWITCHES = {'CALENDAR_SESSIONS': 'sessions', 'CALENDAR_REVIEW_TASKS': 'review_tasks'}
+
+
+@pytest.mark.parametrize('name', SWITCHES)
 @pytest.mark.parametrize('value, expected', [('', True), ('on', True), ('off', False)])
-def test_calendar_review_tasks_valid_eo1(value, expected):
-    assert CHECKS['CALENDAR_REVIEW_TASKS']({**VALID, 'CALENDAR_REVIEW_TASKS': value}) is None
-    assert env_checks.calendar_options({'CALENDAR_REVIEW_TASKS': value}).review_tasks is expected
+def test_calendar_switch_valid_eo1(name, value, expected):
+    assert CHECKS[name]({**VALID, name: value}) is None
+    assert getattr(env_checks.calendar_options({name: value}), SWITCHES[name]) is expected
 
 
+@pytest.mark.parametrize('name', SWITCHES)
 @pytest.mark.parametrize('value', ['ON', 'Off', 'yes', '1', 'true', 'on ', ' off', 'on\n', 'auto'])
-def test_calendar_review_tasks_invalid_without_the_value_eo1(value):
-    assert CHECKS['CALENDAR_REVIEW_TASKS']({**VALID, 'CALENDAR_REVIEW_TASKS': value}) == 'must be on or off'
+def test_calendar_switch_invalid_without_the_value_eo1(name, value):
+    assert CHECKS[name]({**VALID, name: value}) == 'must be on or off'
     with pytest.raises(ValueError) as error:
-        env_checks.calendar_options({'CALENDAR_REVIEW_TASKS': value})
+        env_checks.calendar_options({name: value})
     assert error.value.args == ()
 
 
 def test_calendar_options_default_eo1():
-    assert env_checks.DEFAULTS['CALENDAR_REVIEW_TASKS'] == 'on'
-    assert env_checks.calendar_options({}) == env_checks.CalendarOptions(review_tasks=True)
-    assert CHECKS['CALENDAR_REVIEW_TASKS']({}) is None
+    for name in SWITCHES:
+        assert env_checks.DEFAULTS[name] == 'on' and CHECKS[name]({}) is None
+    assert env_checks.calendar_options({}) == env_checks.CalendarOptions(sessions=True, review_tasks=True)
 
 
 # DS1 (plan device-sync §5.1; D394): SYNCTHING_DEVICES, empty or up to 20 different Syncthing device IDs.

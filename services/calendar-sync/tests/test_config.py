@@ -62,18 +62,23 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     assert asked == list(env_checks.DAV)
 
 
+SWITCHES = {"CALENDAR_SESSIONS": "sessions", "CALENDAR_REVIEW_TASKS": "review_tasks"}
+
+
+@pytest.mark.parametrize("name", SWITCHES)
 @pytest.mark.parametrize("value, expected", [(None, True), ("", True), ("on", True), ("off", False)])
-def test_review_tasks_switch_eo(value, expected):
-    """Plan env-options §A, §G: CALENDAR_REVIEW_TASKS on by default, empty counts as the default."""
-    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_REVIEW_TASKS": value}
-    assert config.load(environ, SecretRegister()).options.review_tasks is expected
+def test_switch_eo(name, value, expected):
+    """Plan env-options §G: every CALENDAR_* switch is on by default, empty counts as the default."""
+    environ = dict(VALID) if value is None else {**VALID, name: value}
+    assert getattr(config.load(environ, SecretRegister()).options, SWITCHES[name]) is expected
 
 
-@pytest.mark.parametrize("value", ["ON", "yes", "1", "on "])
-def test_invalid_switch_names_only_the_variable_eo(value):
+@pytest.mark.parametrize("name", SWITCHES)
+@pytest.mark.parametrize("value", ["Off", "yes", "1", "on "])
+def test_invalid_switch_names_only_the_variable_eo(name, value):
     with pytest.raises(config.ConfigInvalid) as invalid:
-        config.load({**VALID, "CALENDAR_REVIEW_TASKS": value}, SecretRegister())
-    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_REVIEW_TASKS")
+        config.load({**VALID, name: value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", name)
     assert value not in str(invalid.value) + repr(invalid.value.args)
 
 
