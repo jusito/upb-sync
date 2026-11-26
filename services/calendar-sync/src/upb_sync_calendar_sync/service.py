@@ -332,7 +332,11 @@ class Calendar:
                         if fetched is not None:
                             self._rejected(metrics, prefix)
                         continue  # what we could not read, we do not overwrite
-                    completed = tasks.checkmark(fetched.body, now) if fetched.status == 200 else None
+                    try:
+                        completed = tasks.checkmark(fetched.body, now) if fetched.status == 200 else None
+                    except ValueError:  # no task in the reply: it says nothing about the checkmark (KC-R1)
+                        self._rejected(metrics, prefix)
+                        continue
                 body = tasks.with_checkmark(put.body, completed) if completed else put.body
                 written = self._write(lambda: dav.put(self.client, path + put.name, body, put.if_match),
                                       metrics, prefix)

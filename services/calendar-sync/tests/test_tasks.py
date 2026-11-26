@@ -523,18 +523,31 @@ OPEN = b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:x\r\nSTATUS:NEEDS-ACTION\r\nBEGIN
        b"TRIGGER;VALUE=DATE-TIME:20261119T090000Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
 
 
+def calendar_of(*lines):
+    return b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\n" + b"".join(l + b"\r\n" for l in lines) + b"END:VTODO\r\nEND:VCALENDAR\r\n"
+
+
 @pytest.mark.parametrize("server, expected", [
-    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:20261110T120000Z\r\nEND:VTODO\r\n", "20261110T120000Z"),
-    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:2026-11-10\r\nEND:VTODO\r\n", "20261105T093000Z"),
-    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n", "20261105T093000Z"),  # no time: now
-    (b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:2026111\r\n 0T120000Z\r\nEND:VTODO\r\n", "20261110T120000Z"),
-    (b"BEGIN:VTODO\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\n", None),
-    (b"BEGIN:VTODO\r\nSTATUS:CANCELLED\r\nEND:VTODO\r\n", None),
-    (b"BEGIN:VTODO\r\nDESCRIPTION:STATUS:COMPLETED\r\nEND:VTODO\r\n", None),
-    (b"", None),
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:20261110T120000Z"), "20261110T120000Z"),
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:2026-11-10"), "20261105T093000Z"),
+    (calendar_of(b"STATUS:COMPLETED"), "20261105T093000Z"),  # no time: now
+    (calendar_of(b"STATUS:COMPLETED", b"COMPLETED:2026111", b" 0T120000Z"), "20261110T120000Z"),
+    (calendar_of(b"STATUS:NEEDS-ACTION"), None),
+    (calendar_of(b"STATUS:CANCELLED"), None),
+    (calendar_of(b"DESCRIPTION:STATUS:COMPLETED"), None),
 ])
 def test_checkmark_stamp_of_the_server_version_kc1(server, expected):
     assert tasks.checkmark(server, NOW) == expected
+
+
+@pytest.mark.parametrize("server", [
+    b"", b"<html><body>Login</body></html>", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+    b"BEGIN:VTODO\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n", b"\xff\xfe\x00",
+])
+def test_checkmark_of_something_that_is_no_task_is_an_error_kc_r1(server):
+    """KC-R1: a reply that is no calendar with a VTODO says nothing about the checkmark: never read as open."""
+    with pytest.raises(ValueError):
+        tasks.checkmark(server, NOW)
 
 
 def test_with_checkmark_completes_an_open_body_and_drops_the_reminders_kc1():

@@ -891,6 +891,46 @@ def test_reading_fails_kc1(tasks_world, status, written):
     assert result.metrics["tasks_failed"] == (0 if written else 1)
 
 
+@pytest.mark.parametrize("broken", [b"", b"<html><body>Login</body></html>", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"])
+def test_unreadable_server_version_is_never_overwritten_kc_r1(tasks_world, broken):
+    """KC-R1: HTTP 200 with a body that is no task: no PUT for this task, counted as failed."""
+    w = tasks_world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    w.mock.user_edit(task())
+    w.mock.items[path] = (w.mock.items[path][0], broken)
+    change_due(w)
+    start = len(w.mock.requests)
+    result = calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task())] and w.mock.items[path][1] == broken
+    assert result.metrics["tasks_failed"] == 1
+
+
+def test_removed_checkmark_does_not_come_back_after_a_put_without_an_etag_kc_r2(tasks_world):
+    """KC-R2: our PUT gave no strong ETag; the user takes the tick back; the next change reads and writes it open."""
+    w = tasks_world
+    w.mock.put_etag = "none"
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.mock.user_edit(task())
+    change_due(w)
+    calendar.round(w.snapshot())  # read, written completed, no ETag remembered
+    path = "/upb-sync/upb-sync-tasks/" + task()
+    assert b"STATUS:COMPLETED" in w.mock.items[path][1]
+    w.mock.items[path] = ('"unticked"', w.mock.items[path][1].replace(b"STATUS:COMPLETED", b"STATUS:NEEDS-ACTION"))
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())  # unchanged round: nothing is taken over, nothing is sent
+    assert reads_and_writes(w, start) == []
+    events = w.inventories["course-72243"]
+    events[2]["title"] = "Fällig neu"
+    w.set_inventory("course-72243", events)
+    start = len(w.mock.requests)
+    calendar.round(w.snapshot())
+    assert reads_and_writes(w, start) == [("GET", task()), ("PUT", task())]
+    assert b"STATUS:NEEDS-ACTION" in w.mock.items[path][1] and b"STATUS:COMPLETED" not in w.mock.items[path][1]
+
+
 # CC13 (plan calendar-confirmation §7; D149, D321): reconcile_end lines from a positive list, after a change only
 
 def test_metrics_after_a_change_only_from_the_positive_list_cc13(tasks_world):

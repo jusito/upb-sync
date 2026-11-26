@@ -272,8 +272,11 @@ _ALARM = re.compile(rb"BEGIN:VALARM\r\n.*?END:VALARM\r\n", re.DOTALL)
 
 def checkmark(server: bytes, now: datetime) -> str | None:
     """The user's checkmark in the server's version of a task (D592): the COMPLETED time `YYYYMMDDTHHMMSSZ` of the
-    version, `now` when it has none (or none we could read); None when the version is not completed."""
+    version, `now` when it has none (or none we could read); None when the version is not completed. ValueError when
+    the reply is no calendar with a VTODO (empty, HTML, broken): it says nothing about the checkmark (KC-R1)."""
     lines = server.replace(b"\r\n ", b"").replace(b"\r\n\t", b"").split(b"\r\n")
+    if not {b"BEGIN:VCALENDAR", b"BEGIN:VTODO", b"END:VTODO", b"END:VCALENDAR"} <= {line.upper() for line in lines}:
+        raise ValueError("not a calendar with a VTODO")
     if b"STATUS:COMPLETED" not in (line.upper() for line in lines):
         return None
     stamps = [line[10:] for line in lines if line.startswith(b"COMPLETED:") and _STAMP.fullmatch(line[10:])]

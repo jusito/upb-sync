@@ -99,7 +99,10 @@ def plan(desired: dict[str, Desired], listing: dict[str, Listed], items: dict[st
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] == listed.etag:
             p.unchanged += 1
         elif remembered is not None and remembered["sha256"] == want.sha256 and remembered["etag"] is None:
-            p.adopt[name] = listed.etag
+            if remembered.get("completed"):
+                p.unchanged += 1  # not taken over: the server's version may be the user's (KC-R2), read at the next change
+            else:
+                p.adopt[name] = listed.etag
         elif keep_user_changes and remembered is not None and remembered["sha256"] == want.sha256:
             p.kept_by_user.append(name)  # only the user changed it (e.g. ticked it off): send nothing
         elif keep_user_changes and OPEN in want.body:  # an open task keeps the user's checkmark (D592)

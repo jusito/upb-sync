@@ -266,3 +266,15 @@ def test_stored_checkmark_is_applied_without_a_read_while_the_etag_is_ours_kc1()
     assert [(x.read_first, x.completed) for x in p.puts] == [(False, "20261110T120000Z")]
     p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
     assert [(x.read_first, x.completed) for x in p.puts] == [(True, None)]  # the user changed it: read again
+
+
+def test_unknown_server_version_is_not_taken_over_with_a_stored_checkmark_kc_r2():
+    """KC-R2: our PUT gave no strong ETag; the listing ETag may already be the user's (ticked off again)."""
+    items = {name(1): {"key": "k", "sha256": "s1", "etag": None, "completed": "20261110T120000Z"}}
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert p.puts == [] and p.adopt == {} and p.unchanged == 1  # nothing is taken over, nothing is sent
+    p = run_plan({name(1): Desired("k", OPEN, "s2")}, {name(1): Listed('"user"')}, items, keep_user_changes=True)
+    assert [(x.read_first, x.completed) for x in p.puts] == [(True, None)]  # the next change reads again
+    items = {name(1): {"key": "k", "sha256": "s1", "etag": None}}  # without a checkmark nothing changes
+    p = run_plan({name(1): Desired("k", OPEN, "s1")}, {name(1): Listed('"e"')}, items, keep_user_changes=True)
+    assert p.adopt == {name(1): '"e"'}
