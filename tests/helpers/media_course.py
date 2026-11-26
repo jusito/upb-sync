@@ -111,17 +111,18 @@ class MediaCourse:
     def file_requests(self, start=0):
         return [r.path for r in self.net.server.requests[start:] if r.path.startswith('/pluginfile.php/')]
 
-    def environment(self, root: Path | None = None):
+    def environment(self, root: Path | None = None, videos: bool = True):
         context = Context()
         client = PolicyClient(context, self.net.log, self.net.register, Transport(self.net.redirected))
         storage = self.u.storage if root is None else Storage(root, self.net.register, self.net.log)
-        return replace(self.u, context=context, client=client, storage=storage)
+        return replace(self.u, context=context, client=client, storage=storage, videos=videos)
 
-    def run(self, root: Path | None = None):
-        """One pilot run of the course, as `upb-sync --source panda --course 980013` runs it after the start."""
+    def run(self, root: Path | None = None, videos: bool = True):
+        """One pilot run of the course, as `upb-sync --source panda --course 980013` runs it after the start;
+        `videos`: SYNC_VIDEOS (plan env-options §F)."""
         from upb_sync.sources.panda.writing import recover_placement
         from upb_sync_core.storage import state as status
-        u = self.environment(root)
+        u = self.environment(root, videos)
         u.storage.remove_temp_leftovers()
         if (u.storage.root / 'state' / status.PLACEMENT_FILE).exists():
             recover_placement(u.storage, status.load(u.storage))

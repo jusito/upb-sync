@@ -224,10 +224,10 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 # Plan calendar-sync §3a, §3b (CS18; D112, D114, D116): credentials as per-service environment, validate-env first.
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
-          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw',
+          'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw','SYNC_VIDEOS':'on',
           'CALENDAR_SESSIONS':'on','CALENDAR_DEADLINES':'both','CALENDAR_TASKS':'on','CALENDAR_REVIEW_TASKS':'on',
           'CALENDAR_REMINDER_DAYS':'1'}
-CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
+CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','SYNC_VIDEOS','VIDEO_PRESET',
          'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_SESSIONS','CALENDAR_DEADLINES','CALENDAR_TASKS','CALENDAR_REVIEW_TASKS','CALENDAR_REMINDER_DAYS',
          'SYNCTHING_DEVICES',
          'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
@@ -417,6 +417,17 @@ def test_schedule_only_for_sync_and_validate_env_sch4():
             assert env['SYNC_SCHEDULE']=='${SYNC_SCHEDULE:-0 3 * * *}', name
         else:
             assert 'SYNC_SCHEDULE' not in env, name
+
+
+def test_videos_only_for_sync_and_validate_env_eo():
+    """Plan env-options §F (D590): SYNC_VIDEOS with the same expression for sync and validate-env only; the encoding
+    service stays as it is."""
+    for name,service in _project()['services'].items():
+        env=service.get('environment') or {}
+        if name in ('sync','validate-env'):
+            assert env['SYNC_VIDEOS']=='${SYNC_VIDEOS:-on}', name
+        else:
+            assert 'SYNC_VIDEOS' not in env, name
 
 
 def test_sync_runs_as_a_long_lived_scheduler_sch13():

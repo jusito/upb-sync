@@ -558,12 +558,12 @@ def test_partial_runs_delete_nothing_and_a_full_run_deletes_del1(world, monkeypa
 
 # Full runs of the real PANDA source against the test server, then the deletion phase (DEL5, DEL9)
 
-def _full_run(course, root=None):
+def _full_run(course, root=None, videos=True):
     """`upb-sync` without selection for PANDA: every course, then the deletion phase as the CLI calls it."""
     from upb_sync.sources.panda import PandaSource
     from helpers.media_course import NOW as PANDA_NOW
 
-    u = course.environment(root)
+    u = course.environment(root, videos)
     source = PandaSource(now=PANDA_NOW)
     areas = source.sync(u)
     return deletion.run(u.storage, u.log, areas, Readings.of([source]), "full"), u
@@ -615,6 +615,33 @@ def test_vanished_resource_goes_in_a_full_run_of_the_real_source_del5(media_cour
     assert "9900301" not in state.manifest["activities"] and not (folder / "x.pdf").exists()
     assert note.read_text() == "meins" and not (folder / "instructions.md").exists()
     assert not any(f.local_path.startswith(folder.relative_to(u.storage.root).as_posix()) for f in state.files)
+
+
+def test_loaded_videos_survive_full_runs_with_videos_off_eo_f(media_course, clips):
+    """Plan env-options §F (D590): SYNC_VIDEOS=off loads nothing, and no deletion phase treats what was loaded
+    before as vanished: the file and its state entry stay through every full run, with not one request for it."""
+    from helpers.encoding_service import encode_jobs
+    from helpers.media_course import source
+
+    course = media_course
+    course.serve(source("lecture.mp4"), clips["aac"].read_bytes(), content_type="video/mp4")
+    course.redirects[9900301] = source("lecture.mp4")
+    course.set([(9700301, "General", []), (9700302, "Teil", [(9900301, "Lecture", "resource"),
+                                                             (9900302, "Blatt", "page")])])
+    course.pages[9900302] = "<p>Seite</p>"
+    areas, u = _full_run(course)
+    assert [a for a in areas if a.status is not AreaStatus.COMPLETE and a.name != "panda:encoding"] == []
+    encode_jobs(u.storage)
+    video = u.storage.root / status.load(u.storage).manifest["activities"]["9900301"]["path"]
+    assert video.is_file()
+    before = (video.read_bytes(), video.stat().st_ino, status.load(u.storage).files)
+    start = len(course.net.server.requests)
+    for _ in range(3):  # a deletion phase that miscounts the video would defer (H3) or delete it within three runs
+        areas, u = _full_run(course, videos=False)
+        assert [a for a in areas if a.status is not AreaStatus.COMPLETE and a.name != "panda:encoding"] == []
+        assert (video.read_bytes(), video.stat().st_ino, status.load(u.storage).files) == before
+    assert course.file_requests(start) == []
+    assert "9900301" in status.load(u.storage).manifest["activities"]
 
 
 @pytest.mark.parametrize("text", [True, False], ids=["folder", "fold"])

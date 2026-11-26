@@ -31,6 +31,7 @@ services:
       SYNC_EXTRA_COURSES: "${SYNC_EXTRA_COURSES:-}"
       SYNC_FACULTIES: "${SYNC_FACULTIES:-non-kw}"
       SYNC_SCHEDULE: "${SYNC_SCHEDULE:-0 3 * * *}"
+      SYNC_VIDEOS: "${SYNC_VIDEOS:-on}"
       VIDEO_PRESET: "${VIDEO_PRESET:-veryslow}"
       VIDEO_THREADS: "${VIDEO_THREADS:-auto}"
       SYNC_UID: "${SYNC_UID:-1000}"

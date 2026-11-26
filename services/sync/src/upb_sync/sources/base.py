@@ -24,6 +24,8 @@ class Environment:
     credentials: Credentials | None = None
     # SYNC_FACULTIES (plan calendar-tweaks §5.1): the faculties whose deadline rules PAUL and Uni-Web write
     faculties: frozenset[str] = field(default_factory=lambda: env_checks.faculties({}))
+    # SYNC_VIDEOS (plan env-options §F): off loads no video; what was loaded before stays and counts as seen
+    videos: bool = True
 
 
 class Source(Protocol):

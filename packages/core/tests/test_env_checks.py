@@ -11,12 +11,12 @@ from upb_sync_core import env_checks
 from upb_sync_core.env_checks import CHECKS, DavServer, calendar_disabled, failures, parse_dav_server
 
 VARIABLES = ['IMT_USER', 'IMT_PASS', 'SYNC_SOURCE', 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES',
-             'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
+             'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNC_VIDEOS', 'VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID',
              'DAV_SERVER', 'DAV_USER', 'DAV_PASSWORD', 'CALENDAR_SESSIONS', 'CALENDAR_DEADLINES', 'CALENDAR_TASKS',
              'CALENDAR_REVIEW_TASKS', 'CALENDAR_REMINDER_DAYS', 'SYNCTHING_DEVICES', 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD']
 VALID = {'IMT_USER': 'synthetic-user', 'IMT_PASS': 'synthetic-pass', 'SYNC_SOURCE': '',
          'SYNC_SEMESTERS': '1', 'SYNC_EXTRA_COURSES': '', 'SYNC_FACULTIES': 'non-kw', 'SYNC_SCHEDULE': '0 3 * * *',
-         'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
+         'SYNC_VIDEOS': 'on', 'VIDEO_PRESET': 'veryslow', 'VIDEO_THREADS': 'auto',
          'SYNC_UID': '1000', 'SYNC_GID': '1000',
          'DAV_SERVER': 'https://dav.example.org/', 'DAV_USER': 'upb-sync', 'DAV_PASSWORD': 'synthetic-dav',
          'CALENDAR_SESSIONS': 'on', 'CALENDAR_DEADLINES': 'both', 'CALENDAR_TASKS': 'on',
@@ -49,7 +49,7 @@ def test_single_variable_rules(name, good, bad):
 
 def test_defaults_of_the_compose_expressions_apply_when_missing():
     for name in ('VIDEO_PRESET', 'VIDEO_THREADS', 'SYNC_UID', 'SYNC_GID', 'SYNC_SOURCE',
-                 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNCTHING_DEVICES',
+                 'SYNC_SEMESTERS', 'SYNC_EXTRA_COURSES', 'SYNC_FACULTIES', 'SYNC_SCHEDULE', 'SYNC_VIDEOS', 'SYNCTHING_DEVICES',
                  'CALENDAR_SESSIONS', 'CALENDAR_DEADLINES', 'CALENDAR_TASKS', 'CALENDAR_REVIEW_TASKS',
                  'CALENDAR_REMINDER_DAYS', 'VPN_CERTIFICATE', 'VPN_CERTIFICATE_PASSWORD'):
         assert CHECKS[name]({}) is None, name
@@ -150,7 +150,7 @@ def test_rule_texts_are_fixed_and_english():
     rules = set()
     env_bad = {'IMT_USER': '', 'IMT_PASS': 'x', 'SYNC_SOURCE': 'x',
                'SYNC_SEMESTERS': 'x', 'SYNC_EXTRA_COURSES': 'x', 'SYNC_FACULTIES': 'x', 'SYNC_SCHEDULE': 'x',
-               'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
+               'SYNC_VIDEOS': 'x', 'VIDEO_PRESET': 'x', 'VIDEO_THREADS': 'x', 'SYNC_UID': 'x', 'SYNC_GID': 'x',
                'DAV_SERVER': 'x', 'DAV_USER': ' ', 'DAV_PASSWORD': 'x', 'CALENDAR_SESSIONS': 'x', 'CALENDAR_DEADLINES': 'x', 'CALENDAR_TASKS': 'x', 'CALENDAR_REVIEW_TASKS': 'x', 'CALENDAR_REMINDER_DAYS': 'x',
                'SYNCTHING_DEVICES': 'x',
                'VPN_CERTIFICATE': 'x', 'VPN_CERTIFICATE_PASSWORD': 'x'}
@@ -299,7 +299,27 @@ def test_sync_faculties_default_is_non_kw_ct14():
     assert env_checks.faculties({}) == frozenset({'non-kw'}) and CHECKS['SYNC_FACULTIES']({}) is None
 
 
-# env-options (plan env-options §3, D586): the switches of the calendar service, on by default; empty is the default.
+# env-options (plan env-options §F, D590): SYNC_VIDEOS, on by default; empty is the default.
+
+@pytest.mark.parametrize('value, expected', [('', True), ('on', True), ('off', False)])
+def test_sync_videos_valid_eo6(value, expected):
+    assert CHECKS['SYNC_VIDEOS']({**VALID, 'SYNC_VIDEOS': value}) is None
+    assert env_checks.videos({'SYNC_VIDEOS': value}) is expected
+
+
+@pytest.mark.parametrize('value', ['ON', 'Off', 'yes', '0', 'false', 'on ', 'off\n'])
+def test_sync_videos_invalid_without_the_value_eo6(value):
+    assert CHECKS['SYNC_VIDEOS']({**VALID, 'SYNC_VIDEOS': value}) == 'must be on or off'
+    with pytest.raises(ValueError) as error:
+        env_checks.videos({'SYNC_VIDEOS': value})
+    assert error.value.args == ()
+
+
+def test_sync_videos_default_is_on_eo6():
+    assert env_checks.DEFAULTS['SYNC_VIDEOS'] == 'on' and env_checks.videos({}) is True
+
+
+# env-options (plan env-options §G, D586): the switches of the calendar service, on by default; empty is the default.
 
 SWITCHES = {'CALENDAR_SESSIONS': 'sessions', 'CALENDAR_TASKS': 'tasks', 'CALENDAR_REVIEW_TASKS': 'review_tasks'}
 

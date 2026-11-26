@@ -33,7 +33,7 @@ VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "SYNC_SEMESTERS": "1",
-    "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
+    "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "SYNC_VIDEOS": "on", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
     "CALENDAR_SESSIONS": "on", "CALENDAR_DEADLINES": "both", "CALENDAR_TASKS": "on",
     "CALENDAR_REVIEW_TASKS": "on", "CALENDAR_REMINDER_DAYS": "1", "SYNCTHING_DEVICES": "",
@@ -174,6 +174,11 @@ def sync_schedule(env):
 def schedule(env) -> cron.Schedule:
     """The checked schedule of the scheduler; `ScheduleInvalid` with the rule, never the value."""
     return cron.parse(_schedule_text(env))
+
+
+def videos(env) -> bool:
+    """SYNC_VIDEOS (plan env-options §F, D590): whether the sync loads videos; ValueError without a value."""
+    return _is_on(env, "SYNC_VIDEOS")
 
 
 def video_preset(env):
@@ -389,6 +394,7 @@ CHECKS: dict[str, Check] = {
     "SYNC_EXTRA_COURSES": sync_extra_courses,
     "SYNC_FACULTIES": sync_faculties,
     "SYNC_SCHEDULE": sync_schedule,
+    "SYNC_VIDEOS": _switch("SYNC_VIDEOS"),
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),

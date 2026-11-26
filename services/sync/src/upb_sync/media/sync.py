@@ -10,7 +10,7 @@ from upb_sync_core.storage.state import load, save
 from upb_sync_core.output.errors import ErrorCode, location_of
 from upb_sync_core.output.links import replace_links
 from upb_sync_core.media import encoding
-from upb_sync.media.job import Kind, MediaResult
+from upb_sync.media.job import Kind, MediaResult, is_video
 from upb_sync_core.media.download import Download, Loader, MediaError, read
 from upb_sync_core.media.file_class import classify
 from upb_sync.media.folders import Occupied, as_video, raw_destination, reserve
@@ -248,6 +248,17 @@ def _copy(run, u, source, destination):
     run.loader.enter(r, destination, sha256=digest, encoded=True, tracks=entry.tracks)
 
 
+def _kept(run, u, link) -> Path | None:
+    """SYNC_VIDEOS=off (plan env-options §F): what an earlier run loaded for this link, in its folder, else None."""
+    if link.kind == Kind.YOUTUBE:
+        source_path = f"youtube/{video_id(link.url)}"
+    elif link.kind == Kind.VIMP:
+        source_path = link.source or f"vimp/m{link.cmid}"
+    else:
+        source_path = urlsplit(link.url).path
+    return _known(run, u, link.dir, source_path)
+
+
 def process(links, environment) -> MediaResult:
     u = environment
     run = _run(u)
@@ -263,6 +274,11 @@ def process(links, environment) -> MediaResult:
         if link in seen:
             continue
         seen.add(link)
+        if not u.videos and is_video(link):  # nothing is loaded; a file of an earlier run stays and counts as seen
+            kept = _kept(run, u, link)
+            if kept is not None:
+                (files if kept in {u.storage.root / e.local_path for e in loader.state.files} else pending).add(kept)
+            continue
         step = "media_preparation"
         file_class = None  # known only with a target (plan ops-diagnostics §4.3)
         u.log.event(step="media_start", comparison=link.kind.value, ids=_ids(link.course, link.cmid))
