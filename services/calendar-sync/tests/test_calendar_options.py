@@ -10,7 +10,7 @@ import pytest
 from calendar_fixtures import World, event_json
 from upb_sync_core.events import ids
 from upb_sync_core.events.times import BERLIN
-from upb_sync_calendar_sync import ical, service
+from upb_sync_calendar_sync import ical, service, tasks
 
 TASKS = "upb-sync-tasks/"
 TIMETABLE = "timetable-WS2026-27"
@@ -130,7 +130,7 @@ def test_deadline_modes_show_the_matching_side_only_c1(world, mode, shown):
     names = calendar_names(w)
     assert {item(COURSE, i) for i in OPENING | CLOSING} & names == course_names(shown)
     assert {item(*k) for k in UNTOUCHED} <= names and session_names() <= names
-    assert len(task_names(w)) == 4  # two activity tasks and two review weeks: no deadline switch touches a task
+    assert len(task_names(w)) == 4  # two activity tasks, one registration and one review week: no deadline switch touches a task
     assert result.metrics["items_created"] == len(names)
 
 
@@ -146,3 +146,54 @@ def test_switching_between_the_modes_removes_and_creates_c2(world):
     assert calendar_names(w) == full - course_names(CLOSING) and result.metrics["items_created"] == 4
     result = w.calendar().round(w.snapshot())
     assert calendar_names(w) == full and result.metrics["items_created"] == 4 and result.metrics["items_deleted"] == 0
+
+
+# EO-D CALENDAR_TASKS: the tasks of activities and registration phases, independent of the review tasks
+
+def activity_task_names(w):
+    snap = w.snapshot()
+    found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+    return {tasks.task_name(*k) + ".ics" for k, t in found.items() if t.module != tasks.REVIEW}
+
+
+def review_task_names(w):
+    snap = w.snapshot()
+    found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+    return {tasks.task_name(*k) + ".ics" for k, t in found.items() if t.module == tasks.REVIEW}
+
+
+def test_tasks_on_by_default_d1(world):
+    w = world
+    w.calendar().round(w.snapshot())
+    assert len(activity_task_names(w)) == 3 and len(review_task_names(w)) == 1  # assign, quiz, registration; one week
+    assert task_names(w) == activity_task_names(w) | review_task_names(w)
+
+
+def test_tasks_off_keeps_the_review_tasks_and_the_calendar_d2(world):
+    w = world
+    w.calendar().round(w.snapshot())
+    before = calendar_names(w)
+    result = w.calendar(options={"tasks": False}).round(w.snapshot())
+    assert task_names(w) == review_task_names(w) and result.metrics["tasks_deleted"] == 3
+    assert calendar_names(w) == before and result.metrics["items_deleted"] == 0
+    again = w.calendar(options={"tasks": False}).round(w.snapshot())
+    assert again.metrics["tasks_deleted"] == 0 and again.metrics["tasks_created"] == 0
+    back = w.calendar().round(w.snapshot())
+    assert task_names(w) == activity_task_names(w) | review_task_names(w) and back.metrics["tasks_created"] == 3
+
+
+def test_both_task_switches_off_leave_an_empty_list_d3(world):
+    w = world
+    w.calendar().round(w.snapshot())
+    result = w.calendar(options={"tasks": False, "review_tasks": False}).round(w.snapshot())
+    assert task_names(w) == set() and result.metrics["tasks_deleted"] == 4
+    assert len(calendar_names(w)) > 0
+
+
+def test_tasks_off_also_removes_a_remembered_task_without_its_events_d4(world):
+    w = world
+    calendar = w.calendar()
+    calendar.round(w.snapshot())
+    w.set_inventory(COURSE, [e for e in w.inventories[COURSE] if e.get("activity") != 11])  # D8: the task would stay
+    w.calendar(options={"tasks": False}).round(w.snapshot())
+    assert task_names(w) == review_task_names(w)

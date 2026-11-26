@@ -194,21 +194,31 @@ class Calendar:
             metrics["tasks_completed"] += task.completed is not None
         return desired
 
-    def _reviews_released(self, found: dict, remembered: dict, snap: Snapshot, desired: dict) -> set[str]:
-        """Plan env-options §A: a review task follows only from the timetable store, which holds no tombstone for
-        it. Every remembered one that is no target goes while its store is present and valid (not for a missing or
-        invalid store); with the switch off, every one that is remembered or derivable goes."""
-        names = {n for n, entry in remembered.items() if tasks.is_review_key(entry["key"]) and n not in desired
-                 and (not self.options.review_tasks or entry["key"] in snap.inventories)}
-        if not self.options.review_tasks:
-            names |= {tasks.task_name(t.key, t.cmid) + ".ics" for t in found.values() if t.module == tasks.REVIEW}
-        return names
+    def _task_on(self, task) -> bool:
+        """CALENDAR_REVIEW_TASKS for a review task, CALENDAR_TASKS for every other (plan env-options §A, §D)."""
+        return self.options.review_tasks if task.module == tasks.REVIEW else self.options.tasks
+
+    def _switched_released(self, found: dict, remembered: dict, snap: Snapshot, desired: dict) -> set[str]:
+        """Plan env-options §A, §D: the names a task switch or the timetable store releases. A review task follows
+        only from the timetable store, which holds no tombstone for it: every remembered one that is no target goes
+        while its store is present and valid (not for a missing or invalid store). A switch that is off releases
+        every task of its kind that is remembered or derivable."""
+        names = set()
+        for name, entry in remembered.items():
+            if name in desired:
+                continue
+            if tasks.is_review_key(entry["key"]):
+                if not self.options.review_tasks or entry["key"] in snap.inventories:
+                    names.add(name)
+            elif not self.options.tasks:
+                names.add(name)
+        return names | {tasks.task_name(t.key, t.cmid) + ".ics" for t in found.values() if not self._task_on(t)}
 
     def _round(self, snap: Snapshot, now: datetime) -> Result:
         metrics = dict.fromkeys(METRICS, 0)
         desired, unrepresentable = self._desired(snap, now, metrics)
         found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
-        active = {k: t for k, t in found.items() if self.options.review_tasks or t.module != tasks.REVIEW}
+        active = {k: t for k, t in found.items() if self._task_on(t)}
         tasks_desired = self._tasks_desired(active, snap, now, metrics)
         metrics["calendar_events"], metrics["tasks_events"] = len(desired), len(tasks_desired)
         calendar = self.ensure()
@@ -236,7 +246,7 @@ class Calendar:
                 children = self._list(path, tasks=True)
                 released = set() if snap.tombstones_invalid else tasks.released(snap.tombstones, snap.inventories, set(found))
                 released |= tasks.without_task(snap.inventories, set(found))  # D3 of registration tasks (D7 too)
-                released |= self._reviews_released(found, st["tasks"]["items"], snap, tasks_desired)
+                released |= self._switched_released(found, st["tasks"]["items"], snap, tasks_desired)
                 ended = self._part("tasks", path, children, tasks_desired, st["tasks"]["items"], released, snap,
                                    result, touched_412)
             except dav.DavError as error:

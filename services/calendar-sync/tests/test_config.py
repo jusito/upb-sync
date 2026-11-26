@@ -62,7 +62,7 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
     assert asked == list(env_checks.DAV)
 
 
-SWITCHES = {"CALENDAR_SESSIONS": "sessions", "CALENDAR_REVIEW_TASKS": "review_tasks"}
+SWITCHES = {"CALENDAR_SESSIONS": "sessions", "CALENDAR_TASKS": "tasks", "CALENDAR_REVIEW_TASKS": "review_tasks"}
 
 
 @pytest.mark.parametrize("name", SWITCHES)

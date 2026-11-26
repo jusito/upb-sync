@@ -25,7 +25,7 @@ DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
 # The options of the calendar service (plan env-options §G, D586): `on` or `off` (CALENDAR_DEADLINES: `both`, `start`,
 # `end` or `off`), empty counts as the default.
 DEADLINE_MODES = ("both", "start", "end", "off")
-CALENDAR = ("CALENDAR_SESSIONS", "CALENDAR_DEADLINES", "CALENDAR_REVIEW_TASKS")
+CALENDAR = ("CALENDAR_SESSIONS", "CALENDAR_DEADLINES", "CALENDAR_TASKS", "CALENDAR_REVIEW_TASKS")
 # The optional VPN for ViMP (plan vpn §4, D434, D511): both empty, or the certificate file as Base64 and its password.
 VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
@@ -34,7 +34,8 @@ DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "SYNC_SEMESTERS": "1",
     "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
     "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
-    "CALENDAR_SESSIONS": "on", "CALENDAR_DEADLINES": "both", "CALENDAR_REVIEW_TASKS": "on", "SYNCTHING_DEVICES": "",
+    "CALENDAR_SESSIONS": "on", "CALENDAR_DEADLINES": "both", "CALENDAR_TASKS": "on",
+    "CALENDAR_REVIEW_TASKS": "on", "SYNCTHING_DEVICES": "",
     "VPN_CERTIFICATE": "", "VPN_CERTIFICATE_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
@@ -310,6 +311,7 @@ class CalendarOptions:
 
     sessions: bool = True
     deadlines: str = "both"
+    tasks: bool = True
     review_tasks: bool = True
 
 
@@ -318,7 +320,7 @@ def calendar_options(env) -> CalendarOptions:
         raise ValueError
     return CalendarOptions(sessions=_is_on(env, "CALENDAR_SESSIONS"),
                            deadlines=env.get("CALENDAR_DEADLINES") or DEFAULTS["CALENDAR_DEADLINES"],
-                           review_tasks=_is_on(env, "CALENDAR_REVIEW_TASKS"))
+                           tasks=_is_on(env, "CALENDAR_TASKS"), review_tasks=_is_on(env, "CALENDAR_REVIEW_TASKS"))
 
 
 def _vpn_missing(env, name):
@@ -383,6 +385,7 @@ CHECKS: dict[str, Check] = {
     "DAV_PASSWORD": dav_password,
     "CALENDAR_SESSIONS": _switch("CALENDAR_SESSIONS"),
     "CALENDAR_DEADLINES": calendar_deadlines,
+    "CALENDAR_TASKS": _switch("CALENDAR_TASKS"),
     "CALENDAR_REVIEW_TASKS": _switch("CALENDAR_REVIEW_TASKS"),
     "SYNCTHING_DEVICES": syncthing_devices,
     "VPN_CERTIFICATE": vpn_certificate,
