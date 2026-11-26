@@ -39,6 +39,7 @@ services:
       CALENDAR_DEADLINES: "${CALENDAR_DEADLINES:-both}"
       CALENDAR_TASKS: "${CALENDAR_TASKS:-on}"
       CALENDAR_REVIEW_TASKS: "${CALENDAR_REVIEW_TASKS:-on}"
+      CALENDAR_REMINDER_DAYS: "${CALENDAR_REMINDER_DAYS:-1}"
     volumes:
       - type: volume
         source: logs

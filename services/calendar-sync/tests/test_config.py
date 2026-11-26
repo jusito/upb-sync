@@ -98,3 +98,16 @@ def test_invalid_deadlines_mode_names_only_the_variable_eo(value):
     with pytest.raises(config.ConfigInvalid) as invalid:
         config.load({**VALID, "CALENDAR_DEADLINES": value}, SecretRegister())
     assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_DEADLINES")
+
+
+@pytest.mark.parametrize("value, expected", [(None, 1), ("", 1), ("0", 0), ("14", 14), ("30", 30)])
+def test_reminder_days_eo(value, expected):
+    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_REMINDER_DAYS": value}
+    assert config.load(environ, SecretRegister()).options.reminder_days == expected
+
+
+@pytest.mark.parametrize("value", ["31", "-1", "01", "x", "1 "])
+def test_invalid_reminder_days_name_only_the_variable_eo(value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, "CALENDAR_REMINDER_DAYS": value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_REMINDER_DAYS")

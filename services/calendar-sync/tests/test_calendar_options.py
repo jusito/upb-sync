@@ -197,3 +197,37 @@ def test_tasks_off_also_removes_a_remembered_task_without_its_events_d4(world):
     w.set_inventory(COURSE, [e for e in w.inventories[COURSE] if e.get("activity") != 11])  # D8: the task would stay
     w.calendar(options={"tasks": False}).round(w.snapshot())
     assert task_names(w) == review_task_names(w)
+
+
+# EO-E CALENDAR_REMINDER_DAYS: one reminder N days before the due time of an open task; 0 = none
+
+def triggers_of(w, name):
+    text = w.mock.names(TASKS)[name][1].decode().replace("\r\n ", "")
+    return sorted(line.split(":", 1)[1] for line in text.split("\r\n") if line.startswith("TRIGGER"))
+
+
+def assign_task(w):
+    snap = w.snapshot()
+    found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
+    return tasks.task_name(COURSE, 11) + ".ics", found
+
+
+@pytest.mark.parametrize("days, expected", [(None, ["20261119T220000Z"]), (3, ["20261117T220000Z"]), (10, ["20261110T220000Z"]),
+                                            (30, []), (0, [])])  # 30: 21.10. lies in the past (now 5.11.)
+def test_reminder_days_reach_the_tasks_e1(world, days, expected):
+    w = world
+    w.calendar(options=None if days is None else {"reminder_days": days}).round(w.snapshot())
+    name, _ = assign_task(w)
+    assert triggers_of(w, name) == expected
+    assert not any(triggers_of(w, n) for n in review_task_names(w))  # a review task never has one
+
+
+def test_changing_the_number_of_days_updates_every_open_task_e2(world):
+    w = world
+    w.calendar().round(w.snapshot())
+    result = w.calendar(options={"reminder_days": 2}).round(w.snapshot())
+    assert result.metrics["tasks_updated"] == 3 and result.metrics["tasks_created"] == 0  # not the review task
+    name, _ = assign_task(w)
+    assert triggers_of(w, name) == ["20261118T220000Z"]
+    result = w.calendar(options={"reminder_days": 2}).round(w.snapshot())
+    assert result.metrics["tasks_updated"] == 0 and result.metrics["tasks_unchanged"] == 4

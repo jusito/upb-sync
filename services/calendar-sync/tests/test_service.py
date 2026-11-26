@@ -1113,21 +1113,21 @@ def task_puts(world, start):
 
 
 def test_passing_reminders_change_neither_digest_nor_calendar_ct11(tasks_world):
-    w = tasks_world  # S 02.11. 07:00Z (reached), F 20.11. 09:00Z, H 11.11. 08:00Z
+    w = tasks_world  # F 20.11. 09:00Z, the one reminder (one day before) 19.11. 09:00Z
     calendar = w.calendar()
     first = datetime(2026, 11, 5, 10, tzinfo=UTC)
     calendar.round(w.snapshot(), now=first)
     body = w.mock.names(TASKS)[task()][1]
-    assert body.count(b"BEGIN:VALARM") == 1 and b"TRIGGER;VALUE=DATE-TIME:20261111T080000Z\r\n" in body
+    assert body.count(b"BEGIN:VALARM") == 1 and b"TRIGGER;VALUE=DATE-TIME:20261119T090000Z\r\n" in body
     snap = w.snapshot()
-    later = [datetime(2026, 11, d, 10, tzinfo=UTC) for d in (12, 13, 14)]  # every reminder has passed
+    later = [datetime(2026, 11, d, 10, tzinfo=UTC) for d in (20, 21, 22)]  # the reminder has passed
     assert {calendar.digest(snap, now) for now in [first, *later]} == {calendar.digest(snap, first)}
     start = len(w.mock.requests)
     for now in later:
         calendar.round(w.snapshot(), now=now)
     assert writes_since(w, start) == []
     events = w.inventories["course-72243"]
-    events[2]["time"]["start"] = "2026-11-25T10:00:00+01:00"  # F 25.11. 09:00Z; H 13.11. 20:00Z has passed too
+    events[2]["time"]["start"] = "2026-11-22T10:00:00+01:00"  # F 22.11. 09:00Z; its reminder 21.11. has passed, too
     w.set_inventory("course-72243", events)
     start = len(w.mock.requests)
     calendar.round(w.snapshot(), now=later[-1])
@@ -1141,7 +1141,7 @@ def test_user_changed_reminder_kept_then_overwritten_with_ours_ct12(tasks_world)
     now = datetime(2026, 11, 5, 10, tzinfo=UTC)
     calendar.round(w.snapshot(), now=now)
     path = "/upb-sync/upb-sync-tasks/" + task()
-    snoozed = w.mock.items[path][1].replace(b"20261111T080000Z", b"20261112T080000Z")
+    snoozed = w.mock.items[path][1].replace(b"20261119T090000Z", b"20261120T090000Z")
     w.mock.items[path] = ('"snoozed"', snoozed)
     start = len(w.mock.requests)
     result = calendar.round(w.snapshot(), now=now)
@@ -1153,4 +1153,4 @@ def test_user_changed_reminder_kept_then_overwritten_with_ours_ct12(tasks_world)
     calendar.round(w.snapshot(), now=now)
     (put,) = task_puts(w, start)
     assert put.headers.get("if-match") == '"snoozed"'
-    assert b"TRIGGER;VALUE=DATE-TIME:20261111T080000Z\r\n" in put.body and b"20261112T080000Z" not in put.body
+    assert b"TRIGGER;VALUE=DATE-TIME:20261119T090000Z\r\n" in put.body and b"20261120T090000Z" not in put.body

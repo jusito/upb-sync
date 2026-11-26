@@ -32,7 +32,7 @@ DUE = {"assign": (EventType.SUBMISSION, EventType.CLOSES), "quiz": (EventType.CL
        "workshop": (EventType.SUBMISSION,)}
 DUE_TYPES = frozenset({"submission", "closes"})  # D1t: only a tombstone of these deletes a task (CCS-R5)
 ALARM_HOUR = time(8)  # a date without a time counts as 08:00 Europe/Berlin for reminders (D347 (1), F-CT3)
-HALFWAY_FROM = timedelta(days=2)  # the halfway reminder only from this span between start and due on (D347 (2))
+DEFAULT_REMINDER_DAYS = 1  # CALENDAR_REMINDER_DAYS: one reminder this many days before the due time; 0 = none
 KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung",
          REVIEW: "Nacharbeiten"}
 
@@ -158,27 +158,16 @@ def started(found: dict, now: datetime) -> list[str]:
                   if t.module != REVIEW and t.start is not None and not _before_start(t, now))
 
 
-def _alarm_instant(event: Event, *, due: bool) -> datetime:
-    when = event.time
-    if isinstance(when, Date):
-        return datetime.combine(when.finish if due else when.start, ALARM_HOUR, BERLIN).astimezone(UTC)
-    return when.start.astimezone(UTC)
-
-
-def alarms(task: Task) -> list[datetime]:
-    """Every reminder of the rule, whatever the clock (plan calendar-tweaks §6.1; D345, D347): only an open task;
-    with a start S before the due F at S and, from a span of two days, at the halfway point (down to the minute);
-    otherwise one day before F. Sorted, each instant once, UTC."""
-    if task.marked or task.completed or task.module == REVIEW:
+def alarms(task: Task, days: int = DEFAULT_REMINDER_DAYS) -> list[datetime]:
+    """The one reminder of the rule, whatever the clock (plan env-options §E; D589, replaces D345 and D347): only an
+    open task, `days` days before the due time F (UTC); a date without a time counts as 08:00 Europe/Berlin on the
+    day `days` before, a point in time as F − days × 24 h. 0: none; a review task never has one."""
+    if task.marked or task.completed or task.module == REVIEW or days == 0:
         return []
-    due = _alarm_instant(task.due, due=True)
-    start = _alarm_instant(task.start, due=False) if task.start is not None else None
-    if start is None or start >= due:
-        return [due - timedelta(hours=24)]
-    found = {start}
-    if due - start >= HALFWAY_FROM:
-        found.add((start + (due - start) / 2).replace(second=0, microsecond=0))
-    return sorted(found)
+    when = task.due.time
+    if isinstance(when, Date):
+        return [datetime.combine(when.finish - timedelta(days=days), ALARM_HOUR, BERLIN).astimezone(UTC)]
+    return [when.start.astimezone(UTC) - timedelta(days=days)]
 
 
 def _value(event: Event, *, due: bool) -> str:
@@ -196,8 +185,8 @@ def _start_line(event: Event) -> str:
     return f"Ab: {when.start.astimezone(BERLIN):%d.%m.%Y %H:%M}"
 
 
-def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
-         every_alarm: bool = False) -> bytes | None:
+def body(task: Task, names: Names, register: SecretRegister, now: datetime, *, every_alarm: bool = False,
+         reminder_days: int = DEFAULT_REMINDER_DAYS) -> bytes | None:
     """The resource body, or None when it exceeds 64 KiB. It holds only the reminders after `now`; `every_alarm`:
     all of them, the comparison form of the hash (plan calendar-tweaks §6.3, D347 (5))."""
     name = task_name(task.key, task.cmid)
@@ -246,7 +235,7 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
     if task.completed:
         lines.append(f"COMPLETED:{datetime.strptime(task.completed, '%Y-%m-%dT%H:%M:%SZ'):%Y%m%dT%H%M%SZ}")
         lines.append("PERCENT-COMPLETE:100")
-    for instant in alarms(task):
+    for instant in alarms(task, reminder_days):
         if every_alarm or instant > now.astimezone(UTC):  # RFC 5545 §3.6.6, §3.8.6.3: absolute in UTC (D346)
             lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER;VALUE=DATE-TIME:{instant:%Y%m%dT%H%M%SZ}",
                       f"DESCRIPTION:{ical.escape(reminder)}", "END:VALARM"]
@@ -263,11 +252,12 @@ def _start_day(event: Event) -> str:
     return f"{day:%d.%m.}"
 
 
-def item(task: Task, names: Names, register: SecretRegister, now: datetime) -> ical.Item | None:
+def item(task: Task, names: Names, register: SecretRegister, now: datetime, *,
+         reminder_days: int = DEFAULT_REMINDER_DAYS) -> ical.Item | None:
     """None: skipped (`tasks_skipped`); ical.SecretInBody: never sent. The hash is the one of the body with every
     reminder, so a reminder that passes changes nothing and sends nothing (D347 (5))."""
-    payload = body(task, names, register, now)
-    compared = body(task, names, register, now, every_alarm=True)
+    payload = body(task, names, register, now, reminder_days=reminder_days)
+    compared = body(task, names, register, now, every_alarm=True, reminder_days=reminder_days)
     if payload is None or compared is None:
         return None
     if register.contains(payload):

@@ -182,7 +182,7 @@ class Calendar:
         desired = {}
         for task in found.values():
             try:
-                item = tasks.item(task, snap.names, self.register, now)
+                item = tasks.item(task, snap.names, self.register, now, reminder_days=self.options.reminder_days)
             except ical.SecretInBody:
                 self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
                 item = None

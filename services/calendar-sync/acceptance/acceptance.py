@@ -461,14 +461,12 @@ def utc(dt: datetime) -> str:
 
 
 def expected_reminders() -> dict:
-    """Plan calendar-tweaks §6.1 for the two registration tasks: the timed one began in the past (only the halfway
-    point), the date one begins in the future (start and halfway, 08:00 Europe/Berlin)."""
-    timed_start, timed_due = PHASE_TIMED[1], PHASE_TIMED[2]
-    date_start, date_due = (datetime.combine(d, datetime.min.time(), BERLIN).replace(hour=8).astimezone(UTC)
-                            for d in PHASE_DATE[1:])
-    half = lambda s, f: (s + (f - s) / 2).replace(second=0, microsecond=0)
-    return {PHASE_TIMED[0]: [utc(half(timed_start, timed_due))],
-            PHASE_DATE[0]: [utc(date_start), utc(half(date_start, date_due))]}
+    """Plan env-options §E for the two registration tasks with the default of one day: one reminder each, F − 24 h for
+    the timed one, 08:00 Europe/Berlin on the day before the due date for the date one."""
+    timed_due = PHASE_TIMED[2]
+    date_due = datetime.combine(PHASE_DATE[2] - timedelta(days=1), datetime.min.time(), BERLIN).replace(
+        hour=8).astimezone(UTC)
+    return {PHASE_TIMED[0]: [utc(timed_due - timedelta(days=1))], PHASE_DATE[0]: [utc(date_due)]}
 
 
 def resource(key: str, event_id: str) -> str:
@@ -775,8 +773,8 @@ def radicale(repo: Path, commit: str, before: str = "pkg/calendar-tweaks/start")
         # T4 (item 5): reminders only in open tasks, absolute UTC, DISPLAY only, none in the past
         reminders = {i: [line.split(":", 1)[1] for line in x.split("\n") if line.startswith("TRIGGER")]
                      for i, x in ((PHASE_TIMED[0], timed), (PHASE_DATE[0], dated))}
-        results.append(report("T4 registration begun in the past: only the halfway reminder; begins later: start and "
-                              "halfway", reminders == expected_reminders(),
+        results.append(report("T4 one reminder per open registration task, one day before the due time (plan "
+                              "env-options §E)", reminders == expected_reminders(),
                               f"{len(reminders[PHASE_TIMED[0]])} and {len(reminders[PHASE_DATE[0]])} reminders"))
         alarm_lines = [line for x in texts.values() for line in x.split("\n")
                        if line.startswith(("TRIGGER", "ACTION", "REPEAT", "DURATION", "ATTACH"))]

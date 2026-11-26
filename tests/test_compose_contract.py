@@ -225,9 +225,11 @@ def test_container_paths_only_below_srv_upb_sync_rl13():
 
 DEFAULTS={'VIDEO_PRESET':'veryslow','VIDEO_THREADS':'auto',
           'SYNC_UID':'1000','SYNC_GID':'1000','SYNC_SEMESTERS':'1','SYNC_SCHEDULE':'0 3 * * *','SYNC_FACULTIES':'non-kw',
-          'CALENDAR_SESSIONS':'on','CALENDAR_DEADLINES':'both','CALENDAR_TASKS':'on','CALENDAR_REVIEW_TASKS':'on'}
+          'CALENDAR_SESSIONS':'on','CALENDAR_DEADLINES':'both','CALENDAR_TASKS':'on','CALENDAR_REVIEW_TASKS':'on',
+          'CALENDAR_REMINDER_DAYS':'1'}
 CHECKED=('IMT_USER','IMT_PASS','SYNC_SOURCE','SYNC_SEMESTERS','SYNC_EXTRA_COURSES','SYNC_FACULTIES','SYNC_SCHEDULE','VIDEO_PRESET',
-         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_SESSIONS','CALENDAR_DEADLINES','CALENDAR_TASKS','CALENDAR_REVIEW_TASKS','SYNCTHING_DEVICES',
+         'VIDEO_THREADS','SYNC_UID','SYNC_GID','DAV_SERVER','DAV_USER','DAV_PASSWORD','CALENDAR_SESSIONS','CALENDAR_DEADLINES','CALENDAR_TASKS','CALENDAR_REVIEW_TASKS','CALENDAR_REMINDER_DAYS',
+         'SYNCTHING_DEVICES',
          'VPN_CERTIFICATE','VPN_CERTIFICATE_PASSWORD')
 
 
@@ -310,7 +312,8 @@ def test_calendar_service_cs15():
     assert service['environment']=={'DAV_SERVER':'${DAV_SERVER:-}','DAV_USER':'${DAV_USER:-}',
                                     'DAV_PASSWORD':'${DAV_PASSWORD:-}','CALENDAR_SESSIONS':'${CALENDAR_SESSIONS:-on}',
                                     'CALENDAR_DEADLINES':'${CALENDAR_DEADLINES:-both}','CALENDAR_TASKS':'${CALENDAR_TASKS:-on}',
-                                    'CALENDAR_REVIEW_TASKS':'${CALENDAR_REVIEW_TASKS:-on}'}
+                                    'CALENDAR_REVIEW_TASKS':'${CALENDAR_REVIEW_TASKS:-on}',
+                                    'CALENDAR_REMINDER_DAYS':'${CALENDAR_REMINDER_DAYS:-1}'}
     assert not {'secrets','configs','env_file','ports','tmpfs'}&service.keys()
     assert [(m['type'],m['source'],m['target']) for m in service['volumes']]==[
         ('volume',n,'/srv/upb-sync/'+n) for n in ('logs','state')]
@@ -328,6 +331,7 @@ def test_calendar_switches_only_for_the_calendar_and_validate_env_eo():
             for switch in ('CALENDAR_SESSIONS','CALENDAR_TASKS','CALENDAR_REVIEW_TASKS'):
                 assert env[switch]=='${%s:-on}'%switch, (name,switch)
             assert env['CALENDAR_DEADLINES']=='${CALENDAR_DEADLINES:-both}', name
+            assert env['CALENDAR_REMINDER_DAYS']=='${CALENDAR_REMINDER_DAYS:-1}', name
         else:
             assert not any(v.startswith('CALENDAR_') for v in env), name
 
