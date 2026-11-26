@@ -5,7 +5,7 @@ name and `submitted`, the reviews `finished`. The module is in the URL of the du
 """
 
 import hashlib
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -410,55 +410,60 @@ def triggers(task, now=NOW, activities=None):
     return [t for t, _ in alarms(task, now, activities)]
 
 
+def reminders(task, days):
+    """The TRIGGER values of the body for `days` (plan env-options §E), every reminder of the rule."""
+    return [f"{t:%Y%m%dT%H%M%SZ}" for t in tasks.alarms(task, days)]
+
+
 EARLY = datetime(2026, 11, 1, tzinfo=UTC)
 
 
-def test_start_and_halfway_with_a_span_of_two_days_or_more_ct9():
-    # S 10.11. 08:00 Berlin = 07:00Z, F 20.11. 23:59 Berlin = 22:59Z; H = S + (F − S)/2 = 15.11. 14:59:30Z → 14:59Z
-    assert triggers(only([DUE, OPENS]), EARLY) == ["20261110T070000Z", "20261115T145900Z"]
-    exactly_two = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 18, 23, 59, tzinfo=BERLIN)))
-    assert triggers(only([DUE, exactly_two]), EARLY) == ["20261118T225900Z", "20261119T225900Z"]
+def test_one_reminder_n_days_before_due_whatever_the_start_eo_e1():
+    """Plan env-options §E (D589): exactly one reminder, F − N × 24 h for a point in time (F 20.11. 22:59Z); the
+    start of the task, the span and the halfway point play no part any more."""
+    for days in (1, 2, 7, 30):
+        expected = [f"{datetime(2026, 11, 20, 22, 59, tzinfo=UTC) - timedelta(days=days):%Y%m%dT%H%M%SZ}"]
+        for events in ([DUE], [DUE, OPENS], [DUE, event(2, EventType.OPENS, at(19, 23, 59))]):
+            assert reminders(only(events), days) == expected, (days, events)
 
 
-def test_only_the_start_with_a_shorter_span_ct9():
-    short = event(2, EventType.OPENS, TimePoint(datetime(2026, 11, 19, 0, 0, tzinfo=BERLIN)))
-    assert triggers(only([DUE, short]), EARLY) == ["20261118T230000Z"]
-
-
-@pytest.mark.parametrize("start", [None, event(2, EventType.OPENS, at(20)), event(2, EventType.OPENS, at(21, 8, 0))],
-                         ids=["without_start", "same_time", "later"])
-def test_one_day_before_due_without_an_earlier_start_ct9(start):
-    assert triggers(only([DUE] + ([start] if start else [])), EARLY) == ["20261119T225900Z"]
-
-
-def test_dates_count_as_eight_in_berlin_winter_and_summer_ct9():
+def test_a_date_counts_as_eight_in_berlin_on_the_day_n_days_before_eo_e2():
     due = event(1, EventType.SUBMISSION, Date(date(2026, 11, 18), date(2026, 11, 20)))
-    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))
-    assert triggers(only([due, start]), EARLY) == ["20261102T070000Z", "20261111T070000Z"]
+    assert reminders(only([due]), 1) == ["20261119T070000Z"] and reminders(only([due]), 5) == ["20261115T070000Z"]
     summer = event(1, EventType.SUBMISSION, Date(date(2027, 7, 15), date(2027, 7, 15)))
-    assert triggers(only([summer]), EARLY) == ["20270714T060000Z"]
-    summer_start = event(2, EventType.OPENS, Date(date(2027, 7, 1), date(2027, 7, 1)))
-    assert triggers(only([summer, summer_start]), EARLY) == ["20270701T060000Z", "20270708T060000Z"]
+    assert reminders(only([summer]), 1) == ["20270714T060000Z"]
+    changeover = event(1, EventType.SUBMISSION, Date(date(2026, 10, 28), date(2026, 10, 28)))  # CET, CEST before
+    assert reminders(only([changeover]), 7) == ["20261021T060000Z"]  # 08:00 CEST on the 21st
 
 
-def test_start_of_another_value_type_counts_ct9():
-    start = event(2, EventType.OPENS, Date(date(2026, 11, 2), date(2026, 11, 2)))  # another value type than DUE
-    task = only([DUE, start])
-    assert not any(k.startswith("DTSTART") for k in vtodo(task))
-    # S 02.11. 08:00 Berlin = 07:00Z; F 20.11. 22:59Z; H = 11.11. 15:00Z − 30 s → 14:59Z
-    assert triggers(task, EARLY) == ["20261102T070000Z", "20261111T145900Z"]
+def test_a_point_in_time_counts_24_hours_per_day_across_the_changeover_eo_e3():
+    due = event(1, EventType.SUBMISSION, TimePoint(datetime(2026, 10, 28, 10, 0, tzinfo=BERLIN)))  # 09:00Z
+    assert reminders(only([due]), 7) == ["20261021T090000Z"]  # 11:00 CEST: F − 7 × 24 h, not the wall clock
+
+
+def test_zero_days_gives_no_reminder_eo_e4():
+    for events in ([DUE], [DUE, OPENS]):
+        assert reminders(only(events), 0) == [] and tasks.alarms(only(events), 0) == []
+    assert b"VALARM" not in tasks.body(only([DUE]), names(), SecretRegister(), EARLY, reminder_days=0)
+
+
+def test_registration_task_reminder_eo_e5():
+    # F 31.10. 23:59 CET = 22:59Z; the start 01.10. plays no part
+    assert reminders(phase_task(), 1) == ["20261030T225900Z"]
+    assert reminders(phase_task(), 3) == ["20261028T225900Z"]
+
+
+def test_the_default_is_one_day_eo_e6():
+    assert tasks.DEFAULT_REMINDER_DAYS == 1
+    assert tasks.alarms(only([DUE])) == tasks.alarms(only([DUE]), 1)
+    assert triggers(only([DUE, OPENS]), EARLY) == ["20261119T225900Z"]
 
 
 def test_completed_and_marked_tasks_have_no_reminders_ct9():
-    activities = {str(CMID): {"url": url(), "name": "Blatt 1", "submitted": "2026-11-04T08:12:00Z"}}
+    activities = {str(CMID): {"url": url(), "name": "Blatt 1", "submitted": "2026-11-04T08:12:00Z"}}  # whatever N
     assert alarms(only([DUE, OPENS], activities=activities), EARLY, activities) == []
     assert alarms(only([DUE, OPENS], marked=frozenset({(KEY, DUE.id)})), EARLY) == []
     assert alarms(phase_task(marked=frozenset({(GENERAL, PHASE_ID)})), datetime(2026, 9, 1, tzinfo=UTC)) == []
-
-
-def test_registration_task_reminders_ct9():
-    # S 01.10. 08:00 CEST = 06:00Z, F 31.10. 23:59 CET = 22:59Z; H = 16.10. 14:29:30Z → 14:29Z
-    assert triggers(phase_task(), datetime(2026, 9, 1, tzinfo=UTC)) == ["20261001T060000Z", "20261016T142900Z"]
 
 
 def test_form_order_and_text_without_prefix_ct10():
@@ -468,7 +473,7 @@ def test_form_order_and_text_without_prefix_ct10():
     text = payload.decode()
     assert all(len(line.encode()) <= 75 for line in text.split("\r\n")) and "\n" not in text.replace("\r\n", "")
     found = alarms(task, EARLY, {str(CMID): {"url": url(), "name": "Blatt 1, Teil; A" + " lang" * 20}})
-    assert [d for _, d in found] == ["Real World Crypto: Blatt 1\\, Teil\\; A" + " lang" * 20] * 2
+    assert [d for _, d in found] == ["Real World Crypto: Blatt 1\\, Teil\\; A" + " lang" * 20]
     assert "[ab" in vtodo(task, EARLY, {str(CMID): {"url": url(), "name": "x"}})["SUMMARY"]
     lines = text.replace("\r\n ", "").split("\r\n")
     assert lines.index("STATUS:NEEDS-ACTION") < lines.index("BEGIN:VALARM")
@@ -487,23 +492,26 @@ def test_reminder_instants_sorted_and_unique_ct10():
 
 
 def test_reminders_in_the_past_are_left_out_ct11():
-    task = only([DUE, OPENS])  # S 10.11. 07:00Z, H 15.11. 14:59Z
-    assert triggers(task, EARLY) == ["20261110T070000Z", "20261115T145900Z"]
-    assert triggers(task, datetime(2026, 11, 10, 7, 0, tzinfo=UTC)) == ["20261115T145900Z"]  # at S: gone
-    assert triggers(task, datetime(2026, 11, 12, tzinfo=UTC)) == ["20261115T145900Z"]
-    assert triggers(task, datetime(2026, 11, 15, 15, 0, tzinfo=UTC)) == []
-    single = only([DUE])
+    single = only([DUE])  # N = 1: 19.11. 22:59Z
     assert triggers(single, datetime(2026, 11, 19, 22, 58, tzinfo=UTC)) == ["20261119T225900Z"]
     assert triggers(single, datetime(2026, 11, 19, 23, 0, tzinfo=UTC)) == []
+    assert triggers(single, EARLY) == ["20261119T225900Z"]
 
 
 def test_comparison_hash_keeps_every_reminder_ct11():
-    start = event(2, EventType.OPENS, Date(date(2026, 11, 10), date(2026, 11, 10)))  # prefix ends at 00:00, S at 08:00
+    start = event(2, EventType.OPENS, Date(date(2026, 11, 10), date(2026, 11, 10)))  # prefix ends at 00:00
     task = only([DUE, start])
     times = [datetime(2026, 11, 10, 1, 0, tzinfo=UTC), datetime(2026, 11, 10, 8, 0, tzinfo=UTC),
-            datetime(2026, 11, 16, tzinfo=UTC)]  # before S, after S, after H
+            datetime(2026, 11, 20, tzinfo=UTC)]  # before the start, after it, after the reminder
     found = [tasks.item(task, names(), SecretRegister(), now) for now in times]
     assert len({i.sha256 for i in found}) == 1
-    assert [i.body.count(b"BEGIN:VALARM") for i in found] == [2, 1, 0]
+    assert [i.body.count(b"BEGIN:VALARM") for i in found] == [1, 1, 0]
     every = tasks.body(task, names(), SecretRegister(), times[2], every_alarm=True)
-    assert found[0].sha256 == ical.content_sha256(every) and every.count(b"BEGIN:VALARM") == 2
+    assert found[0].sha256 == ical.content_sha256(every) and every.count(b"BEGIN:VALARM") == 1
+
+
+def test_another_number_of_days_changes_the_content_hash_eo_e7():
+    task = only([DUE])
+    hashes = {days: tasks.item(task, names(), SecretRegister(), EARLY, reminder_days=days).sha256 for days in (0, 1, 2)}
+    assert len(set(hashes.values())) == 3
+    assert hashes[1] == tasks.item(task, names(), SecretRegister(), EARLY).sha256

@@ -23,7 +23,7 @@ from upb_sync_core.output.links import replace_links
 from upb_sync_core.output import views
 from upb_sync_core.output.markdown import markdown
 from upb_sync.media.folders import RESERVED_NAMES, raw_destination
-from upb_sync.media.job import Kind, MediaLink
+from upb_sync.media.job import Kind, MediaLink, is_video
 from upb_sync.sources.panda.activities import MY_SUBMISSION, media_links
 from upb_sync.sources.panda.review_phase import stamp
 from upb_sync.sources.panda.reviews import render_review
@@ -284,6 +284,9 @@ def flatten(u, state, course, semester, structure, destinations, course_page, pa
             links[a.id] = media_links(str(node), u, rule='P4', course=course.id, dir=destinations.activities[a.id],
                                       cmid=a.id, skips=Skips(u, course.id, log=False))
     chosen = single_files(structure, pages, links, texts, known_events, _graded(state, grades), skipped)
+    if not u.videos:  # plan env-options §F: a video is not loaded, so an activity that is no file yet stays a folder
+        chosen = {cmid: link for cmid, link in chosen.items()
+                  if not is_video(link) or (manifest.get(str(cmid)) or {}).get("file")}
     for cmid in skipped:
         entry = manifest.get(str(cmid))
         if entry is not None and entry.get("file") and cmid in destinations.activities:

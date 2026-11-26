@@ -32,6 +32,7 @@ def test_panda_course_is_gone_and_ignored_d500(env):
 @pytest.mark.parametrize('env', [
     {'SYNC_SOURCE':'bad'},
     {'SYNC_UID':'0'}, {'SYNC_GID':'0'}, {'SYNC_UID':'-1'}, {'SYNC_GID':'4294967295'},
+    {'SYNC_VIDEOS':'maybe'}, {'SYNC_VIDEOS':'ON'},
 ])
 def test_invalid_environment(env):
     with pytest.raises(ValueError):

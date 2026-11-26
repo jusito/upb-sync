@@ -60,3 +60,54 @@ def test_uses_the_checks_of_validate_env_cs20(monkeypatch):
         monkeypatch.setitem(env_checks.CHECKS, name, lambda env, name=name: asked.append(name))
     config.load(dict(VALID), SecretRegister())
     assert asked == list(env_checks.DAV)
+
+
+SWITCHES = {"CALENDAR_SESSIONS": "sessions", "CALENDAR_TASKS": "tasks", "CALENDAR_REVIEW_TASKS": "review_tasks"}
+
+
+@pytest.mark.parametrize("name", SWITCHES)
+@pytest.mark.parametrize("value, expected", [(None, True), ("", True), ("on", True), ("off", False)])
+def test_switch_eo(name, value, expected):
+    """Plan env-options §G: every CALENDAR_* switch is on by default, empty counts as the default."""
+    environ = dict(VALID) if value is None else {**VALID, name: value}
+    assert getattr(config.load(environ, SecretRegister()).options, SWITCHES[name]) is expected
+
+
+@pytest.mark.parametrize("name", SWITCHES)
+@pytest.mark.parametrize("value", ["Off", "yes", "1", "on "])
+def test_invalid_switch_names_only_the_variable_eo(name, value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, name: value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", name)
+    assert value not in str(invalid.value) + repr(invalid.value.args)
+
+
+def test_options_are_not_read_while_the_calendar_is_disabled_eo():
+    assert config.load({"CALENDAR_REVIEW_TASKS": "x"}, SecretRegister()) is None
+
+
+@pytest.mark.parametrize("value, expected", [(None, "both"), ("", "both"), ("start", "start"), ("end", "end"),
+                                             ("off", "off")])
+def test_deadlines_mode_eo(value, expected):
+    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_DEADLINES": value}
+    assert config.load(environ, SecretRegister()).options.deadlines == expected
+
+
+@pytest.mark.parametrize("value", ["on", "Both", "begin", "start "])
+def test_invalid_deadlines_mode_names_only_the_variable_eo(value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, "CALENDAR_DEADLINES": value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_DEADLINES")
+
+
+@pytest.mark.parametrize("value, expected", [(None, 1), ("", 1), ("0", 0), ("14", 14), ("30", 30)])
+def test_reminder_days_eo(value, expected):
+    environ = dict(VALID) if value is None else {**VALID, "CALENDAR_REMINDER_DAYS": value}
+    assert config.load(environ, SecretRegister()).options.reminder_days == expected
+
+
+@pytest.mark.parametrize("value", ["31", "-1", "01", "x", "1 "])
+def test_invalid_reminder_days_name_only_the_variable_eo(value):
+    with pytest.raises(config.ConfigInvalid) as invalid:
+        config.load({**VALID, "CALENDAR_REMINDER_DAYS": value}, SecretRegister())
+    assert (invalid.value.error.value, invalid.value.variable) == ("dav_config_invalid", "CALENDAR_REMINDER_DAYS")

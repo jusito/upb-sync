@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from upb_sync_core.events.model import Date, Event, EventType, Source, TimePoint, Unknown
+from upb_sync_core.events.model import Date, Event, EventType, Source, Subsource, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN
 from upb_sync_core.output import links
 from upb_sync_core.secret.register import SecretRegister
@@ -45,10 +45,16 @@ CAVEATS = {"cutoff-date-unclear": "Stichtag unklar", "id-provisional": "ID vorl�
 APPOINTMENTS = frozenset({EventType.COURSE_EVENT, EventType.EXAM, EventType.START, EventType.OTHER})
 DEADLINES = frozenset({EventType.SUBMISSION, EventType.OPENS, EventType.CLOSES, EventType.CUTOFF,
                        EventType.GRADING_OPENS, EventType.GRADING_CLOSES})
+# Plan env-options §C (D588): the side of a PANDA activity event, from the types `events.panda` gives it: `open`,
+# `opensubmission`, `openassessment`, "Anmeldebeginn" and "startet" open or begin something; `close`,
+# `closesubmission`, `closeassessment`, "fällig", "schließt" and the cut-off date end it.
+OPENING = frozenset({EventType.OPENS, EventType.START, EventType.GRADING_OPENS})
+CLOSING = frozenset({EventType.CLOSES, EventType.SUBMISSION, EventType.CUTOFF, EventType.GRADING_CLOSES})
 PHASES = frozenset({EventType.REGISTRATION, EventType.DEREGISTRATION})
 MARKERS = {"begin": "Vorlesungsbeginn", "end": "Vorlesungsende"}  # D341: fixed titles of the two markers
 CANCELED = "CANCELED"  # the first description line of a marked resource, spelled as the user wrote it (D312, F-CC3)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
+_TIMETABLE_KEY = re.compile(r"timetable-.+")
 _STAMP = re.compile(rb"^(?:DTSTAMP|LAST-MODIFIED)[:;][^\r\n]*\r\n", re.M)
 
 
@@ -58,6 +64,24 @@ class Item:
     key: str
     body: bytes
     sha256: str
+
+
+def is_timetable_key(key: str) -> bool:
+    return _TIMETABLE_KEY.fullmatch(key) is not None
+
+
+def is_session(key: str, event: Event) -> bool:
+    """A session of the PAUL timetable (plan env-options §B; the export and the month view write the same events)."""
+    return is_timetable_key(key) and event.source == Source.PAUL and Subsource.PAUL_ICS in event.subsources \
+        and event.type == EventType.COURSE_EVENT
+
+
+def deadline_hidden(mode: str, key: str, event: Event) -> bool:
+    """CALENDAR_DEADLINES (plan env-options §C): only an event of a PANDA activity in a course store has a side;
+    `start` hides the closing side, `end` the opening side, `off` both."""
+    if _COURSE_KEY.fullmatch(key) is None or event.source != Source.PANDA:
+        return False
+    return event.type in CLOSING and mode in ("start", "off") or event.type in OPENING and mode in ("end", "off")
 
 
 def item_name(key: str, event_id: str) -> str:

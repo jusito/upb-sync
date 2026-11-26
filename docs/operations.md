@@ -218,6 +218,10 @@ kodierte Fassungen; eine alte Fassung bleibt bis zur Übernahme. Status: `docker
   (`auto` Standard, `1` schont den Server). Andere Werte beenden den Dienst mit Exit 4 (`Restarting`). Ein Wechsel wirkt
   nach `up -d` für offene Aufträge; vorhandene Videos werden nicht neu kodiert. Meldet das Dienstlog `ffmpeg_timeout`,
   `medium` wählen.
+- **Videos aus (D590):** `SYNC_VIDEOS=off` in der `.env`, dann `docker compose up -d`: der Sync lädt keine Videos
+  (Videoelemente, ViMP, YouTube, Dateien mit Endung `mp4`, `m4v`, `mov`, `mkv`, `webm`, `avi`); die Links bleiben wie
+  bei anderen nicht geladenen Medien. Schon geladene Videos bleiben erhalten und gelten nie als entfallen. Ein Video mit
+  anderem Dateinamen (Typ erst in der Antwort erkennbar) lädt weiter. Der Kodierdienst ändert sich nicht.
 - **Platz:** Vor jedem Auftrag braucht `state/` die Rohdateien plus 256 MiB frei; sonst wartet der Auftrag mit
   `error=storage_write_error comparison=state_full` (Abstand bis 60 min, nie verworfen). Dann Platz in `state/`
   schaffen.
@@ -312,6 +316,15 @@ nur `state/` und sendet nur an `DAV_SERVER` (request-policy §2.7). Darstellung,
 - **Löschen (D326–D328):** Der Dienst löscht nur Termine, die der Sync ausdrücklich entfernt hat, und fremde Einträge.
   Eigene Reste (etwa nach Verlust von `state/`) zählt das Log als `items_orphaned` bzw. `tasks_orphaned`; sie lassen
   sich im Kalenderprogramm löschen. Zurückgestellte Löschungen erscheinen als abgesagt mit `CANCELED` (D311).
+- **Schalter (D586–D591):** Sechs auskommentierte Zeilen der `.env` wählen, was der Dienst zeigt; sie wirken nur im
+  Kalender, die Ablage bleibt vollständig, Änderungen nach `docker compose up -d`. `CALENDAR_SESSIONS` (Stundenplan
+  als Kalendereinträge), `CALENDAR_DEADLINES` (`both` Standard, `start`: nur öffnet/beginnt, `end`: nur
+  schließt/fällig/Abgabeschluss, `off`; nur PANDA-Aktivitäten), `CALENDAR_TASKS` (Aufgaben aus Abgaben, Tests,
+  Workshops, Anmeldephasen), `CALENDAR_REVIEW_TASKS` (je Kurs und Kalenderwoche „Nacharbeiten: Kurs (KW n)“ zum
+  Abhaken), jeweils `on` (Standard) oder `off`; `CALENDAR_REMINDER_DAYS` (0 bis 30, Standard 1): eine Erinnerung so
+  viele Tage vor der Fälligkeit offener Aufgaben, 0 = keine. Ausschalten entfernt die Einträge beim nächsten Abgleich,
+  Einschalten legt sie wieder an. Ein anderer Wert für die Erinnerungstage schreibt offene Aufgaben einmal neu; ein
+  Häkchen an einer bei uns offenen Aufgabe geht dabei verloren. Videos: siehe [Videos](#videos).
 - **Abschalten:** alle drei `DAV_*` leeren, `docker compose up -d`. Nur einen zu leeren stoppt das Projekt in
   `validate-env`. Der Kalender auf dem Server bleibt.
 - **Live-Prüfungen** (Operator, nicht durch Agenten): L1–L4 nach Plan [calendar-sync](plans/calendar-sync.md) §13 und

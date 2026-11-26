@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from upb_sync_core import build_info
+from upb_sync_core import build_info, env_checks
 from upb_sync_core.net import policy, rules
 from upb_sync_core.net.client import DavClient, NetError, PolicyRejected, ResponseTooLarge
 from upb_sync_core.net.transport import Transport
@@ -80,6 +80,7 @@ class Calendar:
     preconditions: dict = field(default_factory=dict)
     tasks_path: str | None = None  # the task list beside the calendar (plan calendar-confirmation §6.6)
     tasks_adopted_logged: bool = False
+    options: env_checks.CalendarOptions = field(default_factory=env_checks.CalendarOptions)  # plan env-options §G
 
     def _stopping(self) -> bool:
         return bool(self.stopping and self.stopping())
@@ -147,6 +148,9 @@ class Calendar:
         desired, unrepresentable = {}, set()
         for key in sorted(snap.inventories):
             for event in snap.inventories[key]:
+                if self._hidden(key, event):  # a switch of plan env-options: no resource, and it goes (not D8)
+                    unrepresentable |= ical.event_names(key, event.id)
+                    continue
                 marked = (key, event.id) in snap.marked
                 try:
                     found = ical.items(key, event, snap.names, self.register, now, marked=marked)
@@ -162,11 +166,23 @@ class Calendar:
                 unrepresentable |= ical.event_names(key, event.id) - {item.name for item in found}
         return desired, unrepresentable
 
+    def _hidden(self, key: str, event) -> bool:
+        """The events of a class that a CALENDAR_* switch turns off (plan env-options §B)."""
+        return (not self.options.sessions and ical.is_session(key, event)) \
+            or ical.deadline_hidden(self.options.deadlines, key, event)
+
+    def _items_released(self, remembered: dict, desired: dict) -> set[str]:
+        """Plan env-options §B: with the sessions off, every remembered session resource that is no target goes, also
+        one whose event left the store without a tombstone."""
+        if self.options.sessions:
+            return set()
+        return {n for n, entry in remembered.items() if ical.is_timetable_key(entry["key"]) and n not in desired}
+
     def _tasks_desired(self, found: dict, snap: Snapshot, now: datetime, metrics: dict) -> dict:
         desired = {}
         for task in found.values():
             try:
-                item = tasks.item(task, snap.names, self.register, now)
+                item = tasks.item(task, snap.names, self.register, now, reminder_days=self.options.reminder_days)
             except ical.SecretInBody:
                 self.log.event(level="error", error=ErrorCode.SECRET_IN_OUTPUT, step="calendar_item")
                 item = None
@@ -178,11 +194,32 @@ class Calendar:
             metrics["tasks_completed"] += task.completed is not None
         return desired
 
+    def _task_on(self, task) -> bool:
+        """CALENDAR_REVIEW_TASKS for a review task, CALENDAR_TASKS for every other (plan env-options §A, §D)."""
+        return self.options.review_tasks if task.module == tasks.REVIEW else self.options.tasks
+
+    def _switched_released(self, found: dict, remembered: dict, snap: Snapshot, desired: dict) -> set[str]:
+        """Plan env-options §A, §D: the names a task switch or the timetable store releases. A review task follows
+        only from the timetable store, which holds no tombstone for it: every remembered one that is no target goes
+        while its store is present and valid (not for a missing or invalid store). A switch that is off releases
+        every task of its kind that is remembered or derivable."""
+        names = set()
+        for name, entry in remembered.items():
+            if name in desired:
+                continue
+            if tasks.is_review_key(entry["key"]):
+                if not self.options.review_tasks or entry["key"] in snap.inventories:
+                    names.add(name)
+            elif not self.options.tasks:
+                names.add(name)
+        return names | {tasks.task_name(t.key, t.cmid) + ".ics" for t in found.values() if not self._task_on(t)}
+
     def _round(self, snap: Snapshot, now: datetime) -> Result:
         metrics = dict.fromkeys(METRICS, 0)
         desired, unrepresentable = self._desired(snap, now, metrics)
         found = tasks.derive(snap.inventories, snap.names, snap.finished, snap.marked)
-        tasks_desired = self._tasks_desired(found, snap, now, metrics)
+        active = {k: t for k, t in found.items() if self._task_on(t)}
+        tasks_desired = self._tasks_desired(active, snap, now, metrics)
         metrics["calendar_events"], metrics["tasks_events"] = len(desired), len(tasks_desired)
         calendar = self.ensure()
         calendar_sha = hashlib.sha256((self.client.origin + calendar).encode("utf-8")).hexdigest()
@@ -196,8 +233,9 @@ class Calendar:
             snap.tombstones, stores, ical.event_names)
         result = Result(reconcile.COMPLETE, metrics=metrics)
         touched_412: set = set()
-        ended = self._part("items", calendar, children, desired, st["items"], released | unrepresentable, snap,
-                           result, touched_412)
+        ended = self._part("items", calendar, children, desired, st["items"],
+                           released | unrepresentable | self._items_released(st["items"], desired), snap, result,
+                           touched_412)
         if ended is None and self._stopping():
             result.status = reconcile.INCOMPLETE
         elif ended is None:  # then the task list, strictly after the calendar (§6.6)
@@ -208,6 +246,7 @@ class Calendar:
                 children = self._list(path, tasks=True)
                 released = set() if snap.tombstones_invalid else tasks.released(snap.tombstones, snap.inventories, set(found))
                 released |= tasks.without_task(snap.inventories, set(found))  # D3 of registration tasks (D7 too)
+                released |= self._switched_released(found, st["tasks"]["items"], snap, tasks_desired)
                 ended = self._part("tasks", path, children, tasks_desired, st["tasks"]["items"], released, snap,
                                    result, touched_412)
             except dav.DavError as error:
@@ -544,7 +583,8 @@ def _serve(settings, root, register, log, stop, transport) -> int:
         dav_rules = rules.DavRules(server.host, server.port, server.path, ical.mkcalendar_body(dav.DISPLAYNAME),
                                    ical.mkcalendar_body(dav.TASKS_DISPLAYNAME, "VTODO"))
         client = DavClient(dav_rules, log, Transport(transport), settings.authorization)
-        calendar = Calendar(Storage(root, register, log), log, register, client, dav_rules, stopping=stop.is_set)
+        calendar = Calendar(Storage(root, register, log), log, register, client, dav_rules, stopping=stop.is_set,
+                            options=settings.options)
         Loop(calendar, root, stop, clock=time.monotonic).run()
         return 0
     except BaseException as exception:

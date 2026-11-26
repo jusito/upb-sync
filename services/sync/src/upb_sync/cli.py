@@ -51,6 +51,7 @@ Environment:
   SYNC_SEMESTERS         PANDA: number of semesters to sync, the current one and those before (1-99, default: 1)
   SYNC_EXTRA_COURSES     PANDA: further course IDs from other semesters, separated by commas (default: none)
   SYNC_FACULTIES         deadline rules of these faculties: non-kw, kw or both, comma-separated (default: non-kw)
+  SYNC_VIDEOS            on or off: off loads no video, files loaded before stay (default: on)
 
 Exit codes:
   0  all areas complete
@@ -150,6 +151,7 @@ def _main(argv: list[str] | None) -> int:
             raise _CallError
         semesters, extra = env_checks.course_selection(os.environ)
         faculties = env_checks.faculties(os.environ)
+        videos = env_checks.videos(os.environ)
     except (_CallError, ValueError):
         Log.only_stderr(register, strict=False).event(level="error", error=ErrorCode.INVALID_CALL)
         return EXIT_USAGE
@@ -174,13 +176,14 @@ def _main(argv: list[str] | None) -> int:
         )
         return EXIT_ERROR
     try:
-        return _with_lock(arguments, root, register, run_id, {"semesters": semesters, "extra": extra}, faculties)
+        return _with_lock(arguments, root, register, run_id, {"semesters": semesters, "extra": extra}, faculties,
+                          videos)
     finally:
         storage_lock.release()
 
 
 def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | None, window: dict,
-               faculties: frozenset[str]) -> int:
+               faculties: frozenset[str], videos: bool = True) -> int:
     try:
         log = Log.open_in(root / "logs", register, strict=False, run=run_id)
     except OSError:
@@ -194,7 +197,7 @@ def _with_lock(arguments, root: Path, register: SecretRegister, run_id: str | No
     try:
         install_error_channels(log)
         tame_libraries(log)
-        return _run(arguments, root, register, log, areas, window, faculties)
+        return _run(arguments, root, register, log, areas, window, faculties, videos)
     except RunAborted as aborted:  # no record, no deletion, no health evaluation (D72)
         _log_aborted(log, aborted)
         log.event(step="run_end", metric="exit_code", value=128 + aborted.signum, count=len(areas))
@@ -241,9 +244,10 @@ def _request_failures(log: Log, context: Context, name: str, items: list[Area]) 
 
 
 def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[Area], window: dict,
-         faculties: frozenset[str]) -> int:
+         faculties: frozenset[str], videos: bool = True) -> int:
     """`window`: semester window and extra courses of the PANDA run without a course (plan operator-config §3.2);
-    `faculties`: the deadline rules PAUL and Uni-Web write (plan calendar-tweaks §5.1)."""
+    `faculties`: the deadline rules PAUL and Uni-Web write (plan calendar-tweaks §5.1); `videos`: SYNC_VIDEOS
+    (plan env-options §F)."""
     if arguments.course is not None:
         sources = [SOURCES["panda"](course=arguments.course)]
     else:
@@ -293,7 +297,7 @@ def _run(arguments, root: Path, register: SecretRegister, log: Log, areas: list[
     try:
         for source in sources:
             client = PolicyClient(context, log, register, transport, source=source.name)
-            environment = Environment(client, context, storage, log, register, credentials, faculties)
+            environment = Environment(client, context, storage, log, register, credentials, faculties, videos)
             try:
                 new_items = source.sync(environment)
             except Exception as exception:

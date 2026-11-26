@@ -3,14 +3,16 @@
 A task follows only from the event store and lives as long as its due event (review round 1, CCS-R2): per course
 store and activity with a due event whose URL names the module `assign`, `quiz` or `workshop`, at most one task. The
 manifest adds only the activity name and `submitted`, the reviews `finished`. Per general store every registration
-phase with a point in time is a task as well (plan calendar-tweaks §4; D343, D348), due at the end of the phase. Serialized by hand like the events
+phase with a point in time is a task as well (plan calendar-tweaks §4; D343, D348), due at the end of the phase. Per
+timetable store, PAUL course (session title) and ISO week with a session that is not cancelled there is a review task
+(plan env-options §A; D587): all day, Monday to Sunday, content only from course and week. Serialized by hand like the events
 (`ical`), deterministic up to DTSTAMP, LAST-MODIFIED and, before the start, the prefix of option B.
 """
 
 import hashlib
 import re
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from upb_sync_core.events.model import Date, Event, EventType, TimePoint, Unknown
 from upb_sync_core.events.times import BERLIN, sort_key
@@ -22,13 +24,17 @@ from upb_sync_calendar_sync.ical import Names
 DOMAIN = "upb-sync-tasks-v1"  # another hash domain than the events (§6.2)
 _COURSE_KEY = re.compile(r"course-([1-9][0-9]{0,17})")
 _GENERAL_KEY = re.compile(r"general-.+")
+REVIEW = "review"  # the module of a review task
+BLANK = {"caveats": frozenset(), "location": None, "url": None}  # what a review task takes from no session
+CANCELED_LOCATION = "Termin entfällt"  # how the PAUL export marks a cancelled session (plan paul-timetable-fallback)
 _URL = re.compile(r"https://panda\.uni-paderborn\.de/mod/(assign|quiz|workshop)/view\.php\?id=([1-9][0-9]{0,17})")
 DUE = {"assign": (EventType.SUBMISSION, EventType.CLOSES), "quiz": (EventType.CLOSES,),
        "workshop": (EventType.SUBMISSION,)}
 DUE_TYPES = frozenset({"submission", "closes"})  # D1t: only a tombstone of these deletes a task (CCS-R5)
 ALARM_HOUR = time(8)  # a date without a time counts as 08:00 Europe/Berlin for reminders (D347 (1), F-CT3)
-HALFWAY_FROM = timedelta(days=2)  # the halfway reminder only from this span between start and due on (D347 (2))
-KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung"}
+DEFAULT_REMINDER_DAYS = 1  # CALENDAR_REMINDER_DAYS: one reminder this many days before the due time; 0 = none
+KINDS = {"assign": "Aufgabe", "quiz": "Test", "workshop": "Workshop-Abgabe", "registration": "Anmeldung",
+         REVIEW: "Nacharbeiten"}
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,38 @@ def derive(inventories: dict, names: Names, finished: dict, marked: frozenset) -
         for event in inventories[key]:
             if event.type == EventType.REGISTRATION and not isinstance(event.time, Unknown):
                 found[(key, event.id)] = _phase(key, event, (key, event.id) in marked)
+    for key in sorted(inventories):
+        if ical.is_timetable_key(key):
+            found.update(_reviews(key, inventories[key]))
+    return found
+
+
+def is_review_key(key: str) -> bool:
+    """Only review tasks have a timetable store as their key."""
+    return ical.is_timetable_key(key)
+
+
+def _reviews(key: str, events) -> dict[tuple[str, str], Task]:
+    """Plan env-options §A: one task per (title, ISO week in Europe/Berlin) with a PAUL ICS session that is not
+    cancelled; the due event is a stand-in of such a session with the Sunday, the start event one with the Monday, no
+    location, URL or caveat, so that nothing but course and week reaches the body."""
+    weeks = {}
+    for event in events:
+        if not ical.is_session(key, event) or isinstance(event.time, Unknown) or event.location == CANCELED_LOCATION:
+            continue
+        when = event.time
+        day = when.start if isinstance(when, Date) else when.start.astimezone(BERLIN).date()
+        year, week, _ = day.isocalendar()
+        weeks.setdefault((event.title, year, week), event)
+    found = {}
+    for (title, year, week), event in sorted(weeks.items(), key=lambda item: item[0]):
+        monday = date.fromisocalendar(year, week, 1)
+        sunday = monday + timedelta(days=6)
+        plain = replace(event, **BLANK)
+        cmid = f"{REVIEW}:{hashlib.sha256(title.encode('utf-8')).hexdigest()[:16]}:{year}-W{week:02d}"
+        found[(key, cmid)] = Task(key, cmid, REVIEW, replace(plain, time=Date(sunday, sunday)),
+                                  replace(plain, time=Date(monday, monday)), f"Nacharbeiten: {title} (KW {week})",
+                                  None, False)
     return found
 
 
@@ -110,35 +148,26 @@ def _instant(event: Event) -> datetime:
 
 
 def _before_start(task: Task, now: datetime) -> bool:
-    return task.start is not None and now.astimezone(UTC) < _instant(task.start)
+    """Not for a review task: its content must not change when its week begins (the user's tick, D314)."""
+    return task.module != REVIEW and task.start is not None and now.astimezone(UTC) < _instant(task.start)
 
 
 def started(found: dict, now: datetime) -> list[str]:
     """Option B (D316): names of the tasks whose start is reached; part of the digest of a tick."""
-    return sorted(task_name(t.key, t.cmid) for t in found.values() if t.start is not None and not _before_start(t, now))
+    return sorted(task_name(t.key, t.cmid) for t in found.values()
+                  if t.module != REVIEW and t.start is not None and not _before_start(t, now))
 
 
-def _alarm_instant(event: Event, *, due: bool) -> datetime:
-    when = event.time
-    if isinstance(when, Date):
-        return datetime.combine(when.finish if due else when.start, ALARM_HOUR, BERLIN).astimezone(UTC)
-    return when.start.astimezone(UTC)
-
-
-def alarms(task: Task) -> list[datetime]:
-    """Every reminder of the rule, whatever the clock (plan calendar-tweaks §6.1; D345, D347): only an open task;
-    with a start S before the due F at S and, from a span of two days, at the halfway point (down to the minute);
-    otherwise one day before F. Sorted, each instant once, UTC."""
-    if task.marked or task.completed:
+def alarms(task: Task, days: int = DEFAULT_REMINDER_DAYS) -> list[datetime]:
+    """The one reminder of the rule, whatever the clock (plan env-options §E; D589, replaces D345 and D347): only an
+    open task, `days` days before the due time F (UTC); a date without a time counts as 08:00 Europe/Berlin on the
+    day `days` before, a point in time as F − days × 24 h. 0: none; a review task never has one."""
+    if task.marked or task.completed or task.module == REVIEW or days == 0:
         return []
-    due = _alarm_instant(task.due, due=True)
-    start = _alarm_instant(task.start, due=False) if task.start is not None else None
-    if start is None or start >= due:
-        return [due - timedelta(hours=24)]
-    found = {start}
-    if due - start >= HALFWAY_FROM:
-        found.add((start + (due - start) / 2).replace(second=0, microsecond=0))
-    return sorted(found)
+    when = task.due.time
+    if isinstance(when, Date):
+        return [datetime.combine(when.finish - timedelta(days=days), ALARM_HOUR, BERLIN).astimezone(UTC)]
+    return [when.start.astimezone(UTC) - timedelta(days=days)]
 
 
 def _value(event: Event, *, due: bool) -> str:
@@ -156,8 +185,8 @@ def _start_line(event: Event) -> str:
     return f"Ab: {when.start.astimezone(BERLIN):%d.%m.%Y %H:%M}"
 
 
-def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
-         every_alarm: bool = False) -> bytes | None:
+def body(task: Task, names: Names, register: SecretRegister, now: datetime, *, every_alarm: bool = False,
+         reminder_days: int = DEFAULT_REMINDER_DAYS) -> bytes | None:
     """The resource body, or None when it exceeds 64 KiB. It holds only the reminders after `now`; `every_alarm`:
     all of them, the comparison form of the hash (plan calendar-tweaks §6.3, D347 (5))."""
     name = task_name(task.key, task.cmid)
@@ -180,16 +209,21 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
             lines.append(f"DTSTART{start}")
     lines.append(f"DUE{due}")
     lines.append(f"SUMMARY:{ical.escape(summary)}")
-    category = (course_name or f"Kurs {course}") if course_key else "Allgemein"
+    category = (course_name or f"Kurs {course}") if course_key else "Stundenplan" if task.module == REVIEW \
+        else "Allgemein"
     lines.append(f"CATEGORIES:{ical.escape(category)}")
     if url:
         lines.append(f"URL:{url}")
     description = [ical.CANCELED] if task.marked else []
-    if task.start is not None:
+    if task.start is not None and task.module != REVIEW:
         description.append(_start_line(task.start))
     description.append(f"Art: {KINDS[task.module]}")
     if course_name:
         description.append(f"Kurs: {course_name}")
+    if task.module == REVIEW:
+        monday, sunday = task.start.time.start, task.due.time.start
+        description += [f"Kurs: {task.due.title}",
+                        f"Woche: KW {monday.isocalendar().week} ({monday:%d.%m.}–{sunday:%d.%m.%Y})"]
     description.append(f"Quelle: {ical.SOURCES[task.due.source]}")
     description += [f"Vorbehalt: {ical.CAVEATS[c]}" for c in sorted(task.due.caveats)]
     if isinstance(task.due.time, TimePoint) and task.due.time.ambiguous:
@@ -201,7 +235,7 @@ def body(task: Task, names: Names, register: SecretRegister, now: datetime, *,
     if task.completed:
         lines.append(f"COMPLETED:{datetime.strptime(task.completed, '%Y-%m-%dT%H:%M:%SZ'):%Y%m%dT%H%M%SZ}")
         lines.append("PERCENT-COMPLETE:100")
-    for instant in alarms(task):
+    for instant in alarms(task, reminder_days):
         if every_alarm or instant > now.astimezone(UTC):  # RFC 5545 §3.6.6, §3.8.6.3: absolute in UTC (D346)
             lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER;VALUE=DATE-TIME:{instant:%Y%m%dT%H%M%SZ}",
                       f"DESCRIPTION:{ical.escape(reminder)}", "END:VALARM"]
@@ -218,11 +252,12 @@ def _start_day(event: Event) -> str:
     return f"{day:%d.%m.}"
 
 
-def item(task: Task, names: Names, register: SecretRegister, now: datetime) -> ical.Item | None:
+def item(task: Task, names: Names, register: SecretRegister, now: datetime, *,
+         reminder_days: int = DEFAULT_REMINDER_DAYS) -> ical.Item | None:
     """None: skipped (`tasks_skipped`); ical.SecretInBody: never sent. The hash is the one of the body with every
     reminder, so a reminder that passes changes nothing and sends nothing (D347 (5))."""
-    payload = body(task, names, register, now)
-    compared = body(task, names, register, now, every_alarm=True)
+    payload = body(task, names, register, now, reminder_days=reminder_days)
+    compared = body(task, names, register, now, every_alarm=True, reminder_days=reminder_days)
     if payload is None or compared is None:
         return None
     if register.contains(payload):

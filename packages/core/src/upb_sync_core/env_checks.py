@@ -22,14 +22,21 @@ from upb_sync_core.secret.register import MIN_LENGTH
 Check = Callable[[Mapping[str, str]], "str | None"]
 
 DAV = ("DAV_SERVER", "DAV_USER", "DAV_PASSWORD")
+# The options of the calendar service (plan env-options §G, D586): `on` or `off` (CALENDAR_DEADLINES: `both`, `start`,
+# `end` or `off`; CALENDAR_REMINDER_DAYS: 0 to 30), empty counts as the default.
+DEADLINE_MODES = ("both", "start", "end", "off")
+CALENDAR = ("CALENDAR_SESSIONS", "CALENDAR_DEADLINES", "CALENDAR_TASKS", "CALENDAR_REVIEW_TASKS",
+            "CALENDAR_REMINDER_DAYS")
 # The optional VPN for ViMP (plan vpn §4, D434, D511): both empty, or the certificate file as Base64 and its password.
 VPN = ("VPN_CERTIFICATE", "VPN_CERTIFICATE_PASSWORD")
 # The value Compose passes when the .env has no entry (`${NAME:-default}`); tests/test_template_env.py keeps
 # template.env, Compose and this table equal (plan operator-config §4, D173).
 DEFAULTS = {
     "IMT_USER": "", "IMT_PASS": "", "SYNC_SOURCE": "", "SYNC_SEMESTERS": "1",
-    "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
-    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "", "SYNCTHING_DEVICES": "",
+    "SYNC_EXTRA_COURSES": "", "SYNC_FACULTIES": "non-kw", "SYNC_SCHEDULE": "0 3 * * *", "SYNC_VIDEOS": "on", "VIDEO_PRESET": "veryslow", "VIDEO_THREADS": "auto", "SYNC_UID": "1000",
+    "SYNC_GID": "1000", "DAV_SERVER": "", "DAV_USER": "", "DAV_PASSWORD": "",
+    "CALENDAR_SESSIONS": "on", "CALENDAR_DEADLINES": "both", "CALENDAR_TASKS": "on",
+    "CALENDAR_REVIEW_TASKS": "on", "CALENDAR_REMINDER_DAYS": "1", "SYNCTHING_DEVICES": "",
     "VPN_CERTIFICATE": "", "VPN_CERTIFICATE_PASSWORD": "",
 }
 # Hosts that can never be the DAV host (request-policy §2.7): every host of §2.1–§2.6 and these domains.
@@ -169,6 +176,11 @@ def schedule(env) -> cron.Schedule:
     return cron.parse(_schedule_text(env))
 
 
+def videos(env) -> bool:
+    """SYNC_VIDEOS (plan env-options §F, D590): whether the sync loads videos; ValueError without a value."""
+    return _is_on(env, "SYNC_VIDEOS")
+
+
 def video_preset(env):
     return None if env.get("VIDEO_PRESET", DEFAULTS["VIDEO_PRESET"]) in ("", "veryslow", "medium") else "must be veryslow or medium"
 
@@ -279,6 +291,56 @@ def dav_password(env):
     return _secret_rule(env["DAV_PASSWORD"])
 
 
+def _switch(name):
+    """`on` or `off`; empty counts as the default, like `${NAME:-default}` in Compose (plan env-options, D586)."""
+    def check(env):
+        return None if (env.get(name) or DEFAULTS[name]) in ("on", "off") else "must be on or off"
+    check.__name__ = name.lower()
+    return check
+
+
+def calendar_deadlines(env):
+    """Which side of the deadlines of PANDA activities the calendar shows (plan env-options §C, D588)."""
+    return None if (env.get("CALENDAR_DEADLINES") or DEFAULTS["CALENDAR_DEADLINES"]) in DEADLINE_MODES \
+        else "must be both, start, end or off"
+
+
+_DAYS = re.compile(r"0|[1-9][0-9]?", re.ASCII)
+MAX_REMINDER_DAYS = 30
+
+
+def calendar_reminder_days(env):
+    """Days before the due time of an open task for its one reminder, 0 for none (plan env-options §E, D589)."""
+    value = env.get("CALENDAR_REMINDER_DAYS") or DEFAULTS["CALENDAR_REMINDER_DAYS"]
+    return None if _DAYS.fullmatch(value) and int(value) <= MAX_REMINDER_DAYS else "must be a number from 0 to 30"
+
+
+def _is_on(env, name) -> bool:
+    if _switch(name)(env) is not None:
+        raise ValueError
+    return (env.get(name) or DEFAULTS[name]) == "on"
+
+
+@dataclass(frozen=True)
+class CalendarOptions:
+    """The checked options of the calendar service (plan env-options, D586); ValueError without a value."""
+
+    sessions: bool = True
+    deadlines: str = "both"
+    tasks: bool = True
+    review_tasks: bool = True
+    reminder_days: int = 1
+
+
+def calendar_options(env) -> CalendarOptions:
+    if calendar_deadlines(env) is not None or calendar_reminder_days(env) is not None:
+        raise ValueError
+    return CalendarOptions(sessions=_is_on(env, "CALENDAR_SESSIONS"),
+                           deadlines=env.get("CALENDAR_DEADLINES") or DEFAULTS["CALENDAR_DEADLINES"],
+                           tasks=_is_on(env, "CALENDAR_TASKS"), review_tasks=_is_on(env, "CALENDAR_REVIEW_TASKS"),
+                           reminder_days=int(env.get("CALENDAR_REMINDER_DAYS") or DEFAULTS["CALENDAR_REMINDER_DAYS"]))
+
+
 def _vpn_missing(env, name):
     """D434: both VPN values empty is valid (VPN not set up); one of them set needs the other."""
     if env.get(name, DEFAULTS[name]) or not any(env.get(n, DEFAULTS[n]) for n in VPN):
@@ -332,6 +394,7 @@ CHECKS: dict[str, Check] = {
     "SYNC_EXTRA_COURSES": sync_extra_courses,
     "SYNC_FACULTIES": sync_faculties,
     "SYNC_SCHEDULE": sync_schedule,
+    "SYNC_VIDEOS": _switch("SYNC_VIDEOS"),
     "VIDEO_PRESET": video_preset,
     "VIDEO_THREADS": video_threads,
     "SYNC_UID": _id("SYNC_UID"),
@@ -339,6 +402,11 @@ CHECKS: dict[str, Check] = {
     "DAV_SERVER": dav_server,
     "DAV_USER": dav_user,
     "DAV_PASSWORD": dav_password,
+    "CALENDAR_SESSIONS": _switch("CALENDAR_SESSIONS"),
+    "CALENDAR_DEADLINES": calendar_deadlines,
+    "CALENDAR_TASKS": _switch("CALENDAR_TASKS"),
+    "CALENDAR_REVIEW_TASKS": _switch("CALENDAR_REVIEW_TASKS"),
+    "CALENDAR_REMINDER_DAYS": calendar_reminder_days,
     "SYNCTHING_DEVICES": syncthing_devices,
     "VPN_CERTIFICATE": vpn_certificate,
     "VPN_CERTIFICATE_PASSWORD": vpn_certificate_password,
