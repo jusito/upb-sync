@@ -249,7 +249,16 @@ def _copy(run, u, source, destination):
 
 
 def _kept(run, u, link) -> Path | None:
-    """SYNC_VIDEOS=off (plan env-options §F): what an earlier run loaded for this link, in its folder, else None."""
+    """SYNC_VIDEOS=off (plan env-options §F): what an earlier run loaded for this link, in its folder, else None. A
+    single-file activity owns the file of its name (EO-R1): two of one source in one folder stay apart."""
+    if link.name is not None:
+        state = run.loader.state
+        root = u.storage.root
+        path = link.dir / link.name
+        held = {root / e.local_path for e in state.files}
+        held |= {root / p["target"] for p in state.parts.values() if p.get("target")}
+        held |= {root / c["target"] for j in state.encoding_jobs.values() for c in j["copies"]}
+        return path if path in held else None
     if link.kind == Kind.YOUTUBE:
         source_path = f"youtube/{video_id(link.url)}"
     elif link.kind == Kind.VIMP:

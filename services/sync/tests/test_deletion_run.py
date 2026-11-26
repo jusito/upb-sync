@@ -644,6 +644,33 @@ def test_loaded_videos_survive_full_runs_with_videos_off_eo_f(media_course, clip
     assert "9900301" in status.load(u.storage).manifest["activities"]
 
 
+def test_two_resources_of_one_video_source_both_survive_videos_off_eo_r1(media_course, clips):
+    """EO-R1: two single-file activities with the same source keep both files through full runs with videos off."""
+    from helpers.encoding_service import encode_jobs
+    from helpers.media_course import source
+
+    course = media_course
+    course.serve(source("lecture.mp4"), clips["aac"].read_bytes(), content_type="video/mp4")
+    course.redirects[9900301] = course.redirects[9900303] = source("lecture.mp4")
+    course.set([(9700301, "General", []), (9700302, "Teil", [(9900301, "Lecture", "resource"),
+                                                             (9900303, "Lecture B", "resource"),
+                                                             (9900302, "Blatt", "page")])])
+    course.pages[9900302] = "<p>Seite</p>"
+    areas, u = _full_run(course)
+    assert [a for a in areas if a.status is not AreaStatus.COMPLETE and a.name != "panda:encoding"] == []
+    encode_jobs(u.storage)
+    manifest = status.load(u.storage).manifest["activities"]
+    videos = [u.storage.root / manifest[c]["path"] for c in ("9900301", "9900303")]
+    assert all(v.is_file() for v in videos) and videos[0] != videos[1]
+    before = [(v.read_bytes(), v.stat().st_ino) for v in videos]
+    start = len(course.net.server.requests)
+    for _ in range(3):
+        areas, u = _full_run(course, videos=False)
+        assert [a for a in areas if a.status is not AreaStatus.COMPLETE and a.name != "panda:encoding"] == []
+        assert [(v.read_bytes(), v.stat().st_ino) for v in videos] == before
+    assert course.file_requests(start) == [] and len(status.load(u.storage).files) == 2
+
+
 @pytest.mark.parametrize("text", [True, False], ids=["folder", "fold"])
 def test_older_version_goes_and_the_new_one_takes_its_name_del9(media_course, text):
     course = media_course

@@ -138,4 +138,14 @@ Standard und deutscher Erklärung. Prüfungen: `tests/test_compose_contract.py`,
 
 ## Review-Runden
 
-Noch keine; Review und Gate liegen beim Hauptagenten.
+- **Codex-Review Runde 1** (auf `fad6737`): nicht freigabefähig, ein Befund.
+  - EO-R1 (high) `services/sync/src/upb_sync/media/sync.py`: `_kept` fand bei zwei Video-Einzeldateien derselben Quelle
+    im selben Ordner für beide Links den ersten Treffer; die zweite vorhandene Datei galt als nicht gesehen und wurde
+    Löschkandidat (verletzt D590). Behandelt: Eine Einzeldatei-Ressource (`link.name`) findet ihre Datei über ihren
+    Namen im Ordner und nur, wenn der Pfad im Zustand steht (Datei, Teil oder Kopie eines offenen Auftrags).
+    Rot (Test zuerst, ohne Fix): `test_two_single_files_of_one_source_both_stay_seen_eo_r1` (Medien) und
+    `test_two_resources_of_one_video_source_both_survive_videos_off_eo_r1` (volle Läufe mit Löschphase, drei Läufe
+    mit `SYNC_VIDEOS=off`); grün mit dem Fix. `services/sync/tests`: 1633 bestanden (vorher 1631 + zwei neue).
+    `rename_to_english.py check` 0 Befunde, `git diff --check` sauber.
+  - Bewertung des Codex-Reviews zur Abweichung vom Test zuerst (Kern- und Config-Tests der Schalter B–F ohne
+    einzeln beobachtetes Rot): kein Blocker.

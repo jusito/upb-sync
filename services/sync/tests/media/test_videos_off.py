@@ -10,7 +10,8 @@ from helpers.policy_cases import P, P7_URL, V1_URL, YT_LINK
 from upb_sync.media import Kind, MediaLink, process
 from upb_sync.media.job import is_video
 from upb_sync.sources.base import Environment
-from upb_sync_core.storage.state import load
+from upb_sync_core.storage import state as status
+from upb_sync_core.storage.state import FileEntry, load
 from upb_sync_core.storage.storage import Storage
 
 MP4_URL = f"{P}/pluginfile.php/55/mod_resource/content/0/Vorlesung%201.mp4"
@@ -73,3 +74,24 @@ def test_open_job_and_loaded_file_stay_seen_without_a_request_f4(net, environmen
     assert later.complete and later.files == frozenset({video}) and not later.pending
     assert (video.read_bytes(), video.stat().st_ino) == before
     assert len(net.server.requests) == sent
+
+
+def test_two_single_files_of_one_source_both_stay_seen_eo_r1(net, environment, tmp_path):
+    """EO-R1: single-file activities of one video source in one folder are told apart by name; each link finds its
+    own file, not the first one of the source."""
+    import hashlib
+    from urllib.parse import urlsplit
+
+    folder = tmp_path / "data/kurs"
+    folder.mkdir(parents=True)
+    state = status.State()
+    for name in ("A.mp4", "B.mp4"):
+        body = name.encode()
+        (folder / name).write_bytes(body)
+        state.files.append(FileEntry(urlsplit(MP4_URL).path, None, len(body), None, hashlib.sha256(body).hexdigest(),
+                                     f"data/kurs/{name}"))
+    status.save(environment.storage, state)
+    found = [MediaLink(Kind.FILE, MP4_URL, 1, folder, cmid, name=name) for cmid, name in ((6, "A.mp4"), (7, "B.mp4"))]
+    result = process(found, environment)
+    assert result.complete and result.files == {folder / "A.mp4", folder / "B.mp4"} and not result.pending
+    assert net.server.requests == []
