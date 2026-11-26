@@ -797,7 +797,7 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
     `unknown`, anderer `type`). Sonst bleibt sie (D8).
   - Die Fakultätsauswahl (§3.1) wirkt über den Bestand: eine abgewählte Regel verschwindet mit ihrem Tombstone.
 - **Erinnerungen in der Aufgabenliste (Nachtrag 2026-11-08, D345 entschieden, D346, D347 provisorisch; gilt ab der
-  Umsetzung des Plans calendar-tweaks):** Nutzer: „können wir Benachrichtigungen im Kalender eigentlich sinnvoll
+  Umsetzung des Plans calendar-tweaks; die Zeitpunkte ersetzt der Nachtrag 2026-11-26 unten, D589):** Nutzer: „können wir Benachrichtigungen im Kalender eigentlich sinnvoll
   nutzen? Z.b. Erinnerung am Anfang und zur Halbzeit?“, „Naja Halbzeit können wir ja auch berechnen. Überschreiben ist
   ok.“ und „Kein Audio, kein Email bitte. ok deine Vorschläge finde ich passend.“
   - Nur Aufgaben (`VTODO`) mit `STATUS:NEEDS-ACTION` tragen `VALARM` (RFC 5545 §3.6.6); Termine, erledigte und markierte
@@ -830,6 +830,51 @@ Gilt ab der Umsetzung des [Plans calendar-sync](plans/calendar-sync.md). Namen n
   - Mit dem Update erhält jede offene Aufgabe Erinnerungen, ihr Vergleichsinhalt ändert sich also einmal: ein Häkchen
     des Nutzers an einer bei uns offenen Aufgabe wird dabei einmal überschrieben (D314). Erledigte und markierte
     Aufgaben tragen keine Erinnerungen und bleiben ohne Request.
+- **Optionen über die `.env` (Nachtrag 2026-11-26, D586–D591; Plan [env-options](plans/env-options.md)):** Nutzer: „Ich
+  möchte über die .env Konfigurationsoptionen anbieten. D.h. z.B. genau diese Termine an/aus, Fristen nur Start / Ende /
+  beide / aus, Videos an/aus, auch wieder mit default werten auskommentiert.“ Keine neuen Fehlercodes und Felder; ein
+  ungültiger Wert endet wie jeder andere `.env`-Wert in `validate-env` mit Exit 4 (`<VARIABLE>: must be …`, ohne
+  Wert) und beim Start des Dienstes als `dav_config_invalid` (Kalender) bzw. `invalid_call` (Sync). Leer gilt als
+  Standard (`${NAME:-Standard}`); jede Variable steht in `template.env` auskommentiert mit ihrem Standard.
+  - **Kalender-Schalter** (nur `calendar-sync` und `validate-env` erhalten sie, einzeln über `environment:`, D114):
+    `CALENDAR_SESSIONS` (`on`/`off`, Standard `on`): die Sitzungen des PAUL-Stundenplans (Speicher `timetable-<sem>`,
+    Quelle `paul`, Subquelle `paul-ics`) als `VEVENT`. `CALENDAR_DEADLINES` (`both`/`start`/`end`/`off`, Standard
+    `both`): nur die `VEVENT` der PANDA-Aktivitätstermine (Kurs-Speicher, Quelle `panda`); Start-Seite `opens`, `start`,
+    `grading-opens` (öffnet, beginnt, Anmeldebeginn), End-Seite `submission`, `closes`, `cutoff`, `grading-closes`
+    (fällig, schließt, Stichtag), so wie `events.panda` die Typen aus Moodle-Ereignissen und Datumszeilen bildet (D588).
+    Anmeldephasen, Prüfungen, allgemeine Termine, Sitzungen und alle Aufgaben bleiben davon unberührt.
+    `CALENDAR_TASKS` (`on`/`off`, Standard `on`): die Aufgaben aus Abgaben, Tests, Workshops und Anmeldephasen.
+    `CALENDAR_REVIEW_TASKS` (`on`/`off`, Standard `on`): die Nacharbeiten-Aufgaben. `CALENDAR_REMINDER_DAYS` (0 bis 30,
+    Standard 1). Keine Variable für Prüfungen.
+  - **Die Ablage bleibt vollständig:** Die Schalter wirken nur im Kalenderdienst. Ausschalten entfernt die betroffenen
+    Einträge beim nächsten Abgleich; das ist eine ausdrückliche Absicht und keine „Orphan“-Regel (D8): Der Dienst
+    gibt die Namen der abgeschalteten Klasse frei, die er aus dem Bestand ableitet, bei Sitzungen, Aufgaben und
+    Nacharbeiten zusätzlich die in `calendar-sync.json` gemerkten. Einschalten legt sie wieder an (D591).
+  - **Nacharbeiten-Aufgaben (D587):** Nutzer: „Ich möchte gerne für Vorlesungen und Übungen eine Aufgabe bekommen, s.d.
+    ich antippen kann ob ich die schon aufgearbeitet habe.“ und „Termin wäre vermutlich zu feingranular, eher
+    Kurswoche“. Je Stundenplan-Speicher, PAUL-Kurs (Titel der Sitzungen) und ISO-Kalenderwoche (Europe/Berlin, nach dem
+    Beginn der Sitzung) mit mindestens einer nicht abgesagten Sitzung eine `VTODO` „Nacharbeiten: ‹Kurs› (KW ‹n›)“ in
+    „UPB Sync Aufgaben“: ganztägig, `DTSTART` der Montag, `DUE` der Sonntag der Woche, `CATEGORIES:Stundenplan`,
+    Beschreibung nur `Art: Nacharbeiten`, `Kurs:`, `Woche: KW n (TT.MM.–TT.MM.JJJJ)`, `Quelle: PAUL`; weder Raum noch
+    Uhrzeit, kein Präfix nach D316, keine Erinnerung. Der Inhalt hängt nur an Kurs und Woche, so dass das Häkchen des
+    Nutzers (D314) bei Raum- oder Zeitänderungen bleibt. Abgesagt ist eine Sitzung mit dem Ort „Termin entfällt“
+    (ICS-Export und Monatsansicht). Alle Wochen im Bestand zählen rückwirkend. Der Ressourcenname folgt aus
+    Speicher, Titel und Woche. Eine Woche ohne zählende Sitzung entfernt die Aufgabe, solange ihr Speicher vorhanden und
+    gültig ist; fehlt oder ist er ungültig, bleibt sie. Das Zustandsschema von `calendar-sync.json` erlaubt dafür
+    `timetable-<sem>` als Schlüssel der Aufgaben.
+  - **Erinnerungen (D589, ersetzt die Zeitpunkte von D345 und D347):** Nutzer: „Reminders sollten tage sein vor der man
+    eine Benachrichtigung möchte, 0 ist dann off? Exams nicht, reminders und tasks ja“. `CALENDAR_REMINDER_DAYS` = N:
+    genau eine Erinnerung N Tage vor der Fälligkeit F einer offenen Aufgabe; bei einem Datum ohne Uhrzeit 08:00
+    Europe/Berlin am Tag F − N, bei einem Zeitpunkt F − N × 24 h; 0 = keine. Beginn und Halbzeit lösen keine
+    Erinnerung mehr aus. Form, „keine Erinnerung in der Vergangenheit“ und der Vergleichs-Hash bleiben wie oben; ein
+    anderer Wert ändert den Hash und schreibt die offenen Aufgaben beim nächsten Abgleich einmal neu (ein Häkchen an
+    einer bei uns offenen Aufgabe wird dabei überschrieben, D314). Nacharbeiten-Aufgaben erinnern nie.
+  - **`SYNC_VIDEOS` (D590, Sync, nicht Kalender):** `on`/`off`, Standard `on`, nur `sync` und `validate-env`. `off`:
+    der Sync lädt keine Videos (Videoelemente, ViMP, YouTube, Dateien mit der Endung `mp4`, `m4v`, `mov`, `mkv`,
+    `webm`, `avi`); die Links bleiben wie bei anderen nicht geladenen Medien in der Ablage. Bereits geladene Videos
+    (Datei oder offener Kodierauftrag) bleiben und zählen im Lauf als gesehen, so dass keine Löschphase sie als
+    entfallen behandelt. Ein Typ, den erst die Antwort zeigt (Dateiname ohne Videoendung), lädt wie bisher. Der
+    Kodierdienst ändert sich nicht.
 
 ### 5.6 Löschsteuerung (Nachtrag 2026-11-07, D280–D293; AP G; Vertragsänderung zu §5.1, §5.4, §7.2)
 
